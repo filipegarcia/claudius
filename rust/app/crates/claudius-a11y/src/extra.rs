@@ -24,7 +24,7 @@
 //!   scrolls into view ([`crate::scroll`], U22k2);
 //! - [`A11yExtra::keyboard_scroll`] makes a scroll area Chromium's
 //!   keyboard-focusable scroller ([`crate::scroller`], U22k2d1b), and a
-//!   focusable element inside one keeps it from being a stop;
+//!   Tab stop painted inside one keeps it from being a stop;
 //! - with the crate's `test-support` feature (test builds only), a wrapped
 //!   `Stateful<Div>` is also registered with gpui-base's test observation,
 //!   so gpui-kit's `find_by_label` / `find_all_by_role` see it (U21b1): see
@@ -427,10 +427,7 @@ impl<E: Element> A11yExtra<E> {
         }
     }
 
-    /// What this frame found a keyboard scroller to be once its children
-    /// laid out (`inside`: something there took Tab): a stop when a way it
-    /// scrolls overflows and nothing inside takes Tab. A stop takes Tab
-    /// for the scrollers around it.
+    /// An overflowing scroller takes Tab only if no child painted a stop.
     fn key_found(&self, inside: bool, window: &mut Window, cx: &mut App) {
         let (Some(keys), Some(area)) = (&self.keys, &self.area) else {
             return;
@@ -442,21 +439,7 @@ impl<E: Element> A11yExtra<E> {
         let overflows = (keys.axes.x && scroller::overflows(max.x))
             || (keys.axes.y && scroller::overflows(max.y));
         let stop = overflows && !inside;
-        if stop {
-            scroller::found();
-        }
         frame.state.found(stop, window, cx);
-    }
-
-    /// Whether the wrapped element takes Tab: focusable (AccessKit's Focus
-    /// action, gpui-pre `div.rs` ~3658). A focusable control that is
-    /// [`A11yExtra::a11y_disabled`] still does (`aria-disabled`); a
-    /// disabled one the page leaves unfocusable (`<button disabled>`)
-    /// doesn't.
-    fn takes_tab(&self) -> bool {
-        let mut node = accesskit::Node::new(accesskit::Role::Unknown);
-        inner!(&self.inner, e => e.write_a11y_info(&mut node));
-        node.supports_action(accesskit::Action::Focus)
     }
 }
 
@@ -600,13 +583,6 @@ impl<E: Element> Element for A11yExtra<E> {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        // A keyboard scroller counts what takes Tab inside it while its
-        // children lay out.
-        let counting = self
-            .keys
-            .as_ref()
-            .and_then(|k| k.frame.as_ref())
-            .map(|_| scroller::Counting::begin());
         let state = match &mut self.inner {
             #[cfg(not(feature = "test-support"))]
             Inner::Plain(e) => e.prepaint(id, inspector, bounds, layout, window, cx),
@@ -620,12 +596,6 @@ impl<E: Element> Element for A11yExtra<E> {
             }
             Inner::Taken => unreachable!("the element is being moved"),
         };
-        if let Some(counting) = counting {
-            let inside = counting.end();
-            self.key_found(inside, window, cx);
-        } else if scroller::counting() && self.takes_tab() {
-            scroller::found();
-        }
         if let Some(id) = id
             && (self.always_record || probe::enabled())
         {
@@ -672,6 +642,12 @@ impl<E: Element> Element for A11yExtra<E> {
             .area
             .as_ref()
             .map(|a| scroll::enter(&a.handle, a.axes, a.top_inset, a.listener.as_ref()));
+        // GPUI registers actual Tab stops during paint, including controls
+        // without an accessibility wrapper and cached children.
+        let scan = self.keys.as_ref().and_then(|keys| {
+            let frame = keys.frame.as_ref()?;
+            Some((window.tab_stop_anchor(), frame.focus.as_ref()))
+        });
         match (&mut self.inner, prepaint) {
             #[cfg(not(feature = "test-support"))]
             (Inner::Plain(e), prepaint) => {
@@ -692,6 +668,9 @@ impl<E: Element> Element for A11yExtra<E> {
                 cx,
             ),
             _ => unreachable!("an element is painted in the form it was prepainted in"),
+        }
+        if let Some((anchor, own)) = scan {
+            self.key_found(window.has_tab_stop_since(anchor, own), window, cx);
         }
     }
 

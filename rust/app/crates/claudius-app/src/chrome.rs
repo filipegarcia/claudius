@@ -100,7 +100,24 @@ pub(crate) struct Chrome {
     pub(crate) tab_focus: BTreeMap<String, FocusHandle>,
     /// `titleEditNonce`.
     title_edit: u64,
+    /// `ctxMenu`: the strip's right-click menu, while it is open.
+    pub(crate) tab_menu: Option<TabMenu>,
 }
+
+/// The session tabs' right-click menu (`ctxMenu`, SessionTabs.tsx): where
+/// it opened (window px) and the tab under the pointer (`None`: the empty
+/// strip).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TabMenu {
+    pub pos: Pt,
+    pub tab: Option<String>,
+}
+
+/// The menu's box (`w-48`, and about the tallest menu: pin, close, the
+/// separator, the placement header and its three options), which
+/// `onStripContextMenu` keeps inside the window.
+pub const TAB_MENU_W: f32 = 192.;
+pub const TAB_MENU_H: f32 = 240.;
 
 impl Shell {
     // ---- the drawer -------------------------------------------------------
@@ -207,7 +224,12 @@ impl Shell {
         if m.platform || m.control || m.alt || m.shift {
             return;
         }
-        let key = e.keystroke.key.as_str();
+        // The column's tabs run top to bottom: Down / Up there.
+        let key = match (self.tab_placement().vertical(), e.keystroke.key.as_str()) {
+            (true, "down") => "right",
+            (true, "up") => "left",
+            (_, key) => key,
+        };
         if !matches!(key, "right" | "left" | "home" | "end") {
             return;
         }
@@ -374,12 +396,57 @@ impl Shell {
     }
 
     pub(crate) fn press_tab(&mut self, id: &str, idx: usize, pos: Pt) {
+        let vertical = self.tab_placement().vertical();
+        self.chrome.pointer.set_vertical(vertical);
         self.chrome.pointer.press_tab(id, idx, pos);
     }
 
+    /// `onResizeStart`: a tab's right-edge handle in the top strip, the
+    /// column's inner-edge handle otherwise (`sign` -1 docked right).
     pub(crate) fn press_label_handle(&mut self, x: f32) {
         let w = self.label_width();
-        self.chrome.pointer.press_resize(x, w);
+        let sign = if self.tab_placement() == crate::tabs::TabPlacement::Right {
+            -1.
+        } else {
+            1.
+        };
+        self.chrome.pointer.press_resize_signed(x, w, sign);
+    }
+
+    // ---- the strip's right-click menu ---------------------------------------
+
+    /// The strip's right-click menu, while it is open.
+    pub fn tab_menu(&self) -> Option<&TabMenu> {
+        self.chrome.tab_menu.as_ref()
+    }
+
+    /// `onStripContextMenu`: opens the menu at `pos` for `tab` (`None`:
+    /// the empty strip), kept inside a `viewport`-sized window, and closes
+    /// the hidden tabs' menu.
+    pub fn open_tab_menu(
+        &mut self,
+        pos: Pt,
+        tab: Option<String>,
+        viewport: Pt,
+        cx: &mut Context<Self>,
+    ) {
+        let clamp = |v: f32, max: f32| v.min(max).max(4.);
+        self.overflow_open = false;
+        self.chrome.tab_menu = Some(TabMenu {
+            pos: (
+                clamp(pos.0, viewport.0 - TAB_MENU_W - 4.),
+                clamp(pos.1, viewport.1 - TAB_MENU_H - 4.),
+            ),
+            tab,
+        });
+        cx.notify();
+    }
+
+    /// A press outside the menu, Escape, or one of its rows.
+    pub fn close_tab_menu(&mut self, cx: &mut Context<Self>) {
+        if self.chrome.tab_menu.take().is_some() {
+            cx.notify();
+        }
     }
 
     pub(crate) fn pointer_moved(&mut self, pos: Pt, cx: &mut Context<Self>) {
@@ -487,6 +554,7 @@ pub(crate) fn on_key(
         if shell.overflow_open {
             shell.escape_overflow(window, cx);
         }
+        shell.close_tab_menu(cx);
     }
     if crate::shortcuts::matches(
         "session.focusTitle",

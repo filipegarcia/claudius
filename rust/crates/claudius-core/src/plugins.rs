@@ -33,6 +33,7 @@
 //! (an install count, a `userConfig` default).
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
 
 use claudius_agent::js;
 use serde::{Deserialize, Serialize};
@@ -397,6 +398,104 @@ pub fn set_plugin_option(
     (!base.is_empty()).then_some(base)
 }
 
+const HOOK_WALK_MAX_DEPTH: usize = 6;
+
+/// `hooksHaveCommand(config)` (`lib/shared/plugin-config.ts`, CC 2.1.336):
+/// whether a hooks config holds at least one `{type: "command", command: <string>}`
+/// entry. Accepts both the `hooks.json` file shape and an inline manifest
+/// `hooks` object/array. Depth-capped at 6.
+pub fn hooks_have_command(config: &Value) -> bool {
+    hooks_have_command_depth(config, 0)
+}
+
+fn hooks_have_command_depth(config: &Value, depth: usize) -> bool {
+    if depth > HOOK_WALK_MAX_DEPTH {
+        return false;
+    }
+    match config {
+        Value::Array(items) => items.iter().any(|c| hooks_have_command_depth(c, depth + 1)),
+        Value::Object(o) => {
+            if o.get("type").and_then(Value::as_str) == Some("command")
+                && o.get("command").is_some_and(Value::is_string)
+            {
+                return true;
+            }
+            o.values().any(|v| hooks_have_command_depth(v, depth + 1))
+        }
+        _ => false,
+    }
+}
+
+// ─── managed-plugins.ts ──────────────────────────────────────────────────
+
+/// `managedPluginDecisions(sources)` (`lib/shared/managed-plugins.ts`, CC 2.1.335):
+/// the org's boolean decision per plugin, from `resolveSettings().sources`
+/// (low -> high precedence). Only `source === "managed"` counts; the highest
+/// managed source that sets a key wins — even with a non-boolean value, which
+/// shadows lower managed sources. Only exact booleans become a decision.
+pub fn managed_plugin_decisions(sources: &[Value]) -> Map<String, Value> {
+    let mut out = Map::new();
+    let mut seen = HashSet::new();
+    for src in sources.iter().rev() {
+        if src.get("source").and_then(Value::as_str) != Some("managed") {
+            continue;
+        }
+        let Some(ep) = src
+            .get("settings")
+            .and_then(|s| s.get("enabledPlugins"))
+            .and_then(Value::as_object)
+        else {
+            continue;
+        };
+        for (id, value) in js::own_keys_order(ep) {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            if let Some(b) = value.as_bool() {
+                out.insert(id.clone(), Value::Bool(b));
+            }
+        }
+    }
+    out
+}
+
+/// `orgDecisionToggleError(pluginId, decision)` (`lib/shared/managed-plugins.ts`,
+/// CC 2.1.335): the 409 message returned by `POST /api/plugins` toggle when
+/// managed settings decide this plugin.
+pub fn org_decision_toggle_error(plugin_id: &str, decision: bool) -> String {
+    if decision {
+        format!(
+            "{plugin_id} is required by your organization's managed settings, so it can't be turned off here. The settings file was not changed."
+        )
+    } else {
+        format!(
+            "{plugin_id} is disabled by your organization's managed settings, so it can't be turned on here. The settings file was not changed."
+        )
+    }
+}
+
+/// `resolveManagedPluginDecisions(cwd)` (`lib/server/plugins.ts`, CC 2.1.335):
+/// the org's on/off decision per plugin from the managed tier's `enabledPlugins`.
+/// Logs a warning when `machinePolicy.didNotLoad` is non-empty.
+pub fn resolve_managed_plugin_decisions(cwd: &str) -> Map<String, Value> {
+    let (enabled_plugins, did_not_load) =
+        crate::managed_settings::resolve_managed_enabled_plugins(cwd);
+    if !did_not_load.is_empty() {
+        tracing::warn!(
+            target: crate::log::API,
+            "[plugins] machine policy source(s) did not load ({}); managed enabledPlugins decisions may be incomplete",
+            did_not_load.join(", ")
+        );
+    }
+    let Some(ep) = enabled_plugins else {
+        return Map::new();
+    };
+    managed_plugin_decisions(&[json!({
+        "source": "managed",
+        "settings": { "enabledPlugins": ep }
+    })])
+}
+
 // ─── plugin-ref-lint.ts ──────────────────────────────────────────────────
 
 /// `/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/`.
@@ -731,6 +830,54 @@ pub fn remove_policy_entry(raw: Option<&Value>, index: f64) -> Option<Value> {
     (!next.is_empty()).then_some(Value::Array(next))
 }
 
+/// `PolicyEntryExpectation` (`lib/shared/marketplace-settings.ts`, CC 2.1.330):
+/// the redacted entry the browser showed when Remove was pressed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PolicyEntryExpectation {
+    pub kind: String,
+    pub label: String,
+    pub header_keys: Option<Vec<String>>,
+    pub has_headers_helper: Option<bool>,
+}
+
+/// `policyEntryMatches(raw, index, expected)` (CC 2.1.330): true only when
+/// the entry at `index` in `readPolicyMarketplaces(raw)` still has the
+/// redacted view the user clicked on.
+pub fn policy_entry_matches(
+    raw: Option<&Value>,
+    index: f64,
+    expected: &PolicyEntryExpectation,
+) -> bool {
+    if !index.is_finite() || index < 0.0 || index.fract() != 0.0 {
+        return false;
+    }
+    let views = read_policy_marketplaces(raw);
+    let Some(view) = views.get(index as usize).and_then(Value::as_object) else {
+        return false;
+    };
+    if view.get("kind").and_then(Value::as_str) != Some(expected.kind.as_str())
+        || view.get("label").and_then(Value::as_str) != Some(expected.label.as_str())
+    {
+        return false;
+    }
+    if let Some(exp_keys) = &expected.header_keys {
+        let view_keys: Vec<&str> = view
+            .get("headerKeys")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        if exp_keys.join("\n") != view_keys.join("\n") {
+            return false;
+        }
+    }
+    if let Some(exp_helper) = expected.has_headers_helper
+        && view.get("hasHeadersHelper").and_then(Value::as_bool) != Some(exp_helper)
+    {
+        return false;
+    }
+    true
+}
+
 // ─── plugins.ts ──────────────────────────────────────────────────────────
 
 /// `listAll(cwd)`: each scope's `PluginsByScope`, user, project, local. A
@@ -808,10 +955,53 @@ fn read_plugin_manifest(base: &str, dir: &str) -> Option<(Value, Value)> {
         })
 }
 
+/// `pluginHasCommandHooks(root, manifest)` (CC 2.1.336): best-effort check
+/// whether the plugin at `root` ships at least one `type: "command"` hook,
+/// checking inline `manifest.hooks`, any hook files it names (string or array
+/// of strings), and the conventional `hooks/hooks.json`. Every file is
+/// guarded to stay inside `root`.
+fn plugin_has_command_hooks(root: &str, manifest: Option<&Value>) -> bool {
+    let declared = manifest.and_then(|m| m.get("hooks"));
+    if let Some(d @ (Value::Object(_) | Value::Array(_))) = declared
+        && hooks_have_command(d)
+    {
+        return true;
+    }
+    let mut rels: Vec<&str> = vec!["hooks/hooks.json"];
+    if let Some(s) = declared.and_then(Value::as_str) {
+        rels.push(s);
+    } else if let Some(arr) = declared.and_then(Value::as_array) {
+        for item in arr {
+            if let Some(s) = item.as_str() {
+                rels.push(s);
+            }
+        }
+    }
+    let prefix = format!("{root}/");
+    for rel in rels {
+        let target = node_path::resolve(&[root, rel]);
+        if !target.starts_with(&prefix) {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&target) else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let stripped = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        if let Ok(parsed) = js::json_parse(stripped)
+            && hooks_have_command(&parsed)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// `enrichInstalled(raw)`: the `plugins` of a `reload_plugins` reply with a
 /// non-empty string `name`, as `{name, path?, source?, version?,
-/// description?, displayName?, userConfig?}`; the description, display name
-/// and option schema fall back to the plugin's own `plugin.json` at `path`.
+/// description?, displayName?, userConfig?, hasCommandHooks?}`; the
+/// description, display name and option schema fall back to the plugin's own
+/// `plugin.json` at `path`.
 pub fn enrich_installed(raw: &[Value]) -> Vec<Value> {
     let str_field = |o: &Map<String, Value>, k: &str| {
         o.get(k)
@@ -832,6 +1022,13 @@ pub fn enrich_installed(raw: &[Value]) -> Vec<Value> {
             .as_ref()
             .map(|(m, twin)| parse_user_config(m, twin))
             .unwrap_or_default();
+        let has_command_hooks = match (path.as_deref(), !user_config.is_empty()) {
+            (Some(p), true) => {
+                let root = node_path::resolve(&[p]);
+                plugin_has_command_hooks(&root, manifest.as_ref().map(|(m, _)| m))
+            }
+            _ => false,
+        };
         let mut row = Map::new();
         row.insert("name".into(), json!(name));
         for (k, v) in [
@@ -847,6 +1044,9 @@ pub fn enrich_installed(raw: &[Value]) -> Vec<Value> {
         }
         if !user_config.is_empty() {
             row.insert("userConfig".into(), Value::Array(user_config));
+        }
+        if has_command_hooks {
+            row.insert("hasCommandHooks".into(), Value::Bool(true));
         }
         out.push(Value::Object(row));
     }
@@ -1084,27 +1284,37 @@ pub enum PolicyList {
     Blocked,
 }
 
-/// `removePolicyMarketplaceEntry(scope, cwd, list, index)`.
+/// `removePolicyMarketplaceEntry(scope, cwd, list, index, expected?)`.
+/// With `expected` (CC 2.1.330), removes only when the entry at `index` still
+/// matches; otherwise writes nothing and returns `Ok(false)`.
 pub fn remove_policy_marketplace_entry(
     scope: Scope,
     cwd: &str,
     list: PolicyList,
     index: f64,
-) -> Result<()> {
+    expected: Option<&PolicyEntryExpectation>,
+) -> Result<bool> {
     settings::with_settings_lock(scope, cwd, || {
         let settings = Settings::read(scope, cwd)?;
         let mut next = settings.spread();
-        let (key, value) = match list {
+        let current = match list {
             PolicyList::Strict => {
-                let raw = settings.aliased("strictKnownMarketplaces", "allowedMarketplaces")?;
-                let value = remove_policy_entry(raw, index);
-                js_delete(&mut next, "allowedMarketplaces");
-                ("strictKnownMarketplaces", value)
+                settings.aliased("strictKnownMarketplaces", "allowedMarketplaces")?
             }
-            PolicyList::Blocked => (
-                "blockedMarketplaces",
-                remove_policy_entry(settings.get("blockedMarketplaces")?, index),
-            ),
+            PolicyList::Blocked => settings.get("blockedMarketplaces")?,
+        };
+        if let Some(exp) = expected
+            && !policy_entry_matches(current, index, exp)
+        {
+            return Ok(false);
+        }
+        let value = remove_policy_entry(current, index);
+        let key = match list {
+            PolicyList::Strict => {
+                js_delete(&mut next, "allowedMarketplaces");
+                "strictKnownMarketplaces"
+            }
+            PolicyList::Blocked => "blockedMarketplaces",
         };
         match value {
             None => js_delete(&mut next, key),
@@ -1113,7 +1323,7 @@ pub fn remove_policy_marketplace_entry(
             }
         }
         settings::write_settings(scope, cwd, &next)?;
-        Ok(())
+        Ok(true)
     })
 }
 
@@ -1172,5 +1382,230 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn managed_plugin_decisions_precedence_and_filtering() {
+        let sources = vec![
+            json!({"source": "userSettings", "settings": {"enabledPlugins": {"a@m": true}}}),
+            json!({"source": "projectSettings", "settings": {"enabledPlugins": {"b@m": false}}}),
+            json!({"source": "localSettings", "settings": {"enabledPlugins": {"c@m": true}}}),
+            json!({"source": "flag", "settings": {"enabledPlugins": {"d@m": true}}}),
+            json!({"source": "managed", "settings": {"enabledPlugins": {"e@m": true, "f@m": false, "g@m": true, "h@m": ["1.0.0"], "i@m": {}}}}),
+            json!({"source": "managed", "settings": {"enabledPlugins": {"e@m": false, "g@m": ["2.0.0"]}}}),
+        ];
+        assert_eq!(
+            Value::Object(managed_plugin_decisions(&sources)),
+            json!({"e@m": false, "f@m": false})
+        );
+        assert_eq!(Value::Object(managed_plugin_decisions(&[])), json!({}));
+        assert_eq!(
+            Value::Object(managed_plugin_decisions(&[
+                json!({"source": "managed"}),
+                json!({"source": "managed", "settings": {"enabledPlugins": ["x"]}}),
+                json!({"source": "managed", "settings": {"enabledPlugins": null}}),
+            ])),
+            json!({})
+        );
+        assert!(
+            org_decision_toggle_error("p@m", true)
+                .starts_with("p@m is required by your organization's managed settings")
+        );
+        assert!(
+            org_decision_toggle_error("p@m", false)
+                .starts_with("p@m is disabled by your organization's managed settings")
+        );
+    }
+
+    #[test]
+    fn managed_enabled_plugins_reads_file_tier_and_drop_ins() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("managed-settings.json"),
+            r#"{"enabledPlugins":{"req@m":true,"off@m":false}}"#,
+        )
+        .unwrap();
+        std::fs::create_dir(dir.path().join("managed-settings.d")).unwrap();
+        std::fs::write(
+            dir.path().join("managed-settings.d/10-override.json"),
+            r#"{"enabledPlugins":{"req@m":false,"added@m":true}}"#,
+        )
+        .unwrap();
+        let os = crate::managed_settings::OsPolicy::default();
+        let tier = crate::managed_settings::file_tier(&os, dir.path(), None);
+        let (ep, did_not_load) = crate::managed_settings::managed_enabled_plugins(&os, &tier);
+        assert!(did_not_load.is_empty());
+        let decisions = managed_plugin_decisions(&[json!({
+            "source": "managed",
+            "settings": { "enabledPlugins": ep.unwrap() }
+        })]);
+        assert_eq!(
+            Value::Object(decisions),
+            json!({"req@m": false, "off@m": false, "added@m": true})
+        );
+    }
+
+    #[test]
+    fn hooks_have_command_and_enrich_installed_has_command_hooks() {
+        assert!(hooks_have_command(&json!({
+            "hooks": {
+                "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo hi"}]}]
+            }
+        })));
+        assert!(!hooks_have_command(&json!({
+            "hooks": {
+                "PreToolUse": [{"hooks": [{"type": "http", "url": "https://example.com"}]}]
+            }
+        })));
+        // Depth cap: 7 levels deep is past HOOK_WALK_MAX_DEPTH (6).
+        let deep = json!({"a": {"b": {"c": {"d": {"e": {"f": {"g": {"type": "command", "command": "x"}}}}}}}});
+        assert!(!hooks_have_command(&deep));
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+
+        // 1. Plugin with userConfig + BOM-prefixed hooks/hooks.json command hook.
+        let p_hooks = root.join("p-hooks");
+        std::fs::create_dir_all(p_hooks.join(".claude-plugin")).unwrap();
+        std::fs::create_dir_all(p_hooks.join("hooks")).unwrap();
+        std::fs::write(
+            p_hooks.join(".claude-plugin/plugin.json"),
+            r#"{"userConfig":{"mode":{"options":["a"],"default":"a"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            p_hooks.join("hooks/hooks.json"),
+            "\u{feff}{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"./run.sh\"}]}]}}",
+        )
+        .unwrap();
+
+        // 2. Plugin with userConfig + inline hooks mixed inside an array.
+        let p_inline = root.join("p-inline");
+        std::fs::create_dir_all(p_inline.join(".claude-plugin")).unwrap();
+        std::fs::write(
+            p_inline.join(".claude-plugin/plugin.json"),
+            r#"{"userConfig":{"x":{"type":"string"}},"hooks":["missing.json",{"PreToolUse":[{"hooks":[{"type":"command","command":"true"}]}]}]}"#,
+        )
+        .unwrap();
+
+        // 3. Plugin with userConfig + traversal hook path (must be ignored).
+        std::fs::write(
+            root.join("outside.json"),
+            r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"evil"}]}]}}"#,
+        )
+        .unwrap();
+        let p_escape = root.join("p-escape");
+        std::fs::create_dir_all(p_escape.join(".claude-plugin")).unwrap();
+        std::fs::write(
+            p_escape.join(".claude-plugin/plugin.json"),
+            r#"{"userConfig":{"x":{"type":"string"}},"hooks":"../outside.json"}"#,
+        )
+        .unwrap();
+
+        // 4. Plugin WITHOUT userConfig + command hook (hasCommandHooks omitted).
+        let p_no_cfg = root.join("p-no-cfg");
+        std::fs::create_dir_all(p_no_cfg.join("hooks")).unwrap();
+        std::fs::write(
+            p_no_cfg.join("hooks/hooks.json"),
+            r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"./run.sh"}]}]}}"#,
+        )
+        .unwrap();
+
+        let enriched = enrich_installed(&[
+            json!({"name": "p-hooks", "path": p_hooks.to_str().unwrap()}),
+            json!({"name": "p-inline", "path": p_inline.to_str().unwrap()}),
+            json!({"name": "p-escape", "path": p_escape.to_str().unwrap()}),
+            json!({"name": "p-no-cfg", "path": p_no_cfg.to_str().unwrap()}),
+        ]);
+        assert_eq!(enriched[0].get("hasCommandHooks"), Some(&json!(true)));
+        assert_eq!(enriched[1].get("hasCommandHooks"), Some(&json!(true)));
+        assert_eq!(enriched[2].get("hasCommandHooks"), None);
+        assert_eq!(enriched[3].get("hasCommandHooks"), None);
+    }
+
+    #[test]
+    fn policy_entry_matching_and_stale_removal() {
+        let a = json!({"source": "github", "repo": "acme/a"});
+        let b =
+            json!({"source": "github", "repo": "acme/b", "headers": {"Authorization": "Bearer s"}});
+        let c = json!({"source": "url", "url": "https://example.com/marketplace.json"});
+        let list = json!([a, b, c]);
+
+        let exp_b = PolicyEntryExpectation {
+            kind: "github".into(),
+            label: "acme/b".into(),
+            header_keys: Some(vec!["Authorization".into()]),
+            has_headers_helper: Some(false),
+        };
+        assert!(policy_entry_matches(Some(&list), 1.0, &exp_b));
+        assert!(!policy_entry_matches(Some(&list), 0.0, &exp_b));
+        assert!(!policy_entry_matches(Some(&list), -1.0, &exp_b));
+        assert!(!policy_entry_matches(Some(&list), 1.5, &exp_b));
+        assert!(!policy_entry_matches(Some(&list), f64::INFINITY, &exp_b));
+
+        // Different headerKeys -> mismatch; omitted headerKeys -> match.
+        let exp_b_no_headers = PolicyEntryExpectation {
+            kind: "github".into(),
+            label: "acme/b".into(),
+            header_keys: Some(vec![]),
+            has_headers_helper: None,
+        };
+        assert!(!policy_entry_matches(Some(&list), 1.0, &exp_b_no_headers));
+        let exp_b_loose = PolicyEntryExpectation {
+            kind: "github".into(),
+            label: "acme/b".into(),
+            header_keys: None,
+            has_headers_helper: None,
+        };
+        assert!(policy_entry_matches(Some(&list), 1.0, &exp_b_loose));
+
+        // Legacy boolean row.
+        assert!(policy_entry_matches(
+            Some(&json!(true)),
+            0.0,
+            &PolicyEntryExpectation {
+                kind: "legacy".into(),
+                label: "true".into(),
+                header_keys: None,
+                has_headers_helper: None,
+            }
+        ));
+
+        // End-to-end remove_policy_marketplace_entry: repeat is a no-op.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join(".claude")).unwrap();
+        let file = root.join(".claude/settings.json");
+        std::fs::write(&file, json!({"blockedMarketplaces": [a, b, c]}).to_string()).unwrap();
+        let cwd = root.to_str().unwrap();
+
+        assert!(
+            remove_policy_marketplace_entry(
+                Scope::Project,
+                cwd,
+                PolicyList::Blocked,
+                1.0,
+                Some(&exp_b)
+            )
+            .unwrap()
+        );
+        let after_first: Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(after_first["blockedMarketplaces"], json!([a, c]));
+
+        // Second click at index 1 (now holding C) returns Ok(false) and leaves file untouched.
+        assert!(
+            !remove_policy_marketplace_entry(
+                Scope::Project,
+                cwd,
+                PolicyList::Blocked,
+                1.0,
+                Some(&exp_b)
+            )
+            .unwrap()
+        );
+        let after_second: Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(after_second["blockedMarketplaces"], json!([a, c]));
     }
 }

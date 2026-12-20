@@ -75,12 +75,20 @@ pub struct TabDrag {
     pub offset: Pt,
     /// The pointer now.
     pub pos: Pt,
+    /// The strip is a column (tab placement left / right): the tabs slide
+    /// along y, by the dragged tab's height.
+    pub vertical: bool,
 }
 
 impl TabDrag {
     /// How far the strip's tab at `idx` slides now.
     pub fn shift(&self, idx: usize) -> f32 {
-        tab_shift_for_reorder(idx, self.from, self.over, self.width)
+        let size = if self.vertical {
+            self.height
+        } else {
+            self.width
+        };
+        tab_shift_for_reorder(idx, self.from, self.over, size)
     }
 
     /// The clone's top-left (`left: x - offsetX, top: y - offsetY`).
@@ -101,6 +109,9 @@ enum Press {
     Resize {
         start_x: f32,
         start_w: f32,
+        /// `sign`: -1 for the right-docked column, whose handle is on its
+        /// left edge (a drag left widens it).
+        sign: f32,
         live: Option<f32>,
     },
 }
@@ -125,9 +136,16 @@ pub struct StripPointer {
     /// on the tab doesn't select it. Cleared by the next press.
     suppress_click: bool,
     rects: Vec<(String, Rect)>,
+    /// The strip is a column: a drag follows y.
+    vertical: bool,
 }
 
 impl StripPointer {
+    /// Whether the strip is a column (tab placement left / right).
+    pub fn set_vertical(&mut self, vertical: bool) {
+        self.vertical = vertical;
+    }
+
     /// The drawn tabs' boxes (the strip's prepaint).
     pub fn set_rects(&mut self, rects: Vec<(String, Rect)>) {
         self.rects = rects;
@@ -157,9 +175,16 @@ impl StripPointer {
 
     /// The left button went down on a label handle, the labels `width` wide.
     pub fn press_resize(&mut self, x: f32, width: f32) {
+        self.press_resize_signed(x, width, 1.);
+    }
+
+    /// [`Self::press_resize`] with the drag's direction (`sign`): -1 for
+    /// the right-docked column's handle.
+    pub fn press_resize_signed(&mut self, x: f32, width: f32, sign: f32) {
         self.press = Some(Press::Resize {
             start_x: x,
             start_w: width,
+            sign,
             live: None,
         });
     }
@@ -167,18 +192,30 @@ impl StripPointer {
     /// The pointer moved to `pos` over the strip `tabs`; whether what the
     /// strip draws changed.
     pub fn moved(&mut self, pos: Pt, tabs: &[String]) -> bool {
+        // Axis-agnostic, as the TS feeds `{left: r.top, width: r.height}`
+        // to the same helper for the column.
+        let vertical = self.vertical;
         let rects: Vec<Option<(f32, f32)>> = tabs
             .iter()
-            .map(|t| self.rect_of(t).map(|r| (r.left, r.width)))
+            .map(|t| {
+                self.rect_of(t).map(|r| {
+                    if vertical {
+                        (r.top, r.height)
+                    } else {
+                        (r.left, r.width)
+                    }
+                })
+            })
             .collect();
         match &mut self.press {
             None => false,
             Some(Press::Resize {
                 start_x,
                 start_w,
+                sign,
                 live,
             }) => {
-                let w = (*start_w + (pos.0 - *start_x))
+                let w = (*start_w + *sign * (pos.0 - *start_x))
                     .clamp(TAB_LABEL_MIN as f32, TAB_LABEL_MAX as f32);
                 *live = Some(w);
                 true
@@ -200,11 +237,16 @@ impl StripPointer {
                 *drag = Some(TabDrag {
                     id: id.clone(),
                     from: *from,
-                    over: compute_reorder_over_idx(&rects, *from, pos.0),
+                    over: compute_reorder_over_idx(
+                        &rects,
+                        *from,
+                        if vertical { pos.1 } else { pos.0 },
+                    ),
                     width: rect.width,
                     height: rect.height,
                     offset: (start.0 - rect.left, start.1 - rect.top),
                     pos,
+                    vertical,
                 });
                 true
             }

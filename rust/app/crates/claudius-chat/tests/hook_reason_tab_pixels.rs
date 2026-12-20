@@ -168,6 +168,8 @@ impl Stage {
             .update_window(self.handle, |_, window, _| {
                 probe::all(window)
                     .into_iter()
+                    // The opened reason scroller shares the pill ID prefix.
+                    .filter(|s| s.role() == Some(gpui_kit::Role::Button))
                     .filter(|s| s.path.last().is_some_and(|l| l.starts_with("pill-")))
                     .filter_map(|s| s.bounds)
                     .collect::<Vec<_>>()

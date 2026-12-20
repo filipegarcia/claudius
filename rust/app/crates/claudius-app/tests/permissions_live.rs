@@ -127,10 +127,19 @@ fn the_permissions_page_runs_over_the_in_process_engine() {
     let t0 = Instant::now();
     loop {
         settle(cx);
-        if cx.read(|cx| shell.read(cx).state().active_workspace().is_some()) {
+        // The first permissions read needs the session created by the startup chat.
+        if cx.read(|cx| {
+            shell.read(cx).live_chat().is_some_and(|chat| {
+                let state = chat.state();
+                state.ready && !state.replaying && state.session_id.is_some()
+            })
+        }) {
             break;
         }
-        assert!(t0.elapsed() < LIMIT, "timed out waiting for the workspace");
+        assert!(
+            t0.elapsed() < LIMIT,
+            "timed out waiting for the startup chat"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
     // Off the route there's no page.

@@ -3,7 +3,7 @@
 //! `rust/scripts/keyboard-scrollers-golden.mjs`) in a headless window under
 //! gpui-kit's `Root` (its Tab / Shift-Tab, as the app's windows): a box
 //! that opts in with `keyboard_scroll` is a tab stop while it overflows and
-//! holds nothing focusable, its keys scroll it by Chromium's steps, a key it
+//! holds no other Tab stop, its keys scroll it by Chromium's steps, a key it
 //! can't take goes on to the area around it, and Tab's ring is drawn on it.
 //! macOS (the CoreText text system, as the pages' view tests).
 
@@ -74,6 +74,7 @@ enum Case {
     Fits,
     /// A button half way down.
     Button,
+    BareButton,
     /// A text field half way down (`scroll::field`).
     Field,
     /// A disabled button the page leaves unfocusable (`<button disabled>`).
@@ -243,6 +244,10 @@ impl Page {
             Case::Button => s(
                 Way::Y,
                 middle(Page::button("inner", &self.inner).a11y().into_any_element()),
+            ),
+            Case::BareButton => s(
+                Way::Y,
+                middle(Page::button("inner", &self.inner).into_any_element()),
             ),
             Case::Field => s(
                 Way::Y,
@@ -588,10 +593,6 @@ fn tab_and_shift_tab_reach_a_box_as_in_chromium() {
     for row in rows {
         let (name, forward, back) = (row[1].as_str(), row[2].as_str(), row[3].as_str());
         let (forward, back) = match name {
-            // GPUI keeps an element's `tab_stop(false)` to itself, so the
-            // toolkit counts a focusable child that is no stop
-            // (`tabindex="-1"`) as one: the box is no stop beside it.
-            "minus1" => ("after", "before"),
             // GPUI lays the box out on the device's pixels: 0.02 px of
             // overflow is none at 2x (0.4 px is half a pixel).
             "over002" => ("after", "before"),
@@ -601,6 +602,17 @@ fn tab_and_shift_tab_reach_a_box_as_in_chromium() {
         let mut ui = case(&mut app, Case::of(name));
         assert_eq!(ui.tab_from("before", "tab"), forward, "{name}: Tab");
         assert_eq!(ui.tab_from("after", "shift-tab"), back, "{name}: Shift-Tab");
+    }
+}
+
+#[test]
+fn bare_button_changes_the_scroller_stop_in_both_directions() {
+    let mut app = app();
+    let mut ui = case(&mut app, Case::BareButton);
+    for (enabled, target) in [(true, "inner"), (false, "s"), (true, "inner")] {
+        ui.set(|page| page.inner = page.inner.clone().tab_stop(enabled));
+        assert_eq!(ui.tab_from("before", "tab"), target);
+        assert_eq!(ui.tab_from("after", "shift-tab"), target);
     }
 }
 

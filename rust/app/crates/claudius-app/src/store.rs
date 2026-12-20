@@ -5,6 +5,8 @@
 //!
 //! - `claudius.focusMode` (`useFocusMode.ts`): `off`, `focus` or `zen`
 //!   (`1` from an older build reads as focus; anything else, off).
+//! - `claudius.tabPlacement` (`useTabPlacement.ts`): `left` or `right`;
+//!   absent (or anything else) is the top.
 //! - `claudius.workspace.lastPath` (`workspace-route-memory.ts`): a JSON
 //!   object from workspace id to the last pathname under it, without the
 //!   `/<id>` prefix (`""` for the chat, `"/git"`).
@@ -24,6 +26,7 @@ use crate::route::{Route, WorkspacePage};
 
 pub const FOCUS_KEY: &str = "claudius.focusMode";
 pub const LAST_PATH_KEY: &str = "claudius.workspace.lastPath";
+pub const TAB_PLACEMENT_KEY: &str = "claudius.tabPlacement";
 pub const WHATS_NEW_LAST_SEEN_KEY: &str = claudius_release_notes::LAST_SEEN_KEY;
 pub const WHATS_NEW_PREVIOUS_SEEN_KEY: &str = claudius_release_notes::PREVIOUS_SEEN_KEY;
 
@@ -129,6 +132,22 @@ impl LocalStore {
     /// `write(level)`.
     pub fn set_focus(&mut self, level: FocusLevel) {
         self.set(FOCUS_KEY, level.as_str());
+    }
+
+    // ---- tab placement --------------------------------------------------
+
+    /// `readSnapshot()` (`useTabPlacement.ts`).
+    pub fn tab_placement(&self) -> crate::tabs::TabPlacement {
+        crate::tabs::TabPlacement::parse(self.get(TAB_PLACEMENT_KEY))
+    }
+
+    /// `setPlacement(next)`: the default removes the key.
+    pub fn set_tab_placement(&mut self, placement: crate::tabs::TabPlacement) {
+        if placement == crate::tabs::TabPlacement::Top {
+            self.remove(TAB_PLACEMENT_KEY);
+        } else {
+            self.set(TAB_PLACEMENT_KEY, placement.as_str());
+        }
     }
 
     // ---- what's new last-seen version -------------------------------------

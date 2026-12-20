@@ -282,7 +282,17 @@
 +                }
                  TabStopOperation::Group(tab_index) => self.begin_group(*tab_index),
                  TabStopOperation::GroupEnd => self.end_group(),
-@@ -221,9 +285,10 @@
+@@ -199,2 +263,9 @@
++    pub(crate) fn has_stop_since(&self, start: usize, except: Option<&FocusHandle>) -> bool {
++        self.insertion_history[start..]
++            .iter()
++            .filter_map(TabStopOperation::focus_handle)
++            .any(|handle| handle.tab_stop && except.is_none_or(|own| own.id != handle.id))
++    }
++
+     pub(crate) fn tab_stop_count(&self) -> usize {
+         self.by_id.values().filter(|node| node.tab_stop).count()
+@@ -221,9 +292,10 @@
      use sum_tree::SeekTarget;
  
 -    use crate::tab_stop::{TabStopNode, TabStopPath};
@@ -294,31 +304,31 @@
 +        max_rank: TabStopRank,
          max_path: TabStopPath,
          pub tab_stops: usize,
-@@ -236,4 +301,5 @@
+@@ -236,4 +308,5 @@
              TabStopOrderNodeSummary {
                  max_index: 0,
 +                max_rank: TabStopRank::default(),
                  max_path: TabStopPath::default(),
                  tab_stops: 0,
-@@ -243,4 +309,5 @@
+@@ -243,4 +316,5 @@
          fn add_summary(&mut self, summary: &Self) {
              self.max_index = summary.max_index;
 +            self.max_rank = summary.max_rank;
              self.max_path = summary.max_path.clone();
              self.tab_stops += summary.tab_stops;
-@@ -262,4 +329,5 @@
+@@ -262,4 +336,5 @@
              TabStopOrderNodeSummary {
                  max_index: self.node_insertion_index,
 +                max_rank: self.rank,
                  max_path: self.path.clone(),
                  tab_stops: if self.tab_stop { 1 } else { 0 },
-@@ -293,4 +361,5 @@
+@@ -293,4 +368,5 @@
          ) {
              self.node_insertion_index = summary.max_index;
 +            self.rank = summary.max_rank;
              self.path = summary.max_path.clone();
          }
-@@ -303,10 +372,6 @@
+@@ -303,10 +379,6 @@
              _: <TabStopOrderNodeSummary as sum_tree::Summary>::Context<'_>,
          ) -> std::cmp::Ordering {
 -            Iterator::cmp(self.path.0.iter(), cursor_location.path.0.iter()).then(
@@ -348,7 +358,7 @@
 +            range.start.tab_handle_index,
          );
  
-@@ -4728,4 +4733,29 @@
+@@ -4728,4 +4733,35 @@
              result
          }
 +    }
@@ -360,6 +370,12 @@
 +    /// document's order. Valid for the frame it was taken in.
 +    pub fn tab_stop_anchor(&self) -> TabStopAnchor {
 +        TabStopAnchor(self.next_frame.tab_stops.anchor())
++    }
++
++    /// Whether a Tab stop other than `except` was painted since this frame's
++    /// anchor. Includes reused paint and uses paint order even for anchored stops.
++    pub fn has_tab_stop_since(&self, anchor: TabStopAnchor, except: Option<&FocusHandle>) -> bool {
++        self.next_frame.tab_stops.has_stop_since(anchor.0, except)
 +    }
 +
 +    /// Executes the given closure with its tab stops ordered at `anchor`

@@ -380,11 +380,6 @@ impl Element for FocusField {
         window: &mut Window,
         cx: &mut App,
     ) {
-        // A field takes Tab: a keyboard scroller around it is no stop
-        // (`crate::scroller`).
-        if crate::scroller::counting() {
-            crate::scroller::found();
-        }
         self.child.prepaint(window, cx);
     }
 

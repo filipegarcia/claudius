@@ -744,7 +744,8 @@ fn cases() -> Vec<Case> {
             keys: vec![Key {
                 key: "maxEffortLevel",
                 search: "maxEffortLevel",
-                shown: &["maxEffortLevel"],
+                // Search includes descriptions. The locked row explains the cap.
+                shown: &["maxEffortLevel", "lockedEffortLevel"],
                 section: "Thinking & effort",
                 // :78-85
                 control: Control::Select(&["Default", "low", "medium", "high", "xhigh", "max"]),

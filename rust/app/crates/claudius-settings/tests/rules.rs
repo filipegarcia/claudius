@@ -44,6 +44,10 @@ fn an_empty_query_shows_every_section_and_no_banner() {
     assert!(v.editor && v.theme && v.previews && v.chat_size && v.link_target);
     assert!(v.updater && v.shortcuts && v.rate_limit && v.context && v.resume_summary);
     assert!(v.goal_banner && v.backup && v.file_permissions && v.worktree);
+    assert!(v.layout);
+    // The Layout section answers a search for where the tabs dock.
+    assert!(visibility("tab placement", false, true).layout);
+    assert!(!visibility("tab placement", false, true).goal_banner);
     assert!(v.model_ui.model && v.model_ui.cli_theme && v.model_ui.output_style);
     assert!(v.model_ui.status_line);
     assert!(v.memory.auto_memory && v.memory.auto_dream);

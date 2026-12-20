@@ -1,0 +1,286 @@
+//! Tab placement (`useTabPlacement.ts`, `SessionTabs.tsx`'s `placement`):
+//! the session tabs docked above the chat or as a column on its left or
+//! right, in a headless GPUI window over the bundled fixture. The choice
+//! lives in the store under `claudius.tabPlacement`, and switches from the
+//! strip's right-click menu. In the column every tab is drawn (it scrolls,
+//! nothing hides behind the chevron), a drag reorders along y, and one
+//! handle on the edge facing the chat resizes the labels.
+//! macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::Arc;
+
+use claudius_app::data::ShellData;
+use claudius_app::fixture::FixtureShellData;
+use claudius_app::shell::{Appearance, Shell};
+use claudius_app::store::{LocalStore, TAB_PLACEMENT_KEY};
+use claudius_app::tabs::{TabPlacement, VERTICAL_CHROME_PX};
+use claudius_gpui_theme::ThemeName;
+use claudius_ui_driver::Drive as _;
+use gpui::{Entity, TestAppContext, VisualTestContext, point, px, size};
+
+const W1: &str = "wks_3f2a9c81d0e4";
+const WIDTH: f32 = 1440.;
+
+fn app() -> TestAppContext {
+    let cx = claudius_ui_driver::app();
+    cx.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    cx
+}
+
+fn open_with(
+    app: &mut TestAppContext,
+    store: LocalStore,
+) -> (Arc<FixtureShellData>, Entity<Shell>, &mut VisualTestContext) {
+    let data = Arc::new(FixtureShellData::builtin());
+    let dyn_data: Arc<dyn ShellData> = data.clone();
+    let (shell, cx) = claudius_ui_driver::open(app, size(px(WIDTH), px(900.)), |window, cx| {
+        Shell::with_store(
+            dyn_data,
+            Appearance::Fixed(ThemeName::Dark),
+            store,
+            window,
+            cx,
+        )
+    });
+    (data, shell, cx)
+}
+
+fn open(
+    app: &mut TestAppContext,
+) -> (Arc<FixtureShellData>, Entity<Shell>, &mut VisualTestContext) {
+    open_with(app, LocalStore::in_memory())
+}
+
+fn placement(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> TabPlacement {
+    cx.read(|cx| shell.read(cx).tab_placement())
+}
+
+fn stored(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.read(|cx| {
+        shell
+            .read(cx)
+            .store()
+            .get(TAB_PLACEMENT_KEY)
+            .map(str::to_owned)
+    })
+}
+
+fn set(shell: &Entity<Shell>, cx: &mut VisualTestContext, p: TabPlacement) {
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.set_tab_placement(p, cx)));
+    cx.settle();
+}
+
+fn tabs(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
+    cx.read(|cx| {
+        let s = shell.read(cx).state();
+        let ws = s.active_workspace().unwrap().id.clone();
+        s.strip(&ws).unwrap().tabs().to_vec()
+    })
+}
+
+#[test]
+fn the_tabs_dock_above_left_or_right_of_the_chat_and_the_choice_is_stored() {
+    let mut app = app();
+    let (_, shell, cx) = open(&mut app);
+    // The default: the strip above the chat, nothing stored.
+    assert_eq!(placement(&shell, cx), TabPlacement::Top);
+    assert_eq!(stored(&shell, cx), None);
+    let strip = cx.bounds("session-tabs");
+    assert_eq!(strip.size.height, px(36.));
+    let n = tabs(&shell, cx).len();
+    assert!(n >= 4, "{n}");
+    assert_eq!(cx.bounds("tab-0").origin.y, cx.bounds("tab-1").origin.y);
+
+    // Left: a column as wide as the labels plus their chrome, where the
+    // strip started; the tabs stack, each 32 px high and as wide as it.
+    set(&shell, cx, TabPlacement::Left);
+    assert_eq!(stored(&shell, cx).as_deref(), Some("left"));
+    assert!(!cx.drawn("session-tabs"));
+    let col = cx.bounds("session-tabs-left");
+    assert_eq!(col.size.width, px(180. + VERTICAL_CHROME_PX));
+    assert_eq!(col.origin.x, strip.origin.x);
+    assert_eq!(col.origin.y, strip.origin.y);
+    assert!(col.size.height > px(800.), "{col:?}");
+    for i in 0..n {
+        let t = cx.bounds(&format!("tab-{i}"));
+        assert_eq!(t.size.height, px(32.), "tab {i}");
+        assert_eq!(t.origin.x, col.origin.x, "tab {i}");
+        assert_eq!(t.origin.y, col.origin.y + px(32. * i as f32), "tab {i}");
+        // No per-tab resize handle: the column has one.
+        assert!(!cx.drawn(&format!("tab-resize-{i}")));
+    }
+    // Nothing hides behind a chevron, and `+` follows the last tab.
+    assert!(cx.read(|cx| shell.read(cx).hidden_tabs().is_empty()));
+    assert!(!cx.drawn("tabs-overflow"));
+    let plus = cx.bounds("tabs-new");
+    assert_eq!(plus.origin.y, col.origin.y + px(32. * n as f32));
+    assert_eq!(plus.size.width + px(1.), col.size.width, "less the border");
+    // "Close all" sits in the footer, at the column's bottom.
+    let close_all = cx.bounds("tabs-close-all");
+    assert_eq!(close_all.bottom(), col.bottom());
+
+    // Right: the same column against the window's right edge.
+    set(&shell, cx, TabPlacement::Right);
+    assert_eq!(stored(&shell, cx).as_deref(), Some("right"));
+    assert!(!cx.drawn("session-tabs-left"));
+    let col = cx.bounds("session-tabs-right");
+    assert_eq!(col.right(), px(WIDTH));
+    assert_eq!(col.size.width, px(180. + VERTICAL_CHROME_PX));
+    assert!(cx.bounds("tab-0").origin.x > strip.origin.x);
+
+    // Back on top: the key is removed (the default isn't stored).
+    set(&shell, cx, TabPlacement::Top);
+    assert_eq!(stored(&shell, cx), None);
+    assert_eq!(cx.bounds("session-tabs"), strip);
+}
+
+#[test]
+fn a_stored_placement_is_read_at_launch() {
+    let mut app = app();
+    let mut store = LocalStore::in_memory();
+    store.set(TAB_PLACEMENT_KEY, "left");
+    let (_, shell, cx) = open_with(&mut app, store);
+    assert_eq!(placement(&shell, cx), TabPlacement::Left);
+    assert!(cx.drawn("session-tabs-left"));
+    // An unknown value is the top.
+    let mut app = self::app();
+    let mut store = LocalStore::in_memory();
+    store.set(TAB_PLACEMENT_KEY, "bottom");
+    let (_, shell, cx) = open_with(&mut app, store);
+    assert_eq!(placement(&shell, cx), TabPlacement::Top);
+    assert!(cx.drawn("session-tabs"));
+}
+
+#[test]
+fn the_strip_s_right_click_menu_switches_the_placement() {
+    let mut app = app();
+    let (_, shell, cx) = open(&mut app);
+    assert!(!cx.drawn("tab-menu"));
+    // Over a tab: its actions, then the placement switch.
+    cx.right_click("tab-1");
+    assert!(cx.drawn("tab-menu"));
+    assert!(cx.drawn("tab-menu-pin"));
+    assert!(cx.drawn("tab-menu-close"));
+    let id = tabs(&shell, cx)[1].clone();
+    assert_eq!(
+        cx.read(|cx| shell.read(cx).tab_menu().and_then(|m| m.tab.clone())),
+        Some(id)
+    );
+    cx.click("tab-menu-placement-left");
+    assert!(!cx.drawn("tab-menu"));
+    assert_eq!(placement(&shell, cx), TabPlacement::Left);
+    assert!(cx.drawn("session-tabs-left"));
+    // Over the empty column (below `+`): the switch alone.
+    let col = cx.bounds("session-tabs-left");
+    cx.right_click(point(col.center().x, col.origin.y + px(500.)));
+    assert!(cx.drawn("tab-menu"));
+    assert!(!cx.drawn("tab-menu-pin"));
+    assert!(!cx.drawn("tab-menu-close"));
+    // The current one closes the menu and changes nothing.
+    cx.click("tab-menu-placement-left");
+    assert!(!cx.drawn("tab-menu"));
+    assert_eq!(placement(&shell, cx), TabPlacement::Left);
+    // Escape closes it; so does a press outside it.
+    cx.right_click("tab-0");
+    assert!(cx.drawn("tab-menu"));
+    cx.press("escape");
+    assert!(!cx.drawn("tab-menu"));
+    cx.right_click("tab-0");
+    assert!(cx.drawn("tab-menu"));
+    cx.pointer_down(point(px(900.), px(600.)));
+    cx.pointer_up(point(px(900.), px(600.)));
+    assert!(!cx.drawn("tab-menu"));
+    // Near the window's corner the menu stays inside it.
+    cx.right_click("tab-0");
+    cx.click("tab-menu-placement-right");
+    let col = cx.bounds("session-tabs-right");
+    cx.right_click(point(col.right() - px(3.), px(895.)));
+    let menu = cx.bounds("tab-menu");
+    assert!(menu.right() <= px(WIDTH), "{menu:?}");
+    assert!(menu.bottom() <= px(900.), "{menu:?}");
+    // The tab's rows act on the tab the menu opened over.
+    cx.press("escape");
+    let before = tabs(&shell, cx);
+    cx.right_click("tab-2");
+    cx.click("tab-menu-close");
+    let mut want = before.clone();
+    want.remove(2);
+    assert_eq!(tabs(&shell, cx), want);
+}
+
+#[test]
+fn a_tab_dragged_down_the_column_reorders_it() {
+    let mut app = app();
+    let (data, shell, cx) = open(&mut app);
+    set(&shell, cx, TabPlacement::Left);
+    let before = tabs(&shell, cx);
+    let t2 = cx.bounds("tab-2");
+    let t4 = cx.bounds("tab-4");
+    cx.pointer_down(t2.center());
+    cx.pointer_move(t2.center() + point(px(0.), px(6.)));
+    let d = cx.read(|cx| shell.read(cx).tab_drag().cloned()).unwrap();
+    assert!(d.vertical);
+    assert_eq!((d.from, d.over), (2, 2));
+    // Past tab 4's middle: it would land at 4, and tabs 3 and 4 slide up
+    // by the dragged tab's height.
+    let over = point(t4.center().x, t4.origin.y + t4.size.height * 0.75);
+    cx.pointer_move(over);
+    let d = cx.read(|cx| shell.read(cx).tab_drag().cloned()).unwrap();
+    assert_eq!(d.over, 4);
+    assert_eq!(
+        (0..6).map(|i| d.shift(i)).collect::<Vec<_>>(),
+        [0., 0., 0., -32., -32., 0.]
+    );
+    // A sideways move along the column changes nothing: y decides.
+    cx.pointer_move(over + point(px(400.), px(0.)));
+    assert_eq!(
+        cx.read(|cx| shell.read(cx).tab_drag().map(|d| d.over)),
+        Some(4)
+    );
+    cx.pointer_up(over);
+    let mut want = before.clone();
+    let moved = want.remove(2);
+    want.insert(4, moved);
+    assert_eq!(tabs(&shell, cx), want);
+    assert_eq!(data.snapshot().open_tabs[W1].tabs, want);
+}
+
+#[test]
+fn the_column_s_handle_resizes_it_from_the_edge_facing_the_chat() {
+    let mut app = app();
+    let (data, shell, cx) = open(&mut app);
+    let width = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).label_width());
+    // Docked left the handle is on the right edge: a drag right widens.
+    set(&shell, cx, TabPlacement::Left);
+    let col = cx.bounds("session-tabs-left");
+    let h = cx.bounds("tabs-column-resize");
+    // (`-right-0.5`, 4 px wide: centered on the border's inner edge.)
+    assert_eq!(h.center().x, col.right() - px(1.));
+    cx.pointer_down(h.center());
+    cx.pointer_move(h.center() + point(px(60.), px(0.)));
+    assert_eq!(width(cx), 240.);
+    assert_eq!(
+        cx.bounds("session-tabs-left").size.width,
+        px(240. + VERTICAL_CHROME_PX)
+    );
+    assert_eq!(data.snapshot().open_tabs[W1].label_max_width, 180.);
+    cx.pointer_up(h.center() + point(px(60.), px(0.)));
+    assert_eq!(data.snapshot().open_tabs[W1].label_max_width, 240.);
+    // Docked right it is on the left edge: a drag left widens.
+    set(&shell, cx, TabPlacement::Right);
+    let col = cx.bounds("session-tabs-right");
+    let h = cx.bounds("tabs-column-resize");
+    assert_eq!(h.center().x, col.origin.x + px(1.));
+    cx.pointer_down(h.center());
+    cx.pointer_move(h.center() - point(px(40.), px(0.)));
+    assert_eq!(width(cx), 280.);
+    cx.pointer_move(h.center() + point(px(200.), px(0.)));
+    assert_eq!(width(cx), 60., "clamped");
+    cx.pointer_up(h.center() + point(px(200.), px(0.)));
+    assert_eq!(data.snapshot().open_tabs[W1].label_max_width, 60.);
+    // The top strip's labels follow the same width.
+    set(&shell, cx, TabPlacement::Top);
+    assert_eq!(width(cx), 60.);
+}

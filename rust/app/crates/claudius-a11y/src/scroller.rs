@@ -54,16 +54,9 @@
 //! - when it stops being a stop while it holds the focus, GPUI drops the
 //!   focus (the element no longer tracks it): the window's focus-lost
 //!   fallback takes it, the shell's root in the app, as Chromium's body;
-//! - what is focusable inside is what the toolkit sees while it lays the
-//!   box out ([`found`]): a wrapped element ([`crate::A11yExtra`]) that is
-//!   focusable (one that is `a11y_disabled` too, as an `aria-disabled`
-//!   button is; a disabled control a page leaves unfocusable, as
-//!   `<button disabled>`, isn't; and a `tab_stop(false)` one counts, where
-//!   `tabindex="-1"` doesn't: GPUI keeps that flag to itself), a
-//!   [`crate::scroll::field`], or another keyboard scroller that is a stop.
-//!   A focusable element outside those (a bare `pressable` chain, a
-//!   gpui-base control, an unwrapped field) is not seen, so the box stays a
-//!   stop beside it;
+//! - GPUI registers Tab stops during paint. Each box checks the stops
+//!   painted inside it, excluding itself. Nested boxes settle from the
+//!   inside out as each change requests another frame;
 //! - the chain goes on only through the scroll areas the toolkit knows
 //!   ([`crate::FocusScroll::scroll_focus_into_view`] and other keyboard
 //!   scrollers).
@@ -73,7 +66,7 @@
 //! the window draws it before the next key reaches it (gpui-pre
 //! `window.rs` ~6294).
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 use gpui_kit::{
@@ -306,44 +299,4 @@ impl State {
             window.defer(cx, |window, _| window.refresh());
         }
     }
-}
-
-thread_local! {
-    /// One entry per keyboard scroller being laid out, outermost first:
-    /// whether something inside it takes Tab.
-    static COUNT: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
-}
-
-/// A keyboard scroller's count of what takes Tab inside it, while its
-/// children are laid out (prepaint); popped when dropped, also when the
-/// layout unwinds.
-pub(crate) struct Counting(());
-
-impl Counting {
-    pub(crate) fn begin() -> Counting {
-        COUNT.with(|c| c.borrow_mut().push(false));
-        Counting(())
-    }
-
-    /// Whether something inside took Tab.
-    pub(crate) fn end(self) -> bool {
-        COUNT.with(|c| c.borrow().last().copied().unwrap_or(false))
-    }
-}
-
-impl Drop for Counting {
-    fn drop(&mut self) {
-        COUNT.with(|c| c.borrow_mut().pop());
-    }
-}
-
-/// Whether a keyboard scroller is being laid out around the caller.
-pub(crate) fn counting() -> bool {
-    COUNT.with(|c| !c.borrow().is_empty())
-}
-
-/// Something that takes Tab is laid out here: every keyboard scroller
-/// around it holds it.
-pub(crate) fn found() {
-    COUNT.with(|c| c.borrow_mut().iter_mut().for_each(|f| *f = true));
 }

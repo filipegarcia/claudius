@@ -100,3 +100,81 @@ test.describe("git file window", () => {
     await expect(page.getByText("No file specified.")).toBeVisible();
   });
 });
+
+test.describe("Git resize handles", () => {
+  test.beforeEach(async ({ page }) => {
+    const ws = await claudiusWorkspaceId(page);
+    await stubGit(page, ws);
+    await page.goto(`/${ws}/git`);
+    await expect(page.getByTestId("git-panel-resizer")).toBeVisible();
+  });
+
+  test("chorded drags lose capture on the first release in Chromium 147", async ({ page }) => {
+    const mouse = page.mouse;
+    // Keep Chromium's browser menu out of the gesture. Electron's native
+    // context menu needs its own check (U12g3b).
+    await page.evaluate(() => document.addEventListener("contextmenu", e => e.preventDefault()));
+    for (const [label, first, second, release] of [
+      ["Resize changes panel", "left", "right", "left"],
+      ["Resize commit box", "left", "middle", "middle"],
+      ["Resize console", "middle", "left", "left"],
+    ] as const) {
+      if (label === "Resize console") await page.getByTestId("git-console-toggle").click();
+      const handle = page.getByRole("separator", { name: label });
+      await expect(handle).toBeVisible();
+      const box = (await handle.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const panel = label === "Resize changes panel";
+      const move = (d: number) => mouse.move(panel ? x + d : x, panel ? y : y - d);
+      const delta = async () => {
+        const now = (await handle.boundingBox())!;
+        return Math.round(panel ? now.x - box.x : box.y - now.y);
+      };
+      await move(0);
+      await mouse.down({ button: first });
+      await move(12);
+      await expect.poll(delta).toBe(12);
+      await handle.evaluate(el => el.addEventListener("lostpointercapture", event => {
+        el.setAttribute("data-lost-buttons", String((event as PointerEvent).buttons));
+      }, { once: true }));
+      await mouse.down({ button: second });
+      await move(36);
+      await expect.poll(delta).toBe(36);
+      await mouse.up({ button: release });
+      const remaining = release === first ? second : first;
+      await move(60);
+      await mouse.up({ button: remaining });
+      await expect(handle).toHaveAttribute("data-lost-buttons", { left: "1", right: "2", middle: "4" }[remaining]);
+      expect(await delta()).toBe(36);
+    }
+  });
+
+  test("a chord arriving from outside cannot start a resize", async ({ page }) => {
+    const seam = page.getByTestId("git-panel-resizer");
+    const box = (await seam.boundingBox())!;
+    const y = box.y + 20;
+    await page.mouse.move(box.x + 60, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 2, y);
+    await page.mouse.down({ button: "middle" });
+    await page.mouse.move(box.x + 40, y);
+    await page.mouse.up({ button: "middle" });
+    await page.mouse.up();
+    expect((await seam.boundingBox())!.x).toBe(box.x);
+  });
+
+  test("a captured second release outside the seam resets the panel", async ({ page }) => {
+    const seam = page.getByTestId("git-panel-resizer");
+    const box = (await seam.boundingBox())!;
+    const x = box.x + 2;
+    const y = box.y + 20;
+    await page.mouse.click(x, y);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.move(x + 50, y);
+    await expect.poll(async () => (await seam.boundingBox())!.x).toBe(box.x + 50);
+    await page.mouse.move(x + 50, box.y - 10);
+    await page.mouse.up({ clickCount: 2 });
+    await expect.poll(async () => (await seam.boundingBox())!.x).toBe(box.x);
+  });
+});

@@ -1186,6 +1186,28 @@ impl Shell {
         self.run(effects, cx);
     }
 
+    /// `useTabPlacement().placement`: where the session tabs dock, read
+    /// from the store as `readSnapshot` reads `localStorage`.
+    pub fn tab_placement(&self) -> crate::tabs::TabPlacement {
+        self.store.tab_placement()
+    }
+
+    /// `setPlacement(next)`: stored, and every reader (the strip, its
+    /// right-click menu, the Settings page's Layout section) follows. The
+    /// column hides no tab (it scrolls), so the fit is recomputed.
+    pub fn set_tab_placement(
+        &mut self,
+        placement: crate::tabs::TabPlacement,
+        cx: &mut Context<Self>,
+    ) {
+        self.chrome.tab_menu = None;
+        self.overflow_open = false;
+        self.store.set_tab_placement(placement);
+        self.refit();
+        self.sync_settings(cx);
+        cx.notify();
+    }
+
     /// Opens or closes the hidden tabs' menu.
     pub fn toggle_overflow(&mut self, cx: &mut Context<Self>) {
         self.overflow_open = !self.overflow_open;
@@ -1481,6 +1503,9 @@ impl Shell {
                     this.sync_settings(cx);
                     cx.notify();
                 }
+                crate::settings::SettingsEvent::TabPlacement(placement) => {
+                    this.set_tab_placement(*placement, cx);
+                }
                 crate::settings::SettingsEvent::LinkTarget(target) => {
                     this.store.set(crate::link_target::STORAGE_KEY, target);
                     crate::link_target::set_from_raw(target, cx);
@@ -1557,6 +1582,7 @@ impl Shell {
         let theme = self.theme;
         let previews = self.store.get("claudius.showPreviews") != Some("false");
         let goal_banner_shown = self.store.get("claudius.goalBannerHidden") != Some("1");
+        let tab_placement = self.store.tab_placement();
         let (chat_col, chat_text) = self.stored_chat_size();
         let rate_limit_pct = self
             .store
@@ -1610,6 +1636,7 @@ impl Shell {
             s.set_editor(editor.clone(), cx);
             s.set_link_target(link_target.clone(), cx);
             s.set_goal_banner_shown(goal_banner_shown, cx);
+            s.set_tab_placement(tab_placement, cx);
             s.set_resume_summary_shown(resume_summary_shown, cx);
             s.set_context_pct(context_pct, cx);
             s.set_rate_limit_pct(rate_limit_pct, cx);
@@ -1994,6 +2021,12 @@ impl Shell {
 
     /// Recomputes the hidden tabs; whether they changed.
     pub(crate) fn refit(&mut self) -> bool {
+        // The column scrolls: no tab hides behind the chevron.
+        if self.tab_placement().vertical() {
+            let changed = !self.hidden.is_empty();
+            self.hidden.clear();
+            return changed;
+        }
         let (tabs, active) = match self.state.chat_workspace() {
             Some(ws) => match self.state.strip(&ws.id) {
                 Some(s) => (s.tabs().to_vec(), s.active().map(str::to_owned)),

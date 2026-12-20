@@ -975,11 +975,20 @@ fn tab_walks_a_cards_controls_and_enter_and_space_toggle_them() {
     press(cx, "enter");
     assert_eq!(actions(cx), 1, "the path link");
 
-    // 3. "Open" in the input, then 4. the result's Show more.
+    // 3. "Open" in the input, then 4. the overflowing result and 5. Show more.
     cx.simulate_keystrokes("tab");
     settle(cx);
     press(cx, "enter");
     assert_eq!(actions(cx), 2, "Open");
+    cx.simulate_keystrokes("tab");
+    settle(cx);
+    let result_y =
+        |cx: &mut VisualTestContext| cx.debug_bounds("tool-call-result-text").unwrap().origin.y;
+    let top = result_y(cx);
+    press(cx, "down");
+    assert_eq!(result_y(cx), top - px(40.));
+    press(cx, "up");
+    assert_eq!(result_y(cx), top);
     cx.simulate_keystrokes("tab");
     settle(cx);
     press(cx, "space");
@@ -994,8 +1003,8 @@ fn tab_walks_a_cards_controls_and_enter_and_space_toggle_them() {
     press(cx, "enter");
     assert_eq!(toggled(&view, cx), std::slice::from_ref(&card));
 
-    // Back up the same way: Shift-Tab three times is the toggle again.
-    for _ in 0..3 {
+    // Back up the same way: Shift-Tab four times is the toggle again.
+    for _ in 0..4 {
         cx.simulate_keystrokes("shift-tab");
         settle(cx);
     }

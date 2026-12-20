@@ -86,7 +86,9 @@ async fn list(State(app): State<AppState>, RawQuery(query): RawQuery) -> Respons
         Ok(s) => s,
         Err(e) => return failed("plugins", &e),
     };
+    let managed_plugins = plugins::resolve_managed_plugin_decisions(&cwd);
     let mut installed = Vec::new();
+    let mut installed_live = false;
     let mut installed_error = Value::Null;
     let mut plugin_errors = Vec::new();
     if let Some(s) = session_id
@@ -104,6 +106,7 @@ async fn list(State(app): State<AppState>, RawQuery(query): RawQuery) -> Respons
             Ok(d) => {
                 let raw = d.get("plugins").and_then(Value::as_array);
                 installed = plugins::enrich_installed(raw.map_or(&[], Vec::as_slice));
+                installed_live = true;
                 if d.get("error_count").and_then(Value::as_f64) == Some(0.0) {
                     plugin_errors = Vec::new();
                 }
@@ -116,7 +119,9 @@ async fn list(State(app): State<AppState>, RawQuery(query): RawQuery) -> Respons
         &json!({
             "cwd": cwd,
             "scopes": scopes,
+            "managedPlugins": managed_plugins,
             "installed": installed,
+            "installedLive": installed_live,
             "installedError": installed_error,
             "pluginErrors": plugin_errors,
         }),
@@ -174,6 +179,19 @@ fn apply_post(plain: &Value, twin: &Value, scope: Scope, cwd: &str) -> Response 
             let Some(plugin_id) = twin.get("pluginId").filter(|v| js::truthy(v)) else {
                 return error(StatusCode::BAD_REQUEST, "pluginId required");
             };
+            // CC 2.1.335 — managed settings override every file scope for this
+            // key, so writing it would change nothing the engine loads.
+            let key = match plugins::property_key(plugin_id) {
+                Ok(k) => k,
+                Err(e) => return failed("plugins", &e),
+            };
+            let managed = plugins::resolve_managed_plugin_decisions(cwd);
+            if let Some(Value::Bool(decision)) = managed.get(&key) {
+                return error(
+                    StatusCode::CONFLICT,
+                    &plugins::org_decision_toggle_error(&key, *decision),
+                );
+            }
             written(plugins::set_enabled(
                 scope,
                 cwd,
@@ -212,9 +230,50 @@ fn apply_post(plain: &Value, twin: &Value, scope: Scope, cwd: &str) -> Response 
                 let (Some(list), Some(index)) = (list, index) else {
                     return error(StatusCode::BAD_REQUEST, "list and index required");
                 };
-                written(plugins::remove_policy_marketplace_entry(
-                    scope, cwd, list, index,
-                ))
+                // CC 2.1.330 — identify the entry by value as well as index, so
+                // a double click or a stale list can't remove the entry that
+                // shifted into that index.
+                let exp = plain.get("expected").and_then(Value::as_object);
+                let (Some(kind), Some(label)) = (
+                    exp.and_then(|e| e.get("kind")).and_then(Value::as_str),
+                    exp.and_then(|e| e.get("label")).and_then(Value::as_str),
+                ) else {
+                    return error(
+                        StatusCode::BAD_REQUEST,
+                        "expected entry (kind and label) required",
+                    );
+                };
+                let exp_obj = exp.expect("checked above");
+                let header_keys = exp_obj
+                    .get("headerKeys")
+                    .and_then(Value::as_array)
+                    .filter(|a| a.iter().all(Value::is_string))
+                    .map(|a| {
+                        a.iter()
+                            .map(|v| v.as_str().unwrap().to_owned())
+                            .collect::<Vec<_>>()
+                    });
+                let has_headers_helper = exp_obj.get("hasHeadersHelper").and_then(Value::as_bool);
+                let expected = plugins::PolicyEntryExpectation {
+                    kind: kind.to_owned(),
+                    label: label.to_owned(),
+                    header_keys,
+                    has_headers_helper,
+                };
+                match plugins::remove_policy_marketplace_entry(
+                    scope,
+                    cwd,
+                    list,
+                    index,
+                    Some(&expected),
+                ) {
+                    Ok(false) => error(
+                        StatusCode::CONFLICT,
+                        "That entry is no longer in this list as shown, so nothing was removed. The list has been refreshed.",
+                    ),
+                    Ok(true) => ok(),
+                    Err(e) => written(Err(e)),
+                }
             }
             _ => error(StatusCode::BAD_REQUEST, "invalid op"),
         },
@@ -238,7 +297,7 @@ fn apply_post(plain: &Value, twin: &Value, scope: Scope, cwd: &str) -> Response 
 async fn available() -> Response {
     match plugins::list_available() {
         Ok(list) => json_text(StatusCode::OK, &json!({ "plugins": list })),
-        Err(e) => failed("plugins/available", &e),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
 

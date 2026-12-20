@@ -229,11 +229,23 @@ fn tab_enters_the_schedule_form_page_at_its_chat_link_and_leaves_it_after_cancel
     keys(cx, "shift-tab");
     assert_eq!(region(cx), "side-nav");
     keys(cx, "tab");
-    // The header (3), the loops' X (3), the jobs (3), the form's fields,
-    // presets and buttons (13; Save disabled): the page's own count
-    // (`claudius-schedule/tests/a11y.rs`), the text fields included, which
-    // Tab leaves as the browser's do.
-    assert_eq!(tab_from(cx, "page", 80), 22);
+    // Each session loop now has a link to its owner as well as Cancel.
+    let loop_links = cx.update(|window, _| {
+        probe::all(window)
+            .into_iter()
+            .filter(|s| {
+                s.focusable()
+                    && s.role() == Some(gpui_kit::Role::Link)
+                    && s.path
+                        .last()
+                        .is_some_and(|id| id.starts_with("schedule-loop-"))
+            })
+            .count()
+    });
+    assert_eq!(loop_links, 3);
+    // Header (3), loop cancellation (3), jobs (3), form (13 including
+    // text fields, Save disabled), plus the three session links.
+    assert_eq!(tab_from(cx, "page", 80), 22 + loop_links);
     assert_eq!(region(cx), "other");
     // Shift-Tab from the title bar is back on the page's last stop,
     // page.tsx:533's Cancel: Enter closes the form, and nothing else.

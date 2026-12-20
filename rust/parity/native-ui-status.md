@@ -48,9 +48,16 @@ The source audit leaves native behavior and coverage classifications unchanged.
 
 U22k2d1m3 (2026-12-20) adds two match-expression tests to the keyboard-scroller audit. Both TSV runs agreed. Rust Chromium passed `cc-parity-2.1.199-hook-stderr` and `cc-parity-2.1.326-memory-readonly`.
 
+U12g3a (2026-12-20) passed six headed Chromium 147 checks in `git-file-window`
+on each of Next and Rust, plus 33 native Git view tests. The browser check
+suppresses the context menu and observes lost capture on the first release.
+Electron menu behavior remains unverified.
+
 U12g3b (2026-12-20) verified the Git panel seam with Playwright mouse input and the real popup in Electron 42.2.0 on macOS. All three cases passed in three runs of `tests/electron/git-resize-menu.spec.ts`. After a right-only drag the seam receives pointerup. During a chord Electron reports zero buttons on lostpointercapture and the remaining button on pointermove. Both release orders lose the final pointerup outside the seam.
 
 U22k2d1m4 (2026-12-20) adds two tests for controls created in event handlers. Nine audit tests passed. Rust Chromium passed eight checks across `git-file-window`, `cc-parity-2.1.199-hook-stderr` and `cc-parity-2.1.326-memory-readonly`.
+
+U22k2d1m9 (2026-12-20) passed all 17 claudius-a11y scroller tests. Tab and Shift-Tab reach an overflowing box with a negative-index child, matching the Chromium fixture. An unwrapped button takes its place only while enabled for Tab. Rust Chromium passed community-new-dm-tab.spec.ts.
 
 U22k2d1m8 (2026-12-20) identifies five dynamic Tab stops, including New DM Send. The extended community-new-dm-tab spec passed in Chromium on Next and Rust. Tab skips Send with a whitespace-only body and reaches it with a nonempty draft. Native coverage is a source audit, with no change to the flow classification.
 
@@ -356,8 +363,8 @@ U22k2d1m5 (2026-12-20) adds two field-wrapper regressions and flags the Files an
 | `session-management` | `claudius-app/tests/flow_shell.rs::session_management`; `claudius-app/tests/flow_shell.rs::session_tab_switch`; `claudius-app/tests/flow_chat.rs::session_resume`; `claudius-app/tests/shell.rs::nav_tiles_and_history_route`; `claudius-app/tests/chat_surface_banners.rs::recap_banner_inline_rename_shortcut_and_show_goal`; `claudius-app/tests/tabs.rs::the_chats_tab_is_labelled_by_its_live_title` | `ported` | H | flow port (U21p), the spec's one test: A bound, “+” opens B, /sessions then the Chat tile resumes B, a reload keeps B, the picker reads `Session <8 hex>`, the RecapBanner's editor renames it (the title drawn, the picker unchanged, the active tab labelled), and after a reload the banner and the tab keep the title. The recap title and the picker label are read from their nodes' names (the strings they draw); the tab's label as in `session-tab-switch` |
 | `session-tabs-placement` |  | `todo:U39` | M | top, left and right tab placement from the strip's menu and from Settings, persisted (U39) |
 | `split-view` |  | `todo:U40` | H | split view: two live, independent chats side by side, a tab click goes to the focused pane, the split survives a reload (U40). The pop-out window and back is U41's |
-| `cc-parity-2.1.341-sandbox-saved-logins` |  | `todo:U49` | L | WorkspaceForm's “Let sandboxed commands read saved logins” option (U49) |
-| `sdk-update-0.3.346-sandbox-new-repositories` |  | `todo:U49` | L | WorkspaceForm's “Let sandboxed commands create git repositories” option. Not in U49's list |
+| `cc-parity-2.1.341-sandbox-saved-logins` | `claudius-workspaces-ui/tests/view.rs::sandbox_saved_logins_toggles_disables_without_fs_and_saves` | `covered` | L | WorkspaceForm's “Let sandboxed commands read saved logins” option (U49) |
+| `sdk-update-0.3.346-sandbox-new-repositories` |  | `todo:U49e` | L | WorkspaceForm's “Let sandboxed commands create git repositories” option remains open |
 
 ## Sessions page (/sessions)
 
@@ -391,11 +398,11 @@ U22k2d1m5 (2026-12-20) adds two field-wrapper regressions and flags the Files an
 | `sdk-update-0.3.283-max-prose-width-settings` | `claudius-app/tests/flow_settings.rs::settings_catalog_keys` | `ported` | L | settings catalog: maxProseWidth (Number). Table flow (U21i): 100 saved, reloaded, cleared |
 | `sdk-update-0.3.292-idle-compaction` | `claudius-settings/tests/ts_ports.rs::idle_compaction_lives_under_context_and_compaction`; `claudius-app/tests/settings_screen.rs::a_boolean_field_writes_true_false_or_nothing` | `covered` | L | the view drives the shared boolean field on another key |
 | `sdk-update-0.3.319-shell-reply-settings` | `claudius-app/tests/flow_settings.rs::settings_catalog_keys` | `ported` | L | settings catalog: disableWindowsBashCommandSplit, disableReplyCheck (Boolean). Table flow (U21i): each true under its own Save, reloaded |
-| `cc-parity-2.1.327-settings` |  | `todo:U49` | M | a save that didn't reach disk names the file in a red strip, and a row notes the file that overrides it (U49); the third test, Auto mode's save failure, is U13g1's (landed) |
-| `cc-parity-2.1.335-windows-bash-split-managed` |  | `todo:U49` | L | the `disableWindowsBashCommandSplit` row says it is honored only from managed settings; `claudius-settings/src/catalog.rs` has the old copy (U49) |
-| `cc-parity-2.1.345-auto-memory-off` |  | `todo:U49` | M | the auto-memory box is checked by default and unchecking saves `autoMemoryEnabled: false` (U49) |
+| `cc-parity-2.1.327-settings` | `claudius-settings/tests/u49d_parity.rs::higher_precedence_scope_overrides_lower_scalar_key`; `claudius-settings/tests/u49d_parity.rs::transport_save_error_names_file_or_scope_fallback` | `partial` | M | a save that didn't reach disk names the file in a red strip, and a row notes the file that overrides it (U49); the third test, Auto mode's save failure, is U13g1's (landed) |
+| `cc-parity-2.1.335-windows-bash-split-managed` | `claudius-settings/tests/u49d_parity.rs::sdk_catalog_metadata_matches_u49d_commits` | `covered` | L | the `disableWindowsBashCommandSplit` row says it is honored only from managed settings (U49d) |
+| `cc-parity-2.1.345-auto-memory-off` | `claudius-settings/tests/u49d_parity.rs::auto_memory_absent_is_on_and_false_is_off`; `claudius-settings/tests/u49d_parity.rs::auto_memory_value_for_writes_true_only_to_override_inherited_false` | `partial` | M | the auto-memory box is checked by default and unchecking saves `autoMemoryEnabled: false` (U49) |
 | `cc-parity-2.1.350-chat-size-full` |  | `todo:U39` | L | Settings → Chat size's Full option fills the pane and survives a reload (U39) |
-| `sdk-update-0.3.351-prompt-suggestion-throttle` |  | `todo:U49` | L | the `promptSuggestionEnabled` row's 8-turn throttle and env override copy (U49) |
+| `sdk-update-0.3.351-prompt-suggestion-throttle` |  | `todo:U49f` | L | the `promptSuggestionEnabled` row's 8-turn throttle and env override copy (U49) |
 
 ## Permissions page (/permissions)
 
@@ -413,7 +420,7 @@ U22k2d1m5 (2026-12-20) adds two field-wrapper regressions and flags the Files an
 | `cc-parity-2.1.260-trailing-rule-invalid` | `claudius-permissions/tests/lint.rs::trailing_garbage`; `claudius-permissions/tests/lint.rs::icon_titles_and_warning_texts`; `claudius-permissions/tests/view.rs::typing_a_rule_shows_its_warnings_and_enter_adds_it` | `covered` | M |  |
 | `cc-parity-2.1.323-bash-env-wildcard-warning` | `claudius-permissions/tests/lint.rs::icon_titles_and_warning_texts`; `claudius-permissions/tests/view.rs::typing_a_rule_shows_its_warnings_and_enter_adds_it`; `claudius-permissions/tests/view.rs::saved_rules_carry_their_lint_icons` | `covered` | M |  |
 | `cc-parity-2.1.332-permission-rule-refused` | `claudius-permissions/tests/view.rs::a_refused_rule_keeps_its_draft_and_a_saved_invalid_rule_gets_a_red_icon`; `claudius-permissions/tests/rules.rs::submit_refuses_rules_the_engine_skips_and_keeps_the_draft`; `claudius-permissions/tests/lint.rs::validate_permission_rule_refusals`; `claudius-permissions/tests/a11y.rs::auto_mode_save_error_and_rule_refusal_are_alerts` | `covered` | M | U13g1: a rule the engine would skip is refused with its reason and the draft kept, and a saved one gets the red icon |
-| `cc-parity-2.1.352-mcp-param-rules` |  | `todo:U49` | L | deny and ask rules on one MCP tool parameter add clean; an allow rule with parentheses is still refused (U49) |
+| `cc-parity-2.1.352-mcp-param-rules` | `claudius-permissions/tests/lint.rs::validate_permission_rule_mcp_param_rules` | `partial` | L | deny and ask rules on one MCP tool parameter add clean; an allow rule with parentheses is still refused (U49) |
 
 ## Workspace page (/[ws]/workspace)
 
@@ -434,6 +441,7 @@ U22k2d1m5 (2026-12-20) adds two field-wrapper regressions and flags the Files an
 
 | spec | native test(s) | status | value | note |
 |---|---|---|---|---|
+| `community-new-dm-tab` | `claudius-community/tests/a11y.rs::tab_and_shift_tab_leave_the_multi_line_fields` | `partial` | M | New DM body traversal. The full disabled Send sequence remains a browser check. |
 | `community-nav` | `claudius-community/tests/view.rs::leaving_and_returning_refetches_rooms_and_restores_last_room`; `claudius-community/tests/view.rs::the_cache_is_written_and_unmount_closes`; `claudius-community/tests/view.rs::switching_rooms`; `claudius-community/tests/rules.rs::the_last_room_and_its_cache_come_back` | `covered` | L | leaving and returning refetches rooms and restores last room (`claudius-community/tests/view.rs`) |
 
 ## Page: cost
@@ -467,7 +475,7 @@ U22k2d1m5 (2026-12-20) adds two field-wrapper regressions and flags the Files an
 | spec | native test(s) | status | value | note |
 |---|---|---|---|---|
 | `cc-parity-2.1.316-git-slow-poll` | `claudius-git/tests/rules.rs::the_poll_delay_is_at_least_the_base_and_three_times_the_last_run_capped_at_a_minute`; `claudius-git/tests/rules.rs::the_poll_keeps_one_request_in_flight_and_a_forced_run_supersedes_it` | `covered` | L | the draft said gap |
-| `git-file-window` | `claudius-git/tests/u31_page.rs::the_url_mode_is_kept_when_it_applies_else_the_files_group`; `claudius-git/tests/u31_view.rs::a_known_path_shows_its_diff_in_the_url_mode`; `claudius-git/tests/u31_view.rs::a_missing_path_says_so_and_fetches_nothing` | `covered` | L |  |
+| `git-file-window` | `claudius-git/tests/u31_page.rs::the_url_mode_is_kept_when_it_applies_else_the_files_group`; `claudius-git/tests/u31_view.rs::a_known_path_shows_its_diff_in_the_url_mode`; `claudius-git/tests/u31_view.rs::a_missing_path_says_so_and_fetches_nothing`; `claudius-git/tests/u12g_view.rs::a_chord_from_outside_cannot_start_a_resize`; `claudius-git/tests/u12g_view.rs::captured_second_release_resets_even_outside_the_panel_seam` | `partial` | L | U12g3b and U12g3c remain open for Electron menus and lost capture during chords. |
 | `cc-parity-2.1.335-diff-blank-lines` | `claudius-git/tests/u47a_parity.rs::hunk_aware_parser_keeps_blank_context_lines_and_line_numbers`; `claudius-git/tests/u47a_parity.rs::hunk_aware_parser_keeps_plus_plus_and_minus_minus_content_lines` | `covered` | L | U47a: the hunk-aware parser keeps blank context lines with their numbers and `++` / `--` content lines. The spec drives /diff, whose view is `claudius_git::view::diff_viewer`; the rows are checked on the parser, not as drawn |
 | `cc-parity-2.1.341-diff-large` | `claudius-git/tests/u47a_parity.rs::diff_paging_counts_and_warning_thresholds`; `claudius-git/tests/u47a_parity.rs::diff_page_limit_survives_same_file_refresh_and_resets_on_other_file`; `claudius-git/tests/u47a_parity.rs::large_diff_pages_with_accessible_buttons_and_expands` | `covered` | L | U47a: the first 2,000 rows, then 2,000 more or all, in the diff viewer /diff shares with the Git page |
 | `cc-parity-2.1.348-git-behind-base` | `claudius-git/tests/u47a_parity.rs::base_divergence_label_and_serde_degrade_cleanly`; `claudius-git/tests/u47a_parity.rs::pr_status_refreshes_on_explicit_refresh_upstream_move_and_minute_timer`; `claudius-git/tests/u47a_parity.rs::header_renders_behind_base_and_pr_new_commits_chips` | `covered` | L | U47a: the “↓N behind <base>” and “New commits to pull” chips, and none when level. The divergence is R14t3's |
@@ -481,9 +489,9 @@ U22k2d1m5 (2026-12-20) adds two field-wrapper regressions and flags the Files an
 | `sdk-update-0.3.219-directory-added-hook` | `claudius-hooks/tests/rules.rs::the_sdk_additions_have_their_rows`; `claudius-hooks/tests/rules.rs::every_category_is_ordered_and_labelled`; `claudius-hooks/tests/view.rs::the_search_filters_events_and_says_when_nothing_matches` | `covered` | L | the description is only checked non-empty |
 | `sdk-update-0.3.236-posttooluse-classifier-context` | `claudius-hooks/tests/rules.rs::the_sdk_additions_have_their_rows`; `claudius-hooks/tests/rules.rs::every_category_is_ordered_and_labelled` | `covered` | L | only the classifierContext substring is checked |
 | `sdk-update-0.3.251-model-switch-hooks` | `claudius-hooks/tests/view.rs::a_model_switch_search_shows_the_model_switching_section`; `claudius-hooks/tests/rules.rs::the_model_switch_events_read_as_the_ts_and_a_search_shows_their_section`; `claudius-hooks/tests/rules.rs::the_sdk_additions_have_their_rows`; `claudius-hooks/tests/rules.rs::every_category_is_ordered_and_labelled` | `covered` | L | U21k: the “ModelSwitch” search, the section, both rows and Pre's “can block” badge as drawn; the two descriptions are compared on the table the rows draw from |
-| `cc-parity-2.1.328-mcp-tool-hook` |  | `todo:U49` | L | mcp_tool hooks save `{server, tool, input}` and can block on failure; old entries are flagged (U49) |
-| `sdk-update-0.3.332-pre-skill-shell-command` |  | `todo:U49` | L | the PreSkillShellCommand event, offering only the handlers that run there (U49) |
-| `sdk-update-0.3.335-interrupt-hook-precise-usage` |  | `todo:U49` | L | the Interrupt event under Session lifecycle (U49); the second test, `/cost`'s `utilization_precise`, landed with U46 (`u46_overlays_parity.rs`) |
+| `cc-parity-2.1.328-mcp-tool-hook` | `claudius-hooks/tests/view.rs::mcp_tool_form_saves_sdk_shape_and_on_failure_hints`; `claudius-hooks/tests/rules.rs::legacy_mcp_tool_hooks_are_flagged` | `covered` | L | mcp_tool hooks save `{server, tool, input}` and can block on failure; old entries are flagged (U49) |
+| `sdk-update-0.3.332-pre-skill-shell-command` | `claudius-hooks/tests/view.rs::pre_skill_shell_command_and_interrupt_rows_and_form` | `covered` | L | the PreSkillShellCommand event, offering only the handlers that run there (U49) |
+| `sdk-update-0.3.335-interrupt-hook-precise-usage` | `claudius-hooks/tests/view.rs::pre_skill_shell_command_and_interrupt_rows_and_form`; `claudius-overlays/tests/u46_overlays_parity.rs::cost_format_plan_utilization_prefers_precise_and_clamps` | `covered` | L | the Interrupt event under Session lifecycle (U49); the second test, `/cost`'s `utilization_precise`, landed with U46 (`u46_overlays_parity.rs`) |
 
 ## Page: keybindings
 

@@ -304,6 +304,25 @@ async fn hooks_post(bytes: Bytes) -> Response {
         if !has_hooks(&body) {
             return bad("group.hooks required");
         }
+        // SDK 0.3.332 — refuse handler types the engine won't run on `event`
+        // (prompt/agent on PreSkillShellCommand; agent on PermissionRequest).
+        let hooks_val = field(&body, "group")
+            .and_then(|g| field(g, "hooks"))
+            .expect("checked by has_hooks");
+        let Value::Array(hook_items) = hooks_val else {
+            return failed(HOOKS, "TypeError: body.group.hooks.find is not a function");
+        };
+        if let Some(bad_type) = hook_items.iter().find_map(|h| {
+            let ty = h
+                .as_object()
+                .and_then(|o| o.get("type"))
+                .and_then(db_agents::as_str)?;
+            (!hooks::handler_type_allowed(ty, event)).then_some(ty)
+        }) {
+            return bad(&format!(
+                "{bad_type} hooks don't run on {event} — use command or http"
+            ));
+        }
         let Some(cwd) = trusted(str_field(&body, "cwd")) else {
             return bad("unknown cwd");
         };

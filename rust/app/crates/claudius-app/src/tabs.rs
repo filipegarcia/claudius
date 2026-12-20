@@ -433,6 +433,59 @@ pub fn number_chord(
 pub const TAB_LABEL_MIN: f64 = 60.;
 pub const TAB_LABEL_MAX: f64 = 600.;
 
+/// `VERTICAL_CHROME_PX` (SessionTabs.tsx): the tab column is the shared
+/// label width plus this much for padding, the status dot, the shortcut
+/// digit, and the pin and close buttons.
+pub const VERTICAL_CHROME_PX: f32 = 72.;
+
+/// `TabPlacement` (`useTabPlacement.ts`): where the session tab strip docks
+/// around the chat. `Top` is the horizontal strip above it; `Left` and
+/// `Right` are a column beside it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TabPlacement {
+    #[default]
+    Top,
+    Left,
+    Right,
+}
+
+impl TabPlacement {
+    /// `TAB_PLACEMENTS`, with each option's label.
+    pub const ALL: [TabPlacement; 3] = [TabPlacement::Top, TabPlacement::Left, TabPlacement::Right];
+
+    /// `parseTabPlacement`: anything but `left` / `right` is the top.
+    pub fn parse(raw: Option<&str>) -> Self {
+        match raw {
+            Some("left") => TabPlacement::Left,
+            Some("right") => TabPlacement::Right,
+            _ => TabPlacement::Top,
+        }
+    }
+
+    /// The stored value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TabPlacement::Top => "top",
+            TabPlacement::Left => "left",
+            TabPlacement::Right => "right",
+        }
+    }
+
+    /// `PLACEMENT_OPTIONS`' label.
+    pub fn label(self) -> &'static str {
+        match self {
+            TabPlacement::Top => "Top",
+            TabPlacement::Left => "Left",
+            TabPlacement::Right => "Right",
+        }
+    }
+
+    /// `placement !== "top"`: the strip is a column.
+    pub fn vertical(self) -> bool {
+        self != TabPlacement::Top
+    }
+}
+
 /// `tabLabelFor` over the chat's session list (the live rows, plus a
 /// `{id, title}` row for an open tab with no live row but a saved title):
 /// the override (the bound session's live title), else the row's title,

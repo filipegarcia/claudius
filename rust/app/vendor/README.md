@@ -214,6 +214,12 @@ public API, including a cached view whose paint moves one place.
 `crates/claudius-chat/tests/sticky_once.rs` checks the transcript's sticky
 prompt.
 
+U22k2d1m9 adds `Window::has_tab_stop_since`. A keyboard scroller takes
+an anchor before painting, then checks the registrations since that anchor
+except for its own handle. This includes cached paint and bare controls.
+The Chromium replay in `claudius-a11y/tests/scroller.rs` covers negative
+Tab indices and changes to a child's Tab stop.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.

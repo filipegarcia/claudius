@@ -76,7 +76,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO || resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-core/tests/fixtures/plugins_golden.json");
 
 /** Restore write/read permission under `dir` so it can be removed. */
@@ -118,6 +118,7 @@ if (!process.env.PLUGINS_GOLDEN_ROOT) {
             PATH: process.env.PATH,
             HOME: join(root, "home"),
             CLAUDE_CONFIG_DIR: join(root, "config"),
+            CLAUDIUS_REPO: repo,
             PLUGINS_GOLDEN_ROOT: root,
             PLUGINS_GOLDEN_FAKE: fake,
           },

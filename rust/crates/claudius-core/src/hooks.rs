@@ -23,7 +23,7 @@ use crate::settings::{self, Scope};
 use crate::skills::Thrown;
 
 /// `HOOK_EVENT_NAMES` (`lib/shared/hook-events.ts`).
-pub const HOOK_EVENT_NAMES: [&str; 33] = [
+pub const HOOK_EVENT_NAMES: [&str; 35] = [
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
@@ -35,6 +35,7 @@ pub const HOOK_EVENT_NAMES: [&str; 33] = [
     "SessionEnd",
     "Stop",
     "StopFailure",
+    "Interrupt",
     "SubagentStart",
     "SubagentStop",
     "PreCompact",
@@ -57,15 +58,36 @@ pub const HOOK_EVENT_NAMES: [&str; 33] = [
     "FileChanged",
     "DirectoryAdded",
     "MessageDisplay",
+    "PreSkillShellCommand",
 ];
 
 /// `AGENT_HANDLER_DISALLOWED_EVENTS`: an `agent` handler the engine won't
-/// run on these events.
-pub const AGENT_HANDLER_DISALLOWED_EVENTS: [&str; 1] = ["PermissionRequest"];
+/// run on these events (CC 2.1.280, SDK 0.3.332).
+pub const AGENT_HANDLER_DISALLOWED_EVENTS: [&str; 2] =
+    ["PermissionRequest", "PreSkillShellCommand"];
+
+/// `PROMPT_HANDLER_DISALLOWED_EVENTS`: a `prompt` handler the engine won't
+/// run on these events (SDK 0.3.332).
+pub const PROMPT_HANDLER_DISALLOWED_EVENTS: [&str; 1] = ["PreSkillShellCommand"];
 
 /// `agentHandlerAllowed(event)`.
 pub fn agent_handler_allowed(event: &str) -> bool {
     !AGENT_HANDLER_DISALLOWED_EVENTS.contains(&event)
+}
+
+/// `promptHandlerAllowed(event)` (SDK 0.3.332).
+pub fn prompt_handler_allowed(event: &str) -> bool {
+    !PROMPT_HANDLER_DISALLOWED_EVENTS.contains(&event)
+}
+
+/// `handlerTypeAllowed(type, event)` (SDK 0.3.332): whether the engine runs a
+/// handler of `handler_type` on `event`.
+pub fn handler_type_allowed(handler_type: &str, event: &str) -> bool {
+    match handler_type {
+        "agent" => agent_handler_allowed(event),
+        "prompt" => prompt_handler_allowed(event),
+        _ => true,
+    }
 }
 
 /// `isLegacyAgentHook(h)` (CC 2.1.300): an agent hook saved in the old
@@ -251,4 +273,32 @@ pub fn set_disable_all_hooks(scope: Scope, cwd: &str, disabled: bool) -> Result<
         settings::write_settings(scope, cwd, &next)?;
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pre_skill_shell_command_and_handler_type_allowed() {
+        assert_eq!(HOOK_EVENT_NAMES.len(), 35);
+        assert!(HOOK_EVENT_NAMES.contains(&"PreSkillShellCommand"));
+        assert!(HOOK_EVENT_NAMES.contains(&"Interrupt"));
+
+        assert!(!agent_handler_allowed("PreSkillShellCommand"));
+        assert!(!prompt_handler_allowed("PreSkillShellCommand"));
+        assert!(!handler_type_allowed("agent", "PreSkillShellCommand"));
+        assert!(!handler_type_allowed("prompt", "PreSkillShellCommand"));
+        for ty in ["command", "http", "mcp_tool"] {
+            assert!(handler_type_allowed(ty, "PreSkillShellCommand"), "{ty}");
+        }
+
+        assert!(!agent_handler_allowed("PermissionRequest"));
+        assert!(prompt_handler_allowed("PermissionRequest"));
+        assert!(!handler_type_allowed("agent", "PermissionRequest"));
+        assert!(handler_type_allowed("prompt", "PermissionRequest"));
+
+        assert!(handler_type_allowed("agent", "PreToolUse"));
+        assert!(handler_type_allowed("prompt", "PreToolUse"));
+    }
 }

@@ -57,6 +57,8 @@ pub struct Visibility {
     pub context: bool,
     pub resume_summary: bool,
     pub goal_banner: bool,
+    /// The chat layout: the session tabs' placement.
+    pub layout: bool,
     pub backup: bool,
     /// Desktop only, as `link_target`.
     pub file_permissions: bool,
@@ -85,6 +87,7 @@ impl Visibility {
             || self.context
             || self.resume_summary
             || self.goal_banner
+            || self.layout
             || self.backup
             || self.file_permissions
             || self.worktree
@@ -170,6 +173,9 @@ pub fn visibility(query: &str, raw: bool, desktop: bool) -> Visibility {
             "resume from summary idle stale session compact tokens prompt cache don't ask again",
         ),
         goal_banner: show("session goal prompt banner hide show header objective chat"),
+        layout: show(
+            "layout tab placement session tabs strip bar vertical horizontal left right top dock sidebar activity panel right rail collapse hide show",
+        ),
         backup: show("backup restore export import config bundle json snapshot"),
         file_permissions: desktop
             && show(

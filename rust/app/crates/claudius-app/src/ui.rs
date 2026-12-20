@@ -26,7 +26,8 @@ use crate::nav::{
 use crate::shell::Shell;
 use crate::shortcuts::{self, Binding};
 use crate::tabs::{
-    TabView, close_tab_label, number_chord, short_id, shortcut_for_tab_index, tab_description,
+    TabPlacement, TabView, VERTICAL_CHROME_PX, close_tab_label, number_chord, short_id,
+    shortcut_for_tab_index, tab_description,
 };
 
 /// The claudius version the rail shows (`CLAUDIUS_VERSION_DISPLAY`: the
@@ -234,6 +235,8 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .when_some(this.tab_drag(), |d, drag| {
             d.child(drag_clone(this, drag, &c, cx))
         })
+        // The strip's right-click menu (`SessionTabs.tsx`, `zIndex: 70`).
+        .children(tab_menu(this, &c, cx))
         // Then z-[70] (the pill, above), z-100 (the title bar, first child,
         // `deferred(TITLE_BAR_PRIORITY)`) and z-[200] (the quit warning,
         // `QUIT_HUD_PRIORITY`, drawn by the shell's view).
@@ -389,8 +392,10 @@ fn drag_clone(
             .map(text_px(11.))
             .shadow_xl()
             .overflow_hidden()
-            .when(t.compact(), |d| d.child(icon(IconName::Pin, 10., c.accent)))
-            .when(!t.compact(), |d| {
+            .when(t.compact() && !drag.vertical, |d| {
+                d.child(icon(IconName::Pin, 10., c.accent))
+            })
+            .when(!t.compact() || drag.vertical, |d| {
                 d.child(status_dot(t.status, "tab-drag-clone-dot".into(), c))
                     .when(t.pinned, |d| d.child(icon(IconName::Pin, 12., c.accent)))
                     .when_some(shortcut, |d, n| {
@@ -406,7 +411,9 @@ fn drag_clone(
                     .child(
                         div()
                             .min_w_0()
-                            .max_w(px(this.label_width()))
+                            // The column's clone truncates against its own
+                            // width.
+                            .when(!drag.vertical, |d| d.max_w(px(this.label_width())))
                             .truncate()
                             .font_family(fonts::MONO)
                             .child(if t.label.is_empty() {
@@ -1247,6 +1254,7 @@ fn main_column(
     let state = &this.state;
     let on_chat =
         state.on_chat() && state.chat_workspace().is_some() && !state.is_checking_workspace();
+    let placement = this.tab_placement();
     // The page's Main landmark (U22d): ChatSurface's `<main
     // data-pane-name="chat-area">` holds the tabs and the chat
     // (ChatSurface.tsx:2325-2330); the other pages' `<main>` is the page
@@ -1261,15 +1269,26 @@ fn main_column(
         .flex_1()
         .min_w_0()
         .h_full()
-        .when(on_chat, |d| {
+        .when(on_chat && placement == TabPlacement::Top, |d| {
             d.child(tab_strip(this, c, window, cx).pane("session-tabs"))
         })
         .child(crate::screens::screen(this, c, window, cx))
         .a11y();
-    if on_chat {
-        main.pane("chat-area").into_any_element()
+    if !on_chat {
+        return main.into_any_element();
+    }
+    let main = main.pane("chat-area");
+    if placement == TabPlacement::Top {
+        return main.into_any_element();
+    }
+    // The column docks beside the chat (ChatSurface.tsx: `left` between the
+    // side nav and `<main>`, `right` after everything else in the row).
+    let column = tab_strip(this, c, window, cx).pane("session-tabs");
+    let row = div().flex().flex_1().min_w_0().h_full();
+    if placement == TabPlacement::Left {
+        row.child(column).child(main).into_any_element()
     } else {
-        main.into_any_element()
+        row.child(main).child(column).into_any_element()
     }
 }
 
@@ -1324,6 +1343,8 @@ fn tab_strip(
 ) -> AnyElement {
     let views = this.tab_views();
     let len = views.len();
+    let placement = this.tab_placement();
+    let vertical = placement.vertical();
     // `liveWidth ?? labelMaxWidth ?? 180` (U04c: the handle's drag).
     let label_w = this.label_width();
     let drag = this.tab_drag().cloned();
@@ -1341,7 +1362,18 @@ fn tab_strip(
         .map(|(i, t)| {
             let n = unread.get(&t.id).copied().unwrap_or(0);
             let focus = this.tab_focus_handle(&t.id);
-            tab(&t, i, len, label_w, drag.as_ref(), focus, n, c, cx)
+            tab(
+                &t,
+                i,
+                len,
+                label_w,
+                placement,
+                drag.as_ref(),
+                focus,
+                n,
+                c,
+                cx,
+            )
         })
         .collect::<Vec<_>>();
     let new_tab = div()
@@ -1350,10 +1382,23 @@ fn tab_strip(
         .flex()
         .flex_none()
         .items_center()
-        .justify_center()
-        .w(px(32.))
+        // The column's `+` is a full row with its label
+        // (`h-8 w-full gap-1.5 px-2 text-[11px]`).
+        .map(|d| {
+            if vertical {
+                d.h(px(32.))
+                    .w_full()
+                    .gap(px(6.))
+                    .px(px(8.))
+                    .map(text_px(11.))
+                    .text_color(c.muted)
+            } else {
+                d.justify_center().w(px(32.))
+            }
+        })
         .hover(|d| d.bg(c.alpha(c.panel_2, 60.)))
         .child(icon(IconName::Plus, 14., c.muted))
+        .when(vertical, |d| d.child("New session"))
         .tooltip(tooltip("New session tab".into()))
         .pressable(Role::Button, "New session tab", c.accent)
         .when_some(chord("tab.new", cx), |d, k| d.aria_keyshortcuts(k))
@@ -1361,15 +1406,27 @@ fn tab_strip(
         .map(|d| press_keeps_focus(d, cx))
         .a11y();
     let entity = cx.entity().downgrade();
+    // The column's `+` follows the scroller instead of scrolling with it.
+    let (new_in_list, new_after) = if vertical {
+        (None, Some(new_tab))
+    } else {
+        (Some(new_tab), None)
+    };
     let strip = div()
         .flex()
-        .flex_1()
-        .min_w_0()
-        .items_stretch()
-        .gap(px(1.))
-        .overflow_hidden()
+        .map(|d| {
+            if vertical {
+                d.flex_col().min_h_0()
+            } else {
+                d.flex_1()
+                    .min_w_0()
+                    .items_stretch()
+                    .gap(px(1.))
+                    .overflow_hidden()
+            }
+        })
         .children(tabs)
-        .child(new_tab)
+        .children(new_in_list)
         .on_children_prepainted(move |bounds, _, cx| {
             let widths = visible_ids
                 .iter()
@@ -1398,6 +1455,8 @@ fn tab_strip(
                 .ok();
         })
         .id("session-tab-list")
+        // `overflow-y-auto`: the column scrolls its tabs.
+        .when(vertical, |d| d.overflow_y_scroll())
         .role(Role::TabList)
         .aria_label("Session tabs")
         .on_key_down(cx.listener(Shell::on_tab_list_key))
@@ -1463,8 +1522,14 @@ fn tab_strip(
             .items_center()
             .justify_center()
             .w(px(32.))
-            .border_l_1()
-            .border_color(c.border)
+            // `vertical ? "ml-auto" : "border-l"`.
+            .map(|d| {
+                if vertical {
+                    d.ml_auto()
+                } else {
+                    d.border_l_1().border_color(c.border)
+                }
+            })
             .hover(|d| d.bg(c.alpha(c.panel_2, 60.)))
             .child(icon(IconName::SquareX, 14., c.muted))
             .tooltip(tooltip("Close all tabs".into()))
@@ -1473,6 +1538,91 @@ fn tab_strip(
             .map(|d| press_keeps_focus(d, cx))
             .a11y()
     });
+    // `onStripContextMenu` on the empty strip (a tab's own press stops
+    // here first): the placement switch alone.
+    let on_context = cx.listener(|this, e: &MouseDownEvent, window, cx| {
+        let v = window.viewport_size();
+        this.open_tab_menu(
+            (f32::from(e.position.x), f32::from(e.position.y)),
+            None,
+            (f32::from(v.width), f32::from(v.height)),
+            cx,
+        );
+    });
+    if vertical {
+        // The column (`h-full flex-col`, `border-r` docked left, `border-l`
+        // docked right), as wide as the labels plus their chrome: the
+        // scroller, `+`, a footer with "Close all", and one resize handle
+        // on the edge facing the chat.
+        let footer = close_all.map(|b| {
+            div()
+                .flex()
+                .flex_none()
+                .items_stretch()
+                .h(px(32.))
+                .border_t_1()
+                .border_color(c.border)
+                .child(b)
+        });
+        let handle = div()
+            .id("tabs-column-resize")
+            .debug_selector(|| "tabs-column-resize".into())
+            .absolute()
+            .top_0()
+            .h_full()
+            .w(px(4.))
+            .map(|d| {
+                if placement == TabPlacement::Left {
+                    d.right(px(-2.))
+                } else {
+                    d.left(px(-2.))
+                }
+            })
+            .cursor(CursorStyle::ResizeLeftRight)
+            .hover(|s| s.bg(c.alpha(c.accent, 40.)))
+            .role(Role::Splitter)
+            .aria_label("Resize tab column")
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.press_label_handle(f32::from(e.position.x));
+                }),
+            )
+            .a11y();
+        return div()
+            .id("session-tabs")
+            .debug_selector(move || format!("session-tabs-{}", placement.as_str()))
+            .key_context(SESSION_TABS_CONTEXT)
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .h_full()
+            .w(px(label_w + VERTICAL_CHROME_PX))
+            .map(|d| {
+                if placement == TabPlacement::Left {
+                    d.border_r_1()
+                } else {
+                    d.border_l_1()
+                }
+            })
+            .border_color(c.border)
+            .bg(c.panel)
+            .on_mouse_down(MouseButton::Right, on_context)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .child(strip)
+                    .children(new_after),
+            )
+            .children(footer)
+            .child(handle)
+            .into_any_element();
+    }
     div()
         .on_children_prepainted(move |bounds, _, cx| {
             if let Some(first) = bounds.first() {
@@ -1492,10 +1642,118 @@ fn tab_strip(
         .border_b_1()
         .border_color(c.border)
         .bg(c.panel)
+        .on_mouse_down(MouseButton::Right, on_context)
         .child(strip)
         .children(overflow)
         .children(close_all)
         .into_any_element()
+}
+
+/// The strip's right-click menu (`ctxMenu`, SessionTabs.tsx: `w-48`, at
+/// the pointer): over a tab, "Pin tab" / "Unpin tab" and "Close tab", then
+/// the "Tab placement" switch (Top / Left / Right, the current one
+/// checked); over the empty strip, the switch alone. A press outside it,
+/// Escape or a row closes it. The split-view and pop-out rows wait for
+/// those features.
+fn tab_menu(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let menu = this.tab_menu()?.clone();
+    let placement = this.tab_placement();
+    let views = this.tab_views();
+    let on_tab = menu
+        .tab
+        .as_ref()
+        .and_then(|id| views.iter().find(|t| &t.id == id))
+        .cloned();
+    let row = |sel: &'static str, label: &'static str| {
+        div()
+            .id(sel)
+            .debug_selector(move || sel.into())
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(4.))
+            .hover(|d| d.bg(c.panel_2))
+            .child(div().flex_1().child(label))
+    };
+    let mut el = div()
+        .id("tab-menu")
+        .debug_selector(|| "tab-menu".into())
+        .occlude()
+        .absolute()
+        .left(px(menu.pos.0))
+        .top(px(menu.pos.1))
+        .w(px(crate::chrome::TAB_MENU_W))
+        .py(px(4.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(c.border)
+        .bg(c.panel)
+        .text_color(c.foreground)
+        .map(text_px(11.))
+        .shadow_xl()
+        .role(Role::Menu)
+        .aria_label("Session tabs menu")
+        .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_tab_menu(cx)));
+    if let Some(t) = on_tab {
+        let pin_label = if t.pinned { "Unpin tab" } else { "Pin tab" };
+        let (pin_id, close_id) = (t.id.clone(), t.id.clone());
+        el = el
+            .child(
+                row("tab-menu-pin", pin_label)
+                    .pressable(Role::MenuItem, pin_label, c.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.close_tab_menu(cx);
+                        let id = pin_id.clone();
+                        this.update_state(cx, |s| s.toggle_pin(&id));
+                    }))
+                    .a11y(),
+            )
+            .child(
+                row("tab-menu-close", "Close tab")
+                    .pressable(Role::MenuItem, "Close tab", c.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.close_tab_menu(cx);
+                        let id = close_id.clone();
+                        this.update_state(cx, |s| s.close_tab(&id));
+                    }))
+                    .a11y(),
+            )
+            .child(div().my(px(4.)).border_t_1().border_color(c.border));
+    }
+    el = el.child(
+        div()
+            .px(px(12.))
+            .pt(px(2.))
+            .pb(px(4.))
+            .map(text_px(10.))
+            .text_color(c.muted)
+            .child("TAB PLACEMENT"),
+    );
+    for p in TabPlacement::ALL {
+        let sel = match p {
+            TabPlacement::Top => "tab-menu-placement-top",
+            TabPlacement::Left => "tab-menu-placement-left",
+            TabPlacement::Right => "tab-menu-placement-right",
+        };
+        let checked = p == placement;
+        el = el.child(
+            row(sel, p.label())
+                .when(checked, |d| d.child(icon(IconName::Check, 12., c.accent)))
+                .pressable(Role::MenuItemRadio, p.label(), c.accent)
+                .toggle(checked)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    // `if (value !== placement) onPlacementChange(value)`.
+                    if this.tab_placement() == p {
+                        this.close_tab_menu(cx);
+                    } else {
+                        this.set_tab_placement(p, cx);
+                    }
+                }))
+                .a11y(),
+        );
+    }
+    Some(deferred(el.a11y()).with_priority(2).into_any_element())
 }
 
 /// One tab. A pinned tab that isn't active is compact (its pin and
@@ -1519,6 +1777,7 @@ fn tab(
     idx: usize,
     len: usize,
     label_w: f32,
+    placement: TabPlacement,
     drag: Option<&crate::tab_drag::TabDrag>,
     focus: Option<gpui_kit::FocusHandle>,
     unread: u32,
@@ -1537,7 +1796,10 @@ fn tab(
     let accent = c.accent;
     // Shown while the keyboard focuses it, even where it hides until hover.
     let ring = move |s: StyleRefinement| Ring::from(accent).style(s).opacity(1.);
-    let compact = t.compact();
+    let vertical = placement.vertical();
+    // The column has a fixed width, so compacting would save nothing:
+    // pinned tabs keep their label there and just show the pin.
+    let compact = t.compact() && !vertical;
     let id = t.id.clone();
     let close_id = t.id.clone();
     let pin_id = t.id.clone();
@@ -1576,6 +1838,7 @@ fn tab(
     let body = div()
         .flex()
         .min_w_0()
+        .when(vertical, |d| d.flex_1())
         .items_center()
         .gap(px(6.))
         .when(compact, |d| {
@@ -1589,7 +1852,8 @@ fn tab(
                     div()
                         .debug_selector(move || label_selector.clone())
                         .min_w_0()
-                        .max_w(px(label_w))
+                        // The column's label truncates against the column.
+                        .when(!vertical, |d| d.max_w(px(label_w)))
                         .truncate()
                         .font_family(fonts::MONO)
                         .when(t.active, |d| d.font_weight(FontWeight::MEDIUM))
@@ -1652,7 +1916,8 @@ fn tab(
     // The labels' resize handle on the right edge (`role="separator"`,
     // `w-1 cursor-ew-resize`, seen on hover), not on a compact tab: every
     // label follows it, and the width saves on release (U04c).
-    let handle = (!compact).then(|| {
+    // The column has one handle of its own instead.
+    let handle = (!compact && !vertical).then(|| {
         div()
             .id(ElementId::Name(format!("tab-resize-{}", t.id).into()))
             .debug_selector(move || resize_selector.clone())
@@ -1678,6 +1943,7 @@ fn tab(
     });
     let dragged = drag.is_some_and(|d| d.id == t.id);
     let press_id = t.id.clone();
+    let menu_id = t.id.clone();
     let el = div()
         .id(ElementId::Name(format!("tab-{}", t.id).into()))
         .debug_selector(move || selector.clone())
@@ -1694,20 +1960,26 @@ fn tab(
         .items_center()
         .gap(px(6.))
         .px(px(if compact { 6. } else { 8. }))
-        .border_r_1()
+        // `h-8 w-full border-b` in the column, `border-r` in the strip.
+        .map(|d| {
+            if vertical {
+                d.h(px(32.)).w_full().border_b_1()
+            } else {
+                d.border_r_1()
+            }
+        })
         .border_color(c.border)
         .map(text_px(11.))
         .when(t.active, |d| {
-            d.bg(c.panel_2).text_color(c.foreground).child(
-                // `before:h-[2px] before:bg-[var(--accent)]`.
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(2.))
-                    .bg(c.accent),
-            )
+            // `activeEdge`: the accent line on the strip's outer edge (the
+            // top of the bar, the far side of the column).
+            let edge = div().absolute().bg(c.accent);
+            let edge = match placement {
+                TabPlacement::Top => edge.top_0().left_0().right_0().h(px(2.)),
+                TabPlacement::Left => edge.top_0().bottom_0().left_0().w(px(2.)),
+                TabPlacement::Right => edge.top_0().bottom_0().right_0().w(px(2.)),
+            };
+            d.bg(c.panel_2).text_color(c.foreground).child(edge)
         })
         .when(!t.active, |d| {
             d.bg(c.alpha(c.panel, 40.))
@@ -1739,6 +2011,20 @@ fn tab(
                 this.press_tab(&press_id, idx, pos);
             }),
         )
+        // `onStripContextMenu` over a tab: its actions and the placement.
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                let v = window.viewport_size();
+                this.open_tab_menu(
+                    (f32::from(e.position.x), f32::from(e.position.y)),
+                    Some(menu_id.clone()),
+                    (f32::from(v.width), f32::from(v.height)),
+                    cx,
+                );
+            }),
+        )
         .on_click(cx.listener(move |this, _, _, cx| {
             // A drag's release isn't a select.
             if this.tab_click_suppressed() {
@@ -1762,7 +2048,7 @@ fn tab(
                 SpringAnimation::new(SHIFT_SPRING)
                     .to(px(d.shift(idx)))
                     .from(px(0.)),
-                |el, x| el.left(x),
+                move |el, x| if vertical { el.top(x) } else { el.left(x) },
             )
             .into_any_element(),
         None => el.into_any_element(),

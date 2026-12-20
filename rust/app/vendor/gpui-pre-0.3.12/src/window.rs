@@ -4743,6 +4743,12 @@ impl Window {
         TabStopAnchor(self.next_frame.tab_stops.anchor())
     }
 
+    /// Whether a Tab stop other than `except` was painted since this frame's
+    /// anchor. Includes reused paint and uses paint order even for anchored stops.
+    pub fn has_tab_stop_since(&self, anchor: TabStopAnchor, except: Option<&FocusHandle>) -> bool {
+        self.next_frame.tab_stops.has_stop_since(anchor.0, except)
+    }
+
     /// Executes the given closure with its tab stops ordered at `anchor`
     /// (see [`Self::tab_stop_anchor`]); with `None`, where they're painted.
     pub fn with_tab_stop_anchor<R>(

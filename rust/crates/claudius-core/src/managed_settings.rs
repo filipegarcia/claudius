@@ -1582,9 +1582,14 @@ pub struct ManagedSource {
 }
 
 /// The consumer keys of one tier.
+#[cfg(test)]
 fn project(settings: &Map<String, Value>) -> Map<String, Value> {
-    MANAGED_KEYS
-        .iter()
+    project_keys(settings, &MANAGED_KEYS)
+}
+
+/// Project `settings` to the requested keys, in order.
+fn project_keys(settings: &Map<String, Value>, keys: &[&str]) -> Map<String, Value> {
+    keys.iter()
         .filter_map(|k| settings.get(*k).map(|v| ((*k).to_owned(), v.clone())))
         .collect()
 }
@@ -1604,7 +1609,12 @@ fn bind_restrictive(admin: &mut Map<String, Value>, tiers: &[Map<String, Value>]
 /// no admin tier, HKCU stands in, unless some tier had policy content that
 /// didn't survive (`ki`: the admin is then `{}`, an empty source).
 pub fn resolve(os: &OsPolicy, file: &Tier) -> Option<ManagedSource> {
-    if let Some(admin) = resolve_tiers(&os.mdm, os.mdm_origin, file) {
+    resolve_with_keys(os, file, &MANAGED_KEYS)
+}
+
+/// [`resolve`] projected to an explicit key list (e.g. `["enabledPlugins"]`).
+fn resolve_with_keys(os: &OsPolicy, file: &Tier, keys: &[&str]) -> Option<ManagedSource> {
+    if let Some(admin) = resolve_tiers_with_keys(&os.mdm, os.mdm_origin, file, keys) {
         return Some(admin);
     }
     if os.mdm.policy_content || file.policy_content {
@@ -1612,13 +1622,18 @@ pub fn resolve(os: &OsPolicy, file: &Tier) -> Option<ManagedSource> {
     }
     let hkcu = os.hkcu.as_ref().filter(|h| !h.is_empty())?;
     Some(ManagedSource {
-        settings: project(hkcu),
+        settings: project_keys(hkcu, keys),
         origin: "hkcu",
     })
 }
 
 /// `Bc` + `by` over the MDM and file tiers: `None` when neither has content.
-fn resolve_tiers(mdm: &Tier, mdm_origin: &'static str, file: &Tier) -> Option<ManagedSource> {
+fn resolve_tiers_with_keys(
+    mdm: &Tier,
+    mdm_origin: &'static str,
+    file: &Tier,
+    keys: &[&str],
+) -> Option<ManagedSource> {
     let mdm_content = mdm.content();
     let file_content = file.content();
     let mdm_primary = mdm_content.is_some() && rank(mdm) >= rank(file);
@@ -1632,7 +1647,7 @@ fn resolve_tiers(mdm: &Tier, mdm_origin: &'static str, file: &Tier) -> Option<Ma
     let tiers: Vec<Map<String, Value>> = [mdm_content.filter(|_| mdm_primary), file_content, loser]
         .into_iter()
         .flatten()
-        .map(project)
+        .map(|s| project_keys(s, keys))
         .collect();
     let primary = tiers.first()?;
     let merge = behavior == Some("merge") && tiers.len() >= 2;
@@ -1645,15 +1660,17 @@ fn resolve_tiers(mdm: &Tier, mdm_origin: &'static str, file: &Tier) -> Option<Ma
         }
         merge_map(&mut merged, primary.clone(), true);
         admin = merged;
-        bind_restrictive(&mut admin, &tiers);
-    } else if losers > 0 {
+        if keys.contains(&"availableModelsMatch") {
+            bind_restrictive(&mut admin, &tiers);
+        }
+    } else if losers > 0 && keys.contains(&"availableModelsMatch") {
         let bound: Vec<Map<String, Value>> = std::iter::once(primary.clone())
             .chain(tiers[tiers.len() - losers..].iter().cloned())
             .collect();
         bind_restrictive(&mut admin, &bound);
     }
     Some(ManagedSource {
-        settings: project(&admin),
+        settings: project_keys(&admin, keys),
         origin: if mdm_primary { mdm_origin } else { "file" },
     })
 }
@@ -1838,6 +1855,23 @@ pub fn model_pricing_from(managed: Option<&Map<String, Value>>) -> Option<Value>
 /// `resolveManagedModelPricing(cwd)`.
 pub fn resolve_managed_model_pricing(_cwd: &str) -> Option<Value> {
     model_pricing_from(resolve_managed().as_ref().map(|m| &m.settings))
+}
+
+/// Resolved `enabledPlugins` from the managed source plus
+/// `machinePolicy.didNotLoad`, from one reading of the OS policy and file tier.
+pub fn managed_enabled_plugins(os: &OsPolicy, file: &Tier) -> (Option<Value>, Vec<&'static str>) {
+    let did_not_load = machine_policy(os, file);
+    let enabled_plugins = resolve_with_keys(os, file, &["enabledPlugins"])
+        .and_then(|m| m.settings.get("enabledPlugins").cloned());
+    (enabled_plugins, did_not_load)
+}
+
+/// `resolveSettings({ cwd })` for `plugins::resolve_managed_plugin_decisions`:
+/// returns the managed source's `enabledPlugins` value and
+/// `machinePolicy.didNotLoad`.
+pub fn resolve_managed_enabled_plugins(_cwd: &str) -> (Option<Value>, Vec<&'static str>) {
+    let os = os_policy();
+    managed_enabled_plugins(&os, &file_tier(&os, &managed_dir(), wsl_windows_dir()))
 }
 
 /// `isModelDeniedByManaged` (lib/shared/denied-models.ts).

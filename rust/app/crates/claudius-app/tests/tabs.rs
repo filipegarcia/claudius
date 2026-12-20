@@ -586,3 +586,19 @@ fn overflow_fits_left_to_right_and_keeps_the_active_tab() {
     );
     assert_eq!(UNMEASURED_PX, 100.);
 }
+
+#[test]
+fn tab_placement_parses_like_use_tab_placement() {
+    use claudius_app::tabs::TabPlacement;
+    assert_eq!(TabPlacement::parse(None), TabPlacement::Top);
+    assert_eq!(TabPlacement::parse(Some("top")), TabPlacement::Top);
+    assert_eq!(TabPlacement::parse(Some("left")), TabPlacement::Left);
+    assert_eq!(TabPlacement::parse(Some("right")), TabPlacement::Right);
+    // Unknown values are the default.
+    assert_eq!(TabPlacement::parse(Some("Left")), TabPlacement::Top);
+    assert_eq!(TabPlacement::parse(Some("")), TabPlacement::Top);
+    for p in TabPlacement::ALL {
+        assert_eq!(TabPlacement::parse(Some(p.as_str())), p);
+        assert_eq!(p.vertical(), p != TabPlacement::Top);
+    }
+}

@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.327",
+ "sdkVersion": "0.3.352",
  "module": {
   "pluginErrors": [
    {
@@ -2430,7 +2430,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2443,7 +2443,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2456,7 +2456,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2469,7 +2469,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2482,7 +2482,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws-extra/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws-extra/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws-extra/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws-extra/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2495,7 +2495,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2508,7 +2508,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2560,7 +2560,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2573,7 +2573,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2586,7 +2586,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2621,7 +2621,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"2\":1,\"10\":\"yes\",\"b@m\":true,\"a@m\":false,\"z@m\":null},\"extraKnownMarketplaces\":[{\"name\":\"1\",\"kind\":\"directory\",\"label\":\"/d\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"gh\",\"kind\":\"github\",\"label\":\"o/r@main\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"secret\",\"kind\":\"url\",\"label\":\"https://x/m.json\",\"headerKeys\":[\"Authorization\",\"X-Team\"],\"hasHeadersHelper\":true},{\"name\":\"npm\",\"kind\":\"npm\",\"label\":\"@s/p@1\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"odd\",\"kind\":\"legacy\",\"label\":\"legacy\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"name\":\"none\",\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[{\"kind\":\"hostPattern\",\"label\":\"*.corp\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"kind\":\"legacy\",\"label\":\"str\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"blockedMarketplaces\":[{\"kind\":\"github\",\"label\":\"evil/*\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"kind\":\"url\",\"label\":\"u\",\"headerKeys\":[\"k\"],\"hasHeadersHelper\":false}],\"legacyExtra\":false,\"pluginConfigs\":{\"b@m\":{\"options\":{\"n\":1e+21,\"f\":0.1,\"big\":12345678901234567000},\"mcpServers\":{\"s\":{\"x\":1.5}}}}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"2\":1,\"10\":\"yes\",\"b@m\":true,\"a@m\":false,\"z@m\":null},\"extraKnownMarketplaces\":[{\"name\":\"1\",\"kind\":\"directory\",\"label\":\"/d\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"gh\",\"kind\":\"github\",\"label\":\"o/r@main\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"secret\",\"kind\":\"url\",\"label\":\"https://x/m.json\",\"headerKeys\":[\"Authorization\",\"X-Team\"],\"hasHeadersHelper\":true},{\"name\":\"npm\",\"kind\":\"npm\",\"label\":\"@s/p@1\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"odd\",\"kind\":\"legacy\",\"label\":\"legacy\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"name\":\"none\",\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[{\"kind\":\"hostPattern\",\"label\":\"*.corp\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"kind\":\"legacy\",\"label\":\"str\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"blockedMarketplaces\":[{\"kind\":\"github\",\"label\":\"evil/*\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"kind\":\"url\",\"label\":\"u\",\"headerKeys\":[\"k\"],\"hasHeadersHelper\":false}],\"legacyExtra\":false,\"pluginConfigs\":{\"b@m\":{\"options\":{\"n\":1e+21,\"f\":0.1,\"big\":12345678901234567000},\"mcpServers\":{\"s\":{\"x\":1.5}}}}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2648,7 +2648,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"2\":1,\"10\":\"yes\",\"b@m\":true,\"a@m\":false,\"z@m\":null},\"extraKnownMarketplaces\":[{\"name\":\"1\",\"kind\":\"directory\",\"label\":\"/d\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"gh\",\"kind\":\"github\",\"label\":\"o/r@main\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"secret\",\"kind\":\"url\",\"label\":\"https://x/m.json\",\"headerKeys\":[\"Authorization\",\"X-Team\"],\"hasHeadersHelper\":true},{\"name\":\"npm\",\"kind\":\"npm\",\"label\":\"@s/p@1\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"odd\",\"kind\":\"legacy\",\"label\":\"legacy\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"name\":\"none\",\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[{\"kind\":\"hostPattern\",\"label\":\"*.corp\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"kind\":\"legacy\",\"label\":\"str\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"blockedMarketplaces\":[{\"kind\":\"github\",\"label\":\"evil/*\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"kind\":\"url\",\"label\":\"u\",\"headerKeys\":[\"k\"],\"hasHeadersHelper\":false}],\"legacyExtra\":false,\"pluginConfigs\":{\"b@m\":{\"options\":{\"n\":1e+21,\"f\":0.1,\"big\":12345678901234567000},\"mcpServers\":{\"s\":{\"x\":1.5}}}}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":[\"x@m\",true],\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[{\"kind\":\"legacy\",\"label\":\"true\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true}],\"legacyExtra\":false,\"pluginConfigs\":[\"a\"]},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[{\"kind\":\"legacy\",\"label\":\"true\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true}],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"2\":1,\"10\":\"yes\",\"b@m\":true,\"a@m\":false,\"z@m\":null},\"extraKnownMarketplaces\":[{\"name\":\"1\",\"kind\":\"directory\",\"label\":\"/d\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"gh\",\"kind\":\"github\",\"label\":\"o/r@main\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"secret\",\"kind\":\"url\",\"label\":\"https://x/m.json\",\"headerKeys\":[\"Authorization\",\"X-Team\"],\"hasHeadersHelper\":true},{\"name\":\"npm\",\"kind\":\"npm\",\"label\":\"@s/p@1\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"odd\",\"kind\":\"legacy\",\"label\":\"legacy\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"name\":\"none\",\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[{\"kind\":\"hostPattern\",\"label\":\"*.corp\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"kind\":\"legacy\",\"label\":\"str\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"blockedMarketplaces\":[{\"kind\":\"github\",\"label\":\"evil/*\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"kind\":\"url\",\"label\":\"u\",\"headerKeys\":[\"k\"],\"hasHeadersHelper\":false}],\"legacyExtra\":false,\"pluginConfigs\":{\"b@m\":{\"options\":{\"n\":1e+21,\"f\":0.1,\"big\":12345678901234567000},\"mcpServers\":{\"s\":{\"x\":1.5}}}}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":[\"x@m\",true],\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[{\"kind\":\"legacy\",\"label\":\"true\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true}],\"legacyExtra\":false,\"pluginConfigs\":[\"a\"]},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[{\"kind\":\"legacy\",\"label\":\"true\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true}],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2670,7 +2670,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"2\":1,\"10\":\"yes\",\"b@m\":true,\"a@m\":false,\"z@m\":null},\"extraKnownMarketplaces\":[{\"name\":\"1\",\"kind\":\"directory\",\"label\":\"/d\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"gh\",\"kind\":\"github\",\"label\":\"o/r@main\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"secret\",\"kind\":\"url\",\"label\":\"https://x/m.json\",\"headerKeys\":[\"Authorization\",\"X-Team\"],\"hasHeadersHelper\":true},{\"name\":\"npm\",\"kind\":\"npm\",\"label\":\"@s/p@1\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"odd\",\"kind\":\"legacy\",\"label\":\"legacy\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"name\":\"none\",\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[{\"kind\":\"hostPattern\",\"label\":\"*.corp\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"kind\":\"legacy\",\"label\":\"str\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"blockedMarketplaces\":[{\"kind\":\"github\",\"label\":\"evil/*\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"kind\":\"url\",\"label\":\"u\",\"headerKeys\":[\"k\"],\"hasHeadersHelper\":false}],\"legacyExtra\":false,\"pluginConfigs\":{\"b@m\":{\"options\":{\"n\":1e+21,\"f\":0.1,\"big\":12345678901234567000},\"mcpServers\":{\"s\":{\"x\":1.5}}}}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"2\":1,\"10\":\"yes\",\"b@m\":true,\"a@m\":false,\"z@m\":null},\"extraKnownMarketplaces\":[{\"name\":\"1\",\"kind\":\"directory\",\"label\":\"/d\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"gh\",\"kind\":\"github\",\"label\":\"o/r@main\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"secret\",\"kind\":\"url\",\"label\":\"https://x/m.json\",\"headerKeys\":[\"Authorization\",\"X-Team\"],\"hasHeadersHelper\":true},{\"name\":\"npm\",\"kind\":\"npm\",\"label\":\"@s/p@1\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"odd\",\"kind\":\"legacy\",\"label\":\"legacy\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"name\":\"none\",\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[{\"kind\":\"hostPattern\",\"label\":\"*.corp\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"kind\":\"legacy\",\"label\":\"str\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"blockedMarketplaces\":[{\"kind\":\"github\",\"label\":\"evil/*\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"kind\":\"url\",\"label\":\"u\",\"headerKeys\":[\"k\"],\"hasHeadersHelper\":false}],\"legacyExtra\":false,\"pluginConfigs\":{\"b@m\":{\"options\":{\"n\":1e+21,\"f\":0.1,\"big\":12345678901234567000},\"mcpServers\":{\"s\":{\"x\":1.5}}}}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2708,7 +2708,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"alias\",\"kind\":\"github\",\"label\":\"a/b\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[{\"kind\":\"npm\",\"label\":\"p\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"alias\",\"kind\":\"github\",\"label\":\"a/b\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[{\"kind\":\"npm\",\"label\":\"p\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2730,7 +2730,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"canon\",\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"canon\",\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2752,7 +2752,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2774,7 +2774,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"legacy-a\",\"kind\":\"legacy\",\"label\":\"legacy-a\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"name\":\"legacy-b\",\"kind\":\"legacy\",\"label\":\"legacy-b\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":true,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"legacy-a\",\"kind\":\"legacy\",\"label\":\"legacy-a\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true},{\"name\":\"legacy-b\",\"kind\":\"legacy\",\"label\":\"legacy-b\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":true,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2796,7 +2796,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"only-alias\",\"kind\":\"legacy\",\"label\":\"only-alias\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":true,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"only-alias\",\"kind\":\"legacy\",\"label\":\"only-alias\",\"headerKeys\":[],\"hasHeadersHelper\":false,\"legacy\":true}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":true,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2818,7 +2818,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"__proto__\":true,\"x\":true},\"extraKnownMarketplaces\":[{\"name\":\"__proto__\",\"kind\":\"github\",\"label\":\"p/q\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"__proto__\":true,\"x\":true},\"extraKnownMarketplaces\":[{\"name\":\"__proto__\",\"kind\":\"github\",\"label\":\"p/q\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2840,7 +2840,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"😀@m\":true},\"extraKnownMarketplaces\":[{\"name\":\"中\",\"kind\":\"github\",\"label\":\"é/r\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"😀@m\":true},\"extraKnownMarketplaces\":[{\"name\":\"中\",\"kind\":\"github\",\"label\":\"é/r\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2862,7 +2862,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"1\":true,\"2\":true,\"b@m\":true,\"a@m\":false},\"extraKnownMarketplaces\":[{\"name\":\"1\",\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"10\",\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"z\",\"kind\":\"url\",\"label\":\"https://x\",\"headerKeys\":[\"1\",\"3\",\"x\"],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{\"5\":{\"options\":{\"0\":2,\"y\":1}},\"z\":{}}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"1\":true,\"2\":true,\"b@m\":true,\"a@m\":false},\"extraKnownMarketplaces\":[{\"name\":\"1\",\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"10\",\"kind\":\"unknown\",\"label\":\"\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"z\",\"kind\":\"url\",\"label\":\"https://x\",\"headerKeys\":[\"1\",\"3\",\"x\"],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{\"5\":{\"options\":{\"0\":2,\"y\":1}},\"z\":{}}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2907,7 +2907,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{},\"parseError\":\"Unexpected end of JSON input\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2929,7 +2929,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{},\"parseError\":\"Expected property name or '}' in JSON at position 1 (line 1 column 2)\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{},\"parseError\":\"Expected property name or '}' in JSON at position 1 (line 1 column 2)\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2951,7 +2951,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{},\"parseError\":\"Unexpected token ' '\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2973,7 +2973,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{},\"parseError\":\"Expected double-quoted property name in JSON at position 7 (line 1 column 8)\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{},\"parseError\":\"Expected double-quoted property name in JSON at position 7 (line 1 column 8)\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -2995,7 +2995,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{},\"parseError\":\"Expected ',' or '}' after property value in JSON at position 24 (line 1 column 25)\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{},\"parseError\":\"Expected ',' or '}' after property value in JSON at position 24 (line 1 column 25)\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -3027,7 +3027,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{},\"parseError\":\"Unexpected token 'o'\"},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{},\"parseError\":\"Unexpected end of JSON input\"}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{},\"parseError\":\"Unexpected token 'o'\"},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{},\"parseError\":\"Unexpected end of JSON input\"}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -3179,7 +3179,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -3201,7 +3201,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{\"p\":{\"options\":{\"n\":null}}}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{\"p\":{\"options\":{\"n\":null}}}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -3295,7 +3295,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -3326,7 +3326,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{\"via-link@m\":true},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{\"via-link@m\":true},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -3347,7 +3347,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -3988,7 +3988,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -4709,7 +4709,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"2\":true,\"5\":true,\"10\":true,\"1.5\":true,\"true\":true,\"1,2,\":true,\"[object Object]\":true,\"Infinity\":true,\"-Infinity\":true,\"1e+21\":true,\"constructor\":true,\"toString\":true,\"😀@中\":true,\"bom@m\":true},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{\"p@m\":true,\"w@m\":true},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{\"l@m\":true},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{\"2\":true,\"5\":true,\"10\":true,\"1.5\":true,\"true\":true,\"1,2,\":true,\"[object Object]\":true,\"Infinity\":true,\"-Infinity\":true,\"1e+21\":true,\"constructor\":true,\"toString\":true,\"😀@中\":true,\"bom@m\":true},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{\"p@m\":true,\"w@m\":true},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{\"l@m\":true},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -5017,7 +5017,7 @@
       "body": "{\"kind\":\"toggle\",\"scope\":\"user\",\"pluginId\":{\"toString\":1},\"enabled\":true}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'enabledPlugins')"
+      "threw": "TypeError: Cannot convert object to primitive value"
      },
      "changes": [],
      "wire": []
@@ -5052,9 +5052,7 @@
       "body": "{\"kind\":\"toggle\",\"scope\":\"user\",\"pluginId\":{\"toString\":1},\"enabled\":true}"
      },
      "got": {
-      "status": 422,
-      "type": "application/json",
-      "body": "{\"error\":\"$ROOT/home/.claude/settings.json doesn't load (Expected property name or '}' in JSON at position 1 (line 1 column 2)) — fix it before Claudius can change plugins there. The file was not changed.\"}"
+      "threw": "TypeError: Cannot convert object to primitive value"
      },
      "changes": [],
      "wire": []
@@ -5075,11 +5073,20 @@
       "body": "{\"kind\":\"toggle\",\"scope\":\"user\",\"pluginId\":\"z\",\"enabled\":false}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"$ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input) — fix it before Claudius can change plugins there. The file was not changed.\"}"
+      "body": "{\"ok\":true}"
      },
-     "changes": [],
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ],
      "wire": []
     },
     {
@@ -5724,7 +5731,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"10\",\"kind\":\"url\",\"label\":\"http://x\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"gh\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"mine\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"uni\",\"kind\":\"github\",\"label\":\"中/😀@ \",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"url\",\"kind\":\"url\",\"label\":\"https://x/m.json\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"prototype\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"NPM\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"Cargo\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"healthcare\",\"kind\":\"github\",\"label\":\"Anthropics/health\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"inf\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"p\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"10\",\"kind\":\"url\",\"label\":\"http://x\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"gh\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"mine\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"uni\",\"kind\":\"github\",\"label\":\"中/😀@ \",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"url\",\"kind\":\"url\",\"label\":\"https://x/m.json\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"prototype\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"NPM\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"Cargo\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"healthcare\",\"kind\":\"github\",\"label\":\"Anthropics/health\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"inf\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"p\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -6432,20 +6439,11 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"strict\",\"index\":1}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"strictKnownMarketplaces\": [\n    \"a\",\n    \"c\"\n  ],\n  \"blockedMarketplaces\": [\n    {\n      \"source\": \"github\",\n      \"repo\": \"x/*\"\n    },\n    \"y\"\n  ]\n}\n"
-       }
-      ]
-     ],
+     "changes": [],
      "wire": []
     },
     {
@@ -6455,9 +6453,9 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"strict\",\"index\":1.5}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
      "changes": [],
      "wire": []
@@ -6469,9 +6467,9 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"strict\",\"index\":-1}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
      "changes": [],
      "wire": []
@@ -6483,20 +6481,11 @@
       "body": "{\"scope\":\"user\",\"kind\":\"marketplaces\",\"op\":\"remove-policy\",\"list\":\"strict\",\"index\":-0}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"strictKnownMarketplaces\": [\n    \"c\"\n  ],\n  \"blockedMarketplaces\": [\n    {\n      \"source\": \"github\",\n      \"repo\": \"x/*\"\n    },\n    \"y\"\n  ]\n}\n"
-       }
-      ]
-     ],
+     "changes": [],
      "wire": []
     },
     {
@@ -6506,9 +6495,9 @@
       "body": "{\"scope\":\"user\",\"kind\":\"marketplaces\",\"op\":\"remove-policy\",\"list\":\"strict\",\"index\":1e400}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
      "changes": [],
      "wire": []
@@ -6520,20 +6509,11 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"strict\",\"index\":0}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"blockedMarketplaces\": [\n    {\n      \"source\": \"github\",\n      \"repo\": \"x/*\"\n    },\n    \"y\"\n  ]\n}\n"
-       }
-      ]
-     ],
+     "changes": [],
      "wire": []
     },
     {
@@ -6543,20 +6523,11 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"blocked\",\"index\":0}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"blockedMarketplaces\": [\n    \"y\"\n  ]\n}\n"
-       }
-      ]
-     ],
+     "changes": [],
      "wire": []
     },
     {
@@ -6566,20 +6537,11 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"blocked\",\"index\":0}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{}\n"
-       }
-      ]
-     ],
+     "changes": [],
      "wire": []
     },
     {
@@ -6589,9 +6551,9 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"blocked\",\"index\":0}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
      "changes": [],
      "wire": []
@@ -6612,20 +6574,11 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"strict\",\"index\":0}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"strictKnownMarketplaces\": [\n    \"b\"\n  ]\n}\n"
-       }
-      ]
-     ],
+     "changes": [],
      "wire": []
     },
     {
@@ -6644,20 +6597,11 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"strict\",\"index\":0}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"blockedMarketplaces\": false\n}\n"
-       }
-      ]
-     ],
+     "changes": [],
      "wire": []
     },
     {
@@ -6667,20 +6611,11 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"blocked\",\"index\":0}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{}\n"
-       }
-      ]
-     ],
+     "changes": [],
      "wire": []
     },
     {
@@ -6699,20 +6634,11 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"blocked\",\"index\":0}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"0\": \"a\",\n  \"1\": \"b\"\n}\n"
-       }
-      ]
-     ],
+     "changes": [],
      "wire": []
     },
     {
@@ -6731,7 +6657,9 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"strict\",\"index\":0}"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'strictKnownMarketplaces' in ab"
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
      "changes": [],
      "wire": []
@@ -6752,20 +6680,11 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"blocked\",\"index\":0}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{}\n"
-       }
-      ]
-     ],
+     "changes": [],
      "wire": []
     },
     {
@@ -6784,7 +6703,9 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"strict\",\"index\":0}"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'strictKnownMarketplaces' in null"
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
      "changes": [],
      "wire": []
@@ -6796,7 +6717,9 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"blocked\",\"index\":0}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'blockedMarketplaces')"
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
      "changes": [],
      "wire": []
@@ -6817,9 +6740,9 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"remove-policy\",\"list\":\"blocked\",\"index\":0}"
      },
      "got": {
-      "status": 422,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"$ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input) — fix it before Claudius can change plugins there. The file was not changed.\"}"
+      "body": "{\"error\":\"expected entry (kind and label) required\"}"
      },
      "changes": [],
      "wire": []
@@ -7503,7 +7426,9 @@
       "url": "/api/plugins/available"
      },
      "got": {
-      "threw": "Error: ENOTDIR: not a directory, scandir '$ROOT/home/.claude/plugins/marketplaces'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"ENOTDIR: not a directory, scandir '$ROOT/home/.claude/plugins/marketplaces'\"}"
      },
      "changes": [],
      "wire": []
@@ -7531,7 +7456,9 @@
       "url": "/api/plugins/available"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, scandir '$ROOT/home/.claude/plugins/marketplaces'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EACCES: permission denied, scandir '$ROOT/home/.claude/plugins/marketplaces'\"}"
      },
      "changes": [],
      "wire": []
@@ -7613,7 +7540,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$LIVE\"}],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$LIVE\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7628,7 +7555,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$OTHER\"}],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$OTHER\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7643,7 +7570,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$LIVE\"}],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$LIVE\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": [
@@ -7673,7 +7600,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7718,7 +7645,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": [
@@ -7763,7 +7690,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7806,7 +7733,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":\"reload failed: boom\",\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":\"reload failed: boom\",\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7821,7 +7748,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[{\"name\":\"after-init\"}],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"after-init\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7842,7 +7769,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"new@m\",\"type\":\"generic-error\",\"message\":\"re-init\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"new@m\",\"type\":\"generic-error\",\"message\":\"re-init\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7878,7 +7805,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[{\"name\":\"next-but-last\"}],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"next-but-last\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": [
@@ -8030,7 +7957,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[{\"name\":\"last\"}],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"last\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": [
@@ -8045,7 +7972,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$OTHER\"}],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$OTHER\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": [
@@ -8134,7 +8061,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":\"no active query\",\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":\"no active query\",\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []
@@ -8206,7 +8133,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":\"Query closed before response received\",\"pluginErrors\":[{\"plugin\":\"e@m\",\"type\":\"t\",\"message\":\"before exit\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[],\"installedLive\":false,\"installedError\":\"Query closed before response received\",\"pluginErrors\":[{\"plugin\":\"e@m\",\"type\":\"t\",\"message\":\"before exit\"}]}"
      },
      "changes": [],
      "wire": []

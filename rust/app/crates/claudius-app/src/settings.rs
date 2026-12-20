@@ -62,6 +62,8 @@ pub enum SettingsEvent {
     LinkTarget(&'static str),
     /// "Session goal prompt": whether the empty goal prompt shows (`claudius.goalBannerHidden`).
     GoalBanner(bool),
+    /// The Layout section's "Tab placement" (`setPlacement`).
+    TabPlacement(crate::tabs::TabPlacement),
     /// "Resume from summary": whether the offer shows (`claudius.resumeFromSummaryEnabled`).
     ResumeSummary(bool),
     /// "Context-window warning": the threshold, 0..=100 (`claudius.contextWarningPct`).
@@ -217,6 +219,22 @@ const EDITORS: [(&str, &str, &str); 6] = [
 ];
 
 /// The React page's `SDK_THEMES` and `STATIC_OUTPUT_STYLES`.
+/// `LayoutSection.tsx`'s `PLACEMENTS`: each option's description.
+const TAB_PLACEMENTS: [(crate::tabs::TabPlacement, &str); 3] = [
+    (
+        crate::tabs::TabPlacement::Top,
+        "Horizontal strip above the chat. Scroll it sideways when it overflows.",
+    ),
+    (
+        crate::tabs::TabPlacement::Left,
+        "Vertical column between the side nav and the chat.",
+    ),
+    (
+        crate::tabs::TabPlacement::Right,
+        "Vertical column on the right, next to the activity panel.",
+    ),
+];
+
 const SDK_THEMES: [&str; 6] = [
     "auto",
     "dark",
@@ -295,6 +313,7 @@ pub struct SettingsScreen {
     link_target: String,
     /// "Session goal prompt": whether the empty goal prompt shows.
     goal_banner_shown: bool,
+    tab_placement: crate::tabs::TabPlacement,
     /// "Resume from summary": whether the offer shows (on by default).
     resume_summary_shown: bool,
     /// "Context-window warning": the threshold (90 by default).
@@ -391,6 +410,7 @@ impl SettingsScreen {
             editor: "vscode".to_owned(),
             link_target: "external".to_owned(),
             goal_banner_shown: true,
+            tab_placement: crate::tabs::TabPlacement::Top,
             resume_summary_shown: true,
             context_pct: CONTEXT_DEFAULT_PCT,
             rate_limit_pct: RATE_LIMIT_DEFAULT_PCT,
@@ -615,6 +635,18 @@ impl SettingsScreen {
     pub fn set_goal_banner_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.goal_banner_shown != shown {
             self.goal_banner_shown = shown;
+            cx.notify();
+        }
+    }
+
+    /// The stored tab placement (pushed on every shell sync).
+    pub fn set_tab_placement(
+        &mut self,
+        placement: crate::tabs::TabPlacement,
+        cx: &mut Context<Self>,
+    ) {
+        if self.tab_placement != placement {
+            self.tab_placement = placement;
             cx.notify();
         }
     }
@@ -1577,6 +1609,9 @@ impl Render for SettingsScreen {
         if vis.goal_banner {
             page = page.child(self.goal_banner_section(&c, cx));
         }
+        if vis.layout {
+            page = page.child(self.layout_section(&c, cx));
+        }
         if self.import_editor.is_none() {
             self.import_editor = Some(cx.new(|cx| {
                 TextareaState::new(window, cx)
@@ -2418,6 +2453,88 @@ impl SettingsScreen {
                     }))
                     .a11y(),
             )
+    }
+
+    /// `LayoutSection.tsx`: the "Tab placement" radio group (Top / Left /
+    /// Right), also on the tab strip's right-click menu. Its "Show the
+    /// Activity panel" checkbox waits for the panel's collapse.
+    fn layout_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let mut cards = Vec::new();
+        for (placement, description) in TAB_PLACEMENTS {
+            let selected = self.tab_placement == placement;
+            let label = placement.label();
+            cards.push(
+                div()
+                    .id(SharedString::from(format!(
+                        "tab-placement-{}",
+                        placement.as_str()
+                    )))
+                    .debug_selector(move || format!("tab-placement-{}", placement.as_str()))
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .items_start()
+                    .gap(px(4.))
+                    .p(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if selected { c.accent } else { c.border })
+                    .bg(if selected { c.panel_2 } else { c.panel })
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(c.muted)
+                            .child(description),
+                    )
+                    .pressable(
+                        Role::RadioButton,
+                        format!("{label} {description}"),
+                        c.accent,
+                    )
+                    .toggle(selected)
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SettingsEvent::TabPlacement(placement));
+                    }))
+                    .a11y(),
+            );
+        }
+        let options = div()
+            .id("tab-placement-group")
+            .flex()
+            .gap(px(8.))
+            .children(cards)
+            .role(Role::RadioGroup)
+            .aria_label("Tab placement")
+            .a11y();
+        card_plain(c)
+            .child(section_title(
+                "Layout",
+                Some("How the chat screen is arranged. Stored per browser."),
+                c,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Tab placement"),
+                    )
+                    .child(div().text_size(px(11.)).text_color(c.muted).child(
+                        "Where the session tabs dock around the chat. You can also switch it by right-clicking the tab strip.",
+                    )),
+            )
+            .child(options)
     }
 
     /// The React page's "Link target": where clicked links open.

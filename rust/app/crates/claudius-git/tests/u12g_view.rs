@@ -1810,3 +1810,52 @@ fn the_commit_boxs_tab_leaves_it_while_the_editors_types() {
     assert_eq!(ui.editor_text().as_deref(), Some("  alpha\n"));
     assert_eq!(ui.message(), "x");
 }
+
+#[test]
+fn a_chord_from_outside_cannot_start_a_resize() {
+    for h in HANDLES {
+        let mut app = app();
+        let (mut ui, start) = open_for(&mut app, h);
+        let at = ui.bounds(h.id()).center();
+        let away = h.along(at, 40.);
+        ui.down_with(away, MouseButton::Left);
+        ui.move_with(at, Some(MouseButton::Left));
+        ui.down_with(at, MouseButton::Middle);
+        assert!(!ui.drawn(&h.held()));
+        ui.move_with(away, Some(MouseButton::Middle));
+        ui.up_with(away, MouseButton::Middle);
+        ui.up_with(away, MouseButton::Left);
+        assert_eq!(ui.size_of(h).unwrap_or(start), start);
+        ui.down_with(at, MouseButton::Middle);
+        assert!(ui.drawn(&h.held()));
+        ui.up_with(at, MouseButton::Middle);
+    }
+}
+
+#[test]
+fn captured_second_release_resets_even_outside_the_panel_seam() {
+    let mut app = app();
+    let (mut ui, _) = open_for(&mut app, Handle::Panel);
+    let at = ui.bounds("git-panel-resizer").center();
+    ui.down_with(at, MouseButton::Left);
+    ui.up_with(at, MouseButton::Left);
+    ui.cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    let outside = point(at.x + px(50.), px(-10.));
+    ui.move_with(outside, Some(MouseButton::Left));
+    assert_eq!(ui.page(|p| p.panel_width), 370.);
+    ui.cx.simulate_event(MouseUpEvent {
+        button: MouseButton::Left,
+        position: outside,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+    });
+    ui.settle();
+    assert_eq!(ui.page(|p| p.panel_width), 320.);
+    assert_eq!(ui.stored(Handle::Panel.key()), Some("320".into()));
+}

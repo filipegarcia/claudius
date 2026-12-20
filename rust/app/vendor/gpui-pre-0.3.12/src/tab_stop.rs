@@ -260,6 +260,13 @@ impl TabStopMap {
         self.insertion_history.len()
     }
 
+    pub(crate) fn has_stop_since(&self, start: usize, except: Option<&FocusHandle>) -> bool {
+        self.insertion_history[start..]
+            .iter()
+            .filter_map(TabStopOperation::focus_handle)
+            .any(|handle| handle.tab_stop && except.is_none_or(|own| own.id != handle.id))
+    }
+
     pub(crate) fn tab_stop_count(&self) -> usize {
         self.by_id.values().filter(|node| node.tab_stop).count()
     }
