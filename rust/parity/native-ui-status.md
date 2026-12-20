@@ -48,6 +48,10 @@ The source audit leaves native behavior and coverage classifications unchanged.
 
 U22k2d1m3 (2026-12-20) adds two match-expression tests to the keyboard-scroller audit. Both TSV runs agreed. Rust Chromium passed `cc-parity-2.1.199-hook-stderr` and `cc-parity-2.1.326-memory-readonly`.
 
+U12g3b (2026-12-20) verified the Git panel seam with Playwright mouse input and the real popup in Electron 42.2.0 on macOS. All three cases passed in three runs of `tests/electron/git-resize-menu.spec.ts`. After a right-only drag the seam receives pointerup. During a chord Electron reports zero buttons on lostpointercapture and the remaining button on pointermove. Both release orders lose the final pointerup outside the seam.
+
+U22k2d1m4 (2026-12-20) adds two tests for controls created in event handlers. Nine audit tests passed. Rust Chromium passed eight checks across `git-file-window`, `cc-parity-2.1.199-hook-stderr` and `cc-parity-2.1.326-memory-readonly`.
+
 ## Chat banners and notices
 
 | spec | native test(s) | status | value | note |

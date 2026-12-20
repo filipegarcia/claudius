@@ -77,6 +77,12 @@ impl<'ast> Visit<'ast> for Audit {
                     _ => {}
                 }
                 self.visit_expr(&call.receiver);
+                // The receiver is inside the field, but controls built by
+                // event callbacks aren't its children. A nested scroll::field
+                // inside a handler can still establish its own wrapper.
+                if method.starts_with("on_") || method.starts_with("capture_") {
+                    self.in_field = false;
+                }
                 // FluentBuilder callbacks return the receiver's replacement.
                 // Children, event handlers and conditions remain independent.
                 let builder = self.wrapped;
@@ -291,6 +297,36 @@ mod tests {
             [
                 "wrapped", "wrapped", "review", "wrapped", "review", "review"
             ]
+        );
+    }
+    #[test]
+    fn field_handlers_do_not_inherit_the_rendered_field() {
+        assert_eq!(
+            statuses(
+                "fn f(){
+                scroll::field(Input::new(s)
+                    .on_click(move |_| Textarea::new(t))
+                    .on_key_down(cx.listener(|_, _| {
+                        scroll::field(Slider::new(s));
+                        Input::new(other)
+                    }))
+                    .child(Input::new(next)));
+            }"
+            ),
+            ["wrapped", "review", "wrapped", "review", "wrapped"]
+        );
+    }
+    #[test]
+    fn field_builders_keep_children_across_nested_handlers() {
+        assert_eq!(
+            statuses(
+                "fn f(){
+                scroll::field(div()
+                    .when(ok, |d| d.child(Input::new(s).capture_key_down(|_| Input::new(other))))
+                    .children(items.map(|i| Textarea::new(i))));
+            }"
+            ),
+            ["wrapped", "review", "wrapped"]
         );
     }
     #[test]
