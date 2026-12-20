@@ -17,14 +17,16 @@ use std::sync::Arc;
 
 use claudius_a11y::Role;
 use claudius_a11y::probe::{self, Snapshot};
-use claudius_chat::TranscriptView;
-use claudius_chat::fixture::{DEMO_START_MS, EventLine, FixtureTranscripts};
+use claudius_chat::fixture::{self, DEMO_START_MS, EventLine, FixtureTranscripts};
 use claudius_chat::rows::Row;
 use claudius_chat::script::{self, Script};
+use claudius_chat::{TranscriptChange, TranscriptSource, TranscriptView};
+use claudius_client::state::ChatState;
 use claudius_gpui_theme::ThemeName;
+use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::{
-    Bounds, Entity, FollowMode, ListOffset, Pixels, TestAppContext, TestDispatcher,
-    VisualTestContext, px, size,
+    Bounds, Entity, FocusHandle, FollowMode, KeyDownEvent, KeyUpEvent, Keystroke, ListOffset,
+    Pixels, TestAppContext, TestDispatcher, VisualTestContext, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -284,6 +286,286 @@ fn stuck_the_prompt_s_text_nodes_are_built_for_the_copy_only() {
     // Back in the flow the row's text has them.
     unstick(&view, cx, row);
     assert_eq!(plans(&view, cx, "u"), on_top);
+}
+
+fn tab(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| window.focus_next(cx));
+    settle(cx);
+}
+
+fn shift_tab(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| window.focus_prev(cx));
+    settle(cx);
+}
+
+fn press(cx: &mut VisualTestContext, key: &'static str) {
+    let keystroke = Keystroke::parse(key).unwrap();
+    cx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke });
+    settle(cx);
+}
+
+fn focused(cx: &mut VisualTestContext) -> Option<FocusHandle> {
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// A single turn whose pinned prompt has Copy and Rewind here, plus a
+/// reply long enough to scroll and stick.
+fn copy_and_rewind_prompt() -> Vec<EventLine> {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Focus carries across stick and unstick.");
+    let mut reply = String::new();
+    for i in 1..=40 {
+        reply.push_str(&format!("{i}. Reply line {i}.\n"));
+    }
+    s.text("msg_F1", &reply);
+    s.result();
+    s.lines()
+}
+
+struct StaticSource(ChatState);
+
+impl TranscriptSource for StaticSource {
+    fn read(&self, _: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
+        f(&self.0);
+        true
+    }
+
+    fn subscribe(&self) -> UnboundedReceiver<TranscriptChange> {
+        let (_tx, rx) = unbounded();
+        rx
+    }
+}
+
+fn open_state(
+    app: &mut TestAppContext,
+    state: ChatState,
+) -> (Entity<TranscriptView>, &mut VisualTestContext) {
+    let source: Arc<dyn TranscriptSource> = Arc::new(StaticSource(state));
+    let (view, cx) = app.add_window_view(|_, cx| {
+        let mut v = TranscriptView::new(source, "s", ThemeName::Dark, cx);
+        v.set_now(DEMO_START_MS + 3_600_000.0, cx);
+        v
+    });
+    cx.simulate_resize(size(px(900.), px(600.)));
+    settle(cx);
+    (view, cx)
+}
+
+/// A single turn whose pinned prompt has a bash toggle, Copy, Rewind here,
+/// and an anchored compaction pill (`after_message_uuid == prompt.uuid`).
+fn bash_and_pill_state() -> ChatState {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user(
+        "Check this output:\n<bash-input>echo hi</bash-input><bash-stdout>hi\n</bash-stdout><bash-stderr></bash-stderr>",
+    );
+    s.wait(1_000.);
+    s.compact_summary("Summary of earlier work.");
+    s.wait(1_000.);
+    let mut reply = String::new();
+    for i in 1..=40 {
+        reply.push_str(&format!("{i}. Reply line {i}.\n"));
+    }
+    s.text("msg_F2", &reply);
+    s.result();
+    let mut state = fixture::replay("s", &s.lines());
+    let prompt_uuid = state.messages[0].uuid.clone();
+    assert!(!state.system_entries.is_empty(), "compaction event present");
+    state.system_entries[0].after_message_uuid = prompt_uuid;
+    state
+}
+
+/// A single turn whose pinned prompt has an image thumbnail, Copy, and
+/// Rewind here, plus a long reply so it can stick.
+fn thumbnail_prompt() -> Vec<EventLine> {
+    // 1x1 transparent PNG.
+    const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user_with_image("Look at ", PNG_1X1, " please.");
+    let mut reply = String::new();
+    for i in 1..=40 {
+        reply.push_str(&format!("{i}. Reply line {i}.\n"));
+    }
+    s.text("msg_F3", &reply);
+    s.result();
+    s.lines()
+}
+
+#[test]
+fn focus_carries_across_stick_and_unstick_on_footer_controls() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, &copy_and_rewind_prompt());
+    let (row, uuid) = pinned(&view, cx);
+
+    // Start in-flow (unstuck). The pinned prompt's stops are: Copy, Rewind here.
+    unstick(&view, cx, row);
+    tab(cx);
+    let copy_handle = focused(cx).expect("Copy is focused in-flow");
+    assert!(!read(&view, cx, |v| v.copied(&uuid)));
+
+    // Scroll down so the prompt sticks: focus stays on the exact same handle
+    // (now on the sticky copy), and Enter activates Copy on the sticky copy.
+    tuck(&view, cx, row);
+    assert_eq!(
+        focused(cx),
+        Some(copy_handle.clone()),
+        "focus carries from covered Copy button to its sticky twin"
+    );
+    press(cx, "enter");
+    assert!(
+        read(&view, cx, |v| v.copied(&uuid)),
+        "Enter activates the sticky Copy twin"
+    );
+    assert_eq!(focused(cx), Some(copy_handle.clone()));
+
+    // Tab forward in the sticky copy reaches Rewind here; Shift-Tab returns.
+    tab(cx);
+    let rewind_handle = focused(cx).expect("Rewind here is focused in sticky copy");
+    assert_ne!(rewind_handle, copy_handle);
+    shift_tab(cx);
+    assert_eq!(focused(cx), Some(copy_handle.clone()));
+
+    // Move focus to Rewind here while stuck, then scroll back up to unstick:
+    // focus carries back to the in-flow row on the exact same handle.
+    tab(cx);
+    assert_eq!(focused(cx), Some(rewind_handle.clone()));
+    unstick(&view, cx, row);
+    assert_eq!(
+        focused(cx),
+        Some(rewind_handle.clone()),
+        "focus carries back from sticky Rewind here to its in-flow twin"
+    );
+
+    // Shift-Tab back to Copy in-flow hits the same Copy handle, and Space
+    // activates it again.
+    shift_tab(cx);
+    assert_eq!(focused(cx), Some(copy_handle.clone()));
+    press(cx, "space");
+    assert!(read(&view, cx, |v| v.copied(&uuid)));
+}
+
+#[test]
+fn focus_carries_across_stick_and_unstick_on_bash_and_anchored_pill() {
+    let mut app = app();
+    let (view, cx) = open_state(&mut app, bash_and_pill_state());
+    let (row, _uuid) = pinned(&view, cx);
+    let has_selector =
+        |cx: &mut VisualTestContext, sel: &'static str| cx.debug_bounds(sel).is_some();
+
+    // Start in-flow. Verify the compaction pill is anchored to the pinned prompt.
+    let group = read(&view, cx, |v| v.pinned().expect("pinned").0);
+    assert_eq!(
+        group.pills_end,
+        group.row + 2,
+        "compaction pill is anchored to the pinned prompt"
+    );
+    unstick(&view, cx, row);
+    assert!(has_selector(cx, "bash-header"), "bash block parsed");
+    tab(cx);
+    let bash_handle = focused(cx).expect("bash header is focused in-flow");
+    // Bash blocks start open; Enter in sticky copy collapses it, Space in-flow reopens it.
+    assert!(has_selector(cx, "bash-output"), "bash output starts open");
+
+    // Stick: focus stays on the bash header; Enter collapses the bash output.
+    tuck(&view, cx, row);
+    assert_eq!(
+        focused(cx),
+        Some(bash_handle.clone()),
+        "focus carries on bash toggle when sticking"
+    );
+    press(cx, "enter");
+    assert!(
+        !has_selector(cx, "bash-output"),
+        "Enter toggles bash output closed in sticky copy"
+    );
+    assert_eq!(focused(cx), Some(bash_handle.clone()));
+
+    // Unstick: focus stays on the bash header; Space reopens it back in-flow.
+    unstick(&view, cx, row);
+    assert_eq!(
+        focused(cx),
+        Some(bash_handle.clone()),
+        "focus carries back on bash toggle when unsticking"
+    );
+    press(cx, "space");
+    assert!(
+        has_selector(cx, "bash-output"),
+        "Space toggles bash output open in-flow"
+    );
+
+    // Tab past Copy and Rewind here to the anchored compaction pill's toggle button.
+    tab(cx); // Copy
+    tab(cx); // Rewind here
+    tab(cx); // Compaction pill toggle
+    let pill_handle = focused(cx).expect("anchored compaction pill toggle is focused in-flow");
+    assert_ne!(pill_handle, bash_handle);
+    assert!(!has_selector(cx, "compact-summary-body"));
+
+    // Stick: focus carries to the sticky copy's pill toggle, and Enter expands it.
+    tuck(&view, cx, row);
+    assert_eq!(
+        focused(cx),
+        Some(pill_handle.clone()),
+        "focus carries on anchored pill toggle when sticking"
+    );
+    press(cx, "enter");
+    assert!(
+        has_selector(cx, "compact-summary-body"),
+        "Enter expands anchored pill in sticky copy"
+    );
+
+    // Unstick: focus carries back to the in-flow pill toggle, and Enter collapses it.
+    unstick(&view, cx, row);
+    assert_eq!(
+        focused(cx),
+        Some(pill_handle.clone()),
+        "focus carries back on anchored pill toggle when unsticking"
+    );
+    press(cx, "enter");
+    assert!(
+        !has_selector(cx, "compact-summary-body"),
+        "Enter collapses anchored pill back in-flow"
+    );
+}
+
+#[test]
+fn focus_carries_across_stick_and_unstick_on_thumbnail() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, &thumbnail_prompt());
+    let (row, _uuid) = pinned(&view, cx);
+
+    // Start in-flow. First Tab stop is the thumbnail button (`Image #1`).
+    unstick(&view, cx, row);
+    tab(cx);
+    let thumb_handle = focused(cx).expect("thumbnail is focused in-flow");
+
+    // Stick -> same handle.
+    tuck(&view, cx, row);
+    assert_eq!(
+        focused(cx),
+        Some(thumb_handle.clone()),
+        "focus carries on thumbnail when sticking"
+    );
+
+    // Unstick -> same handle, and Enter opens the lightbox.
+    unstick(&view, cx, row);
+    assert_eq!(
+        focused(cx),
+        Some(thumb_handle.clone()),
+        "focus carries back on thumbnail when unsticking"
+    );
+    press(cx, "enter");
+    assert!(
+        read(&view, cx, |v| v.lightbox().is_some()),
+        "Enter on thumbnail opens lightbox"
+    );
 }
 
 /// Where a Tab stop is in the document, as the web's DOM orders the

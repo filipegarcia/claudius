@@ -100,6 +100,7 @@ fn footer_button(
     title: &'static str,
     shown: bool,
     c: &Colors,
+    focus: Option<FocusHandle>,
     on: Option<Press>,
 ) -> A11yExtra<Stateful<Div>> {
     let disabled = on.is_none();
@@ -132,6 +133,7 @@ fn footer_button(
         .when(disabled, |d| d.role(AxRole::Button).aria_label(label))
         .when(!disabled, |d| {
             d.pressable(AxRole::Button, label, ring)
+                .when_some(focus, |d, f| d.track_focus(&f))
                 .focus_visible(move |s| ring.style(s).opacity(1.))
         })
         .aria_description(title)
@@ -347,6 +349,7 @@ impl TranscriptView {
         if u.copy.is_some() {
             let copied = self.copied(&u.uuid);
             let uuid = u.uuid.clone();
+            let focus = self.pin_focus_handle(format!("copy:{}", u.uuid), cx);
             el = el.child(footer_button(
                 format!("copy-{kind}-{}", u.uuid),
                 "user-copy",
@@ -356,6 +359,7 @@ impl TranscriptView {
                 "Copy message",
                 hovered,
                 c,
+                focus,
                 Some(Box::new(cx.listener(move |this, _, _, cx| {
                     // `e.stopPropagation()`: not the bubble's jump.
                     cx.stop_propagation();
@@ -373,6 +377,9 @@ impl TranscriptView {
                 .as_ref()
                 .is_some_and(|r| r.uuid == u.uuid && r.phase == RewindPhase::Loading);
             let uuid = u.uuid.clone();
+            let focus = (!loading)
+                .then(|| self.pin_focus_handle(format!("restore:{}", u.uuid), cx))
+                .flatten();
             el = el.child(footer_button(
                 format!("restore-{kind}-{}", u.uuid),
                 "restore-files-button",
@@ -382,6 +389,7 @@ impl TranscriptView {
                 "Restore files to their state at this message",
                 hovered,
                 c,
+                focus,
                 (!loading).then(|| -> Press {
                     Box::new(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -393,6 +401,9 @@ impl TranscriptView {
         if u.actions {
             let rewinding = self.acts.forking.as_deref() == Some(acts::forkable_uuid(&u.uuid));
             let uuid = u.uuid.clone();
+            let focus = (!rewinding)
+                .then(|| self.pin_focus_handle(format!("fork:{}", u.uuid), cx))
+                .flatten();
             el = el.child(footer_button(
                 format!("fork-{kind}-{}", u.uuid),
                 "user-message-rewind",
@@ -406,6 +417,7 @@ impl TranscriptView {
                 "Fork session at this message",
                 hovered,
                 c,
+                focus,
                 (!rewinding).then(|| -> Press {
                     Box::new(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
