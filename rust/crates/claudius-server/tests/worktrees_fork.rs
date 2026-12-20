@@ -12,7 +12,8 @@
 //! must match.
 //!
 //! As in the recorder, the root shows as `$ROOT` (`$ENCROOT` in project dir
-//! names), the k-th fork id as `$FORKk` and its slug as `$SLUGk`; in a
+//! names), the k-th fork id as `$FORKk` and its slug as `$SLUGk`, an index
+//! moved aside as `index.json.corrupt-$MS`; in a
 //! fork's transcript, uuids and ISO times its source doesn't hold are
 //! `$U<n>` / `$NOW`. The fixture records its git version: with another git,
 //! the `gitText` request's body (git's own wording) isn't compared.
@@ -72,6 +73,17 @@ fn replace_runs(
         }
     }
     out + &text[copied..]
+}
+
+/// The recorder's `/^index\.json\.corrupt-\d+$/` → `index.json.corrupt-$MS`:
+/// an index the fork code moved aside, without its `Date.now()` stamp.
+fn corrupt_stamp_dropped(name: &str) -> String {
+    match name.strip_prefix("index.json.corrupt-") {
+        Some(ms) if !ms.is_empty() && ms.bytes().all(|b| b.is_ascii_digit()) => {
+            "index.json.corrupt-$MS".to_owned()
+        }
+        _ => name.to_owned(),
+    }
 }
 
 /// `/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/`
@@ -322,7 +334,8 @@ impl Replay {
                     } else {
                         ""
                     };
-                    format!("{}{slash}", self.norm(&e.file_name().to_string_lossy()))
+                    let name = self.norm(&e.file_name().to_string_lossy());
+                    format!("{}{slash}", corrupt_stamp_dropped(&name))
                 })
                 .collect();
             js_sort(&mut names);

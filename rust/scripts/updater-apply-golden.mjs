@@ -72,7 +72,7 @@
 //   and a stub `applyUpdate` (it only records). Ops: world ops, `boot`
 //   (`disabled` = $CLAUDIUS_UPDATER_DISABLED, `mirror` = inside a
 //   customization mirror), `tick` (a source; `nonRoot`: only holds for a
-//   user a 0444 mode locks out), `fire` (the k-th timer set),
+//   user a 0555 folder locks out), `fire` (the k-th timer set),
 //   `race` (a check in flight, then a manual tick); each with the `events`
 //   it caused (`{set: delay}`, `{clear: k}`, `"apply"`), `file` and `calls`.
 // * `pure`: `pickStrategy` over the pendings a check writes, and
@@ -1142,7 +1142,8 @@ await apply("disabled: skipped before anything runs");
 {
   begin();
   mkdir(SETTINGS);
-  await apply("settings path is a directory: the catch's own write throws (empty 500)");
+  // CC 2.1.335: the settings read throws (EISDIR) before the run starts.
+  await apply("settings path is a directory: the settings read throws (empty 500)");
   rm(SETTINGS);
 }
 
@@ -1490,11 +1491,13 @@ await schedCase("tick: a check that throws re-arms at 24 h", async () => {
   rm(SETTINGS);
 });
 await schedCase("tick: a check whose state write fails re-arms at 24 h, not the interval", async () => {
-  if (process.getuid() === 0) throw new Error("record as a user a 0444 mode locks out");
+  if (process.getuid() === 0) throw new Error("record as a user a 0555 folder locks out");
   begin({ file: { intervalHours: 3 } });
-  chmod(SETTINGS, 0o444);
+  // CC 2.1.335: the file is saved through a temp file renamed over it, so
+  // only a folder that takes no new file makes the write fail.
+  chmod("home/.claude/.claudius", 0o555);
   await tick("boot", true);
-  chmod(SETTINGS, 0o644);
+  chmod("home/.claude/.claudius", 0o755);
 });
 await schedCase("tick: intervals below an hour, fractional, huge", async () => {
   begin({ file: { intervalHours: 0.5 } });

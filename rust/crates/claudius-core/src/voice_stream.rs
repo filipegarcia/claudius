@@ -151,9 +151,9 @@ pub fn build_upstream_url(base: &str, language: &str) -> String {
 /// the TS passes as `ca`, else Node's default store with the roots a
 /// real-environment `NODE_EXTRA_CA_CERTS` added at startup (the process's,
 /// not re-read).
-fn socket_trust(settings_ca: Option<String>) -> Trust {
+fn socket_trust(settings_ca: Option<Vec<String>>) -> Trust {
     match settings_ca {
-        Some(pem) => Trust::Ca(pem),
+        Some(certs) => Trust::Ca(certs),
         None => Trust::process_default(),
     }
 }

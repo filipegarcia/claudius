@@ -854,7 +854,7 @@
      "got": "{\"state\":\"done\",\"importId\":\"$IMP\",\"processed\":0,\"total\":0,\"log\":[]}",
      "after": {
       "kind": "file",
-      "mode": 384,
+      "mode": 420,
       "text": "{\n  \"mode\": \"notify-only\",\n  \"remote\": \"fork\",\n  \"branch\": \"next\",\n  \"intervalHours\": 2,\n  \"state\": {\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n"
      }
     },
@@ -863,7 +863,7 @@
      "got": "{\"state\":\"done\",\"importId\":\"$IMP\",\"processed\":0,\"total\":0,\"log\":[]}",
      "after": {
       "kind": "file",
-      "mode": 384,
+      "mode": 420,
       "text": "{\n  \"mode\": \"ff-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n"
      }
     }
@@ -887,20 +887,20 @@
    "imports": [
     {
      "bundle": "{\"version\":1,\"exportedAt\":1,\"exportedFrom\":{\"hostname\":\"h\",\"platform\":\"darwin\"},\"system\":{\"updaterSettings\":{\"mode\":\"notify-only\",\"remote\":\"fork\",\"branch\":\"next\",\"intervalHours\":2}},\"workspaces\":[]}",
-     "got": "{\"state\":\"error\",\"importId\":\"$IMP\",\"error\":\"EACCES: permission denied, open '$ROOT/home/.claude/.claudius/updater.json'\",\"log\":[]}",
+     "got": "{\"state\":\"done\",\"importId\":\"$IMP\",\"processed\":0,\"total\":0,\"log\":[]}",
      "after": {
       "kind": "file",
-      "mode": 292,
-      "text": "{\"mode\":\"ff-only\"}"
+      "mode": 420,
+      "text": "{\n  \"mode\": \"notify-only\",\n  \"remote\": \"fork\",\n  \"branch\": \"next\",\n  \"intervalHours\": 2,\n  \"state\": {\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n"
      }
     },
     {
      "bundle": "{\"version\":1,\"exportedAt\":1,\"exportedFrom\":{\"hostname\":\"h\",\"platform\":\"darwin\"},\"system\":{\"updaterSettings\":{}},\"workspaces\":[]}",
-     "got": "{\"state\":\"error\",\"importId\":\"$IMP\",\"error\":\"EACCES: permission denied, open '$ROOT/home/.claude/.claudius/updater.json'\",\"log\":[]}",
+     "got": "{\"state\":\"done\",\"importId\":\"$IMP\",\"processed\":0,\"total\":0,\"log\":[]}",
      "after": {
       "kind": "file",
-      "mode": 292,
-      "text": "{\"mode\":\"ff-only\"}"
+      "mode": 420,
+      "text": "{\n  \"mode\": \"ff-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n"
      }
     }
    ]
@@ -913,18 +913,20 @@
      "home/.claude/.claudius/updater.json"
     ]
    ],
-   "export": "{\"mode\":\"cc-merge\",\"remote\":\"origin\",\"branch\":\"main\",\"intervalHours\":24}",
+   "export": {
+    "threw": "Error: EISDIR: illegal operation on a directory, read"
+   },
    "imports": [
     {
      "bundle": "{\"version\":1,\"exportedAt\":1,\"exportedFrom\":{\"hostname\":\"h\",\"platform\":\"darwin\"},\"system\":{\"updaterSettings\":{\"mode\":\"notify-only\",\"remote\":\"fork\",\"branch\":\"next\",\"intervalHours\":2}},\"workspaces\":[]}",
-     "got": "{\"state\":\"error\",\"importId\":\"$IMP\",\"error\":\"EISDIR: illegal operation on a directory, open '$ROOT/home/.claude/.claudius/updater.json'\",\"log\":[]}",
+     "got": "{\"state\":\"error\",\"importId\":\"$IMP\",\"error\":\"EISDIR: illegal operation on a directory, read\",\"log\":[]}",
      "after": {
       "kind": "dir"
      }
     },
     {
      "bundle": "{\"version\":1,\"exportedAt\":1,\"exportedFrom\":{\"hostname\":\"h\",\"platform\":\"darwin\"},\"system\":{\"updaterSettings\":{}},\"workspaces\":[]}",
-     "got": "{\"state\":\"error\",\"importId\":\"$IMP\",\"error\":\"EISDIR: illegal operation on a directory, open '$ROOT/home/.claude/.claudius/updater.json'\",\"log\":[]}",
+     "got": "{\"state\":\"error\",\"importId\":\"$IMP\",\"error\":\"EISDIR: illegal operation on a directory, read\",\"log\":[]}",
      "after": {
       "kind": "dir"
      }
@@ -944,18 +946,20 @@
    "imports": [
     {
      "bundle": "{\"version\":1,\"exportedAt\":1,\"exportedFrom\":{\"hostname\":\"h\",\"platform\":\"darwin\"},\"system\":{\"updaterSettings\":{\"mode\":\"notify-only\",\"remote\":\"fork\",\"branch\":\"next\",\"intervalHours\":2}},\"workspaces\":[]}",
-     "got": "{\"state\":\"error\",\"importId\":\"$IMP\",\"error\":\"ENOENT: no such file or directory, open '$ROOT/home/.claude/.claudius/updater.json'\",\"log\":[]}",
+     "got": "{\"state\":\"done\",\"importId\":\"$IMP\",\"processed\":0,\"total\":0,\"log\":[]}",
      "after": {
-      "kind": "symlink",
-      "target": "$ROOT/nowhere/target.json"
+      "kind": "file",
+      "mode": 420,
+      "text": "{\n  \"mode\": \"notify-only\",\n  \"remote\": \"fork\",\n  \"branch\": \"next\",\n  \"intervalHours\": 2,\n  \"state\": {\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n"
      }
     },
     {
      "bundle": "{\"version\":1,\"exportedAt\":1,\"exportedFrom\":{\"hostname\":\"h\",\"platform\":\"darwin\"},\"system\":{\"updaterSettings\":{}},\"workspaces\":[]}",
-     "got": "{\"state\":\"error\",\"importId\":\"$IMP\",\"error\":\"ENOENT: no such file or directory, open '$ROOT/home/.claude/.claudius/updater.json'\",\"log\":[]}",
+     "got": "{\"state\":\"done\",\"importId\":\"$IMP\",\"processed\":0,\"total\":0,\"log\":[]}",
      "after": {
-      "kind": "symlink",
-      "target": "$ROOT/nowhere/target.json"
+      "kind": "file",
+      "mode": 420,
+      "text": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n"
      }
     }
    ]
@@ -975,8 +979,8 @@
      "bundle": "{\"version\":1,\"exportedAt\":1,\"exportedFrom\":{\"hostname\":\"h\",\"platform\":\"darwin\"},\"system\":{\"updaterSettings\":{\"mode\":\"notify-only\",\"remote\":\"fork\",\"branch\":\"next\",\"intervalHours\":2}},\"workspaces\":[]}",
      "got": "{\"state\":\"done\",\"importId\":\"$IMP\",\"processed\":0,\"total\":0,\"log\":[]}",
      "after": {
-      "kind": "symlink",
-      "target": "$ROOT/extra/target.json",
+      "kind": "file",
+      "mode": 420,
       "text": "{\n  \"mode\": \"notify-only\",\n  \"remote\": \"fork\",\n  \"branch\": \"next\",\n  \"intervalHours\": 2,\n  \"state\": {\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n"
      }
     },
@@ -984,8 +988,8 @@
      "bundle": "{\"version\":1,\"exportedAt\":1,\"exportedFrom\":{\"hostname\":\"h\",\"platform\":\"darwin\"},\"system\":{\"updaterSettings\":{}},\"workspaces\":[]}",
      "got": "{\"state\":\"done\",\"importId\":\"$IMP\",\"processed\":0,\"total\":0,\"log\":[]}",
      "after": {
-      "kind": "symlink",
-      "target": "$ROOT/extra/target.json",
+      "kind": "file",
+      "mode": 420,
       "text": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n"
      }
     }
@@ -1011,8 +1015,8 @@
      "bundle": "{\"version\":1,\"exportedAt\":1,\"exportedFrom\":{\"hostname\":\"h\",\"platform\":\"darwin\"},\"system\":{\"updaterSettings\":{\"mode\":\"notify-only\",\"remote\":\"fork\",\"branch\":\"next\",\"intervalHours\":2}},\"workspaces\":[]}",
      "got": "{\"state\":\"done\",\"importId\":\"$IMP\",\"processed\":0,\"total\":0,\"log\":[]}",
      "after": {
-      "kind": "symlink",
-      "target": "$ROOT/extra/linked.json",
+      "kind": "file",
+      "mode": 420,
       "text": "{\n  \"mode\": \"notify-only\",\n  \"remote\": \"fork\",\n  \"branch\": \"next\",\n  \"intervalHours\": 2,\n  \"state\": {\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n"
      }
     },
@@ -1020,8 +1024,8 @@
      "bundle": "{\"version\":1,\"exportedAt\":1,\"exportedFrom\":{\"hostname\":\"h\",\"platform\":\"darwin\"},\"system\":{\"updaterSettings\":{}},\"workspaces\":[]}",
      "got": "{\"state\":\"done\",\"importId\":\"$IMP\",\"processed\":0,\"total\":0,\"log\":[]}",
      "after": {
-      "kind": "symlink",
-      "target": "$ROOT/extra/linked.json",
+      "kind": "file",
+      "mode": 420,
       "text": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"linked\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n"
      }
     }
@@ -1036,7 +1040,9 @@
      "$ROOT/home/.claude/.claudius/updater.json"
     ]
    ],
-   "export": "{\"mode\":\"cc-merge\",\"remote\":\"origin\",\"branch\":\"main\",\"intervalHours\":24}",
+   "export": {
+    "threw": "Error: ELOOP: too many symbolic links encountered, open '$ROOT/home/.claude/.claudius/updater.json'"
+   },
    "imports": [
     {
      "bundle": "{\"version\":1,\"exportedAt\":1,\"exportedFrom\":{\"hostname\":\"h\",\"platform\":\"darwin\"},\"system\":{\"updaterSettings\":{\"mode\":\"notify-only\",\"remote\":\"fork\",\"branch\":\"next\",\"intervalHours\":2}},\"workspaces\":[]}",
@@ -1065,11 +1071,13 @@
      "$ROOT/extra"
     ]
    ],
-   "export": "{\"mode\":\"cc-merge\",\"remote\":\"origin\",\"branch\":\"main\",\"intervalHours\":24}",
+   "export": {
+    "threw": "Error: EISDIR: illegal operation on a directory, read"
+   },
    "imports": [
     {
      "bundle": "{\"version\":1,\"exportedAt\":1,\"exportedFrom\":{\"hostname\":\"h\",\"platform\":\"darwin\"},\"system\":{\"updaterSettings\":{\"mode\":\"notify-only\",\"remote\":\"fork\",\"branch\":\"next\",\"intervalHours\":2}},\"workspaces\":[]}",
-     "got": "{\"state\":\"error\",\"importId\":\"$IMP\",\"error\":\"EISDIR: illegal operation on a directory, open '$ROOT/home/.claude/.claudius/updater.json'\",\"log\":[]}",
+     "got": "{\"state\":\"error\",\"importId\":\"$IMP\",\"error\":\"EISDIR: illegal operation on a directory, read\",\"log\":[]}",
      "after": {
       "kind": "symlink",
       "target": "$ROOT/extra"
@@ -1077,7 +1085,7 @@
     },
     {
      "bundle": "{\"version\":1,\"exportedAt\":1,\"exportedFrom\":{\"hostname\":\"h\",\"platform\":\"darwin\"},\"system\":{\"updaterSettings\":{}},\"workspaces\":[]}",
-     "got": "{\"state\":\"error\",\"importId\":\"$IMP\",\"error\":\"EISDIR: illegal operation on a directory, open '$ROOT/home/.claude/.claudius/updater.json'\",\"log\":[]}",
+     "got": "{\"state\":\"error\",\"importId\":\"$IMP\",\"error\":\"EISDIR: illegal operation on a directory, read\",\"log\":[]}",
      "after": {
       "kind": "symlink",
       "target": "$ROOT/extra"

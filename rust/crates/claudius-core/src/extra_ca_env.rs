@@ -241,7 +241,7 @@ fn read_x509(bio: &mut Gets<'_>) -> Result<CertificateDer<'static>, Stop> {
 }
 
 /// The outer DER `SEQUENCE` at the start of `der`.
-fn der_object(der: &[u8]) -> Option<&[u8]> {
+pub(crate) fn der_object(der: &[u8]) -> Option<&[u8]> {
     let (&tag, rest) = der.split_first()?;
     let (&first, rest) = rest.split_first()?;
     if tag != 0x30 {

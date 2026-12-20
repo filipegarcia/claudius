@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::{customizations, node_path, paths, sessions_store, workspaces};
+use crate::{customizations, fork_worktrees, node_path, sessions_store, workspaces};
 
 const CACHE_TTL: Duration = Duration::from_secs(5);
 
@@ -29,21 +29,12 @@ fn list_customization_ids() -> Vec<String> {
         .collect()
 }
 
-/// `forkWorktreeCwd(sessionId)` → `(cwd, sourceCwd)` when the fork's
-/// worktree still exists.
+/// `forkWorktreeCwd(sessionId).catch(() => null)` → `(cwd, sourceCwd)` when
+/// the fork's worktree still exists; an index that can't be read is none
+/// ([`fork_worktrees::fork_worktree_cwd`], which also moves a corrupt index
+/// aside, as the TS read does).
 pub fn fork_worktree_cwd(session_id: &str) -> Option<(String, String)> {
-    let idx: Value = std::fs::read_to_string(
-        paths::claudius_root()
-            .join("fork-worktrees")
-            .join("index.json"),
-    )
-    .ok()
-    .and_then(|s| serde_json::from_str(&s).ok())?;
-    let assoc = idx.get("forks")?.get(session_id)?;
-    let cwd = assoc.get("cwd")?.as_str()?.to_owned();
-    let source = assoc.get("sourceCwd")?.as_str()?.to_owned();
-    std::fs::metadata(&cwd).ok().filter(|m| m.is_dir())?;
-    Some((cwd, source))
+    fork_worktrees::fork_worktree_cwd(session_id).ok().flatten()
 }
 
 /// `path.resolve(p)` against the process cwd ([`node_path::resolve`]).

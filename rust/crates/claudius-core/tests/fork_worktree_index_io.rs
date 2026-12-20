@@ -1,0 +1,250 @@
+//! CC 2.1.335 (f5c5aa40, 3a1cb9bd): an I/O error never wipes the fork
+//! worktree index. The fork half of
+//! `tests/unit/cc-parity-2.1.335-store-io-error.test.ts`, on real repos and
+//! a real `index.json` under a temp `$HOME`.
+//!
+//! Where the TS mocks `fs.readFile` to reject with `EIO`, the index here is
+//! made write-only (mode 0200: the read fails with `EACCES`, a write in
+//! place would still go through, as with the TS's mock), either before the
+//! fork or, for a read that fails only when the fork is recorded, by the
+//! source repo's `post-checkout` hook, which `git worktree add` runs between
+//! the pre-check and the record.
+#![cfg(unix)]
+
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+
+use claudius_core::fork_worktrees::{self, ForkWorktree, ForkWorktreeInfo};
+use claudius_core::paths;
+use serde_json::Value;
+
+/// One temp `$HOME` for the binary (the override is first-call-wins); the
+/// tests share it, so they run one at a time, each on a fresh
+/// `fork-worktrees` root.
+async fn fresh_home() -> tokio::sync::MutexGuard<'static, ()> {
+    static HOME: OnceLock<tempfile::TempDir> = OnceLock::new();
+    // Held across the forks' awaits, so tokio's.
+    static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let guard = SERIAL.lock().await;
+    HOME.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        assert!(paths::set_home_override(home));
+        dir
+    });
+    let root = PathBuf::from(fork_worktrees::fork_worktrees_root());
+    // Guard: never touch the developer's real fork index.
+    assert!(root.starts_with(std::env::temp_dir().canonicalize().unwrap()));
+    if root.exists() {
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    guard
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// `makeRepo()`: one commit; its own hooks folder and no signing, whatever
+/// the user's global config says.
+fn make_repo() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().canonicalize().unwrap();
+    git(&repo, &["init", "-q"]);
+    let hooks = repo.join(".git/hooks");
+    for (k, v) in [
+        ("user.email", "t@t.co"),
+        ("user.name", "T"),
+        ("commit.gpgsign", "false"),
+        ("core.hooksPath", hooks.to_str().unwrap()),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    std::fs::write(repo.join("README.md"), "hi\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "init"]);
+    (dir, repo)
+}
+
+async fn fork(repo: &Path, id: &str) -> ForkWorktree {
+    fork_worktrees::create_fork_worktree(repo.to_str().unwrap(), id)
+        .await
+        .unwrap()
+}
+
+fn created(res: ForkWorktree) -> ForkWorktreeInfo {
+    match res {
+        ForkWorktree::Created(info) => info,
+        other => panic!("expected a worktree, got {other:?}"),
+    }
+}
+
+fn chmod(p: &str, mode: u32) {
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// The recorded fork ids, in the index's order.
+fn fork_ids(text: &str) -> Vec<String> {
+    let v: Value = serde_json::from_str(text).unwrap();
+    v["forks"].as_object().unwrap().keys().cloned().collect()
+}
+
+/// Mode 0200 blocks the read only for a non-root user.
+fn read_blocked(index: &str) -> bool {
+    let blocked = std::fs::read(index).is_err();
+    if !blocked {
+        eprintln!("skipped: running as root, a mode-0200 file still reads");
+    }
+    blocked
+}
+
+#[tokio::test]
+async fn an_unreadable_index_refuses_the_fork_and_is_left_alone() {
+    let _home = fresh_home().await;
+    let (_dir, repo) = make_repo();
+    let first = created(fork(&repo, "aaaa0000-first").await);
+    let index = fork_worktrees::index_file();
+    let before = std::fs::read_to_string(&index).unwrap();
+    assert_eq!(fork_ids(&before), ["aaaa0000-first"]);
+
+    chmod(&index, 0o200);
+    if !read_blocked(&index) {
+        return chmod(&index, 0o644);
+    }
+    let second = fork(&repo, "bbbb1111-second").await;
+    // The read-only lookup fails too (its callers take that for no
+    // worktree), and writes nothing.
+    let lookup = fork_worktrees::fork_worktree_cwd("aaaa0000-first");
+    chmod(&index, 0o644);
+    assert_eq!(
+        second,
+        ForkWorktree::Failed(Some(
+            "couldn't read the fork worktree index (EACCES)".into()
+        ))
+    );
+    assert_eq!(lookup.unwrap_err().code.as_deref(), Some("EACCES"));
+
+    assert_eq!(std::fs::read_to_string(&index).unwrap(), before);
+    // No orphan worktree or branch for the refused fork.
+    assert_eq!(
+        git(&repo, &["branch", "--list", "claudius/fork-bbbb1111"]).trim(),
+        ""
+    );
+    let root = PathBuf::from(fork_worktrees::fork_worktrees_root());
+    assert!(!root.join("fork-bbbb1111").exists());
+    let found = fork_worktrees::fork_worktree_cwd("aaaa0000-first").unwrap();
+    assert_eq!(found, Some((first.path, repo.to_str().unwrap().to_owned())));
+}
+
+#[tokio::test]
+async fn an_index_unreadable_only_at_record_time_keeps_the_other_records() {
+    let _home = fresh_home().await;
+    let (_dir, repo) = make_repo();
+    created(fork(&repo, "cccc2222-first").await);
+    let index = fork_worktrees::index_file();
+    let before = std::fs::read_to_string(&index).unwrap();
+
+    // The pre-check reads the index; `worktree add` then runs this hook, so
+    // the read right before the record fails.
+    let hook = repo.join(".git/hooks/post-checkout");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, format!("#!/bin/sh\nchmod 200 '{index}'\n")).unwrap();
+    chmod(hook.to_str().unwrap(), 0o755);
+    let res = fork(&repo, "dddd3333-second").await;
+    std::fs::remove_file(&hook).unwrap();
+    let blocked = read_blocked(&index);
+    chmod(&index, 0o644);
+    if !blocked {
+        return;
+    }
+
+    // The fork runs in its worktree; it just isn't remembered.
+    let info = created(res);
+    assert!(info.path.ends_with("/fork-dddd3333"), "{}", info.path);
+    assert!(Path::new(&info.path).is_dir());
+    assert_eq!(std::fs::read_to_string(&index).unwrap(), before);
+    assert_eq!(
+        fork_worktrees::fork_worktree_cwd("dddd3333-second"),
+        Ok(None)
+    );
+}
+
+#[tokio::test]
+async fn a_corrupt_index_is_moved_aside_and_forks_keep_working() {
+    let _home = fresh_home().await;
+    let (_dir, repo) = make_repo();
+    let root = PathBuf::from(fork_worktrees::fork_worktrees_root());
+    std::fs::create_dir_all(&root).unwrap();
+    let index = fork_worktrees::index_file();
+    let torn = r#"{"version":1,"forks":{"x":"#;
+    std::fs::write(&index, torn).unwrap();
+    created(fork(&repo, "eeee4444-corrupt").await);
+
+    let aside: Vec<String> = std::fs::read_dir(&root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.starts_with("index.json.corrupt-"))
+        .collect();
+    assert_eq!(aside.len(), 1, "{aside:?}");
+    let stamp = &aside[0]["index.json.corrupt-".len()..];
+    assert!(!stamp.is_empty() && stamp.bytes().all(|b| b.is_ascii_digit()));
+    assert_eq!(std::fs::read_to_string(root.join(&aside[0])).unwrap(), torn);
+    assert_eq!(
+        fork_ids(&std::fs::read_to_string(&index).unwrap()),
+        ["eeee4444-corrupt"]
+    );
+
+    // The lookup's read moves one aside too; a `forks` that isn't an object
+    // or array is no index either.
+    for text in ["{", r#"{"version":1,"forks":"str"}"#, "[1]"] {
+        for e in std::fs::read_dir(&root).unwrap() {
+            let name = e.unwrap().file_name().into_string().unwrap();
+            if name.starts_with("index.json.corrupt-") {
+                std::fs::remove_file(root.join(name)).unwrap();
+            }
+        }
+        std::fs::write(&index, text).unwrap();
+        assert_eq!(fork_worktrees::fork_worktree_cwd("x"), Ok(None), "{text}");
+        assert!(!Path::new(&index).exists(), "{text}");
+        let moved = std::fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.to_str().unwrap().contains("index.json.corrupt-"))
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(moved).unwrap(), text);
+    }
+}
+
+#[tokio::test]
+async fn a_missing_index_is_an_empty_one_and_writes_replace_it_whole() {
+    let _home = fresh_home().await;
+    assert_eq!(fork_worktrees::fork_worktree_cwd("nope"), Ok(None));
+    let (_dir, repo) = make_repo();
+    created(fork(&repo, "ffff5555-new").await);
+    let index = fork_worktrees::index_file();
+    let ino = std::fs::metadata(&index).unwrap().ino();
+    created(fork(&repo, "ffff6666-next").await);
+    assert_eq!(
+        fork_ids(&std::fs::read_to_string(&index).unwrap()),
+        ["ffff5555-new", "ffff6666-next"]
+    );
+    // A temp file renamed over the index, never a write in place.
+    assert_ne!(std::fs::metadata(&index).unwrap().ino(), ino);
+    let root = PathBuf::from(fork_worktrees::fork_worktrees_root());
+    let tmp: Vec<String> = std::fs::read_dir(&root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".tmp"))
+        .collect();
+    assert_eq!(tmp, Vec::<String>::new());
+}

@@ -10,11 +10,43 @@
 //! for the temp names (TS has a `writeSeq` per module). Only
 //! [`crate::mcp_config`] calls it so far; `settings::write_settings_value`
 //! runs the same steps inline.
+//!
+//! [`replace`] is the plainer save CC 2.1.335's store fix (f5c5aa40) gave
+//! the updater settings (`writeUpdaterFile`) and the fork worktree index
+//! (`writeIndex`): a random temp name, no symlink or mode handling.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::node_fs::{self, NodeError};
+use crate::node_fs::{self, FsError, NodeError};
+
+/// `` `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp` ``.
+pub fn random_temp_path(path: &str) -> String {
+    let mut bytes = [0u8; 4];
+    if getrandom::fill(&mut bytes).is_err() {
+        // Only the name's uniqueness rides on it.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        bytes = nanos.to_be_bytes();
+    }
+    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    format!("{path}.{}.{hex}.tmp", std::process::id())
+}
+
+/// `writeUpdaterFile` / `writeIndex`'s save, after their own `mkdir`:
+/// `fs.writeFile(tmp, text, "utf8")` to [`random_temp_path`], then
+/// `fs.rename(tmp, path)`; when either fails, `fs.unlink(tmp)` (its own
+/// failure ignored) and that step's error. A symlink at `path` is replaced,
+/// not written through, and the file takes the umask's mode.
+pub fn replace(path: &str, text: &str) -> Result<(), FsError> {
+    let tmp = random_temp_path(path);
+    let done = node_fs::write_file(&tmp, text, 0o666).and_then(|()| node_fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
+}
 
 /// `assertWithin(dir, `.${basename(path)}.tmp-${process.pid}-${seq++}`)`:
 /// the temp file next to `path`, each call taking the next `n`.
@@ -206,5 +238,64 @@ mod tests {
         save(&file, b"new", &AtomicU64::new(0)).unwrap();
         assert_eq!(std::fs::read(&stale).unwrap(), b"stale");
         assert_eq!(names(tmp.path()), [".f.json.tmp-1-0", "f.json"]);
+    }
+
+    #[test]
+    fn random_temp_names_sit_beside_the_file() {
+        let a = random_temp_path("/w/updater.json");
+        let prefix = format!("/w/updater.json.{}.", std::process::id());
+        let hex = a
+            .strip_prefix(&prefix)
+            .and_then(|r| r.strip_suffix(".tmp"))
+            .unwrap();
+        assert_eq!(hex.len(), 8);
+        assert!(
+            hex.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
+    }
+
+    /// `writeUpdaterFile` / `writeIndex`: a new inode with the umask's mode,
+    /// a symlink replaced, and no temp left, on success or failure.
+    #[test]
+    fn replace_renames_a_temp_over_the_file() {
+        use std::os::unix::fs::MetadataExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let file = dir.join("f.json");
+        let path = file.to_str().unwrap();
+        replace(path, "one").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"one");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let ino = std::fs::metadata(&file).unwrap().ino();
+        replace(path, "two").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"two");
+        assert_ne!(std::fs::metadata(&file).unwrap().ino(), ino);
+        assert_ne!(mode(&file), 0o600, "the old mode isn't kept");
+        assert_eq!(names(&dir), ["f.json"]);
+
+        std::fs::remove_file(&file).unwrap();
+        std::fs::write(dir.join("real.json"), "old").unwrap();
+        std::os::unix::fs::symlink("real.json", &file).unwrap();
+        replace(path, "three").unwrap();
+        assert!(
+            !std::fs::symlink_metadata(&file)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read(dir.join("real.json")).unwrap(), b"old");
+
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        std::fs::write(file.join("inside"), "x").unwrap();
+        let e = replace(path, "four").unwrap_err();
+        assert_eq!(e.code.as_deref(), Some("EISDIR"));
+        assert!(
+            e.message.ends_with(&format!(".tmp' -> '{path}'")),
+            "{}",
+            e.message
+        );
+        assert_eq!(names(&dir), ["f.json", "real.json"], "no temp left");
     }
 }

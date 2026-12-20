@@ -121,7 +121,8 @@ async fn run_check() -> Result<CheckResult, String> {
             reason: "install is not a git checkout".to_owned(),
         });
     }
-    let settings = settings::get_updater_settings();
+    // Outside the `try`: a file that can't be read escapes.
+    let settings = settings::get_updater_settings().map_err(|e| e.message)?;
     if settings.mode == "disabled" {
         return Ok(CheckResult::Skipped {
             reason: "updater disabled in settings".to_owned(),

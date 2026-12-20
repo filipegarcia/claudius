@@ -5801,15 +5801,15 @@
     },
     {
      "op": "req",
-     "label": "settings path is a directory: the catch's own write throws (empty 500)",
+     "label": "settings path is a directory: the settings read throws (empty 500)",
      "got": {
-      "threw": "EISDIR: illegal operation on a directory, open '$ROOT/home/.claude/.claudius/updater.json'"
+      "threw": "EISDIR: illegal operation on a directory, read"
      },
      "tree": "## main...origin/main\n--\n--\nde8230e fix: a upstream\n57b793e feat: u2\neb7f69a feat: t\n",
      "file": "<dir>",
-     "log": "apply failed in init: EISDIR: illegal operation on a directory, open '$ROOT/home/.claude/.claudius/updater.json'\n",
+     "log": null,
      "restart": null,
-     "calls": "git $ROOT/i57 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i57 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i57 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i57 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n",
+     "calls": null,
      "claude": null
     },
     {
@@ -8098,7 +8098,7 @@
       }
      ],
      "file": "<dir>",
-     "calls": "git $ROOT/i85 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
+     "calls": null
     },
     {
      "op": "rm",
@@ -8135,8 +8135,8 @@
     },
     {
      "op": "chmod",
-     "path": "home/.claude/.claudius/updater.json",
-     "mode": "444"
+     "path": "home/.claude/.claudius",
+     "mode": "555"
     },
     {
      "op": "tick",
@@ -8152,8 +8152,8 @@
     },
     {
      "op": "chmod",
-     "path": "home/.claude/.claudius/updater.json",
-     "mode": "644"
+     "path": "home/.claude/.claudius",
+     "mode": "755"
     }
    ]
   },

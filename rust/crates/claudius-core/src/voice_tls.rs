@@ -5,9 +5,9 @@
 //! as [`crate::fetch`]) plus a [`Trust`]'s roots: without TS's `ca`, the
 //! roots a process-env `NODE_EXTRA_CA_CERTS` added at boot
 //! ([`crate::extra_ca_env::process_roots`], the list `fetch` trusts too, as
-//! Node's default store holds them for every socket); with it, the PEM
-//! [`crate::extra_ca_certs`] resolved from the user settings, parsed at each
-//! open. A failure has to reach the composer as Node words it,
+//! Node's default store holds them for every socket); with it, the
+//! certificates [`crate::extra_ca_certs`] resolved from the user settings,
+//! parsed at each open. A failure has to reach the composer as Node words it,
 //! because CC 2.1.309's hint ([`crate::tls_cert_hint`]) keys off exactly
 //! those codes and messages, so the verifier translates:
 //!
@@ -53,7 +53,6 @@
 use std::sync::{Arc, Mutex};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
 use rustls_platform_verifier::Verifier;
@@ -70,9 +69,10 @@ pub enum Trust {
     /// `NODE_EXTRA_CA_CERTS` added once, at startup
     /// ([`crate::extra_ca_env::process_roots`]).
     Default(Arc<[CertificateDer<'static>]>),
-    /// TS's `ca` (`[...rootCertificates, pem]`): the certificates of this
-    /// PEM text, in place of the process's extra roots.
-    Ca(String),
+    /// TS's `ca` (`[...rootCertificates, ...certs]`): these certificates,
+    /// one cleaned PEM each ([`crate::extra_ca_certs::split_pem_certificates`]),
+    /// in place of the process's extra roots.
+    Ca(Vec<String>),
 }
 
 impl Trust {
@@ -115,9 +115,12 @@ fn config(
     let _ = rustls::crypto::ring::default_provider().install_default();
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let (inner, store) = match trust {
-        Trust::Ca(pem) => {
-            let (roots, store) =
-                split_roots(CertificateDer::pem_slice_iter(pem.as_bytes()).filter_map(Result::ok));
+        Trust::Ca(certs) => {
+            let (roots, store) = split_roots(
+                certs
+                    .iter()
+                    .filter_map(|pem| crate::extra_ca_certs::certificate_der(pem)),
+            );
             (
                 Verifier::new_with_extra_roots(roots, Arc::clone(&provider))?,
                 store,
@@ -691,7 +694,7 @@ mod tests {
         assert!(config("h", &Trust::Default(none), slot()).is_ok());
         assert!(config("h", &Trust::Default(junk().into()), slot()).is_ok());
         let pem = "-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----\n";
-        assert!(config("h", &Trust::Ca(pem.into()), slot()).is_err());
+        assert!(config("h", &Trust::Ca(vec![pem.into()]), slot()).is_err());
     }
 
     #[test]

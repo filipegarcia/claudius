@@ -27,6 +27,8 @@
 //   (Next's empty 500); a fork's new transcript is `forked`. The root shows
 //   as `$ROOT` (`$ENCROOT` in project dir names), the k-th fork id as
 //   `$FORKk` and its 8-char slug as `$SLUGk`, and requests may name them too;
+//   an index the fork code moved aside (CC 2.1.335) is listed as
+//   `index.json.corrupt-$MS`, without its `Date.now()` stamp;
 //   in `forked`, uuids and ISO times the source transcript doesn't hold are
 //   `$U<n>` / `$NOW`. trusted-cwd.ts's caches are dropped before every
 //   request, and the requests run in `$ROOT/servercwd`.
@@ -301,7 +303,9 @@ function state(step) {
   let indexText = null;
   if (existsSync(index)) indexText = lstatSync(index).isDirectory() ? "<dir>" : norm(readFileSync(index, "utf8"));
   const entries = existsSync(forkRoot) && lstatSync(forkRoot).isDirectory()
-    ? readdirSync(forkRoot, { withFileTypes: true }).map((e) => `${norm(e.name)}${e.isDirectory() ? "/" : ""}`).sort()
+    ? readdirSync(forkRoot, { withFileTypes: true })
+        .map((e) => `${norm(e.name).replace(/^index\.json\.corrupt-\d+$/, "index.json.corrupt-$MS")}${e.isDirectory() ? "/" : ""}`)
+        .sort()
     : null;
   const projects = {};
   const pdir = join(ROOT, "config/projects");

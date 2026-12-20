@@ -2,12 +2,13 @@
 //! `app/api/updater/*` (D27a, D27b) over [`claudius_core::updater`].
 //!
 //! - `GET /api/updater/settings`: the four settings from
-//!   `~/.claude/.claudius/updater.json` (defaults for a missing, unreadable
-//!   or unparsable file). `PUT`: `mode` must be one of the four (else 400,
-//!   nothing written); `remote` / `branch` strings and an `intervalHours`
-//!   number are applied when `patchUpdaterSettings`' checks pass; the file is
-//!   rewritten from what was read either way. A body that isn't JSON, or is
-//!   `null`, is Next's empty 500.
+//!   `~/.claude/.claudius/updater.json` (defaults for a missing or
+//!   unparsable file; one that can't be read is Next's empty 500, CC
+//!   2.1.335). `PUT`: `mode` must be one of the four (else 400, nothing
+//!   written); `remote` / `branch` strings and an `intervalHours` number are
+//!   applied when `patchUpdaterSettings`' checks pass; the file is rewritten
+//!   from what was read either way (not when it couldn't be read: 500). A
+//!   body that isn't JSON, or is `null`, is Next's empty 500.
 //! - `GET /api/updater/status`: the settings, the state (with a `pending`
 //!   the live HEAD already contains left out, the file untouched) and the
 //!   install root's git facts and runtime mode.
@@ -84,7 +85,8 @@ fn failed(route: &str, message: &str) -> Response {
 /// `GET /api/updater/settings`.
 async fn get_settings() -> Response {
     match tokio::task::spawn_blocking(settings::get_updater_settings).await {
-        Ok(s) => ok(&s.to_json()),
+        Ok(Ok(s)) => ok(&s.to_json()),
+        Ok(Err(e)) => failed("settings", &e.message),
         Err(e) => failed("settings", &e.to_string()),
     }
 }
@@ -139,7 +141,8 @@ fn arg_string(v: Option<&Value>) -> String {
 async fn status() -> Response {
     let root = root::install_root();
     let file = match tokio::task::spawn_blocking(settings::read_updater_file).await {
-        Ok(f) => f,
+        Ok(Ok(f)) => f,
+        Ok(Err(e)) => return failed("status", &e.message),
         Err(e) => return failed("status", &e.to_string()),
     };
     let is_repo = git::is_git_checkout(&root).await;

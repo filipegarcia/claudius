@@ -12,25 +12,111 @@
 //!   [`crate::extra_ca_env::process_roots`], read once at boot);
 //! - else a non-blank string `env.NODE_EXTRA_CA_CERTS` in **user** settings
 //!   (a project's settings must not add trust anchors for a socket that
-//!   carries the user's OAuth token) → the file's text, when it reads and
-//!   holds a `-----BEGIN CERTIFICATE-----`; the socket trusts it on top of
-//!   the default roots (TS passes `[...rootCertificates, pem]` as `ca`);
+//!   carries the user's OAuth token) → the file's certificates, one cleaned
+//!   PEM each ([`split_pem_certificates`]), when it reads and holds one; the
+//!   socket trusts them on top of the default roots (TS passes
+//!   `[...rootCertificates, ...certs]` as `ca`; here the OS store stands in
+//!   for `rootCertificates`);
 //! - else, or on a settings file that doesn't load, a file that doesn't
 //!   read (logged) or one without a certificate (logged) → `None`.
 //!
+//! CC 2.1.335 (1a5acea5, 3a1cb9bd): Node's `ca` trusts none of a bundle
+//! handed over as one string when one certificate's body has a blank line,
+//! so the bundle is split per certificate, blank lines and the whitespace
+//! around each line dropped; `TRUSTED CERTIFICATE` and `X509 CERTIFICATE`
+//! blocks are kept with their label ([`certificate_der`] reads them).
+//!
 //! The path is trimmed (JS `trim`), `~` and `~/…` expand to the home dir,
 //! and a relative path resolves against the home dir, where the settings
-//! file lives. Replayed against the TS by `tests/voice.rs` (server crate).
+//! file lives. Replayed against the TS by `tests/voice.rs` (server crate)
+//! and `tests/extra_ca_blank_lines.rs`.
 
 use claudius_agent::js;
+use rustls::pki_types::CertificateDer;
+use rustls::pki_types::pem::PemObject;
 
 use crate::settings::{self, Scope};
-use crate::{log, node_fs, node_path, paths};
+use crate::{extra_ca_env, log, node_fs, node_path, paths};
 
 /// `EXTRA_CA_ENV`.
 pub const EXTRA_CA_ENV: &str = "NODE_EXTRA_CA_CERTS";
 
-const PEM_MARKER: &str = "-----BEGIN CERTIFICATE-----";
+/// `CERT_LABELS`: the certificate PEM labels Node's TLS `ca` accepts (it
+/// reads PEM as `X509_AUX`): plain, OpenSSL's trusted form (Fedora / RHEL
+/// `ca-bundle.trust.crt`) and the legacy one.
+const CERT_LABELS: [&str; 3] = ["CERTIFICATE", "TRUSTED CERTIFICATE", "X509 CERTIFICATE"];
+
+/// `pemLabel(line, kind)`: the label of a `-----BEGIN <label>-----` /
+/// `-----END <label>-----` line when it is one of [`CERT_LABELS`].
+fn pem_label<'a>(line: &'a str, kind: &str) -> Option<&'a str> {
+    let rest = line.strip_prefix("-----")?.strip_prefix(kind)?;
+    let label = rest.strip_prefix(' ')?.strip_suffix("-----")?;
+    CERT_LABELS.contains(&label).then_some(label)
+}
+
+/// `splitPemCertificates(pem)`: each certificate block of the bundle as a
+/// clean PEM (`-----BEGIN <label>-----\n<body>\n-----END <label>-----\n`).
+/// Lines split at `\r\n`, `\n` or `\r` and are JS-trimmed; blank ones are
+/// dropped. Text outside blocks, other labels, an empty block, an END of
+/// another label and an unterminated last block yield nothing; a BEGIN
+/// inside a block restarts it. A line scan, so no input is quadratic.
+pub fn split_pem_certificates(pem: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut body: Option<Vec<&str>> = None;
+    let mut label = "";
+    for raw in pem.split("\r\n").flat_map(|l| l.split(['\n', '\r'])) {
+        let line = js::trim(raw);
+        let begin = pem_label(line, "BEGIN");
+        let Some(lines) = body.as_mut() else {
+            if let Some(b) = begin {
+                body = Some(Vec::new());
+                label = b;
+            }
+            continue;
+        };
+        if pem_label(line, "END") == Some(label) {
+            if !lines.is_empty() {
+                out.push(format!(
+                    "-----BEGIN {label}-----\n{}\n-----END {label}-----\n",
+                    lines.join("\n")
+                ));
+            }
+            body = None;
+        } else if let Some(b) = begin {
+            // A BEGIN without an END: restart at the new block.
+            lines.clear();
+            label = b;
+        } else if !line.is_empty() {
+            lines.push(line);
+        }
+    }
+    out
+}
+
+/// The certificate Node's `ca` reads from one [`split_pem_certificates`]
+/// block (`PEM_read_bio_X509_AUX`): the base64 body decoded; for a `TRUSTED
+/// CERTIFICATE`, only the certificate's own DER object, since the trust
+/// settings OpenSSL appends to it have no counterpart in rustls. `None` for
+/// a body that isn't base64.
+pub fn certificate_der(pem: &str) -> Option<CertificateDer<'static>> {
+    let mut lines = pem.lines();
+    let label = pem_label(lines.next()?, "BEGIN")?;
+    let body: Vec<&str> = lines
+        .take_while(|l| pem_label(l, "END").is_none())
+        .collect();
+    let plain = format!(
+        "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+        body.join("\n")
+    );
+    let der = CertificateDer::from_pem_slice(plain.as_bytes()).ok()?;
+    if label != "TRUSTED CERTIFICATE" {
+        return Some(der);
+    }
+    match extra_ca_env::der_object(der.as_ref()) {
+        Some(cert) => Some(CertificateDer::from(cert.to_vec())),
+        None => Some(der),
+    }
+}
 
 /// `expandCaPath(raw, home)`.
 pub fn expand_ca_path(raw: &str, home: &str) -> String {
@@ -65,9 +151,10 @@ pub fn env_set() -> bool {
     env_value().is_some_and(|v| !v.is_empty())
 }
 
-/// `resolveExtraCaCerts()`: the user-settings bundle's PEM text for the
-/// dictation socket to trust besides its default roots, or `None`.
-pub fn resolve_extra_ca_certs() -> Option<String> {
+/// `resolveExtraCaCerts()`: the user-settings bundle's certificates (one
+/// cleaned PEM each) for the dictation socket to trust besides its default
+/// roots, or `None`.
+pub fn resolve_extra_ca_certs() -> Option<Vec<String>> {
     let home = paths::home_dir().to_string_lossy().into_owned();
     resolve_with(env_value().as_deref(), &home, &mut |w| {
         tracing::warn!(target: log::API, "{w}");
@@ -81,7 +168,7 @@ pub fn resolve_with(
     process_env: Option<&str>,
     home: &str,
     warn: &mut dyn FnMut(String),
-) -> Option<String> {
+) -> Option<Vec<String>> {
     if process_env.is_some_and(|v| !js::trim(v).is_empty()) {
         return None;
     }
@@ -106,13 +193,14 @@ pub fn resolve_with(
             return None;
         }
     };
-    if !pem.contains(PEM_MARKER) {
+    let certs = split_pem_certificates(&pem);
+    if certs.is_empty() {
         warn(format!(
             "[extra-ca-certs] {path} has no PEM certificates — ignoring"
         ));
         return None;
     }
-    Some(pem)
+    Some(certs)
 }
 
 #[cfg(test)]

@@ -1871,9 +1871,7 @@
      "method": "GET",
      "url": "/api/updater/settings",
      "got": {
-      "status": 200,
-      "type": "application/json",
-      "body": "{\"mode\":\"cc-merge\",\"remote\":\"origin\",\"branch\":\"main\",\"intervalHours\":24}"
+      "threw": "EISDIR: illegal operation on a directory, read"
      },
      "file": "<dir>"
     },
@@ -1884,7 +1882,7 @@
      "url": "/api/updater/settings",
      "body": "{\"mode\":\"ff-only\"}",
      "got": {
-      "threw": "EISDIR: illegal operation on a directory, open '$ROOT/home/.claude/.claudius/updater.json'"
+      "threw": "EISDIR: illegal operation on a directory, read"
      },
      "file": "<dir>"
     },
@@ -1919,9 +1917,7 @@
      "method": "GET",
      "url": "/api/updater/settings",
      "got": {
-      "status": 200,
-      "type": "application/json",
-      "body": "{\"mode\":\"cc-merge\",\"remote\":\"origin\",\"branch\":\"main\",\"intervalHours\":24}"
+      "threw": "ENOTDIR: not a directory, open '$ROOT/home/.claude/.claudius/updater.json'"
      },
      "file": null
     },
@@ -1932,7 +1928,7 @@
      "url": "/api/updater/settings",
      "body": "{}",
      "got": {
-      "threw": "EEXIST: file already exists, mkdir '$ROOT/home/.claude/.claudius'"
+      "threw": "ENOTDIR: not a directory, open '$ROOT/home/.claude/.claudius/updater.json'"
      },
      "file": null
     },

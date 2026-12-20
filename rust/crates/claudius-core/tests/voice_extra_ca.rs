@@ -264,3 +264,77 @@ fn the_process_default_is_the_process_roots() {
     let client = claudius_core::fetch::HttpsClient::new();
     assert_eq!(client.extra_roots(), &roots[..]);
 }
+
+/// Standard base64 in 64-column lines.
+fn base64_lines(der: &[u8]) -> Vec<String> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut b64 = String::new();
+    for chunk in der.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
+        for i in 0..4 {
+            b64.push(if i <= chunk.len() {
+                ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+    }
+    b64.as_bytes()
+        .chunks(64)
+        .map(|c| String::from_utf8(c.to_vec()).unwrap())
+        .collect()
+}
+
+/// CC 2.1.335 (1a5acea5, 3a1cb9bd): with a settings-only bundle (TS's
+/// `ca`), the socket trusts each certificate `split_pem_certificates`
+/// cleaned out of it: a blank or whitespace-only line in a body, CRLF,
+/// indented lines, and the `TRUSTED CERTIFICATE` (its trust settings after
+/// the certificate) and `X509 CERTIFICATE` labels Node's `ca` reads.
+#[tokio::test]
+async fn a_settings_bundle_trusts_each_cleaned_certificate() {
+    use claudius_core::extra_ca_certs::split_pem_certificates;
+    let port = wss_server(LEAF_CERT, LEAF_KEY);
+    // `X509_CERT_AUX { trust: [serverAuth] }`.
+    let aux = [
+        0x30, 0x0c, 0x30, 0x0a, 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01,
+    ];
+    let trusted_der = [CA_CERT, &aux].concat();
+    let block = |label: &str, der: &[u8], eol: &str, indent: &str| {
+        let mut lines = base64_lines(der);
+        lines.insert(2, String::new());
+        lines.insert(5, " \t".into());
+        let body: Vec<String> = lines.iter().map(|l| format!("{indent}{l}")).collect();
+        format!(
+            "# corporate root{eol}{indent}-----BEGIN {label}-----{eol}{}{eol}{indent}-----END {label}-----{eol}",
+            body.join(eol)
+        )
+    };
+    let cases = [
+        ("CERTIFICATE", block("CERTIFICATE", CA_CERT, "\n", "")),
+        (
+            "CRLF, indented",
+            block("CERTIFICATE", CA_CERT, "\r\n", "  "),
+        ),
+        (
+            "TRUSTED CERTIFICATE",
+            block("TRUSTED CERTIFICATE", &trusted_der, "\n", ""),
+        ),
+        (
+            "X509 CERTIFICATE",
+            block("X509 CERTIFICATE", CA_CERT, "\r\n", ""),
+        ),
+    ];
+    for (name, bundle) in cases {
+        let certs = split_pem_certificates(&bundle);
+        assert_eq!(certs.len(), 1, "{name}");
+        let got = first_event(port, &Trust::Ca(certs)).await;
+        assert_eq!(got, json!({"ok": true}), "{name}");
+    }
+    // Without the CA the leaf's chain is untrusted.
+    let got = first_event(port, &Trust::Ca(Vec::new())).await;
+    assert_eq!(got["ok"], false);
+    assert_eq!(got["caTrust"], true);
+}

@@ -346,13 +346,14 @@ struct Run {
 
 async fn run_apply(opts: ApplyOptions) -> ApplyResult {
     let root = root::install_root();
-    let settings = settings::get_updater_settings();
+    // Both reads are outside the `try`: a file that can't be read escapes.
+    let settings = settings::get_updater_settings().map_err(|e| e.message)?;
     if settings.mode == "disabled" {
         return Ok(ApplyOutcome::Skipped {
             reason: "updater disabled".to_owned(),
         });
     }
-    let file = settings::read_updater_file();
+    let file = settings::read_updater_file().map_err(|e| e.message)?;
     let allow = settings.mode == "cc-merge" || opts.allow_cc_merge;
     let tree_conflicted = git::has_conflicts(&root).await;
     let recorded_unfinished = file.state.conflicts.is_some() || file.state.recovery.is_some();

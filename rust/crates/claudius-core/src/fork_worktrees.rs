@@ -5,20 +5,30 @@
 //!
 //! The worktree is `~/.claude/.claudius/fork-worktrees/fork-<slug>` on a new
 //! branch `claudius/fork-<slug>` off the source repo's `HEAD`; it is never
-//! removed here. `index.json` is read as `JSON.parse` reads it (a file that
-//! doesn't parse, or has no truthy `forks`, starts a fresh index) and written
-//! back as `JSON.stringify(idx, null, 2)` with no newline and `version: 1`.
-//! The fork goes in as a JS property assignment: an object gains (or
-//! replaces) the key; an array takes a property `JSON.stringify` never writes,
-//! so nothing is recorded; a truthy primitive throws (strict mode). Replayed
-//! against the TS in `tests/worktrees_golden.rs` and
+//! removed here. `index.json` is read as `JSON.parse` reads it and written
+//! back as `JSON.stringify(idx, null, 2)` with no newline and `version: 1`,
+//! through a temp file renamed over it ([`atomic_write::replace`]). The fork
+//! goes in as a JS property assignment: an object gains (or replaces) the
+//! key; an array takes a property `JSON.stringify` never writes, so nothing
+//! is recorded.
+//!
+//! CC 2.1.335 (f5c5aa40, 3a1cb9bd): only a missing index is an empty one.
+//! Any other read error is an `Err`, so nothing writes over a file it
+//! couldn't read: [`create_fork_worktree`] checks the index reads before it
+//! makes the worktree (and refuses with `couldn't read the fork worktree
+//! index (<code>)`), and a read that fails when the fork is recorded skips
+//! the record, logged. A file that reads but isn't an index (doesn't parse,
+//! or has no `forks` object) is moved aside to `index.json.corrupt-<ms>` and
+//! the index starts fresh. Replayed against the TS in
+//! `tests/worktrees_golden.rs`, `tests/fork_worktree_index_io.rs` and
 //! `claudius-server/tests/worktrees_fork.rs`.
 
 use claudius_agent::js;
 use serde_json::{Map, Value, json};
 
 use crate::exec_file::{ErrorCode, ExecFileError, ExecFileOptions, ExecFileOutput, exec_file};
-use crate::{git, js_string, node_fs, node_path, paths};
+use crate::node_fs::FsError;
+use crate::{atomic_write, git, js_string, log, node_fs, node_path, now_ms, paths};
 
 /// Why a bare repository's root gets no worktree.
 pub const BARE_REASON: &str = "this is a bare repository's root, which has no working tree";
@@ -175,10 +185,11 @@ async fn is_bare_repository(cwd: &str) -> bool {
 }
 
 /// `createForkWorktree(sourceCwd, forkId)`: the worktree off `HEAD` of
-/// `source_cwd`'s repo, recorded in the index. `Err` is a throw (the root
-/// can't be made, the index can't take the fork or can't be written), which
-/// the route treats as no worktree and no reason; a worktree `git` made by
-/// then stays on disk.
+/// `source_cwd`'s repo, recorded in the index. An index that can't be read
+/// refuses the fork before `git` runs; one that can't be re-read or written
+/// once the worktree exists leaves the fork unrecorded (logged). `Err` is a
+/// throw (the root can't be made), which the route treats as no worktree
+/// and no reason.
 pub async fn create_fork_worktree(source_cwd: &str, fork_id: &str) -> Result<ForkWorktree, String> {
     let Some(repo_root) = git::get_repo_root(source_cwd).await else {
         // `--show-toplevel` fails at a bare repository's root as it does
@@ -251,6 +262,12 @@ pub async fn create_fork_worktree(source_cwd: &str, fork_id: &str) -> Result<For
             }
         }
     }
+    // CC 2.1.335: the index must read BEFORE the worktree is made, or
+    // recording the fork would mean writing over it (and the worktree and
+    // branch would be left behind).
+    if let Err(e) = read_index() {
+        return Ok(ForkWorktree::Failed(Some(index_read_failure_reason(&e))));
+    }
     node_fs::mkdir_recursive(&root, 0o777).map_err(|e| e.message)?;
     if let Err(stderr) = git_c(
         &repo_root,
@@ -261,26 +278,24 @@ pub async fn create_fork_worktree(source_cwd: &str, fork_id: &str) -> Result<For
     {
         return Ok(ForkWorktree::Failed(Some(worktree_failure_reason(&stderr))));
     }
-    let index = node_path::join(&[&root, "index.json"]);
-    let mut forks = read_index_forks(&index);
-    let assoc = json!({"cwd": target, "branch": branch, "sourceCwd": repo_root});
-    match &mut forks {
-        Value::Object(m) => {
+    // Re-read right before the write (another fork may have landed). A
+    // failure skips the record rather than dropping every other fork: the
+    // fork runs in its worktree, it just isn't remembered for a resume.
+    let recorded = read_index().and_then(|mut forks| {
+        if let Value::Object(m) = &mut forks {
+            let assoc = json!({"cwd": target, "branch": branch, "sourceCwd": repo_root});
             m.insert(fork_id.to_owned(), assoc);
         }
-        // A non-index property: `JSON.stringify` leaves it out.
-        Value::Array(_) => {}
-        other => {
-            return Err(format!(
-                "Cannot create property '{fork_id}' on {} '{}'",
-                js_type(other),
-                js::to_string(Some(other))
-            ));
-        }
+        // An array takes a non-index property `JSON.stringify` leaves out.
+        write_index(&forks)
+    });
+    if let Err(e) = recorded {
+        tracing::warn!(
+            target: log::API,
+            "[fork-worktrees] worktree {target} created but not recorded: {}",
+            e.message
+        );
     }
-    node_fs::mkdir_recursive(&root, 0o777).map_err(|e| e.message)?;
-    let text = js_string::stringify_pretty(&json!({"version": 1, "forks": forks}));
-    node_fs::write_file(&index, &text, 0o666).map_err(|e| e.message)?;
     Ok(ForkWorktree::Created(ForkWorktreeInfo {
         path: target,
         branch,
@@ -451,26 +466,72 @@ fn worktree_write_escape(
     Ok(None)
 }
 
-/// `readIndex().forks`: the parsed file's `forks` when the file is an object
-/// with a truthy one, else `{}` (missing, unreadable or malformed files too).
-fn read_index_forks(index: &str) -> Value {
-    if let Ok(text) = node_fs::read_to_string(index)
-        && let Ok(Value::Object(mut parsed)) = js_string::parse(&text)
-        && let Some(forks) = parsed.remove("forks").filter(js::truthy)
-    {
-        return forks;
-    }
-    Value::Object(Map::new())
+/// `indexFile()`: `join(forkWorktreesRoot(), "index.json")`.
+pub fn index_file() -> String {
+    node_path::join(&[&fork_worktrees_root(), "index.json"])
 }
 
-/// `typeof v` for the primitives a property assignment throws on.
-fn js_type(v: &Value) -> &'static str {
-    match v {
-        Value::String(_) => "string",
-        Value::Number(_) => "number",
-        Value::Bool(_) => "boolean",
-        _ => "object",
+/// `readIndex().forks`: `{}` for a missing file (`ENOENT`); any other read
+/// error is `Err`. A file that reads is the parsed `forks` when the file is
+/// an object whose `forks` is an object or an array; anything else (no JSON,
+/// a primitive or missing `forks`) is renamed to `index.json.corrupt-<ms>`
+/// (a failed rename is the `Err`), logged, and reads as `{}`.
+pub fn read_index() -> Result<Value, FsError> {
+    let file = index_file();
+    let raw = match node_fs::read_to_string(&file) {
+        Ok(raw) => raw,
+        Err(e) if e.is_not_found() => return Ok(Value::Object(Map::new())),
+        Err(e) => return Err(e),
+    };
+    if let Ok(Value::Object(mut parsed)) = js_string::parse(&raw)
+        && let Some(forks @ (Value::Object(_) | Value::Array(_))) = parsed.remove("forks")
+    {
+        return Ok(forks);
     }
+    let aside = format!("{file}.corrupt-{}", now_ms());
+    node_fs::rename(&file, &aside)?;
+    tracing::warn!(
+        target: log::API,
+        "[fork-worktrees] {file} is not a fork worktree index; moved it to {aside}"
+    );
+    Ok(Value::Object(Map::new()))
+}
+
+/// `writeIndex({version: 1, forks})`: the root made, then the index saved
+/// through a temp file ([`atomic_write::replace`]).
+fn write_index(forks: &Value) -> Result<(), FsError> {
+    node_fs::mkdir_recursive(&fork_worktrees_root(), 0o777)?;
+    let text = js_string::stringify_pretty(&json!({"version": 1, "forks": forks}));
+    atomic_write::replace(&index_file(), &text)
+}
+
+/// `indexReadFailureReason(err)`: the fork toast's reason when the index
+/// can't be read.
+pub fn index_read_failure_reason(e: &FsError) -> String {
+    match &e.code {
+        Some(code) => format!("couldn't read the fork worktree index ({code})"),
+        None => "couldn't read the fork worktree index".to_owned(),
+    }
+}
+
+/// `forkWorktreeCwd(sessionId)` → `(cwd, sourceCwd)` when the fork's
+/// worktree still exists (`fs.stat`: a folder). `Err` is [`read_index`]'s,
+/// which every caller takes for no worktree (`.catch(() => null)`).
+pub fn fork_worktree_cwd(session_id: &str) -> Result<Option<(String, String)>, FsError> {
+    let forks = read_index()?;
+    let Some(assoc) = forks.as_object().and_then(|m| m.get(session_id)) else {
+        return Ok(None);
+    };
+    let (Some(cwd), Some(source)) = (
+        assoc.get("cwd").and_then(Value::as_str),
+        assoc.get("sourceCwd").and_then(Value::as_str),
+    ) else {
+        return Ok(None);
+    };
+    if !std::fs::metadata(cwd).is_ok_and(|m| m.is_dir()) {
+        return Ok(None);
+    }
+    Ok(Some((cwd.to_owned(), source.to_owned())))
 }
 
 #[cfg(test)]

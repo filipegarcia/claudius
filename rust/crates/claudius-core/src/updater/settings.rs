@@ -1,10 +1,17 @@
 //! `lib/server/updater/settings.ts`: `~/.claude/.claudius/updater.json`,
 //! the install-wide self-update configuration and state.
 //!
-//! Every read normalizes (an unreadable or unparsable file, and any value
-//! of the wrong type, falls back to the default), and every write writes
-//! what the last read normalized, as `JSON.stringify(file, null, 2) + "\n"`.
+//! Every read normalizes (a missing or unparsable file, and any value of
+//! the wrong type, falls back to the default), and every write writes what
+//! the last read normalized, as `JSON.stringify(file, null, 2) + "\n"`,
+//! through a temp file renamed over it ([`atomic_write::replace`]).
 //! `status` never comes back in flight: a crash mid-apply reads as `idle`.
+//!
+//! CC 2.1.335 (f5c5aa40): any other read error (`EACCES`, `EIO`, a folder
+//! where the file goes) is an `Err`, never the defaults, so no patch writes
+//! the defaults over a file it couldn't read (a `disabled` updater would
+//! have come back as `cc-merge` and auto-applied). The scheduler contains
+//! it and retries; the routes answer it as Next's empty 500.
 
 use std::sync::Mutex;
 
@@ -13,7 +20,7 @@ use serde_json::{Map, Value};
 
 use crate::docker::Js;
 use crate::updater::{member, to_value};
-use crate::{js_num, js_string, log, node_fs, node_path, paths};
+use crate::{atomic_write, js_num, js_string, log, node_fs, node_path, paths};
 
 /// The default mode: auto-apply, with a Claude Code session for a merge.
 pub const DEFAULT_MODE: &str = "cc-merge";
@@ -58,7 +65,7 @@ pub struct UpdaterState {
     pub recovery: Option<Value>,
     pub status: Value,
     /// The state is `defaultFile()`'s `{ status }` (no file, or one that
-    /// can't be read or isn't an object or array), so a patch spread over
+    /// doesn't parse or isn't an object or array), so a patch spread over
     /// it writes `status` first; `normalize` builds every member in order,
     /// `status` last.
     pub status_first: bool,
@@ -253,56 +260,50 @@ pub fn normalize(parsed: Option<&Js>) -> UpdaterFile {
 /// two concurrent writers can clobber each other there.
 static FILE_LOCK: Mutex<()> = Mutex::new(());
 
-/// `readUpdaterFile()`: a missing, unreadable or unparsable file reads as
-/// the defaults.
-pub fn read_updater_file() -> UpdaterFile {
+/// `readUpdaterFile()`: a missing file (`ENOENT`) or one that doesn't
+/// parse (logged) reads as the defaults; any other read error is `Err`.
+pub fn read_updater_file() -> Result<UpdaterFile, node_fs::FsError> {
     let _guard = FILE_LOCK.lock().expect("updater file lock");
     read_locked()
 }
 
-fn read_locked() -> UpdaterFile {
+fn read_locked() -> Result<UpdaterFile, node_fs::FsError> {
     let path = settings_path();
     let raw = match node_fs::read_to_string(&path) {
         Ok(raw) => raw,
-        Err(e) => {
-            if !e.is_not_found() {
-                tracing::warn!(
-                    target: log::API,
-                    "[updater] settings file unreadable, using defaults: {}",
-                    e.message
-                );
-            }
-            return UpdaterFile::default();
-        }
+        Err(e) if e.is_not_found() => return Ok(UpdaterFile::default()),
+        Err(e) => return Err(e),
     };
-    match Js::parse(&raw) {
+    Ok(match Js::parse(&raw) {
         Some(parsed) => normalize(Some(&parsed)),
         None => {
             tracing::warn!(
                 target: log::API,
-                "[updater] settings file unreadable, using defaults: {}",
+                "[updater] settings file doesn't parse, using defaults: {}",
                 js::json_parse_error(&raw).unwrap_or_default()
             );
             UpdaterFile::default()
         }
-    }
+    })
 }
 
+/// `writeUpdaterFile(file)`: the folder made, then the file saved through a
+/// temp file ([`atomic_write::replace`]).
 fn write_locked(file: &UpdaterFile) -> Result<(), node_fs::FsError> {
     let path = settings_path();
     node_fs::mkdir_recursive(&node_path::dirname(&path), 0o777)?;
     let text = format!("{}\n", js_string::stringify_pretty(&file.to_json()));
-    node_fs::write_file(&path, &text, 0o666)
+    atomic_write::replace(&path, &text)
 }
 
 /// `getUpdaterSettings()`.
-pub fn get_updater_settings() -> UpdaterSettings {
-    read_updater_file().settings
+pub fn get_updater_settings() -> Result<UpdaterSettings, node_fs::FsError> {
+    read_updater_file().map(|f| f.settings)
 }
 
 /// `getUpdaterState()`.
-pub fn get_updater_state() -> UpdaterState {
-    read_updater_file().state
+pub fn get_updater_state() -> Result<UpdaterState, node_fs::FsError> {
+    read_updater_file().map(|f| f.state)
 }
 
 /// The `Partial<UpdaterSettings>` a `PUT` hands to
@@ -339,7 +340,7 @@ impl SettingsPatch {
 /// `normalize` makes are written; the answer is the four settings after it.
 pub fn patch_updater_settings(patch: &SettingsPatch) -> Result<UpdaterSettings, node_fs::FsError> {
     let _guard = FILE_LOCK.lock().expect("updater file lock");
-    let mut file = read_locked();
+    let mut file = read_locked()?;
     if let Some(mode) = patch.mode.as_ref().filter(|m| is_mode(m)) {
         file.settings.mode = mode.clone();
     }
@@ -373,7 +374,7 @@ pub struct StatePatch {
 /// `patchUpdaterState(patch)`.
 pub fn patch_updater_state(patch: &StatePatch) -> Result<UpdaterState, node_fs::FsError> {
     let _guard = FILE_LOCK.lock().expect("updater file lock");
-    let mut file = read_locked();
+    let mut file = read_locked()?;
     if let Some(v) = &patch.last_check_at {
         file.state.last_check_at = *v;
     }

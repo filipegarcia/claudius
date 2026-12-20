@@ -170,7 +170,16 @@ impl UpdaterScheduler {
 
     /// `tick(source)`.
     pub async fn tick(self: &Arc<Self>, source: Source) {
-        let settings = settings::get_updater_settings();
+        // CC 2.1.335: a file that can't be read is no settings at all (not
+        // the defaults, whose `cc-merge` would auto-apply): retry later.
+        let settings = match settings::get_updater_settings() {
+            Ok(settings) => settings,
+            Err(e) => {
+                tracing::warn!(target: log::API, "[updater] tick failed: {}", e.message);
+                self.schedule_next(24.0);
+                return;
+            }
+        };
         if settings.mode == "disabled" {
             self.schedule_next(settings.interval_hours);
             return;
@@ -224,9 +233,10 @@ impl UpdaterScheduler {
 }
 
 /// `clearStaleRecovery()`: a `recovery` (and `lastError`) left by an
-/// earlier process goes; nothing else is touched. Best effort.
+/// earlier process goes; nothing else is touched. Best effort: a file that
+/// can't be read is left alone.
 fn clear_stale_recovery() {
-    if settings::read_updater_file().state.recovery.is_none() {
+    if settings::read_updater_file().map_or(true, |f| f.state.recovery.is_none()) {
         return;
     }
     let _ = settings::patch_updater_state(&StatePatch {

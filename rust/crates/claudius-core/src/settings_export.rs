@@ -142,7 +142,11 @@ pub fn build_export_bundle(now: i64) -> Result<Value, Thrown> {
     // The file is read as UTF-16, so a lone surrogate in `remote` / `branch`
     // survives the read; the bundle has U+FFFD for it, as for every other
     // file it carries.
-    let updater = js_string::lossy_value(&updater::settings::get_updater_settings().to_json());
+    let updater = updater::settings::get_updater_settings().map_err(|e| Thrown {
+        name: "Error",
+        message: e.message,
+    })?;
+    let updater = js_string::lossy_value(&updater.to_json());
     let keys = keybindings::read_keybindings(&home)?;
 
     let mut system = Map::new();

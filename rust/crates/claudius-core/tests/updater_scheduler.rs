@@ -12,7 +12,7 @@
 //! record `{set: delay}` / `{clear: k}` and keep each timer's future (a
 //! `fire` step runs it), and whose launcher records `"apply"`. Each step
 //! must cause the same events, leave the same `updater.json`, and make the
-//! same git calls. Steps tagged `nonRoot` (a 0444 mode) are skipped as
+//! same git calls. Steps tagged `nonRoot` (a 0555 folder) are skipped as
 //! root.
 //!
 //! SAFETY: `CLAUDIUS_INSTALL_ROOT` is `$ROOT/current` under this test's temp

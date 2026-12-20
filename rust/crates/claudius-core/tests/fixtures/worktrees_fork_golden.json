@@ -3015,7 +3015,8 @@
     "index": "{\n  \"version\": 1,\n  \"forks\": {\n    \"$FORK38\": {\n      \"cwd\": \"$ROOT/home/.claude/.claudius/fork-worktrees/fork-$SLUG38\",\n      \"branch\": \"claudius/fork-$SLUG38\",\n      \"sourceCwd\": \"$ROOT/repos/a\"\n    }\n  }\n}",
     "forkRoot": [
      "fork-$SLUG38/",
-     "index.json"
+     "index.json",
+     "index.json.corrupt-$MS"
     ],
     "projects": {
      "$ENCROOT-repos-a": [
@@ -3109,7 +3110,8 @@
     "index": "{\n  \"version\": 1,\n  \"forks\": {\n    \"2\": null,\n    \"10\": {\n      \"a\": 1\n    },\n    \"x\": 2,\n    \"$FORK39\": {\n      \"cwd\": \"$ROOT/home/.claude/.claudius/fork-worktrees/fork-$SLUG39\",\n      \"branch\": \"claudius/fork-$SLUG39\",\n      \"sourceCwd\": \"$ROOT/repos/a\"\n    }\n  }\n}",
     "forkRoot": [
      "fork-$SLUG39/",
-     "index.json"
+     "index.json",
+     "index.json.corrupt-$MS"
     ],
     "projects": {
      "$ENCROOT-repos-a": [
@@ -3204,7 +3206,8 @@
     "index": "{\n  \"version\": 1,\n  \"forks\": [\n    1,\n    2\n  ]\n}",
     "forkRoot": [
      "fork-$SLUG40/",
-     "index.json"
+     "index.json",
+     "index.json.corrupt-$MS"
     ],
     "projects": {
      "$ENCROOT-repos-a": [
@@ -3287,7 +3290,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"sessionId\":\"$FORK41\",\"worktree\":null}"
+    "body": "{\"sessionId\":\"$FORK41\",\"worktree\":{\"path\":\"$ROOT/home/.claude/.claudius/fork-worktrees/fork-$SLUG41\",\"branch\":\"claudius/fork-$SLUG41\",\"dirty\":false}}"
    },
    "forked": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK41\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello there\"},\"uuid\":\"$U1\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000001\"}}\n{\"parentUuid\":\"$U1\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK41\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"assistant\",\"message\":{\"id\":\"msg_2\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},\"uuid\":\"$U2\",\"timestamp\":\"2026-01-01T00:00:02.000Z\",\"requestSessionId\":\"11111111-1111-4111-8111-111111111111\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000002\"}}\n{\"parentUuid\":\"$U2\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK41\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"next\"},\"uuid\":\"$U3\",\"timestamp\":\"2026-01-01T00:00:03.000Z\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000003\"}}\n{\"parentUuid\":\"$U3\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK41\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"assistant\",\"message\":{\"id\":\"msg_4\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"done\"}]},\"uuid\":\"$U4\",\"timestamp\":\"$NOW\",\"requestSessionId\":\"11111111-1111-4111-8111-111111111111\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000004\"}}\n{\"type\":\"custom-title\",\"sessionId\":\"$FORK41\",\"customTitle\":\"hello there (fork)\",\"uuid\":\"$U5\",\"timestamp\":\"$NOW\"}\n"
   },
@@ -3297,10 +3300,12 @@
     "repos/a"
    ],
    "state": {
-    "index": "{\"version\":1,\"forks\":\"str\"}",
+    "index": "{\n  \"version\": 1,\n  \"forks\": {\n    \"$FORK41\": {\n      \"cwd\": \"$ROOT/home/.claude/.claudius/fork-worktrees/fork-$SLUG41\",\n      \"branch\": \"claudius/fork-$SLUG41\",\n      \"sourceCwd\": \"$ROOT/repos/a\"\n    }\n  }\n}",
     "forkRoot": [
      "fork-$SLUG41/",
-     "index.json"
+     "index.json",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS"
     ],
     "projects": {
      "$ENCROOT-repos-a": [
@@ -3384,7 +3389,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"sessionId\":\"$FORK42\",\"worktree\":null}"
+    "body": "{\"sessionId\":\"$FORK42\",\"worktree\":{\"path\":\"$ROOT/home/.claude/.claudius/fork-worktrees/fork-$SLUG42\",\"branch\":\"claudius/fork-$SLUG42\",\"dirty\":false}}"
    },
    "forked": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK42\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello there\"},\"uuid\":\"$U1\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000001\"}}\n{\"parentUuid\":\"$U1\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK42\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"assistant\",\"message\":{\"id\":\"msg_2\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},\"uuid\":\"$U2\",\"timestamp\":\"2026-01-01T00:00:02.000Z\",\"requestSessionId\":\"11111111-1111-4111-8111-111111111111\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000002\"}}\n{\"parentUuid\":\"$U2\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK42\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"next\"},\"uuid\":\"$U3\",\"timestamp\":\"2026-01-01T00:00:03.000Z\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000003\"}}\n{\"parentUuid\":\"$U3\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK42\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"assistant\",\"message\":{\"id\":\"msg_4\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"done\"}]},\"uuid\":\"$U4\",\"timestamp\":\"$NOW\",\"requestSessionId\":\"11111111-1111-4111-8111-111111111111\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000004\"}}\n{\"type\":\"custom-title\",\"sessionId\":\"$FORK42\",\"customTitle\":\"hello there (fork)\",\"uuid\":\"$U5\",\"timestamp\":\"$NOW\"}\n"
   },
@@ -3394,10 +3399,13 @@
     "repos/a"
    ],
    "state": {
-    "index": "{\"forks\":5}",
+    "index": "{\n  \"version\": 1,\n  \"forks\": {\n    \"$FORK42\": {\n      \"cwd\": \"$ROOT/home/.claude/.claudius/fork-worktrees/fork-$SLUG42\",\n      \"branch\": \"claudius/fork-$SLUG42\",\n      \"sourceCwd\": \"$ROOT/repos/a\"\n    }\n  }\n}",
     "forkRoot": [
      "fork-$SLUG42/",
-     "index.json"
+     "index.json",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS"
     ],
     "projects": {
      "$ENCROOT-repos-a": [
@@ -3495,7 +3503,11 @@
     "index": "{\n  \"version\": 1,\n  \"forks\": {\n    \"$FORK43\": {\n      \"cwd\": \"$ROOT/home/.claude/.claudius/fork-worktrees/fork-$SLUG43\",\n      \"branch\": \"claudius/fork-$SLUG43\",\n      \"sourceCwd\": \"$ROOT/repos/a\"\n    }\n  }\n}",
     "forkRoot": [
      "fork-$SLUG43/",
-     "index.json"
+     "index.json",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS"
     ],
     "projects": {
      "$ENCROOT-repos-a": [
@@ -3594,7 +3606,12 @@
     "index": "{\n  \"version\": 1,\n  \"forks\": {\n    \"$FORK44\": {\n      \"cwd\": \"$ROOT/home/.claude/.claudius/fork-worktrees/fork-$SLUG44\",\n      \"branch\": \"claudius/fork-$SLUG44\",\n      \"sourceCwd\": \"$ROOT/repos/a\"\n    }\n  }\n}",
     "forkRoot": [
      "fork-$SLUG44/",
-     "index.json"
+     "index.json",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS"
     ],
     "projects": {
      "$ENCROOT-repos-a": [
@@ -3694,7 +3711,13 @@
     "index": "{\n  \"version\": 1,\n  \"forks\": {\n    \"$FORK45\": {\n      \"cwd\": \"$ROOT/home/.claude/.claudius/fork-worktrees/fork-$SLUG45\",\n      \"branch\": \"claudius/fork-$SLUG45\",\n      \"sourceCwd\": \"$ROOT/repos/a\"\n    }\n  }\n}",
     "forkRoot": [
      "fork-$SLUG45/",
-     "index.json"
+     "index.json",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS"
     ],
     "projects": {
      "$ENCROOT-repos-a": [
@@ -3795,7 +3818,14 @@
     "index": "{\n  \"version\": 1,\n  \"forks\": {\n    \"$FORK46\": {\n      \"cwd\": \"$ROOT/home/.claude/.claudius/fork-worktrees/fork-$SLUG46\",\n      \"branch\": \"claudius/fork-$SLUG46\",\n      \"sourceCwd\": \"$ROOT/repos/a\"\n    }\n  }\n}",
     "forkRoot": [
      "fork-$SLUG46/",
-     "index.json"
+     "index.json",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS"
     ],
     "projects": {
      "$ENCROOT-repos-a": [
@@ -3897,7 +3927,15 @@
     "index": "{\n  \"version\": 1,\n  \"forks\": {\n    \"$FORK47\": {\n      \"cwd\": \"$ROOT/home/.claude/.claudius/fork-worktrees/fork-$SLUG47\",\n      \"branch\": \"claudius/fork-$SLUG47\",\n      \"sourceCwd\": \"$ROOT/repos/a\"\n    }\n  }\n}",
     "forkRoot": [
      "fork-$SLUG47/",
-     "index.json"
+     "index.json",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS"
     ],
     "projects": {
      "$ENCROOT-repos-a": [
@@ -4000,7 +4038,15 @@
     "index": "{\n  \"version\": 1,\n  \"forks\": {\n    \"a\": 3,\n    \"b\": 2,\n    \"$FORK48\": {\n      \"cwd\": \"$ROOT/home/.claude/.claudius/fork-worktrees/fork-$SLUG48\",\n      \"branch\": \"claudius/fork-$SLUG48\",\n      \"sourceCwd\": \"$ROOT/repos/a\"\n    }\n  }\n}",
     "forkRoot": [
      "fork-$SLUG48/",
-     "index.json"
+     "index.json",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS"
     ],
     "projects": {
      "$ENCROOT-repos-a": [
@@ -4090,7 +4136,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"sessionId\":\"$FORK49\",\"worktree\":null}"
+    "body": "{\"sessionId\":\"$FORK49\",\"worktree\":null,\"worktreeError\":\"couldn't read the fork worktree index (EISDIR)\"}"
    },
    "forked": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK49\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello there\"},\"uuid\":\"$U1\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000001\"}}\n{\"parentUuid\":\"$U1\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK49\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"assistant\",\"message\":{\"id\":\"msg_2\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},\"uuid\":\"$U2\",\"timestamp\":\"2026-01-01T00:00:02.000Z\",\"requestSessionId\":\"11111111-1111-4111-8111-111111111111\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000002\"}}\n{\"parentUuid\":\"$U2\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK49\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"next\"},\"uuid\":\"$U3\",\"timestamp\":\"2026-01-01T00:00:03.000Z\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000003\"}}\n{\"parentUuid\":\"$U3\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK49\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"assistant\",\"message\":{\"id\":\"msg_4\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"done\"}]},\"uuid\":\"$U4\",\"timestamp\":\"$NOW\",\"requestSessionId\":\"11111111-1111-4111-8111-111111111111\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000004\"}}\n{\"type\":\"custom-title\",\"sessionId\":\"$FORK49\",\"customTitle\":\"hello there (fork)\",\"uuid\":\"$U5\",\"timestamp\":\"$NOW\"}\n"
   },
@@ -4102,7 +4148,14 @@
    "state": {
     "index": "<dir>",
     "forkRoot": [
-     "fork-$SLUG49/",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
+     "index.json.corrupt-$MS",
      "index.json/"
     ],
     "projects": {
@@ -4163,7 +4216,6 @@
     },
     "refs": {
      "repos/a": [
-      "refs/heads/claudius/fork-$SLUG49",
       "refs/heads/feat",
       "refs/heads/gone",
       "refs/heads/locked",
@@ -4199,7 +4251,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"sessionId\":\"$FORK50\",\"worktree\":null}"
+    "body": "{\"sessionId\":\"$FORK50\",\"worktree\":null,\"worktreeError\":\"couldn't read the fork worktree index (ENOTDIR)\"}"
    },
    "forked": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK50\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello there\"},\"uuid\":\"$U1\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000001\"}}\n{\"parentUuid\":\"$U1\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK50\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"assistant\",\"message\":{\"id\":\"msg_2\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},\"uuid\":\"$U2\",\"timestamp\":\"2026-01-01T00:00:02.000Z\",\"requestSessionId\":\"11111111-1111-4111-8111-111111111111\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000002\"}}\n{\"parentUuid\":\"$U2\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK50\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"next\"},\"uuid\":\"$U3\",\"timestamp\":\"2026-01-01T00:00:03.000Z\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000003\"}}\n{\"parentUuid\":\"$U3\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/repos/a\",\"sessionId\":\"$FORK50\",\"version\":\"2.1.300\",\"gitBranch\":\"main\",\"type\":\"assistant\",\"message\":{\"id\":\"msg_4\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"done\"}]},\"uuid\":\"$U4\",\"timestamp\":\"$NOW\",\"requestSessionId\":\"11111111-1111-4111-8111-111111111111\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000004\"}}\n{\"type\":\"custom-title\",\"sessionId\":\"$FORK50\",\"customTitle\":\"hello there (fork)\",\"uuid\":\"$U5\",\"timestamp\":\"$NOW\"}\n"
   },
