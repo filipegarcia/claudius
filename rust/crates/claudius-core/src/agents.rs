@@ -78,16 +78,17 @@ impl AgentFile {
     }
 }
 
-/// `agentsDir(scope, projectCwd)`.
-pub fn agents_dir(scope: AgentScope, project_cwd: &str) -> String {
+/// `agentsDir(scope, projectCwd)` with an explicit home directory.
+pub fn agents_dir_in(home: &str, scope: AgentScope, project_cwd: &str) -> String {
     match scope {
-        AgentScope::User => join(&[
-            &paths::home_dir().display().to_string(),
-            ".claude",
-            "agents",
-        ]),
+        AgentScope::User => join(&[home, ".claude", "agents"]),
         AgentScope::Project => join(&[project_cwd, ".claude", "agents"]),
     }
+}
+
+/// `agentsDir(scope, projectCwd)`.
+pub fn agents_dir(scope: AgentScope, project_cwd: &str) -> String {
+    agents_dir_in(&paths::home_dir().display().to_string(), scope, project_cwd)
 }
 
 /// Why a call threw (the route turns it into Next's bare 500).
@@ -109,11 +110,13 @@ pub fn agent_path(scope: AgentScope, project_cwd: &str, name: &str) -> Result<St
     Ok(child)
 }
 
-/// `listAgents(scope, projectCwd)`: the `.md` files of the scope's dir
-/// (none when it doesn't exist), sorted by `localeCompare` of their names;
-/// unreadable files are skipped. `Err` when `readdir` throws otherwise.
-pub fn list_agents(scope: AgentScope, project_cwd: &str) -> Result<Vec<AgentFile>, Thrown> {
-    let dir = agents_dir(scope, project_cwd);
+/// `listAgents(scope, projectCwd)` with an explicit home directory.
+pub fn list_agents_in(
+    home: &str,
+    scope: AgentScope,
+    project_cwd: &str,
+) -> Result<Vec<AgentFile>, Thrown> {
+    let dir = agents_dir_in(home, scope, project_cwd);
     let base = resolve(&[&dir]);
     let entries = match std::fs::read_dir(&base) {
         Ok(e) => e,
@@ -153,6 +156,13 @@ pub fn list_agents(scope: AgentScope, project_cwd: &str) -> Result<Vec<AgentFile
     }
     out.sort_by(|a, b| collate::locale_compare(&a.name, &b.name));
     Ok(out)
+}
+
+/// `listAgents(scope, projectCwd)`: the `.md` files of the scope's dir
+/// (none when it doesn't exist), sorted by `localeCompare` of their names;
+/// unreadable files are skipped. `Err` when `readdir` throws otherwise.
+pub fn list_agents(scope: AgentScope, project_cwd: &str) -> Result<Vec<AgentFile>, Thrown> {
+    list_agents_in(&paths::home_dir().display().to_string(), scope, project_cwd)
 }
 
 /// `readAgent(scope, projectCwd, name)`: `None` when the file is missing.
@@ -319,6 +329,138 @@ pub fn parse_frontmatter(raw: &str) -> Parsed {
     Parsed {
         frontmatter: yaml::frontmatter(&rest[..end]),
         body: rest[body_start..].to_owned(),
+    }
+}
+
+/// Claude Code 2.1.340 skips a project/plugin file whose frontmatter is larger.
+pub const FRONTMATTER_MAX_BYTES: usize = 64 * 1024;
+
+/// Split a raw markdown file into `(frontmatter_yaml, body)` matching `FM_RE`
+/// (`/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/`) after stripping a single
+/// leading UTF-8 BOM.
+fn split_frontmatter(raw: &str) -> Option<(&str, &str)> {
+    let text = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let rest = text
+        .strip_prefix("---\r\n")
+        .or_else(|| text.strip_prefix("---\n"))?;
+    let b = rest.as_bytes();
+    let (end, after) = (0..b.len()).find_map(|i| {
+        if b[i..].starts_with(b"\r\n---") {
+            Some((i, i + 5))
+        } else if b[i..].starts_with(b"\n---") {
+            Some((i, i + 4))
+        } else {
+            None
+        }
+    })?;
+    let mut body_start = after;
+    if b.get(body_start) == Some(&b'\r') {
+        body_start += 1;
+    }
+    if b.get(body_start) == Some(&b'\n') {
+        body_start += 1;
+    }
+    Some((&rest[..end], &rest[body_start..]))
+}
+
+static KV_LINE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^([a-zA-Z_-]+):\s+(\S.*)$").expect("kv line regex"));
+
+fn has_yaml_special_value(value: &str) -> bool {
+    value.contains(": ")
+        || value.bytes().any(|b| {
+            matches!(
+                b,
+                b'{' | b'}'
+                    | b'['
+                    | b']'
+                    | b'*'
+                    | b'&'
+                    | b'#'
+                    | b'!'
+                    | b'|'
+                    | b'>'
+                    | b'%'
+                    | b'@'
+                    | b'`'
+            )
+        })
+}
+
+/// Engine's rescue step for `parseFrontmatterYaml`: quote-wrap top-level
+/// `key: value` lines whose value holds YAML indicator chars or `: `, then
+/// turn leading tabs into two spaces each.
+fn rescue_frontmatter_yaml(text: &str) -> String {
+    text.split('\n')
+        .map(|line| {
+            let quoted = if let Some(caps) = KV_LINE_RE.captures(line) {
+                let key = &caps[1];
+                let value = &caps[2];
+                let already_quoted =
+                    (value.len() >= 2 && value.starts_with('"') && value.ends_with('"'))
+                        || (value.len() >= 2 && value.starts_with('\'') && value.ends_with('\''));
+                let valid_flow_list =
+                    value.starts_with('[') && value.ends_with(']') && yaml::is_array(value);
+                if already_quoted || valid_flow_list || !has_yaml_special_value(value) {
+                    line.to_owned()
+                } else {
+                    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+                    format!("{key}: \"{escaped}\"")
+                }
+            } else {
+                line.to_owned()
+            };
+            let tabs = quoted.bytes().take_while(|&b| b == b'\t').count();
+            if tabs > 0 {
+                format!("{}{}", "  ".repeat(tabs), &quoted[tabs..])
+            } else {
+                quoted
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// CC 2.1.340 parity — `frontmatterTooLarge(raw)`.
+/// Returns the reason when the frontmatter block (between `---` lines, after
+/// BOM strip) exceeds 64 KB UTF-8 bytes, or `None`.
+pub fn frontmatter_too_large(raw: &str) -> Option<&'static str> {
+    let (fm, _) = split_frontmatter(raw)?;
+    if fm.len() > FRONTMATTER_MAX_BYTES {
+        Some("Frontmatter is over 64 KB, so Claude Code won't load this file")
+    } else {
+        None
+    }
+}
+
+/// CC 2.1.327 parity — `frontmatterError(raw)`.
+/// Returns the reason `parseFrontmatter` would drop the file's frontmatter,
+/// or `None` when the frontmatter is valid or absent.
+pub fn frontmatter_error(raw: &str) -> Option<String> {
+    let text = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let Some((fm, _)) = split_frontmatter(text) else {
+        // An empty block (`---` straight after `---`) is fine.
+        if let Some(rest) = text
+            .strip_prefix("---\r\n---")
+            .or_else(|| text.strip_prefix("---\n---"))
+            && (rest.is_empty() || rest.starts_with('\n') || rest.starts_with("\r\n"))
+        {
+            return None;
+        }
+        return if text.starts_with("---\r\n") || text.starts_with("---\n") {
+            Some("Frontmatter has no closing --- line".into())
+        } else {
+            None
+        };
+    };
+    let check = match yaml::check_yaml(fm) {
+        yaml::YamlCheck::Error(_) => yaml::check_yaml(&rescue_frontmatter_yaml(fm)),
+        other => other,
+    };
+    match check {
+        yaml::YamlCheck::ValidMap | yaml::YamlCheck::Null => None,
+        yaml::YamlCheck::NotMap => Some("Frontmatter is not a list of key: value fields".into()),
+        yaml::YamlCheck::Error(msg) => Some(msg),
     }
 }
 

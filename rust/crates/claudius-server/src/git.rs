@@ -26,6 +26,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use claudius_agent::js;
 use claudius_core::git::{self, DiffMode, GitError, GitErrorCode};
+use claudius_core::workspace_roots;
 use claudius_core::workspaces::{self, Workspace};
 use claudius_core::{customizations, log};
 use serde_json::{Value, json};
@@ -36,6 +37,7 @@ use crate::session_transcript::search_param;
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/api/workspaces/{id}/git/repos", get(repos))
         .route("/api/workspaces/{id}/git/status", get(status))
         .route("/api/workspaces/{id}/git/diff", get(diff))
         .route("/api/workspaces/{id}/git/show", get(show))
@@ -73,6 +75,30 @@ pub(crate) fn workspace(id: &str, route: &str) -> Result<Workspace, Box<Response
         Err(e) => {
             tracing::error!(target: log::API, "[api/workspaces/git/{route}] {e}");
             Err(Box::new(thrown()))
+        }
+    }
+}
+
+async fn repos(Path(id): Path<String>) -> Response {
+    if id.starts_with("cust_") {
+        return json_text(StatusCode::OK, &json!({"repos": []}));
+    }
+    let ws = match workspaces::get_raw(&id) {
+        Ok(Some(ws)) => ws,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "workspace not found"),
+        Err(e) => {
+            tracing::error!(target: log::API, "[api/workspaces/git/repos] {e}");
+            return thrown();
+        }
+    };
+    match workspace_roots::list_workspace_repos(&ws).await {
+        Ok(list) => {
+            let repos: Vec<Value> = list.iter().map(|r| r.to_public_json()).collect();
+            json_text(StatusCode::OK, &json!({"repos": repos}))
+        }
+        Err(e) => {
+            tracing::error!(target: log::API, "[api/workspaces/git/repos] {e:#}");
+            thrown()
         }
     }
 }

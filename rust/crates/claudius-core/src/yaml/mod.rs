@@ -244,6 +244,67 @@ pub fn frontmatter(src: &str) -> Frontmatter {
     })
 }
 
+/// Outcome of validating frontmatter YAML (for `frontmatterError`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum YamlCheck {
+    /// Parsed as a non-array mapping object.
+    ValidMap,
+    /// Parsed as null / empty document (treated as fine by `frontmatterError`).
+    Null,
+    /// Parsed as a scalar or array rather than a key: value mapping.
+    NotMap,
+    /// YAML syntax / composition error, with a short description.
+    Error(String),
+}
+
+/// Format the first error code from `Report` into a readable message.
+fn first_error_message(report: &Report) -> String {
+    match report.errors.first().copied() {
+        Some("MULTIPLE_DOCS") => "Source contains multiple documents".into(),
+        Some("BAD_INDENT") => "Bad indentation in YAML frontmatter".into(),
+        Some("BAD_SCALAR_START") => "Invalid scalar syntax in YAML frontmatter".into(),
+        Some("DUPLICATE_KEY") => "Map keys must be unique".into(),
+        Some("IMPOSSIBLE_ALIAS") | Some("ALIAS_PROPS") => {
+            "Invalid alias in YAML frontmatter".into()
+        }
+        Some("MISSING_CHAR") => "Missing expected character in YAML frontmatter".into(),
+        Some("TAB_AS_INDENT") => "Tabs are not allowed as indentation".into(),
+        Some("UNEXPECTED_TOKEN") => "Unexpected token in YAML frontmatter".into(),
+        Some(code) => format!("Invalid YAML frontmatter ({code})"),
+        None => "Invalid YAML frontmatter".into(),
+    }
+}
+
+/// Parse `src` as YAML and classify whether it is a valid frontmatter mapping,
+/// null, a non-mapping value, or a parse error.
+pub fn check_yaml(src: &str) -> YamlCheck {
+    let units: U16s = src.encode_utf16().collect();
+    with_stack(move || {
+        let parsed = parse_units(&units);
+        let Some((heap, root)) = parsed.value else {
+            return YamlCheck::Error(first_error_message(&parsed.report));
+        };
+        match root {
+            JsVal::Null => YamlCheck::Null,
+            JsVal::Obj(id) if !matches!(heap[id], JsObj::Array(_)) => YamlCheck::ValidMap,
+            _ => YamlCheck::NotMap,
+        }
+    })
+}
+
+/// Whether `src` parses as a YAML sequence/array (used by `quoteSpecialValues`
+/// to avoid quoting valid flow lists like `[a, b]`).
+pub fn is_array(src: &str) -> bool {
+    let units: U16s = src.encode_utf16().collect();
+    with_stack(move || {
+        let parsed = parse_units(&units);
+        matches!(
+            parsed.value,
+            Some((ref heap, JsVal::Obj(id))) if matches!(heap[id], JsObj::Array(_))
+        )
+    })
+}
+
 /// The parse as the golden recorder sees it: `parseDocument(src)`'s error
 /// and warning codes, and `JSON.stringify(YAML.parse(src))` (or `"throws"`,
 /// `"undefined"`, `"circular"`).
