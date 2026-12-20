@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.327",
+  "sdkVersion": "0.3.352",
   "controlRequests": {
     "declared": [
       "apply_flag_settings",
@@ -46,6 +46,7 @@
     ],
     "hostSends": [
       "apply_flag_settings",
+      "ask_remote_control",
       "background_tasks",
       "cancel_async_message",
       "channel_enable",
@@ -53,6 +54,8 @@
       "claude_authenticate",
       "claude_oauth_callback",
       "claude_oauth_wait_for_completion",
+      "decide_held_peer_message",
+      "end_session",
       "export_conversation",
       "generate_session_title",
       "get_chrome_browsers",
@@ -64,6 +67,7 @@
       "get_sandbox_dialog",
       "get_settings",
       "get_skills_dialog",
+      "get_spend_tags",
       "get_status",
       "get_task_output",
       "get_usage",
@@ -79,12 +83,14 @@
       "mcp_status",
       "mcp_toggle",
       "message_rated",
+      "prompt_draft_activity",
       "read_file",
       "reload_output_styles",
       "reload_plugins",
       "reload_skills",
       "remote_control",
       "rename_session",
+      "report_under_notice",
       "rewind_files",
       "seed_read_state",
       "select_chrome_browser",
@@ -93,13 +99,16 @@
       "set_max_thinking_tokens",
       "set_mcp_permission_mode_override",
       "set_model",
+      "set_peer_delivery",
       "set_permission_mode",
       "set_prompt_suggestions_paused",
+      "set_spend_tags",
       "side_question",
       "stop_task",
       "submit_feedback",
       "submit_survey_feedback",
       "ultrareview_launch",
+      "update_queued_message",
       "update_settings"
     ],
     "hostHandles": [
@@ -116,7 +125,8 @@
       "ui_prompt_paint",
       "ui_prompt_read",
       "ui_prompt_suggest",
-      "ui_read_selection"
+      "ui_read_selection",
+      "ui_view"
     ],
     "hostIgnores": [
       "remote_plumbing_call",
@@ -178,6 +188,7 @@
     "agents",
     "allowDangerouslySkipPermissions",
     "allowedTools",
+    "askWhenAutoModeCannotCheck",
     "betas",
     "canUseTool",
     "continue",
@@ -228,6 +239,7 @@
     "sessionStoreFlush",
     "settingSources",
     "settings",
+    "settingsDelivery",
     "skills",
     "spawnClaudeCodeProcess",
     "stderr",
@@ -245,10 +257,12 @@
   "queryReads": [
     "abortController",
     "additionalDirectories",
+    "additionalDirectoriesDelivery",
     "agent",
     "agents",
     "allowDangerouslySkipPermissions",
     "allowedTools",
+    "askWhenAutoModeCannotCheck",
     "betas",
     "canUseTool",
     "continue",
@@ -320,6 +334,8 @@
   ],
   "env": {
     "transport": {
+      "BUN_CRASH_REPORT_URL": "key",
+      "BUN_ENABLE_CRASH_REPORTING": "key,set",
       "CLAUDE_CODE_ENTRYPOINT": "read,set",
       "DEBUG": "delete,set",
       "DEBUG_CLAUDE_AGENT_SDK": "read",

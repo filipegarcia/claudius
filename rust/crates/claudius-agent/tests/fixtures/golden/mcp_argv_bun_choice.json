@@ -1,0 +1,79 @@
+{
+  "sdkVersion": "0.3.352",
+  "case": "mcp_argv_bun_choice",
+  "spec": {
+    "mcpServers": {
+      "ext": {
+        "type": "stdio",
+        "command": "echo",
+        "env": {
+          "TOKEN": "t"
+        }
+      }
+    },
+    "mcpServersDelivery": "argv",
+    "$env": {
+      "BUN_CRASH_REPORT_URL": "https://crash.example/report",
+      "BUN_ENABLE_CRASH_REPORTING": ""
+    }
+  },
+  "baseEnv": {
+    "PATH": "/usr/bin:/bin",
+    "HOME": "/golden/home",
+    "LANG": "en_US.UTF-8",
+    "NODE_OPTIONS": "--max-old-space-size=64",
+    "DEBUG": "1",
+    "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES": "1",
+    "CLAUDE_CODE_QUESTION_EXTENDED": "1",
+    "BUN_CRASH_REPORT_URL": "https://crash.example/report",
+    "BUN_ENABLE_CRASH_REPORTING": ""
+  },
+  "argv": [
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--input-format",
+    "stream-json",
+    "--mcp-config",
+    "{\"mcpServers\":{\"ext\":{\"type\":\"stdio\",\"command\":\"echo\",\"env\":{\"TOKEN\":\"t\"}}}}"
+  ],
+  "env": {
+    "BUN_CRASH_REPORT_URL": "https://crash.example/report",
+    "BUN_ENABLE_CRASH_REPORTING": "",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+    "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES": "1",
+    "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+    "CLAUDE_CODE_QUESTION_EXTENDED": "1",
+    "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+    "HOME": "/golden/home",
+    "LANG": "en_US.UTF-8",
+    "PATH": "/usr/bin:/bin"
+  },
+  "initialize": {
+    "subtype": "initialize",
+    "systemPrompt": [
+      ""
+    ]
+  },
+  "stdin": [
+    {
+      "request_id": "$ID0",
+      "type": "control_request",
+      "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+          ""
+        ]
+      }
+    },
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": "hello"
+      },
+      "parent_tool_use_id": null,
+      "session_id": ""
+    }
+  ]
+}

@@ -1029,7 +1029,7 @@ async fn shutdown_ends_the_runs_in_flight_and_stops_the_timers() {
     let runs = std::fs::read_to_string(sched_root.join("jobs/g/runs.jsonl")).unwrap();
     let rec: Value = serde_json::from_str(runs.trim()).unwrap();
     assert_eq!(rec["status"], "error", "{rec}");
-    assert_eq!(rec["note"], "Operation aborted", "{rec}");
+    assert_eq!(rec["note"], "Claude Code process aborted by user", "{rec}");
     assert_eq!(run.await.unwrap().unwrap().as_deref(), Some("g#1"));
     assert!(!sched.is_run_live("g#1"));
 

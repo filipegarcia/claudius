@@ -132,7 +132,7 @@ const REQUESTS = [
   ["oauth_token_refresh", { subtype: "oauth_token_refresh" }],
   ["host_auth_token_refresh", { subtype: "host_auth_token_refresh" }],
   ["remote_control_work_secret", { subtype: "remote_control_work_secret", session_id: "session_abcd" }],
-  ...["ui_copy", "ui_prompt_read", "ui_prompt_fill", "ui_prompt_paint", "ui_prompt_suggest", "ui_read_selection"].map((s) => [s, { subtype: s, text: "x" }]),
+  ...["ui_copy", "ui_view", "ui_prompt_read", "ui_prompt_fill", "ui_prompt_paint", "ui_prompt_suggest", "ui_read_selection"].map((s) => [s, { subtype: s, text: "x" }]),
   ...["remote_tool_call", "remote_plumbing_call", "remote_tools_probe", "remote_tools_reannounce"].map((s) => [s, { subtype: s }]),
   ["unknown_subtype", { subtype: "zz_unknown", a: 1 }],
   ["missing_subtype", { a: 1 }],

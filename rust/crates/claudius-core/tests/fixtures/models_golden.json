@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.327",
+ "sdkVersion": "0.3.352",
  "node": "v22.23.3",
  "wrapper": "#!/bin/sh\n# The claude binary of the models golden: the fake CLI, with its script\n# picked by --model= and that model's argv, env and stdin logged.\nmodel=\"\"\nfor a in \"$@\"; do\n  case \"$a\" in\n    --model=*) model=\"${a#--model=}\" ;;\n  esac\ndone\nd=\"$MODELS_WRAP_DIR\"\ns=\"$d/scripts/$model.json\"\n[ -n \"$model\" ] && [ -f \"$s\" ] || s=\"$d/scripts/default.json\"\nw=\"$d/wire/$model\"\nFAKE_CLAUDE_SCRIPT=\"$s\" FAKE_CLAUDE_ARGV=\"$w.argv.json\" FAKE_CLAUDE_ENV=\"$w.env.json\" FAKE_CLAUDE_LOG=\"$w.stdin.log\"\nexport FAKE_CLAUDE_SCRIPT FAKE_CLAUDE_ARGV FAKE_CLAUDE_ENV FAKE_CLAUDE_LOG\nexec \"$MODELS_WRAP_FAKE\" \"$@\"\n",
  "shellAdded": [
@@ -11401,7 +11401,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11451,7 +11452,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11501,7 +11503,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11551,7 +11554,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11601,7 +11605,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11651,7 +11656,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11701,7 +11707,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11751,7 +11758,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11801,7 +11809,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11851,7 +11860,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11901,7 +11911,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11951,7 +11962,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12001,7 +12013,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12256,7 +12269,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12306,7 +12320,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12356,7 +12371,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12406,7 +12422,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12456,7 +12473,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12506,7 +12524,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12556,7 +12575,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12606,7 +12626,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12656,7 +12677,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12706,7 +12728,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12756,7 +12779,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12806,7 +12830,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12856,7 +12881,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13055,7 +13081,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13105,7 +13132,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13155,7 +13183,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13205,7 +13234,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13255,7 +13285,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13305,7 +13336,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13355,7 +13387,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13405,7 +13438,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13455,7 +13489,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13505,7 +13540,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13555,7 +13591,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13605,7 +13642,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13655,7 +13693,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13903,7 +13942,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13953,7 +13993,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14003,7 +14044,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14053,7 +14095,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14103,7 +14146,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14153,7 +14197,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14203,7 +14248,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14253,7 +14299,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14303,7 +14350,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14353,7 +14401,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14403,7 +14452,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14453,7 +14503,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14503,7 +14554,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14609,7 +14661,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"error_during_execution\"},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"api_error_400\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"rate_limit\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"Cannot read properties of undefined (reading 'map')\"},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":true},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":true},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5. Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":true},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
+    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"error_during_execution\"},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"api_error_400\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"rate_limit\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"error_during_execution\"},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":true},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":true},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5. Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":true},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
    },
    "wire": {
     "claude-fable-5-2": {
@@ -14628,7 +14680,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14678,7 +14731,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14728,7 +14782,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14778,7 +14833,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14828,7 +14884,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14878,7 +14935,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14928,7 +14986,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14978,7 +15037,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15028,7 +15088,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15078,7 +15139,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15128,7 +15190,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15178,7 +15241,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15228,7 +15292,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15466,7 +15531,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15516,7 +15582,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15566,7 +15633,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15616,7 +15684,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15666,7 +15735,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15716,7 +15786,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15766,7 +15837,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15816,7 +15888,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15866,7 +15939,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15916,7 +15990,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15966,7 +16041,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16002,7 +16078,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16052,7 +16129,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16139,7 +16217,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16189,7 +16268,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16239,7 +16319,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16289,7 +16370,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16339,7 +16421,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16389,7 +16472,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16439,7 +16523,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16489,7 +16574,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16539,7 +16625,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16589,7 +16676,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16639,7 +16727,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16689,7 +16778,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16739,7 +16829,8 @@
      ],
      "env": {
       "added": {
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"

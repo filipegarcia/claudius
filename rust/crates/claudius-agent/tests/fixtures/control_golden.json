@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.327",
+  "sdkVersion": "0.3.352",
   "collectMs": 1500,
   "script": {
     "on_init": [
@@ -756,6 +756,12 @@
       },
       {
         "$send": {
+          "subtype": "ui_view",
+          "text": "x"
+        }
+      },
+      {
+        "$send": {
           "subtype": "ui_prompt_read",
           "text": "x"
         }
@@ -938,23 +944,24 @@
     "host_auth_token_refresh": "cli_0_s58",
     "remote_control_work_secret": "cli_0_s59",
     "ui_copy": "cli_0_s60",
-    "ui_prompt_read": "cli_0_s61",
-    "ui_prompt_fill": "cli_0_s62",
-    "ui_prompt_paint": "cli_0_s63",
-    "ui_prompt_suggest": "cli_0_s64",
-    "ui_read_selection": "cli_0_s65",
-    "remote_tool_call": "cli_0_s66",
-    "remote_plumbing_call": "cli_0_s67",
-    "remote_tools_probe": "cli_0_s68",
-    "remote_tools_reannounce": "cli_0_s69",
-    "unknown_subtype": "cli_0_s70",
-    "missing_subtype": "cli_0_s71",
-    "number_subtype": "cli_0_s72",
-    "null_subtype": "cli_0_s73",
-    "array_subtype": "cli_0_s74",
-    "nested_array_subtype": "cli_0_s75",
-    "bool_subtype": "cli_0_s76",
-    "object_subtype": "cli_0_s77",
+    "ui_view": "cli_0_s61",
+    "ui_prompt_read": "cli_0_s62",
+    "ui_prompt_fill": "cli_0_s63",
+    "ui_prompt_paint": "cli_0_s64",
+    "ui_prompt_suggest": "cli_0_s65",
+    "ui_read_selection": "cli_0_s66",
+    "remote_tool_call": "cli_0_s67",
+    "remote_plumbing_call": "cli_0_s68",
+    "remote_tools_probe": "cli_0_s69",
+    "remote_tools_reannounce": "cli_0_s70",
+    "unknown_subtype": "cli_0_s71",
+    "missing_subtype": "cli_0_s72",
+    "number_subtype": "cli_0_s73",
+    "null_subtype": "cli_0_s74",
+    "array_subtype": "cli_0_s75",
+    "nested_array_subtype": "cli_0_s76",
+    "bool_subtype": "cli_0_s77",
+    "object_subtype": "cli_0_s78",
     "missing_request": "raw_missing",
     "null_request": "raw_null"
   },
@@ -1270,33 +1277,39 @@
         "error": "Unsupported control request subtype: ui_copy",
         "error_code": "unsupported_request"
       },
-      "ui_prompt_read": {
+      "ui_view": {
         "subtype": "error",
         "request_id": "cli_0_s61",
+        "error": "Unsupported control request subtype: ui_view",
+        "error_code": "unsupported_request"
+      },
+      "ui_prompt_read": {
+        "subtype": "error",
+        "request_id": "cli_0_s62",
         "error": "Unsupported control request subtype: ui_prompt_read",
         "error_code": "unsupported_request"
       },
       "ui_prompt_fill": {
         "subtype": "error",
-        "request_id": "cli_0_s62",
+        "request_id": "cli_0_s63",
         "error": "Unsupported control request subtype: ui_prompt_fill",
         "error_code": "unsupported_request"
       },
       "ui_prompt_paint": {
         "subtype": "error",
-        "request_id": "cli_0_s63",
+        "request_id": "cli_0_s64",
         "error": "Unsupported control request subtype: ui_prompt_paint",
         "error_code": "unsupported_request"
       },
       "ui_prompt_suggest": {
         "subtype": "error",
-        "request_id": "cli_0_s64",
+        "request_id": "cli_0_s65",
         "error": "Unsupported control request subtype: ui_prompt_suggest",
         "error_code": "unsupported_request"
       },
       "ui_read_selection": {
         "subtype": "error",
-        "request_id": "cli_0_s65",
+        "request_id": "cli_0_s66",
         "error": "Unsupported control request subtype: ui_read_selection",
         "error_code": "unsupported_request"
       },
@@ -1306,49 +1319,49 @@
       "remote_tools_reannounce": null,
       "unknown_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s70",
+        "request_id": "cli_0_s71",
         "error": "Unsupported control request subtype: zz_unknown",
         "error_code": "unsupported_request"
       },
       "missing_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s71",
+        "request_id": "cli_0_s72",
         "error": "Unsupported control request subtype: undefined",
         "error_code": "unsupported_request"
       },
       "number_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s72",
+        "request_id": "cli_0_s73",
         "error": "Unsupported control request subtype: 7",
         "error_code": "unsupported_request"
       },
       "null_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s73",
+        "request_id": "cli_0_s74",
         "error": "Unsupported control request subtype: null",
         "error_code": "unsupported_request"
       },
       "array_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s74",
+        "request_id": "cli_0_s75",
         "error": "Unsupported control request subtype: can_use_tool,2",
         "error_code": "unsupported_request"
       },
       "nested_array_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s75",
+        "request_id": "cli_0_s76",
         "error": "Unsupported control request subtype: a,,1,,[object Object],1.5",
         "error_code": "unsupported_request"
       },
       "bool_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s76",
+        "request_id": "cli_0_s77",
         "error": "Unsupported control request subtype: false",
         "error_code": "unsupported_request"
       },
       "object_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s77",
+        "request_id": "cli_0_s78",
         "error": "Unsupported control request subtype: [object Object]",
         "error_code": "unsupported_request"
       },
@@ -2052,33 +2065,39 @@
         "error": "Unsupported control request subtype: ui_copy",
         "error_code": "unsupported_request"
       },
-      "ui_prompt_read": {
+      "ui_view": {
         "subtype": "error",
         "request_id": "cli_0_s61",
+        "error": "Unsupported control request subtype: ui_view",
+        "error_code": "unsupported_request"
+      },
+      "ui_prompt_read": {
+        "subtype": "error",
+        "request_id": "cli_0_s62",
         "error": "Unsupported control request subtype: ui_prompt_read",
         "error_code": "unsupported_request"
       },
       "ui_prompt_fill": {
         "subtype": "error",
-        "request_id": "cli_0_s62",
+        "request_id": "cli_0_s63",
         "error": "Unsupported control request subtype: ui_prompt_fill",
         "error_code": "unsupported_request"
       },
       "ui_prompt_paint": {
         "subtype": "error",
-        "request_id": "cli_0_s63",
+        "request_id": "cli_0_s64",
         "error": "Unsupported control request subtype: ui_prompt_paint",
         "error_code": "unsupported_request"
       },
       "ui_prompt_suggest": {
         "subtype": "error",
-        "request_id": "cli_0_s64",
+        "request_id": "cli_0_s65",
         "error": "Unsupported control request subtype: ui_prompt_suggest",
         "error_code": "unsupported_request"
       },
       "ui_read_selection": {
         "subtype": "error",
-        "request_id": "cli_0_s65",
+        "request_id": "cli_0_s66",
         "error": "Unsupported control request subtype: ui_read_selection",
         "error_code": "unsupported_request"
       },
@@ -2088,49 +2107,49 @@
       "remote_tools_reannounce": null,
       "unknown_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s70",
+        "request_id": "cli_0_s71",
         "error": "Unsupported control request subtype: zz_unknown",
         "error_code": "unsupported_request"
       },
       "missing_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s71",
+        "request_id": "cli_0_s72",
         "error": "Unsupported control request subtype: undefined",
         "error_code": "unsupported_request"
       },
       "number_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s72",
+        "request_id": "cli_0_s73",
         "error": "Unsupported control request subtype: 7",
         "error_code": "unsupported_request"
       },
       "null_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s73",
+        "request_id": "cli_0_s74",
         "error": "Unsupported control request subtype: null",
         "error_code": "unsupported_request"
       },
       "array_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s74",
+        "request_id": "cli_0_s75",
         "error": "Unsupported control request subtype: can_use_tool,2",
         "error_code": "unsupported_request"
       },
       "nested_array_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s75",
+        "request_id": "cli_0_s76",
         "error": "Unsupported control request subtype: a,,1,,[object Object],1.5",
         "error_code": "unsupported_request"
       },
       "bool_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s76",
+        "request_id": "cli_0_s77",
         "error": "Unsupported control request subtype: false",
         "error_code": "unsupported_request"
       },
       "object_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s77",
+        "request_id": "cli_0_s78",
         "error": "Unsupported control request subtype: [object Object]",
         "error_code": "unsupported_request"
       },

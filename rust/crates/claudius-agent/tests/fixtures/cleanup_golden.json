@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.327",
+  "sdkVersion": "0.3.352",
   "settleMs": 5000,
   "runs": 5,
   "cases": [
@@ -454,10 +454,10 @@
       ],
       "want": {
         "r": {
-          "error": "Operation aborted"
+          "error": "Claude Code process aborted by user"
         },
         "stream": {
-          "error": "Operation aborted"
+          "error": "Claude Code process aborted by user"
         }
       }
     },
@@ -490,7 +490,7 @@
           "error": "Operation aborted"
         },
         "stream": {
-          "error": "Operation aborted"
+          "error": "Claude Code process aborted by user"
         }
       }
     },
@@ -520,7 +520,7 @@
       ],
       "want": {
         "stream": {
-          "error": "Operation aborted"
+          "error": "Claude Code process aborted by user"
         },
         "r": {
           "error": "Query closed before response received"
@@ -643,10 +643,10 @@
       ],
       "want": {
         "init": {
-          "error": "Operation aborted"
+          "error": "Claude Code process aborted by user"
         },
         "stream": {
-          "error": "Operation aborted"
+          "error": "Claude Code process aborted by user"
         }
       }
     },

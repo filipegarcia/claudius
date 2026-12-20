@@ -54,17 +54,6 @@ const DIFFERENCES: &[(&str, &str)] = &[
     ),
 ];
 
-/// `(case, candidate)` probe results where Rust answers otherwise.
-const PROBE_DIFFERENCES: &[(&str, &str, &str)] = &[(
-    "error results",
-    // The recorder scripts the candidates by position: the 4th since Fable
-    // 5.2 joined the list (CC 2.1.321).
-    "claude-opus-5-5",
-    "an error `result` without an `errors` array makes the SDK's reader throw \
-     (`e.errors.map`); the Rust reader yields the result, so the probe reports \
-     its `subtype` (PORT_PLAN, SDK host: the reader's lenient shapes)",
-)];
-
 /// Keys the SDK host adds to the CLI env that the Rust host doesn't.
 const ENV_DIFFERENCES: &[(&str, &str)] = &[(
     "NoDefaultCurrentDirectoryInExePath",
@@ -495,27 +484,7 @@ fn probe_replays_the_ts_golden() {
                 || live_children(pid).is_empty(),
             );
         }
-        let mut want = want_of(&p["got"]);
-        if let Some(body) = want["body"].as_str() {
-            let mut body: Value = serde_json::from_str(body).unwrap();
-            for (case, model, _) in PROBE_DIFFERENCES {
-                if *case != name {
-                    continue;
-                }
-                let row = body["results"]
-                    .as_array_mut()
-                    .unwrap()
-                    .iter_mut()
-                    .find(|r| r["value"] == *model)
-                    .unwrap();
-                assert_eq!(
-                    row["error"],
-                    "Cannot read properties of undefined (reading 'map')"
-                );
-                row["error"] = json!("error_during_execution");
-            }
-            want["body"] = json!(js::stringify(&body));
-        }
+        let want = want_of(&p["got"]);
         if got != want {
             failures.push(format!("{name}\n  want {want}\n  got  {got}"));
         }

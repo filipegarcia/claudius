@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.327",
+  "sdkVersion": "0.3.352",
   "observeMs": 9500,
   "buckets": [
     [
@@ -216,7 +216,7 @@
         ],
         "resolved": "0-1s",
         "streamEnd": {
-          "error": "Operation aborted",
+          "error": "Claude Code process aborted by user",
           "at": "0-1s"
         },
         "kills": []
@@ -305,7 +305,7 @@
         "resolved": "0-1s",
         "streamEnd": {
           "error": "Claude Code process aborted by user",
-          "at": "2-3.5s"
+          "at": "7-9s"
         },
         "kills": [
           {
@@ -360,7 +360,7 @@
         "resolved": "0-1s",
         "streamEnd": {
           "error": "Claude Code process aborted by user",
-          "at": "2-3.5s"
+          "at": "5-6.5s"
         },
         "kills": [
           {

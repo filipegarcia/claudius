@@ -28,9 +28,11 @@ use claudius_agent::{ExitInfo, Options, Query, signal_name};
 use serde_json::{Map, Value, json};
 
 /// Where Rust differs from the SDK on purpose: `close()` is the abort here
-/// (it's what a session's `end()` does), so after it the stream ends with
-/// the abort's error, where the SDK's `Query.close()` ends it with none.
-/// The time matches. The test fails once a case stops differing.
+/// (it's what a session's `end()` does), so after it the stream ends as the
+/// SDK's abort ends it, with the abort's error and (since SDK 0.3.352) at
+/// the CLI's exit, where the SDK's `Query.close()` ends it with none once
+/// its cleanup's 2 s wait for the exit is up. The test fails once a case
+/// stops differing.
 const CLOSE_STREAM_ERROR_GAP: &str = "close";
 
 fn fixture() -> Value {
@@ -200,6 +202,13 @@ async fn close_timing_matches_the_sdk() {
         .iter()
         .map(|c| tokio::spawn(replay(c.clone(), buckets.clone())))
         .collect();
+    let abort_end = |behavior: &Value| {
+        cases
+            .iter()
+            .find(|c| c["path"] == "abort" && c["behavior"] == *behavior)
+            .map(|c| c["want"]["streamEnd"].clone())
+            .unwrap()
+    };
     let mut mismatches = Vec::new();
     for (case, run) in cases.iter().zip(runs) {
         let name = format!("{}/{}", case["path"], case["behavior"]);
@@ -207,16 +216,22 @@ async fn close_timing_matches_the_sdk() {
         let mut want = case["want"].clone();
         want.as_object_mut().unwrap().remove("kills");
         if case["path"] == CLOSE_STREAM_ERROR_GAP {
-            let (w, g) = (&want["streamEnd"]["error"], &got["streamEnd"]["error"]);
+            let (w, g) = (&want["streamEnd"], &got["streamEnd"]);
             if w == g {
                 mismatches.push(format!("{name}: stale gap, the stream's end matches ({g})"));
             }
             assert_eq!(
-                *w,
+                w["error"],
                 Value::Null,
                 "{name}: the SDK's close() ends the stream cleanly"
             );
-            got["streamEnd"]["error"] = w.clone();
+            let abort = abort_end(&case["behavior"]);
+            if *g != abort {
+                mismatches.push(format!(
+                    "{name}: the stream should end as the SDK's abort ends it\n  want {abort}\n  got  {g}"
+                ));
+            }
+            got["streamEnd"] = w.clone();
         }
         if got != want {
             mismatches.push(format!("{name}:\n  want {want}\n  got  {got}"));

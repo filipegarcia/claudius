@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.327",
+ "sdkVersion": "0.3.352",
  "instruction": "The user stepped away and is coming back. Recap in under 40 words, 1-2 plain sentences, no markdown. Lead with the overall goal and current task, then the one next action. Skip root-cause narrative, fix internals, secondary to-dos, and em-dash tangents.",
  "dedupeWindowMs": 60000,
  "maxChars": 400,
@@ -2067,7 +2067,8 @@
     "--no-session-persistence"
    ],
    "env": {
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+    "BUN_ENABLE_CRASH_REPORTING": "0",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
     "HOME": "$TMP/home",
@@ -2135,7 +2136,8 @@
     "--no-session-persistence"
    ],
    "env": {
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+    "BUN_ENABLE_CRASH_REPORTING": "0",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
     "HOME": "$TMP/home",
@@ -2203,7 +2205,8 @@
     "--no-session-persistence"
    ],
    "env": {
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+    "BUN_ENABLE_CRASH_REPORTING": "0",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
     "HOME": "$TMP/home",
@@ -2294,7 +2297,8 @@
     "--no-session-persistence"
    ],
    "env": {
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+    "BUN_ENABLE_CRASH_REPORTING": "0",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
     "HOME": "$TMP/home",
@@ -2375,7 +2379,8 @@
     "--no-session-persistence"
    ],
    "env": {
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+    "BUN_ENABLE_CRASH_REPORTING": "0",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
     "HOME": "$TMP/home",
@@ -2453,7 +2458,8 @@
     "--no-session-persistence"
    ],
    "env": {
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+    "BUN_ENABLE_CRASH_REPORTING": "0",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
     "HOME": "$TMP/home",
@@ -2519,7 +2525,8 @@
     "--no-session-persistence"
    ],
    "env": {
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+    "BUN_ENABLE_CRASH_REPORTING": "0",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
     "HOME": "$TMP/home",
@@ -2598,7 +2605,8 @@
     "--no-session-persistence"
    ],
    "env": {
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+    "BUN_ENABLE_CRASH_REPORTING": "0",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
     "HOME": "$TMP/home",
@@ -2681,7 +2689,8 @@
     "--no-session-persistence"
    ],
    "env": {
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+    "BUN_ENABLE_CRASH_REPORTING": "0",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
     "HOME": "$TMP/home",
@@ -2751,7 +2760,8 @@
     "--no-session-persistence"
    ],
    "env": {
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+    "BUN_ENABLE_CRASH_REPORTING": "0",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
     "HOME": "$TMP/home",
@@ -2806,7 +2816,7 @@
    "outcome": {
     "ok": false,
     "reason": "failed",
-    "message": "Operation aborted"
+    "message": "Claude Code process aborted by user"
    },
    "argv": [
     "--output-format",
@@ -2821,7 +2831,8 @@
     "--no-session-persistence"
    ],
    "env": {
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+    "BUN_ENABLE_CRASH_REPORTING": "0",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
     "HOME": "$TMP/home",
@@ -2893,7 +2904,8 @@
     "--no-session-persistence"
    ],
    "env": {
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+    "BUN_ENABLE_CRASH_REPORTING": "0",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
     "HOME": "$TMP/home",

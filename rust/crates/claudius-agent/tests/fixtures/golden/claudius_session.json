@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.327",
+  "sdkVersion": "0.3.352",
   "case": "claudius_session",
   "spec": {
     "model": "claude-opus-4-8",
@@ -36,6 +36,7 @@
         "url": "http://127.0.0.1:9/mcp"
       }
     },
+    "mcpServersDelivery": "initialize",
     "$sdkMcpServers": {
       "claudius_goal": {
         "version": "1.0.0",
@@ -81,6 +82,7 @@
     "includePartialMessages": true,
     "includeHookEvents": true,
     "perTaskStopAffordance": true,
+    "askWhenAutoModeCannotCheck": true,
     "forwardSubagentText": true,
     "agentProgressSummaries": true,
     "promptSuggestions": true,
@@ -116,19 +118,19 @@
     "--model=claude-opus-4-8",
     "--permission-prompt-tool=stdio",
     "--allowedTools=TodoWrite,TaskCreate",
-    "--mcp-config",
-    "{\"mcpServers\":{\"ext\":{\"type\":\"stdio\",\"command\":\"echo\",\"args\":[\"hi\"]},\"alpha\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:9/mcp\"}}}",
     "--setting-sources=user,project,local",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
     "--add-dir=/golden/extra",
+    "--await-initialize",
     "--session-id=11111111-1111-4111-8111-111111111111",
     "--settings",
     "{\"includeCoAuthoredBy\":false}"
   ],
   "env": {
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+    "BUN_ENABLE_CRASH_REPORTING": "0",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
     "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES": "1",
     "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -233,7 +235,21 @@
     "promptSuggestions": true,
     "agentProgressSummaries": true,
     "forwardSubagentText": true,
-    "perTaskStopAffordance": true
+    "perTaskStopAffordance": true,
+    "askWhenAutoModeCannotCheck": true,
+    "mcpServers": {
+      "ext": {
+        "type": "stdio",
+        "command": "echo",
+        "args": [
+          "hi"
+        ]
+      },
+      "alpha": {
+        "type": "http",
+        "url": "http://127.0.0.1:9/mcp"
+      }
+    }
   },
   "stdin": [
     {
@@ -333,7 +349,21 @@
         "promptSuggestions": true,
         "agentProgressSummaries": true,
         "forwardSubagentText": true,
-        "perTaskStopAffordance": true
+        "perTaskStopAffordance": true,
+        "askWhenAutoModeCannotCheck": true,
+        "mcpServers": {
+          "ext": {
+            "type": "stdio",
+            "command": "echo",
+            "args": [
+              "hi"
+            ]
+          },
+          "alpha": {
+            "type": "http",
+            "url": "http://127.0.0.1:9/mcp"
+          }
+        }
       }
     },
     {

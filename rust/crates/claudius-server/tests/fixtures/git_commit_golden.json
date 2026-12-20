@@ -1,6 +1,6 @@
 {
  "gitVersion": "git version 2.54.0 (Apple Git-157)",
- "sdkVersion": "0.3.327",
+ "sdkVersion": "0.3.352",
  "platform": "darwin",
  "env": {
   "HOME": "$ROOT/home",
@@ -5661,6 +5661,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -5775,6 +5776,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -5882,6 +5884,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -5989,6 +5992,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -6096,6 +6100,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -6203,6 +6208,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -6310,6 +6316,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -6417,6 +6424,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -6524,6 +6532,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -6631,6 +6640,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -6738,6 +6748,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -6845,6 +6856,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -6952,6 +6964,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -7059,6 +7072,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -7166,6 +7180,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -7273,6 +7288,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -7380,6 +7396,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -7499,6 +7516,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
@@ -7625,6 +7643,7 @@
       }
      ],
      "sdkEnv": {
+      "BUN_ENABLE_CRASH_REPORTING": "0",
       "CLAUDE_AGENT_SDK_VERSION": "$SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",

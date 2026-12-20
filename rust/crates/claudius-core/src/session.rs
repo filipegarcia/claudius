@@ -2031,6 +2031,17 @@ impl Session {
                 tracing::error!(target: log::SESSION, "[session.start] advisor-fable-incompatible clear failed: {e}");
             }
         }
+        // TS broadcasts the event from a `setImmediate`. A session that
+        // isn't restricted then awaits `bridgedMcpServers()`, so it lands
+        // here, before `ready`; a restricted one reaches `ready` first.
+        let restricted = self.opts.restricted_mode == Some(true);
+        let advisor_event = |st: &mut State, prev: &String| {
+            let ev = json!({"type": "advisor_disabled_on_model_change", "previousAdvisor": prev, "newModel": st.model});
+            st.broadcast(ev);
+        };
+        if let Some(prev) = advisor_cleared.as_ref().filter(|_| !restricted) {
+            self.with(|st| advisor_event(st, prev));
+        }
         // `spinnerTipsConfig`: any `tipsFile` is read here, once, not per subscribe.
         let tips = crate::spinner_tips::SpinnerTipsConfig::from_settings(
             &user_settings,
@@ -2097,9 +2108,8 @@ impl Session {
                 let ev = sessions_db::goal_event(&st.goal);
                 st.broadcast(ev);
             }
-            if let Some(prev) = &advisor_cleared {
-                let ev = json!({"type": "advisor_disabled_on_model_change", "previousAdvisor": prev, "newModel": st.model});
-                st.broadcast(ev);
+            if let Some(prev) = advisor_cleared.as_ref().filter(|_| restricted) {
+                advisor_event(st, prev);
             }
             tracing::debug!(
                 target: log::SESS_LOAD,
@@ -2369,6 +2379,9 @@ impl Session {
             include_partial_messages: true,
             include_hook_events: true,
             per_task_stop_affordance: Some(true),
+            // SDK 0.3.339: where auto mode's safety check can't run, the CLI
+            // asks `canUseTool` instead of refusing the call.
+            ask_when_auto_mode_cannot_check: Some(true),
             forward_subagent_text: Some(true),
             agent_progress_summaries: Some(true),
             // `(promptSuggestionEnabled ?? promptSuggestions) !== false`
@@ -2483,7 +2496,7 @@ impl Session {
                     opts.mcp_servers
                         .insert(name, McpServerConfig::External(cfg));
                 }
-                opts.mcp_servers_delivery_initialize = true;
+                opts.mcp_servers_delivery = Some(claudius_agent::options::Delivery::Initialize);
             }
         }
         opts.mcp_servers.insert(

@@ -1,7 +1,7 @@
 //! `Options` → CLI argv / env / initialize payload.
 //!
 //! This mirrors `ProcessTransport.initialize()` in
-//! `@anthropic-ai/claude-agent-sdk/sdk.mjs` (v0.3.327) flag-for-flag and in
+//! `@anthropic-ai/claude-agent-sdk/sdk.mjs` (v0.3.352) flag-for-flag and in
 //! the same order, so a Rust-spawned `claude` sees exactly the argv the TS
 //! SDK would have produced for the same options. When bumping the SDK, diff
 //! the arg builder there against [`Options::to_args`].
@@ -63,6 +63,15 @@ pub enum Tools {
 pub struct LocalPlugin {
     pub path: PathBuf,
     pub skip_mcp_discovery: bool,
+}
+
+/// How a launch value reaches the CLI: on its command line (`"argv"`), or in
+/// the `initialize` request over stdin (`"initialize"`), which the CLI then
+/// reads before it starts (`--await-initialize`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    Argv,
+    Initialize,
 }
 
 /// MCP server entry. `External` servers go to `--mcp-config`; `Sdk` servers
@@ -145,15 +154,17 @@ pub struct Options {
     pub tools: Option<Tools>,
     /// `None` = "all" (Skill unrestricted), `Some(list)` = `Skill(name)` rules.
     pub skills: Option<SkillsOption>,
-    /// Insertion-ordered like the TS object: `--mcp-config` and
-    /// `sdkMcpServers` list servers in the order they were added.
+    /// Insertion-ordered like the TS object: `--mcp-config` (or the
+    /// `initialize` request's `mcpServers`) and `sdkMcpServers` list servers
+    /// in the order they were added.
     pub mcp_servers: IndexMap<String, McpServerConfig>,
-    /// `mcpServersDelivery: "initialize"`: deliver external `mcp_servers`
-    /// over stdin in the `initialize` control request (with `--await-initialize`)
-    /// rather than `--mcp-config` on argv, keeping header/env secrets off the
-    /// command line. Ignored when there are no external servers or `--sdk-url`
-    /// is set.
-    pub mcp_servers_delivery_initialize: bool,
+    /// `mcpServersDelivery`: where the external `mcp_servers` go. `None` is
+    /// the SDK's default, [`Delivery::Initialize`] since 0.3.333: the
+    /// `initialize` request's `mcpServers`, with `--await-initialize` and no
+    /// `--mcp-config`, so their `env` / `headers` stay off the command line.
+    /// A `--sdk-url` session keeps them on argv (it can't read that request
+    /// at launch). In-process (`Sdk`) servers are never affected.
+    pub mcp_servers_delivery: Option<Delivery>,
     pub strict_mcp_config: bool,
     pub setting_sources: Option<Vec<String>>,
     pub additional_directories: Vec<PathBuf>,
@@ -192,17 +203,25 @@ pub struct Options {
     pub agent_progress_summaries: Option<bool>,
     pub forward_subagent_text: Option<bool>,
     pub per_task_stop_affordance: Option<bool>,
+    /// `askWhenAutoModeCannotCheck` (SDK 0.3.339): where auto mode's safety
+    /// check can't run, the CLI asks `can_use_tool` (with
+    /// `auto_mode_unchecked`) instead of refusing the call.
+    pub ask_when_auto_mode_cannot_check: Option<bool>,
     /// Any other initialize fields, merged verbatim after the modelled ones
-    /// (forward-compat escape hatch). SDK 0.3.327 initialize fields Claudius
+    /// (forward-compat escape hatch). SDK 0.3.352 initialize fields Claudius
     /// never sets, so they aren't typed here: `toolAliases`,
     /// `codeRunningMcpTools`, `webSearchIsolationExemptMcpServers`,
     /// `supportedDialogKinds` (needs an `onUserDialog` callback),
-    /// `rapidFollowupPreempt`, `forwardNestedSubagentToolCalls`,
-    /// `workspaceTrust`, `plugins` under `pluginDelivery: "initialize"` (or
-    /// a plugin's `requiredByOrganization`), and, since 0.3.327,
-    /// `managedSettings` / `settings` / `disallowedTools` / `mcpServers`
-    /// under their `*Delivery: "initialize"` options (every delivery Claudius
-    /// uses is the default, argv).
+    /// `rapidFollowupPreempt`, `forwardNestedSubagentToolCalls`, the
+    /// internal `offersBypassSwitchBack` / `keepsBypassHeld` /
+    /// `allowedControlRequests` (only `query()`'s internal callers pass
+    /// them), `agentSdkVersion` (only under a `claude-desktop*`
+    /// entrypoint), `workspaceTrust`, `plugins` under `pluginDelivery:
+    /// "initialize"` (or a plugin's `requiredByOrganization`), and
+    /// `managedSettings` / `settings` / `disallowedTools` /
+    /// `additionalDirectories` under their `*Delivery: "initialize"` options
+    /// (Claudius leaves those at their default, argv). `mcpServers` is
+    /// [`Self::mcp_servers_delivery`]'s.
     pub initialize_extra: Map<String, Value>,
 
     // ---- callbacks ----
@@ -274,6 +293,35 @@ fn validate_skill(name: &str) -> Result<&str, AgentError> {
     Ok(name)
 }
 
+/// `ProcessTransport` (SDK 0.3.352): unless the env names a crash-reporting
+/// choice (a non-empty `BUN_ENABLE_CRASH_REPORTING` or
+/// `BUN_CRASH_REPORT_URL`), the CLI starts with
+/// `BUN_ENABLE_CRASH_REPORTING=0`. The names match exactly, or in any case on
+/// Windows, where an empty one in another case is replaced too.
+fn bun_crash_reporting_off(env: &mut HashMap<String, String>, windows: bool) {
+    const NAMES: [&str; 2] = ["BUN_ENABLE_CRASH_REPORTING", "BUN_CRASH_REPORT_URL"];
+    let named: Vec<String> = env
+        .keys()
+        .filter(|k| {
+            if windows {
+                NAMES.contains(&k.to_uppercase().as_str())
+            } else {
+                NAMES.contains(&k.as_str())
+            }
+        })
+        .cloned()
+        .collect();
+    if named.iter().any(|k| !env[k].is_empty()) {
+        return;
+    }
+    for k in &named {
+        if k.to_uppercase() == NAMES[0] {
+            env.remove(k);
+        }
+    }
+    env.insert(NAMES[0].into(), "0".into());
+}
+
 impl Options {
     /// SDK-hosted MCP servers (split out of `mcp_servers`).
     pub fn sdk_mcp_servers(&self) -> IndexMap<String, Arc<dyn SdkMcpServer>> {
@@ -317,28 +365,29 @@ impl Options {
             })
     }
 
-    /// True when external MCP servers are delivered in the `initialize`
-    /// request instead of `--mcp-config` on argv (`mcpServersViaInitialize`
-    /// in the SDK).
-    fn mcp_servers_via_initialize(&self) -> bool {
-        self.mcp_servers_delivery_initialize
-            && !self.external_mcp_servers().is_empty()
-            && !self.has_sdk_url()
-    }
-
     /// SDK 0.3.327 `readsInitializeAtBoot`: a resumed or continued session
     /// on the bundled CLI (no `pathToClaudeCodeExecutable`, no
     /// `spawnClaudeCodeProcess`, no `--sdk-url`) launches with
     /// `--await-initialize`, so the CLI reads the `initialize` request before
     /// it loads the conversation. A plugin's `requiredByOrganization` arms
     /// it too, but [`LocalPlugin`] doesn't model that field (Claudius passes
-    /// no plugins). The other triggers (`pluginDelivery`,
-    /// `managedSettingsDelivery`, `settingsDelivery`,
-    /// `disallowedToolsDelivery`, `mcpServersDelivery` set to
-    /// `"initialize"`) aren't modelled either: Claudius keeps them on argv.
+    /// no plugins). Of the `*Delivery: "initialize"` triggers only
+    /// [`Self::mcp_servers_via_initialize`] is modelled: Claudius keeps
+    /// `pluginDelivery`, `managedSettingsDelivery`, `settingsDelivery`,
+    /// `disallowedToolsDelivery` and `additionalDirectoriesDelivery` (SDK
+    /// 0.3.352) at their default, argv.
     fn reads_initialize_at_boot(&self) -> bool {
         (truthy(&self.resume).is_some() || self.continue_conversation)
             && self.uses_bundled_executable()
+            && !self.has_sdk_url()
+    }
+
+    /// The SDK's `mcpServersViaInitialize`: `mcpServersDelivery ===
+    /// "initialize"` (its default since 0.3.333), at least one external
+    /// server, and no `--sdk-url`.
+    pub(crate) fn mcp_servers_via_initialize(&self) -> bool {
+        self.mcp_servers_delivery.unwrap_or(Delivery::Initialize) == Delivery::Initialize
+            && !self.external_mcp_servers().is_empty()
             && !self.has_sdk_url()
     }
 
@@ -552,8 +601,9 @@ impl Options {
     }
 
     /// Child environment. Mirrors the TS transport: inherit (or use the
-    /// provided env verbatim), tag the entrypoint, drop `NODE_OPTIONS`, and
-    /// only pass `DEBUG` through when `DEBUG_CLAUDE_AGENT_SDK` is set.
+    /// provided env verbatim), tag the entrypoint, drop `NODE_OPTIONS`, only
+    /// pass `DEBUG` through when `DEBUG_CLAUDE_AGENT_SDK` is set, and keep
+    /// Bun's crash reporter off unless the env chose otherwise.
     pub fn to_env(&self) -> HashMap<String, String> {
         self.env_over(|| std::env::vars().collect())
     }
@@ -637,6 +687,7 @@ impl Options {
         } else {
             env.remove("DEBUG");
         }
+        bun_crash_reporting_off(&mut env, cfg!(windows));
         env
     }
 
@@ -726,19 +777,24 @@ impl Options {
             ("agentProgressSummaries", self.agent_progress_summaries),
             ("forwardSubagentText", self.forward_subagent_text),
             ("perTaskStopAffordance", self.per_task_stop_affordance),
+            (
+                "askWhenAutoModeCannotCheck",
+                self.ask_when_auto_mode_cannot_check,
+            ),
         ] {
             if let Some(v) = val {
                 req.insert(key.into(), json!(v));
             }
         }
+        for (k, v) in &self.initialize_extra {
+            req.insert(k.clone(), v.clone());
+        }
+        // The request's last field.
         if self.mcp_servers_via_initialize() {
             req.insert(
                 "mcpServers".into(),
                 Value::Object(self.external_mcp_servers()),
             );
-        }
-        for (k, v) in &self.initialize_extra {
-            req.insert(k.clone(), v.clone());
         }
         Value::Object(req)
     }
@@ -827,7 +883,10 @@ mod tests {
                 None
             }
         }
-        let mut o = Options::default();
+        let mut o = Options {
+            mcp_servers_delivery: Some(Delivery::Argv),
+            ..Options::default()
+        };
         o.mcp_servers.insert(
             "ext".into(),
             McpServerConfig::External(json!({"command": "x"})),
@@ -1098,8 +1157,198 @@ mod tests {
         assert!(awaits(exec("x--sdk-url")));
     }
 
+    fn env_of(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
+
+    /// SDK 0.3.352's `ProcessTransport`: `BUN_ENABLE_CRASH_REPORTING=0`
+    /// unless `BUN_ENABLE_CRASH_REPORTING` or `BUN_CRASH_REPORT_URL` is
+    /// non-empty; names match exactly, or in any case on Windows.
     #[test]
-    fn mcp_servers_delivery_initialize_moves_external_servers_off_argv() {
+    fn bun_crash_reporting_is_off_unless_the_env_chose() {
+        let run = |pairs: &[(&str, &str)], windows: bool| {
+            let mut env = env_of(pairs);
+            bun_crash_reporting_off(&mut env, windows);
+            let mut out: Vec<(String, String)> = env.into_iter().collect();
+            out.sort();
+            out
+        };
+        let pairs = |pairs: &[(&str, &str)]| {
+            let mut out: Vec<(String, String)> = env_of(pairs).into_iter().collect();
+            out.sort();
+            out
+        };
+        for windows in [false, true] {
+            assert_eq!(
+                run(&[("PATH", "/bin")], windows),
+                pairs(&[("PATH", "/bin"), ("BUN_ENABLE_CRASH_REPORTING", "0")])
+            );
+            // A choice stays as it is.
+            for kept in [
+                &[("BUN_ENABLE_CRASH_REPORTING", "1")][..],
+                &[("BUN_ENABLE_CRASH_REPORTING", "false")],
+                &[("BUN_CRASH_REPORT_URL", "https://r.example")],
+                &[
+                    ("BUN_ENABLE_CRASH_REPORTING", ""),
+                    ("BUN_CRASH_REPORT_URL", "https://r.example"),
+                ],
+            ] {
+                assert_eq!(run(kept, windows), pairs(kept), "{kept:?}");
+            }
+            // Empty is no choice.
+            assert_eq!(
+                run(&[("BUN_ENABLE_CRASH_REPORTING", "")], windows),
+                pairs(&[("BUN_ENABLE_CRASH_REPORTING", "0")])
+            );
+            assert_eq!(
+                run(&[("BUN_CRASH_REPORT_URL", "")], windows),
+                pairs(&[
+                    ("BUN_CRASH_REPORT_URL", ""),
+                    ("BUN_ENABLE_CRASH_REPORTING", "0")
+                ])
+            );
+        }
+        // Another case: a different variable, except on Windows.
+        assert_eq!(
+            run(&[("bun_enable_crash_reporting", "1")], false),
+            pairs(&[
+                ("bun_enable_crash_reporting", "1"),
+                ("BUN_ENABLE_CRASH_REPORTING", "0")
+            ])
+        );
+        assert_eq!(
+            run(&[("bun_enable_crash_reporting", "1")], true),
+            pairs(&[("bun_enable_crash_reporting", "1")])
+        );
+        assert_eq!(
+            run(&[("Bun_Crash_Report_Url", "https://r.example")], true),
+            pairs(&[("Bun_Crash_Report_Url", "https://r.example")])
+        );
+        assert_eq!(
+            run(&[("bun_enable_crash_reporting", "")], true),
+            pairs(&[("BUN_ENABLE_CRASH_REPORTING", "0")])
+        );
+        assert_eq!(
+            run(&[("bun_crash_report_url", "")], true),
+            pairs(&[
+                ("bun_crash_report_url", ""),
+                ("BUN_ENABLE_CRASH_REPORTING", "0")
+            ])
+        );
+        // Through `to_env`: inherited and custom envs alike.
+        let inherited = Options::default().env_over(|| env_of(&[("HOME", "/h")]));
+        assert_eq!(inherited["BUN_ENABLE_CRASH_REPORTING"], "0");
+        let custom = Options {
+            env: Some(env_of(&[("BUN_CRASH_REPORT_URL", "https://r.example")])),
+            ..Options::default()
+        }
+        .env_over(HashMap::new);
+        assert!(!custom.contains_key("BUN_ENABLE_CRASH_REPORTING"));
+    }
+
+    /// SDK 0.3.333+ `mcpServersDelivery` (default `"initialize"`): external
+    /// servers go in the `initialize` request, last, with
+    /// `--await-initialize` and no `--mcp-config`; `"argv"`, a `--sdk-url`
+    /// or no external server keeps the 0.3.327 launch.
+    #[test]
+    fn external_mcp_servers_go_in_initialize_by_default() {
+        struct Srv;
+        #[async_trait::async_trait]
+        impl SdkMcpServer for Srv {
+            async fn handle(&self, _m: Value) -> Option<Value> {
+                None
+            }
+        }
+        let ext = json!({"type": "stdio", "command": "echo", "env": {"TOKEN": "t"}});
+        let with = |servers: Vec<(&str, McpServerConfig)>| Options {
+            mcp_servers: servers
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v))
+                .collect(),
+            ..Options::default()
+        };
+        let launch = |o: &Options| {
+            let args = o.to_args().unwrap();
+            let init = o.initialize_request(None, None);
+            (
+                args.iter().any(|a| a == "--mcp-config"),
+                args.iter().any(|a| a == "--await-initialize"),
+                init.get("mcpServers").cloned(),
+                init.as_object().unwrap().keys().next_back().cloned(),
+            )
+        };
+        let o = with(vec![
+            ("ext", McpServerConfig::External(ext.clone())),
+            ("sdk", McpServerConfig::Sdk(Arc::new(Srv))),
+        ]);
+        assert_eq!(
+            launch(&o),
+            (
+                false,
+                true,
+                Some(json!({"ext": ext})),
+                Some("mcpServers".to_owned())
+            )
+        );
+        let explicit = Options {
+            mcp_servers_delivery: Some(Delivery::Initialize),
+            ..o.clone()
+        };
+        assert_eq!(launch(&explicit), launch(&o));
+        let argv = Options {
+            mcp_servers_delivery: Some(Delivery::Argv),
+            ..o.clone()
+        };
+        assert_eq!(
+            launch(&argv),
+            (true, false, None, Some("systemPrompt".to_owned()))
+        );
+        let sdk_url = Options {
+            extra_args: IndexMap::from([("sdk-url".to_owned(), Some("ws://h".to_owned()))]),
+            ..o.clone()
+        };
+        assert_eq!(
+            launch(&sdk_url),
+            (true, false, None, Some("systemPrompt".to_owned()))
+        );
+        // Only in-process servers: nothing to deliver.
+        let sdk_only = with(vec![("sdk", McpServerConfig::Sdk(Arc::new(Srv)))]);
+        assert_eq!(
+            launch(&sdk_only),
+            (false, false, None, Some("systemPrompt".to_owned()))
+        );
+    }
+
+    /// `askWhenAutoModeCannotCheck` goes in `initialize` after
+    /// `perTaskStopAffordance` (SDK 0.3.339).
+    #[test]
+    fn ask_when_auto_mode_cannot_check_follows_per_task_stop_affordance() {
+        let o = Options {
+            per_task_stop_affordance: Some(true),
+            ask_when_auto_mode_cannot_check: Some(true),
+            ..Options::default()
+        };
+        let init = o.initialize_request(None, None);
+        let keys: Vec<&String> = init.as_object().unwrap().keys().collect();
+        let at = |k: &str| keys.iter().position(|x| *x == k).unwrap();
+        assert_eq!(
+            at("askWhenAutoModeCannotCheck"),
+            at("perTaskStopAffordance") + 1
+        );
+        assert_eq!(init["askWhenAutoModeCannotCheck"], true);
+        assert!(
+            Options::default()
+                .initialize_request(None, None)
+                .get("askWhenAutoModeCannotCheck")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn initialize_delivery_moves_external_servers_off_argv() {
         let mut o = Options::default();
         o.mcp_servers.insert(
             "ext".into(),
@@ -1109,7 +1358,7 @@ mod tests {
                 "headers": {"Authorization": "Bearer secret"}
             })),
         );
-        o.mcp_servers_delivery_initialize = true;
+        o.mcp_servers_delivery = Some(Delivery::Initialize);
 
         let args = o.to_args().unwrap();
         assert!(!args.iter().any(|a| a == "--mcp-config"), "{args:?}");
@@ -1129,7 +1378,7 @@ mod tests {
 
         // Without external servers, initialize delivery is a no-op.
         let empty = Options {
-            mcp_servers_delivery_initialize: true,
+            mcp_servers_delivery: Some(Delivery::Initialize),
             ..Options::default()
         };
         let empty_args = empty.to_args().unwrap();

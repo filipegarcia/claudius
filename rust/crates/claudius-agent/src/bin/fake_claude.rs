@@ -39,6 +39,8 @@
 //! {
 //!   "init":       { "...": "merged over the default system/init message" },
 //!   "initialize": { "...": "merged over the default initialize response" },
+//!                 (which adds `"mcp_servers_applied": true` when the request
+//!                 carries `mcpServers`)
 //!   "on_init":    [ "step", "..." ],
 //!   "on_eof":     [ "step", "..." ],
 //!   "on_sigterm": "ignore" | "die" | { "exit": 0, "after_ms": 3500 },
@@ -744,6 +746,11 @@ impl Fake {
                 self.emit_message(init);
                 let mut resp = json!({"commands": commands, "models": [{"value": "fake-model"}],
                                       "agents": [], "account": {"email": "fake@example.com"}});
+                // A CLI that reads MCP servers from the request says so (SDK
+                // 0.3.333+ ends a session whose CLI doesn't).
+                if req.get("mcpServers").is_some() {
+                    resp["mcp_servers_applied"] = json!(true);
+                }
                 merge(&mut resp, &self.script.initialize);
                 resp
             }

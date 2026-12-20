@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use claudius_agent::options::{LocalPlugin, SkillsOption};
+use claudius_agent::options::{Delivery, LocalPlugin, SkillsOption};
 use claudius_agent::permission::ElicitationRequest;
 use claudius_agent::{
     CanUseTool, HookMatcher, McpServerConfig, OnElicitation, Options, PermissionResult, Query,
@@ -30,7 +30,7 @@ use claudius_agent::{
 use serde_json::{Value, json};
 
 /// Known, tracked differences: (case, JSON path prefix, TODO id). Empty
-/// since A03 (2026-10-26): every case matches SDK 0.3.327 exactly. Add an
+/// since A03 (2026-10-26): every case matches SDK 0.3.352 exactly. Add an
 /// entry only with the TODO id that will remove it.
 const ALLOWED: &[(&str, &str, &str)] = &[];
 
@@ -200,6 +200,16 @@ fn options_from_spec(spec: &Value) -> Options {
             "agentProgressSummaries" => o.agent_progress_summaries = v.as_bool(),
             "forwardSubagentText" => o.forward_subagent_text = v.as_bool(),
             "perTaskStopAffordance" => o.per_task_stop_affordance = v.as_bool(),
+            "askWhenAutoModeCannotCheck" => o.ask_when_auto_mode_cannot_check = v.as_bool(),
+            "mcpServersDelivery" => {
+                o.mcp_servers_delivery = Some(match v.as_str() {
+                    Some("argv") => Delivery::Argv,
+                    Some("initialize") => Delivery::Initialize,
+                    other => panic!("mcpServersDelivery {other:?}"),
+                })
+            }
+            // Recorded into the fixture's `baseEnv`.
+            "$env" => {}
             // Handled in `capture`: no executable, the fake as the bundled one.
             "$bundled" => {}
             "$canUseTool" => o.can_use_tool = Some(Arc::new(AllowAll)),

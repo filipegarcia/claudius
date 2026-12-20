@@ -153,8 +153,10 @@ struct RunState {
 /// Why `initialize` has no response.
 #[derive(Clone, Debug)]
 enum InitFailure {
-    /// The host closed the query first.
+    /// The host closed the query before `initialize` was written.
     Aborted,
+    /// Still unanswered when the aborted query's CLI exited.
+    AbortedByUser,
     Failed(String),
 }
 
@@ -188,9 +190,10 @@ struct Shared {
     aborted: CancellationToken,
     /// Cancelled when the close timer SIGTERMs the CLI (on Windows, when it
     /// kills it). For an aborted query the SDK then forwards the abort to
-    /// the spawn's `signal`, and the reader stops at once with "Claude Code
-    /// process aborted by user". (After a throw, the only close that isn't
-    /// an abort, the reader has already stopped.)
+    /// the spawn's `signal`: the reader stops reading lines, and since SDK
+    /// 0.3.352 it waits for the exit and ends with "Claude Code process
+    /// aborted by user" (0.3.327 ended at once). (After a throw, the only
+    /// close that isn't an abort, the reader has already stopped.)
     forwarded_abort: CancellationToken,
     /// The error the reader threw, held back from the stream until the
     /// cleanup is done (see the reader task).
@@ -536,6 +539,11 @@ impl Query {
                         let _ = tx.send(Err(e));
                     }
                 } else if forwarded.is_cancelled() {
+                    // SDK 0.3.352: the spawn's `AbortError` no longer sets
+                    // the exit error, so `readMessages` goes on to
+                    // `waitForExit()`, which rejects at the exit with the
+                    // exit handler's abort error.
+                    handle.wait_exit().await;
                     handle.finish_cleanup(&tx, Some(AgentError::AbortedByUser));
                 } else {
                     handle.on_stdout_closed(&tx, read_error).await;
@@ -556,6 +564,7 @@ impl Query {
                 .await
                 .map_err(|e| match e {
                     AgentError::Aborted => InitFailure::Aborted,
+                    AgentError::AbortedByUser => InitFailure::AbortedByUser,
                     e => InitFailure::Failed(e.to_string()),
                 });
             if let Err(e) = &res {
@@ -836,8 +845,7 @@ impl QueryHandle {
     /// does): cancel in-flight callbacks, end stdin, and arm the close timer
     /// ([`CLOSE_GRACE`] for the CLI to exit, then SIGTERM, then SIGKILL
     /// [`KILL_GRACE`] later). Returns once stdin is ended; the stream ends
-    /// when the CLI exits, or at the SIGTERM with
-    /// [`AgentError::AbortedByUser`].
+    /// when the CLI exits, with [`AgentError::AbortedByUser`].
     pub async fn close(&self) {
         self.shared.aborted.cancel();
         self.shared.closed.cancel();
@@ -878,6 +886,7 @@ impl QueryHandle {
             match rx.borrow_and_update().clone() {
                 Some(Ok(v)) => return Ok(v),
                 Some(Err(InitFailure::Aborted)) => return Err(AgentError::Aborted),
+                Some(Err(InitFailure::AbortedByUser)) => return Err(AgentError::AbortedByUser),
                 Some(Err(InitFailure::Failed(e))) => return Err(AgentError::ControlError(e)),
                 None => {}
             }
@@ -927,19 +936,15 @@ impl QueryHandle {
         id: &str,
         rx: oneshot::Receiver<ControlReply>,
     ) -> Result<Value, AgentError> {
-        // The cleanup fails every waiter, so only an abort needs a branch
-        // of its own. The SDK fails those at its cleanup too, with the
-        // abort's cause (this same error); failing them right away differs
-        // only for a reply already on its way, which a slower CLI would not
-        // have sent either. Biased: a reply that already arrived wins.
-        tokio::select! {
-            biased;
-            r = rx => r.unwrap_or(Err(AgentError::QueryClosed)),
-            _ = self.shared.aborted.cancelled() => {
-                self.shared.pending.lock().unwrap().remove(id);
-                Err(AgentError::Aborted)
-            }
-        }
+        // The cleanup fails every waiter, an abort's included: since SDK
+        // 0.3.352 an aborted query's cleanup runs at the CLI's exit, with
+        // the exit handler's abort error ([`AgentError::AbortedByUser`]),
+        // so a request in flight at the abort waits for the exit too (0.3.327
+        // failed it right away with the forwarded abort's "Operation
+        // aborted"). A reply that arrives before the exit still wins.
+        let r = rx.await.unwrap_or(Err(AgentError::QueryClosed));
+        self.shared.pending.lock().unwrap().remove(id);
+        r
     }
 
     // ---- typed control requests (names follow the TS Query methods) ----
@@ -1754,9 +1759,10 @@ impl QueryHandle {
             Some("remote_control_work_secret") => {
                 Err("refreshWorkSecret callback is not provided.".into())
             }
-            // `ui_*` too: they're served only by a `uiHost`, which Claudius
-            // doesn't pass. SDK 0.3.327 throws this one as an `ErrorWithCode`,
-            // so the reply carries `error_code: "unsupported_request"`.
+            // `ui_*` too (`ui_view` since SDK 0.3.352): they're served only
+            // by a `uiHost`, which Claudius doesn't pass. The SDK throws this
+            // one as an `ErrorWithCode` (since 0.3.327), so the reply carries
+            // `error_code: "unsupported_request"`.
             _ => Err(ReplyError {
                 message: format!(
                     "Unsupported control request subtype: {}",
@@ -1779,9 +1785,11 @@ impl QueryHandle {
             .await
             .unwrap_or(ExitInfo::Unknown);
         let err = if self.shared.aborted.is_cancelled() {
-            // Once aborted, the SDK's `waitForExit` rejects with `vZ()`
-            // whatever the exit was, and that is never swapped for a result.
-            Some(AgentError::Aborted)
+            // Once aborted, the exit handler sets the exit error to `ch()`
+            // whatever the exit was (SDK 0.3.352; 0.3.327's `waitForExit`
+            // rejected with "Operation aborted" when the CLI exited on its
+            // own), and that is never swapped for a result.
+            Some(AgentError::AbortedByUser)
         } else {
             self.exit_error(read_error, info).await
         };

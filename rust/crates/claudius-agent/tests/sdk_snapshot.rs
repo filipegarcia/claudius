@@ -13,6 +13,8 @@ use serde_json::Value;
 /// Env variables the SDK's `query()` / `ProcessTransport` touch that the Rust
 /// host mirrors (`Options::to_env`, `Query::spawn`).
 const MIRRORED: &[&str] = &[
+    "BUN_CRASH_REPORT_URL",
+    "BUN_ENABLE_CRASH_REPORTING",
     "CLAUDE_AGENT_SDK_DISABLE_MCP_MANIFESTS",
     "CLAUDE_AGENT_SDK_VERSION",
     "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES",
@@ -51,7 +53,8 @@ const NOT_MIRRORED: &[(&str, &str)] = &[
     ),
     (
         "CLAUDE_SECURESTORAGE_CONFIG_DIR",
-        "set beside `CLAUDE_CONFIG_DIR` from `resumeConfigDir`, on Windows only",
+        "set beside `CLAUDE_CONFIG_DIR` from `resumeConfigDir` (on every platform since \
+         0.3.352; Windows only before)",
     ),
     (
         "TRACEPARENT",
@@ -86,7 +89,45 @@ fn snapshot_is_on_sdk_version() {
 /// re-recording them on this SDK would bake in TS drift another task is
 /// porting. A fixture that is no longer stale fails too, so the list can't
 /// rot.
-const PENDING_RERECORD: &[(&str, &str)] = &[];
+const PENDING_RERECORD: &[(&str, &str)] = &[
+    // SDK 0.3.352 (R14z2): `claudius-agent`'s own fixtures, behind the Query /
+    // transport changes the host still has to port (`reader_golden`: the
+    // model-less reset's `"parent_tool_use_id" in msg` and an unterminated
+    // last line; the other three recorders' extraction anchors moved).
+    ("reader_golden.json", "R14z2b1"),
+    ("redact_golden.json", "R14z2b1"),
+    ("run_end_golden.json", "R14z2b1"),
+    ("sandbox_merge.json", "R14z2b1"),
+    // SDK 0.3.352 (R14z2): `claudius-core`'s, recorded through the merged TS.
+    ("agents_golden.json", "R14z2c"),
+    ("dead_session_golden.json", "R14z2c"),
+    ("effort_golden.json", "R14z2c"),
+    ("feedback_golden.json", "R14z2c"),
+    ("feedback_survey_golden.json", "R14z2c"),
+    ("fork_golden.json", "R14z2c"),
+    ("list_sessions_golden.json", "R14z2c"),
+    ("managed_model_policy_golden.json", "R14z2c"),
+    ("managed_settings_golden.json", "R14z2c"),
+    ("mcp_delta_golden.json", "R14z2c"),
+    ("mcp_notices_golden.json", "R14z2c"),
+    ("permission_mode_switch_golden.json", "R14z2c"),
+    ("rewind_golden.json", "R14z2c"),
+    ("schedule_routes_golden.json", "R14z2c"),
+    ("session_account_golden.json", "R14z2c"),
+    ("session_input_golden.json", "R14z2c"),
+    ("session_messages_golden.json", "R14z2c"),
+    ("session_notifications_golden.json", "R14z2c"),
+    ("session_stream_golden.json", "R14z2c"),
+    ("user_rejected_golden.json", "R14z2c"),
+    ("worktrees_fork_golden.json", "R14z2c"),
+    // SDK 0.3.352 (R14z2): `claudius-server`'s, recorded through the merged TS.
+    ("accounts_routes_golden.json", "R14z2c"),
+    ("schedule_stream_golden.json", "R14z2c"),
+    ("session_create_golden.json", "R14z2c"),
+    ("session_init_golden.json", "R14z2c"),
+    ("session_model_golden.json", "R14z2c"),
+    ("sessions_all_golden.json", "R14z2c"),
+];
 
 /// Fixtures whose committed bytes are behind the TS on purpose, with the task
 /// that ports the change (T05b). A PR changed TS a recorder reads (a cc-parity
@@ -100,7 +141,13 @@ const PENDING_RERECORD: &[(&str, &str)] = &[];
 /// Here each entry must name a fixture under `rust/crates` or
 /// `rust/app/crates`, on this SDK when it's stamped, in neither list twice,
 /// with an open `rust/TODO.md` task, as both lists' entries must.
-const PENDING_TS_RERECORD: &[(&str, &str)] = &[("e2e_streams_golden.json", "R14z1")];
+const PENDING_TS_RERECORD: &[(&str, &str)] = &[
+    ("e2e_streams_golden.json", "R14z1"),
+    // Recorded on 0.3.352 from the merged TS with two of its changes taken
+    // out: CC 2.1.345's `modelPicker` curation (0db862e9) and CC 2.1.331's
+    // BOM / blank `settings.json` read (1917ea96).
+    ("models_golden.json", "R14z2e"),
+];
 
 /// The SDK a fixture was recorded from: its `sdkVersion`, else its
 /// `recordedWith.sdk`.
@@ -140,7 +187,8 @@ fn the_sdk_a_fixture_names() {
 /// `scheduler_golden.json` (`\ud800`) and R04's `session_callbacks_golden.json`
 /// (`\ud800`, and a hook-ask reason capped through an astral pair) are
 /// invisible here. Both are on 0.3.327 (the second re-recorded by R14n,
-/// with CC 2.1.317's `permissionModeAt` stamp normalised to `"$NOW"`).
+/// with CC 2.1.317's `permissionModeAt` stamp normalised to `"$NOW"`), and
+/// their recorders are part of R14z2's re-record.
 #[test]
 fn recorded_fixtures_are_on_sdk_version() {
     let mut stale = Vec::new();
@@ -495,9 +543,9 @@ fn a_ts_deferral_names_a_current_fixture() {
     // The fixture index reads both workspaces, nested directories and the
     // SDK stamps.
     let all = all_fixtures();
-    assert!(all.iter().any(|f| f.name == "minimal.json"));
-    let models = all.iter().find(|f| f.name == "models_golden.json").unwrap();
-    assert_eq!(models.sdk.as_deref(), Some(claudius_agent::SDK_VERSION));
+    // A golden wire case: `golden_wire.rs` keeps those on this SDK.
+    let minimal = all.iter().find(|f| f.name == "minimal.json").unwrap();
+    assert_eq!(minimal.sdk.as_deref(), Some(claudius_agent::SDK_VERSION));
     assert!(
         all.iter()
             .any(|f| f.name == "composer_dispatch_golden.json" && f.sdk.is_none())

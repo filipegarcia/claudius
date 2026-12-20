@@ -43,17 +43,18 @@ pub enum AgentError {
     #[error("{0}")]
     ControlError(String),
 
-    /// The host aborted (`close()`): writes from then on, and every request
-    /// still waiting, `initialize` included (the SDK's `vZ()`; its cleanup
-    /// rejects the waiters with the abort's cause, which is this). The
-    /// stream ends with it too.
+    /// The host aborted (`close()`): writes from then on (the SDK's `vZ()`).
+    /// Requests still waiting, `initialize` included, and the stream end
+    /// with [`Self::AbortedByUser`] at the CLI's exit since SDK 0.3.352
+    /// (0.3.327's cleanup rejected them with this).
     #[error("Operation aborted")]
     Aborted,
 
-    /// The end of an aborted query's stream when its CLI was still running
-    /// at the close timer's SIGTERM, 2 s after the abort: the SDK forwards
-    /// the abort to the spawn's `signal`, Node emits `error`, and the reader
-    /// stops at once with `Py()`, without waiting for the exit.
+    /// The end of an aborted query's stream and of the requests still
+    /// waiting, at the CLI's exit (SDK 0.3.352
+    /// `ch()`, set by the spawn's exit handler): whether the CLI exited on
+    /// its own once stdin ended, or by the close timer's SIGTERM / SIGKILL.
+    /// The forwarded abort's `error` only stops the reading.
     #[error("Claude Code process aborted by user")]
     AbortedByUser,
 

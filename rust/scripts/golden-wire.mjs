@@ -31,6 +31,10 @@
 //                    `--await-initialize` (`readsInitializeAtBoot`).
 //   $bundled: "emptyPath"        the same, with pathToClaudeCodeExecutable ""
 //                    (falsy, so the SDK still looks the CLI up).
+//   $env: {NAME: value}          added to the case's input env (recorded as
+//                    its `baseEnv`), e.g. a Bun crash-reporting choice the
+//                    SDK must keep (0.3.352 sets BUN_ENABLE_CRASH_REPORTING=0
+//                    otherwise).
 // Re-run after bumping the SDK, then fix Rust until `cargo test` is green.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -63,7 +67,10 @@ const BASE_ENV = {
 
 export const CASES = {
   minimal: {},
-  // What lib/server/session.ts `start()` passes for a new session.
+  // What lib/server/session.ts `start()` passes for a new session. `ext` and
+  // `alpha` stand for bridged servers, which it sends in the initialize
+  // request (`mcpServersDelivery: "initialize"`, the SDK's default since
+  // 0.3.333).
   claudius_session: {
     model: "claude-opus-4-8",
     permissionMode: "default",
@@ -75,7 +82,8 @@ export const CASES = {
     additionalDirectories: ["/golden/extra"],
     // Unsorted names on purpose: order must follow insertion, not the alphabet.
     mcpServers: { ext: { type: "stdio", command: "echo", args: ["hi"] }, alpha: { type: "http", url: "http://127.0.0.1:9/mcp" } },
-    // claudius_goal mirrors Session.buildGoalMcpServer() (timeout → sdkMcpServerConfigs).
+    mcpServersDelivery: "initialize",
+    // claudius_goal mirrors Session.buildGoalMcpServer() (timeout -> sdkMcpServerConfigs).
     $sdkMcpServers: {
       claudius_goal: {
         version: "1.0.0",
@@ -101,6 +109,7 @@ export const CASES = {
     includePartialMessages: true,
     includeHookEvents: true,
     perTaskStopAffordance: true,
+    askWhenAutoModeCannotCheck: true,
     forwardSubagentText: true,
     agentProgressSummaries: true,
     promptSuggestions: true,
@@ -155,6 +164,21 @@ export const CASES = {
   bundled_resume: { $bundled: true, resume: SESSION, additionalDirectories: ["/golden/extra"], plugins: [{ type: "local", path: "/golden/plugin" }] },
   bundled_continue_sdk_url: { $bundled: true, continue: true, extraArgs: { "sdk-url": "ws://127.0.0.1:9/golden" } },
   bundled_empty_path_continue: { $bundled: "emptyPath", continue: true },
+  // MCP servers on the command line: asked for (`mcpServersDelivery:
+  // "argv"`), or under `--sdk-url`, which can't read them from initialize.
+  // With a Bun crash-reporting choice in the env, which the SDK keeps.
+  mcp_argv_bun_choice: {
+    mcpServers: { ext: { type: "stdio", command: "echo", env: { TOKEN: "t" } } },
+    mcpServersDelivery: "argv",
+    $env: { BUN_CRASH_REPORT_URL: "https://crash.example/report", BUN_ENABLE_CRASH_REPORTING: "" },
+  },
+  mcp_sdk_url: {
+    mcpServers: { ext: { type: "stdio", command: "echo" } },
+    extraArgs: { "sdk-url": "ws://127.0.0.1:9/golden" },
+    $env: { BUN_ENABLE_CRASH_REPORTING: "1" },
+  },
+  // Empty Bun choices are none: BUN_ENABLE_CRASH_REPORTING=0.
+  bun_empty_choice: { $env: { BUN_ENABLE_CRASH_REPORTING: "", BUN_CRASH_REPORT_URL: "" } },
 };
 
 function fakeBin() {
@@ -173,6 +197,7 @@ function buildOptions(spec, fake, cwd, files) {
   opts.cwd = cwd;
   opts.env = {
     ...BASE_ENV,
+    ...spec.$env,
     FAKE_CLAUDE_ARGV: files.argv,
     FAKE_CLAUDE_ENV: files.env,
     FAKE_CLAUDE_LOG: files.log,
@@ -283,11 +308,12 @@ async function record(name, spec, fake) {
       return m;
     });
   const initialize = stdin.find((m) => m.type === "control_request" && m.request?.subtype === "initialize")?.request;
-  const fixture = norm({ sdkVersion, case: name, spec, baseEnv: BASE_ENV, argv, env, initialize, stdin }, tmp);
+  const baseEnv = { ...BASE_ENV, ...spec.$env };
+  const fixture = norm({ sdkVersion, case: name, spec, baseEnv, argv, env, initialize, stdin }, tmp);
   rmSync(tmp, { recursive: true, force: true });
   const out = join(outDir, `${name}.json`);
   writeFileSync(out, JSON.stringify(fixture, null, 2) + "\n");
-  console.log(`  ${name}: ${argv.length} args, ${Object.keys(env).length} env vars, ${stdin.length} stdin lines → ${out.slice(repo.length + 1)}`);
+  console.log(`  ${name}: ${argv.length} args, ${Object.keys(env).length} env vars, ${stdin.length} stdin lines -> ${out.slice(repo.length + 1)}`);
 }
 
 const only = process.argv.slice(2);

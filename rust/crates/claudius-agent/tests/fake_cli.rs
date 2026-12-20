@@ -259,8 +259,8 @@ async fn close_terminates_process_and_ends_the_stream_aborted() {
         .await
         .unwrap();
     assert_ne!(exit, claudius_agent::ExitInfo::Code(1));
-    // Like the SDK after `abort()`, the stream's last item is the abort
-    // (cleanup_golden pins the rest).
+    // Like the SDK after `abort()`, the stream's last item is the exit
+    // handler's abort error, since 0.3.352 (cleanup_golden pins the rest).
     let mut last = None;
     while let Some(m) = tokio::time::timeout(Duration::from_secs(5), q.next())
         .await
@@ -269,7 +269,7 @@ async fn close_terminates_process_and_ends_the_stream_aborted() {
         last = Some(m);
     }
     match last {
-        Some(Err(e)) => assert_eq!(e.to_string(), "Operation aborted"),
+        Some(Err(e)) => assert_eq!(e.to_string(), "Claude Code process aborted by user"),
         other => panic!("expected the abort, got {other:?}"),
     }
 }
