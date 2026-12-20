@@ -94,7 +94,9 @@ pub mod model_pricing_override;
 pub mod model_recognition;
 pub mod models;
 pub mod node_fs;
-pub mod node_path;
+/// Node's `path.posix`, in `claudius-agent` since R14z2b1 (the SDK's sandbox merge
+/// needs it); re-exported so `claudius_core::node_path` keeps working.
+pub use claudius_agent::node_path;
 pub mod notification_bus;
 pub mod notifications_db;
 pub mod open_tabs;

@@ -3,13 +3,20 @@
 // does beyond routing and run end:
 // - drops `session_state_changed` messages flagged `sdk_host_only: true`;
 // - turns the CLI's exit error into `Claude Code returned an error result:
-//   <text>` when the last result was an error (`lastErrorResultText`,
-//   `modelLessTurnEnded`, `errorTextBeforeModelLessTurns`), and formats the
+//   <text>` when the last result was an error (`lastErrorResult`,
+//   `modelLessTurnEnded`, `errorBeforeModelLessTurns`), and formats the
 //   exit error itself (code, signal name, stderr tail);
+// - decorates the error the stream ends with (`errorProps`: `apiError`,
+//   `apiErrorCode`, `startupFailureReason`, `startupFailureLabelLength` on
+//   the swapped one, `resumeFailed` on any, SDK 0.3.352);
+// - throws on a line that isn't an object (`"parent_tool_use_id" in 5`,
+//   0.3.352);
 // - remembers `system/commands_changed` for `supportedCommands()`;
 // - and, in the transport underneath, decodes stdout / stderr as UTF-8 with
-//   replacement characters, splits stdout lines on `\n`, `\r\n` and bare
-//   `\r`, and keeps the last 2048 UTF-16 units of stderr.
+//   replacement characters, passes on only whole `\n`-terminated stdout
+//   (0.3.352: an unterminated last line is dropped), splits it into lines on
+//   `\n`, `\r\n` and bare `\r`, and keeps the last 2048 UTF-16 units of
+//   stderr.
 //
 //   node rust/scripts/reader-golden.mjs     (builds claudius-fake-claude)
 //
@@ -50,7 +57,7 @@ const statusOpen = '{"type":"system","subtype":"status","status":"';
 const status = (text) => `${statusOpen}${text}"}`;
 // 1 + 3000 + 1 UTF-16 units: the 2048-unit tail window starts on a low
 // surrogate, which the SDK drops.
-const longTail = `x${"é😀".repeat(1000)}\n`;
+const longTail = `x${"\u00e9\u{1F600}".repeat(1000)}\n`;
 
 // [name, steps]. No callbacks, so the first result ends the run (stdin
 // closes) while the fake carries on with the rest of its steps.
@@ -105,6 +112,49 @@ const CASES = [
   ["signal_by_number", [ok, { $kill: 15 }]],
   // SIGEMT on macOS; the tag is Rust's `std::env::consts::OS`.
   ["signal_unknown_to_node", [ok, { $kill: 7 }], "macos"],
+  // SDK 0.3.352. An `is_error` success uses `result` only without `errors`.
+  ["success_with_errors_joins_errors", [{ ...ok, is_error: true, result: "res", errors: [" e1 ", "", "e2"] }, exit(1)]],
+  ["success_with_null_errors", [{ ...ok, is_error: true, result: "res", errors: null }, exit(1)]],
+  ["error_without_errors", [{ ...err(), errors: undefined }, exit(1)]],
+  ["error_null_errors", [{ ...err(), errors: null }, exit(1)]],
+  // The swapped error's decorations.
+  ["api_error_fields", [{ ...ok, is_error: true, result: "API Error: 529", api_error: "overloaded_error", api_error_code: 529 }, exit(1)]],
+  ["api_error_null_kept", [{ ...ok, is_error: true, result: "API Error", api_error: null, api_error_code: { a: [1] } }, exit(1)]],
+  ["api_error_only_on_success", [{ ...err("boom"), api_error: "x", api_error_code: 1 }, exit(1)]],
+  ["api_error_kept_through_model_less", [{ ...ok, is_error: true, result: "API Error", api_error: "e" }, modelLess, exit(1)]],
+  ["startup_failure_fields", [{ ...err("bad config"), startup_failure_reason: "config_file_invalid", startup_failure_label_length: 12 }, exit(1)]],
+  ["startup_failure_reason_needs_string", [{ ...err("bad"), startup_failure_reason: 5, startup_failure_label_length: null }, exit(1)]],
+  ["startup_failure_reason_needs_error", [{ ...ok, startup_failure_reason: "x", startup_failure_label_length: 3 }, exit(1)]],
+  ["startup_fields_from_latest_result", [{ ...err("boom"), startup_failure_reason: "r", startup_failure_label_length: 5 }, { ...modelLess, startup_failure_label_length: 7 }, exit(1)]],
+  ["startup_fields_cleared", [{ ...err("boom"), startup_failure_reason: "r", startup_failure_label_length: 5 }, modelLess, sys("status", { status: null }), exit(1)]],
+  ["resume_failed_swapped", [{ ...err("No conversation found"), resume_failed: true }, exit(1)]],
+  ["resume_failed_exit_error", [{ ...ok, resume_failed: true }, assistant, exit(1)]],
+  ["resume_failed_needs_true", [{ ...err("x"), resume_failed: "true" }, exit(1)]],
+  ["resume_failed_next_result_clears", [{ ...err("x"), resume_failed: true }, err("y"), exit(1)]],
+  ["resume_failed_on_type_error", [{ ...ok, resume_failed: true }, out("7\n"), ok]],
+  // What the model-less reset skips: `ui_*` notices with an `op`, rate
+  // limit events and sub-agent messages.
+  ["ui_op_keeps", [err("boom"), sys("ui_toast", { op: "show" }), exit(1)]],
+  ["ui_without_op_clears", [err("boom"), sys("ui_toast", { text: "t" }), exit(1)]],
+  ["ui_op_non_string_subtype_keeps", [err("boom"), sys(["ui_x"], { op: null }), exit(1)]],
+  ["ui_prefix_needed", [err("boom"), sys("xui_toast", { op: "show" }), exit(1)]],
+  ["rate_limit_keeps_model_less", [err("boom"), modelLess, { type: "rate_limit_event", rate_limit_info: { status: "allowed" } }, exit(1)]],
+  ["rate_limit_clears_last_error", [err("boom"), { type: "rate_limit_event", rate_limit_info: { status: "allowed" } }, exit(1)]],
+  ["subagent_keeps_model_less", [err("boom"), modelLess, { ...assistant, parent_tool_use_id: "toolu_1" }, exit(1)]],
+  ["subagent_parent_empty_string_keeps", [err("boom"), modelLess, { ...assistant, parent_tool_use_id: "" }, exit(1)]],
+  ["no_parent_key_clears_model_less", [err("boom"), modelLess, { type: "user", message: { role: "user", content: "x" } }, exit(1)]],
+  ["array_line_clears_model_less", [err("boom"), modelLess, out("[]\n"), exit(1)]],
+  // A primitive line makes the reader throw (`in` on a non-object).
+  ["string_line_throws", [out('"s"\n'), ok]],
+  ["bool_line_throws", [out("true\n"), ok]],
+  ["number_line_after_model_less", [err("boom"), modelLess, out("1.5e21\n"), ok]],
+  ["number_line_after_error", [err("boom"), out("-0\n"), ok]],
+  ["null_line_throws", [out("null\n"), ok]],
+  ["null_line_after_error", [err("boom"), out("null\n"), ok]],
+  // Only `\n` ends what the transport passes on.
+  ["stdout_unterminated_cr_line", [ok, out(status("cr"), "\r")]],
+  ["stdout_unterminated_after_cr", [ok, out(status("a"), "\r", status("b"))]],
+  ["stdout_cr_then_newline_later", [out(status("a"), "\r", status("b")), { $delay_ms: 150 }, out("\n"), ok]],
 ];
 
 function buildFake() {
@@ -115,6 +165,9 @@ function buildFake() {
   });
   return join(rustDir, "target/debug/claudius-fake-claude");
 }
+
+// What the SDK sets on the error the stream ends with, in this order.
+const ERROR_PROPS = ["apiError", "apiErrorCode", "startupFailureReason", "startupFailureLabelLength", "resumeFailed"];
 
 const describe = (m) => {
   if (typeof m !== "object" || m === null || Array.isArray(m)) return `value:${JSON.stringify(m)}`;
@@ -136,16 +189,19 @@ async function record(fake, [name, steps, os]) {
   });
   const yielded = [];
   let error = null;
+  let errorProps;
   try {
     for await (const msg of q) {
       yielded.push(describe(msg));
     }
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
+    const props = ERROR_PROPS.filter((k) => e !== null && typeof e === "object" && k in e).map((k) => [k, e[k]]);
+    if (props.length > 0) errorProps = Object.fromEntries(props);
   }
   const commands = await q.supportedCommands();
   rmSync(tmp, { recursive: true, force: true });
-  return { name, ...(os && { os }), script, yielded, error, commands };
+  return { name, ...(os && { os }), script, yielded, error, ...(errorProps && { errorProps }), commands };
 }
 
 if (process.platform !== "darwin") throw new Error("record on macOS: the os-tagged cases assume darwin signal numbers");

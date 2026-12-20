@@ -2,8 +2,11 @@
 //! `normalize`, `join`, `relative`, `dirname`, `basename` and `isAbsolute`, step for
 //! step, so the routes that build and compare paths with them (`fs/dirs`,
 //! `fs-list.ts`) produce the same strings. It is the one `path.posix` in
-//! the crate: G02a's `node_fs` and G05's `agents` copies were folded in
+//! the workspace: G02a's `node_fs` and G05's `agents` copies were folded in
 //! (I14c; they agreed with it on every string of up to 10 of `/`, `.`, `a`).
+//! It lives here, not in `claudius-core` (which re-exports it as
+//! `claudius_core::node_path`), since the SDK's sandbox merge prunes
+//! `allowRead` with it (SDK 0.3.352, R14z2b1).
 //!
 //! These only ever look at `/` and `.`, which are single bytes in UTF-8 and
 //! single units in UTF-16, so walking the UTF-8 bytes gives the same result

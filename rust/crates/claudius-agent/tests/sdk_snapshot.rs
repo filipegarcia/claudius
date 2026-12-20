@@ -90,14 +90,6 @@ fn snapshot_is_on_sdk_version() {
 /// porting. A fixture that is no longer stale fails too, so the list can't
 /// rot.
 const PENDING_RERECORD: &[(&str, &str)] = &[
-    // SDK 0.3.352 (R14z2): `claudius-agent`'s own fixtures, behind the Query /
-    // transport changes the host still has to port (`reader_golden`: the
-    // model-less reset's `"parent_tool_use_id" in msg` and an unterminated
-    // last line; the other three recorders' extraction anchors moved).
-    ("reader_golden.json", "R14z2b1"),
-    ("redact_golden.json", "R14z2b1"),
-    ("run_end_golden.json", "R14z2b1"),
-    ("sandbox_merge.json", "R14z2b1"),
     // SDK 0.3.352 (R14z2): `claudius-core`'s, recorded through the merged TS.
     ("agents_golden.json", "R14z2c"),
     ("dead_session_golden.json", "R14z2c"),

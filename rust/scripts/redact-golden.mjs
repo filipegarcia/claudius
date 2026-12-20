@@ -5,11 +5,14 @@
 //
 //   node rust/scripts/redact-golden.mjs
 //
-// The redaction function (0.3.299 `up`, 0.3.312 `Qp`) and its two pattern
-// lists are module-private in sdk.mjs, so this evaluates the slice of the
-// bundle that defines them: from the Slack webhook pattern to the sandbox
-// settings-JSON check just past the pattern-building helpers. Minification
-// renames all of it on an SDK bump, so both ends and the three names are
+// The redaction function (0.3.299 `up`, 0.3.312 `Qp`, 0.3.352 `qu`) and its
+// pattern lists are module-private in sdk.mjs, so this evaluates the slice
+// of the bundle that defines them. Since 0.3.352 that slice runs from the
+// function itself, through the pattern-building helpers and the lists'
+// `var` declarations, to the end of the lazy bundler init that sets them
+// (`var I=x(()=>{...,<slack>=/hooks\.slack.../gi,...});`), which is run once
+// the slice is evaluated. Minification renames all of it on an SDK bump, so
+// the ends, the names and the applied list (`[a,b,...c].reduce(...)`) are
 // derived from the code's shape, not hard-coded. It records each pattern's
 // source, flags and replacement (the Rust port keeps them verbatim, and the
 // replay fails when they drift), then hand-written and seeded-random inputs
@@ -29,28 +32,37 @@ const sdkVersion = JSON.parse(readFileSync(join(sdkPath, "package.json"), "utf8"
 const bundle = readFileSync(join(sdkPath, "sdk.mjs"), "utf8");
 
 function extract() {
-  // `function <up>(e){return[...<first>,...<second>].reduce((t,[n,r])=>t.replace(n,r),String(e))}`
-  const applier = /function ([\w$]+)\(e\)\{return\[\.\.\.([\w$]+),\.\.\.([\w$]+)\]\.reduce\(\(t,\[n,r\]\)=>t\.replace\(n,r\),String\(e\)\)\}/.exec(bundle);
+  // `function <up>(e){return[<list>].reduce((t,[n,r])=>t.replace(n,r),String(e))}`,
+  // where <list> is names, member reads and spreads (`a.b,c,...d`).
+  const applier = /function ([\w$]+)\(e\)\{return\[((?:\.\.\.)?[\w$.]+(?:,(?:\.\.\.)?[\w$.]+)*)\]\.reduce\(\(t,\[n,r\]\)=>t\.replace\(n,r\),String\(e\)\)\}/.exec(bundle);
   if (!applier) throw new Error("the redaction applier moved in sdk.mjs: re-derive the extraction");
-  const [, up, first, second] = applier;
-  // The slice runs from the Slack webhook pattern (the first declaration the
-  // lists need) to the sandbox settings-JSON check that follows the helpers.
-  const start = bundle.lastIndexOf("var ", bundle.indexOf("=/hooks\\.slack"));
-  const sandboxJson = /function ([\w$]+)\(e\)\{let t=e\.trim\(\);return t\.startsWith\("\{"\)&&t\.endsWith\("\}"\)\}/.exec(bundle);
-  if (start < 0 || !sandboxJson || sandboxJson.index < start) {
-    throw new Error("redaction code moved in sdk.mjs: re-derive the extraction");
+  const [, up, applied] = applier;
+  // The lazy init that sets the patterns: the `var <init>=<lazy>(()=>{`
+  // holding the Slack webhook pattern, up to the first `});` after which
+  // the slice parses.
+  const slack = bundle.indexOf("=/hooks\\.slack", applier.index);
+  const initAt = bundle.lastIndexOf("var ", slack);
+  const init = /^var ([\w$]+)=([\w$]+)\(\(\)=>\{/.exec(bundle.slice(initAt));
+  if (slack < 0 || !init) throw new Error("redaction code moved in sdk.mjs: re-derive the extraction");
+  const [, initName, lazy] = init;
+  let slice;
+  for (let end = bundle.indexOf("});", slack); end >= 0 && end - applier.index < 12000; end = bundle.indexOf("});", end + 1)) {
+    const candidate = bundle.slice(applier.index, end + 3);
+    try {
+      new Function(candidate);
+      slice = candidate;
+      break;
+    } catch {}
   }
-  const slice = bundle.slice(start, sandboxJson.index);
-  if (slice.length > 8000 || !slice.includes(`function ${up}(`)) {
-    throw new Error(`the ${up} slice is ${slice.length} bytes: re-derive the extraction`);
+  if (!slice || !slice.includes(`function ${up}(`)) {
+    throw new Error(`the ${up} slice doesn't parse within 12000 bytes: re-derive the extraction`);
   }
-  // Since 0.3.327 the slice also holds the bundler's lazy module-init calls
-  // (`Te();Be();`): statements calling a name the slice doesn't declare,
-  // with no arguments. They only set up other modules; stub them.
+  // The init's own body may call other lazy inits (`Te();`) that the slice
+  // doesn't declare; they only set up other modules, so stub them.
   const declared = new Set([...slice.matchAll(/(?:function |var |let |const |[,{])([\w$]+)(?==|\()/g)].map((m) => m[1]));
-  const inits = [...new Set([...slice.matchAll(/(?<=^|[;}])([\w$]+)\(\);/g)].map((m) => m[1]))].filter((n) => !declared.has(n));
+  const inits = [...new Set([...slice.matchAll(/(?<=^|[;{}])([\w$]+)\(\);/g)].map((m) => m[1]))].filter((n) => !declared.has(n));
   const stubs = inits.map((n) => `var ${n}=()=>{};`).join("");
-  return new Function(`${stubs}${slice};return {list: [...${first}, ...${second}], up: ${up}};`)();
+  return new Function(`var ${lazy}=(f)=>f;${stubs}${slice};${initName}();return {list: [${applied}], up: ${up}};`)();
 }
 
 const { list, up } = extract();
@@ -173,6 +185,37 @@ const HAND = [
   `xox\u017f-${alnum(12)}`,
   `\u00e9AIza${alnum(35)}\u00e9`,
   `\u00a0${jwt}\u00a0`,
+  // SDK 0.3.352: GitHub tokens that wrap a JWT, and the JWT left behind an
+  // earlier `<token>`.
+  `ghs_eyJ${alnum(20)}.${alnum(12)}.${alnum(20)}`,
+  `ghu_${alnum(8)}_eyJ${alnum(16)}.eyJ${alnum(12)}`,
+  `ghp_${alnum(5)}.${alnum(5)}_eyJ${alnum(30)}.${alnum(10)}.${alnum(10)}`,
+  `gho_${alnum(21)}_eyJ${alnum(16)}.eyJ${alnum(12)}`,
+  `ghr_${alnum(4)}.${alnum(21)}_eyJ${alnum(16)}.eyJ${alnum(12)}`,
+  `ghs_eyJ${alnum(16)}.${alnum(10)}.${alnum(12)}_arn:aws:iam::123456789012`,
+  `ghs_eyJ${alnum(16)}.${alnum(10)}.${alnum(12)}-arn:aws`,
+  `ghs_eyJ${alnum(16)}.${alnum(10)}.${alnum(12)}-----BEGIN`,
+  `ghs_eyJ${alnum(16)}.${alnum(10)}.${alnum(12)}----x`,
+  `ghs_eyJ${alnum(16)}.${alnum(10)}.${alnum(12)}_arn`,
+  `ghs_eyJ${alnum(16)}.${alnum(10)}.${alnum(9)}`,
+  `ghs_eyJ${alnum(15)}.${alnum(10)}.${alnum(12)}`,
+  `ghs_eyJ${alnum(16)}.${alnum(9)}.${alnum(12)}`,
+  `ghs_eyJ${alnum(16)}.eyJ${alnum(9)}`,
+  `ghs_eyJ${alnum(16)}.${alnum(10)}.${alnum(1100)}`,
+  `ghs_eyJ${alnum(300)}.${alnum(10)}.${alnum(10)}`,
+  `ghs_${alnum(21)}_eyJ${alnum(16)}.eyJ${alnum(12)}`,
+  `GHS_eyJ${alnum(20)}.${alnum(12)}.${alnum(20)}`,
+  `xghs_eyJ${alnum(20)}.${alnum(12)}.${alnum(20)}`,
+  `token=ghr_eyJ${alnum(20)}.eyJ${alnum(15)} done`,
+  `Authorization: Bearer ghs_eyJ${alnum(20)}.${alnum(12)}.${alnum(20)}`,
+  `sk-ant-${alnum(12)}.eyJ${alnum(14)}`,
+  `sk-ant-${alnum(12)}.eyJ${alnum(9)}`,
+  `sk-ant-${alnum(12)}.${alnum(10)}.${alnum(12)}`,
+  `sk-ant-${alnum(12)}.eyJ${alnum(12)}_arn:x`,
+  `<token>.eyJ${alnum(12)}`,
+  `<token>.${alnum(10)}.${alnum(12)}`,
+  `<token>(.eyJ${alnum(12)})`,
+  `<TOKEN>.eyJ${alnum(12)}`,
 ];
 
 // Seeded fragments, so the random half is reproducible.
@@ -191,7 +234,7 @@ const FRAGMENTS = [
   "AIza", "GOCSPX-", "sk_live_", "rk_test_", " ", "\n", "\r\n", "\u00a0", "\u0085", "\ufeff", "\u017f", "\u212a", "\u{1F600}", "\u00e9", "0", "9",
 ];
 const ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-function fuzz(seed, count) {
+function fuzz(seed, count, fragments = FRAGMENTS) {
   const rand = mulberry32(seed);
   const pick = (s) => s[Math.floor(rand() * s.length)];
   const out = [];
@@ -199,7 +242,7 @@ function fuzz(seed, count) {
     let s = "";
     const parts = 1 + Math.floor(rand() * 8);
     for (let p = 0; p < parts; p++) {
-      if (rand() < 0.55) s += pick(FRAGMENTS);
+      if (rand() < 0.55) s += pick(fragments);
       else {
         const n = Math.floor(rand() * 90);
         for (let k = 0; k < n; k++) s += rand() < 0.08 ? pick("_-.=+/%") : pick(ALNUM);
@@ -210,7 +253,13 @@ function fuzz(seed, count) {
   return out;
 }
 
-const inputs = [...HAND, ...fuzz(0xc1a0d105, 1500)];
+// SDK 0.3.352's GitHub-JWT and `<token>.eyJ` patterns, fuzzed apart so the
+// first batch stays as it was.
+const JWT_FRAGMENTS = [
+  "ghs_", "ghp_", "gho_", "ghu_", "ghr_", "eyJ", ".eyJ", ".", "_", "-", "_arn:", "-arn:", "-----", "----", "<token>", "sk-ant-",
+  "Bearer ", ": ", " ", "\n", "0", "9",
+];
+const inputs = [...HAND, ...fuzz(0xc1a0d105, 1500), ...fuzz(0x6a7e3352, 400, JWT_FRAGMENTS)];
 // A long tail like the one the SDK trims: redaction must stay fast.
 inputs.push(`${"x".repeat(3000)}Bearer ${alnum(500)} ${"sk-".repeat(400)}${"a-".repeat(800)}${jwt}`);
 const cases = inputs.map((input) => ({ input, output: up(input) }));

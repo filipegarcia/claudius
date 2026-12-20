@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.327",
+  "sdkVersion": "0.3.352",
   "cases": [
     {
       "name": "host_only_states",
@@ -2434,12 +2434,9 @@
       "yielded": [
         "system/init",
         "system/status:\"tab\"",
-        "value:[1]",
-        "value:5",
-        "value:\"s\"",
-        "result/success"
+        "value:[1]"
       ],
-      "error": null,
+      "error": "Cannot use 'in' operator to search for 'parent_tool_use_id' in 5",
       "commands": [
         {
           "name": "clear",
@@ -2530,8 +2527,7 @@
       },
       "yielded": [
         "system/init",
-        "result/success",
-        "system/status:\"tail\""
+        "result/success"
       ],
       "error": null,
       "commands": [
@@ -8764,6 +8760,2206 @@
       },
       "yielded": [
         "system/init",
+        "result/success"
+      ],
+      "error": null,
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "success_with_errors_joins_errors",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": true,
+                "result": "res",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "errors": [
+                  " e1 ",
+                  "",
+                  "e2"
+                ]
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/success"
+      ],
+      "error": "Claude Code returned an error result: e1; e2",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "success_with_null_errors",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": true,
+                "result": "res",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "errors": null
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/success"
+      ],
+      "error": "Claude Code process exited with code 1",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "error_without_errors",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution"
+      ],
+      "error": "Claude Code process exited with code 1",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "error_null_errors",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": null,
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution"
+      ],
+      "error": "Claude Code process exited with code 1",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "api_error_fields",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": true,
+                "result": "API Error: 529",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "api_error": "overloaded_error",
+                "api_error_code": 529
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/success"
+      ],
+      "error": "Claude Code returned an error result: API Error: 529",
+      "errorProps": {
+        "apiError": "overloaded_error",
+        "apiErrorCode": 529
+      },
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "api_error_null_kept",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": true,
+                "result": "API Error",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "api_error": null,
+                "api_error_code": {
+                  "a": [
+                    1
+                  ]
+                }
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/success"
+      ],
+      "error": "Claude Code returned an error result: API Error",
+      "errorProps": {
+        "apiError": null,
+        "apiErrorCode": {
+          "a": [
+            1
+          ]
+        }
+      },
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "api_error_only_on_success",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "api_error": "x",
+                "api_error_code": 1
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution"
+      ],
+      "error": "Claude Code returned an error result: boom",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "api_error_kept_through_model_less",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": true,
+                "result": "API Error",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "api_error": "e"
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "",
+                "num_turns": 0,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/success",
+        "result/success"
+      ],
+      "error": "Claude Code returned an error result: API Error",
+      "errorProps": {
+        "apiError": "e"
+      },
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "startup_failure_fields",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "bad config"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "startup_failure_reason": "config_file_invalid",
+                "startup_failure_label_length": 12
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution"
+      ],
+      "error": "Claude Code returned an error result: bad config",
+      "errorProps": {
+        "startupFailureReason": "config_file_invalid",
+        "startupFailureLabelLength": 12
+      },
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "startup_failure_reason_needs_string",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "bad"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "startup_failure_reason": 5,
+                "startup_failure_label_length": null
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution"
+      ],
+      "error": "Claude Code returned an error result: bad",
+      "errorProps": {
+        "startupFailureLabelLength": null
+      },
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "startup_failure_reason_needs_error",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "ok",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "startup_failure_reason": "x",
+                "startup_failure_label_length": 3
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/success"
+      ],
+      "error": "Claude Code process exited with code 1",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "startup_fields_from_latest_result",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "startup_failure_reason": "r",
+                "startup_failure_label_length": 5
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "",
+                "num_turns": 0,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "startup_failure_label_length": 7
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "result/success"
+      ],
+      "error": "Claude Code returned an error result: boom",
+      "errorProps": {
+        "startupFailureLabelLength": 7
+      },
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "startup_fields_cleared",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "startup_failure_reason": "r",
+                "startup_failure_label_length": 5
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "",
+                "num_turns": 0,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "system",
+                "subtype": "status",
+                "status": null
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "result/success",
+        "system/status:null"
+      ],
+      "error": "Claude Code returned an error result: boom",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "resume_failed_swapped",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "No conversation found"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "resume_failed": true
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution"
+      ],
+      "error": "Claude Code returned an error result: No conversation found",
+      "errorProps": {
+        "resumeFailed": true
+      },
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "resume_failed_exit_error",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "ok",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "resume_failed": true
+              },
+              {
+                "type": "assistant",
+                "message": {
+                  "id": "msg_1",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "hi"
+                    }
+                  ]
+                },
+                "parent_tool_use_id": null
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/success",
+        "assistant"
+      ],
+      "error": "Claude Code process exited with code 1",
+      "errorProps": {
+        "resumeFailed": true
+      },
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "resume_failed_needs_true",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "x"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "resume_failed": "true"
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution"
+      ],
+      "error": "Claude Code returned an error result: x",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "resume_failed_next_result_clears",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "x"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "resume_failed": true
+              },
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "y"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "result/error_during_execution"
+      ],
+      "error": "Claude Code returned an error result: y",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "resume_failed_on_type_error",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "ok",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                },
+                "resume_failed": true
+              },
+              {
+                "$stdout_bytes": [
+                  55,
+                  10
+                ]
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "ok",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/success"
+      ],
+      "error": "Cannot use 'in' operator to search for 'parent_tool_use_id' in 7",
+      "errorProps": {
+        "resumeFailed": true
+      },
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "ui_op_keeps",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "system",
+                "subtype": "ui_toast",
+                "op": "show"
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "system/ui_toast"
+      ],
+      "error": "Claude Code returned an error result: boom",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "ui_without_op_clears",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "system",
+                "subtype": "ui_toast",
+                "text": "t"
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "system/ui_toast"
+      ],
+      "error": "Claude Code process exited with code 1",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "ui_op_non_string_subtype_keeps",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "system",
+                "subtype": [
+                  "ui_x"
+                ],
+                "op": null
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "system/ui_x"
+      ],
+      "error": "Claude Code returned an error result: boom",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "ui_prefix_needed",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "system",
+                "subtype": "xui_toast",
+                "op": "show"
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "system/xui_toast"
+      ],
+      "error": "Claude Code process exited with code 1",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "rate_limit_keeps_model_less",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "",
+                "num_turns": 0,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "rate_limit_event",
+                "rate_limit_info": {
+                  "status": "allowed"
+                }
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "result/success",
+        "rate_limit_event"
+      ],
+      "error": "Claude Code returned an error result: boom",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "rate_limit_clears_last_error",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "rate_limit_event",
+                "rate_limit_info": {
+                  "status": "allowed"
+                }
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "rate_limit_event"
+      ],
+      "error": "Claude Code process exited with code 1",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "subagent_keeps_model_less",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "",
+                "num_turns": 0,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "assistant",
+                "message": {
+                  "id": "msg_1",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "hi"
+                    }
+                  ]
+                },
+                "parent_tool_use_id": "toolu_1"
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "result/success",
+        "assistant"
+      ],
+      "error": "Claude Code returned an error result: boom",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "subagent_parent_empty_string_keeps",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "",
+                "num_turns": 0,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "assistant",
+                "message": {
+                  "id": "msg_1",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "hi"
+                    }
+                  ]
+                },
+                "parent_tool_use_id": ""
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "result/success",
+        "assistant"
+      ],
+      "error": "Claude Code returned an error result: boom",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "no_parent_key_clears_model_less",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "",
+                "num_turns": 0,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "user",
+                "message": {
+                  "role": "user",
+                  "content": "x"
+                }
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "result/success",
+        "user"
+      ],
+      "error": "Claude Code process exited with code 1",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "array_line_clears_model_less",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "",
+                "num_turns": 0,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "$stdout_bytes": [
+                  91,
+                  93,
+                  10
+                ]
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "result/success",
+        "value:[]"
+      ],
+      "error": "Claude Code process exited with code 1",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "string_line_throws",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "$stdout_bytes": [
+                  34,
+                  115,
+                  34,
+                  10
+                ]
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "ok",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init"
+      ],
+      "error": "Cannot use 'in' operator to search for 'parent_tool_use_id' in s",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "bool_line_throws",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "$stdout_bytes": [
+                  116,
+                  114,
+                  117,
+                  101,
+                  10
+                ]
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "ok",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init"
+      ],
+      "error": "Cannot use 'in' operator to search for 'parent_tool_use_id' in true",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "number_line_after_model_less",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "",
+                "num_turns": 0,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "$stdout_bytes": [
+                  49,
+                  46,
+                  53,
+                  101,
+                  50,
+                  49,
+                  10
+                ]
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "ok",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "result/success"
+      ],
+      "error": "Claude Code returned an error result: boom",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "number_line_after_error",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "$stdout_bytes": [
+                  45,
+                  48,
+                  10
+                ]
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "ok",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution"
+      ],
+      "error": "Cannot use 'in' operator to search for 'parent_tool_use_id' in 0",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "null_line_throws",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "$stdout_bytes": [
+                  110,
+                  117,
+                  108,
+                  108,
+                  10
+                ]
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "ok",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init"
+      ],
+      "error": "Cannot read properties of null (reading 'type')",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "null_line_after_error",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "$stdout_bytes": [
+                  110,
+                  117,
+                  108,
+                  108,
+                  10
+                ]
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "ok",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution"
+      ],
+      "error": "Claude Code returned an error result: boom",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "stdout_unterminated_cr_line",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "ok",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "$stdout_bytes": [
+                  123,
+                  34,
+                  116,
+                  121,
+                  112,
+                  101,
+                  34,
+                  58,
+                  34,
+                  115,
+                  121,
+                  115,
+                  116,
+                  101,
+                  109,
+                  34,
+                  44,
+                  34,
+                  115,
+                  117,
+                  98,
+                  116,
+                  121,
+                  112,
+                  101,
+                  34,
+                  58,
+                  34,
+                  115,
+                  116,
+                  97,
+                  116,
+                  117,
+                  115,
+                  34,
+                  44,
+                  34,
+                  115,
+                  116,
+                  97,
+                  116,
+                  117,
+                  115,
+                  34,
+                  58,
+                  34,
+                  99,
+                  114,
+                  34,
+                  125,
+                  13
+                ]
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/success"
+      ],
+      "error": null,
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "stdout_unterminated_after_cr",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "ok",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "$stdout_bytes": [
+                  123,
+                  34,
+                  116,
+                  121,
+                  112,
+                  101,
+                  34,
+                  58,
+                  34,
+                  115,
+                  121,
+                  115,
+                  116,
+                  101,
+                  109,
+                  34,
+                  44,
+                  34,
+                  115,
+                  117,
+                  98,
+                  116,
+                  121,
+                  112,
+                  101,
+                  34,
+                  58,
+                  34,
+                  115,
+                  116,
+                  97,
+                  116,
+                  117,
+                  115,
+                  34,
+                  44,
+                  34,
+                  115,
+                  116,
+                  97,
+                  116,
+                  117,
+                  115,
+                  34,
+                  58,
+                  34,
+                  97,
+                  34,
+                  125,
+                  13,
+                  123,
+                  34,
+                  116,
+                  121,
+                  112,
+                  101,
+                  34,
+                  58,
+                  34,
+                  115,
+                  121,
+                  115,
+                  116,
+                  101,
+                  109,
+                  34,
+                  44,
+                  34,
+                  115,
+                  117,
+                  98,
+                  116,
+                  121,
+                  112,
+                  101,
+                  34,
+                  58,
+                  34,
+                  115,
+                  116,
+                  97,
+                  116,
+                  117,
+                  115,
+                  34,
+                  44,
+                  34,
+                  115,
+                  116,
+                  97,
+                  116,
+                  117,
+                  115,
+                  34,
+                  58,
+                  34,
+                  98,
+                  34,
+                  125
+                ]
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/success"
+      ],
+      "error": null,
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "stdout_cr_then_newline_later",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "$stdout_bytes": [
+                  123,
+                  34,
+                  116,
+                  121,
+                  112,
+                  101,
+                  34,
+                  58,
+                  34,
+                  115,
+                  121,
+                  115,
+                  116,
+                  101,
+                  109,
+                  34,
+                  44,
+                  34,
+                  115,
+                  117,
+                  98,
+                  116,
+                  121,
+                  112,
+                  101,
+                  34,
+                  58,
+                  34,
+                  115,
+                  116,
+                  97,
+                  116,
+                  117,
+                  115,
+                  34,
+                  44,
+                  34,
+                  115,
+                  116,
+                  97,
+                  116,
+                  117,
+                  115,
+                  34,
+                  58,
+                  34,
+                  97,
+                  34,
+                  125,
+                  13,
+                  123,
+                  34,
+                  116,
+                  121,
+                  112,
+                  101,
+                  34,
+                  58,
+                  34,
+                  115,
+                  121,
+                  115,
+                  116,
+                  101,
+                  109,
+                  34,
+                  44,
+                  34,
+                  115,
+                  117,
+                  98,
+                  116,
+                  121,
+                  112,
+                  101,
+                  34,
+                  58,
+                  34,
+                  115,
+                  116,
+                  97,
+                  116,
+                  117,
+                  115,
+                  34,
+                  44,
+                  34,
+                  115,
+                  116,
+                  97,
+                  116,
+                  117,
+                  115,
+                  34,
+                  58,
+                  34,
+                  98,
+                  34,
+                  125
+                ]
+              },
+              {
+                "$delay_ms": 150
+              },
+              {
+                "$stdout_bytes": [
+                  10
+                ]
+              },
+              {
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "ok",
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "system/status:\"a\"",
+        "system/status:\"b\"",
         "result/success"
       ],
       "error": null,

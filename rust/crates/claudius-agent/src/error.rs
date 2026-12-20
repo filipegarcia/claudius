@@ -1,4 +1,28 @@
+use serde_json::Value;
 use thiserror::Error;
+
+/// What the SDK's reader swaps an exit error for, and the fields it sets on
+/// the swapped error (SDK 0.3.352: `lastErrorResult` `{text, apiError,
+/// apiErrorCode}`, with the last result's startup fields). `None` is a field
+/// the SDK leaves unset (`undefined`); a JSON `null` is set.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ErrorResult {
+    /// The message after `Claude Code returned an error result: `: an
+    /// `is_error` success's `result` (as JS `String()` prints it) when it has
+    /// no `errors`, else the trimmed, non-blank `errors` joined with `; `.
+    pub text: String,
+    /// `apiError`: the result's `api_error`, for a `success` result only.
+    pub api_error: Option<Value>,
+    /// `apiErrorCode`: the result's `api_error_code`, for a `success` result
+    /// only.
+    pub api_error_code: Option<Value>,
+    /// `startupFailureReason`: the latest result's `startup_failure_reason`
+    /// when it was an error and the reason a string.
+    pub startup_failure_reason: Option<String>,
+    /// `startupFailureLabelLength`: the latest result's
+    /// `startup_failure_label_length`.
+    pub startup_failure_label_length: Option<Value>,
+}
 
 #[derive(Debug, Error)]
 pub enum AgentError {
@@ -34,10 +58,12 @@ pub enum AgentError {
     )]
     ProcessKilled { signal: i32, stderr: String },
 
-    /// The CLI exited with an error after a `result` reported one: the
-    /// SDK's reader swaps the exit error for the result's text.
-    #[error("Claude Code returned an error result: {0}")]
-    ErrorResult(String),
+    /// The CLI exited with an error after a `result` reported one (or the
+    /// reader threw): the SDK's reader swaps the error for the result's
+    /// text. A model-less turn's result (`num_turns: 0`) keeps the error
+    /// from before it.
+    #[error("Claude Code returned an error result: {}", .0.text)]
+    ErrorResult(Box<ErrorResult>),
 
     /// The CLI answered a control request with `subtype: "error"`.
     #[error("{0}")]
@@ -95,7 +121,7 @@ impl AgentError {
                 signal: *signal,
                 stderr: stderr.clone(),
             },
-            Self::ErrorResult(text) => Self::ErrorResult(text.clone()),
+            Self::ErrorResult(r) => Self::ErrorResult(r.clone()),
             Self::TypeError(message) => Self::TypeError(message.clone()),
             Self::Aborted => Self::Aborted,
             Self::AbortedByUser => Self::AbortedByUser,

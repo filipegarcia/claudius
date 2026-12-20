@@ -32,7 +32,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::binary;
-use crate::error::AgentError;
+use crate::error::{AgentError, ErrorResult};
 use crate::hooks::HookCallback;
 use crate::js;
 use crate::mcp::SdkMcpServer;
@@ -120,11 +120,22 @@ struct Callbacks {
     sdk_mcp: Mutex<IndexMap<String, Arc<dyn SdkMcpServer>>>,
 }
 
+/// `lastErrorResult` (SDK 0.3.352): a `result`'s error text, and for a
+/// `success` result its `api_error` / `api_error_code` (`None` when absent,
+/// as for any other subtype).
+#[derive(Clone)]
+struct LastErrorResult {
+    text: Value,
+    api_error: Option<Value>,
+    api_error_code: Option<Value>,
+}
+
 /// The SDK's `readMessages` bookkeeping. First the run-end tracking
 /// (`runEnded`, `resultReceived`, `sessionState` and the ceiling timer): for
 /// a single-turn query, ending the run closes stdin, which is how a
 /// string-prompt `query()` finishes. Then what an exit error is replaced
-/// with, and the latest command list.
+/// with and what's set on the error the query ends with, and the latest
+/// command list.
 #[derive(Default)]
 struct RunState {
     single_user_turn: bool,
@@ -135,16 +146,27 @@ struct RunState {
     session_state: Option<Value>,
     /// Bumped by every arm / clear, so a timer armed earlier is stale.
     ceiling_gen: u64,
-    /// `lastErrorResultText`: the last `result`'s error text when it was
+    /// `lastErrorResult`: the last `result`'s error, when its text was
     /// JS-truthy. Most later messages clear it.
-    last_error_result_text: Option<Value>,
+    last_error_result: Option<LastErrorResult>,
+    /// `lastStartupFailureReason`: the last `result`'s string
+    /// `startup_failure_reason`, when it was an error. Cleared with
+    /// `last_error_result`.
+    startup_failure_reason: Option<String>,
+    /// `lastStartupFailureLabelLength`: the last `result`'s
+    /// `startup_failure_label_length`, any value. Cleared with
+    /// `last_error_result`.
+    startup_failure_label_length: Option<Value>,
+    /// `resumeFailed`: the last `result` had `resume_failed: true`. Only the
+    /// next result changes it.
+    resume_failed: bool,
     /// `modelLessTurnEnded`: the last `result` was a turn that never reached
     /// the model (`success`, `num_turns: 0`, empty `result`), e.g. a local
     /// slash command after a failed turn.
     model_less_turn_ended: bool,
-    /// `errorTextBeforeModelLessTurns`: the error text from before a run of
+    /// `errorBeforeModelLessTurns`: the error from before a run of
     /// model-less turns, which still explains a later exit.
-    error_text_before_model_less_turns: Option<Value>,
+    error_before_model_less_turns: Option<LastErrorResult>,
     /// `latestCommands`: the last `system/commands_changed` list, which
     /// `supportedCommands()` prefers over the `initialize` one.
     latest_commands: Option<Value>,
@@ -514,7 +536,7 @@ impl Query {
                     };
                     match read {
                         Ok(0) => {
-                            lines.finish(&mut dispatch);
+                            lines.finish();
                             break None;
                         }
                         Ok(n) => {
@@ -770,6 +792,14 @@ impl QueryHandle {
 
     pub fn is_closed(&self) -> bool {
         self.shared.closed.is_cancelled() || self.shared.exit.borrow().is_some()
+    }
+
+    /// The SDK's `resumeFailed`: the last `result` had `resume_failed: true`
+    /// (the CLI couldn't resume the session). The SDK sets `resumeFailed:
+    /// true` on whatever error the query then ends with (`setError`); here,
+    /// read it once the stream ended with an error.
+    pub fn resume_failed(&self) -> bool {
+        self.shared.run.lock().unwrap().resume_failed
     }
 
     pub fn stderr_tail(&self) -> String {
@@ -1293,6 +1323,12 @@ impl QueryHandle {
                 return true;
             }
         };
+        if v.is_null() {
+            // The reader's first `e.type` throws on a `null` line, before
+            // any bookkeeping.
+            self.reader_threw(read_prop_error("null", "type"));
+            return false;
+        }
         match v.get("type").and_then(Value::as_str) {
             Some("control_response") => {
                 let resp = v.get("response").cloned().unwrap_or(Value::Null);
@@ -1352,12 +1388,18 @@ impl QueryHandle {
                 true
             }
             Some("keep_alive") | Some("transcript_mirror") => true,
-            _ => {
-                if self.read_message(&v) {
-                    let _ = tx.send(Ok(v));
+            _ => match self.read_message(&v) {
+                Ok(keep) => {
+                    if keep {
+                        let _ = tx.send(Ok(v));
+                    }
+                    true
                 }
-                true
-            }
+                Err(message) => {
+                    self.reader_threw(message);
+                    false
+                }
+            },
         }
     }
 
@@ -1418,10 +1460,10 @@ impl QueryHandle {
     /// the transport, and ends the stream with the error once the cleanup
     /// is done.
     fn reader_threw(&self, message: String) {
-        let err = match self.error_result_text() {
-            Some(text) => {
+        let err = match self.error_result() {
+            Some(result) => {
                 tracing::debug!("replacing exit error with result text. Original: {message}");
-                AgentError::ErrorResult(text)
+                AgentError::ErrorResult(Box::new(result))
             }
             None => AgentError::TypeError(message),
         };
@@ -1437,9 +1479,11 @@ impl QueryHandle {
         self.shared.closed.cancel();
     }
 
-    /// `readMessages`' bookkeeping for one SDK message. `false` when the SDK
-    /// drops the message instead of yielding it.
-    fn read_message(&self, v: &Value) -> bool {
+    /// `readMessages`' bookkeeping for one SDK message. `Ok(false)` when the
+    /// SDK drops the message instead of yielding it, `Err` with V8's
+    /// `TypeError` message when its reader throws on it (a line that is a
+    /// string, number or boolean, SDK 0.3.352).
+    fn read_message(&self, v: &Value) -> Result<bool, String> {
         let mut run = self.shared.run.lock().unwrap();
         let ty = v.get("type").and_then(Value::as_str);
         let subtype = v.get("subtype").and_then(Value::as_str);
@@ -1451,7 +1495,8 @@ impl QueryHandle {
         match (ty, subtype) {
             // Yielded without touching any state; since SDK 0.3.327 a
             // `session_writes_lost` / `plugin_install` notice doesn't clear
-            // the last error result either.
+            // the last error result either, and since 0.3.352 neither does a
+            // `ui_*` system message with an `op` (`String(subtype)`).
             (
                 Some("system"),
                 Some(
@@ -1463,14 +1508,31 @@ impl QueryHandle {
                 ),
             )
             | (Some("active_goal" | "autocompact_state"), _) => {}
+            (Some("system"), _)
+                if js::to_string(v.get("subtype")).starts_with("ui_") && v.get("op").is_some() => {}
             (Some("result"), _) => {
-                run.last_error_result_text = result_error_text(v).filter(js::truthy);
-                run.model_less_turn_ended = subtype == Some("success")
+                let success = subtype == Some("success");
+                run.last_error_result =
+                    result_error_text(v)
+                        .filter(js::truthy)
+                        .map(|text| LastErrorResult {
+                            text,
+                            api_error: v.get("api_error").filter(|_| success).cloned(),
+                            api_error_code: v.get("api_error_code").filter(|_| success).cloned(),
+                        });
+                run.startup_failure_reason = v
+                    .get("startup_failure_reason")
+                    .filter(|_| v.get("is_error").is_some_and(js::truthy))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                run.startup_failure_label_length = v.get("startup_failure_label_length").cloned();
+                run.resume_failed = v.get("resume_failed") == Some(&Value::Bool(true));
+                run.model_less_turn_ended = success
                     && !v.get("is_error").is_some_and(js::truthy)
                     && v.get("num_turns").and_then(Value::as_f64) == Some(0.0)
                     && v.get("result").and_then(Value::as_str) == Some("");
                 if !run.model_less_turn_ended {
-                    run.error_text_before_model_less_turns = run.last_error_result_text.clone();
+                    run.error_before_model_less_turns = run.last_error_result.clone();
                 }
                 run.result_received = true;
                 let idle_or_unknown = run.session_state.as_ref().is_none_or(|s| s == "idle");
@@ -1497,15 +1559,35 @@ impl QueryHandle {
                 }
                 // Meant for the host's own bookkeeping, not the consumer.
                 if v.get("sdk_host_only") == Some(&Value::Bool(true)) {
-                    return false;
+                    return Ok(false);
                 }
             }
             _ => {
-                run.last_error_result_text = None;
+                run.last_error_result = None;
+                run.startup_failure_reason = None;
+                run.startup_failure_label_length = None;
+                // What ends a run of model-less turns: a compaction among
+                // system messages; since SDK 0.3.352 not a rate limit event
+                // or a sub-agent's message (`"parent_tool_use_id" in e`,
+                // which throws on a line that isn't an object).
+                let ends_model_less = match ty {
+                    Some("system") => subtype == Some("compact_boundary"),
+                    Some("rate_limit_event") => false,
+                    _ => match v {
+                        Value::Object(m) => m.get("parent_tool_use_id").is_none_or(Value::is_null),
+                        Value::Array(_) => true,
+                        _ => {
+                            return Err(format!(
+                                "Cannot use 'in' operator to search for 'parent_tool_use_id' in {}",
+                                js::to_string(Some(v))
+                            ));
+                        }
+                    },
+                };
                 if (ty, subtype) == (Some("system"), Some("init")) {
                     run.model_less_turn_ended = false;
-                } else if ty != Some("system") || subtype == Some("compact_boundary") {
-                    run.error_text_before_model_less_turns = None;
+                } else if ends_model_less {
+                    run.error_before_model_less_turns = None;
                     run.model_less_turn_ended = false;
                 }
                 // Top-level output means the run is still going.
@@ -1518,19 +1600,26 @@ impl QueryHandle {
                 }
             }
         }
-        true
+        Ok(true)
     }
 
-    /// What the reader swaps an exit error for: the last error result's
-    /// text, or, after model-less turns, the error from before them.
-    fn error_result_text(&self) -> Option<String> {
+    /// What the reader swaps an exit error for: the last error result, or,
+    /// after model-less turns, the error from before them, with the latest
+    /// result's startup fields.
+    fn error_result(&self) -> Option<ErrorResult> {
         let run = self.shared.run.lock().unwrap();
-        let text = match &run.last_error_result_text {
-            Some(t) => Some(t),
-            None if run.model_less_turn_ended => run.error_text_before_model_less_turns.as_ref(),
-            None => None,
+        let last = match &run.last_error_result {
+            Some(last) => last,
+            None if run.model_less_turn_ended => run.error_before_model_less_turns.as_ref()?,
+            None => return None,
         };
-        text.map(|t| js::to_string(Some(t)))
+        Some(ErrorResult {
+            text: js::to_string(Some(&last.text)),
+            api_error: last.api_error.clone(),
+            api_error_code: last.api_error_code.clone(),
+            startup_failure_reason: run.startup_failure_reason.clone(),
+            startup_failure_label_length: run.startup_failure_label_length.clone(),
+        })
     }
 
     /// `hasBidirectionalNeeds()`: something may still ask the host for a
@@ -1848,10 +1937,10 @@ impl QueryHandle {
             }
             (None, ExitInfo::Signal(signal)) => AgentError::ProcessKilled { signal, stderr },
         };
-        Some(match self.error_result_text() {
-            Some(text) => {
+        Some(match self.error_result() {
+            Some(result) => {
                 tracing::debug!("replacing exit error with result text. Original: {err}");
-                AgentError::ErrorResult(text)
+                AgentError::ErrorResult(Box::new(result))
             }
             None => err,
         })
@@ -1870,23 +1959,28 @@ fn truncate(s: &str, max: usize) -> &str {
 }
 
 /// A `result`'s error text (`readMessages`): `result` itself for an
-/// `is_error` success, else the trimmed, non-blank `errors` joined with
-/// `; `. (The SDK throws on a non-array `errors` or a non-string entry; the
-/// CLI never sends either, and here they just don't count.)
+/// `is_error` success without `errors` (SDK 0.3.352; any `errors` before),
+/// else the trimmed, non-blank `errors` joined with `; ` (none for a
+/// `null` or missing list). (The SDK throws on a non-array `errors` or a
+/// non-string entry; the CLI never sends either, and here they just don't
+/// count.)
 fn result_error_text(v: &Value) -> Option<Value> {
     if !v.get("is_error").is_some_and(js::truthy) {
         return None;
     }
-    if v.get("subtype").and_then(Value::as_str) == Some("success") {
+    let errors = v.get("errors");
+    if v.get("subtype").and_then(Value::as_str) == Some("success") && errors.is_none() {
         return v.get("result").cloned();
     }
-    let errors = v.get("errors").and_then(Value::as_array)?;
-    let texts: Vec<&str> = errors
-        .iter()
-        .filter_map(Value::as_str)
-        .map(js::trim)
-        .filter(|t| !t.is_empty())
-        .collect();
+    let texts: Vec<&str> = match errors {
+        Some(Value::Array(errors)) => errors
+            .iter()
+            .filter_map(Value::as_str)
+            .map(js::trim)
+            .filter(|t| !t.is_empty())
+            .collect(),
+        _ => Vec::new(),
+    };
     Some(Value::String(texts.join("; ")))
 }
 
@@ -1971,4 +2065,61 @@ fn pending_prompts(resp: &Value) -> (Vec<Value>, Option<String>) {
         }
     }
     (out, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(v: Value) -> Option<Value> {
+        result_error_text(&v)
+    }
+
+    #[test]
+    fn result_error_text_follows_the_sdk() {
+        // Not an error result: no text.
+        assert_eq!(
+            text(json!({"subtype": "success", "is_error": false, "result": "x"})),
+            None
+        );
+        // An `is_error` success without `errors`: its `result`, any value.
+        assert_eq!(
+            text(json!({"subtype": "success", "is_error": true, "result": "API Error"})),
+            Some(json!("API Error"))
+        );
+        assert_eq!(
+            text(json!({"subtype": "success", "is_error": 1, "result": 42})),
+            Some(json!(42))
+        );
+        assert_eq!(text(json!({"subtype": "success", "is_error": true})), None);
+        // SDK 0.3.352: with `errors` (even `null` or empty), the errors.
+        assert_eq!(
+            text(
+                json!({"subtype": "success", "is_error": true, "result": "r", "errors": [" a ", "", "b"]})
+            ),
+            Some(json!("a; b"))
+        );
+        assert_eq!(
+            text(json!({"subtype": "success", "is_error": true, "result": "r", "errors": null})),
+            Some(json!(""))
+        );
+        // Any other subtype: the trimmed, non-blank errors, `null` or
+        // missing as none.
+        assert_eq!(
+            text(
+                json!({"subtype": "error_during_execution", "is_error": true, "errors": ["  boom  ", " ", "two"]})
+            ),
+            Some(json!("boom; two"))
+        );
+        assert_eq!(
+            text(json!({"subtype": "error_max_turns", "is_error": true})),
+            Some(json!(""))
+        );
+        assert_eq!(
+            text(
+                json!({"subtype": "error_max_turns", "is_error": true, "errors": null, "result": "r"})
+            ),
+            Some(json!(""))
+        );
+    }
 }

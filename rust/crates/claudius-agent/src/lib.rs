@@ -38,6 +38,7 @@ pub mod error;
 pub mod hooks;
 pub mod js;
 pub mod mcp;
+pub mod node_path;
 pub mod options;
 pub mod permission;
 pub mod query;
@@ -45,7 +46,7 @@ pub mod redact;
 pub mod sandbox;
 mod stream;
 
-pub use error::{AgentError, signal_name};
+pub use error::{AgentError, ErrorResult, signal_name};
 pub use hooks::{HookCallback, HookMatcher, hook_fn};
 pub use mcp::{SdkMcpServer, SdkServerSettings, ToolDef, ToolOutput, ToolServer};
 pub use options::{McpServerConfig, Options, SystemPrompt, ThinkingConfig, Tools};

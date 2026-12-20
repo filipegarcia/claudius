@@ -17,8 +17,15 @@
 // path and the sandbox option", and the slice around it runs from the
 // settings-JSON braces check through the deep merge and the key sets it
 // reads. `JSON.parse` / `JSON.stringify` sit behind the bundle's tracing
-// wrappers, so those two names are stubbed out.
+// wrappers, so those two names are stubbed out. Since 0.3.352 the merge also
+// prunes `allowRead` against the option's `denyRead` with node's `path` and
+// `os.homedir()`: the names the slice imports from `path` / `os` are bound
+// to the real modules, with `process.cwd()` and `HOME` pinned to
+// GOLDEN_CWD / GOLDEN_HOME (both recorded) so the fixture is the same on
+// every machine.
 import { readFileSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,6 +35,14 @@ const repo = resolve(rustDir, "..");
 const sdkPath = join(repo, "node_modules/@anthropic-ai/claude-agent-sdk");
 const bundle = readFileSync(join(sdkPath, "sdk.mjs"), "utf8");
 const sdkVersion = JSON.parse(readFileSync(join(sdkPath, "package.json"), "utf8")).version;
+// What the merge's `path.relative` / `path.resolve` and `os.homedir()` see.
+const GOLDEN_CWD = "/work/project";
+const GOLDEN_HOME = "/Users/Golden";
+process.cwd = () => GOLDEN_CWD;
+process.env.HOME = GOLDEN_HOME;
+if (os.homedir() !== GOLDEN_HOME || path.resolve("x") !== `${GOLDEN_CWD}/x`) {
+  throw new Error("couldn't pin the cwd and home dir");
+}
 
 function shape(re, what, haystack = bundle) {
   const m = re.exec(haystack);
@@ -64,17 +79,35 @@ if (!lifted.includes("Cannot use both a settings file path and the sandbox optio
 // elsewhere can't win.
 const isPlainObject = shape(/([\w$]+)\(e\)\?\{\.\.\.e\}:\{\}/, "the plain-object test", lifted)[1];
 const dedupe = shape(/=([\w$]+)\(\[\.\.\.[\w$]+,\.\.\.[\w$]+\]\)/, "the array-union dedupe", lifted)[1];
-const jsonParse = shape(/try\{[\w$]+=([\w$]+)\([\w$]+\)\}catch\{\}/, "the settings JSON.parse", lifted)[1];
+// 0.3.352: `try{o=<parse>(r.trim())}catch{throw Error("Invalid JSON ...")}`.
+const jsonParse = shape(/try\{[\w$]+=([\w$]+)\([\w$]+\.trim\(\)\)\}catch\{throw /, "the settings JSON.parse", lifted)[1];
 const jsonStringify = shape(/\.settings=([\w$]+)\(\{\.\.\.[\w$]+,sandbox:[\w$]+\}\)/, "the settings JSON.stringify", lifted)[1];
+// The module-level names bound by `import{a as b,...}from"path"` / `"os"`,
+// and those of them the slice uses.
+const imported = new Map();
+for (const m of bundle.matchAll(/import\{([^}]*)\}from"(?:node:)?(path|os)";/g)) {
+  for (const spec of m[1].split(",")) {
+    const [name, local = name] = spec.trim().split(/\s+as\s+/);
+    imported.set(local, [m[2], name]);
+  }
+}
+const used = [...new Set([...lifted.matchAll(/(?<![\w$.])[\w$]+(?![\w$])/g)].map((m) => m[0]))].filter((n) => imported.has(n));
+if (!used.some((n) => imported.get(n).join(".") === "path.relative") || !used.some((n) => imported.get(n).join(".") === "os.homedir")) {
+  throw new Error(`the allowRead pruning moved in sdk.mjs ${sdkVersion}; re-derive the extraction`);
+}
+const bindings = used.map((n) => `const ${n} = ${imported.get(n)[0]}.${imported.get(n)[1]};`).join(" ");
 const CZ = new Function(
+  "path",
+  "os",
   [
     lifted,
     oneLiner(isPlainObject),
     oneLiner(dedupe),
     `const ${jsonParse} = (s) => JSON.parse(s); const ${jsonStringify} = (v) => JSON.stringify(v);`,
+    bindings,
     `return ${mergeIntoArgs[1]};`,
   ].join("\n"),
-)();
+)(path, os);
 
 // Inputs are JSON text so `__proto__` keys become own properties, the way
 // they do when JSON reaches the SDK. `args` is `{...extraArgs, settings?}`;
@@ -98,7 +131,7 @@ const cases = [
   ["settings_path_not_closed", { settings: "{ not closed" }, S({ enabled: true })],
   ["settings_empty_string", { settings: "" }, S({ enabled: true })],
   ["settings_unparseable", { settings: "  {bad json}  " }, S({ enabled: true })],
-  ["settings_nbsp_trimmed_but_invalid_json", { settings: "\u00a0{\"a\":1}" }, S({ enabled: true })],
+  ["settings_nbsp_trimmed_then_parsed", { settings: "\u00a0{\"a\":1}" }, S({ enabled: true })],
   ["settings_json_whitespace", { settings: "\n {\"a\":1} \n" }, S({ enabled: true })],
   ["settings_null_extra_arg", { foo: "1", settings: null, bar: null }, S({ enabled: true })],
   ["extra_args_keep_settings_position", { foo: "1", settings: S({ a: 1 }), bar: null }, S({ enabled: true })],
@@ -172,7 +205,7 @@ const cases = [
     S({ credentials: { files: [{ path: "/k", mode: "deny" }] } }),
   ],
   [
-    "fs_disabled_kept_for_credential_allow",
+    "fs_disabled_dropped_for_credential_allow",
     { settings: S({ sandbox: { filesystem: { disabled: true } } }) },
     S({ credentials: { files: [{ path: "/k", mode: "allow" }, "deny"] } }),
   ],
@@ -237,6 +270,155 @@ const cases = [
   ["option_string", {}, '"ab"'],
   ["option_array", {}, S([{ enabled: true }])],
   ["unicode_and_escapes", { settings: S({ s: "\u00e9\n\u001f\"\u2028" }) }, S({ enabled: true })],
+  // SDK 0.3.352: unparseable settings throw, and they're trimmed first.
+  ["settings_trimmed_before_parse", { settings: "\u00a0\ufeff {\"a\":1}\u2028" }, S({ enabled: true })],
+  ["settings_lone_brace_pair_invalid", { settings: "{} }" }, S({ enabled: true })],
+  // What re-enables the filesystem: any `credentials.files`, a standard
+  // credentials preset, or a top-level `default: "deny"`.
+  ["fs_disabled_dropped_by_any_credential_file", { settings: S({ sandbox: { filesystem: { disabled: true } } }) }, S({ credentials: { files: ["~/.aws"] } })],
+  ["fs_disabled_kept_for_empty_credential_files", { settings: S({ sandbox: { filesystem: { disabled: true } } }) }, S({ credentials: { files: [] } })],
+  ["fs_disabled_kept_for_credential_files_object", { settings: S({ sandbox: { filesystem: { disabled: true } } }) }, S({ credentials: { files: { length: 1 } } })],
+  ["fs_disabled_dropped_by_standard_preset", { settings: S({ sandbox: { filesystem: { disabled: true } } }) }, S({ credentials: { preset: "standard" } })],
+  ["fs_disabled_kept_for_other_preset", { settings: S({ sandbox: { filesystem: { disabled: true } } }) }, S({ credentials: { preset: "strict" } })],
+  ["fs_disabled_dropped_by_default_deny", { settings: S({ sandbox: { filesystem: { disabled: true } } }) }, S({ default: "deny" })],
+  // ... which also drops an inherited `default: "allow"`, unless the option
+  // allows by default itself.
+  [
+    "default_allow_dropped",
+    { settings: S({ sandbox: { default: "allow", x: 1, filesystem: { default: "allow", denyRead: ["/a"] } } }) },
+    S({ filesystem: { denyWrite: ["/w"] } }),
+  ],
+  ["default_allow_kept_without_fs_option", { settings: S({ sandbox: { default: "allow", filesystem: { default: "allow" } } }) }, S({ network: {} })],
+  ["default_allow_kept_for_option_allow", { settings: S({ sandbox: { filesystem: { default: "allow" } } }) }, S({ default: "allow", filesystem: {} })],
+  ["default_allow_kept_for_fs_option_allow", { settings: S({ sandbox: { default: "allow", filesystem: { default: "allow" } } }) }, S({ filesystem: { default: "allow" } })],
+  ["default_fs_null_falls_back", { settings: S({ sandbox: { default: "allow", filesystem: { default: "allow" } } }) }, S({ default: "allow", filesystem: { default: null } })],
+  ["default_fs_deny_over_allow", { settings: S({ sandbox: { filesystem: { default: "allow" } } }) }, S({ default: "allow", filesystem: { default: "deny" } })],
+  ["default_option_deny_replaces", { settings: S({ sandbox: { default: "allow" } }) }, S({ default: "deny" })],
+  ["default_not_object_fs", { settings: S({ sandbox: { default: "allow", filesystem: "allow" } }) }, S({ credentials: { preset: "standard" } })],
+  // `allowRead` entries a `denyRead` of the option covers are pruned:
+  // case-folded, `~` expanded, `/**` cut, globs up to their segment.
+  [
+    "allow_read_pruned_by_deny_read",
+    {
+      settings: S({
+        sandbox: {
+          filesystem: {
+            allowRead: [
+              "/Users/Golden/proj",
+              "/USERS/golden/proj/sub",
+              "~/proj/sub/**",
+              "~",
+              "~other/x",
+              "/Users/Golden",
+              "/Users/Golden/*",
+              "/Users/Golden/pro*",
+              "/Users/Golden/other/*.txt",
+              "/etc/passwd",
+              "  /etc/passwd",
+              "/etc/passwd  ",
+              "/etc/**",
+              "/etc/*",
+              "/var/log/[a-z]*/x",
+              "relative/path",
+              "./x",
+              "*.txt",
+              "/work/project/secret/../ok",
+              "/work/project",
+              "/work/**",
+              "/work/*",
+              "\\server\\share\\**",
+              7,
+              null,
+              { path: "/etc" },
+            ],
+            denyWrite: ["/w"],
+          },
+        },
+      }),
+    },
+    S({ filesystem: { denyRead: ["~/proj", "/etc/passwd", 3, "secret", " /Var/Log/nginx "] } }),
+  ],
+  [
+    "allow_read_kept_when_option_sets_allow_read",
+    { settings: S({ sandbox: { filesystem: { allowRead: ["/etc/passwd", "rel"] } } }) },
+    S({ filesystem: { denyRead: ["/etc"], allowRead: null } }),
+  ],
+  [
+    "allow_read_relative_dropped_by_any_deny",
+    { settings: S({ sandbox: { filesystem: { allowRead: ["rel", "/abs", ""] } } }) },
+    S({ filesystem: { denyRead: ["/nowhere"] } }),
+  ],
+  [
+    "allow_read_kept_for_empty_deny_read",
+    { settings: S({ sandbox: { filesystem: { allowRead: ["rel", "/abs"] } } }) },
+    S({ filesystem: { denyRead: [] } }),
+  ],
+  [
+    "allow_read_kept_for_non_string_deny_read",
+    { settings: S({ sandbox: { filesystem: { allowRead: ["rel", "/abs"] } } }) },
+    S({ filesystem: { denyRead: [1, null] } }),
+  ],
+  [
+    "allow_read_kept_for_deny_read_string",
+    { settings: S({ sandbox: { filesystem: { allowRead: ["rel"] } } }) },
+    S({ filesystem: { denyRead: "/etc" } }),
+  ],
+  [
+    "allow_read_not_array",
+    { settings: S({ sandbox: { filesystem: { allowRead: "/etc/passwd" } } }) },
+    S({ filesystem: { denyRead: ["/etc"] } }),
+  ],
+  [
+    "allow_read_unicode_case",
+    { settings: S({ sandbox: { filesystem: { allowRead: ["/D\u00c9P\u00d4T/\u03a3\u0391\u03a3", "/\u0130stanbul/x", "/dep\u00f4t"] } } }) },
+    S({ filesystem: { denyRead: ["/d\u00e9p\u00f4t/\u03c3\u03b1\u03c2", "/i\u0307stanbul"] } }),
+  ],
+  [
+    "deny_read_root_prunes_absolute",
+    { settings: S({ sandbox: { filesystem: { allowRead: ["/a", "/", "/a/*", "x"] } } }) },
+    S({ filesystem: { denyRead: ["/"] } }),
+  ],
+  [
+    "deny_read_glob_inside_allow",
+    { settings: S({ sandbox: { filesystem: { allowRead: ["/data/*", "/data", "/data/x?", "/da*/y"] } } }) },
+    S({ filesystem: { denyRead: ["/data/secret/*.key", "/data/x1"] } }),
+  ],
+  // Read / write network keys restrict domains too, and `trustGitOverSsh`
+  // is dropped with the proxy ports.
+  [
+    "proxy_ports_dropped_by_read_write_key",
+    { settings: S({ sandbox: { network: { httpProxyPort: 1, socksProxyPort: 2, trustGitOverSsh: true, x: 3 } } }) },
+    S({ network: { askRead: ["a.com"] } }),
+  ],
+  [
+    "proxy_ports_dropped_by_write_key_null",
+    { settings: S({ sandbox: { network: { httpProxyPort: 1, trustGitOverSsh: false } } }) },
+    S({ network: { denyWrite: null } }),
+  ],
+  [
+    "read_write_key_must_end_the_name",
+    { settings: S({ sandbox: { network: { httpProxyPort: 1, trustGitOverSsh: true } } }) },
+    S({ network: { readOnly: true, Writer: 1, read: 1 } }),
+  ],
+  [
+    "trust_git_over_ssh_set_by_option_survives",
+    { settings: S({ sandbox: { network: { httpProxyPort: 1, trustGitOverSsh: true } } }) },
+    S({ network: { allowedDomains: ["a.com"], trustGitOverSsh: false } }),
+  ],
+  [
+    "network_option_not_object",
+    { settings: S({ sandbox: { network: { httpProxyPort: 1, trustGitOverSsh: true } } }) },
+    S({ network: "allRead" }),
+  ],
+  [
+    "network_read_write_unions",
+    {
+      settings: S({
+        sandbox: { network: { askRead: ["a", "b"], askWrite: ["w"], denyRead: ["r"], denyWrite: ["x"], allowRead: ["k"] } },
+      }),
+    },
+    S({ network: { askRead: ["b", "c"], askWrite: ["w2"], denyRead: ["r", "r2"], denyWrite: ["x"], allowRead: ["k2"] } }),
+  ],
 ];
 
 const out = cases.map(([name, args, sandboxJson]) => {
@@ -251,5 +433,5 @@ const out = cases.map(([name, args, sandboxJson]) => {
 });
 
 const file = join(rustDir, "crates/claudius-agent/tests/fixtures/sandbox_merge.json");
-writeFileSync(file, JSON.stringify({ sdkVersion, cases: out }, null, 2) + "\n");
+writeFileSync(file, JSON.stringify({ sdkVersion, cwd: GOLDEN_CWD, home: GOLDEN_HOME, cases: out }, null, 2) + "\n");
 console.log(`wrote ${out.length} cases to ${file}`);

@@ -107,6 +107,13 @@ const CEILING_INPUTS = [
   "1_000_000", "1_000,000", "1000_000", "12_34", "+1_000", "-1_000", "99999999999999999999", "1".repeat(40),
   "1_000_000_000_000_000_000_000_000_000", "1_000_000_000_000_000_000_000_000_0000", "\t42\n", "\u00a042", "4 2",
   "1e", "1e+", "e5", ".e1", "1.e", "+.5e1", "-.5e-1", "1e3x", "1_00", "1__000", "_1_000",
+  // SDK 0.3.352: `<n>k` is thousands (rounded), and a duration with a unit
+  // is no number at all.
+  "5k", "5K", " 7k ", "0k", "0.5k", "1.5k", "1.25k", "1.0004k", "1.0005k", "2.0005k", "1.4999k", "0.0004k", "0.0005k",
+  ".5k", "5.k", "+5k", "-5k", "5 k", "5kk", "5kb", "k", "1_000k", "1e3k", "1,5k", `${"9".repeat(400)}k`,
+  `${"1".repeat(40)}k`, "5\u00a0k", "5s", "5S", "5m", "5h", "5d", "5 s", "5  s", "10sec", "10secs", "10second",
+  "10seconds", "10SECONDS", "5min", "5mins", "5minute", "5minutes", "2hr", "2hrs", "2hour", "2hours", "1.5h",
+  "1.h", "0s", "05s", "0.5s", "5ms", "5w", "5y", "5hour", "5hrss", "5\u00a0s", "\u00a05s", "+5s", "5sec5",
 ];
 
 function buildFake() {
@@ -119,21 +126,23 @@ function buildFake() {
 }
 
 /**
- * The SDK's env integer parser (0.3.299 `Ic`, 0.3.312 `fu`, 0.3.327 `Td`)
- * and the run-end ceiling rule, lifted out of sdk.mjs. Minification renames
- * them on every bump, so anchor on the code's shape instead: the parser is
- * the function that trims `String(e)` and falls back to `parseInt(t, 10)`,
- * sitting right after its helper. Up to 0.3.312 the three regexes that
- * helper tests are a `var` right before it; since 0.3.327 they're declared
- * right after the parser and set in a lazy bundler init
+ * The SDK's env integer parser (0.3.299 `Ic`, 0.3.312 `fu`, 0.3.327 `Td`,
+ * 0.3.352 `Ep`) and the run-end ceiling rule, lifted out of sdk.mjs.
+ * Minification renames them on every bump, so anchor on the code's shape
+ * instead: the parser is the function that trims `String(e)` and falls back
+ * to `parseInt(t, 10)`, sitting right after its helper. Since 0.3.352 it
+ * first tries its own regexes (`if(<re>.test(t))return <value>;`: a `k`
+ * suffix is thousands, a duration with a unit is `NaN`). Up to 0.3.312 the
+ * regexes the helper tests are a `var` right before it; since 0.3.327
+ * they're declared right after the parser and set in a lazy bundler init
  * (`var A,B,C;var I=V(()=>{A=/../,B=/../,C=/../g});`), which is lifted back
  * into a plain `var`.
  */
 function sdkCeiling() {
   const src = readFileSync(sdkFile, "utf8");
-  const parser = /function ([\w$]+)\(e\)\{let t=String\(e\)\.trim\(\);return ([\w$]+)\(t\)\?\?parseInt\(t,10\)\}/.exec(src);
+  const parser = /function ([\w$]+)\(e\)\{let t=String\(e\)\.trim\(\);((?:if\([\w$]+\.test\(t\)\)return [^;]+;)*)return ([\w$]+)\(t\)\?\?parseInt\(t,10\)\}/.exec(src);
   if (!parser) throw new Error("the env integer parser moved in sdk.mjs; re-derive the extraction");
-  const [tail, outer, inner] = parser;
+  const [tail, outer, , inner] = parser;
   const end = parser.index + tail.length;
   const fns = src.indexOf(`function ${inner}(e){`);
   let start = src.lastIndexOf("var ", fns);
@@ -148,7 +157,7 @@ function sdkCeiling() {
     start = fns;
     code = `var ${lazy[2]};${src.slice(fns, end)}`;
   }
-  if (start < 0 || code.length > 600 || !/\[eE\]\[\+-\]\?/.test(code) || !code.includes("\\u202F")) {
+  if (start < 0 || code.length > 1000 || !/\[eE\]\[\+-\]\?/.test(code) || !code.includes("\\u202F")) {
     throw new Error(`the ${outer}/${inner} parser's regexes moved in sdk.mjs; re-derive the extraction`);
   }
   // `<ceiling> = Number.isFinite(<parsed>) && <parsed> >= 0 ? <parsed> : <default>`.

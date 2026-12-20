@@ -2,9 +2,10 @@
 //! merge, lifted from `sdk.mjs` and run over edge cases by
 //! `rust/scripts/sandbox-merge-golden.mjs`. Every case must produce the same
 //! flag map (order included) and byte-identical `--settings` JSON, or the
-//! same error.
+//! same error. The recorder pins `process.cwd()` and `os.homedir()`, which
+//! the `allowRead` pruning reads; the replay passes the same two.
 
-use claudius_agent::sandbox::merge_into_args;
+use claudius_agent::sandbox::merge_into_args_with;
 use indexmap::IndexMap;
 use serde_json::Value;
 
@@ -24,12 +25,14 @@ fn sandbox_merge_matches_the_sdk() {
     .unwrap();
     let fixture: Value = serde_json::from_str(&raw).unwrap();
     let cases = fixture["cases"].as_array().unwrap();
-    assert!(cases.len() >= 40, "fixture lost cases");
+    assert!(cases.len() >= 77, "fixture lost cases");
+    let cwd = fixture["cwd"].as_str().unwrap();
+    let home = fixture["home"].as_str().unwrap();
     let mut failures = Vec::new();
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let mut args = flag_map(&case["args"]);
-        let got = merge_into_args(&mut args, &case["sandbox"]);
+        let got = merge_into_args_with(&mut args, &case["sandbox"], cwd, home);
         let expected = &case["result"];
         match (got, expected.get("error")) {
             (Ok(()), None) => {

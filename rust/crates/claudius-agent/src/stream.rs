@@ -10,53 +10,101 @@ use crate::redact::redact;
 /// buffer is trimmed back to this once it passes twice as much.
 pub(crate) const STDERR_TAIL_UNITS: usize = 2048;
 
-/// `readline` line splitting over raw bytes. Lines end at `\n`, `\r\n` or a
-/// bare `\r`, and a `\r\n` split across two reads is still one ending. Each
-/// line is decoded as UTF-8 with replacement characters. The separators are
-/// ASCII, so splitting before decoding gives the same lines as Node's
-/// decode-then-split.
-#[derive(Default)]
+/// The longest stdout line the SDK's transport passes on, in bytes with its
+/// `\n` (`ddt`, 500 MiB); a longer one is dropped whole.
+pub(crate) const MAX_LINE_BYTES: usize = 524_288_000;
+
+/// How the SDK's `ProcessTransport` reads stdout (0.3.352): through `JM`,
+/// which passes on only whole `\n`-terminated lines, dropping one longer
+/// than [`MAX_LINE_BYTES`] and whatever is left unterminated at the end;
+/// then `readline`, which splits what it gets at `\n`, `\r\n` or a bare
+/// `\r`. So a bare `\r` still ends a line, but only once a `\n` follows
+/// somewhere. Each line is decoded as UTF-8 with replacement characters. The
+/// separators are ASCII, so splitting before decoding gives the same lines
+/// as Node's decode-then-split.
 pub(crate) struct LineSplitter {
-    buf: Vec<u8>,
-    /// The last chunk ended in `\r`, so a leading `\n` in the next chunk
-    /// belongs to it.
-    skip_lf: bool,
+    /// `held`: the bytes since the last `\n` (none once past the limit).
+    held: Vec<u8>,
+    /// `lineBytes`: how many there were, counted past the limit too.
+    line_bytes: usize,
+    max_line_bytes: usize,
+}
+
+impl Default for LineSplitter {
+    fn default() -> Self {
+        Self::with_max_line_bytes(MAX_LINE_BYTES)
+    }
 }
 
 impl LineSplitter {
-    pub(crate) fn push(&mut self, chunk: &[u8], emit: &mut impl FnMut(String)) {
-        let mut i = 0;
-        if std::mem::take(&mut self.skip_lf) && chunk.first() == Some(&b'\n') {
-            i = 1;
+    pub(crate) fn with_max_line_bytes(max_line_bytes: usize) -> Self {
+        LineSplitter {
+            held: Vec::new(),
+            line_bytes: 0,
+            max_line_bytes,
         }
-        let mut start = i;
-        while i < chunk.len() {
-            let b = chunk[i];
+    }
+
+    pub(crate) fn push(&mut self, chunk: &[u8], emit: &mut impl FnMut(String)) {
+        let mut rest = chunk;
+        while let Some(i) = rest.iter().position(|&b| b == b'\n') {
+            self.hold(&rest[..=i]);
+            self.pass_on_held_line(emit);
+            rest = &rest[i + 1..];
+        }
+        self.hold(rest);
+    }
+
+    /// End of input: an unterminated last line is dropped (`_flush`).
+    pub(crate) fn finish(&mut self) {
+        if self.line_bytes > 0 {
+            tracing::debug!(
+                "dropped the last {} bytes of Claude Code's output because they didn't end with a newline",
+                self.line_bytes
+            );
+        }
+        self.held.clear();
+        self.line_bytes = 0;
+    }
+
+    fn hold(&mut self, piece: &[u8]) {
+        self.line_bytes += piece.len();
+        if self.line_bytes > self.max_line_bytes {
+            self.held = Vec::new();
+        } else {
+            self.held.extend_from_slice(piece);
+        }
+    }
+
+    /// A whole line reached `readline`, unless it was over the limit.
+    fn pass_on_held_line(&mut self, emit: &mut impl FnMut(String)) {
+        if self.line_bytes > self.max_line_bytes {
+            tracing::debug!(
+                "dropped a message from Claude Code because its {} bytes are over the limit of {}",
+                self.line_bytes,
+                self.max_line_bytes
+            );
+        }
+        let held = std::mem::take(&mut self.held);
+        let mut start = 0;
+        let mut i = 0;
+        while i < held.len() {
+            let b = held[i];
             i += 1;
             if b != b'\n' && b != b'\r' {
                 continue;
             }
-            self.buf.extend_from_slice(&chunk[start..i - 1]);
-            emit(String::from_utf8_lossy(&self.buf).into_owned());
-            self.buf.clear();
-            if b == b'\r' {
-                match chunk.get(i) {
-                    Some(b'\n') => i += 1,
-                    Some(_) => {}
-                    None => self.skip_lf = true,
-                }
+            emit(String::from_utf8_lossy(&held[start..i - 1]).into_owned());
+            if b == b'\r' && held.get(i) == Some(&b'\n') {
+                i += 1;
             }
             start = i;
         }
-        self.buf.extend_from_slice(&chunk[start..]);
-    }
-
-    /// End of input: an unterminated last line still counts.
-    pub(crate) fn finish(&mut self, emit: &mut impl FnMut(String)) {
-        if !self.buf.is_empty() {
-            emit(String::from_utf8_lossy(&self.buf).into_owned());
-            self.buf.clear();
-        }
+        // What `readline` got ended with `\n`, so nothing is left over.
+        debug_assert_eq!(start, held.len());
+        self.held = held;
+        self.held.clear();
+        self.line_bytes = 0;
     }
 }
 
@@ -131,28 +179,52 @@ mod tests {
     use super::*;
 
     fn split(chunks: &[&[u8]]) -> Vec<String> {
-        let mut s = LineSplitter::default();
+        split_max(chunks, MAX_LINE_BYTES)
+    }
+
+    fn split_max(chunks: &[&[u8]], max: usize) -> Vec<String> {
+        let mut s = LineSplitter::with_max_line_bytes(max);
         let mut lines = Vec::new();
         for c in chunks {
             s.push(c, &mut |l| lines.push(l));
         }
-        s.finish(&mut |l| lines.push(l));
+        s.finish();
         lines
     }
 
     #[test]
     fn lines_end_at_lf_crlf_and_bare_cr() {
-        assert_eq!(split(&[b"a\nb\r\nc\rd"]), ["a", "b", "c", "d"]);
+        assert_eq!(split(&[b"a\nb\r\nc\rd\n"]), ["a", "b", "c", "d"]);
         assert_eq!(split(&[b"a\r\r\nb\n\n"]), ["a", "", "b", ""]);
-        // A `\r\n` split across reads is one ending, but only right at the
-        // chunk boundary.
+        // A `\r\n` split across reads is one ending.
         assert_eq!(split(&[b"a\r", b"\nb\n"]), ["a", "b"]);
         assert_eq!(split(&[b"a\r", b"b\n"]), ["a", "b"]);
-        assert_eq!(split(&[b"a\r", b"", b"\nb"]), ["a", "", "b"]);
+        assert_eq!(split(&[b"a\r", b"", b"\nb\n"]), ["a", "b"]);
         assert_eq!(split(&[b"a\r", b"\n", b"\n"]), ["a", ""]);
         assert_eq!(split(&[b"ab", b"c\n"]), ["abc"]);
         assert_eq!(split(&[b"\n"]), [""]);
         assert!(split(&[b""]).is_empty());
+    }
+
+    #[test]
+    fn only_newline_terminated_lines_are_passed_on() {
+        // SDK 0.3.352: the unterminated rest is dropped, and a bare `\r`
+        // only ends a line once a `\n` follows.
+        assert_eq!(split(&[b"a\nb"]), ["a"]);
+        assert_eq!(split(&[b"a\nb\r"]), ["a"]);
+        assert_eq!(split(&[b"a\rb"]), Vec::<String>::new());
+        assert_eq!(split(&[b"a\rb", b"c\rd"]), Vec::<String>::new());
+        assert_eq!(split(&[b"a\rb", b"c\nd"]), ["a", "bc"]);
+    }
+
+    #[test]
+    fn lines_over_the_limit_are_dropped_whole() {
+        // The limit counts the `\n`; `\r` doesn't end a line for it.
+        assert_eq!(split_max(&[b"abc\nabcd\nab\n"], 4), ["abc", "ab"]);
+        assert_eq!(split_max(&[b"ab", b"cd", b"\nx\n"], 4), ["x"]);
+        assert_eq!(split_max(&[b"a\rbcd\ny\n"], 4), ["y"]);
+        assert_eq!(split_max(&[b"a\rb\n"], 4), ["a", "b"]);
+        assert!(split_max(&[b"abcdef"], 4).is_empty());
     }
 
     #[test]
@@ -162,7 +234,7 @@ mod tests {
             split(&[b"a\xffb\xc3(\xf0\x9f\x98\n"]),
             ["a\u{fffd}b\u{fffd}(\u{fffd}"]
         );
-        assert_eq!(split(&[b"\xc3\n\xa9"]), ["\u{fffd}", "\u{fffd}"]);
+        assert_eq!(split(&[b"\xc3\n\xa9\n"]), ["\u{fffd}", "\u{fffd}"]);
     }
 
     #[test]

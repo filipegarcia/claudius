@@ -207,16 +207,25 @@ pub fn parse_int(s: &str) -> f64 {
     if neg { -x } else { x }
 }
 
-/// The SDK's integer env parser (`Ic` over `dS`): the trimmed text, if at
-/// most 32 UTF-16 units long, may be scientific notation (an integer value,
-/// else `NaN`) or digits grouped in threes by one repeated separator (`_`,
-/// `,`, NBSP, NNBSP or space); otherwise it's `parseInt(text, 10)`. `None`
-/// is an unset variable, which parses as `parseInt("undefined")`: `NaN`.
+/// The SDK's integer env parser (0.3.352 `Ep` over `dO`) on the trimmed
+/// text: digits with an optional fraction and a `k` / `K` suffix are
+/// thousands, rounded; a duration with a unit (`5s`, `10 minutes`, `2hrs`)
+/// is `NaN`. Otherwise, if at most 32 UTF-16 units long, it may be
+/// scientific notation (an integer value, else `NaN`) or digits grouped in
+/// threes by one repeated separator (`_`, `,`, NBSP, NNBSP or space); else
+/// it's `parseInt(text, 10)`. `None` is an unset variable, which parses as
+/// `parseInt("undefined")`: `NaN`.
 pub fn env_int(raw: Option<&str>) -> f64 {
     let Some(raw) = raw else {
         return f64::NAN;
     };
     let t = trim(raw);
+    if let Some(n) = thousands(t) {
+        return n;
+    }
+    if is_duration(t) {
+        return f64::NAN;
+    }
     if t.encode_utf16().count() <= 32 {
         if is_scientific(t) {
             let x: f64 = t.parse().expect("scientific notation parses");
@@ -231,6 +240,68 @@ pub fn env_int(raw: Option<&str>) -> f64 {
         }
     }
     parse_int(t)
+}
+
+/// The length of the run of ASCII digits `s` starts with.
+fn leading_digits(s: &str) -> usize {
+    s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len()
+}
+
+/// `/^\d+(\.\d+)?$/`
+fn is_decimal(s: &str) -> bool {
+    let int = leading_digits(s);
+    match &s[int..] {
+        "" => int > 0,
+        rest => {
+            let frac = rest.strip_prefix('.').unwrap_or("");
+            int > 0 && !frac.is_empty() && leading_digits(frac) == frac.len()
+        }
+    }
+}
+
+/// `/^\d+(\.\d+)?k$/i.test(t)`: `Math.round(parseFloat(t) * 1000)`.
+fn thousands(t: &str) -> Option<f64> {
+    let n = t.strip_suffix(['k', 'K']).filter(|n| is_decimal(n))?;
+    let x: f64 = n.parse().expect("a decimal parses");
+    // `Math.round` rounds halves up; `round` rounds them away from zero,
+    // the same for the non-negative values here.
+    Some((x * 1000.0).round())
+}
+
+/// `/^[1-9]\d*(\.\d+)? ?(s|m|h|d|sec(ond)?s?|min(ute)?s?|h(ou)?rs?)$/i`:
+/// a number, an optional space and a time unit. The non-unicode `i` flag
+/// folds ASCII letters only.
+fn is_duration(t: &str) -> bool {
+    if !t.starts_with(|c: char| ('1'..='9').contains(&c)) {
+        return false;
+    }
+    let mut rest = &t[leading_digits(t)..];
+    if let Some(frac) = rest.strip_prefix('.') {
+        let n = leading_digits(frac);
+        if n == 0 {
+            return false;
+        }
+        rest = &frac[n..];
+    }
+    let unit = rest.strip_prefix(' ').unwrap_or(rest).to_ascii_lowercase();
+    matches!(
+        unit.as_str(),
+        "s" | "m"
+            | "h"
+            | "d"
+            | "sec"
+            | "secs"
+            | "second"
+            | "seconds"
+            | "min"
+            | "mins"
+            | "minute"
+            | "minutes"
+            | "hr"
+            | "hrs"
+            | "hour"
+            | "hours"
+    )
 }
 
 /// `/^[+-]?(\d+(\.\d*)?|\.\d+)[eE][+-]?\d+$/`
@@ -1076,5 +1147,63 @@ mod tests {
                 json!(null)
             ]
         );
+    }
+
+    #[test]
+    fn env_int_reads_thousands_and_refuses_durations() {
+        // SDK 0.3.352 `Ep` (node 22): `<n>k` is `Math.round(n * 1000)`.
+        for (raw, want) in [
+            ("5k", 5000.0),
+            ("5K", 5000.0),
+            (" 7k ", 7000.0),
+            ("1.5k", 1500.0),
+            ("1.0004k", 1000.0),
+            ("1.0005k", 1001.0),
+            ("0.0005k", 1.0),
+            // No sign, no bare fraction: `parseInt` takes over.
+            ("+5k", 5.0),
+            ("5.k", 5.0),
+            ("5 k", 5.0),
+            ("1e3k", 1.0),
+        ] {
+            assert_eq!(env_int(Some(raw)), want, "{raw:?}");
+        }
+        assert_eq!(env_int(Some("-5k")), -5.0);
+        assert!(env_int(Some(".5k")).is_nan());
+        assert_eq!(
+            env_int(Some(&format!("{}k", "9".repeat(400)))),
+            f64::INFINITY
+        );
+        // A number with a time unit is no number at all.
+        for raw in [
+            "5s",
+            "5S",
+            "5 s",
+            "10sec",
+            "10SECONDS",
+            "5mins",
+            "5minute",
+            "2hr",
+            "2hrs",
+            "2hour",
+            "1.5h",
+            "5d",
+        ] {
+            assert!(env_int(Some(raw)).is_nan(), "{raw:?}");
+        }
+        // ... when it starts with 1-9, has at most one space and a whole
+        // unit (ASCII case only).
+        for (raw, want) in [
+            ("0s", 0.0),
+            ("05s", 5.0),
+            ("5  s", 5.0),
+            ("5ms", 5.0),
+            ("5hrss", 5.0),
+            ("1.h", 1.0),
+            ("5\u{a0}s", 5.0),
+            ("5\u{17f}", 5.0),
+        ] {
+            assert_eq!(env_int(Some(raw)), want, "{raw:?}");
+        }
     }
 }

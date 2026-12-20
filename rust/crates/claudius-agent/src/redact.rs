@@ -3,8 +3,9 @@
 //! CLI's stderr in an exit error (`formatStderrTail`), and the stderr buffer
 //! each time it's trimmed.
 //!
-//! [`SDK_PATTERNS`] holds the SDK's patterns verbatim (`[...pVe, ...fVe]` in
-//! sdk.mjs, as JS regex sources). [`translate`] turns each into `fancy-regex`
+//! [`SDK_PATTERNS`] holds the SDK's patterns verbatim (0.3.352 `qu`'s
+//! `[S_.bearer, m$, u$, Kce, ...Wce, ...Vce]` in sdk.mjs, as JS regex
+//! sources). [`translate`] turns each into `fancy-regex`
 //! syntax with JS semantics: `\b`, `\w` and `\d` are ASCII-only, `\s` is JS
 //! whitespace, and the non-unicode `i` flag folds ASCII letters only (so no
 //! `ſ` for `s` or Kelvin sign for `k`). The patterns are fixed. Nothing here
@@ -17,7 +18,30 @@ use fancy_regex::Regex;
 
 /// `[source, flags, replacement]` for each pattern `up()` applies, in order.
 /// `tests/redact_golden.rs` fails when the installed SDK's list differs.
-pub const SDK_PATTERNS: [[&str; 3]; 18] = [
+/// Since 0.3.352 it starts with the bearer pattern, GitHub tokens wrapping a
+/// JWT, `sk-ant-` keys and the JWT left behind a `<token>`, before the
+/// earlier list (which repeats the bearer and `sk-ant-` patterns).
+pub const SDK_PATTERNS: [[&str; 3]; 22] = [
+    [
+        r"\bBearer\s+(?=[A-Za-z0-9._~+/=-](?:[A-Za-z0-9._~+/=-]|%[0-9A-Fa-f]{2}){7})[A-Za-z0-9._~+/=-](?:[A-Za-z0-9._~+/=-]+|%[0-9A-Fa-f]{2})*",
+        "gi",
+        "Bearer <token>",
+    ],
+    [
+        r"gh[opusr]_(?:[0-9A-Za-z]{1,20}(?:\.[0-9A-Za-z]{1,20})?_)?eyJ[A-Za-z0-9_-]{16,256}(?:\.[A-Za-z0-9_-]{10}[A-Za-z0-9_-]*\.(?:[A-Za-z0-9]|_(?!arn:)|-(?!----|arn:)){10,1024}|\.eyJ(?:[A-Za-z0-9]|_(?!arn:)|-(?!----|arn:)){10,1024})",
+        "g",
+        "<token>",
+    ],
+    [
+        r"(?:\bsk-ant-[A-Za-z0-9_-]{8,}|sk-ant-(?=[A-Za-z0-9_-]{0,64}?(?=[A-Za-z0-9]{8})(?=[A-Za-z0-9]{0,64}[0-9])(?=[A-Za-z0-9]{0,64}[A-Za-z]))[A-Za-z0-9_-]{8,})",
+        "g",
+        "<token>",
+    ],
+    [
+        r"<token>(?=\.eyJ)(?:\.[A-Za-z0-9_-]{10}[A-Za-z0-9_-]*\.(?:[A-Za-z0-9]|_(?!arn:)|-(?!----|arn:)){10,1024}|\.eyJ(?:[A-Za-z0-9]|_(?!arn:)|-(?!----|arn:)){10,1024})",
+        "g",
+        "<token>",
+    ],
     [
         r"\bBearer\s+(?=[A-Za-z0-9._~+/=-](?:[A-Za-z0-9._~+/=-]|%[0-9A-Fa-f]{2}){7})[A-Za-z0-9._~+/=-](?:[A-Za-z0-9._~+/=-]+|%[0-9A-Fa-f]{2})*",
         "gi",
@@ -237,6 +261,9 @@ pub fn translate(source: &str, flags: &str) -> String {
             c if fold && c.is_ascii_alphabetic() => {
                 out.push_str(&class(&[(c, c)], &[], false, true))
             }
+            // A literal `>` (0.3.352's `<token>(?=…)`), escaped so it can't
+            // close a named group JS wouldn't have.
+            '>' => push_literal(&mut out, c),
             // Group syntax, quantifiers, alternation and anchors read the
             // same in both dialects; letters and digits are literals.
             c if c.is_ascii_alphanumeric() || "()?:=!<|*+{},^$-_%/~ \"'#&;@`".contains(c) => {

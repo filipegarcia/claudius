@@ -2,10 +2,15 @@
 //! `rust/scripts/reader-golden.mjs` from the real TS SDK) against
 //! [`Query::spawn_prompt`]. Each case is one scripted single-user turn. The
 //! messages yielded, the error the stream ends with, and
-//! `supported_commands()` once it's over must all match. That covers the
-//! reader's `sdk_host_only` drop, the error-result swap for exit errors,
-//! `commands_changed`, and the transport's decoding, line splitting, stderr
-//! tail and signal names.
+//! `supported_commands()` once it's over must all match, and so must what
+//! the SDK sets on that error (`errorProps`: [`ErrorResult`]'s fields and
+//! [`QueryHandle::resume_failed`]). That covers the reader's `sdk_host_only`
+//! drop, the error-result swap for exit errors, its throw on a line that
+//! isn't an object, `commands_changed`, and the transport's decoding, line
+//! splitting, stderr tail and signal names.
+//!
+//! [`ErrorResult`]: claudius_agent::ErrorResult
+//! [`QueryHandle::resume_failed`]: claudius_agent::QueryHandle::resume_failed
 
 #[path = "support/test_bins.rs"]
 mod test_bins;
@@ -13,8 +18,8 @@ mod test_bins;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use claudius_agent::{Options, Query, js};
-use serde_json::{Value, json};
+use claudius_agent::{AgentError, Options, Query, js};
+use serde_json::{Map, Value, json};
 
 fn fixture() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/reader_golden.json");
@@ -65,6 +70,7 @@ async fn replay(case: Value) -> (String, Vec<String>) {
     let mut q = Query::spawn_prompt("go", opts).await.unwrap();
     let mut yielded = Vec::new();
     let mut error = Value::Null;
+    let mut error_props = Value::Null;
     loop {
         match tokio::time::timeout(Duration::from_secs(20), q.next())
             .await
@@ -74,6 +80,10 @@ async fn replay(case: Value) -> (String, Vec<String>) {
             Some(Ok(m)) => yielded.push(describe(&m)),
             Some(Err(e)) => {
                 error = json!(e.to_string());
+                let props = error_props_of(&e, q.handle().resume_failed());
+                if !props.is_empty() {
+                    error_props = Value::Object(props);
+                }
                 // The stream ends with its error.
                 assert!(q.next().await.is_none(), "{name}: more after the error");
                 break;
@@ -93,8 +103,42 @@ async fn replay(case: Value) -> (String, Vec<String>) {
     };
     check("yielded", &case["yielded"], json!(yielded));
     check("error", &case["error"], error);
+    check(
+        "errorProps",
+        case.get("errorProps").unwrap_or(&Value::Null),
+        error_props,
+    );
     check("supportedCommands()", &case["commands"], commands);
     (name, failures)
+}
+
+/// The recorder's `errorProps`: what the SDK set on the error, in its
+/// `ERROR_PROPS` order.
+fn error_props_of(e: &AgentError, resume_failed: bool) -> Map<String, Value> {
+    let mut props = Map::new();
+    if let AgentError::ErrorResult(r) = e {
+        let fields = [
+            ("apiError", r.api_error.clone()),
+            ("apiErrorCode", r.api_error_code.clone()),
+            (
+                "startupFailureReason",
+                r.startup_failure_reason.clone().map(Value::String),
+            ),
+            (
+                "startupFailureLabelLength",
+                r.startup_failure_label_length.clone(),
+            ),
+        ];
+        for (k, v) in fields {
+            if let Some(v) = v {
+                props.insert(k.into(), v);
+            }
+        }
+    }
+    if resume_failed {
+        props.insert("resumeFailed".into(), Value::Bool(true));
+    }
+    props
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -107,7 +151,8 @@ async fn reader_matches_the_sdk() {
         .filter(|c| c["os"].as_str().is_none_or(|os| os == std::env::consts::OS))
         .cloned()
         .collect();
-    assert!(cases.len() >= 40, "fixture has only {} cases", cases.len());
+    // 85 recorded, one of them macOS-only.
+    assert!(cases.len() >= 84, "fixture has only {} cases", cases.len());
     let runs = cases
         .into_iter()
         .map(|c| tokio::spawn(replay(c)))
