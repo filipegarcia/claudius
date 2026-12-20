@@ -6,6 +6,8 @@
 //! not resolve captures, helper returns, macros or runtime containment.
 //! Editor diagnostics on stderr describe direct receiver chains only. A
 //! readonly editor can still take focus. Keep its wrapper status in the TSV.
+//! Tab stop diagnostics name the enclosing function for false and dynamic
+//! arguments. A setter in a conditional builder may run only in some states.
 //! All cfg branches are included except plain #[cfg(test)] modules.
 use std::{collections::BTreeMap, fs, path::Path};
 use syn::{
@@ -27,6 +29,8 @@ struct EditorOptions {
 
 #[derive(Default)]
 struct Audit {
+    function: Option<syn::Ident>,
+    stops: Vec<(usize, String, &'static str)>,
     uses: BTreeMap<String, Context>,
     editor: EditorOptions,
     editors: Vec<(usize, EditorOptions)>,
@@ -92,6 +96,24 @@ impl Audit {
 }
 
 impl<'ast> Visit<'ast> for Audit {
+    fn visit_trait_item_fn(&mut self, f: &'ast syn::TraitItemFn) {
+        let outer = self.function.replace(f.sig.ident.clone());
+        syn::visit::visit_trait_item_fn(self, f);
+        self.function = outer;
+    }
+
+    fn visit_impl_item_fn(&mut self, f: &'ast syn::ImplItemFn) {
+        let outer = self.function.replace(f.sig.ident.clone());
+        syn::visit::visit_impl_item_fn(self, f);
+        self.function = outer;
+    }
+
+    fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
+        let outer = self.function.replace(f.sig.ident.clone());
+        syn::visit::visit_item_fn(self, f);
+        self.function = outer;
+    }
+
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
         if !module.attrs.iter().any(|a| {
             a.path().is_ident("cfg") && a.parse_args::<syn::Ident>().is_ok_and(|id| id == "test")
@@ -126,8 +148,28 @@ impl<'ast> Visit<'ast> for Audit {
                 let method = id.to_string();
                 match method.as_str() {
                     "pressable" | "focusable" | "track_focus" => self.record(id, self.status()),
-                    "tab_stop" if matches!(call.args.first(), Some(Expr::Lit(l)) if matches!(&l.lit, syn::Lit::Bool(b) if !b.value)) => {
-                        self.record(id, "negative")
+                    "tab_stop" => {
+                        let mut arg = call.args.first();
+                        while let Some(Expr::Paren(p)) = arg {
+                            arg = Some(&p.expr);
+                        }
+                        let status = match arg {
+                            Some(Expr::Lit(l)) if matches!(&l.lit, syn::Lit::Bool(b) if b.value) => {
+                                None
+                            }
+                            Some(Expr::Lit(l)) if matches!(&l.lit, syn::Lit::Bool(_)) => {
+                                Some("negative")
+                            }
+                            _ => Some("dynamic"),
+                        };
+                        if let Some(status) = status {
+                            self.record(id, status);
+                            let name = self
+                                .function
+                                .as_ref()
+                                .map_or_else(|| "<outside>".into(), ToString::to_string);
+                            self.stops.push((id.span().start().line, name, status));
+                        }
                     }
                     "keyboard_scroll" => self.record(id, "scroller"),
                     "a11y"
@@ -294,6 +336,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let mut audit = Audit::default();
         audit.visit_file(&file);
+        audit.stops.sort();
+        for (line, name, status) in audit.stops {
+            eprintln!(
+                "{}:{line} {name} tab_stop {status}",
+                path.strip_prefix(&root)?.display()
+            );
+        }
         for (line, options) in audit.editors {
             eprintln!(
                 "{}:{line} Editor readonly={} h_full={}",
@@ -325,6 +374,46 @@ mod tests {
         audit.visit_file(&syn::parse_file(source).unwrap());
         audit.sites.into_iter().map(|s| s.2).collect()
     }
+    #[test]
+    fn tab_stop_arguments_preserve_literal_and_runtime_distinctions() {
+        assert_eq!(
+            statuses(
+                "fn f(){ a.tab_stop((true)); b.tab_stop(((false)));
+            c.tab_stop(enabled); d.track_focus(&send.clone().tab_stop(!off));
+            e.tab_stop(can_focus()); }"
+            ),
+            ["negative", "dynamic", "review", "dynamic", "dynamic"]
+        );
+    }
+
+    #[test]
+    fn tab_stop_helpers_include_trait_defaults_and_restore_nested_scopes() {
+        let mut audit = Audit::default();
+        audit.visit_file(
+            &syn::parse_file(
+                "trait Control {
+            fn held(self, enabled: bool) { self.tab_stop(enabled); }
+        }
+        impl Finish for Button {
+            fn control(self) {
+                self.when(off, |d| d.tab_stop(false));
+                fn nested() { b.tab_stop(active); }
+            }
+        }",
+            )
+            .unwrap(),
+        );
+        audit.stops.sort();
+        assert_eq!(
+            audit.stops,
+            [
+                (2, "held".into(), "dynamic"),
+                (6, "control".into(), "negative"),
+                (7, "nested".into(), "dynamic"),
+            ]
+        );
+    }
+
     #[test]
     fn local_wrappers_follow_receivers_and_layout_children() {
         assert_eq!(

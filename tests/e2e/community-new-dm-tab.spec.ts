@@ -27,11 +27,22 @@ test("New DM allows Tab and Shift+Tab out while keeping the draft open", async (
   await peer.fill("recipient");
   await page.keyboard.press("Tab");
   await expect(body).toBeFocused();
+  const send = dialog.getByTestId("community-new-dm-send");
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  await body.fill("   ");
+  await expect(send).toBeDisabled();
+  await page.keyboard.press("Tab");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator(":focus")).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+
   await body.fill("unsent draft");
+  await expect(send).toBeEnabled();
   await page.keyboard.press("Tab");
-  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await expect(cancel).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(dialog.getByTestId("community-new-dm-send")).toBeFocused();
+  await expect(send).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(dialog.locator(":focus")).toHaveCount(0);
   await expect(dialog).toBeVisible();

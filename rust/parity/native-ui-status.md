@@ -52,6 +52,8 @@ U12g3b (2026-12-20) verified the Git panel seam with Playwright mouse input and 
 
 U22k2d1m4 (2026-12-20) adds two tests for controls created in event handlers. Nine audit tests passed. Rust Chromium passed eight checks across `git-file-window`, `cc-parity-2.1.199-hook-stderr` and `cc-parity-2.1.326-memory-readonly`.
 
+U22k2d1m8 (2026-12-20) identifies five dynamic Tab stops, including New DM Send. The extended community-new-dm-tab spec passed in Chromium on Next and Rust. Tab skips Send with a whitespace-only body and reaches it with a nonempty draft. Native coverage is a source audit, with no change to the flow classification.
+
 U22k2d1m7 (2026-12-20) recognizes seven more wrapped sites across Chat, Community, Notifications, Permissions, Select and Workspaces. Two identical working-tree scans covered 787 sites. The 15 audit tests include new alias and scope regressions.
 
 U22k7b (2026-12-20) keeps ordinary Tab traversal in Community’s New DM card. In Chromium, Shift+Tab leaves via Close and Tab leaves via Send without dismissing the draft. The native card uses tab_leaves for the body and has no focus trap (source review). The New DM, community-nav and permissions-save-error specs passed all four checks on both backends with Community requests mocked.
