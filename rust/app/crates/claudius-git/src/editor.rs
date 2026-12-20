@@ -6,26 +6,8 @@
 //! view's old side.
 
 use crate::changes::DiffMode;
-use crate::diff::hunk_starts;
+use crate::diff::{Line, parse_unified_diff};
 use crate::types::FilePayload;
-
-/// The header lines git prints before a hunk (FileEditor.tsx:100), which
-/// never count as lines.
-const META_PREFIXES: [&str; 9] = [
-    "diff --git ",
-    "index ",
-    "--- ",
-    "+++ ",
-    "new file",
-    "deleted file",
-    "rename ",
-    "similarity ",
-    "Binary files ",
-];
-
-fn is_meta(raw: &str) -> bool {
-    META_PREFIXES.iter().any(|p| raw.starts_with(p))
-}
 
 /// A JS `Set<number>`: insertion order, no repeats.
 fn add(set: &mut Vec<f64>, n: f64) {
@@ -34,57 +16,26 @@ fn add(set: &mut Vec<f64>, n: f64) {
     }
 }
 
-/// `addedLineNumbers` (FileEditor.tsx:92): the new file's 1-based lines the
-/// diff adds, in the order the diff lists them.
+/// `addedLineNumbers` (FileEditor.tsx:94, CC 2.1.335): the new file's 1-based
+/// lines the diff adds, in the order the diff lists them, via the shared
+/// hunk-aware parser.
 pub fn added_line_numbers(diff: &str) -> Vec<f64> {
     let mut out = Vec::new();
-    if diff.is_empty() {
-        return out;
-    }
-    let mut right = 0f64;
-    for raw in diff.split('\n') {
-        if is_meta(raw) {
-            continue;
-        }
-        if let Some((_, r)) = hunk_starts(raw) {
-            right = r;
-            continue;
-        }
-        if raw.starts_with('+') {
-            add(&mut out, right);
-            right += 1.;
-            continue;
-        }
-        if raw.starts_with(' ') {
-            right += 1.;
+    for row in parse_unified_diff(diff) {
+        if let Line::Add { n, .. } = row {
+            add(&mut out, n);
         }
     }
     out
 }
 
-/// `removedLineNumbers` (FileEditor.tsx:138): the old file's lines the diff
-/// removes.
+/// `removedLineNumbers` (FileEditor.tsx:112, CC 2.1.335): the old file's
+/// lines the diff removes, via the shared hunk-aware parser.
 pub fn removed_line_numbers(diff: &str) -> Vec<f64> {
     let mut out = Vec::new();
-    if diff.is_empty() {
-        return out;
-    }
-    let mut left = 0f64;
-    for raw in diff.split('\n') {
-        if is_meta(raw) {
-            continue;
-        }
-        if let Some((l, _)) = hunk_starts(raw) {
-            left = l;
-            continue;
-        }
-        if raw.starts_with('-') {
-            add(&mut out, left);
-            left += 1.;
-            continue;
-        }
-        if raw.starts_with(' ') {
-            left += 1.;
+    for row in parse_unified_diff(diff) {
+        if let Line::Del { n, .. } = row {
+            add(&mut out, n);
         }
     }
     out
@@ -96,39 +47,20 @@ fn js_round(x: f64) -> f64 {
     if x - f >= 0.5 { f + 1. } else { f }
 }
 
-/// `buildLineMap` (FileEditor.tsx:197): the split view's old ↔ new line
-/// pairing, anchored at every context line (and at (1, 1) and the two
-/// line counts), linear between anchors.
+/// `buildLineMap` (FileEditor.tsx:141, CC 2.1.335): the split view's old ↔ new
+/// line pairing, anchored at every context line (including `""` blank context
+/// lines under `diff.suppressBlankEmpty`), linear between anchors.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineMap {
     anchors: Vec<(f64, f64)>,
 }
 
 impl LineMap {
-    /// Every line of the diff is walked (no header skipping, as the TS):
-    /// a `--- a/x` before the first hunk moves the old side by one, which
-    /// the hunk header then resets.
     pub fn new(diff: &str, old_line_count: f64, new_line_count: f64) -> LineMap {
         let mut anchors = vec![(1., 1.)];
-        let (mut left, mut right) = (0f64, 0f64);
-        for raw in diff.split('\n') {
-            if let Some((l, r)) = hunk_starts(raw) {
-                left = l;
-                right = r;
-                continue;
-            }
-            if raw.starts_with(' ') {
-                anchors.push((left, right));
-                left += 1.;
-                right += 1.;
-                continue;
-            }
-            if raw.starts_with('+') {
-                right += 1.;
-                continue;
-            }
-            if raw.starts_with('-') {
-                left += 1.;
+        for row in parse_unified_diff(diff) {
+            if let Line::Ctx { ln, rn, .. } = row {
+                anchors.push((ln, rn));
             }
         }
         anchors.push((old_line_count.max(1.), new_line_count.max(1.)));
@@ -184,18 +116,14 @@ impl LineMap {
     }
 }
 
-/// `removedByNewLine` (FileEditor.tsx:268): each added line of a clump
-/// (the `+` lines after some `-` lines, up to the next context line or
+/// `removedByNewLine` (FileEditor.tsx:198, CC 2.1.335): each added line of a
+/// clump (the `+` lines after some `-` lines, up to the next context line or
 /// hunk) and the clump's removed lines, in the order the diff adds them.
 /// The TS shares one array across a clump's `+` lines and keeps pushing
 /// into it, so a `-` after a `+` in the same clump shows on that `+` too:
 /// mirrored.
 pub fn removed_by_new_line(diff: &str) -> Vec<(f64, Vec<String>)> {
     let mut out: Vec<(f64, Vec<String>)> = Vec::new();
-    if diff.is_empty() {
-        return out;
-    }
-    let mut right = 0f64;
     let mut removed: Vec<String> = Vec::new();
     // The keys holding the current clump's (shared) array.
     let mut sharing: Vec<f64> = Vec::new();
@@ -206,37 +134,27 @@ pub fn removed_by_new_line(diff: &str) -> Vec<(f64, Vec<String>)> {
         Some(e) => e.1 = v,
         None => out.push((k, v)),
     };
-    for raw in diff.split('\n') {
-        if is_meta(raw) {
-            continue;
-        }
-        if let Some((_, r)) = hunk_starts(raw) {
-            right = r;
-            removed = Vec::new();
-            sharing.clear();
-            continue;
-        }
-        if let Some(t) = raw.strip_prefix('-') {
-            removed.push(t.to_owned());
-            for k in &sharing {
-                set(&mut out, *k, removed.clone());
+    for row in parse_unified_diff(diff) {
+        match row {
+            Line::Hunk { .. } | Line::Ctx { .. } => {
+                removed = Vec::new();
+                sharing.clear();
             }
-            continue;
-        }
-        if raw.starts_with('+') {
-            if !removed.is_empty() {
-                set(&mut out, right, removed.clone());
-                if !sharing.contains(&right) {
-                    sharing.push(right);
+            Line::Del { text, .. } => {
+                removed.push(text);
+                for k in &sharing {
+                    set(&mut out, *k, removed.clone());
                 }
             }
-            right += 1.;
-            continue;
-        }
-        if raw.starts_with(' ') {
-            removed = Vec::new();
-            sharing.clear();
-            right += 1.;
+            Line::Add { n, .. } => {
+                if !removed.is_empty() {
+                    set(&mut out, n, removed.clone());
+                    if !sharing.contains(&n) {
+                        sharing.push(n);
+                    }
+                }
+            }
+            Line::Meta { .. } => {}
         }
     }
     out

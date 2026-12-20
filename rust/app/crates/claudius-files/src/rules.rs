@@ -441,6 +441,16 @@ pub fn encoding_badge<'a>(
     }
 }
 
+/// CC 2.1.348 (page.tsx:543): the encoding badge's tooltip. Read-only files
+/// show the detected encoding without implying Save will round-trip it.
+pub fn encoding_badge_title(read_only_reason: Option<&str>) -> &'static str {
+    if read_only_reason.is_some_and(|r| !r.is_empty()) {
+        "Detected encoding (read-only)"
+    } else {
+        "Saved back in this encoding"
+    }
+}
+
 // ---- keys ------------------------------------------------------------------
 
 /// What a key handler reads from a `KeyboardEvent`.

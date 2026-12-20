@@ -10,7 +10,7 @@ use claudius_permissions::data::{
     self, Delta, Reply, Save, SaveReply, read_denials, read_reply, read_rules, read_save,
     read_session_id, request,
 };
-use claudius_permissions::page::{Out, PermissionsPage, merged_list};
+use claudius_permissions::page::{Out, PermissionsPage, RuleRefusal, merged_list};
 use claudius_permissions::types::{self, *};
 use claudius_transport::Response;
 use serde_json::{Map, Value, json};
@@ -107,7 +107,30 @@ fn saves_read_ok_and_failures_with_their_json_or_null() {
         }
     );
     assert_eq!(read_reply(&res(204, "")), Reply::Ok);
-    assert_eq!(read_reply(&res(503, "{}")), Reply::Failed(503));
+    assert_eq!(
+        read_reply(&res(503, "{}")),
+        Reply::Failed {
+            status: 503,
+            body: Some(json!({}))
+        }
+    );
+    assert_eq!(
+        read_reply(&res(
+            500,
+            "{\"error\":\"Not saved: ~/.claude/settings.json\"}"
+        )),
+        Reply::Failed {
+            status: 500,
+            body: Some(json!({"error": "Not saved: ~/.claude/settings.json"}))
+        }
+    );
+    assert_eq!(
+        read_reply(&res(502, "bad gateway")),
+        Reply::Failed {
+            status: 502,
+            body: None
+        }
+    );
     assert_eq!(data::read_auto_mode(&res(404, "")).unwrap_err(), "HTTP 404");
     assert_eq!(
         data::read_auto_mode(&res(200, "{\"autoMode\":{\"allow\":[\"x\"]}}")).unwrap(),
@@ -618,6 +641,41 @@ fn submit_clears_the_draft_unless_the_button_is_disabled() {
 }
 
 #[test]
+fn submit_refuses_rules_the_engine_skips_and_keeps_the_draft() {
+    let mut p = mounted();
+    p.set_draft(RuleKind::Deny, "  rm -rf  ");
+    assert_eq!(p.submit(RuleKind::Deny), []);
+    // Draft stays so the user can fix it; nothing is added or saved.
+    assert_eq!(p.draft(RuleKind::Deny), "  rm -rf  ");
+    assert_eq!(p.list(RuleKind::Deny), &["Read(./.env)"]);
+    assert_eq!(
+        p.refusal(RuleKind::Deny),
+        Some(&RuleRefusal {
+            error: "Tool names must start with uppercase".into(),
+            suggestion: Some("Use \"Rm -rf\"".into()),
+        })
+    );
+    // Other columns have no refusal.
+    assert_eq!(p.refusal(RuleKind::Allow), None);
+    // Typing clears the refusal.
+    p.set_draft(RuleKind::Deny, "Bash(rm -rf *)");
+    assert_eq!(p.refusal(RuleKind::Deny), None);
+    // Direct `add` also refuses invalid rules.
+    assert_eq!(p.add(RuleKind::Allow, "Bash*"), []);
+    assert_eq!(p.add(RuleKind::Deny, "Bash()"), []);
+    // Wildcard tool name is allowed in deny/ask.
+    assert_eq!(p.add(RuleKind::Deny, "Bash*").len(), 1);
+    // Switching to Auto mode clears both drafts and refusals.
+    p.set_draft(RuleKind::Ask, "Bash()");
+    p.submit(RuleKind::Ask);
+    assert!(p.refusal(RuleKind::Ask).is_some());
+    p.set_ia_scope(IaScope::Account);
+    p.set_tab(Tab::AutoMode);
+    assert_eq!(p.draft(RuleKind::Ask), "");
+    assert_eq!(p.refusal(RuleKind::Ask), None);
+}
+
+#[test]
 fn remove_drops_every_copy_and_sends_a_delta() {
     let mut p = mounted();
     p.rules.project.deny = vec!["a".into(), "b".into(), "a".into()];
@@ -939,9 +997,16 @@ fn an_uncommitted_draft_survives_other_changes_but_a_reread_resyncs() {
     let a = p.auto.as_ref().unwrap();
     assert_eq!(a.section(Section::Allow).draft, "a\nb (typing)");
     assert_eq!(a.config["classifyAllShell"], json!(true));
-    // A failed save: the error, and a re-read that rolls back.
+    // A failed save: `save_error` (and page's `auto_mode_save_error`) is set,
+    // and survives the rollback re-read (CC 2.1.327).
     p.blur_section(Section::Allow);
-    let outs = p.auto_save_settled(1, Reply::Failed(500));
+    let outs = p.auto_save_settled(
+        1,
+        Reply::Failed {
+            status: 500,
+            body: Some(json!({"error": "Not saved: couldn't write ~/.claude/settings.json — permission denied (EACCES)."})),
+        },
+    );
     assert_eq!(
         outs,
         [Out::AutoMode {
@@ -950,7 +1015,12 @@ fn an_uncommitted_draft_survives_other_changes_but_a_reread_resyncs() {
         }]
     );
     let a = p.auto.as_ref().unwrap();
-    assert_eq!(a.error.as_deref(), Some("save failed: 500"));
+    assert_eq!(a.error, None);
+    assert_eq!(
+        a.save_error.as_deref(),
+        Some("Not saved: couldn't write ~/.claude/settings.json — permission denied (EACCES).")
+    );
+    assert_eq!(p.auto_mode_save_error, a.save_error);
     assert!(a.loading);
     p.auto_settled(
         1,
@@ -959,12 +1029,63 @@ fn an_uncommitted_draft_survives_other_changes_but_a_reread_resyncs() {
     );
     let a = p.auto.as_ref().unwrap();
     assert_eq!(a.section(Section::Allow).draft, "a");
-    // The re-read's success clears the save error.
+    // The rollback re-read's success does NOT wipe `save_error`.
     assert_eq!(a.error, None);
-    // An ok or rejected save does nothing more; another mount's is dropped.
+    assert_eq!(
+        a.save_error.as_deref(),
+        Some("Not saved: couldn't write ~/.claude/settings.json — permission denied (EACCES).")
+    );
+    assert_eq!(p.auto_mode_save_error, a.save_error);
+    // Fallback without `{error}` names the file and HTTP status.
+    let outs = p.auto_save_settled(
+        1,
+        Reply::Failed {
+            status: 503,
+            body: Some(json!({"error": ""})),
+        },
+    );
+    assert_eq!(
+        outs,
+        [Out::AutoMode {
+            generation: 1,
+            ticket: 3
+        }]
+    );
+    assert_eq!(
+        p.auto.as_ref().unwrap().save_error.as_deref(),
+        Some("Not saved: couldn't update ~/.claude/settings.json (HTTP 503).")
+    );
+    // Network rejection names Claudius and the file, and rolls back too.
+    let outs = p.auto_save_settled(1, Reply::Rejected("Failed to fetch".into()));
+    assert_eq!(
+        outs,
+        [Out::AutoMode {
+            generation: 1,
+            ticket: 4
+        }]
+    );
+    assert_eq!(
+        p.auto.as_ref().unwrap().save_error.as_deref(),
+        Some(
+            "Not saved: couldn't reach Claudius to update ~/.claude/settings.json (Failed to fetch)."
+        )
+    );
+    assert_eq!(p.auto_mode_save_error, p.auto.as_ref().unwrap().save_error);
+    // The next landed save clears it; another mount's reply is dropped.
     assert_eq!(p.auto_save_settled(1, Reply::Ok), []);
-    assert_eq!(p.auto_save_settled(1, Reply::Rejected("x".into())), []);
-    assert_eq!(p.auto_save_settled(5, Reply::Failed(500)), []);
+    assert_eq!(p.auto.as_ref().unwrap().save_error, None);
+    assert_eq!(p.auto_mode_save_error, None);
+    assert_eq!(
+        p.auto_save_settled(
+            5,
+            Reply::Failed {
+                status: 500,
+                body: None
+            }
+        ),
+        []
+    );
+    assert_eq!(p.auto_mode_save_error, None);
 }
 
 #[test]
@@ -1008,17 +1129,47 @@ fn reset_asks_first_and_rereads_after() {
     );
     assert_eq!(p.auto.as_ref().unwrap().error, None);
     assert_eq!(
-        p.auto_reset_settled(1, Reply::Failed(500)),
+        p.auto_reset_settled(
+            1,
+            Reply::Failed {
+                status: 500,
+                body: None
+            }
+        ),
         [Out::AutoMode {
             generation: 1,
             ticket: 3
         }]
     );
+    assert_eq!(p.auto.as_ref().unwrap().error, None);
     assert_eq!(
-        p.auto.as_ref().unwrap().error.as_deref(),
-        Some("reset failed: 500")
+        p.auto.as_ref().unwrap().save_error.as_deref(),
+        Some("Not saved: couldn't update ~/.claude/settings.json (HTTP 500).")
     );
-    assert_eq!(p.auto_reset_settled(1, Reply::Rejected("x".into())), []);
+    assert_eq!(
+        p.auto_mode_save_error.as_deref(),
+        Some("Not saved: couldn't update ~/.claude/settings.json (HTTP 500).")
+    );
+    assert_eq!(
+        p.auto_reset_settled(1, Reply::Rejected("offline".into())),
+        [Out::AutoMode {
+            generation: 1,
+            ticket: 4
+        }]
+    );
+    assert_eq!(
+        p.auto_mode_save_error.as_deref(),
+        Some("Not saved: couldn't reach Claudius to update ~/.claude/settings.json (offline).")
+    );
+    assert_eq!(
+        p.auto_reset_settled(1, Reply::Ok),
+        [Out::AutoMode {
+            generation: 1,
+            ticket: 5
+        }]
+    );
+    assert_eq!(p.auto.as_ref().unwrap().save_error, None);
+    assert_eq!(p.auto_mode_save_error, None);
     assert_eq!(p.auto_reset_settled(2, Reply::Ok), []);
 }
 

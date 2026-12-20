@@ -1360,6 +1360,20 @@ fn served(rel: &str, bytes: &[u8]) -> String {
         return body.to_string();
     }
     let detected = text_encoding::detect(bytes);
+    if detected == Detected::Unsupported(text_encoding::Guess::Binary) {
+        b.extend(
+            serde_json::json!({
+                "content": "", "binary": true, "sizeBytes": bytes.len(),
+                "modifiedMs": 1_795_723_200_000.0, "encoding": "unsupported",
+                "encodingLabel": "binary", "editable": false,
+                "readOnlyReason": "Binary file \u{2014} not shown as text.",
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+        return body.to_string();
+    }
     b.extend(
         serde_json::json!({
             "content": text_encoding::content(bytes, detected),
@@ -1628,4 +1642,83 @@ fn cc_2_1_301_a_search_that_cant_read_the_folder_says_it_failed() {
     ui.wait();
     assert!(ui.drawn("files-hit-budget-2026.xlsm"));
     assert!(ui.maybe("file-search-error").is_none());
+}
+
+/// CC 2.1.348 (U47b): BOM-less UTF-16LE and UTF-16BE files preview as
+/// read-only text (with encoding badge, read-only banner, Save disabled, and
+/// no binary placeholder), while genuine NUL-bearing binary data still shows
+/// the binary placeholder.
+#[test]
+fn cc_2_1_348_bomless_utf16_previews_as_read_only_text_instead_of_binary() {
+    const CSV_TEXT: &str =
+        "Name,Region,Total\r\nCaf\u{e9} Lumi\u{e8}re,EU,1204\r\nNorthwind,US,877\r\n";
+    const BE_TEXT: &str = "# Rules\n- be nice\n";
+    let utf16le: Vec<u8> = CSV_TEXT.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let utf16be: Vec<u8> = BE_TEXT.encode_utf16().flat_map(u16::to_be_bytes).collect();
+
+    let mut app = app();
+    let (mut ui, _) = spec_workspace(
+        &mut app,
+        vec![
+            ("export-utf16.csv", utf16le),
+            ("rules-utf16be.md", utf16be),
+            ("raw.dat", vec![0x89, 0x50, 0x4e, 0x47, 0x00, 0x00]),
+            ("README.md", b"# Exports\n".to_vec()),
+        ],
+    );
+
+    // BOM-less UTF-16LE CSV: readable text, badge, read-only banner, Save off.
+    ui.click("files-row-export-utf16.csv");
+    assert!(ui.maybe("files-binary-placeholder").is_none());
+    let val = ui.editor_value().unwrap_or_default();
+    assert!(
+        val.replace("\r\n", "\n")
+            == "Name,Region,Total\nCaf\u{e9} Lumi\u{e8}re,EU,1204\nNorthwind,US,877\n",
+        "unexpected preview: {val:?}"
+    );
+    assert!(ui.drawn("files-encoding-badge"));
+    let (badge, badge_title) = ui.page(|p| {
+        let o = p.open.as_ref().unwrap();
+        (
+            claudius_files::rules::encoding_badge(
+                o.binary,
+                o.encoding.as_deref(),
+                o.encoding_label.as_deref(),
+            )
+            .map(str::to_owned),
+            claudius_files::rules::encoding_badge_title(o.read_only_reason.as_deref()),
+        )
+    });
+    assert_eq!(badge.as_deref(), Some("UTF-16LE (no BOM)"));
+    assert_eq!(badge_title, "Detected encoding (read-only)");
+    let banner = ui.find("files-encoding-readonly");
+    let reason = banner.value().unwrap_or_default().to_owned();
+    assert!(reason.contains("Read-only"), "{reason}");
+    assert!(reason.contains("UTF-16LE (no BOM)"), "{reason}");
+    assert!(off(&ui.find("files-save")));
+    assert!(ui.page(|p| p.read_only()));
+
+    // Read-only editor rejects edits.
+    let editor = ui.editor_selector();
+    ui.click(&editor);
+    ui.typed("x");
+    ui.keys("enter");
+    ui.keys("backspace");
+    assert_eq!(ui.editor_value().as_deref(), Some(val.as_str()));
+    assert!(!ui.page(|p| p.dirty));
+
+    // BOM-less UTF-16BE Markdown: byte-swapped preview, badge, read-only.
+    ui.click("files-row-rules-utf16be.md");
+    assert!(ui.maybe("files-binary-placeholder").is_none());
+    assert_eq!(ui.editor_value().as_deref(), Some(BE_TEXT));
+    assert!(ui.drawn("files-encoding-badge"));
+    let banner = ui.find("files-encoding-readonly");
+    let reason = banner.value().unwrap_or_default().to_owned();
+    assert!(reason.contains("UTF-16BE (no BOM)"), "{reason}");
+    assert!(off(&ui.find("files-save")));
+
+    // Genuine binary data with NULs on both sides still shows the placeholder.
+    ui.click("files-row-raw.dat");
+    assert!(ui.maybe("files-binary-placeholder").is_some());
+    assert!(off(&ui.find("files-save")));
 }

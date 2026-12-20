@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 
 use claudius_gpui_theme::ThemeName;
 use claudius_permissions::PermissionsData;
-use claudius_permissions::data::{Delta, Save, SaveReply};
+use claudius_permissions::data::{Delta, Reply, Save, SaveReply};
 use claudius_permissions::fixture::{
     Call, DEMO_CWD, DEMO_SESSION, DEMO_WORKSPACE, FixturePermissionsData, Gate, demo_route,
 };
@@ -533,7 +533,12 @@ fn the_auto_mode_tab_reads_edits_and_commits_on_blur() {
 fn a_failed_auto_mode_save_shows_its_error_and_rereads() {
     let mut app = app();
     let data = FixturePermissionsData::demo();
-    data.fail_auto_saves(Some(500));
+    data.fail_auto_saves(Some(Reply::Failed {
+        status: 500,
+        body: Some(json!({
+            "error": "Not saved: couldn't write ~/.claude/settings.json — permission denied (EACCES)."
+        })),
+    }));
     data.hold(Gate::AutoMode);
     let mut ui = open(&mut app, data);
     ui.act(|p| {
@@ -545,17 +550,83 @@ fn a_failed_auto_mode_save_shows_its_error_and_rereads() {
     ui.settle();
     ui.data.hold(Gate::AutoMode);
     ui.click("auto-mode-classify-all-shell");
+    assert!(ui.drawn("auto-mode-save-error"));
+    // The strip sits above the scroll area, like rule save errors.
+    let banner = ui.cx.debug_bounds("auto-mode-save-error").unwrap();
+    let scroll = ui.cx.debug_bounds("permissions-scroll").unwrap();
+    assert!(banner.origin.y + banner.size.height <= scroll.origin.y);
     assert_eq!(
-        ui.page(|p| p.auto.as_ref().unwrap().error.clone())
-            .as_deref(),
-        Some("save failed: 500")
+        ui.page(|p| p.auto_mode_save_error.clone()).as_deref(),
+        Some("Not saved: couldn't write ~/.claude/settings.json — permission denied (EACCES).")
     );
     assert!(ui.page(|p| p.auto.as_ref().unwrap().loading));
     ui.data.release(Gate::AutoMode);
     ui.settle();
+    // Rollback read restores config, while the save error strip survives.
     let a = ui.page(|p| p.auto.clone().unwrap());
     assert_eq!(a.error, None);
+    assert!(a.save_error.is_some());
+    assert!(ui.drawn("auto-mode-save-error"));
     assert!(!a.config.contains_key("classifyAllShell"));
+    // Network rejection names Claudius and ~/.claude/settings.json.
+    ui.data
+        .fail_auto_saves(Some(Reply::Rejected("Failed to fetch".into())));
+    ui.click("auto-mode-classify-all-shell");
+    assert_eq!(
+        ui.page(|p| p.auto_mode_save_error.clone()).as_deref(),
+        Some(
+            "Not saved: couldn't reach Claudius to update ~/.claude/settings.json (Failed to fetch)."
+        )
+    );
+    // Reset failure uses the same strip.
+    ui.data.fail_reset(Some(Reply::Failed {
+        status: 503,
+        body: None,
+    }));
+    ui.click("auto-mode-reset");
+    ui.click("auto-mode-reset-ok");
+    assert_eq!(
+        ui.page(|p| p.auto_mode_save_error.clone()).as_deref(),
+        Some("Not saved: couldn't update ~/.claude/settings.json (HTTP 503).")
+    );
+    // The next landed save clears the strip.
+    ui.data.fail_auto_saves(None);
+    ui.click("auto-mode-classify-all-shell");
+    assert!(!ui.drawn("auto-mode-save-error"));
+    assert_eq!(ui.page(|p| p.auto_mode_save_error.clone()), None);
+}
+
+#[test]
+fn a_refused_rule_keeps_its_draft_and_a_saved_invalid_rule_gets_a_red_icon() {
+    let mut app = app();
+    let data = FixturePermissionsData::demo();
+    // A hand-edited bad rule already in the file.
+    data.hand_add(Scope::Project, "deny", "rm -rf");
+    let mut ui = open(&mut app, data);
+    // The saved bad rule (index 2 in Project deny) gets the red skipped icon.
+    assert!(!ui.drawn("permission-rule-skipped-icon-deny-0"));
+    assert!(!ui.drawn("permission-rule-skipped-icon-deny-1"));
+    assert!(ui.drawn("permission-rule-skipped-icon-deny-2"));
+    // Removing an already-saved invalid rule is still allowed.
+    ui.click("permission-rule-remove-deny-2");
+    assert!(!ui.drawn("permission-rule-skipped-icon-deny-2"));
+    assert_eq!(ui.page(|p| p.list(RuleKind::Deny).len()), 2);
+
+    // Submitting a refused rule keeps the draft and shows the reason.
+    ui.data.clear_calls();
+    ui.type_into("permission-rule-input-deny", "rm -rf");
+    ui.click("permission-rule-add-deny");
+    assert!(ui.saves().is_empty());
+    assert_eq!(ui.page(|p| p.draft(RuleKind::Deny).to_owned()), "rm -rf");
+    assert!(ui.drawn("permission-rule-refused-deny"));
+    assert!(!ui.drawn("permission-rule-refused-allow"));
+    // Typing clears the refusal.
+    ui.type_into("permission-rule-input-deny", "Bash(rm -rf /tmp/*)");
+    assert!(!ui.drawn("permission-rule-refused-deny"));
+    // Submitting the fixed rule succeeds.
+    ui.click("permission-rule-add-deny");
+    assert_eq!(ui.saves().len(), 1);
+    assert_eq!(ui.page(|p| p.draft(RuleKind::Deny).to_owned()), "");
 }
 
 #[test]

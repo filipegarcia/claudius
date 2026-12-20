@@ -47,6 +47,8 @@ impl Editable {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Guess {
     Utf16Be,
+    Utf16LeNoBom,
+    Utf16BeNoBom,
     Utf32,
     Binary,
     Legacy,
@@ -56,6 +58,8 @@ impl Guess {
     pub fn as_str(self) -> &'static str {
         match self {
             Guess::Utf16Be => "utf-16be",
+            Guess::Utf16LeNoBom => "utf-16le-nobom",
+            Guess::Utf16BeNoBom => "utf-16be-nobom",
             Guess::Utf32 => "utf-32",
             Guess::Binary => "binary",
             Guess::Legacy => "legacy",
@@ -65,6 +69,8 @@ impl Guess {
     pub fn label(self) -> &'static str {
         match self {
             Guess::Utf16Be => "UTF-16BE",
+            Guess::Utf16LeNoBom => "UTF-16LE (no BOM)",
+            Guess::Utf16BeNoBom => "UTF-16BE (no BOM)",
             Guess::Utf32 => "UTF-32",
             Guess::Binary => "binary",
             Guess::Legacy => "non-UTF-8",
@@ -77,6 +83,12 @@ impl Guess {
             Guess::Utf16Be => {
                 "Read-only: this file's encoding (UTF-16BE) isn't UTF-8 or UTF-16LE, and saving would convert it."
             }
+            Guess::Utf16LeNoBom => {
+                "Read-only: this file is UTF-16LE (no BOM), and saving would add a byte-order mark to it."
+            }
+            Guess::Utf16BeNoBom => {
+                "Read-only: this file is UTF-16BE (no BOM), and saving would add a byte-order mark to it."
+            }
             Guess::Utf32 => {
                 "Read-only: this file's encoding (UTF-32) isn't UTF-8 or UTF-16LE, and saving would convert it."
             }
@@ -88,6 +100,13 @@ impl Guess {
             }
         }
     }
+}
+
+/// Byte order of a BOM-less UTF-16 buffer (CC 2.1.348).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Utf16Order {
+    Le,
+    Be,
 }
 
 /// `DetectedTextEncoding`.
@@ -135,9 +154,74 @@ fn utf16le_units(bytes: &[u8]) -> impl Iterator<Item = u16> + '_ {
         .map(|p| u16::from_le_bytes([p[0], p[1]]))
 }
 
+fn decode_strict_utf16be(bytes: &[u8]) -> Option<String> {
+    if bytes.len() % 2 != 0 {
+        return None;
+    }
+    char::decode_utf16(
+        bytes
+            .chunks_exact(2)
+            .map(|p| u16::from_be_bytes([p[0], p[1]])),
+    )
+    .collect::<Result<String, _>>()
+    .ok()
+}
+
+/// Control characters other than tab, LF, VT, FF, CR — never in a text file.
+fn has_non_text_control(s: &str) -> bool {
+    s.chars()
+        .any(|c| matches!(c, '\u{0000}'..='\u{0008}' | '\u{000e}'..='\u{001f}' | '\u{007f}'))
+}
+
+/// `bomlessUtf16Order(bytes)` (CC 2.1.348): mostly-ASCII UTF-16 text has a
+/// NUL in the high byte of almost every code unit (odd bytes for LE, even
+/// bytes for BE) and almost none on the other side. Requires an even length,
+/// at least 60% NUL on one side and at most 2% on the other in the first 8 KiB,
+/// no `00 00` code unit, a strict UTF-16 decode of the whole buffer, and no
+/// non-whitespace control characters.
+pub fn bomless_utf16_order(bytes: &[u8]) -> Option<Utf16Order> {
+    if bytes.len() < 2 || bytes.len() % 2 != 0 {
+        return None;
+    }
+    let probe_len = bytes.len().min(BINARY_PROBE_BYTES & !1);
+    let probe = &bytes[..probe_len];
+    let pairs = (probe.len() / 2) as f64;
+    let mut even_nul = 0usize;
+    let mut odd_nul = 0usize;
+    for p in probe.chunks_exact(2) {
+        let lo = p[0] == 0;
+        let hi = p[1] == 0;
+        if lo && hi {
+            return None; // U+0000 — not text
+        }
+        if lo {
+            even_nul += 1;
+        }
+        if hi {
+            odd_nul += 1;
+        }
+    }
+    let order = if (odd_nul as f64) >= pairs * 0.6 && (even_nul as f64) <= pairs * 0.02 {
+        Utf16Order::Le
+    } else if (even_nul as f64) >= pairs * 0.6 && (odd_nul as f64) <= pairs * 0.02 {
+        Utf16Order::Be
+    } else {
+        return None;
+    };
+    let text = match order {
+        Utf16Order::Le => decode_strict_utf16le(bytes)?,
+        Utf16Order::Be => decode_strict_utf16be(bytes)?,
+    };
+    if has_non_text_control(&text) {
+        return None;
+    }
+    Some(order)
+}
+
 /// `detectTextEncoding(bytes)`: a BOM first (UTF-8, UTF-32 either way,
-/// UTF-16LE, UTF-16BE), then a NUL in the first 8 KiB (binary), then a
-/// fatal UTF-8 decode (else a legacy code page).
+/// UTF-16LE, UTF-16BE), then a NUL in the first 8 KiB (BOM-less UTF-16 if
+/// NULs sit on one side of each pair, else binary), then a fatal UTF-8
+/// decode (else a legacy code page).
 pub fn detect(bytes: &[u8]) -> Detected {
     if bytes.starts_with(&UTF8_BOM) {
         return if decode_strict_utf8(&bytes[3..]).is_some() {
@@ -161,7 +245,11 @@ pub fn detect(bytes: &[u8]) -> Detected {
         return Detected::Unsupported(Guess::Utf16Be);
     }
     if bytes[..bytes.len().min(BINARY_PROBE_BYTES)].contains(&0) {
-        return Detected::Unsupported(Guess::Binary);
+        return match bomless_utf16_order(bytes) {
+            Some(Utf16Order::Le) => Detected::Unsupported(Guess::Utf16LeNoBom),
+            Some(Utf16Order::Be) => Detected::Unsupported(Guess::Utf16BeNoBom),
+            None => Detected::Unsupported(Guess::Binary),
+        };
     }
     if decode_strict_utf8(bytes).is_some() {
         Detected::Editable(Editable::Utf8)
@@ -235,6 +323,22 @@ pub fn decode_preview(bytes: &[u8], guess: Guess) -> String {
             .map(|r| r.unwrap_or('\u{FFFD}'))
             .collect()
         }
+        Guess::Utf16LeNoBom => {
+            let mut s: String = char::decode_utf16(utf16le_units(bytes))
+                .map(|r| r.unwrap_or('\u{FFFD}'))
+                .collect();
+            if bytes.len() % 2 != 0 {
+                s.push('\u{FFFD}');
+            }
+            s
+        }
+        Guess::Utf16BeNoBom => char::decode_utf16(
+            bytes[..bytes.len() & !1]
+                .chunks_exact(2)
+                .map(|p| u16::from_be_bytes([p[0], p[1]])),
+        )
+        .map(|r| r.unwrap_or('\u{FFFD}'))
+        .collect(),
         Guess::Legacy => bytes
             .iter()
             .map(|&b| match b {
@@ -260,5 +364,85 @@ pub fn content(bytes: &[u8], detected: Detected) -> String {
     match detected {
         Detected::Editable(e) => decode_text(bytes, e).unwrap_or_default(),
         Detected::Unsupported(g) => decode_preview(bytes, g),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn utf16le(s: &str) -> Vec<u8> {
+        s.encode_utf16().flat_map(u16::to_le_bytes).collect()
+    }
+
+    fn utf16be(s: &str) -> Vec<u8> {
+        s.encode_utf16().flat_map(u16::to_be_bytes).collect()
+    }
+
+    #[test]
+    fn bomless_utf16le_is_read_only_preview() {
+        let b = utf16le("Name,Value\r\nfoo,1\r\ncaf\u{e9},2\r\n");
+        let d = detect(&b);
+        assert_eq!(d, Detected::Unsupported(Guess::Utf16LeNoBom));
+        assert_eq!(d.encoding(), "unsupported");
+        assert_eq!(d.label(), "UTF-16LE (no BOM)");
+        assert!(Guess::Utf16LeNoBom.reason().contains("Read-only"));
+        assert_eq!(
+            decode_preview(&b, Guess::Utf16LeNoBom),
+            "Name,Value\r\nfoo,1\r\ncaf\u{e9},2\r\n"
+        );
+    }
+
+    #[test]
+    fn bomless_utf16be_is_detected_and_byte_swapped() {
+        let b = utf16be("# Rules\n- be nice\n");
+        let d = detect(&b);
+        assert_eq!(d, Detected::Unsupported(Guess::Utf16BeNoBom));
+        assert_eq!(d.label(), "UTF-16BE (no BOM)");
+        assert_eq!(
+            decode_preview(&b, Guess::Utf16BeNoBom),
+            "# Rules\n- be nice\n"
+        );
+    }
+
+    #[test]
+    fn binary_data_with_nuls_on_both_sides_stays_binary() {
+        assert_eq!(
+            detect(&[0x89, 0x50, 0x4e, 0x47, 0x00, 0x00]),
+            Detected::Unsupported(Guess::Binary)
+        );
+        let scattered: Vec<u8> = (0..64)
+            .map(|i| if i % 3 == 0 { 0 } else { 0x41 + (i % 26) as u8 })
+            .collect();
+        assert_eq!(detect(&scattered), Detected::Unsupported(Guess::Binary));
+    }
+
+    #[test]
+    fn odd_byte_count_is_never_utf16() {
+        let mut b = utf16le("hello");
+        b.push(0x41);
+        assert_eq!(bomless_utf16_order(&b), None);
+    }
+
+    #[test]
+    fn nul_code_unit_or_control_chars_reject_utf16() {
+        assert_eq!(bomless_utf16_order(&utf16le("ab\u{0000}cd")), None);
+        assert_eq!(
+            bomless_utf16_order(&utf16le("ab\u{0001}\u{0002}\u{0003}cd")),
+            None
+        );
+    }
+
+    #[test]
+    fn unpaired_surrogate_fails_strict_decode() {
+        assert_eq!(
+            bomless_utf16_order(&[0x68, 0, 0x69, 0, 0x01, 0xd8, 0x6a, 0]),
+            None
+        );
+    }
+
+    #[test]
+    fn valid_utf8_without_nuls_is_untouched() {
+        assert_eq!(detect(b"plain text"), Detected::Editable(Editable::Utf8));
     }
 }

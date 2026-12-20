@@ -374,11 +374,11 @@
     "detected": {
      "encoding": "unsupported",
      "editable": false,
-     "guess": "binary",
-     "label": "binary",
-     "reason": "Read-only: this file looks binary (it contains NUL bytes), and saving it as text would corrupt it."
+     "guess": "utf-16le-nobom",
+     "label": "UTF-16LE (no BOM)",
+     "reason": "Read-only: this file is UTF-16LE (no BOM), and saving would add a byte-order mark to it."
     },
-    "content": "a\u0000"
+    "content": "a"
    },
    {
     "hex": "610062",

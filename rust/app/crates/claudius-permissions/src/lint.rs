@@ -6,6 +6,8 @@
 
 use claudius_agent::js;
 
+use crate::types::RuleKind;
+
 /// `UNSUPPORTED_SCOPED_TOOLS` and `SUGGESTIONS` (permission-rule-lint.ts:14,
 /// :21).
 const UNSUPPORTED_SCOPED_TOOLS: [(&str, &str); 3] = [
@@ -290,10 +292,17 @@ impl RuleLints {
     }
 
     /// The draft's warnings under the form: `(selector, pieces)` in the
-    /// page's order (page.tsx:660-725), each piece `(text, is_code)`.
-    pub fn warnings(&self) -> Vec<(&'static str, Vec<(String, bool)>)> {
+    /// page's order (page.tsx:723-787), each piece `(text, is_code)`.
+    /// `would_be_skipped` switches the trailing note (CC 2.1.332,
+    /// page.tsx:566-569): a refused draft won't save as typed.
+    pub fn warnings(&self, would_be_skipped: bool) -> Vec<(&'static str, Vec<(String, bool)>)> {
         let t = |s: &str| (s.to_owned(), false);
         let code = |s: &str| (s.to_owned(), true);
+        let still_saves = if would_be_skipped {
+            " Claude Code would skip it at the next start, so it can't be added."
+        } else {
+            " The rule will still save as typed."
+        };
         let mut out = Vec::new();
         if let Some(l) = &self.scoped {
             out.push((
@@ -302,7 +311,7 @@ impl RuleLints {
                     code(&format!("{}(path)", l.tool)),
                     t(" isn't a supported path-scoped rule \u{2014} use "),
                     code(l.suggestion),
-                    t(" instead. The rule will still save as typed."),
+                    t(&format!(" instead.{still_saves}")),
                 ],
             ));
         }
@@ -312,7 +321,9 @@ impl RuleLints {
                 vec![
                     t("The wildcard in "),
                     code(&l.command),
-                    t(" sits before a fixed word \u{2014} it also matches options inserted in between (e.g. a flag), not just the subcommand you intended. The rule will still save as typed."),
+                    t(&format!(
+                        " sits before a fixed word \u{2014} it also matches options inserted in between (e.g. a flag), not just the subcommand you intended.{still_saves}"
+                    )),
                 ],
             ));
         }
@@ -323,7 +334,9 @@ impl RuleLints {
                     code(&l.rule),
                     t(" has a * in a variable's value. A * also matches spaces, so this rule can also approve a different command that has "),
                     code(&l.command),
-                    t(" later in the line, without a prompt. Give the variable an exact value instead. The rule will still save as typed."),
+                    t(&format!(
+                        " later in the line, without a prompt. Give the variable an exact value instead.{still_saves}"
+                    )),
                 ],
             ));
         }
@@ -332,7 +345,9 @@ impl RuleLints {
                 "permission-rule-trailing-garbage-warning",
                 vec![
                     code(&l.trailing),
-                    t(" after the closing parenthesis never matches anything \u{2014} this rule is invalid. The rule will still save as typed."),
+                    t(&format!(
+                        " after the closing parenthesis never matches anything \u{2014} this rule is invalid.{still_saves}"
+                    )),
                 ],
             ));
         }
@@ -343,10 +358,394 @@ impl RuleLints {
                     code(l.sequence),
                     t(" is ambiguous against the rule's scope parenthesis \u{2014} in a Windows path use forward slashes ("),
                     code("C:/dir/(name)/**"),
-                    t("). The rule will still save as typed."),
+                    t(&format!(").{still_saves}")),
                 ],
             ));
         }
         out
     }
+}
+
+// ---- CC 2.1.332: engine rule validation -------------------------------------
+
+/// `PermissionRuleCheck` (permission-rule-lint.ts:213).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PermissionRuleCheck {
+    Valid,
+    Invalid {
+        error: String,
+        suggestion: Option<String>,
+        examples: Vec<String>,
+    },
+}
+
+impl PermissionRuleCheck {
+    pub fn is_valid(&self) -> bool {
+        matches!(self, PermissionRuleCheck::Valid)
+    }
+}
+
+/// The engine's `Ls`: whether `s[i]` is preceded by an odd run of backslashes.
+fn is_escaped_at(b: &[u8], i: usize) -> bool {
+    b[..i].iter().rev().take_while(|&&c| c == b'\\').count() % 2 != 0
+}
+
+fn first_unescaped(s: &str, ch: u8) -> Option<usize> {
+    let b = s.as_bytes();
+    (0..b.len()).find(|&i| b[i] == ch && !is_escaped_at(b, i))
+}
+
+fn last_unescaped(s: &str, ch: u8) -> Option<usize> {
+    let b = s.as_bytes();
+    (0..b.len())
+        .rev()
+        .find(|&i| b[i] == ch && !is_escaped_at(b, i))
+}
+
+fn count_unescaped(s: &str, ch: u8) -> usize {
+    let b = s.as_bytes();
+    (0..b.len())
+        .filter(|&i| b[i] == ch && !is_escaped_at(b, i))
+        .count()
+}
+
+enum RuleShape<'a> {
+    Bare,
+    Malformed,
+    Call {
+        tool_name: &'a str,
+        raw_content: &'a str,
+    },
+}
+
+/// The engine's `kH`: `Tool`, `Tool(content)` ending at the last unescaped `)`,
+/// or malformed.
+fn parse_rule_shape(rule: &str) -> RuleShape<'_> {
+    if !rule.contains('(') && !rule.contains(')') {
+        return RuleShape::Bare;
+    }
+    let open = first_unescaped(rule, b'(');
+    let close = last_unescaped(rule, b')');
+    if open.is_none() && close.is_none() {
+        return RuleShape::Bare;
+    }
+    let (Some(open), Some(close)) = (open, close) else {
+        return RuleShape::Malformed;
+    };
+    let tool_name = &rule[..open];
+    if close <= open || close != rule.len() - 1 || tool_name.contains(['(', ')']) {
+        return RuleShape::Malformed;
+    }
+    RuleShape::Call {
+        tool_name,
+        raw_content: &rule[open + 1..close],
+    }
+}
+
+/// The engine's `rr`: the tool name and unescaped content (`Tool(*)` has none).
+fn parse_rule_value(rule: &str) -> (String, Option<String>) {
+    match parse_rule_shape(rule) {
+        RuleShape::Call {
+            tool_name,
+            raw_content,
+        } if !tool_name.is_empty() => {
+            if raw_content.is_empty() || raw_content == "*" {
+                (tool_name.to_owned(), None)
+            } else {
+                let rule_content = raw_content
+                    .replace("\\(", "(")
+                    .replace("\\)", ")")
+                    .replace("\\\\", "\\");
+                (tool_name.to_owned(), Some(rule_content))
+            }
+        }
+        _ => (rule.to_owned(), None),
+    }
+}
+
+struct McpToolName<'a> {
+    server_name: &'a str,
+    tool_name: Option<&'a str>,
+}
+
+/// The engine's `_o`: `mcp__server` / `mcp__server__tool`.
+fn parse_mcp_tool_name(name: &str) -> Option<McpToolName<'_>> {
+    let rest = name.strip_prefix("mcp__")?;
+    match rest.find("__") {
+        None => (!rest.is_empty()).then_some(McpToolName {
+            server_name: rest,
+            tool_name: None,
+        }),
+        Some(0) => None,
+        Some(sep) => Some(McpToolName {
+            server_name: &rest[..sep],
+            tool_name: Some(&rest[sep + 2..]),
+        }),
+    }
+}
+
+/// The engine's `GZn`: an allow rule must name the scope it widens.
+fn wildcard_tool_name_refusal(tool_name: &str) -> Option<PermissionRuleCheck> {
+    if !tool_name.contains('*') {
+        return None;
+    }
+    if let Some(mcp) = parse_mcp_tool_name(tool_name)
+        && !mcp.server_name.contains('*')
+    {
+        return None;
+    }
+    Some(PermissionRuleCheck::Invalid {
+        error: format!("Wildcard tool name \"{tool_name}\" is not supported in allow rules"),
+        suggestion: Some(
+            "An allow pattern must name the scope it widens \u{2014} globs are permitted only in the tool position after a literal mcp__<server>__ prefix. Deny and ask rules accept wildcards anywhere"
+                .into(),
+        ),
+        examples: vec!["mcp__puppeteer__*".into(), "mcp__github__get_*".into()],
+    })
+}
+
+/// `/(?:^|[^\\])\\[()]/.test(content)`.
+fn has_single_escaped_paren(content: &str) -> bool {
+    let b = content.as_bytes();
+    (0..b.len()).any(|i| {
+        b[i] == b'\\'
+            && b.get(i + 1).is_some_and(|&c| c == b'(' || c == b')')
+            && (i == 0 || b[i - 1] != b'\\')
+    })
+}
+
+/// The engine's `zd`: a `\(` / `\)` beside an unescaped parenthesis that
+/// leaves them unbalanced.
+fn has_ambiguous_escaped_paren(content: &str) -> bool {
+    has_single_escaped_paren(content)
+        && count_unescaped(content, b'(') != count_unescaped(content, b')')
+}
+
+const FILE_PATTERN_TOOLS: [&str; 7] = [
+    "Read",
+    "Write",
+    "Edit",
+    "Glob",
+    "NotebookRead",
+    "NotebookEdit",
+    "Cd",
+];
+
+/// The engine's per-tool content checks (WebSearch, WebFetch).
+fn custom_content_refusal(tool_name: &str, content: &str) -> Option<PermissionRuleCheck> {
+    if tool_name == "WebSearch" && (content.contains('*') || content.contains('?')) {
+        return Some(PermissionRuleCheck::Invalid {
+            error: "WebSearch does not support wildcards".into(),
+            suggestion: Some("Use exact search terms without * or ?".into()),
+            examples: vec![
+                "WebSearch(claude ai)".into(),
+                "WebSearch(typescript tutorial)".into(),
+            ],
+        });
+    }
+    if tool_name == "WebFetch" {
+        if content.contains("://") || content.starts_with("http") {
+            return Some(PermissionRuleCheck::Invalid {
+                error: "WebFetch permissions use domain format, not URLs".into(),
+                suggestion: Some("Use \"domain:hostname\" format".into()),
+                examples: vec![
+                    "WebFetch(domain:example.com)".into(),
+                    "WebFetch(domain:github.com)".into(),
+                ],
+            });
+        }
+        if !content.starts_with("domain:") {
+            return Some(PermissionRuleCheck::Invalid {
+                error: "WebFetch permissions must use \"domain:\" prefix".into(),
+                suggestion: Some("Use \"domain:hostname\" format".into()),
+                examples: vec![
+                    "WebFetch(domain:example.com)".into(),
+                    "WebFetch(domain:*.google.com)".into(),
+                ],
+            });
+        }
+    }
+    None
+}
+
+/// `validatePermissionRule(rule, kind)` (CC 2.1.332,
+/// permission-rule-lint.ts:334): whether the engine loads `rule` in the `kind`
+/// list. Callers pass the rule as it will be saved (the page trims it first).
+pub fn validate_permission_rule(rule: &str, kind: RuleKind) -> PermissionRuleCheck {
+    if rule.is_empty() || js::trim(rule).is_empty() {
+        return PermissionRuleCheck::Invalid {
+            error: "Permission rule cannot be empty".into(),
+            suggestion: None,
+            examples: Vec::new(),
+        };
+    }
+    let shape = parse_rule_shape(rule);
+    if matches!(shape, RuleShape::Malformed) {
+        return PermissionRuleCheck::Invalid {
+            error: "Malformed Tool(content) rule".into(),
+            suggestion: Some(
+                "Rules take the form Tool or Tool(content) and must end at the closing \")\"; parentheses inside the content are literal"
+                    .into(),
+            ),
+            examples: Vec::new(),
+        };
+    }
+    if let RuleShape::Call {
+        tool_name,
+        raw_content: "",
+    } = shape
+    {
+        if tool_name.is_empty() {
+            return PermissionRuleCheck::Invalid {
+                error: "Empty parentheses with no tool name".into(),
+                suggestion: Some("Specify a tool name before the parentheses".into()),
+                examples: Vec::new(),
+            };
+        }
+        return PermissionRuleCheck::Invalid {
+            error: "Empty parentheses".into(),
+            suggestion: Some(format!(
+                "Either specify a pattern or use just \"{tool_name}\" without parentheses"
+            )),
+            examples: vec![tool_name.to_owned(), format!("{tool_name}(some-pattern)")],
+        };
+    }
+
+    let (tool_name, rule_content) = parse_rule_value(rule);
+    if let Some(mcp) = parse_mcp_tool_name(&tool_name) {
+        if matches!(shape, RuleShape::Call { .. }) {
+            let non_empty_tool = mcp.tool_name.filter(|t| !t.is_empty());
+            let for_nested_server = non_empty_tool
+                .filter(|t| !t.contains('*'))
+                .map(|_| format!("{tool_name}__*"));
+            let suggestion = match (&for_nested_server, non_empty_tool) {
+                (Some(nested), Some(t)) => format!(
+                    "Use \"{tool_name}\" without parentheses. For all tools of a server, use \"mcp__{}__*\" for the server \"{}\", or \"{nested}\" for a server named \"{}__{t}\"",
+                    mcp.server_name, mcp.server_name, mcp.server_name
+                ),
+                _ => format!(
+                    "Use \"{tool_name}\" without parentheses, or use \"mcp__{}__*\" for all tools",
+                    mcp.server_name
+                ),
+            };
+            let mut examples = vec![
+                format!("mcp__{}", mcp.server_name),
+                format!("mcp__{}__*", mcp.server_name),
+            ];
+            if let Some(t) = non_empty_tool.filter(|t| *t != "*") {
+                examples.push(format!("mcp__{}__{t}", mcp.server_name));
+            }
+            if let Some(nested) = for_nested_server {
+                examples.push(nested);
+            }
+            return PermissionRuleCheck::Invalid {
+                error: "MCP rules do not support patterns in parentheses".into(),
+                suggestion: Some(suggestion),
+                examples,
+            };
+        }
+        if kind == RuleKind::Allow
+            && let Some(wildcard) = wildcard_tool_name_refusal(&tool_name)
+        {
+            return wildcard;
+        }
+        return PermissionRuleCheck::Valid;
+    }
+
+    if tool_name.is_empty() {
+        return PermissionRuleCheck::Invalid {
+            error: "Tool name cannot be empty".into(),
+            suggestion: None,
+            examples: Vec::new(),
+        };
+    }
+    if kind == RuleKind::Allow
+        && let Some(wildcard) = wildcard_tool_name_refusal(&tool_name)
+    {
+        return wildcard;
+    }
+    if !tool_name.contains('_')
+        && let Some(first) = tool_name.chars().next()
+    {
+        let upper: String = first.to_uppercase().collect();
+        let mut first_buf = [0u8; 4];
+        if upper.as_str() != first.encode_utf8(&mut first_buf) {
+            let rest = &tool_name[first.len_utf8()..];
+            return PermissionRuleCheck::Invalid {
+                error: "Tool names must start with uppercase".into(),
+                suggestion: Some(format!("Use \"{upper}{rest}\"")),
+                examples: Vec::new(),
+            };
+        }
+    }
+    if let RuleShape::Call { raw_content, .. } = shape
+        && has_ambiguous_escaped_paren(raw_content)
+    {
+        let is_file_tool = FILE_PATTERN_TOOLS.contains(&tool_name.as_str());
+        return PermissionRuleCheck::Invalid {
+            error: "Ambiguous \"\\(\" or \"\\)\" beside an unescaped parenthesis".into(),
+            suggestion: Some(if is_file_tool {
+                "Write a Windows path with forward slashes, or spell a literal parenthesis as [(] or [)]"
+                    .into()
+            } else {
+                "Double a backslash that is a path separator (\"\\\\(\"), and escape literal parentheses in pairs"
+                    .into()
+            }),
+            examples: if is_file_tool {
+                vec![
+                    format!("{tool_name}(C:/Projects/(drafts)/**)"),
+                    format!("{tool_name}(C:\\Projects\\[(]drafts)\\**)"),
+                ]
+            } else {
+                vec![format!("{tool_name}(C:\\tools\\\\(x86)\\run.exe *)")]
+            },
+        };
+    }
+    if let Some(content) = rule_content {
+        if let Some(custom) = custom_content_refusal(&tool_name, &content) {
+            return custom;
+        }
+        if tool_name == "Bash" && content == ":*" {
+            return PermissionRuleCheck::Invalid {
+                error: "Prefix cannot be empty before :*".into(),
+                suggestion: Some("Specify a command prefix before :*".into()),
+                examples: vec!["Bash(npm *)".into(), "Bash(git *)".into()],
+            };
+        }
+        if FILE_PATTERN_TOOLS.contains(&tool_name.as_str()) && content.contains(":*") {
+            return PermissionRuleCheck::Invalid {
+                error: "The \":*\" syntax is only for Bash prefix rules".into(),
+                suggestion: Some("Use glob patterns like \"*\" or \"**\" for file matching".into()),
+                examples: vec![
+                    format!("{tool_name}(*.ts) - matches .ts files"),
+                    format!("{tool_name}(src/**) - matches all files in src"),
+                    format!("{tool_name}(**/*.test.ts) - matches test files"),
+                ],
+            };
+        }
+    }
+    PermissionRuleCheck::Valid
+}
+
+/// `permissionRuleRefusalMessage(check)` (permission-rule-lint.ts:453): the
+/// reason the engine logs for a refused rule (`error. suggestion. Examples: …`).
+pub fn permission_rule_refusal_message(check: &PermissionRuleCheck) -> Option<String> {
+    let PermissionRuleCheck::Invalid {
+        error,
+        suggestion,
+        examples,
+    } = check
+    else {
+        return None;
+    };
+    let mut msg = error.clone();
+    if let Some(s) = suggestion {
+        msg.push_str(". ");
+        msg.push_str(s);
+    }
+    if !examples.is_empty() {
+        msg.push_str(". Examples: ");
+        msg.push_str(&examples.join(", "));
+    }
+    Some(msg)
 }

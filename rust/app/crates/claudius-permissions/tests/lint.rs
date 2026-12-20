@@ -3,6 +3,7 @@
 //! terminators, `\d`, the escapes) and `RuleLints`' allow-only order.
 
 use claudius_permissions::lint::*;
+use claudius_permissions::types::RuleKind;
 
 fn scoped(tool: &'static str, suggestion: &'static str) -> Option<UnsupportedScopedRule> {
     Some(UnsupportedScopedRule { tool, suggestion })
@@ -257,7 +258,7 @@ fn icon_titles_and_warning_texts() {
             "Glob(path) isn't a supported path-scoped rule \u{2014} use Read(path) instead".into()
         )]
     );
-    let w = l.warnings();
+    let w = l.warnings(false);
     let text: String = w[0].1.iter().map(|p| p.0.as_str()).collect();
     assert_eq!(
         text,
@@ -275,7 +276,11 @@ fn icon_titles_and_warning_texts() {
         env.icons()[0].1,
         "The * in a variable's value also matches spaces \u{2014} this rule can approve a different command that has \"npm\" later in the line. Use an exact value."
     );
-    let text: String = env.warnings()[0].1.iter().map(|p| p.0.as_str()).collect();
+    let text: String = env.warnings(false)[0]
+        .1
+        .iter()
+        .map(|p| p.0.as_str())
+        .collect();
     assert_eq!(
         text,
         "Bash(PORT=* npm run dev) has a * in a variable's value. A * also matches spaces, so this rule can also approve a different command that has npm later in the line, without a prompt. Give the variable an exact value instead. The rule will still save as typed."
@@ -285,7 +290,11 @@ fn icon_titles_and_warning_texts() {
         sub.icons()[0].1,
         "The wildcard in \"git * main\" sits before a fixed word \u{2014} it also matches options inserted in between, not just the subcommand you intended"
     );
-    let text: String = sub.warnings()[0].1.iter().map(|p| p.0.as_str()).collect();
+    let text: String = sub.warnings(false)[0]
+        .1
+        .iter()
+        .map(|p| p.0.as_str())
+        .collect();
     assert_eq!(
         text,
         "The wildcard in git * main sits before a fixed word \u{2014} it also matches options inserted in between (e.g. a flag), not just the subcommand you intended. The rule will still save as typed."
@@ -295,19 +304,180 @@ fn icon_titles_and_warning_texts() {
         win.icons()[0].1,
         "\"\\)\" is ambiguous against the rule's scope parenthesis \u{2014} use forward slashes (C:/dir/...) in Windows paths"
     );
-    let text: String = win.warnings()[0].1.iter().map(|p| p.0.as_str()).collect();
-    assert_eq!(
-        text,
-        "\\) is ambiguous against the rule's scope parenthesis \u{2014} in a Windows path use forward slashes (C:/dir/(name)/**). The rule will still save as typed."
-    );
-    let trailing = RuleLints::of("Bash(ls) x", false);
-    let text: String = trailing.warnings()[0]
+    let text: String = win.warnings(false)[0]
         .1
         .iter()
         .map(|p| p.0.as_str())
         .collect();
     assert_eq!(
         text,
-        "x after the closing parenthesis never matches anything \u{2014} this rule is invalid. The rule will still save as typed."
+        "\\) is ambiguous against the rule's scope parenthesis \u{2014} in a Windows path use forward slashes (C:/dir/(name)/**). The rule will still save as typed."
     );
+    let trailing = RuleLints::of("Bash(ls) x", false);
+    let text: String = trailing.warnings(true)[0]
+        .1
+        .iter()
+        .map(|p| p.0.as_str())
+        .collect();
+    assert_eq!(
+        text,
+        "x after the closing parenthesis never matches anything \u{2014} this rule is invalid. Claude Code would skip it at the next start, so it can't be added."
+    );
+}
+
+#[test]
+fn validate_permission_rule_refusals() {
+    let refused: [(&str, RuleKind, &str); 18] = [
+        ("   ", RuleKind::Deny, "Permission rule cannot be empty"),
+        (
+            "Bash(foo) bar",
+            RuleKind::Deny,
+            "Malformed Tool(content) rule",
+        ),
+        (
+            "Bash(npm test",
+            RuleKind::Allow,
+            "Malformed Tool(content) rule",
+        ),
+        ("Bash)", RuleKind::Ask, "Malformed Tool(content) rule"),
+        ("()", RuleKind::Deny, "Empty parentheses with no tool name"),
+        ("Bash()", RuleKind::Deny, "Empty parentheses"),
+        (
+            "mcp__srv__tool(x)",
+            RuleKind::Deny,
+            "MCP rules do not support patterns in parentheses",
+        ),
+        (
+            "mcp__srv(x)",
+            RuleKind::Allow,
+            "MCP rules do not support patterns in parentheses",
+        ),
+        (
+            "rm -rf",
+            RuleKind::Deny,
+            "Tool names must start with uppercase",
+        ),
+        (
+            "bash",
+            RuleKind::Ask,
+            "Tool names must start with uppercase",
+        ),
+        (
+            "Edit(C:\\dir\\(name)\\**)",
+            RuleKind::Allow,
+            "Ambiguous \"\\(\" or \"\\)\" beside an unescaped parenthesis",
+        ),
+        (
+            "Bash(:*)",
+            RuleKind::Deny,
+            "Prefix cannot be empty before :*",
+        ),
+        (
+            "Read(src:*)",
+            RuleKind::Deny,
+            "The \":*\" syntax is only for Bash prefix rules",
+        ),
+        (
+            "WebSearch(claude*)",
+            RuleKind::Allow,
+            "WebSearch does not support wildcards",
+        ),
+        (
+            "WebFetch(https://example.com)",
+            RuleKind::Allow,
+            "WebFetch permissions use domain format, not URLs",
+        ),
+        (
+            "WebFetch(example.com)",
+            RuleKind::Deny,
+            "WebFetch permissions must use \"domain:\" prefix",
+        ),
+        (
+            "Bash*",
+            RuleKind::Allow,
+            "Wildcard tool name \"Bash*\" is not supported in allow rules",
+        ),
+        (
+            "mcp__*",
+            RuleKind::Allow,
+            "Wildcard tool name \"mcp__*\" is not supported in allow rules",
+        ),
+    ];
+
+    for (rule, kind, expected_error) in refused {
+        match validate_permission_rule(rule, kind) {
+            PermissionRuleCheck::Invalid { error, .. } => {
+                assert_eq!(error, expected_error, "{rule} ({kind:?})");
+            }
+            PermissionRuleCheck::Valid => panic!("expected refusal for {rule} ({kind:?})"),
+        }
+    }
+
+    assert_eq!(
+        validate_permission_rule("rm -rf", RuleKind::Deny),
+        PermissionRuleCheck::Invalid {
+            error: "Tool names must start with uppercase".into(),
+            suggestion: Some("Use \"Rm -rf\"".into()),
+            examples: Vec::new(),
+        }
+    );
+
+    assert_eq!(
+        permission_rule_refusal_message(&validate_permission_rule("Bash()", RuleKind::Deny)),
+        Some(
+            "Empty parentheses. Either specify a pattern or use just \"Bash\" without parentheses. Examples: Bash, Bash(some-pattern)".into()
+        )
+    );
+    assert_eq!(
+        permission_rule_refusal_message(&validate_permission_rule(
+            "Bash(npm test)",
+            RuleKind::Allow
+        )),
+        None
+    );
+
+    // MCP nested server suggestion and non-file-tool ambiguous paren.
+    let mcp = validate_permission_rule("mcp__srv__tool(x)", RuleKind::Deny);
+    let msg = permission_rule_refusal_message(&mcp).unwrap();
+    assert!(msg.contains("mcp__srv__tool__*"), "{msg}");
+    let bash_paren = validate_permission_rule("Bash(C:\\tools\\(x86) *)", RuleKind::Allow);
+    let msg = permission_rule_refusal_message(&bash_paren).unwrap();
+    assert!(msg.contains("Double a backslash"), "{msg}");
+}
+
+#[test]
+fn validate_permission_rule_loaded() {
+    let loaded: [(&str, RuleKind); 18] = [
+        ("Bash", RuleKind::Allow),
+        ("Bash(npm test)", RuleKind::Allow),
+        ("Bash(*)", RuleKind::Allow),
+        ("Bash(npm run *)", RuleKind::Allow),
+        ("Read(./src/**)", RuleKind::Allow),
+        ("Edit(C:/dir/(name)/**)", RuleKind::Allow),
+        ("WebFetch(domain:example.com)", RuleKind::Allow),
+        ("mcp__srv", RuleKind::Allow),
+        ("mcp__srv__*", RuleKind::Allow),
+        ("mcp__srv__tool", RuleKind::Deny),
+        // Valid with an engine warning — the inline lints cover these.
+        ("Write(./src/**)", RuleKind::Allow),
+        ("Bash(git * main)", RuleKind::Allow),
+        ("Bash(PORT=* npm run dev)", RuleKind::Allow),
+        // Balanced escaped parentheses aren't ambiguous.
+        ("Bash(echo \\(hi\\))", RuleKind::Allow),
+        // Wildcard tool names are allow-only refusals.
+        ("Bash*", RuleKind::Deny),
+        ("mcp__*", RuleKind::Ask),
+        // A tool name containing "_" skips the uppercase check.
+        ("custom_tool", RuleKind::Allow),
+        // The engine's parser reads "(foo)" as a tool literally named "(foo)".
+        ("(foo)", RuleKind::Deny),
+    ];
+
+    for (rule, kind) in loaded {
+        assert_eq!(
+            validate_permission_rule(rule, kind),
+            PermissionRuleCheck::Valid,
+            "{rule} ({kind:?})"
+        );
+    }
 }

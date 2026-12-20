@@ -68,8 +68,8 @@ struct State {
     rules_error: Option<String>,
     save_failure: Option<SaveReply>,
     auto_error: Option<String>,
-    auto_save_failure: Option<u16>,
-    reset_failure: Option<u16>,
+    auto_save_failure: Option<Reply>,
+    reset_failure: Option<Reply>,
     held: Vec<(Gate, oneshot::Sender<()>)>,
     holding: Vec<Gate>,
     calls: Vec<Call>,
@@ -250,14 +250,14 @@ impl FixturePermissionsData {
         self.with(|s| s.auto_error = e.map(str::to_owned));
     }
 
-    /// Makes auto-mode saves answer this status.
-    pub fn fail_auto_saves(&self, status: Option<u16>) {
-        self.with(|s| s.auto_save_failure = status);
+    /// Makes auto-mode saves answer this reply (`None`: save and answer ok).
+    pub fn fail_auto_saves(&self, reply: Option<Reply>) {
+        self.with(|s| s.auto_save_failure = reply);
     }
 
-    /// Makes the auto-mode reset answer this status.
-    pub fn fail_reset(&self, status: Option<u16>) {
-        self.with(|s| s.reset_failure = status);
+    /// Makes the auto-mode reset answer this reply (`None`: reset and answer ok).
+    pub fn fail_reset(&self, reply: Option<Reply>) {
+        self.with(|s| s.reset_failure = reply);
     }
 
     /// Holds that answer back until [`FixturePermissionsData::release`].
@@ -411,8 +411,8 @@ impl PermissionsData for FixturePermissionsData {
                 key: key.to_owned(),
                 value: value.clone(),
             });
-            match s.auto_save_failure {
-                Some(status) => Reply::Failed(status),
+            match s.auto_save_failure.clone() {
+                Some(reply) => reply,
                 None => {
                     s.auto_mode.insert(key.to_owned(), value.clone());
                     Reply::Ok
@@ -425,8 +425,8 @@ impl PermissionsData for FixturePermissionsData {
     fn reset_auto_mode(&self) -> BoxFuture<'static, Reply> {
         let reply = self.with(|s| {
             s.calls.push(Call::AutoReset);
-            match s.reset_failure {
-                Some(status) => Reply::Failed(status),
+            match s.reset_failure.clone() {
+                Some(reply) => reply,
                 None => {
                     s.auto_mode.clear();
                     Reply::Ok

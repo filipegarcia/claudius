@@ -38,7 +38,7 @@ use serde_json::{Value, json};
 use crate::form::{Reply, SubmitInput, agent_names_from_json};
 use crate::move_sessions::PreviewCounts;
 use crate::types::{DirsReply, ModelOption, ProbeOption};
-use crate::welcome::{OAuthFlow, SIGN_IN_FAILED};
+use crate::welcome::{OAuthError, OAuthFlow, SIGN_IN_FAILED};
 
 /// The dialogs' requests (see the module docs).
 pub trait WorkspacesData: Send + Sync + 'static {
@@ -71,13 +71,14 @@ pub trait WorkspacesData: Send + Sync + 'static {
     fn move_preview(&self, id: &str) -> BoxFuture<'static, Option<PreviewCounts>>;
     /// The welcome page's sign-in start: the flow, or the message it shows.
     fn oauth_start(&self) -> BoxFuture<'static, Result<OAuthFlow, String>>;
-    /// The welcome page's sign-in complete: done, or the message it shows.
+    /// The welcome page's sign-in complete: done, or the error (with optional
+    /// `appealUrl` for on-hold accounts, CC 2.1.330).
     fn oauth_complete(
         &self,
         flow_id: &str,
         code: &str,
         label: &str,
-    ) -> BoxFuture<'static, Result<(), String>>;
+    ) -> BoxFuture<'static, Result<(), OAuthError>>;
 }
 
 /// `encodeURIComponent`.
@@ -271,20 +272,31 @@ pub fn read_oauth_start(res: &Response) -> Result<OAuthFlow, String> {
     Ok(serde_json::from_value(flow).unwrap_or_default())
 }
 
-/// `completeLogin`'s read (WelcomeSplash.tsx:87-88): `await res.json()`,
-/// then a refusal throws `data.error ?? "Sign-in failed"` (reading `.error`
-/// off a `null` body throws itself).
-pub fn read_oauth_complete(res: &Response) -> Result<(), String> {
-    let data = res_json(res)?;
+/// `completeLogin`'s read (WelcomeSplash.tsx:90-94): `await res.json()`,
+/// then a refusal records `typeof data.appealUrl === "string" ? data.appealUrl
+/// : null` and throws `data.error ?? "Sign-in failed"` (reading `.error` off a
+/// `null` body throws itself).
+pub fn read_oauth_complete(res: &Response) -> Result<(), OAuthError> {
+    let data = res_json(res).map_err(OAuthError::from)?;
     if res.ok() {
         return Ok(());
     }
     if data.is_null() {
-        return Err("Cannot read properties of null (reading 'error')".into());
+        return Err(OAuthError::from(
+            "Cannot read properties of null (reading 'error')",
+        ));
     }
-    Err(match data.get("error") {
+    let message = match data.get("error") {
         None | Some(Value::Null) => SIGN_IN_FAILED.to_owned(),
         Some(e) => js::to_string(Some(e)),
+    };
+    let appeal_url = data
+        .get("appealUrl")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    Err(OAuthError {
+        message,
+        appeal_url,
     })
 }
 
@@ -438,10 +450,10 @@ impl WorkspacesData for TransportWorkspacesData {
         flow_id: &str,
         code: &str,
         label: &str,
-    ) -> BoxFuture<'static, Result<(), String>> {
+    ) -> BoxFuture<'static, Result<(), OAuthError>> {
         let res = self.send(claudius_usage::data::request::oauth_complete(
             flow_id, code, label,
         ));
-        async move { read_oauth_complete(&res.await?) }.boxed()
+        async move { read_oauth_complete(&res.await.map_err(OAuthError::from)?) }.boxed()
     }
 }

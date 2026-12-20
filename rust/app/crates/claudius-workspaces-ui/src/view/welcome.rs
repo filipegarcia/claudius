@@ -25,7 +25,8 @@ use super::{Colors, a, h, hit, icon, spinner, step, tag};
 use crate::data::WorkspacesData;
 use crate::welcome::{
     CANCEL, CODE_PLACEHOLDER, COMMUNITY, COMPLETE_LABEL, COMPLETE_NOTE, COMPLETE_TITLE, CONFIRM,
-    CREATE, LEAD, Out, Panel, REOPEN, SIGN_IN, SIGN_IN_NOTE, TITLE, WelcomeModel,
+    CREATE, LEAD, Out, Panel, REOPEN, SIGN_IN, SIGN_IN_NOTE, SignInErrorParts, TITLE, WelcomeModel,
+    sign_in_error_parts,
 };
 
 /// The Claudius silhouette (`public/claudius.svg`, `fill="#000"`).
@@ -218,16 +219,45 @@ impl WelcomeScreen {
         m
     }
 
-    /// The red line under a panel (`mt-2 text-xs text-red-400`).
-    fn error_line(&self) -> Option<gpui_kit::Div> {
-        self.model.error.as_ref().map(|e| {
-            tag(div(), "welcome-login-error")
-                .mt(px(8.))
-                .text_size(px(12.))
-                .line_height(px(16.))
-                .text_color(h(step("red-400")))
-                .child(e.clone())
-        })
+    /// The red line under a panel (`mt-2 text-xs text-red-400`), with
+    /// `SignInErrorText` rendering a vetted `appealUrl` as a clickable link
+    /// (CC 2.1.330).
+    fn error_line(&self, c: &Colors, cx: &mut Context<Self>) -> Option<gpui_kit::Div> {
+        let message = self.model.error.as_deref()?;
+        let base = tag(div(), "welcome-login-error")
+            .mt(px(8.))
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .text_color(h(step("red-400")));
+        match sign_in_error_parts(message, self.model.appeal_url.as_deref()) {
+            SignInErrorParts::Plain(text) => Some(base.child(text.to_owned())),
+            SignInErrorParts::WithAppeal {
+                prefix,
+                appeal_url,
+                suffix,
+            } => {
+                let link_label = appeal_url.to_owned();
+                let mut container = base.flex().flex_wrap().items_baseline();
+                if !prefix.is_empty() {
+                    container = container.child(div().max_w_full().child(prefix.to_owned()));
+                }
+                container = container.child(
+                    hit("account-on-hold-appeal")
+                        .max_w_full()
+                        .underline()
+                        .cursor_pointer()
+                        .child(link_label.clone())
+                        // SignInErrorText.tsx:21-29: `<a href={appealUrl} target="_blank">`.
+                        .pressable(Role::Link, link_label, c.accent)
+                        .on_click(cx.listener(|this, _, _, cx| this.act(|m| m.open_appeal(), cx)))
+                        .a11y(),
+                );
+                if !suffix.is_empty() {
+                    container = container.child(div().max_w_full().child(suffix.to_owned()));
+                }
+                Some(container)
+            }
+        }
     }
 
     /// The sign-in panel (`notLoggedIn && !oauthFlow`).
@@ -279,7 +309,7 @@ impl WelcomeScreen {
                         .a11y_disabled(busy),
                 ),
             )
-            .children(self.error_line())
+            .children(self.error_line(c, cx))
     }
 
     /// The code-paste step (`notLoggedIn && oauthFlow`).
@@ -405,7 +435,7 @@ impl WelcomeScreen {
                             .a11y(),
                     ),
             )
-            .children(self.error_line())
+            .children(self.error_line(c, cx))
     }
 }
 

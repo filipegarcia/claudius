@@ -125,9 +125,78 @@ pub enum Out {
     Open(String),
 }
 
+/// A failed `POST /api/accounts/oauth` `complete` answer: the error message,
+/// plus the vetted `appealUrl` when the account is on hold (CC 2.1.330).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OAuthError {
+    pub message: String,
+    pub appeal_url: Option<String>,
+}
+
+impl OAuthError {
+    pub fn new(message: impl Into<String>) -> Self {
+        OAuthError {
+            message: message.into(),
+            appeal_url: None,
+        }
+    }
+
+    pub fn with_appeal(message: impl Into<String>, appeal_url: impl Into<String>) -> Self {
+        OAuthError {
+            message: message.into(),
+            appeal_url: Some(appeal_url.into()),
+        }
+    }
+}
+
+impl From<String> for OAuthError {
+    fn from(message: String) -> Self {
+        OAuthError::new(message)
+    }
+}
+
+impl From<&str> for OAuthError {
+    fn from(message: &str) -> Self {
+        OAuthError::new(message)
+    }
+}
+
+/// How `SignInErrorText` (`components/accounts/SignInErrorText.tsx`) splits a
+/// sign-in error message: when `appeal_url` passes
+/// [`claudius_core::account_oauth::account_on_hold_appeal_url`] and appears in
+/// `message`, the URL is linked in place; otherwise the whole message renders
+/// as plain text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignInErrorParts<'a> {
+    Plain(&'a str),
+    WithAppeal {
+        prefix: &'a str,
+        appeal_url: &'a str,
+        suffix: &'a str,
+    },
+}
+
+pub fn sign_in_error_parts<'a>(
+    message: &'a str,
+    appeal_url: Option<&'a str>,
+) -> SignInErrorParts<'a> {
+    if let Some(url) = appeal_url
+        && !url.is_empty()
+        && claudius_core::account_oauth::account_on_hold_appeal_url(Some(url)) == url
+        && let Some(at) = message.find(url)
+    {
+        return SignInErrorParts::WithAppeal {
+            prefix: &message[..at],
+            appeal_url: url,
+            suffix: &message[at + url.len()..],
+        };
+    }
+    SignInErrorParts::Plain(message)
+}
+
 /// `WelcomeSplash`'s state but the form's `showForm` (the host's form):
-/// `hasAccounts`, `oauthFlow`, `oauthCode`, `loginBusy`, `loginError`
-/// (WelcomeSplash.tsx:36-40).
+/// `hasAccounts`, `oauthFlow`, `oauthCode`, `loginBusy`, `loginError`,
+/// `loginAppealUrl` (WelcomeSplash.tsx:37-43).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WelcomeModel {
     /// `null` while `/api/accounts` loads, then whether any is configured.
@@ -136,6 +205,8 @@ pub struct WelcomeModel {
     pub code: String,
     pub busy: bool,
     pub error: Option<String>,
+    /// CC 2.1.330 — the appeal link inside an on-hold sign-in error, if any.
+    pub appeal_url: Option<String>,
 }
 
 impl WelcomeModel {
@@ -187,6 +258,7 @@ impl WelcomeModel {
     pub fn start(&mut self) -> Vec<Out> {
         self.busy = true;
         self.error = None;
+        self.appeal_url = None;
         vec![Out::Start]
     }
 
@@ -208,6 +280,7 @@ impl WelcomeModel {
             }
             Err(e) => {
                 self.error = Some(e);
+                self.appeal_url = None;
                 Vec::new()
             }
         }
@@ -236,17 +309,26 @@ impl WelcomeModel {
         };
         self.busy = true;
         self.error = None;
+        self.appeal_url = None;
         vec![out]
     }
 
     /// The complete answer (WelcomeSplash.tsx:87-101): signed in (the
-    /// sign-in step and panel go), or the error under the button. The flow
-    /// and the code are dropped either way: the server spends the flow on
-    /// every attempt (CC 2.1.311).
-    pub fn completed(&mut self, answer: Result<(), String>) {
+    /// sign-in step and panel go), or the error under the button (plus its
+    /// `appealUrl` for an on-hold account, CC 2.1.330). The flow and the code
+    /// are dropped either way: the server spends the flow on every attempt
+    /// (CC 2.1.311).
+    pub fn completed(&mut self, answer: Result<(), OAuthError>) {
         match answer {
-            Ok(()) => self.has_accounts = Some(true),
-            Err(e) => self.error = Some(e),
+            Ok(()) => {
+                self.has_accounts = Some(true);
+                self.error = None;
+                self.appeal_url = None;
+            }
+            Err(e) => {
+                self.error = Some(e.message);
+                self.appeal_url = e.appeal_url;
+            }
         }
         self.flow = None;
         self.code.clear();
@@ -259,6 +341,7 @@ impl WelcomeModel {
         self.flow = None;
         self.code.clear();
         self.error = None;
+        self.appeal_url = None;
     }
 
     /// "Re-open sign-in page" (`<a href={authUrl} target="_blank">`).
@@ -268,5 +351,20 @@ impl WelcomeModel {
             .filter(|f| !f.auth_url.is_empty())
             .map(|f| vec![Out::Open(f.auth_url.clone())])
             .unwrap_or_default()
+    }
+
+    /// Opening the on-hold appeal link (`SignInErrorText.tsx`). Only opens
+    /// when the appeal URL is vetted and appears in the current error message.
+    pub fn open_appeal(&self) -> Vec<Out> {
+        match self
+            .error
+            .as_deref()
+            .map(|msg| sign_in_error_parts(msg, self.appeal_url.as_deref()))
+        {
+            Some(SignInErrorParts::WithAppeal { appeal_url, .. }) => {
+                vec![Out::Open(appeal_url.to_owned())]
+            }
+            _ => Vec::new(),
+        }
     }
 }

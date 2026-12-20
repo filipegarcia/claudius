@@ -790,6 +790,36 @@ fn the_sign_in_controls_have_their_names_and_disabled_states() {
     assert_eq!(phase(&mut ui), (Panel::None, Phase::Idle));
 }
 
+#[test]
+fn the_on_hold_appeal_link_is_a_focusable_link_when_vetted() {
+    use claudius_core::account_oauth::account_on_hold_sign_in_notice;
+    use claudius_workspaces_ui::welcome::OAuthError;
+
+    let appeal_url = "https://claude.ai/restricted?ref=TS-11111111-2222-3333-4444-555555555555";
+    let notice = account_on_hold_sign_in_notice(appeal_url);
+
+    let mut app = app();
+    let mut ui = welcome(&mut app, false, |d| {
+        d.set_oauth_complete(Some(Err(OAuthError::with_appeal(notice, appeal_url))));
+    });
+    ui.click("welcome-login-btn");
+    ui.take_events();
+    ui.with(|w, window, cx| w.type_code("abc#xyz", window, cx));
+    ui.click("welcome-oauth-confirm");
+
+    let link = ui.find("account-on-hold-appeal");
+    assert_eq!(
+        (link.role(), link.name()),
+        (Some(Role::Link), Some(appeal_url))
+    );
+    assert!(link.focusable() && link.clickable());
+    ui.click("account-on-hold-appeal");
+    assert_eq!(
+        ui.take_events(),
+        [WelcomeEvent::External(appeal_url.to_owned())]
+    );
+}
+
 // ---- the keyboard -------------------------------------------------------------------
 //
 // Each row is a fresh view, `n` presses of Tab and one key: what the key

@@ -1132,6 +1132,67 @@ fn a_failed_start_shows_its_message() {
     assert!(ui.take_events().is_empty());
 }
 
+#[test]
+fn an_on_hold_error_renders_the_clickable_appeal_link_and_plain_errors_do_not() {
+    use claudius_core::account_oauth::account_on_hold_sign_in_notice;
+    use claudius_workspaces_ui::welcome::OAuthError;
+
+    let appeal_url = "https://claude.ai/restricted?ref=TS-01234567-89ab-cdef-0123-456789abcdef";
+    let notice = account_on_hold_sign_in_notice(appeal_url);
+
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = welcome_over(app, false, |d| {
+        d.set_oauth_complete(Some(Err(OAuthError::with_appeal(
+            notice.clone(),
+            appeal_url,
+        ))));
+    });
+    ui.click("welcome-login-btn");
+    ui.take_events();
+    ui.with(|w, win, cx| w.type_code("abc#xyz", win, cx));
+    ui.click("welcome-oauth-confirm");
+
+    assert_eq!(phase(&mut ui), (Panel::SignIn, Phase::Failed));
+    assert!(ui.drawn("welcome-login-error"));
+    assert!(ui.drawn("account-on-hold-appeal"));
+    assert_eq!(ui.read(|w| w.model().error.clone()), Some(notice));
+    assert_eq!(
+        ui.read(|w| w.model().appeal_url.clone()).as_deref(),
+        Some(appeal_url)
+    );
+
+    // Clicking the appeal link opens the vetted URL externally.
+    ui.click("account-on-hold-appeal");
+    assert_eq!(
+        ui.take_events(),
+        [WelcomeEvent::External(appeal_url.to_owned())]
+    );
+
+    // Plain error (no appealUrl) renders welcome-login-error without a link.
+    ui.data
+        .set_oauth_complete(Some(Err(OAuthError::new("Sign-in failed"))));
+    ui.click("welcome-login-btn");
+    ui.take_events();
+    ui.with(|w, win, cx| w.type_code("abc#xyz", win, cx));
+    ui.click("welcome-oauth-confirm");
+    assert!(ui.drawn("welcome-login-error"));
+    assert!(!ui.drawn("account-on-hold-appeal"));
+
+    // Untrusted appealUrl is rejected by SignInErrorText and renders plain text.
+    let untrusted = "https://evil.example/appeal";
+    ui.data.set_oauth_complete(Some(Err(OAuthError::with_appeal(
+        format!("Visit {untrusted}"),
+        untrusted,
+    ))));
+    ui.click("welcome-login-btn");
+    ui.take_events();
+    ui.with(|w, win, cx| w.type_code("abc#xyz", win, cx));
+    ui.click("welcome-oauth-confirm");
+    assert!(ui.drawn("welcome-login-error"));
+    assert!(!ui.drawn("account-on-hold-appeal"));
+}
+
 // ---- the move-sessions prompt --------------------------------------------------------
 
 struct MoveHost {

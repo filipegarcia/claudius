@@ -187,7 +187,13 @@ fn the_first_status_arms_the_poll_loads_the_badge_and_renders_the_prefix() {
         state: "open".into(),
         checks: "none".into(),
     };
-    p.reply(pr, Reply::Pr(Some(badge.clone())));
+    p.reply(
+        pr,
+        Reply::Pr(claudius_git::types::PrStatusPayload {
+            badge: Some(badge.clone()),
+            base: None,
+        }),
+    );
     assert_eq!(p.pr_badge, Some(badge));
 }
 
@@ -259,7 +265,10 @@ fn a_branch_change_reloads_the_badge_and_drops_the_old_one() {
         !reqs(&again).contains(&Req::PrStatus),
         "same branch: no reload"
     );
-    p.reply(pr, Reply::Pr(None));
+    p.reply(
+        pr,
+        Reply::Pr(claudius_git::types::PrStatusPayload::default()),
+    );
     assert_eq!(p.pr_badge, None);
 }
 
@@ -435,7 +444,7 @@ fn stage_sends_the_checked_paths_and_refreshes_after() {
     });
     let after = p.reply(t, Reply::Done(Ok(())));
     assert_eq!(p.busy, None);
-    assert_eq!(reqs(&after), [Req::Status]);
+    assert_eq!(reqs(&after), [Req::PrStatus, Req::Status]);
 }
 
 #[test]
@@ -663,7 +672,7 @@ fn pull_with_claude_offers_a_chat_on_conflicts() {
             output: Some("CONFLICT (content)".into()),
         })),
     );
-    assert_eq!(reqs(&after), [Req::Status]);
+    assert_eq!(reqs(&after), [Req::PrStatus, Req::Status]);
     assert_eq!(
         last_console(&p).2,
         "Conflicts in 1 file(s):\n  a.ts\n\nCONFLICT (content)"
@@ -718,7 +727,7 @@ fn a_commit_sends_the_checked_paths_clears_the_draft_and_logs_the_sha() {
             subject: Some("search".into()),
         })),
     );
-    assert_eq!(reqs(&after), [Req::Status, Req::ClearDraft]);
+    assert_eq!(reqs(&after), [Req::PrStatus, Req::Status, Req::ClearDraft]);
     assert!(p.checked.is_empty());
     assert_eq!(p.commit_box.message(), "");
     assert_eq!(last_console(&p).2, "[0123456] search");
@@ -910,7 +919,7 @@ fn checkout_switches_clears_the_checks_and_closes_the_popover() {
         }
     });
     let after = p.reply(t, Reply::Done(Ok(())));
-    assert_eq!(reqs(&after), [Req::Status]);
+    assert_eq!(reqs(&after), [Req::PrStatus, Req::Status]);
     assert!(p.checked.is_empty());
     assert!(!p.branches.open);
     assert_eq!(

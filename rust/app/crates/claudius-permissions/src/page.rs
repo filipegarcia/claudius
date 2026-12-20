@@ -37,7 +37,19 @@
 use serde_json::{Map, Value};
 
 use crate::data::{Delta, Reply, Save, SaveReply};
+use crate::lint::{PermissionRuleCheck, validate_permission_rule};
 use crate::types::{self, Flag, IaScope, RecentDenial, RuleKind, Scope, ScopedRules, Section, Tab};
+
+/// `autoMode` is only ever read from and written to the user settings file
+/// (useAutoMode.ts:11, CC 2.1.327).
+const AUTO_MODE_FILE: &str = "~/.claude/settings.json";
+
+/// CC 2.1.332: why Add refused a rule column's draft (page.tsx:565).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleRefusal {
+    pub error: String,
+    pub suggestion: Option<String>,
+}
 
 /// What the page asks its host to do.
 #[derive(Clone, Debug, PartialEq)]
@@ -85,6 +97,9 @@ pub struct AutoMode {
     pub config: Map<String, Value>,
     pub loading: bool,
     pub error: Option<String>,
+    /// CC 2.1.327: the last failed save or reset, kept through the rollback
+    /// read until a write lands.
+    pub save_error: Option<String>,
     ticket: u64,
     /// Which mount this is (a closed tab's late reply is dropped).
     pub generation: u64,
@@ -133,12 +148,17 @@ pub struct PermissionsPage {
     pub error: Option<String>,
     /// CC 2.1.326: the last failed save's message, until one lands.
     pub save_error: Option<String>,
+    /// CC 2.1.327: the Auto mode tab's last failed save or reset, lifted so
+    /// it shows in the same out-of-scroll strip (page.tsx:67).
+    pub auto_mode_save_error: Option<String>,
     read_ticket: u64,
     pub scope: Scope,
     pub ia_scope: IaScope,
     pub tab: Tab,
     /// Each `RuleColumn`'s `draft`, by [`RuleKind::ALL`]'s order.
     pub drafts: [String; 3],
+    /// CC 2.1.332: each `RuleColumn`'s `refusal`, by [`RuleKind::ALL`]'s order.
+    pub refusals: [Option<RuleRefusal>; 3],
     pub session_id: Option<String>,
     /// The latest session lookup's ticket: a lookup for a root the page
     /// has left is dropped (the `[cwd]` effect's `cancelled`).
@@ -170,11 +190,13 @@ impl PermissionsPage {
             loading: true,
             error: None,
             save_error: None,
+            auto_mode_save_error: None,
             read_ticket: 1,
             scope: Scope::Project,
             ia_scope: IaScope::Workspace,
             tab: Tab::Rules,
             drafts: Default::default(),
+            refusals: Default::default(),
             session_id: None,
             lookup_ticket: 1,
             denials_ticket: 0,
@@ -335,12 +357,17 @@ impl PermissionsPage {
             }
             Tab::AutoMode => {
                 self.drafts = Default::default();
+                self.refusals = Default::default();
+                // AutoModeTab mounts with `saveError = null` and syncs it to
+                // the page (page.tsx:389-391).
+                self.auto_mode_save_error = None;
                 self.auto_generation += 1;
                 let generation = self.auto_generation;
                 self.auto = Some(AutoMode {
                     config: Map::new(),
                     loading: true,
                     error: None,
+                    save_error: None,
                     ticket: 1,
                     generation,
                     sections: Default::default(),
@@ -365,31 +392,50 @@ impl PermissionsPage {
         &self.drafts[kind_index(kind)]
     }
 
-    /// The column's input (`setDraft`).
+    /// CC 2.1.332: the column's current refusal, if Add rejected the draft.
+    pub fn refusal(&self, kind: RuleKind) -> Option<&RuleRefusal> {
+        self.refusals[kind_index(kind)].as_ref()
+    }
+
+    /// The column's input (`setDraft`, `setRefusal(null)`, page.tsx:694-697).
     pub fn set_draft(&mut self, kind: RuleKind, text: &str) -> Vec<Out> {
-        self.drafts[kind_index(kind)] = text.to_owned();
+        let i = kind_index(kind);
+        self.drafts[i] = text.to_owned();
+        self.refusals[i] = None;
         Vec::new()
     }
 
-    /// The + button's `disabled={!draft.trim()}` (page.tsx:654).
+    /// The + button's `disabled={!draft.trim()}` (page.tsx:704).
     pub fn can_submit(&self, kind: RuleKind) -> bool {
         !claudius_agent::js::trim(self.draft(kind)).is_empty()
     }
 
-    /// The form's submit (page.tsx:639): `onAdd(draft)` then the draft
-    /// cleared. With the button disabled, Enter doesn't submit.
+    /// The form's submit (page.tsx:680-689): CC 2.1.332 validates the trimmed
+    /// draft first; if the engine would skip it, the draft stays and the
+    /// column shows the reason. Otherwise `onAdd(draft)` and clear the draft.
     pub fn submit(&mut self, kind: RuleKind) -> Vec<Out> {
         if !self.can_submit(kind) {
             return Vec::new();
         }
-        let draft = std::mem::take(&mut self.drafts[kind_index(kind)]);
+        let trimmed = claudius_agent::js::trim(self.draft(kind));
+        if let PermissionRuleCheck::Invalid {
+            error, suggestion, ..
+        } = validate_permission_rule(trimmed, kind)
+        {
+            self.refusals[kind_index(kind)] = Some(RuleRefusal { error, suggestion });
+            return Vec::new();
+        }
+        let i = kind_index(kind);
+        let draft = std::mem::take(&mut self.drafts[i]);
+        self.refusals[i] = None;
         self.add(kind, &draft)
     }
 
-    /// `add` (page.tsx:96): trimmed, not empty, not already listed.
+    /// `add` (page.tsx:103-112): trimmed, not empty, valid for `kind`, not
+    /// already listed.
     pub fn add(&mut self, kind: RuleKind, value: &str) -> Vec<Out> {
         let v = claudius_agent::js::trim(value);
-        if v.is_empty() {
+        if v.is_empty() || !validate_permission_rule(v, kind).is_valid() {
             return Vec::new();
         }
         let scope = self.scope;
@@ -577,17 +623,25 @@ impl PermissionsPage {
         self.commit(s, keep)
     }
 
-    /// An auto-mode save answered (useAutoMode.ts:62-65).
+    /// An auto-mode save answered (useAutoMode.ts:80-86, CC 2.1.327):
+    /// clears `save_error` on ok; otherwise records the server's `{error}` or
+    /// the request-failed message naming `~/.claude/settings.json` and rolls
+    /// back with a re-read.
     pub fn auto_save_settled(&mut self, generation: u64, reply: Reply) -> Vec<Out> {
         let Some(a) = self.auto_of(generation) else {
             return Vec::new();
         };
-        match reply {
-            Reply::Failed(status) => {
-                a.error = Some(format!("save failed: {status}"));
+        match auto_mode_failure_message(&reply) {
+            None => {
+                a.save_error = None;
+                self.auto_mode_save_error = None;
+                Vec::new()
+            }
+            Some(msg) => {
+                a.save_error = Some(msg.clone());
+                self.auto_mode_save_error = Some(msg);
                 self.auto_refresh()
             }
-            Reply::Ok | Reply::Rejected(_) => Vec::new(),
         }
     }
 
@@ -616,25 +670,51 @@ impl PermissionsPage {
         }]
     }
 
-    /// The DELETE answered: `reset failed: <status>` when refused, and a
-    /// re-read either way (useAutoMode.ts:75-76).
+    /// The DELETE answered (useAutoMode.ts:95-99, CC 2.1.327): clears
+    /// `save_error` on ok, otherwise records the failure message, and re-reads
+    /// either way.
     pub fn auto_reset_settled(&mut self, generation: u64, reply: Reply) -> Vec<Out> {
         let Some(a) = self.auto_of(generation) else {
             return Vec::new();
         };
-        match reply {
-            Reply::Rejected(_) => Vec::new(),
-            Reply::Failed(status) => {
-                a.error = Some(format!("reset failed: {status}"));
-                self.auto_refresh()
+        match auto_mode_failure_message(&reply) {
+            None => {
+                a.save_error = None;
+                self.auto_mode_save_error = None;
             }
-            Reply::Ok => self.auto_refresh(),
+            Some(msg) => {
+                a.save_error = Some(msg.clone());
+                self.auto_mode_save_error = Some(msg);
+            }
         }
+        self.auto_refresh()
     }
 
     /// The header's "Chat" (`<Link href="/">`).
     pub fn chat_link(&mut self) -> Vec<Out> {
         vec![Out::Navigate("/".into())]
+    }
+}
+
+/// `settingsRequestFailedMessage` / `failed` in `useAutoMode.ts:60-99`
+/// (CC 2.1.327).
+fn auto_mode_failure_message(reply: &Reply) -> Option<String> {
+    match reply {
+        Reply::Ok => None,
+        Reply::Failed { status, body } => {
+            let server_err = body
+                .as_ref()
+                .and_then(|b| b.get("error"))
+                .and_then(Value::as_str)
+                .filter(|e| !e.is_empty())
+                .map(str::to_owned);
+            Some(server_err.unwrap_or_else(|| {
+                format!("Not saved: couldn't update {AUTO_MODE_FILE} (HTTP {status}).")
+            }))
+        }
+        Reply::Rejected(detail) => Some(format!(
+            "Not saved: couldn't reach Claudius to update {AUTO_MODE_FILE} ({detail})."
+        )),
     }
 }
 

@@ -44,7 +44,8 @@ use serde_json::{Map, Value, json};
 
 use crate::changes::DiffMode;
 use crate::types::{
-    BranchInfo, CommitOk, DiffPayload, FilePayload, GitStatusPayload, PrBadge, ShellOut, js_number,
+    BranchInfo, CommitOk, DiffPayload, FilePayload, GitStatusPayload, PrStatusPayload, ShellOut,
+    js_number,
 };
 
 /// An answer: the value, or the error text the page shows.
@@ -153,8 +154,9 @@ pub trait GitData: Send + Sync + 'static {
     fn rebase(&self, ws: &str, onto: &str, checkout_branch: Option<&str>) -> MergeFuture;
     fn pull_merge(&self, ws: &str) -> MergeFuture;
     fn remote(&self, ws: &str, op: RemoteOp) -> GitFuture<Option<String>>;
-    /// `null` for no badge, a non-ok answer or a failed fetch.
-    fn pr_status(&self, ws: &str) -> BoxFuture<'static, Option<PrBadge>>;
+    /// `{ badge, base }` (`None` fields for no badge/base, a non-ok answer or a
+    /// failed fetch).
+    fn pr_status(&self, ws: &str) -> BoxFuture<'static, PrStatusPayload>;
     /// The editor's file (repo-root relative, `base=git`).
     fn read_file(&self, ws: &str, path: &str) -> GitFuture<FilePayload>;
     /// The editor's Save: `text` as the body.
@@ -647,12 +649,18 @@ impl GitData for TransportGitData {
         self.ok(request::remote(ws, op), |r| Ok(output_of(r)))
     }
 
-    fn pr_status(&self, ws: &str) -> BoxFuture<'static, Option<PrBadge>> {
+    fn pr_status(&self, ws: &str) -> BoxFuture<'static, PrStatusPayload> {
         let res = self.send(request::pr_status(ws));
         async move {
-            let res = res.await.ok().filter(Response::ok)?;
-            let j = parse_json(&res).ok()?;
-            serde_json::from_value(field(&j, "badge")?.clone()).ok()
+            let Some(res) = res.await.ok().filter(Response::ok) else {
+                return PrStatusPayload::default();
+            };
+            let Ok(j) = parse_json(&res) else {
+                return PrStatusPayload::default();
+            };
+            let badge = field(&j, "badge").and_then(|v| serde_json::from_value(v.clone()).ok());
+            let base = field(&j, "base").and_then(|v| serde_json::from_value(v.clone()).ok());
+            PrStatusPayload { badge, base }
         }
         .boxed()
     }

@@ -9,10 +9,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use claudius_a11y::{Live, Role, Toggled, probe};
+use claudius_a11y::{Invalid, Live, Role, Toggled, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_permissions::PermissionsData;
-use claudius_permissions::data::{Save, SaveReply};
+use claudius_permissions::data::{Reply, Save, SaveReply};
 use claudius_permissions::fixture::{Call, FixturePermissionsData, Gate, demo_route};
 use claudius_permissions::page::PermissionsPage;
 use claudius_permissions::types::{Flag, IaScope, RuleKind, Scope, Section, Tab};
@@ -383,6 +383,49 @@ fn a_failed_save_s_banner_is_an_alert() {
     assert_eq!(
         banner.value(),
         Some("Couldn't save .claude/settings.json: permission denied (EACCES)")
+    );
+    assert!(!banner.focusable() && !banner.clickable());
+}
+
+#[test]
+fn auto_mode_save_error_and_rule_refusal_are_alerts() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    // Refused rule: alert + aria-invalid on the field, cleared on typing.
+    assert!(!ui.drawn("permission-rule-refused-deny"));
+    ui.type_into("permission-rule-input-deny", "rm -rf");
+    ui.click("permission-rule-add-deny");
+    let refused = ui.find("permission-rule-refused-deny");
+    assert_eq!(refused.role(), Some(Role::Alert));
+    assert_eq!(refused.live(), Some(Live::Assertive));
+    assert_eq!(
+        refused.value(),
+        Some(
+            "Not added \u{2014} Claude Code would skip this rule at the next start: Tool names must start with uppercase. Use \"Rm -rf\"."
+        )
+    );
+    assert_eq!(
+        ui.find("permission-rule-input-deny").invalid(),
+        Some(Invalid::True)
+    );
+    ui.type_into("permission-rule-input-deny", "Bash(rm -rf *)");
+    assert!(!ui.drawn("permission-rule-refused-deny"));
+    assert_eq!(ui.find("permission-rule-input-deny").invalid(), None);
+
+    // Auto mode save error strip: alert above the scroll area.
+    ui.click("permissions-scope-account");
+    ui.click("permissions-tab-auto-mode");
+    ui.data
+        .fail_auto_saves(Some(Reply::Rejected("Failed to fetch".into())));
+    ui.click("auto-mode-classify-all-shell");
+    let banner = ui.find("auto-mode-save-error");
+    assert_eq!(banner.role(), Some(Role::Alert));
+    assert_eq!(banner.live(), Some(Live::Assertive));
+    assert_eq!(
+        banner.value(),
+        Some(
+            "Not saved: couldn't reach Claudius to update ~/.claude/settings.json (Failed to fetch)."
+        )
     );
     assert!(!banner.focusable() && !banner.clickable());
 }

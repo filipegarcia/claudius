@@ -290,3 +290,29 @@ fn a_rejected_fetch_reads_as_its_message() {
         "network error"
     );
 }
+
+#[test]
+fn encoding_badge_title_distinguishes_read_only_from_editable_page_tsx_543() {
+    assert_eq!(
+        rules::encoding_badge_title(None),
+        "Saved back in this encoding"
+    );
+    assert_eq!(
+        rules::encoding_badge_title(Some("")),
+        "Saved back in this encoding"
+    );
+    assert_eq!(
+        rules::encoding_badge_title(Some(
+            "Read-only: this file is UTF-16LE (no BOM), and saving would add a byte-order mark to it."
+        )),
+        "Detected encoding (read-only)"
+    );
+    assert_eq!(
+        rules::encoding_badge(false, Some("unsupported"), Some("UTF-16LE (no BOM)")),
+        Some("UTF-16LE (no BOM)")
+    );
+    assert_eq!(
+        rules::encoding_badge(false, Some("unsupported"), Some("UTF-16BE (no BOM)")),
+        Some("UTF-16BE (no BOM)")
+    );
+}

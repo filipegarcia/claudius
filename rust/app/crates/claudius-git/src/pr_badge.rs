@@ -1,6 +1,8 @@
-//! The header's PR / MR badge (`lib/shared/pr-badge.ts`, page.tsx:1635).
+//! The header's PR / MR badge (`lib/shared/pr-badge.ts`, page.tsx:1635)
+//! and base-divergence / PR-new-commits chips (`lib/shared/base-divergence.ts`,
+//! CC 2.1.348).
 
-use crate::types::{PrBadge, js_number};
+use crate::types::{BaseDivergence, PrBadge, js_number};
 
 /// `prBadgeLabel` (pr-badge.ts:109): `PR #123` / `MR !45`.
 pub fn pr_badge_label(badge: &PrBadge) -> String {
@@ -60,3 +62,41 @@ pub fn pr_checks_mark(badge: &PrBadge) -> Option<&'static str> {
 pub fn pr_badge_href(badge: &PrBadge) -> Option<&str> {
     (!badge.url.is_empty()).then_some(badge.url.as_str())
 }
+
+/// Chip text (`"↓3 behind main"`) and tooltip for `git-behind-base`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BaseChip {
+    pub text: String,
+    pub title: String,
+}
+
+fn commits(n: f64) -> String {
+    format!("{} commit{}", js_number(n), if n == 1. { "" } else { "s" })
+}
+
+/// `baseDivergenceLabel` (`lib/shared/base-divergence.ts:23`).
+pub fn base_divergence_label(d: &BaseDivergence) -> BaseChip {
+    let ahead = if d.ahead > 0. {
+        format!(" It has {} the base doesn't.", commits(d.ahead))
+    } else {
+        String::new()
+    };
+    BaseChip {
+        text: format!("↓{} behind {}", js_number(d.behind), d.base),
+        title: format!(
+            "This branch is {} behind {}, as of the last fetch.{} Merge or rebase onto {} to catch up.",
+            commits(d.behind),
+            d.base_ref,
+            ahead,
+            d.base,
+        ),
+    }
+}
+
+/// The behind-base chip, shown only when `behind > 0` (`page.tsx`, `943dad22`).
+pub fn base_divergence_chip(d: &BaseDivergence) -> Option<BaseChip> {
+    (d.behind > 0.).then(|| base_divergence_label(d))
+}
+
+/// Tooltip for `git-pr-new-commits` (`app/[workspaceId]/git/page.tsx`, `943dad22`).
+pub const PR_NEW_COMMITS_TITLE: &str = "The pull request has new commits this branch doesn't have yet. Fetch, then Pull to bring them in. (Also shown when this branch was rebased or rewritten locally and not pushed yet.)";

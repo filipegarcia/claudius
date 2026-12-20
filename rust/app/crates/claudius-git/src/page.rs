@@ -14,13 +14,19 @@ use crate::commit_box::{ComboStep, CommitBox};
 use crate::commit_prefix::render_commit_prefix;
 use crate::console::{Console, ConsoleStatus, mutates_git, shell_entry, summarize_git_error};
 use crate::data::{DeleteTarget, MergeFailure, RemoteOp, StageOp, encode_uri_component};
+use crate::diff::DIFF_ROW_PAGE;
 use crate::editor::{FileEditor, old_ref, shows_split};
 use crate::menu::{self, MenuAction, MenuItem};
 use crate::poll::{GIT_POLL_INTERVAL_MS, StatusPoll};
 use crate::types::{
-    BranchInfo, CommitOk, CommitPrefixConfig, DiffPayload, FilePayload, GitFileChange,
-    GitStatusPayload, PrBadge, ShellOut, js_number, js_slice_to, js_trim, plural,
+    BaseDivergence, BranchInfo, CommitOk, CommitPrefixConfig, DiffPayload, FilePayload,
+    GitFileChange, GitStatusPayload, PrBadge, PrStatusPayload, ShellOut, js_number, js_slice_to,
+    js_trim, plural,
 };
+
+/// `PR_STATUS_REPOLL_MS` (`app/[workspaceId]/git/page.tsx`, `943dad22`):
+/// re-read the PR badge and base-divergence chips once a minute while visible.
+pub const PR_STATUS_REPOLL_MS: f64 = 60_000.;
 
 /// The workspace the page is for (`useWorkspaces`' active one).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,7 +177,7 @@ pub enum Reply {
     Output(Result<Option<String>, String>),
     Branches(Result<Vec<BranchInfo>, String>),
     Merge(Result<Option<String>, MergeFailure>),
-    Pr(Option<PrBadge>),
+    Pr(PrStatusPayload),
     File(Result<FilePayload, String>),
     Shell(Result<ShellOut, String>),
 }
@@ -204,6 +210,8 @@ pub enum Out {
     Send(u64, Req),
     /// Fire [`GitPage::timer_fired`] with this id after `ms`.
     Arm { timer: u64, ms: f64 },
+    /// Fire [`GitPage::pr_timer_fired`] with this id after `ms`.
+    ArmPr { timer: u64, ms: f64 },
     /// `router.push(url)`.
     Navigate(String),
     /// Call [`GitPage::later`] with this after `ms`.
@@ -361,13 +369,30 @@ enum AfterClear {
 }
 
 /// The diff pane's fetch (`GitFileView`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffState {
     pub key: Option<DiffSelection>,
     pub payload: Option<DiffPayload>,
     pub loading: bool,
     pub error: Option<String>,
+    /// Number of rows currently paged in (`DiffViewer.tsx:40`, CC 2.1.341).
+    /// Keyed per `(path, mode)`: preserved across refreshes of the same file,
+    /// reset to [`DIFF_ROW_PAGE`] when another file or mode is selected.
+    pub row_limit: usize,
     generation: u64,
+}
+
+impl Default for DiffState {
+    fn default() -> Self {
+        DiffState {
+            key: None,
+            payload: None,
+            loading: false,
+            error: None,
+            row_limit: DIFF_ROW_PAGE,
+            generation: 0,
+        }
+    }
 }
 
 /// The checked set, in insertion order (`Array.from(new Set(...))`).
@@ -423,7 +448,11 @@ pub struct GitPage {
     pub deleting_path: Option<String>,
     pub draft_message: String,
     pub pr_badge: Option<PrBadge>,
+    pub base_divergence: Option<BaseDivergence>,
     pr_key: String,
+    pr_refresh_key: String,
+    pr_nonce: u64,
+    pr_timer_id: u64,
     pub console: Console,
     pub diff: DiffState,
     pub commit_box: CommitBox,
@@ -631,7 +660,11 @@ impl GitPage {
             deleting_path: None,
             draft_message: String::new(),
             pr_badge: None,
+            base_divergence: None,
             pr_key: String::new(),
+            pr_refresh_key: String::new(),
+            pr_nonce: 0,
+            pr_timer_id: 0,
             console: Console::default(),
             diff: DiffState::default(),
             branches: BranchSwitcher::default(),
@@ -864,15 +897,24 @@ impl GitPage {
     /// `refresh()`: the spinner, and a poll that supersedes a running one.
     /// A file page without a path has no poll to run (`runRef.current` is
     /// null under `useGitStatus(null)`): the spinner only, as the TS.
+    ///
+    /// CC 2.1.348 (`943dad22`): also bumps `pr_nonce` so the base-divergence /
+    /// PR chips re-read after every explicit refresh (e.g. a Fetch that moved
+    /// `origin/main` without changing `git status`).
     pub fn refresh(&mut self) -> Vec<Out> {
         self.status_loading = true;
         if self.window_idle() {
             return Vec::new();
         }
-        match self.poll.run(true) {
-            Some(id) => vec![self.send(Purpose::Status(id), Req::Status)],
-            None => Vec::new(),
+        let mut out = Vec::new();
+        if self.window.is_none() {
+            self.pr_nonce += 1;
+            self.sync_pr_status(&mut out);
         }
+        if let Some(id) = self.poll.run(true) {
+            out.push(self.send(Purpose::Status(id), Req::Status));
+        }
+        out
     }
 
     pub fn timer_fired(&mut self, timer: u64, visible: bool) -> Vec<Out> {
@@ -880,6 +922,23 @@ impl GitPage {
             Some(id) => vec![self.send(Purpose::Status(id), Req::Status)],
             None => Vec::new(),
         }
+    }
+
+    /// Periodic 1-minute PR / base-divergence repoll (`943dad22`): re-arms
+    /// itself and fetches `pr-status` when the window is visible.
+    pub fn pr_timer_fired(&mut self, timer: u64, visible: bool) -> Vec<Out> {
+        if self.window.is_some() || self.pr_timer_id != timer || self.pr_refresh_key.is_empty() {
+            return Vec::new();
+        }
+        self.pr_timer_id += 1;
+        let mut out = vec![Out::ArmPr {
+            timer: self.pr_timer_id,
+            ms: PR_STATUS_REPOLL_MS,
+        }];
+        if visible {
+            out.push(self.send(Purpose::Pr(self.pr_refresh_key.clone()), Req::PrStatus));
+        }
+        out
     }
 
     /// The window came back to the front (`visibilitychange`; a file page
@@ -945,6 +1004,16 @@ impl GitPage {
         {
             self.select(None, out);
         }
+        self.sync_pr_status(out);
+        self.sync_commit_box();
+        self.sync_editor(out);
+    }
+
+    /// CC 2.1.348 (`01155ad0`, `943dad22`): clear PR badge and base divergence
+    /// when the branch/repo changes, and re-fetch `pr-status` (re-arming the
+    /// 60s repoll) whenever the branch, upstream counts, or explicit refresh
+    /// nonce moves.
+    fn sync_pr_status(&mut self, out: &mut Vec<Out>) {
         let key = match &self.data {
             Some(d) if d.is_repo => format!(
                 "{}|{}",
@@ -954,14 +1023,34 @@ impl GitPage {
             _ => String::new(),
         };
         if key != self.pr_key {
-            self.pr_key = key.clone();
+            self.pr_key = key;
             self.pr_badge = None;
-            if !key.is_empty() {
-                out.push(self.send(Purpose::Pr(key), Req::PrStatus));
+            self.base_divergence = None;
+        }
+        let refresh_key = if self.pr_key.is_empty() {
+            String::new()
+        } else {
+            let ahead = self.data.as_ref().and_then(|d| d.ahead).unwrap_or(0.);
+            let behind = self.data.as_ref().and_then(|d| d.behind).unwrap_or(0.);
+            format!(
+                "{}|{}|{}|{}",
+                self.pr_key,
+                js_number(ahead),
+                js_number(behind),
+                self.pr_nonce
+            )
+        };
+        if refresh_key != self.pr_refresh_key {
+            self.pr_refresh_key = refresh_key.clone();
+            self.pr_timer_id += 1;
+            if !refresh_key.is_empty() {
+                out.push(self.send(Purpose::Pr(refresh_key), Req::PrStatus));
+                out.push(Out::ArmPr {
+                    timer: self.pr_timer_id,
+                    ms: PR_STATUS_REPOLL_MS,
+                });
             }
         }
-        self.sync_commit_box();
-        self.sync_editor(out);
     }
 
     fn sync_commit_box(&mut self) {
@@ -1000,6 +1089,7 @@ impl GitPage {
             payload: None,
             loading: true,
             error: None,
+            row_limit: DIFF_ROW_PAGE,
             generation,
         };
         out.push(self.send(
@@ -1009,6 +1099,37 @@ impl GitPage {
                 mode: sel.mode,
             },
         ));
+    }
+
+    /// Page in one more [`DIFF_ROW_PAGE`] of rows in the read-only diff viewer
+    /// (`DiffViewer.tsx:110`, CC 2.1.341).
+    pub fn diff_show_more(&mut self) {
+        self.diff.row_limit = self.diff.row_limit.saturating_add(DIFF_ROW_PAGE);
+    }
+
+    /// Expand the read-only diff viewer to show all `total` rows
+    /// (`DiffViewer.tsx:124`, CC 2.1.341).
+    pub fn diff_show_all(&mut self, total: usize) {
+        self.diff.row_limit = total;
+    }
+
+    /// Refetch the currently selected diff without resetting its paged-in
+    /// [`DiffState::row_limit`] (`5b8a6057`).
+    pub fn refresh_diff(&mut self) -> Vec<Out> {
+        let Some(sel) = self.diff.key.clone() else {
+            return Vec::new();
+        };
+        self.diff.generation += 1;
+        let generation = self.diff.generation;
+        self.diff.loading = true;
+        self.diff.error = None;
+        vec![self.send(
+            Purpose::Diff(generation),
+            Req::Diff {
+                path: sel.path,
+                mode: sel.mode,
+            },
+        )]
     }
 
     /// ↑ / ↓ in the list.
@@ -1994,9 +2115,10 @@ impl GitPage {
         };
         match (purpose, reply) {
             (Purpose::Status(id), Reply::Status(r, took)) => self.status_answered(id, r, took),
-            (Purpose::Pr(key), Reply::Pr(badge)) => {
-                if key == self.pr_key {
-                    self.pr_badge = badge;
+            (Purpose::Pr(key), Reply::Pr(payload)) => {
+                if key == self.pr_refresh_key {
+                    self.pr_badge = payload.badge;
+                    self.base_divergence = payload.base;
                 }
                 Vec::new()
             }

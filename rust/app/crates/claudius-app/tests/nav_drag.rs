@@ -339,7 +339,7 @@ impl WorkspacesData for Refusing {
         flow_id: &str,
         code: &str,
         label: &str,
-    ) -> BoxFuture<'static, Result<(), String>> {
+    ) -> BoxFuture<'static, Result<(), claudius_workspaces_ui::welcome::OAuthError>> {
         self.ws.oauth_complete(flow_id, code, label)
     }
 }

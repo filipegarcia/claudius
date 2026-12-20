@@ -207,7 +207,7 @@ async fn replay(case: &Value) {
                     .await
                 {
                     Ok(x) => assert_eq!(sub(&w, &js::stringify(&x.to_json())), step["out"], "{at}"),
-                    Err(e) => assert_eq!(sub(&w, &e), step["throws"], "{at}"),
+                    Err(e) => assert_eq!(sub(&w, &e.message), step["throws"], "{at}"),
                 }
             }
             "advance" => {

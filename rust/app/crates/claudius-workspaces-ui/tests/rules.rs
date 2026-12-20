@@ -1504,7 +1504,72 @@ fn the_readers_read_what_the_ts_reads() {
         Err("Cannot read properties of null (reading 'error')".into())
     );
     assert!(data::read_oauth_complete(&res(200, "<html>")).is_err());
+    // CC 2.1.330: appealUrl is read only when it's a JSON string.
+    let appeal = "https://claude.ai/restricted?ref=TS-01234567-89ab-cdef-0123-456789abcdef";
+    assert_eq!(
+        data::read_oauth_complete(&res(
+            400,
+            &json!({"error": "on hold", "appealUrl": appeal}).to_string()
+        )),
+        Err(welcome::OAuthError::with_appeal("on hold", appeal))
+    );
+    assert_eq!(
+        data::read_oauth_complete(&res(400, r#"{"error":"nope","appealUrl":123}"#)),
+        Err(welcome::OAuthError::new("nope"))
+    );
     assert_eq!(data::rejection_message("other"), "other");
+}
+
+#[test]
+fn sign_in_error_parts_and_model_appeal_link() {
+    use claudius_core::account_oauth::{ACCOUNT_RESTRICTED_URL, account_on_hold_sign_in_notice};
+    use claudius_workspaces_ui::welcome::{OAuthError, SignInErrorParts, sign_in_error_parts};
+
+    let url = "https://claude.ai/restricted?ref=TS-11111111-2222-3333-4444-555555555555";
+    let notice = account_on_hold_sign_in_notice(url);
+    assert_eq!(
+        sign_in_error_parts(&notice, Some(url)),
+        SignInErrorParts::WithAppeal {
+            prefix: "Your account is on hold and can't sign in to Claude Code. View details or appeal: ",
+            appeal_url: url,
+            suffix: " (Reference: TS-11111111-2222-3333-4444-555555555555)",
+        }
+    );
+    // Absent, untrusted, or not present in message -> plain text.
+    assert_eq!(
+        sign_in_error_parts(&notice, None),
+        SignInErrorParts::Plain(&notice)
+    );
+    let untrusted = "https://evil.example/appeal";
+    let evil_msg = format!("See {untrusted}");
+    assert_eq!(
+        sign_in_error_parts(&evil_msg, Some(untrusted)),
+        SignInErrorParts::Plain(&evil_msg)
+    );
+    assert_eq!(
+        sign_in_error_parts("Sign-in failed", Some(ACCOUNT_RESTRICTED_URL)),
+        SignInErrorParts::Plain("Sign-in failed")
+    );
+
+    // WelcomeModel stores appeal_url on completed(Err) and clears it on start/cancel.
+    let mut m = signed_out();
+    m.start();
+    m.started(Ok(flow()));
+    m.set_code("abc#xyz");
+    m.complete();
+    m.completed(Err(OAuthError::with_appeal(notice.clone(), url)));
+    assert_eq!(m.error.as_deref(), Some(notice.as_str()));
+    assert_eq!(m.appeal_url.as_deref(), Some(url));
+    assert_eq!(m.open_appeal(), vec![welcome::Out::Open(url.into())]);
+
+    // Untrusted appeal_url never opens.
+    m.error = Some(evil_msg);
+    m.appeal_url = Some(untrusted.into());
+    assert!(m.open_appeal().is_empty());
+
+    // Starting again clears both error and appeal_url.
+    m.start();
+    assert_eq!((m.error.as_deref(), m.appeal_url.as_deref()), (None, None));
 }
 
 /// `cc-parity-2.1.321-default-permission-mode`, test 1: the unset option's

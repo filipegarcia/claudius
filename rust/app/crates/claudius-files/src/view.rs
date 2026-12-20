@@ -1452,6 +1452,7 @@ impl FilesScreen {
             open.encoding_label.as_deref(),
         )
         .map(str::to_owned);
+        let badge_title = rules::encoding_badge_title(open.read_only_reason.as_deref());
         let extra_title = p
             .roots
             .iter()
@@ -1521,7 +1522,7 @@ impl FilesScreen {
                         .text_size(px(9.))
                         .text_color(c.muted)
                         .child(tracked(b.to_uppercase(), TRACKING_WIDE))
-                        .tooltip(tooltip("Saved back in this encoding".into())),
+                        .tooltip(tooltip(badge_title.into())),
                 )
             })
             .child(div().flex_1())

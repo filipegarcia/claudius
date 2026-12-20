@@ -87,14 +87,16 @@ pub enum SaveReply {
     Rejected(String),
 }
 
-/// An auto-mode write's answer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// An auto-mode write's answer (useAutoMode.ts:60-100, CC 2.1.327).
+#[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
     Ok,
-    /// Not ok: the status (`save failed: <status>` / `reset failed:
-    /// <status>`).
-    Failed(u16),
-    /// The fetch rejected (uncaught in the TS).
+    /// Not ok: the status and `await res.json().catch(() => null)`.
+    Failed {
+        status: u16,
+        body: Option<Value>,
+    },
+    /// The fetch rejected (caught in CC 2.1.327): its message.
     Rejected(String),
 }
 
@@ -199,12 +201,16 @@ pub fn read_auto_mode(res: &Response) -> Result<Map<String, Value>, String> {
     Ok(types::auto_mode_from_json(&res_json(res)?))
 }
 
-/// An auto-mode write: `res.ok`, or its status.
+/// An auto-mode write: `res.ok`, or its status and parsed JSON body
+/// (useAutoMode.ts:60-67, CC 2.1.327).
 pub fn read_reply(res: &Response) -> Reply {
     if res.ok() {
         Reply::Ok
     } else {
-        Reply::Failed(res.status)
+        Reply::Failed {
+            status: res.status,
+            body: res_json(res).ok(),
+        }
     }
 }
 

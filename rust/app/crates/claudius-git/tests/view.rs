@@ -16,8 +16,7 @@ use claudius_git::fixture::{Call, FixtureGitData};
 use claudius_git::page::{GitPage, Scope};
 use claudius_git::types::CommitPrefixConfig;
 use claudius_git::types::{
-    BranchInfo, CommitOk, DiffPayload, FilePayload, GitFileChange, GitStatusPayload, PrBadge,
-    ShellOut,
+    BranchInfo, CommitOk, DiffPayload, FilePayload, GitFileChange, GitStatusPayload, ShellOut,
 };
 use claudius_git::view::{GitEvent, GitScreen};
 use claudius_gpui_theme::ThemeName;
@@ -888,7 +887,7 @@ impl GitData for Gated {
     fn remote(&self, ws: &str, op: RemoteOp) -> GitFuture<Option<String>> {
         self.inner.remote(ws, op)
     }
-    fn pr_status(&self, ws: &str) -> BoxFuture<'static, Option<PrBadge>> {
+    fn pr_status(&self, ws: &str) -> BoxFuture<'static, claudius_git::types::PrStatusPayload> {
         self.inner.pr_status(ws)
     }
     fn read_file(&self, ws: &str, path: &str) -> GitFuture<FilePayload> {

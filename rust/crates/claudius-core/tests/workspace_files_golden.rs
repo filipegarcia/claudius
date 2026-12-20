@@ -81,6 +81,8 @@ fn editable(name: &str) -> Editable {
 fn guess(name: &str) -> Guess {
     match name {
         "utf-16be" => Guess::Utf16Be,
+        "utf-16le-nobom" => Guess::Utf16LeNoBom,
+        "utf-16be-nobom" => Guess::Utf16BeNoBom,
         "utf-32" => Guess::Utf32,
         "binary" => Guess::Binary,
         "legacy" => Guess::Legacy,

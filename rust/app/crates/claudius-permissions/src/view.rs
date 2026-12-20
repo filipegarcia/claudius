@@ -53,12 +53,12 @@ use gpui_kit::{
 };
 
 use claudius_a11y::{
-    A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role, scroll, tab_leaves,
+    A11yExt as _, FocusScroll as _, Invalid, Live, Pressable as _, Ring, Role, scroll, tab_leaves,
 };
 use claudius_dialog::{Ids, PageDialog, Spec};
 
 use crate::data::PermissionsData;
-use crate::lint::RuleLints;
+use crate::lint::{RuleLints, permission_rule_refusal_message, validate_permission_rule};
 use crate::page::{AutoMode, Out, PermissionsPage};
 use crate::types::{self, IaScope, RuleKind, SYNTAX_HINTS, Section, Tab};
 
@@ -687,7 +687,16 @@ impl Render for PermissionsScreen {
         let body_scroll =
             scroll::area_handle(("permissions-scroll-handle", generation), window, cx);
         root.child(self.header(&p, &c, cx))
-            .children(p.save_error.clone().map(save_banner))
+            .children(
+                p.save_error
+                    .clone()
+                    .map(|e| save_banner("permissions-save-error", e)),
+            )
+            .children(
+                p.auto_mode_save_error
+                    .clone()
+                    .map(|e| save_banner("auto-mode-save-error", e)),
+            )
             .child(
                 div()
                     .id("permissions-scroll")
@@ -702,12 +711,14 @@ impl Render for PermissionsScreen {
     }
 }
 
-/// The failed save's banner (page.tsx:132-141): out of the scroll area.
-fn save_banner(e: String) -> impl IntoElement {
+/// `SaveErrorStrip` (page.tsx:372-383, CC 2.1.326 / CC 2.1.327): out of the
+/// scroll area so a failed rule or Auto mode save is seen wherever the edit
+/// was made.
+fn save_banner(test_id: &'static str, e: String) -> impl IntoElement {
     let red = h(step("red-300"));
-    tag(div(), "permissions-save-error")
-        .id("permissions-save-error")
-        // page.tsx:133-135: `role="alert"`.
+    tag(div(), test_id)
+        .id(test_id)
+        // page.tsx:375: `role="alert"`.
         .role(Role::Alert)
         .aria_value(e.clone())
         .flex()
@@ -1157,6 +1168,18 @@ impl PermissionsScreen {
                 .bg(a(c.panel_2, 60.))
                 .px(px(8.))
                 .py(px(4.));
+            if let Some(reason) =
+                permission_rule_refusal_message(&validate_permission_rule(r, kind))
+            {
+                row = row.child(
+                    hit(format!("permission-rule-skipped-icon-{k}-{i}"))
+                        .flex_none()
+                        .tooltip(tooltip(format!(
+                            "Claude Code skips this rule at start: {reason}"
+                        )))
+                        .child(icon("XCircle", 12., h(step("red-400")))),
+                );
+            }
             for (sel, title) in lints.icons() {
                 row = row.child(
                     hit(format!("{sel}-{k}-{i}"))
@@ -1202,11 +1225,14 @@ impl PermissionsScreen {
             body = body.child(row);
         }
         let can = p.can_submit(kind);
+        let invalid = p.refusal(kind).is_some();
         let input_focused = input
             .as_ref()
             .is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window));
         let field = div()
+            .id(ElementId::Name(format!("permission-rule-input-{k}").into()))
             .debug_selector(move || format!("permission-rule-input-{k}"))
+            .when(invalid, |d| d.role(Role::Group))
             .flex_1()
             .min_w_0()
             .flex()
@@ -1228,7 +1254,8 @@ impl PermissionsScreen {
                             .text_size(px(12.)),
                     ),
                 )
-            });
+            })
+            .a11y_invalid(invalid.then_some(Invalid::True));
         let white = h(step("white"));
         body = body.child(
             div()
@@ -1265,7 +1292,44 @@ impl PermissionsScreen {
                         .a11y_disabled(!can),
                 ),
         );
-        for (sel, pieces) in RuleLints::of(p.draft(kind), allow).warnings() {
+        if let Some(refusal) = p.refusal(kind) {
+            let red_300 = h(step("red-300"));
+            let mut text = format!(
+                "Not added \u{2014} Claude Code would skip this rule at the next start: {}.",
+                refusal.error
+            );
+            if let Some(s) = &refusal.suggestion {
+                text.push(' ');
+                text.push_str(s);
+                text.push('.');
+            }
+            let sel = format!("permission-rule-refused-{k}");
+            body = body.child(
+                tag(div(), sel.clone())
+                    .id(ElementId::Name(sel.into()))
+                    .role(Role::Alert)
+                    .aria_value(text.clone())
+                    .flex()
+                    .items_start()
+                    .gap(px(4.))
+                    .text_size(px(10.))
+                    .line_height(px(14.))
+                    .text_color(red_300)
+                    .child(
+                        div()
+                            .mt(px(1.))
+                            .flex_none()
+                            .child(icon("XCircle", 12., red_300)),
+                    )
+                    .child(div().flex_1().min_w_0().child(text))
+                    .a11y_live(Live::Assertive),
+            );
+        }
+        let draft = p.draft(kind);
+        let trimmed = claudius_agent::js::trim(draft);
+        let draft_would_be_skipped =
+            !trimmed.is_empty() && !validate_permission_rule(trimmed, kind).is_valid();
+        for (sel, pieces) in RuleLints::of(draft, allow).warnings(draft_would_be_skipped) {
             let parts: Vec<(&str, bool, Hsla)> = pieces
                 .iter()
                 .map(|(t, code)| (t.as_str(), *code, amber))

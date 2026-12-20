@@ -27,7 +27,7 @@ use crate::move_sessions::PreviewCounts;
 use crate::types::{
     DirEntry, DirListing, DirsReply, ModelOption, NeedsAck, ProbeOption, categorize_from_home,
 };
-use crate::welcome::OAuthFlow;
+use crate::welcome::{OAuthError, OAuthFlow};
 
 /// The fixture's sign-in flow id.
 pub const DEMO_FLOW_ID: &str = "oauth_0123456789abcdef";
@@ -67,11 +67,11 @@ struct State {
     /// The start's answer (`None`: the demo flow).
     oauth_start: Option<Result<OAuthFlow, String>>,
     /// The complete's answer (`None`: as the route's checks).
-    oauth_complete: Option<Result<(), String>>,
+    oauth_complete: Option<Result<(), OAuthError>>,
     /// Hold the sign-in answers until released (the busy states).
     hold_oauth: bool,
     held_start: Held<Result<OAuthFlow, String>>,
-    held_complete: Held<Result<(), String>>,
+    held_complete: Held<Result<(), OAuthError>>,
 }
 
 /// Where [`FixtureWorkspacesData`] keeps its workspaces (`GET
@@ -341,7 +341,7 @@ impl FixtureWorkspacesData {
     }
 
     /// The sign-in complete's answer (`None`: as the route's checks).
-    pub fn set_oauth_complete(&self, answer: Option<Result<(), String>>) {
+    pub fn set_oauth_complete(&self, answer: Option<Result<(), OAuthError>>) {
         self.state.lock().unwrap().oauth_complete = answer;
     }
 
@@ -639,7 +639,7 @@ impl WorkspacesData for FixtureWorkspacesData {
         flow_id: &str,
         code: &str,
         label: &str,
-    ) -> BoxFuture<'static, Result<(), String>> {
+    ) -> BoxFuture<'static, Result<(), OAuthError>> {
         self.record(
             "POST /api/accounts/oauth".into(),
             json!({ "action": "complete", "flowId": flow_id, "code": code, "label": label }),
@@ -648,7 +648,7 @@ impl WorkspacesData for FixtureWorkspacesData {
         let answer = match &s.oauth_complete {
             Some(a) => a.clone(),
             None if flow_id.is_empty() || code.is_empty() || label.is_empty() => {
-                Err(FIELDS_REQUIRED.into())
+                Err(OAuthError::from(FIELDS_REQUIRED))
             }
             None => Ok(()),
         };
@@ -658,7 +658,11 @@ impl WorkspacesData for FixtureWorkspacesData {
         if s.hold_oauth {
             let (tx, rx) = futures::channel::oneshot::channel();
             s.held_complete = Some((tx, answer));
-            return async move { rx.await.unwrap_or_else(|_| Err("dropped".into())) }.boxed();
+            return async move {
+                rx.await
+                    .unwrap_or_else(|_| Err(OAuthError::from("dropped")))
+            }
+            .boxed();
         }
         ready(answer).boxed()
     }

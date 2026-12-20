@@ -931,7 +931,7 @@ fn tab_walks_the_header_in_the_dom_order() {
     // Unstage and Rollback are disabled and skipped; Refresh is the eighth.
     let mut app8 = app();
     let ui = tabbed(&mut app8, 8, "space");
-    assert_eq!(ui.data.calls(), vec![Call::Status]);
+    assert_eq!(ui.data.calls(), vec![Call::PrStatus, Call::Status]);
 }
 
 #[test]
@@ -946,7 +946,7 @@ fn tab_walks_the_changes_in_the_dom_order() {
     assert!(ui.drawn("changes-group-by-directory"), "the menu is open");
     let mut app11 = app();
     let ui = tabbed(&mut app11, 11, "enter");
-    assert_eq!(ui.data.calls(), vec![Call::Status]);
+    assert_eq!(ui.data.calls(), vec![Call::PrStatus, Call::Status]);
     // :674 the first group's button folds it.
     let mut app12 = app();
     let mut ui = tabbed(&mut app12, 12, "space");

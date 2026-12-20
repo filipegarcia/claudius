@@ -198,12 +198,20 @@ pub const REPLACE: &[(&str, &str, &str, &str)] = &[
 
 /// Steps replayed with their own expectation: `(case, step, fields that
 /// replace the recorded ones, reason)`.
-pub const OVERRIDE: &[(&str, usize, &str, &str)] = &[(
-    "divergent: a body nested past 128 levels",
-    0,
-    r#"{"got": {"status": 400, "type": "application/json", "body": "{\"error\":\"invalid JSON\"}"}, "rng": [], "pending": 0}"#,
-    "serde_json stops at 128 levels of nesting, so the body is `invalid JSON` and no flow starts; V8 parses it and starts one",
-)];
+pub const OVERRIDE: &[(&str, usize, &str, &str)] = &[
+    (
+        "divergent: a body nested past 128 levels",
+        0,
+        r#"{"got": {"status": 400, "type": "application/json", "body": "{\"error\":\"invalid JSON\"}"}, "rng": [], "pending": 0}"#,
+        "serde_json stops at 128 levels of nesting, so the body is `invalid JSON` and no flow starts; V8 parses it and starts one",
+    ),
+    (
+        "refused code: 400 invalid_grant on hold",
+        1,
+        r#"{"got": {"status": 400, "type": "application/json", "body": "{\"error\":\"Your account is on hold and can't sign in to Claude Code. View details or appeal: https://claude.ai/restricted\",\"appealUrl\":\"https://claude.ai/restricted\"}"}}"#,
+        "CC 2.1.330: account_on_hold now answers with the on-hold notice and appealUrl instead of the raw token-exchange error (fixture was recorded before CC 2.1.330)",
+    ),
+];
 
 fn replace_leaves(v: &mut Value, from: &str, to: &str) {
     match v {

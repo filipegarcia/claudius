@@ -12,8 +12,8 @@ use futures::future::{BoxFuture, FutureExt as _};
 use crate::changes::DiffMode;
 use crate::data::{DeleteTarget, GitData, GitFuture, MergeFailure, MergeFuture, RemoteOp, StageOp};
 use crate::types::{
-    BranchInfo, CommitOk, DiffPayload, FilePayload, GitFileChange, GitStatusPayload, PrBadge,
-    ShellOut,
+    BaseDivergence, BranchInfo, CommitOk, DiffPayload, FilePayload, GitFileChange,
+    GitStatusPayload, PrBadge, PrStatusPayload, ShellOut,
 };
 
 /// One request the page made.
@@ -133,6 +133,7 @@ pub struct Repo {
     pub diffs: HashMap<(String, DiffMode), DiffPayload>,
     pub draft: Option<String>,
     pub badge: Option<PrBadge>,
+    pub base_divergence: Option<BaseDivergence>,
     pub generated_message: String,
     pub commits: u32,
     /// The working tree's files (`read_file` / `save_file`); a path not in
@@ -288,6 +289,7 @@ impl FixtureGitData {
                 state: "open".into(),
                 checks: "passing".into(),
             }),
+            base_divergence: None,
             generated_message:
                 "feat: add the sessions search filter\n\nFilter the list by title and branch."
                     .into(),
@@ -712,11 +714,14 @@ impl GitData for FixtureGitData {
         })
     }
 
-    fn pr_status(&self, _ws: &str) -> BoxFuture<'static, Option<PrBadge>> {
+    fn pr_status(&self, _ws: &str) -> BoxFuture<'static, PrStatusPayload> {
         if self.record(Call::PrStatus).is_some() {
-            return ready(None);
+            return ready(PrStatusPayload::default());
         }
-        ready(self.with_repo(|r| r.badge.clone()))
+        ready(self.with_repo(|r| PrStatusPayload {
+            badge: r.badge.clone(),
+            base: r.base_divergence.clone(),
+        }))
     }
 
     fn read_file(&self, _ws: &str, path: &str) -> GitFuture<FilePayload> {

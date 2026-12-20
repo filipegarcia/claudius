@@ -82,7 +82,7 @@ use crate::changes::{self, DiffMode, DiffSelection, DirNode, GROUPS};
 use crate::commit_box::CommitBox;
 use crate::console::{self as git_console, ConsoleStatus};
 use crate::data::GitData;
-use crate::diff::{DiffView, Line, diff_view};
+use crate::diff::{DiffView, Line, diff_view, page_diff_rows};
 use crate::editor::{self as file_editor, shows_split};
 use crate::menu::{self as change_menu, MenuItem};
 use crate::motion;
@@ -640,9 +640,12 @@ pub struct GitScreen {
     /// outside-click `ref` wraps the chip too, BranchSwitcher.tsx:447).
     popover_closed_at: Option<Point<Pixels>>,
     poll_timer: Option<Task<()>>,
+    pr_poll_timer: Option<Task<()>>,
     /// The handle held (U12g; the TS's `dragRef`s), until its pointer's
     /// last button is up (U12g2).
     drag: Option<Hold>,
+    // Capture starts before the handle sees a press, even for presses elsewhere.
+    window_buttons: Buttons,
     /// The commit message box's drawn height, for a drag that starts
     /// before it has one of its own (`ta.getBoundingClientRect().height`).
     commit_area: Rc<Cell<f32>>,
@@ -664,8 +667,6 @@ struct StripDrag;
 #[derive(Clone, Copy)]
 struct Hold {
     drag: Drag,
-    /// The buttons down since the press.
-    buttons: Buttons,
     /// GPUI's drag is off for the rest of the hold: a middle press never
     /// starts one (`on_drag` takes the left button), and a release before
     /// the last one cancelled it. The page's shield stands in for it.
@@ -803,7 +804,9 @@ impl GitScreen {
             dialog: None,
             popover_closed_at: None,
             poll_timer: None,
+            pr_poll_timer: None,
             drag: None,
+            window_buttons: Buttons::default(),
             commit_area: Rc::new(Cell::new(0.)),
             _subscriptions: Vec::new(),
         }
@@ -873,6 +876,7 @@ impl GitScreen {
             m.page.dispose();
         }
         self.poll_timer = None;
+        self.pr_poll_timer = None;
         self.view_options_open = false;
         self.editor_view = None;
         self.old_view = None;
@@ -965,7 +969,10 @@ impl GitScreen {
         at: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        if self.drag.is_some() || !button.starts_drag() {
+        if self.drag.is_some()
+            || self.window_buttons != Buttons::of(button)
+            || !button.starts_drag()
+        {
             return;
         }
         let Some(m) = self.mounted.as_ref() else {
@@ -985,7 +992,6 @@ impl GitScreen {
                 start: coordinate(strip, at),
                 start_size,
             },
-            buttons: Buttons::of(button),
             shield: button != Button::Left,
         });
         cx.notify();
@@ -1034,10 +1040,8 @@ impl GitScreen {
     /// takes it, gpui-macos `synthetic_drag`), so the hold ends there, as
     /// that `pointerup` would have; else the size follows.
     fn strip_moved(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if self.drag.is_none() {
-            return;
-        }
         if e.pressed_button.is_none() {
+            self.window_buttons = Buttons::default();
             self.release_strip(cx);
         } else {
             self.drag_to(e.position, cx);
@@ -1048,8 +1052,8 @@ impl GitScreen {
     /// press, a `pointermove` to the handle (the size is where the pointer
     /// is already), counted until it comes up.
     fn strip_button_down(&mut self, button: MouseButton) {
-        if let (Some(h), Some(b)) = (self.drag.as_mut(), strip_button(button)) {
-            h.buttons.down(b);
+        if let Some(b) = strip_button(button) {
+            self.window_buttons.down(b);
         }
     }
 
@@ -1057,12 +1061,20 @@ impl GitScreen {
     /// held: the last one down is the `pointerup` (`onPointerUp`), which
     /// ends the drag; an earlier one is a `pointermove`, and the drag goes
     /// on. GPUI has cancelled its own drag at it either way.
-    fn strip_button_up(&mut self, button: MouseButton, cx: &mut Context<Self>) {
+    fn strip_button_up(&mut self, e: &MouseUpEvent, cx: &mut Context<Self>) {
+        let last = strip_button(e.button).is_some_and(|b| self.window_buttons.up(b));
         let Some(h) = self.drag.as_mut() else {
             return;
         };
-        if strip_button(button).is_some_and(|b| h.buttons.up(b)) {
+        if last {
+            // The captured second release targets the original seam even
+            // when the pointer has left its bounds (U12g3a).
+            let reset =
+                h.drag.strip == Strip::Panel && e.button == MouseButton::Left && e.click_count == 2;
             self.release_strip(cx);
+            if reset {
+                self.reset_panel(cx);
+            }
         } else if !h.shield {
             h.shield = true;
             cx.notify();
@@ -1098,12 +1110,12 @@ impl GitScreen {
     /// The held handle's window listeners (U12g2): its pointer is captured
     /// (`setPointerCapture`), so every move, press and release in the
     /// window, or past its edge, reaches it, in the capture phase (before
-    /// a handle's own press). Registered on every frame and idle with no
-    /// handle held: a press and its release can come with no frame drawn
-    /// between them.
+    /// a handle's own press). A press and its release may arrive before
+    /// the next frame. Count outside presses too so a chord cannot start a drag.
     fn strip_listeners(cx: &mut Context<Self>) -> AnyElement {
         fn held(view: &WeakEntity<GitScreen>, cx: &App) -> Option<Entity<GitScreen>> {
-            view.upgrade().filter(|v| v.read(cx).drag.is_some())
+            view.upgrade()
+                .filter(|v| v.read(cx).window_buttons != Buttons::default())
         }
         let view = cx.entity().downgrade();
         canvas(
@@ -1120,7 +1132,7 @@ impl GitScreen {
                 let on_down = view.clone();
                 window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
                     if phase == DispatchPhase::Capture
-                        && let Some(v) = held(&on_down, cx)
+                        && let Some(v) = on_down.upgrade()
                     {
                         v.update(cx, |this, _| this.strip_button_down(e.button));
                     }
@@ -1130,7 +1142,7 @@ impl GitScreen {
                     if phase == DispatchPhase::Capture
                         && let Some(v) = held(&on_up, cx)
                     {
-                        v.update(cx, |this, cx| this.strip_button_up(e.button, cx));
+                        v.update(cx, |this, cx| this.strip_button_up(e, cx));
                     }
                 });
             },
@@ -1268,15 +1280,6 @@ impl GitScreen {
                     this.press_strip(Strip::Panel, b, e.position, cx);
                 }
             }))
-            // `onDoubleClick`: the second release over the seam.
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, e: &MouseUpEvent, _, cx| {
-                    if e.click_count == 2 {
-                        this.reset_panel(cx);
-                    }
-                }),
-            )
             .on_drag(StripDrag, |d, _, _, cx| cx.new(|_| d.clone()))
             .a11y()
             .into_any_element()
@@ -1521,6 +1524,19 @@ impl GitScreen {
                         .ok();
                     }));
                 }
+                Out::ArmPr { timer, ms } => {
+                    let delay = Duration::from_millis(ms.max(0.) as u64);
+                    self.pr_poll_timer = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(delay).await;
+                        this.update(cx, |this, cx| {
+                            if this.mounted.as_ref().map(|m| m.generation) == Some(generation) {
+                                let visible = !this.hidden;
+                                this.act(|p| p.pr_timer_fired(timer, visible), cx);
+                            }
+                        })
+                        .ok();
+                    }));
+                }
                 Out::Navigate(url) => cx.emit(GitEvent::Navigate(url)),
                 Out::After { ms, then } => {
                     let delay = Duration::from_millis(ms.max(0.) as u64);
@@ -1728,6 +1744,56 @@ impl GitScreen {
         }
         if let Some(badge) = &p.pr_badge {
             row = row.child(pr_badge_element(badge, c, cx));
+        }
+        if let Some(chip) = p
+            .base_divergence
+            .as_ref()
+            .and_then(pr_badge::base_divergence_chip)
+        {
+            row = row.child(
+                div()
+                    .id("git-behind-base")
+                    .debug_selector(|| "git-behind-base".into())
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .rounded(px(4.))
+                    .bg(h(c.panel_2))
+                    .px(px(6.))
+                    .py(px(2.))
+                    .font_family(fonts::MONO)
+                    .map(text_px(10., 12.))
+                    .text_color(a(step("amber-300"), 90.))
+                    .tooltip(tooltip(chip.title))
+                    .child(chip.text),
+            );
+        }
+        if p.base_divergence
+            .as_ref()
+            .is_some_and(|d| d.pr_has_new_commits)
+        {
+            let sky300 = h(step("sky-300"));
+            row = row.child(
+                div()
+                    .id("git-pr-new-commits")
+                    .debug_selector(|| "git-pr-new-commits".into())
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .whitespace_nowrap()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(a(step("sky-400"), 40.))
+                    .bg(a(step("sky-400"), 10.))
+                    .px(px(6.))
+                    .py(px(2.))
+                    .map(text_px(10., 12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(sky300)
+                    .tooltip(tooltip(pr_badge::PR_NEW_COMMITS_TITLE.to_owned()))
+                    .child(icon("GitCommitHorizontal", 12., sky300))
+                    .child("New commits"),
+            );
         }
         // Each `<button>` is named by its text (the label, then the count
         // pill's number) and described by its `title` (page.tsx:1664-1784).
@@ -3534,7 +3600,89 @@ impl GitScreen {
                 .text_color(h(step("red-300")))
                 .child(e)
                 .into_any_element(),
-            DiffView::Rows(lines) => diff_rows(&lines, c),
+            DiffView::Rows(lines) => {
+                let page = page_diff_rows(&lines, d.row_limit);
+                let table = diff_rows(page.shown, c);
+                if page.hidden == 0 {
+                    table
+                } else {
+                    let panel_2 = h(c.panel_2);
+                    let total = page.total;
+                    let summary = page.summary_text();
+                    let more_label = page.show_more_label();
+                    let all_label = page.show_all_label();
+                    let mut footer = div()
+                        .debug_selector(|| "diff-truncated".into())
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(12.))
+                        .border_t_1()
+                        .border_color(h(c.border))
+                        .bg(h(c.panel))
+                        .px(px(12.))
+                        .py(px(8.))
+                        .map(text_px(11., 14.))
+                        .text_color(h(c.muted))
+                        .child(summary);
+                    if page.show_more {
+                        footer = footer.child(
+                            hit("diff-show-more")
+                                .pressable(Role::Button, more_label.clone(), c.accent)
+                                .held(true, cx)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.act(
+                                        |p| {
+                                            p.diff_show_more();
+                                            Vec::new()
+                                        },
+                                        cx,
+                                    );
+                                }))
+                                .rounded(px(4.))
+                                .border_1()
+                                .border_color(h(c.border))
+                                .px(px(8.))
+                                .py(px(2.))
+                                .text_color(h(c.foreground))
+                                .hover(move |s| s.bg(panel_2))
+                                .child(more_label)
+                                .a11y(),
+                        );
+                    }
+                    footer = footer.child(
+                        hit("diff-show-all")
+                            .pressable(Role::Button, all_label.clone(), c.accent)
+                            .held(true, cx)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.act(
+                                    |p| {
+                                        p.diff_show_all(total);
+                                        Vec::new()
+                                    },
+                                    cx,
+                                );
+                            }))
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(h(c.border))
+                            .px(px(8.))
+                            .py(px(2.))
+                            .text_color(h(c.foreground))
+                            .hover(move |s| s.bg(panel_2))
+                            .child(all_label)
+                            .a11y(),
+                    );
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .child(table)
+                        .child(footer)
+                        .into_any_element()
+                }
+            }
         };
         div()
             .debug_selector(|| "diff-pane".into())

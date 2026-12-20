@@ -105,6 +105,39 @@ pub struct PrBadge {
     pub checks: String,
 }
 
+/// `BaseDivergence` (`lib/shared/base-divergence.ts`, CC 2.1.348):
+/// `GET git/pr-status`'s `base` — how far the current branch is behind its
+/// base (the PR's base branch, else the remote's default) and whether its open
+/// PR has new commits to pull.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseDivergence {
+    /// Base branch name, e.g. `"main"`.
+    #[serde(default)]
+    pub base: String,
+    /// The ref the counts were taken against, e.g. `"origin/main"`.
+    #[serde(default)]
+    pub base_ref: String,
+    /// Commits on the base that this branch doesn't have.
+    #[serde(default)]
+    pub behind: f64,
+    /// Commits on this branch that the base doesn't have.
+    #[serde(default)]
+    pub ahead: f64,
+    /// The PR's head has commits this branch doesn't.
+    #[serde(default)]
+    pub pr_has_new_commits: bool,
+}
+
+/// `GET git/pr-status` response: `{ badge, base }`.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+pub struct PrStatusPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<PrBadge>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<BaseDivergence>,
+}
+
 /// `{ diff, binary }`: `GET git/diff`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct DiffPayload {

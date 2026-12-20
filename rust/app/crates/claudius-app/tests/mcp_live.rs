@@ -216,17 +216,29 @@ fn the_mcp_page_runs_over_the_in_process_engine() {
     let rt = w.backend.handle();
     assert_eq!(
         rt.block_on(mcp.list("/not/a/workspace", None)),
-        Err("HTTP 400".into())
+        Err("unknown cwd".into())
     );
-    assert!(!rt.block_on(mcp.upsert(
-        Scope::Project,
-        "/not/a/workspace",
-        "x",
-        &json!({"command": "c"})
-    )));
-    assert!(!rt.block_on(mcp.remove("project", &ws.root_path, "missing")));
-    assert!(!rt.block_on(mcp.remove("dynamic", &ws.root_path, "remote")));
-    assert!(!rt.block_on(mcp.reconnect("remote", "no-such-session")));
+    assert!(
+        rt.block_on(mcp.upsert(
+            Scope::Project,
+            "/not/a/workspace",
+            "x",
+            &json!({"command": "c"})
+        ))
+        .is_err()
+    );
+    assert!(
+        rt.block_on(mcp.remove("project", &ws.root_path, "missing"))
+            .is_err()
+    );
+    assert!(
+        rt.block_on(mcp.remove("dynamic", &ws.root_path, "remote"))
+            .is_err()
+    );
+    assert!(
+        rt.block_on(mcp.reconnect("remote", "no-such-session"))
+            .is_err()
+    );
     assert!(!rt.block_on(mcp.toggle("remote", "no-such-session", false)));
     let sessions = rt.block_on(mcp.sessions()).unwrap();
     assert!(sessions.is_array(), "{sessions}");

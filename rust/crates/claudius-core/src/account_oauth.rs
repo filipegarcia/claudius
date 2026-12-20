@@ -48,6 +48,206 @@ pub const TOKEN_EXPIRES_IN_S: i64 = 365 * 24 * 60 * 60;
 /// `AuthCodeRefusedError`: what a refused pasted code says.
 pub const REFUSED_AUTH_CODE_MESSAGE: &str = "That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt. Sign in again to get a new code.";
 
+/// CC 2.1.330 — fallback appeal URL when an on-hold account's `error_uri` is
+/// absent or fails validation (`lib/shared/account-on-hold.ts`).
+pub const ACCOUNT_RESTRICTED_URL: &str = "https://claude.ai/restricted";
+
+const MAX_APPEAL_URL_LENGTH: usize = 2048;
+
+/// Matches `APPEAL_URL_RE` (`lib/shared/account-on-hold.ts`):
+/// `/^https:\/\/[a-z0-9.-]+\/[A-Za-z0-9/._~%-]*(?:\?[A-Za-z0-9._~%=&-]*)?(?<![.?])$/`.
+fn matches_appeal_url_re(href: &str) -> bool {
+    if href.ends_with('.') || href.ends_with('?') {
+        return false;
+    }
+    let Some(rest) = href.strip_prefix("https://") else {
+        return false;
+    };
+    let Some((host, after_slash)) = rest.split_once('/') else {
+        return false;
+    };
+    if host.is_empty()
+        || !host
+            .bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-'))
+    {
+        return false;
+    }
+    let (path, query) = match after_slash.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (after_slash, None),
+    };
+    if !path.bytes().all(|b| {
+        matches!(
+            b,
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'.' | b'_' | b'~' | b'%' | b'-'
+        )
+    }) {
+        return false;
+    }
+    if let Some(q) = query && !q.bytes().all(|b| {
+        matches!(
+            b,
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'~' | b'%' | b'=' | b'&' | b'-'
+        )
+    }) {
+        return false;
+    }
+    true
+}
+
+/// Extracts the first `ref=TS-<uuid>` reference matching `REFERENCE_RE`
+/// (`lib/shared/account-on-hold.ts`):
+/// `/[?&]ref=(TS-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:&|$)/`.
+fn extract_reference(appeal_url: &str) -> Option<&str> {
+    let bytes = appeal_url.as_bytes();
+    for i in 0..bytes.len() {
+        if (bytes[i] == b'?' || bytes[i] == b'&') && appeal_url[i + 1..].starts_with("ref=") {
+            let rest = &appeal_url[i + 5..];
+            let cand = rest.split('&').next().unwrap_or("");
+            if is_ts_reference(cand) {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
+fn is_ts_reference(s: &str) -> bool {
+    let Some(uuid) = s.strip_prefix("TS-") else {
+        return false;
+    };
+    let b = uuid.as_bytes();
+    if b.len() != 36 {
+        return false;
+    }
+    let hex = |slice: &[u8]| slice.iter().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'));
+    hex(&b[0..8])
+        && b[8] == b'-'
+        && hex(&b[9..13])
+        && b[13] == b'-'
+        && hex(&b[14..18])
+        && b[18] == b'-'
+        && hex(&b[19..23])
+        && b[23] == b'-'
+        && hex(&b[24..36])
+}
+
+/// `accountOnHoldAppealUrl(raw)` (`lib/shared/account-on-hold.ts`):
+/// the link the notice may show for `raw` (an `error_uri`), or
+/// [`ACCOUNT_RESTRICTED_URL`].
+pub fn account_on_hold_appeal_url(raw: Option<&str>) -> String {
+    let Some(raw) = raw else {
+        return ACCOUNT_RESTRICTED_URL.to_owned();
+    };
+    if raw.encode_utf16().count() > MAX_APPEAL_URL_LENGTH {
+        return ACCOUNT_RESTRICTED_URL.to_owned();
+    }
+    let Ok(url) = url::Url::parse(raw) else {
+        return ACCOUNT_RESTRICTED_URL.to_owned();
+    };
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.fragment().is_some()
+    {
+        return ACCOUNT_RESTRICTED_URL.to_owned();
+    }
+    let Some(host) = url.host_str() else {
+        return ACCOUNT_RESTRICTED_URL.to_owned();
+    };
+    let allowed = host == "claude.ai"
+        || host.ends_with(".claude.ai")
+        || host == "anthropic.com"
+        || host.ends_with(".anthropic.com");
+    let href = url.as_str();
+    if allowed && href.len() <= MAX_APPEAL_URL_LENGTH && matches_appeal_url_re(href) {
+        href.to_owned()
+    } else {
+        ACCOUNT_RESTRICTED_URL.to_owned()
+    }
+}
+
+/// `accountOnHoldSignInNotice(appealUrl)` (`lib/shared/account-on-hold.ts`):
+/// the engine's sign-in notice for an on-hold account.
+pub fn account_on_hold_sign_in_notice(appeal_url: &str) -> String {
+    let notice = format!(
+        "Your account is on hold and can't sign in to Claude Code. View details or appeal: {appeal_url}"
+    );
+    match extract_reference(appeal_url) {
+        Some(reference) => format!("{notice} (Reference: {reference})"),
+        None => notice,
+    }
+}
+
+/// `accountOnHoldFromTokenError(bodyText)` (`lib/shared/account-on-hold.ts`):
+/// the vetted appeal link when a token-endpoint error body says the account is
+/// on hold, else `None`.
+pub fn account_on_hold_from_token_error(body_text: &str) -> Option<String> {
+    if !body_text.contains("account_on_hold") {
+        return None;
+    }
+    let Ok(body) = js::json_parse(body_text) else {
+        return None;
+    };
+    if !matches!(body, Value::Object(_) | Value::Array(_)) {
+        return None;
+    }
+    let error = body.get("error").and_then(Value::as_str);
+    if error != Some("invalid_grant") && error != Some("access_denied") {
+        return None;
+    }
+    if body.get("error_description").and_then(Value::as_str) != Some("account_on_hold") {
+        return None;
+    }
+    let error_uri = match body.get("error_uri") {
+        None => None,
+        Some(Value::String(s)) => Some(s.as_str()),
+        Some(_) => return None,
+    };
+    Some(account_on_hold_appeal_url(error_uri))
+}
+
+/// What `exchangeOAuthCode` throws: a plain error message, or the on-hold
+/// notice carrying its vetted `appealUrl` (`AccountOnHoldError`, CC 2.1.330).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExchangeError {
+    pub message: String,
+    pub appeal_url: Option<String>,
+}
+
+impl ExchangeError {
+    pub fn on_hold(appeal_url: String) -> Self {
+        let message = account_on_hold_sign_in_notice(&appeal_url);
+        ExchangeError {
+            message,
+            appeal_url: Some(appeal_url),
+        }
+    }
+}
+
+impl From<String> for ExchangeError {
+    fn from(message: String) -> Self {
+        ExchangeError {
+            message,
+            appeal_url: None,
+        }
+    }
+}
+
+impl From<&str> for ExchangeError {
+    fn from(message: &str) -> Self {
+        ExchangeError::from(message.to_owned())
+    }
+}
+
+impl std::fmt::Display for ExchangeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
 /// What a sign-in that couldn't verify the server's certificate says
 /// (CC 2.1.309); the hint itself is [`crate::tls_cert_hint`]'s.
 pub fn unreachable_message(hint: &str) -> String {
@@ -301,13 +501,14 @@ impl OAuthFlows {
     /// `exchangeOAuthCode(flowId, rawCode)` on the raw values (`None` is
     /// `undefined`): the flow is taken (an unknown or non-string id fails),
     /// the code is trimmed and split at `#` (its state must be the flow's),
-    /// then posted to the token endpoint. `Err` is the thrown message.
+    /// then posted to the token endpoint. `Err` is the thrown message (plus
+    /// `appeal_url` for an on-hold account, CC 2.1.330).
     pub async fn exchange_code(
         &self,
         fetch: &dyn Fetch,
         flow_id: Option<&Value>,
         raw_code: Option<&Value>,
-    ) -> Result<OAuthExchange, String> {
+    ) -> Result<OAuthExchange, ExchangeError> {
         let flow = {
             let mut pending = self.lock();
             self.gc(&mut pending);
@@ -370,6 +571,11 @@ impl OAuthFlows {
         })?;
         if !res.ok() {
             let text = res.text().unwrap_or_default();
+            // CC 2.1.330 — an on-hold account gets the notice and appeal link,
+            // not the raw `token exchange failed (400): {…account_on_hold…}`.
+            if let Some(appeal_url) = account_on_hold_from_token_error(&text) {
+                return Err(ExchangeError::on_hold(appeal_url));
+            }
             // CC 2.1.311: a refused code says to sign in again, before the
             // old 401-only branch (an OAuth refusal is a 400).
             if is_refused_auth_code(res.status, &text) {
@@ -383,7 +589,7 @@ impl OAuthFlows {
             } else {
                 &text
             };
-            return Err(format!("token exchange failed ({}): {detail}", res.status));
+            return Err(format!("token exchange failed ({}): {detail}", res.status).into());
         }
         let data = res.json()?;
         if data.is_null() {
@@ -456,7 +662,13 @@ pub async fn post_route(
             };
             match complete(flows, fetch, store, profiles, flow_id, code, label).await {
                 Ok(v) => RouteAnswer::Json(200, v),
-                Err(message) => error(400, message),
+                Err(err) => match err.appeal_url {
+                    Some(appeal_url) => RouteAnswer::Json(
+                        400,
+                        json!({"error": err.message, "appealUrl": appeal_url}),
+                    ),
+                    None => error(400, err.message),
+                },
             }
         }
         _ => error(400, "unknown action"),
@@ -471,7 +683,7 @@ async fn complete(
     flow_id: Option<&Value>,
     code: Option<&Value>,
     label: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, ExchangeError> {
     let exchanged = flows.exchange_code(fetch, flow_id, code).await?;
     // `body.label.trim() || (email ? `Claude (${email})` : "Claude")`.
     let Value::String(label) = label else {
@@ -533,6 +745,163 @@ mod tests {
         assert_eq!(
             code_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+    }
+
+    #[test]
+    fn account_on_hold_appeal_url_vets_links() {
+        // Valid claude.ai / anthropic.com https URLs pass through.
+        for valid in [
+            "https://claude.ai/restricted",
+            "https://claude.ai/restricted?ref=TS-12345678-1234-1234-1234-123456789abc",
+            "https://support.claude.ai/appeal/form?a=1&b=2",
+            "https://anthropic.com/appeal",
+            "https://console.anthropic.com/restricted",
+            "https://claude.ai/",
+        ] {
+            assert_eq!(account_on_hold_appeal_url(Some(valid)), valid, "{valid}");
+        }
+        // Invalid, untrusted, or malformed URLs fall back to ACCOUNT_RESTRICTED_URL.
+        for bad in [
+            None,
+            Some(""),
+            Some("not-a-url"),
+            Some("http://claude.ai/restricted"),
+            Some("https://evil.example.com/restricted"),
+            Some("https://evilclaude.ai/restricted"),
+            Some("https://claude.ai.evil.com/restricted"),
+            Some("https://user:pass@claude.ai/restricted"),
+            Some("https://claude.ai:8443/restricted"),
+            Some("https://claude.ai/restricted#frag"),
+            Some("https://claude.ai/restricted."),
+            Some("https://claude.ai/restricted?"),
+            Some("https://claude.ai/restricted?a=1?b=2"),
+            Some("https://claude.ai/restricted?a=b;c"),
+        ] {
+            assert_eq!(
+                account_on_hold_appeal_url(bad),
+                ACCOUNT_RESTRICTED_URL,
+                "{bad:?}"
+            );
+        }
+        // WHATWG URL percent-encodes spaces in queries, which then match APPEAL_URL_RE.
+        assert_eq!(
+            account_on_hold_appeal_url(Some("https://claude.ai/restricted?a=b c")),
+            "https://claude.ai/restricted?a=b%20c"
+        );
+        // Over 2048 chars falls back.
+        let long = format!("https://claude.ai/{}", "a".repeat(2040));
+        assert_eq!(
+            account_on_hold_appeal_url(Some(&long)),
+            ACCOUNT_RESTRICTED_URL
+        );
+    }
+
+    #[test]
+    fn account_on_hold_sign_in_notice_includes_reference_when_present() {
+        assert_eq!(
+            account_on_hold_sign_in_notice(ACCOUNT_RESTRICTED_URL),
+            "Your account is on hold and can't sign in to Claude Code. View details or appeal: https://claude.ai/restricted"
+        );
+        let with_ref =
+            "https://claude.ai/restricted?ref=TS-01234567-89ab-cdef-0123-456789abcdef&src=oauth";
+        assert_eq!(
+            account_on_hold_sign_in_notice(with_ref),
+            format!(
+                "Your account is on hold and can't sign in to Claude Code. View details or appeal: {with_ref} (Reference: TS-01234567-89ab-cdef-0123-456789abcdef)"
+            )
+        );
+        // Uppercase hex or malformed ref does not match REFERENCE_RE.
+        let upper_ref = "https://claude.ai/restricted?ref=TS-01234567-89AB-CDEF-0123-456789ABCDEF";
+        assert!(!account_on_hold_sign_in_notice(upper_ref).contains("(Reference:"));
+    }
+
+    #[test]
+    fn account_on_hold_from_token_error_parses_on_hold_bodies() {
+        let with_uri = r#"{"error":"invalid_grant","error_description":"account_on_hold","error_uri":"https://claude.ai/appeal?ref=TS-11111111-2222-3333-4444-555555555555"}"#;
+        assert_eq!(
+            account_on_hold_from_token_error(with_uri).as_deref(),
+            Some("https://claude.ai/appeal?ref=TS-11111111-2222-3333-4444-555555555555")
+        );
+        let access_denied = r#"{"error":"access_denied","error_description":"account_on_hold"}"#;
+        assert_eq!(
+            account_on_hold_from_token_error(access_denied).as_deref(),
+            Some(ACCOUNT_RESTRICTED_URL)
+        );
+        // Untrusted error_uri falls back to ACCOUNT_RESTRICTED_URL.
+        let untrusted_uri = r#"{"error":"invalid_grant","error_description":"account_on_hold","error_uri":"https://evil.example/phish"}"#;
+        assert_eq!(
+            account_on_hold_from_token_error(untrusted_uri).as_deref(),
+            Some(ACCOUNT_RESTRICTED_URL)
+        );
+        // Non-string error_uri (including null) is rejected.
+        for ignored in [
+            r#"{"error":"invalid_grant","error_description":"account_on_hold","error_uri":null}"#,
+            r#"{"error":"invalid_grant","error_description":"account_on_hold","error_uri":123}"#,
+            r#"{"error":"server_error","error_description":"account_on_hold"}"#,
+            r#"{"error":"invalid_grant","error_description":"account_on_holdx"}"#,
+            r#"{"error_description":"account_on_hold"}"#,
+            "not json account_on_hold",
+            "",
+        ] {
+            assert_eq!(account_on_hold_from_token_error(ignored), None, "{ignored}");
+        }
+    }
+
+    #[tokio::test]
+    async fn post_route_returns_400_with_appeal_url_for_on_hold_account() {
+        use crate::fetch::{FetchError, Response};
+        use futures::future::BoxFuture;
+
+        struct StubFetch(String);
+        impl Fetch for StubFetch {
+            fn fetch<'a>(&'a self, _: &'a Request) -> BoxFuture<'a, Result<Response, FetchError>> {
+                let body = self.0.as_bytes().to_vec();
+                Box::pin(async move {
+                    Ok(Response {
+                        status: 400,
+                        status_text: "Bad Request".into(),
+                        body: Ok(body),
+                    })
+                })
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = AccountsStore::new(dir.path().display().to_string(), "/nonexistent-home");
+        let flows = OAuthFlows::new();
+        let start = flows.start().unwrap();
+        let uri = "https://claude.ai/restricted?ref=TS-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        let fetch = StubFetch(
+            json!({
+                "error": "access_denied",
+                "error_description": "account_on_hold",
+                "error_uri": uri,
+            })
+            .to_string(),
+        );
+        let ans = post_route(
+            &flows,
+            &fetch,
+            &store,
+            None,
+            &json!({
+                "action": "complete",
+                "flowId": start.flow_id,
+                "code": format!("code#{}", start.state),
+                "label": "Work",
+            }),
+        )
+        .await;
+        assert_eq!(
+            ans,
+            RouteAnswer::Json(
+                400,
+                json!({
+                    "error": account_on_hold_sign_in_notice(uri),
+                    "appealUrl": uri,
+                })
+            )
         );
     }
 }

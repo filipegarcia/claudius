@@ -328,7 +328,7 @@ fn each_menu_item_runs_its_action() {
     ui.right_click(&worktree);
     ui.data.clear_calls();
     ui.click("change-menu-refresh");
-    assert_eq!(ui.data.calls(), vec![Call::Status]);
+    assert_eq!(ui.data.calls(), vec![Call::PrStatus, Call::Status]);
 
     // Jump to Source: the Files page on the file.
     ui.menu(&worktree, "change-menu-jump");
@@ -712,6 +712,7 @@ fn a_mutating_command_refreshes_the_status() {
             Call::Shell {
                 command: "git commit -am wip".into()
             },
+            Call::PrStatus,
             Call::Status
         ]
     );
