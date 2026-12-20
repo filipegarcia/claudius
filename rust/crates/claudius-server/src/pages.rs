@@ -61,7 +61,9 @@ use crate::workspaces::{COOKIE, MAX_AGE, read_active_cookie, utc_string};
 
 /// The top-level segments that live under `app/[workspaceId]/`. A bare one
 /// (`/git`) belongs to a workspace, so it is redirected under its id.
-/// `a_scoped_name_per_workspace_route` keeps this equal to the directory.
+/// `a_scoped_name_per_workspace_route` keeps this equal to `proxy.ts`'s
+/// `SCOPED_ROUTES` and, with the pages only opened under an id, to the
+/// directory.
 pub const SCOPED: [&str; 20] = [
     "agents",
     "assets",
@@ -656,21 +658,43 @@ mod tests {
         }
     }
 
-    /// The list must equal the directory it mirrors, or a new scoped route
-    /// would 404 on its bare path.
+    /// Pages under `app/[workspaceId]/` that `proxy.ts` leaves out of
+    /// `SCOPED_ROUTES`: they're only opened under an id and have no bare
+    /// stub, so a bare path isn't redirected (it reaches Next, which answers
+    /// 404). `chat` is the detached chat window, `/<id>/chat?session=…`.
+    const ID_ONLY: [&str; 1] = ["chat"];
+
+    /// The list must equal `proxy.ts`'s, and with [`ID_ONLY`] the directory
+    /// it mirrors, or a new scoped route would 404 on its bare path.
     #[test]
     fn a_scoped_name_per_workspace_route() {
-        let dir =
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../app/[workspaceId]");
-        let mut found: Vec<String> = std::fs::read_dir(&dir)
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut found: Vec<String> = std::fs::read_dir(root.join("app/[workspaceId]"))
             .expect("app/[workspaceId]")
             .filter_map(Result::ok)
             .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         found.sort();
-        let mut want: Vec<String> = SCOPED.iter().map(|s| s.to_string()).collect();
+        let mut want: Vec<String> = SCOPED
+            .iter()
+            .chain(&ID_ONLY)
+            .map(|s| s.to_string())
+            .collect();
         want.sort();
         assert_eq!(found, want);
+
+        let proxy = std::fs::read_to_string(root.join("proxy.ts")).expect("proxy.ts");
+        let list = proxy
+            .split_once("const SCOPED_ROUTES = new Set<string>([")
+            .and_then(|(_, rest)| rest.split_once("]);"))
+            .expect("proxy.ts SCOPED_ROUTES")
+            .0;
+        let ts: Vec<&str> = list
+            .split(',')
+            .map(|s| s.trim().trim_matches('"'))
+            .filter(|s| !s.is_empty())
+            .collect();
+        assert_eq!(ts, SCOPED, "proxy.ts SCOPED_ROUTES");
     }
 }

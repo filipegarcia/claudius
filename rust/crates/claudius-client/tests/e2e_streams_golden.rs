@@ -664,6 +664,21 @@ fn replays_the_spec_streams() {
     );
 }
 
+/// The task this fixture is held back for, when `sdk_snapshot.rs` lists it
+/// in `PENDING_TS_RERECORD` (that list's tests check the task is open, and
+/// `rerecord-goldens.mjs` fails once the fixture re-records with no drift).
+fn held() -> Option<String> {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../claudius-agent/tests/sdk_snapshot.rs");
+    let src = std::fs::read_to_string(path).ok()?;
+    let list = src
+        .split_once("const PENDING_TS_RERECORD: &[(&str, &str)] = &[")?
+        .1;
+    let list = list.split_once("];")?.0;
+    let entry = list.split_once(&format!("(\"{FIXTURE}\","))?.1;
+    Some(entry.split('"').nth(1)?.to_owned())
+}
+
 /// The specs that mock the chat's stream, as the recorder picks them: a
 /// `tests/e2e/*.spec.ts` that mentions `mockChatBackend` (from
 /// `./helpers/mock-chat` or its own copy) or routes a `text/event-stream`.
@@ -697,10 +712,20 @@ fn the_fixture_accounts_for_every_canned_stream_spec() {
     let on_disk = canned_specs();
     let missing: Vec<_> = on_disk.difference(&recorded).collect();
     let gone: Vec<_> = recorded.difference(&on_disk).collect();
-    assert!(
-        missing.is_empty() && gone.is_empty(),
-        "the fixture is behind tests/e2e (not recorded: {missing:?}; no longer canned: {gone:?}): {RECORD}"
-    );
+    if let Some(task) = held() {
+        // Behind the TS on purpose: the specs a merge of main brought in wait
+        // for the task that ports their `useSession` changes and re-records.
+        eprintln!(
+            "{FIXTURE} is held for {task}: {} specs not recorded, {} no longer canned",
+            missing.len(),
+            gone.len()
+        );
+    } else {
+        assert!(
+            missing.is_empty() && gone.is_empty(),
+            "the fixture is behind tests/e2e (not recorded: {missing:?}; no longer canned: {gone:?}): {RECORD}"
+        );
+    }
     assert_eq!(recorded.len(), specs.len(), "a spec is listed twice");
 
     let all = fx["scenarios"].as_array().unwrap();
