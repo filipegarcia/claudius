@@ -52,6 +52,8 @@ U12g3b (2026-12-20) verified the Git panel seam with Playwright mouse input and 
 
 U22k2d1m4 (2026-12-20) adds two tests for controls created in event handlers. Nine audit tests passed. Rust Chromium passed eight checks across `git-file-window`, `cc-parity-2.1.199-hook-stderr` and `cc-parity-2.1.326-memory-readonly`.
 
+U22k2d1m6 (2026-12-20) reviewed keyboard paging in Files and Git from source. Both native editors have their own paging handlers. The two new audit tests cover editor options, including read-only modes. All 13 audit tests and 7 Rust Chromium checks passed (files-empty-state, cc-parity-2.1.299-files-encoding, git-file-window in a clean checkout of 204cb69d with the workspace server). Three temporary Chromium probes with 250-line files confirmed Page Down scrolls the Files host (editable and read-only) and the Git textarea (editable) while keeping focus in the editor. Native key dispatch was not exercised in this tooling batch.
+
 U22k2d1m5 (2026-12-20) adds two field-wrapper regressions and flags the Files and Git editors for review. All 11 audit tests passed. Rust Chromium passed 7 checks across `files-empty-state`, `cc-parity-2.1.299-files-encoding` and `git-file-window` in a clean checkout of 3137bb4d with the workspace Rust binary after shared Next.js compilation timed out.
 
 ## Chat banners and notices

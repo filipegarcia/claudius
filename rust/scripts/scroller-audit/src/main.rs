@@ -3,6 +3,8 @@
 //! as controls. Review candidates in context: this follows receiver chains and
 //! FluentBuilder closure tails by method name (without type resolution),
 //! not bindings, helper returns, macro expansion or runtime containment.
+//! Editor diagnostics on stderr describe direct receiver chains only. A
+//! readonly editor can still take focus. Keep its wrapper status in the TSV.
 //! All cfg branches are included except plain #[cfg(test)] modules.
 use std::{collections::BTreeMap, fs, path::Path};
 use syn::{
@@ -16,8 +18,16 @@ struct Context {
     in_field: bool,
 }
 
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+struct EditorOptions {
+    readonly: Option<&'static str>,
+    full_height: bool,
+}
+
 #[derive(Default)]
 struct Audit {
+    editor: EditorOptions,
+    editors: Vec<(usize, EditorOptions)>,
     context: Context,
     sites: Vec<(usize, String, &'static str)>,
 }
@@ -64,6 +74,9 @@ impl<'ast> Visit<'ast> for Audit {
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
         let outer = self.context;
+        // Walk from the outermost setter inward. Only the receiver can
+        // supply this editor, never a setter argument or a nested child.
+        let options = std::mem::take(&mut self.editor);
         match expr {
             Expr::MethodCall(call) => {
                 let id = &call.method;
@@ -83,6 +96,20 @@ impl<'ast> Visit<'ast> for Audit {
                     | "a11y_required"
                     | "a11y_url"
                     | "scroll_focus_into_view" => self.context.wrapped = true,
+                    _ => {}
+                }
+                self.editor = options;
+                match method.as_str() {
+                    "readonly" if options.readonly.is_none() => {
+                        self.editor.readonly = Some(match call.args.first() {
+                            Some(Expr::Lit(l)) if matches!(&l.lit, syn::Lit::Bool(b) if b.value) => {
+                                "true"
+                            }
+                            Some(Expr::Lit(l)) if matches!(&l.lit, syn::Lit::Bool(_)) => "false",
+                            _ => "dynamic",
+                        });
+                    }
+                    "h_full" => self.editor.full_height = true,
                     _ => {}
                 }
                 self.visit_expr(&call.receiver);
@@ -156,6 +183,9 @@ impl<'ast> Visit<'ast> for Audit {
                                     | "Select"
                             )
                         {
+                            if owner == "Editor" {
+                                self.editors.push((owner.span().start().line, options));
+                            }
                             self.record(
                                 owner,
                                 if self.context.in_field {
@@ -172,7 +202,10 @@ impl<'ast> Visit<'ast> for Audit {
                 }
                 visit_expr(self, expr);
             }
-            Expr::Paren(p) => self.visit_expr(&p.expr),
+            Expr::Paren(p) => {
+                self.editor = options;
+                self.visit_expr(&p.expr);
+            }
             _ => {
                 self.context.wrapped = false;
                 visit_expr(self, expr);
@@ -213,6 +246,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let mut audit = Audit::default();
         audit.visit_file(&file);
+        for (line, options) in audit.editors {
+            eprintln!(
+                "{}:{line} Editor readonly={} h_full={}",
+                path.strip_prefix(&root)?.display(),
+                options.readonly.unwrap_or("unset"),
+                options.full_height
+            );
+        }
         audit.sites.sort();
         for (line, kind, status) in audit.sites {
             println!(
@@ -376,6 +417,53 @@ mod tests {
             ),
             [
                 "review", "review", "review", "wrapped", "wrapped", "wrapped"
+            ]
+        );
+    }
+
+    fn editors(source: &str) -> Vec<(Option<&'static str>, bool)> {
+        let mut audit = Audit::default();
+        audit.visit_file(&syn::parse_file(source).unwrap());
+        audit
+            .editors
+            .into_iter()
+            .map(|(_, o)| (o.readonly, o.full_height))
+            .collect()
+    }
+
+    #[test]
+    fn editor_modes_survive_conversion_and_parentheses() {
+        assert_eq!(
+            editors(
+                "fn f(){
+            (Editor::new(e).readonly(read_only)).bordered(false).h_full().into_any_element();
+            Editor::new(e).readonly(true).readonly(false);
+            Editor::new(e).readonly(true);
+        }"
+            ),
+            [
+                (Some("dynamic"), true),
+                (Some("false"), false),
+                (Some("true"), false)
+            ]
+        );
+    }
+
+    #[test]
+    fn editor_options_do_not_cross_children_or_arguments() {
+        assert_eq!(
+            editors(
+                "fn f(){
+            div().child(Editor::new(e)).h_full();
+            Editor::new(e).readonly(Editor::new(t).ready()).h_full();
+            Editor::new(e);
+        }"
+            ),
+            [
+                (None, false),
+                (Some("dynamic"), true),
+                (None, false),
+                (None, false)
             ]
         );
     }
