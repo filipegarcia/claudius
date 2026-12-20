@@ -7,28 +7,33 @@
 //!   whitespace-pre-wrap break-words text-[11px]">`).
 //!
 //! The kit's `SelectableText` (U12i) lays its text out with GPUI's
-//! `StyledText`, which sets a tab at CoreText's stop (every 28 px), wraps
-//! with GPUI's breaker instead of Blink's, and draws an extra line after a
-//! trailing `\n`. Chromium sets a tab at the next stop of `tab-size: 8` (8
-//! of the font's spaces: 57.6 px in Geist Mono 12px, 52.8 px in 11px),
-//! counted from each visual line's start. So the text is drawn by
+//! `StyledText`, which wraps with GPUI's breaker instead of Blink's, draws an
+//! extra line after a trailing `\n`, and counts a tab's stop from the hard
+//! line's start. Chromium sets a tab at the next stop of `tab-size: 8` (8 of
+//! the font's spaces: 57.6 px in Geist Mono 12px, 52.8 px in 11px), counted
+//! from each visual line's start. So the text is drawn by
 //! `claudius_gpui_theme::tab_text` (`TabText`, U36c2n: each piece after a tab
 //! at that stop, wrapping with Blink's breaker and optional `.break_words()`
 //! in a `whitespace_normal` box, whole in `whitespace_nowrap`, and dropping
 //! the final `\n`), and it takes part in the selection as the kit's text does,
-//! through laid-out `StyledText`s that are never painted: one per piece per
-//! visual line (the text up to and with a tab, then the rest), each placed
-//! where `TabText` drew that piece. The kit hit-tests them, picks the words
-//! of a double click in them, and copies the selected byte span of the source
-//! text (keeping tabs and hard `\n`s and adding none at soft wraps). The
-//! selection is painted under the text from `TabText`'s own visual lines and
-//! x's: a selected tab is lit to its stop.
+//! through laid-out `StyledText`s that are never painted: one per visual line,
+//! placed where `TabText` drew that line. Since U36c2r GPUI's own layout sets
+//! a tab at Chromium's stop (the vendored gpui-pre's `apply_tab_stops`),
+//! counted from the run's start, which is the visual line's start, so each
+//! run's glyphs sit where `TabText` drew them. The kit hit-tests them (a
+//! drag's end inside a tab takes it in past the middle of Chromium's tab),
+//! picks the words of a double click in them (on a tab's blank span: the tab,
+//! with the whitespace around it), selects a run's line on a triple click
+//! (U36c2y), and copies the selected byte span of the source text (keeping
+//! tabs and hard `\n`s and adding none at soft wraps). The selection is
+//! painted under the text from `TabText`'s own visual lines and x's: a
+//! selected tab is lit to its stop.
 //!
-//! Where it differs from the kit's text: a triple click selects the piece
-//! under it (its text between two tabs on that visual line), not the whole
-//! line, as the kit's unit for three clicks is a run's own line (U36c2y);
-//! whether a drag's end inside a tab takes it in is decided at the middle of
-//! CoreText's tab, not of Chromium's.
+//! Where it differs from the kit's text: in a wrapping box (the Git console),
+//! a triple click on a soft-wrapped line selects the visual line under it,
+//! not its whole hard line, as the kit's paragraph unit
+//! (`TextSelectionRun::with_paragraph`) is crate-private in gpui-base 0.10
+//! (U36c2y1). The diff's cell never wraps: there it is the line.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -92,22 +97,6 @@ impl SelectableTabText {
     }
 }
 
-/// A visual line cut after each tab, each piece with its first byte in the
-/// line: what `TabText` places piece by piece (`clamp::set_tabs`). An empty
-/// line is one empty piece.
-pub fn pieces(text: &str) -> Vec<(usize, &str)> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    for piece in text.split_inclusive('\t') {
-        out.push((at, piece));
-        at += piece.len();
-    }
-    if out.is_empty() {
-        out.push((0, ""));
-    }
-    out
-}
-
 /// What the element keeps between frames: its participant in the window's
 /// selection, and the text it last gave the copy.
 struct Retained {
@@ -117,12 +106,10 @@ struct Retained {
     _refresh: Subscription,
 }
 
-/// One piece on a visual line as the selection sees it: laid out, never painted.
-struct Piece {
-    row: usize,
+/// A visual line as the selection sees it: laid out, never painted.
+struct Row {
+    /// Its first byte in the source text.
     start: usize,
-    local_start: usize,
-    local_end: usize,
     text: SharedString,
     layout: TextLayout,
 }
@@ -133,7 +120,7 @@ pub struct Laid {
     copied: Rc<RefCell<Option<String>>>,
     drawn: AnyElement,
     layout: TabTextLayout,
-    pieces: Vec<Piece>,
+    rows: Vec<Row>,
     line_height: Pixels,
 }
 
@@ -207,7 +194,7 @@ impl Element for SelectableTabText {
                 copied,
                 drawn,
                 layout: self.layout.clone(),
-                pieces: Vec::new(),
+                rows: Vec::new(),
                 line_height,
             },
         )
@@ -225,30 +212,24 @@ impl Element for SelectableTabText {
         laid.drawn.prepaint(window, cx);
         let origin = laid.layout.origin().unwrap_or(bounds.origin);
         let lines = laid.layout.lines().unwrap_or_default();
-        laid.pieces.clear();
+        laid.rows.clear();
         let max_space = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
-        // Each piece on each visual line, laid out and prepainted where
-        // `TabText` drew it (never painted): out of the flow, so it sizes
-        // nothing, and `whitespace_nowrap` so GPUI never wraps inside a piece.
+        // Each visual line, laid out and prepainted where `TabText` drew it
+        // (never painted): out of the flow, so it sizes nothing, and
+        // `whitespace_nowrap` so GPUI never wraps it.
         for (row, line_range) in lines.iter().enumerate() {
-            let line_text = &self.text[line_range.clone()];
+            let text = SharedString::from(self.text[line_range.clone()].to_owned());
+            let styled = StyledText::new(text.clone());
+            let layout = styled.layout().clone();
+            let x = laid.layout.x_for(row, 0).unwrap_or(0.);
             let y = origin.y + laid.line_height * row;
-            for (local_start, piece) in pieces(line_text) {
-                let text = SharedString::from(piece.to_owned());
-                let styled = StyledText::new(text.clone());
-                let piece_layout = styled.layout().clone();
-                let x = laid.layout.x_for(row, local_start).unwrap_or(0.);
-                let mut element = div().whitespace_nowrap().child(styled).into_any_element();
-                element.prepaint_as_root(point(origin.x + px(x), y), max_space, window, cx);
-                laid.pieces.push(Piece {
-                    row,
-                    start: line_range.start + local_start,
-                    local_start,
-                    local_end: local_start + piece.len(),
-                    text,
-                    layout: piece_layout,
-                });
-            }
+            let mut element = div().whitespace_nowrap().child(styled).into_any_element();
+            element.prepaint_as_root(point(origin.x + px(x), y), max_space, window, cx);
+            laid.rows.push(Row {
+                start: line_range.start,
+                text,
+                layout,
+            });
         }
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let registration = TextSelectionRegistration::new(hitbox.clone(), bounds)
@@ -271,38 +252,35 @@ impl Element for SelectableTabText {
     ) {
         let origin = laid.layout.origin().unwrap_or(bounds.origin);
         let x = |row: usize, index: usize| px(laid.layout.x_for(row, index).unwrap_or(0.));
-        // Each piece's run covers what `TabText` drew of it, to the next
-        // piece's start on the same visual line (or the right edge of the
-        // line / box for the last piece): a double click finds the piece under
-        // it there (CoreText's own tab can end short of the stop or past it).
+        // Each visual line's run covers it to the box's right edge (or the
+        // line's, if wider): a click past a short line's end still finds it.
         let runs: Vec<TextSelectionRun> = laid
-            .pieces
+            .rows
             .iter()
             .enumerate()
-            .map(|(k, p)| {
-                let top = origin.y + laid.line_height * p.row;
-                let bottom = top + laid.line_height;
-                let left = origin.x + x(p.row, p.local_start);
-                let right = match laid.pieces.get(k + 1) {
-                    Some(next) if next.row == p.row => origin.x + x(p.row, next.local_start),
-                    _ => (origin.x + x(p.row, p.local_end)).max(bounds.right()),
-                };
-                let span = Bounds::from_corners(point(left, top), point(right.max(left), bottom));
-                TextSelectionRun::new(p.text.clone(), p.layout.clone(), span)
+            .map(|(row, r)| {
+                let top = origin.y + laid.line_height * row;
+                let left = origin.x + x(row, 0);
+                let right = (origin.x + x(row, r.text.len())).max(bounds.right());
+                let span = Bounds::from_corners(
+                    point(left, top),
+                    point(right.max(left), top + laid.line_height),
+                );
+                TextSelectionRun::new(r.text.clone(), r.layout.clone(), span)
                     .with_document_order(self.order)
             })
             .collect();
         let projection = laid.handle.update_runs(&runs, cx);
         // The selected bytes of the source text: spanning from the earliest
-        // selected piece byte to the latest keeps hard `\n`s between lines and
+        // selected line byte to the latest keeps hard `\n`s between lines and
         // adds none at soft wraps.
         let selected = laid
-            .pieces
+            .rows
             .iter()
             .zip(projection.ranges())
-            .filter_map(|(p, r)| {
+            .filter_map(|(row, r)| {
                 let r = r.as_ref().filter(|r| !r.is_empty())?;
-                Some(p.start + r.start..p.start + r.end)
+                Some(row.start + r.start..row.start + r.end)
             })
             .reduce(|a, b| a.start.min(b.start)..a.end.max(b.end));
         // As the kit's `SelectableText`: a frame more when what the text
@@ -344,22 +322,5 @@ impl Element for SelectableTabText {
             }
         }
         laid.drawn.paint(window, cx);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::pieces;
-
-    #[test]
-    fn a_line_is_cut_after_each_tab() {
-        assert_eq!(pieces(""), [(0, "")]);
-        assert_eq!(pieces("abc"), [(0, "abc")]);
-        assert_eq!(
-            pieces("ab\tcd\t\tef"),
-            [(0, "ab\t"), (3, "cd\t"), (6, "\t"), (7, "ef")]
-        );
-        // A trailing tab ends the last piece: nothing after it to select.
-        assert_eq!(pieces("a\t"), [(0, "a\t")]);
     }
 }
