@@ -185,6 +185,20 @@ the same calculation. The CoreText regression in
 `crates/claudius-gpui-theme/tests/fonts.rs` checks Geist at 12 px with
 both even and odd leading.
 
+U36c2r sets each tab at Chromium's `tab-size: 8` stop, not the platform's
+(CoreText stops every 28 px): `apply_tab_stops` in `line_layout.rs`, run on
+every line the layout cache shapes. Stops come every 8 spaces of the tab's
+run font from the line's start, and a stop nearer than half a space is
+skipped (Blink's `Font::TabWidth`). The glyphs after a tab, and the width,
+move by the change in its advance, so hit-testing, `x_for_index` and wrap
+boundaries follow. A forced cell width (a terminal grid) and a line whose
+glyphs are out of text order (bidi) keep the platform's placement.
+`crates/claudius-gpui-theme/tests/gpui_tab_stops.rs` lays out every
+`tabs` line of `clamp_text_golden.json` and matches Chromium's x for each
+byte within 1/32 px. `crates/claudius-chat/tests/code_block_tab_pixels.rs`
+checks a reply's code block, which is gpui-kit's `TextView`, in Metal
+pixels.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.
@@ -193,4 +207,4 @@ To refresh, copy the published library's `src/`, `resources/`, `build.rs`,
 manifest's example and test targets. Apply `gpui-pre-0.3.12.patch` with
 `patch -p1` inside the copy. The copy also trims two blank doc lines in
 `src/_accessibility.rs`. Remove the Cargo override once upstream
-passes the same wrap and baseline tests.
+passes the same wrap, baseline and tab-stop tests.

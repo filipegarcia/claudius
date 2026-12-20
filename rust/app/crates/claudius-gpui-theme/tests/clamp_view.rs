@@ -420,9 +420,10 @@ fn pre_wrap_draws_chromium_s_lines() {
 }
 
 /// U36c2e: a tab in pre-wrap is set at Chromium's stop (`tab-size: 8`:
-/// the golden's `pre_wrap_a_tab` sets "indented" at 50.4 px, 8 x 6.3),
-/// though GPUI's own shaping still puts it at CoreText's default 28 px
-/// stop: the clamp moves the text after each tab itself.
+/// the golden's `pre_wrap_a_tab` sets "indented" at 50.4 px, 8 x 6.3).
+/// The clamp moves the text after each tab itself; since U36c2r GPUI's own
+/// shaping (the vendored gpui-pre's `apply_tab_stops`) puts it at the same
+/// stop, where it was CoreText's default 28 px.
 #[test]
 fn a_tab_is_set_at_chromium_s_stop_not_coretext_s() {
     let mut ui = open_with("\tx", 400., true);
@@ -446,7 +447,10 @@ fn a_tab_is_set_at_chromium_s_stop_not_coretext_s() {
         (shape("\tx").x_for_index(1), shape("x").width())
     });
     assert_eq!(f32::from(column), 6.3, "Geist Mono 10.5px");
-    assert_eq!(tab, px(28.), "CoreText's stop");
+    assert!(
+        (f32::from(tab) - TAB_SIZE * f32::from(column)).abs() < 1e-3,
+        "GPUI's own stop, Chromium's since U36c2r: {tab:?}"
+    );
     assert_eq!(ui.drawn(), "\tx");
     let x = ui.drawn.borrow().as_ref().unwrap().x_for(0, 1).unwrap();
     assert!(

@@ -9,6 +9,109 @@
 +            if byte == b'\n' || (byte == b' ' && current_segment.is_some()) {
                  continue;
              }
+@@ -712,4 +714,12 @@
+             if let Some(force_width) = force_width {
+                 apply_force_width_to_layout(&mut layout, force_width);
++            } else {
++                apply_tab_stops(
++                    &mut layout,
++                    &text,
++                    runs,
++                    font_size,
++                    &*self.platform_text_system,
++                );
+             }
+ 
+@@ -743,5 +753,89 @@
+             .store(font_generation, Ordering::Release);
+         font_generation
++    }
++}
++
++/// CSS `tab-size`'s initial value: a tab stop every 8 space advances.
++const TAB_SIZE: f32 = 8.;
++
++/// Claudius (U36c2r): a tab advances to Chromium's `tab-size: 8` stop, not
++/// the platform's (CoreText stops every 28 px). Blink's `Font::TabWidth`
++/// stops every [`TAB_SIZE`] spaces of the font from the line's start and
++/// skips a stop nearer than half a space; the space is the requested run's
++/// font's (Blink's primary font), shaped as `" "`. Each tab's glyph keeps
++/// its place, and every glyph after it, and the width, move by the change in
++/// its advance, so hit-testing, `x_for_index` and wrap boundaries follow.
++/// A line whose glyphs are out of text order (a bidi reordering) keeps the
++/// platform's stops.
++fn apply_tab_stops(
++    layout: &mut LineLayout,
++    text: &str,
++    runs: &[FontRun],
++    font_size: Pixels,
++    text_system: &dyn PlatformTextSystem,
++) {
++    if !text.contains('\t') {
++        return;
++    }
++    let mut last = 0;
++    for glyph in layout.runs.iter().flat_map(|run| &run.glyphs) {
++        if glyph.index < last {
++            return;
++        }
++        last = glyph.index;
++    }
++    let font_at = |index: usize| {
++        let mut end = 0;
++        runs.iter()
++            .find(|run| {
++                end += run.len;
++                index < end
++            })
++            .map(|run| run.font_id)
++    };
++    let mut spaces: SmallVec<[(FontId, f32); 2]> = SmallVec::new();
++    let mut space = |font_id: FontId| {
++        if let Some((_, space)) = spaces.iter().find(|(id, _)| *id == font_id) {
++            return *space;
++        }
++        let space = f32::from(
++            text_system
++                .layout_line(" ", font_size, &[FontRun { len: 1, font_id }])
++                .width,
++        );
++        spaces.push((font_id, space));
++        space
++    };
++    let xs: Vec<Pixels> = layout
++        .runs
++        .iter()
++        .flat_map(|run| &run.glyphs)
++        .map(|glyph| glyph.position.x)
++        .collect();
++    let width = layout.width;
++    let bytes = text.as_bytes();
++    let mut shift = px(0.);
++    let mut i = 0;
++    for run in &mut layout.runs {
++        let run_font = run.font_id;
++        for glyph in &mut run.glyphs {
++            glyph.position.x += shift;
++            if bytes.get(glyph.index) == Some(&b'\t') {
++                let space = space(font_at(glyph.index).unwrap_or(run_font));
++                let interval = TAB_SIZE * space;
++                if interval > 0. {
++                    let platform_advance = xs.get(i + 1).copied().unwrap_or(width) - xs[i];
++                    let pen = f32::from(glyph.position.x);
++                    let mut advance = interval - pen.rem_euclid(interval);
++                    if advance < space / 2. {
++                        advance += interval;
++                    }
++                    shift += px(advance) - platform_advance;
++                }
++            }
++            i += 1;
++        }
+     }
++    layout.width = width + shift;
+ }
+ 
 --- a/src/text_system.rs
 +++ b/src/text_system.rs
 @@ -57,6 +57,11 @@
