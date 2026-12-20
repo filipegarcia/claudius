@@ -84,7 +84,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO || resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-core/tests/fixtures/memory_golden.json");
 
 /** chmod every directory under `p` back to 0755, so it can be removed. */
@@ -123,7 +123,7 @@ if (!process.env.MEMORY_GOLDEN_ROOT) {
           env: {
             PATH: process.env.PATH,
             HOME: join(root, "home"),
-            CLAUDE_CONFIG_DIR: join(root, "config"),
+            ...(process.env.CLAUDIUS_REPO ? { CLAUDIUS_REPO: process.env.CLAUDIUS_REPO } : {}),
             MEMORY_GOLDEN_ROOT: root,
           },
         },
@@ -1171,7 +1171,15 @@ async function request(req) {
   const mod = req.url.startsWith("/api/memory/auto") ? autoRoute : rulesRoute;
   try {
     const res = await mod[req.method](r);
-    return { status: res.status, type: res.headers.get("content-type"), body: toRel(await res.text()) };
+    let body = toRel(await res.text());
+    if (req.method === "GET" && req.url.startsWith("/api/memory/auto") && req.url.includes("file=") && res.status === 200) {
+      const parsed = JSON.parse(body);
+      if (typeof parsed.modifiedMs === "number" && Number.isFinite(parsed.modifiedMs)) {
+        parsed.modifiedMs = "<MTIME>";
+        body = JSON.stringify(parsed);
+      }
+    }
+    return { status: res.status, type: res.headers.get("content-type"), body };
   } catch (e) {
     return { threw: toRel(e instanceof Error ? `${e.name}: ${e.message}` : String(e)) };
   }

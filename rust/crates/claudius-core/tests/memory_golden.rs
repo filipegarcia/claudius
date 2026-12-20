@@ -564,6 +564,7 @@ fn call(home: &str, args: &[Value], now: i64) -> Result<Value, Thrown> {
                 description: i.get("description").cloned(),
                 type_: i.get("type").cloned(),
                 body: i.get("body").cloned(),
+                expected_modified_ms: i.get("expectedModifiedMs").and_then(Value::as_f64),
             };
             outcome_json(
                 am::patch_memory_file(home, s(1), &input, now),

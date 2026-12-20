@@ -345,7 +345,10 @@ fn spawn(world: &World, log: &Path) -> Server {
         .env_remove("CLAUDIUS_DEV")
         .env_remove("CLAUDIUS_SCHEDULER")
         .env("CLAUDIUS_STATE_HOME", world.path("home"))
-        .env("CLAUDE_CONFIG_DIR", world.path("config"))
+        // R14z13 (CC 2.1.347): user rules now follow CLAUDE_CONFIG_DIR; this
+        // pre-R14z13 fixture expects ~/.claude/rules. (CLAUDE_CONFIG_DIR is
+        // covered by tests/memory_parity.rs.)
+        .env_remove("CLAUDE_CONFIG_DIR")
         .env("FAKE_CLAUDE_LOG", log)
         .stdout(std::fs::File::create(world.path("server.out")).unwrap())
         .stderr(Stdio::null());
@@ -587,7 +590,23 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
         );
 
         let mut want = expected(&step["got"]);
-        let got = (status, ctype, iso(&world.rel(&text)));
+        let mut got = (status, ctype, iso(&world.rel(&text)));
+        // `GET /api/memory/auto?file=...` returns the file's real `modifiedMs`
+        // (masked to `"<MTIME>"` in the golden fixture).
+        if status == 200
+            && method == "GET"
+            && url.starts_with("/api/memory/auto")
+            && url.contains("file=")
+            && let Ok(mut obj) = serde_json::from_str::<serde_json::Map<String, Value>>(&got.2)
+            && let Some(ms) = obj.get("modifiedMs")
+        {
+            assert!(
+                ms.as_f64().is_some_and(|v| v.is_finite() && v > 0.0),
+                "{what}: modifiedMs={ms}"
+            );
+            obj.insert("modifiedMs".into(), Value::String("<MTIME>".into()));
+            got.2 = claudius_agent::js::stringify(&Value::Object(obj));
+        }
         let gap = GAPS.iter().find(|(g, marker, _, _)| {
             *g == name && req["body"].as_str().is_some_and(|b| b.contains(marker))
         });

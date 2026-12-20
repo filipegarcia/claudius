@@ -75,7 +75,11 @@ fn error(status: u16, msg: &str) -> Response {
 }
 
 fn refused(r: &Refusal) -> Response {
-    error(r.status, &r.error)
+    let status = StatusCode::from_u16(r.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    match r.code {
+        Some(code) => json_text(status, &json!({ "error": r.error, "code": code })),
+        None => json_text(status, &json!({ "error": r.error })),
+    }
 }
 
 /// `homedir()`.
@@ -162,9 +166,17 @@ async fn auto_get(RawQuery(query): RawQuery) -> Response {
             };
             let home = home();
             if let Some(file) = non_empty(q, "file") {
-                return match am::read_memory_file(&home, &cwd, &file) {
-                    Ok(Some(content)) => {
-                        json_text(StatusCode::OK, &json!({ "name": file, "content": content }))
+                return match am::read_memory_file_with_stat(&home, &cwd, &file) {
+                    Ok(Some(read)) => {
+                        let mut m = serde_json::Map::new();
+                        m.insert("name".into(), Value::String(file));
+                        m.insert("content".into(), Value::String(read.content));
+                        m.insert(
+                            "modifiedMs".into(),
+                            serde_json::Number::from_f64(read.modified_ms)
+                                .map_or(Value::Null, Value::Number),
+                        );
+                        json_text(StatusCode::OK, &Value::Object(m))
                     }
                     Ok(None) => error(404, "not found"),
                     Err(e) => failed(&Thrown::Fs(e)),
@@ -267,11 +279,17 @@ async fn auto_patch(
             };
             // `body.key`: `undefined` unless an object has it.
             let get = |k: &str| b.as_object().and_then(|m| m.get(k)).cloned();
+            let expected_modified_ms = b
+                .as_object()
+                .and_then(|m| m.get("expectedModifiedMs"))
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite());
             let input = PatchMemoryInput {
                 filename,
                 description: get("description"),
                 type_: get("type"),
                 body: get("body"),
+                expected_modified_ms,
             };
             if input.description.is_none() && input.type_.is_none() && input.body.is_none() {
                 return respond(error(400, "at least one of description/type/body required"));
@@ -374,9 +392,16 @@ async fn rules_get(RawQuery(query): RawQuery) -> Response {
             };
             let (home, cwd) = (home(), cwd.as_deref());
             if let Some(file) = non_empty(q, "file") {
-                return match rules::read_rule(&home, scope, &file, cwd) {
-                    Ok(Some(content)) => {
-                        json_text(StatusCode::OK, &json!({ "name": file, "content": content }))
+                return match rules::read_rule_detailed(&home, scope, &file, cwd) {
+                    Ok(Some(rule)) => {
+                        let mut m = serde_json::Map::new();
+                        m.insert("name".into(), Value::String(file));
+                        m.insert("content".into(), Value::String(rule.content));
+                        m.insert("editable".into(), Value::Bool(rule.editable));
+                        if let Some(reason) = rule.read_only_reason {
+                            m.insert("readOnlyReason".into(), Value::String(reason));
+                        }
+                        json_text(StatusCode::OK, &Value::Object(m))
                     }
                     Ok(None) => error(404, "not found"),
                     Err(t) => fail(&t),

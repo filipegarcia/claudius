@@ -36,12 +36,17 @@ use claudius_agent::js;
 use serde_json::{Map, Value};
 
 use crate::node_fs::{self, FsError};
+use crate::text_encoding::{self, Detected, Editable};
 use crate::{js_string, node_path, safe_path};
 
 pub use crate::paths::encode_project_dir;
 
 /// `MEMORY_INDEX_READ_LIMIT_BYTES`.
 pub const MEMORY_INDEX_READ_LIMIT_BYTES: usize = 20_000;
+
+/// `STALE_MEMORY_ERROR` (CC 2.1.347): returned on 409 (`code: "stale"`) when
+/// `expectedModifiedMs` doesn't match the file's current mtime.
+pub const STALE_MEMORY_ERROR: &str = "This memory changed on disk since you opened it. Reload to get the latest (your unsaved edits will be discarded).";
 
 /// The memory types `writeMemoryFile` / `patchMemoryFile` accept.
 pub const MEMORY_TYPES: [&str; 4] = ["user", "feedback", "project", "reference"];
@@ -97,11 +102,12 @@ impl From<FsError> for Thrown {
     }
 }
 
-/// A `{ ok: false, status, error }` result.
+/// A `{ ok: false, status, error, code? }` result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refusal {
     pub status: u16,
     pub error: String,
+    pub code: Option<&'static str>,
 }
 
 impl Refusal {
@@ -109,6 +115,15 @@ impl Refusal {
         Refusal {
             status,
             error: error.into(),
+            code: None,
+        }
+    }
+
+    pub fn with_code(status: u16, error: impl Into<String>, code: &'static str) -> Refusal {
+        Refusal {
+            status,
+            error: error.into(),
+            code: Some(code),
         }
     }
 }
@@ -198,7 +213,10 @@ fn name_bytes(name: &std::ffi::OsStr) -> Vec<u8> {
 }
 
 /// `listAutoMemory` / `listRules` over `dir`: a missing directory is empty.
-pub(crate) fn list_md_files(dir: &str) -> Result<Vec<MemoryFile>, FsError> {
+/// When `files_only` is true (`listRules`, CC 2.1.345), entries that resolve
+/// to non-files (e.g. a directory or symlink to a directory named `x.md`) are
+/// skipped.
+pub(crate) fn list_md_files(dir: &str, files_only: bool) -> Result<Vec<MemoryFile>, FsError> {
     let names = match read_dir_names(dir) {
         Ok(n) => n,
         Err(e) if e.is_not_found() => return Ok(Vec::new()),
@@ -211,6 +229,9 @@ pub(crate) fn list_md_files(dir: &str) -> Result<Vec<MemoryFile>, FsError> {
         }
         let path = node_path::join(&[dir, &name]);
         if let Ok(meta) = std::fs::metadata(&path) {
+            if files_only && !meta.is_file() {
+                continue;
+            }
             out.push(MemoryFile {
                 size: meta.len(),
                 modified_ms: mtime_ms(&meta),
@@ -226,7 +247,7 @@ pub(crate) fn list_md_files(dir: &str) -> Result<Vec<MemoryFile>, FsError> {
 
 /// `listAutoMemory(projectCwd)`.
 pub fn list_auto_memory(home: &str, cwd: &str) -> Result<Vec<MemoryFile>, FsError> {
-    list_md_files(&auto_memory_dir(home, cwd))
+    list_md_files(&auto_memory_dir(home, cwd), false)
 }
 
 /// `/^[\w.\-]+\.md$/` (also `isValidRuleFilename`).
@@ -238,9 +259,22 @@ pub fn is_valid_memory_filename(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
-/// `readMemoryFile(projectCwd, name)`: `None` for an invalid name or a
-/// missing file.
-pub fn read_memory_file(home: &str, cwd: &str, name: &str) -> Result<Option<String>, FsError> {
+/// `{ content, modifiedMs }` returned by [`read_memory_file_with_stat`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct MemoryFileContent {
+    pub content: String,
+    pub modified_ms: f64,
+}
+
+/// `readMemoryFileWithStat(projectCwd, name)`: `stat` runs *before* reading
+/// bytes so a concurrent edit produces a safe 409 rather than a silent clobber
+/// (CC 2.1.347), and non-UTF-8 files decode through [`text_encoding`]
+/// (CC 2.1.335).
+pub fn read_memory_file_with_stat(
+    home: &str,
+    cwd: &str,
+    name: &str,
+) -> Result<Option<MemoryFileContent>, FsError> {
     if !is_valid_memory_filename(name) {
         return Ok(None);
     }
@@ -249,8 +283,62 @@ pub fn read_memory_file(home: &str, cwd: &str, name: &str) -> Result<Option<Stri
     if !target.starts_with(&format!("{base}/")) {
         return Ok(None);
     }
-    match node_fs::read_to_string(&target) {
-        Ok(text) => Ok(Some(text)),
+    let meta = match std::fs::metadata(&target) {
+        Ok(m) => m,
+        Err(e) => {
+            let fe = FsError::new(&e, "stat", Some(&target), None);
+            if fe.is_not_found() {
+                return Ok(None);
+            }
+            return Err(fe);
+        }
+    };
+    let bytes = match node_fs::read_file(&target) {
+        Ok(b) => b,
+        Err(e) if e.is_not_found() => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let detected = text_encoding::detect(&bytes);
+    let content = text_encoding::content(&bytes, detected);
+    Ok(Some(MemoryFileContent {
+        content,
+        modified_ms: mtime_ms(&meta),
+    }))
+}
+
+/// `readMemoryFile(projectCwd, name)`: `None` for an invalid name or a
+/// missing file.
+pub fn read_memory_file(home: &str, cwd: &str, name: &str) -> Result<Option<String>, FsError> {
+    Ok(read_memory_file_with_stat(home, cwd, name)?.map(|r| r.content))
+}
+
+/// Read a file and sniff its encoding; returns `Ok(Err(reason))` when its
+/// encoding cannot be round-tripped without conversion (CC 2.1.335).
+fn read_encoded(path: &str) -> Result<Result<(String, Editable), &'static str>, FsError> {
+    let bytes = node_fs::read_file(path)?;
+    match text_encoding::detect(&bytes) {
+        Detected::Editable(enc) => Ok(Ok((
+            text_encoding::decode_text(&bytes, enc).unwrap_or_default(),
+            enc,
+        ))),
+        Detected::Unsupported(guess) => Ok(Err(guess.reason())),
+    }
+}
+
+/// Encode `text` in `encoding` and write it to `path` (mode 0666).
+pub(crate) fn write_encoded(path: &str, text: &str, encoding: Editable) -> Result<(), FsError> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let bytes = text_encoding::encode_text(&units, encoding);
+    node_fs::write_bytes(path, &bytes, 0o666)
+}
+
+/// Why `MEMORY.md` can't be written back (its text-encoding `reason`), or
+/// `None` when it can — including when it doesn't exist yet.
+fn memory_index_unwritable_reason(home: &str, cwd: &str) -> Result<Option<&'static str>, FsError> {
+    let index_path = node_path::join(&[&auto_memory_dir(home, cwd), "MEMORY.md"]);
+    match read_encoded(&index_path) {
+        Ok(Ok(_)) => Ok(None),
+        Ok(Err(reason)) => Ok(Some(reason)),
         Err(e) if e.is_not_found() => Ok(None),
         Err(e) => Err(e),
     }
@@ -320,11 +408,6 @@ pub(crate) fn write_new(path: &str, text: &str) -> Result<(), FsError> {
         .map_err(|e| FsError::new(&e, "write", None, None))
 }
 
-/// `fs.writeFile(path, text, "utf8")`.
-pub(crate) fn write_text(path: &str, text: &str) -> Result<(), FsError> {
-    node_fs::write_file(path, text, 0o666)
-}
-
 /// `fs.unlink(path)`.
 pub(crate) fn unlink(path: &str) -> Result<(), FsError> {
     std::fs::remove_file(path).map_err(|e| FsError::new(&e, "unlink", Some(path), None))
@@ -362,6 +445,9 @@ pub fn write_memory_file(
     }
     if !MEMORY_TYPES.contains(&input.type_.as_str()) {
         return Ok(Err(Refusal::new(400, "invalid type")));
+    }
+    if let Some(reason) = memory_index_unwritable_reason(home, cwd)? {
+        return Ok(Err(Refusal::new(409, reason)));
     }
     let dir = auto_memory_dir(home, cwd);
     node_fs::mkdir_recursive(&dir, 0o777)?;
@@ -505,6 +591,8 @@ pub struct PatchMemoryInput {
     pub description: Option<Value>,
     pub type_: Option<Value>,
     pub body: Option<Value>,
+    /// CC 2.1.347 — mtime the editor loaded the file with (`GET modifiedMs`).
+    pub expected_modified_ms: Option<f64>,
 }
 
 /// `{ ok: true, path, parsed }`: `parsed` is the patched `ParsedMemory` as
@@ -545,14 +633,39 @@ pub fn patch_memory_file(
     if !target.starts_with(&format!("{base}/")) {
         return Ok(Err(Refusal::new(400, "invalid path")));
     }
-    let raw = match node_fs::read_to_string(&target) {
-        Ok(raw) => raw,
+    if let Some(expected) = input.expected_modified_ms {
+        let current_ms = match std::fs::metadata(&target) {
+            Ok(meta) => mtime_ms(&meta),
+            Err(e) => {
+                let fe = FsError::new(&e, "stat", Some(&target), None);
+                return Ok(Err(if fe.is_not_found() {
+                    Refusal::new(404, "not found")
+                } else {
+                    Refusal::new(500, fe.message)
+                }));
+            }
+        };
+        if current_ms != expected {
+            return Ok(Err(Refusal::with_code(409, STALE_MEMORY_ERROR, "stale")));
+        }
+    }
+    let (raw, encoding) = match read_encoded(&target) {
+        Ok(Ok(pair)) => pair,
+        Ok(Err(reason)) => return Ok(Err(Refusal::new(409, reason))),
         Err(e) if e.is_not_found() => return Ok(Err(Refusal::new(404, "not found"))),
         Err(e) => return Ok(Err(Refusal::new(500, e.message))),
     };
     let Some(parsed) = parse_memory_frontmatter(&raw) else {
         return Ok(Err(Refusal::new(400, "unparseable frontmatter")));
     };
+    // `input.description !== undefined && input.description !== parsed.description`
+    let description_changed = input
+        .description
+        .as_ref()
+        .is_some_and(|d| d.as_str() != Some(parsed.description.as_str()));
+    if description_changed && let Some(reason) = memory_index_unwritable_reason(home, cwd)? {
+        return Ok(Err(Refusal::new(409, reason)));
+    }
     let modified = iso_string(now_ms);
     let description = or_existing(&input.description, &parsed.description);
     let type_ = or_existing(&input.type_, &parsed.type_);
@@ -564,15 +677,10 @@ pub fn patch_memory_file(
         yaml_scalar(&string_of(&type_)?),
         string_of(&body)?
     );
-    if let Err(e) = write_text(&target, &content) {
+    if let Err(e) = write_encoded(&target, &content, encoding) {
         return Ok(Err(Refusal::new(500, e.message)));
     }
-    // `input.description !== undefined && input.description !== parsed.description`
-    if input
-        .description
-        .as_ref()
-        .is_some_and(|d| d.as_str() != Some(parsed.description.as_str()))
-    {
+    if description_changed {
         replace_memory_index_line(
             home,
             cwd,
@@ -603,6 +711,17 @@ pub fn delete_memory_file(home: &str, cwd: &str, filename: &str) -> Outcome<()> 
     if !target.starts_with(&format!("{base}/")) {
         return Ok(Err(Refusal::new(400, "invalid path")));
     }
+    if let Err(e) = std::fs::metadata(&target) {
+        let fe = FsError::new(&e, "access", Some(&target), None);
+        return Ok(Err(if fe.is_not_found() {
+            Refusal::new(404, "not found")
+        } else {
+            Refusal::new(500, fe.message)
+        }));
+    }
+    if let Some(reason) = memory_index_unwritable_reason(home, cwd)? {
+        return Ok(Err(Refusal::new(409, reason)));
+    }
     if let Err(e) = unlink(&target) {
         return Ok(Err(if e.is_not_found() {
             Refusal::new(404, "not found")
@@ -614,10 +733,15 @@ pub fn delete_memory_file(home: &str, cwd: &str, filename: &str) -> Outcome<()> 
     Ok(Ok(()))
 }
 
-/// `MEMORY.md`'s text, `None` when it's missing.
-fn read_index(index_path: &str) -> Result<Option<String>, FsError> {
-    match node_fs::read_to_string(index_path) {
-        Ok(text) => Ok(Some(text)),
+/// `MEMORY.md` for an in-place line edit: `None` when missing or when its
+/// encoding can't be written back.
+fn read_memory_index_for_edit(index_path: &str) -> Result<Option<(String, Editable)>, FsError> {
+    match read_encoded(index_path) {
+        Ok(Ok(pair)) => Ok(Some(pair)),
+        Ok(Err(reason)) => {
+            tracing::warn!("[auto-memory] not updating {index_path}: {reason}");
+            Ok(None)
+        }
         Err(e) if e.is_not_found() => Ok(None),
         Err(e) => Err(e),
     }
@@ -633,7 +757,7 @@ fn replace_memory_index_line(
     description: &str,
 ) -> Result<(), FsError> {
     let index_path = node_path::join(&[&auto_memory_dir(home, cwd), "MEMORY.md"]);
-    let Some(existing) = read_index(&index_path)? else {
+    let Some((existing, encoding)) = read_memory_index_for_edit(&index_path)? else {
         return Ok(());
     };
     let marker = format!("({filename})");
@@ -642,14 +766,14 @@ fn replace_memory_index_line(
         return Ok(());
     };
     *line = format!("- [{name}]({filename}) \u{2014} {description}");
-    write_text(&index_path, &lines.join("\n"))
+    write_encoded(&index_path, &lines.join("\n"), encoding)
 }
 
 /// `removeMemoryIndexLine`: every index line holding `(<filename>)` dropped;
 /// nothing written when there's none.
 fn remove_memory_index_line(home: &str, cwd: &str, filename: &str) -> Result<(), FsError> {
     let index_path = node_path::join(&[&auto_memory_dir(home, cwd), "MEMORY.md"]);
-    let Some(existing) = read_index(&index_path)? else {
+    let Some((existing, encoding)) = read_memory_index_for_edit(&index_path)? else {
         return Ok(());
     };
     let marker = format!("({filename})");
@@ -662,7 +786,7 @@ fn remove_memory_index_line(home: &str, cwd: &str, filename: &str) -> Result<(),
     if kept.len() == lines.len() {
         return Ok(());
     }
-    write_text(&index_path, &kept.join("\n"))
+    write_encoded(&index_path, &kept.join("\n"), encoding)
 }
 
 /// `measureMemoryIndexLoadedBytes(text)`: the UTF-8 length once a leading
@@ -701,7 +825,7 @@ fn strip_html_comments(text: &str) -> String {
 
 /// `appendMemoryIndex(projectCwd, filename, name, description)`: nothing
 /// when a line already names `(<filename>)`; a 413 when the index would
-/// pass the read limit.
+/// pass the read limit; a 409 when `MEMORY.md` is in an unsupported encoding.
 pub fn append_memory_index(
     home: &str,
     cwd: &str,
@@ -710,7 +834,12 @@ pub fn append_memory_index(
     description: &str,
 ) -> Outcome<()> {
     let index_path = node_path::join(&[&auto_memory_dir(home, cwd), "MEMORY.md"]);
-    let existing = read_index(&index_path)?.unwrap_or_default();
+    let (existing, encoding) = match read_encoded(&index_path) {
+        Ok(Ok(pair)) => pair,
+        Ok(Err(reason)) => return Ok(Err(Refusal::new(409, reason))),
+        Err(e) if e.is_not_found() => (String::new(), Editable::Utf8),
+        Err(e) => return Err(e.into()),
+    };
     if existing.contains(&format!("({filename})")) {
         return Ok(Ok(()));
     }
@@ -729,7 +858,7 @@ pub fn append_memory_index(
             ),
         )));
     }
-    write_text(&index_path, &next)?;
+    write_encoded(&index_path, &next, encoding)?;
     Ok(Ok(()))
 }
 
@@ -865,6 +994,164 @@ mod tests {
         assert_eq!(
             string_of(&serde_json::json!([1, null, [2, [3]]])),
             Ok("1,,2,3".into())
+        );
+    }
+
+    #[test]
+    fn read_with_stat_and_expected_modified_ms_concurrency() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir
+            .path()
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        let home = format!("{root}/home");
+        let cwd = format!("{root}/project");
+
+        write_memory_file(
+            &home,
+            &cwd,
+            &WriteMemoryInput {
+                filename: "note.md".into(),
+                type_: "user".into(),
+                name: "Note".into(),
+                description: "desc".into(),
+                body: "hello".into(),
+            },
+            1_000,
+        )
+        .unwrap()
+        .unwrap();
+
+        let stat_read = read_memory_file_with_stat(&home, &cwd, "note.md")
+            .unwrap()
+            .unwrap();
+        assert!(stat_read.content.contains("hello"));
+
+        // Stale mtime is refused with 409 + code: "stale" and leaves file untouched.
+        let refused = patch_memory_file(
+            &home,
+            &cwd,
+            &PatchMemoryInput {
+                filename: "note.md".into(),
+                body: Some(Value::String("clobber".into())),
+                expected_modified_ms: Some(stat_read.modified_ms - 1000.0),
+                ..Default::default()
+            },
+            2_000,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(refused.status, 409);
+        assert_eq!(refused.code, Some("stale"));
+        assert_eq!(refused.error, STALE_MEMORY_ERROR);
+        assert!(
+            read_memory_file(&home, &cwd, "note.md")
+                .unwrap()
+                .unwrap()
+                .contains("hello")
+        );
+
+        // Matching mtime succeeds.
+        let patched = patch_memory_file(
+            &home,
+            &cwd,
+            &PatchMemoryInput {
+                filename: "note.md".into(),
+                body: Some(Value::String("updated".into())),
+                expected_modified_ms: Some(stat_read.modified_ms),
+                ..Default::default()
+            },
+            3_000,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(patched.parsed["body"], Value::String("updated".into()));
+    }
+
+    #[test]
+    fn non_utf8_memory_index_and_files_refuse_with_409_and_preserve_editable_encodings() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir
+            .path()
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        let home = format!("{root}/home");
+        let cwd = format!("{root}/project");
+        let mem_dir = auto_memory_dir(&home, &cwd);
+        std::fs::create_dir_all(&mem_dir).unwrap();
+
+        // Unsupported MEMORY.md blocks write_memory_file before writing the file.
+        let index_path = format!("{mem_dir}/MEMORY.md");
+        let legacy_index = b"- [Old](old.md) \xe9\n".to_vec();
+        std::fs::write(&index_path, &legacy_index).unwrap();
+
+        let refused = write_memory_file(
+            &home,
+            &cwd,
+            &WriteMemoryInput {
+                filename: "new.md".into(),
+                type_: "user".into(),
+                name: "New".into(),
+                description: "desc".into(),
+                body: "body".into(),
+            },
+            1_000,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(refused.status, 409);
+        assert!(!std::path::Path::new(&format!("{mem_dir}/new.md")).exists());
+
+        // Unsupported memory file refuses patch with 409 and leaves bytes untouched.
+        let legacy_mem = b"---\nname: Leg\ndescription: d\ntype: user\n---\n\ncaf\xe9".to_vec();
+        let legacy_path = format!("{mem_dir}/leg.md");
+        std::fs::write(&legacy_path, &legacy_mem).unwrap();
+        let refused = patch_memory_file(
+            &home,
+            &cwd,
+            &PatchMemoryInput {
+                filename: "leg.md".into(),
+                body: Some(Value::String("changed".into())),
+                ..Default::default()
+            },
+            2_000,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(refused.status, 409);
+        assert_eq!(std::fs::read(&legacy_path).unwrap(), legacy_mem);
+
+        // Delete refuses when MEMORY.md is unsupported, leaving the file intact.
+        let refused = delete_memory_file(&home, &cwd, "leg.md")
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(refused.status, 409);
+        assert!(std::path::Path::new(&legacy_path).exists());
+
+        // UTF-8 BOM on MEMORY.md and memory file is preserved on write/patch.
+        std::fs::write(&index_path, [0xef, 0xbb, 0xbf]).unwrap();
+        write_memory_file(
+            &home,
+            &cwd,
+            &WriteMemoryInput {
+                filename: "bom.md".into(),
+                type_: "user".into(),
+                name: "Bom".into(),
+                description: "first".into(),
+                body: "hello".into(),
+            },
+            3_000,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(
+            std::fs::read(&index_path)
+                .unwrap()
+                .starts_with(&[0xef, 0xbb, 0xbf])
         );
     }
 }

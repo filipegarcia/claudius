@@ -470,25 +470,32 @@ pub fn mtime_ms(t: std::time::SystemTime) -> f64 {
     sec as f64 * 1e3 + nsec as f64 / 1e6
 }
 
-/// `fs.promises.readFile(path, "utf8")`: the bytes decoded with U+FFFD for
-/// invalid sequences (a BOM is kept). `open` errors name the path; `read`
-/// errors (a directory) don't.
-pub fn read_to_string(path: &str) -> Result<String, FsError> {
+/// `fs.promises.readFile(path)`: raw bytes. `open` errors name the path;
+/// `read` errors (a directory) don't.
+pub fn read_file(path: &str) -> Result<Vec<u8>, FsError> {
     use std::io::Read;
     let mut f =
         std::fs::File::open(path).map_err(|e| FsError::new(&e, "open", Some(path), None))?;
     let mut bytes = Vec::new();
     f.read_to_end(&mut bytes)
         .map_err(|e| FsError::new(&e, "read", None, None))?;
+    Ok(bytes)
+}
+
+/// `fs.promises.readFile(path, "utf8")`: the bytes decoded with U+FFFD for
+/// invalid sequences (a BOM is kept). `open` errors name the path; `read`
+/// errors (a directory) don't.
+pub fn read_to_string(path: &str) -> Result<String, FsError> {
+    let bytes = read_file(path)?;
     Ok(match String::from_utf8(bytes) {
         Ok(s) => s,
         Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
     })
 }
 
-/// `fs.promises.writeFile(path, text, { mode })`: created (with `mode`, less
+/// `fs.promises.writeFile(path, bytes, { mode })`: created (with `mode`, less
 /// the umask) or truncated.
-pub fn write_file(path: &str, text: &str, mode: u32) -> Result<(), FsError> {
+pub fn write_bytes(path: &str, bytes: &[u8], mode: u32) -> Result<(), FsError> {
     use std::io::Write;
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
@@ -499,8 +506,14 @@ pub fn write_file(path: &str, text: &str, mode: u32) -> Result<(), FsError> {
     let mut f = o
         .open(path)
         .map_err(|e| FsError::new(&e, "open", Some(path), None))?;
-    f.write_all(text.as_bytes())
+    f.write_all(bytes)
         .map_err(|e| FsError::new(&e, "write", None, None))
+}
+
+/// `fs.promises.writeFile(path, text, { mode })`: created (with `mode`, less
+/// the umask) or truncated.
+pub fn write_file(path: &str, text: &str, mode: u32) -> Result<(), FsError> {
+    write_bytes(path, text.as_bytes(), mode)
 }
 
 /// `fs.promises.rename(from, to)`.

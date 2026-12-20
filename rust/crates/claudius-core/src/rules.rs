@@ -13,7 +13,9 @@
 //! existing entry.
 
 use crate::auto_memory::{self, MemoryFile, Outcome, Refusal, Thrown, Written};
-use crate::node_fs::{self, FsError};
+use crate::claude_config_dir;
+use crate::node_fs;
+use crate::text_encoding::{self, Detected};
 use crate::{node_path, safe_path};
 
 /// `RuleScope`.
@@ -42,7 +44,10 @@ pub fn is_valid_rule_filename(name: &str) -> bool {
 /// `rulesDir(scope, projectCwd)` under `home` (`homedir()`).
 pub fn rules_dir(home: &str, scope: RuleScope, cwd: Option<&str>) -> Result<String, Thrown> {
     match scope {
-        RuleScope::User => Ok(node_path::join(&[home, ".claude", "rules"])),
+        RuleScope::User => Ok(node_path::join(&[
+            &claude_config_dir::user_claude_dir(home),
+            "rules",
+        ])),
         RuleScope::Project => match cwd.filter(|c| !c.is_empty()) {
             None => Err(Thrown::PathInjection(
                 "project scope requires an absolute cwd".into(),
@@ -64,7 +69,52 @@ pub fn list_rules(
     cwd: Option<&str>,
 ) -> Result<Vec<MemoryFile>, Thrown> {
     let dir = rules_dir(home, scope, cwd)?;
-    Ok(auto_memory::list_md_files(&dir)?)
+    Ok(auto_memory::list_md_files(&dir, true)?)
+}
+
+/// `RuleContent` returned by [`read_rule_detailed`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleContent {
+    pub content: String,
+    /// False when the file's encoding can't be written back — a save is refused (409).
+    pub editable: bool,
+    /// The text-encoding helper's reason, set when `editable` is false.
+    pub read_only_reason: Option<String>,
+}
+
+/// `readRuleDetailed(scope, name, projectCwd)`: `readRule` plus whether the
+/// file can be saved back without converting its encoding (CC 2.1.335).
+pub fn read_rule_detailed(
+    home: &str,
+    scope: RuleScope,
+    name: &str,
+    cwd: Option<&str>,
+) -> Result<Option<RuleContent>, Thrown> {
+    if !is_valid_rule_filename(name) {
+        return Ok(None);
+    }
+    let base = node_path::resolve(&[&rules_dir(home, scope, cwd)?]);
+    let target = node_path::resolve(&[&base, name]);
+    if !target.starts_with(&format!("{base}/")) {
+        return Ok(None);
+    }
+    let bytes = match node_fs::read_file(&target) {
+        Ok(b) => b,
+        Err(e) if e.is_not_found() => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    match text_encoding::detect(&bytes) {
+        Detected::Editable(enc) => Ok(Some(RuleContent {
+            content: text_encoding::decode_text(&bytes, enc).unwrap_or_default(),
+            editable: true,
+            read_only_reason: None,
+        })),
+        Detected::Unsupported(guess) => Ok(Some(RuleContent {
+            content: text_encoding::decode_preview(&bytes, guess),
+            editable: false,
+            read_only_reason: Some(guess.reason().to_owned()),
+        })),
+    }
 }
 
 /// `readRule(scope, name, projectCwd)`: `None` for an invalid name or a
@@ -75,31 +125,13 @@ pub fn read_rule(
     name: &str,
     cwd: Option<&str>,
 ) -> Result<Option<String>, Thrown> {
-    if !is_valid_rule_filename(name) {
-        return Ok(None);
-    }
-    let base = node_path::resolve(&[&rules_dir(home, scope, cwd)?]);
-    let target = node_path::resolve(&[&base, name]);
-    if !target.starts_with(&format!("{base}/")) {
-        return Ok(None);
-    }
-    match node_fs::read_to_string(&target) {
-        Ok(text) => Ok(Some(text)),
-        Err(e) if e.is_not_found() => Ok(None),
-        Err(e) => Err(e.into()),
-    }
-}
-
-/// `fs.access(path)`: whether the path resolves (following symlinks).
-fn access(path: &str) -> Result<(), FsError> {
-    std::fs::metadata(path)
-        .map(|_| ())
-        .map_err(|e| FsError::new(&e, "access", Some(path), None))
+    Ok(read_rule_detailed(home, scope, name, cwd)?.map(|r| r.content))
 }
 
 /// `writeRule(scope, name, body, projectCwd, overwrite)`: a create (409
 /// when the name exists) or, with `overwrite`, an edit of an existing file
-/// (404 when it doesn't). The directory is made either way.
+/// (404 when it doesn't, 409 when its encoding can't be round-tripped). The
+/// directory is made either way.
 pub fn write_rule(
     home: &str,
     scope: RuleScope,
@@ -122,14 +154,23 @@ pub fn write_rule(
         path: target.clone(),
     };
     if overwrite {
-        if let Err(e) = access(&target) {
-            return Ok(Err(if e.is_not_found() {
-                Refusal::new(404, "not found")
-            } else {
-                Refusal::new(500, e.message)
-            }));
-        }
-        if let Err(e) = auto_memory::write_text(&target, body) {
+        let existing = match node_fs::read_file(&target) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                return Ok(Err(if e.is_not_found() {
+                    Refusal::new(404, "not found")
+                } else {
+                    Refusal::new(500, e.message)
+                }));
+            }
+        };
+        let encoding = match text_encoding::detect(&existing) {
+            Detected::Editable(enc) => enc,
+            Detected::Unsupported(guess) => {
+                return Ok(Err(Refusal::new(409, guess.reason())));
+            }
+        };
+        if let Err(e) = auto_memory::write_encoded(&target, body, encoding) {
             return Ok(Err(Refusal::new(500, e.message)));
         }
         return Ok(Ok(written()));
@@ -162,4 +203,83 @@ pub fn delete_rule(home: &str, scope: RuleScope, name: &str, cwd: Option<&str>) 
         }));
     }
     Ok(Ok(()))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_rules_skips_dangling_and_directory_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let rules = root.join(".claude/rules");
+        std::fs::create_dir_all(&rules).unwrap();
+
+        std::fs::write(rules.join("real.md"), "# real\n").unwrap();
+        std::fs::create_dir(rules.join("dir.md")).unwrap();
+        let target_dir = root.join("some-dir");
+        std::fs::create_dir(&target_dir).unwrap();
+        std::os::unix::fs::symlink(&target_dir, rules.join("link-dir.md")).unwrap();
+        std::os::unix::fs::symlink(root.join("nonexistent"), rules.join("dangling.md")).unwrap();
+        let target_file = root.join("linked-target.md");
+        std::fs::write(&target_file, "# linked\n").unwrap();
+        std::os::unix::fs::symlink(&target_file, rules.join("link-file.md")).unwrap();
+
+        let home = root.join("home").to_string_lossy().to_string();
+        let cwd = root.to_string_lossy().to_string();
+        let listed = list_rules(&home, RuleScope::Project, Some(&cwd)).unwrap();
+        let mut names: Vec<String> = listed.into_iter().map(|f| f.name).collect();
+        names.sort();
+        assert_eq!(names, vec!["link-file.md", "real.md"]);
+    }
+
+    #[test]
+    fn read_rule_detailed_and_encoding_preserving_patch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let rules = root.join(".claude/rules");
+        std::fs::create_dir_all(&rules).unwrap();
+        let home = root.join("home").to_string_lossy().to_string();
+        let cwd = root.to_string_lossy().to_string();
+
+        // UTF-8 BOM preserved on overwrite
+        let bom_path = rules.join("bom.md");
+        std::fs::write(&bom_path, [0xef, 0xbb, 0xbf, b'a', b'b']).unwrap();
+        let detailed = read_rule_detailed(&home, RuleScope::Project, "bom.md", Some(&cwd))
+            .unwrap()
+            .unwrap();
+        assert!(detailed.editable);
+        assert_eq!(detailed.content, "ab");
+        assert!(detailed.read_only_reason.is_none());
+        let res = write_rule(&home, RuleScope::Project, "bom.md", "xy", Some(&cwd), true).unwrap();
+        assert!(res.is_ok());
+        assert_eq!(
+            std::fs::read(&bom_path).unwrap(),
+            [0xef, 0xbb, 0xbf, b'x', b'y']
+        );
+
+        // Legacy Windows-1252 opens read-only and refuses overwrite with 409
+        let legacy_path = rules.join("legacy.md");
+        let legacy_bytes = b"caf\xe9".to_vec();
+        std::fs::write(&legacy_path, &legacy_bytes).unwrap();
+        let detailed = read_rule_detailed(&home, RuleScope::Project, "legacy.md", Some(&cwd))
+            .unwrap()
+            .unwrap();
+        assert!(!detailed.editable);
+        assert_eq!(detailed.content, "caf\u{e9}");
+        assert!(detailed.read_only_reason.is_some());
+        let refused = write_rule(
+            &home,
+            RuleScope::Project,
+            "legacy.md",
+            "new",
+            Some(&cwd),
+            true,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(refused.status, 409);
+        assert_eq!(std::fs::read(&legacy_path).unwrap(), legacy_bytes);
+    }
 }

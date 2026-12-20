@@ -38,7 +38,9 @@ use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use claudius_agent::js;
-use claudius_core::claudemd::{self, ClaudeMdScope};
+use claudius_core::accounts::AccountsStore;
+use claudius_core::claude_config_dir;
+use claudius_core::claudemd::{self, ClaudeMdScope, WriteError};
 use claudius_core::hooks::{self, HOOK_EVENT_NAMES};
 use claudius_core::settings::Scope;
 use claudius_core::skills::{self, SkillScope, Thrown};
@@ -397,6 +399,15 @@ async fn keybindings_put(bytes: Bytes) -> Response {
 
 // ──────────────────────────────── claudemd ────────────────────────────────
 
+/// Whether an account profile is currently active (`getActiveProfile().catch(() => null)`).
+fn has_active_profile() -> bool {
+    AccountsStore::from_env()
+        .get_active_profile()
+        .ok()
+        .flatten()
+        .is_some()
+}
+
 /// `GET /api/claudemd?cwd&scope&resolved`.
 async fn claudemd_get(uri: Uri) -> Response {
     let q = uri.query().map(str::to_owned);
@@ -423,10 +434,25 @@ async fn claudemd_get(uri: Uri) -> Response {
         }
         match claudemd::read_all_scopes(&home, &cwd) {
             Err(t) => threw(CLAUDEMD, &t),
-            Ok(files) => ok(&json!({
-                "cwd": cwd,
-                "scopes": files.iter().map(claudemd::ScopeFile::to_json).collect::<Vec<_>>(),
-            })),
+            Ok(files) => {
+                let profile = has_active_profile();
+                let stranded = if profile {
+                    Vec::new()
+                } else {
+                    claude_config_dir::stranded_default_instructions(&home)
+                };
+                let tilde = if profile {
+                    None
+                } else {
+                    claude_config_dir::config_dir_tilde(&home)
+                };
+                let scopes =
+                    claudemd::with_config_dir_notice(&home, files, &stranded, tilde.as_ref());
+                ok(&json!({
+                    "cwd": cwd,
+                    "scopes": scopes.iter().map(claudemd::ScopeFile::to_json).collect::<Vec<_>>(),
+                }))
+            }
         }
     })
     .await
@@ -449,7 +475,19 @@ async fn claudemd_put(bytes: Bytes) -> Response {
         let Some(cwd) = trusted(str_of("cwd")) else {
             return bad("unknown cwd");
         };
-        match claudemd::write_scope(&home(), scope, &cwd, content) {
+        let home = home();
+        if scope == ClaudeMdScope::User
+            && claude_config_dir::config_dir_tilde(&home).is_some()
+            && !has_active_profile()
+        {
+            return err(StatusCode::CONFLICT, claudemd::TILDE_READ_ONLY_REASON);
+        }
+        match claudemd::write_scope(&home, scope, &cwd, content) {
+            // CC 2.1.335 — refuse to overwrite an unsupported encoding, leaving it untouched.
+            Err(WriteError::UnsupportedEncoding { reason, .. }) => json_text(
+                StatusCode::CONFLICT,
+                js::stringify(&json!({ "error": reason, "encoding": "unsupported" })),
+            ),
             // EACCES / EROFS / ...: caught, so the Memory page can keep the
             // draft and say why (CC 2.1.326).
             Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.describe()),

@@ -306,7 +306,7 @@ fn spawn(world: &World) -> Server {
         .env_remove("CLAUDIUS_DEV")
         .env_remove("CLAUDIUS_SCHEDULER")
         .env("CLAUDIUS_STATE_HOME", world.path("home"))
-        .env("CLAUDE_CONFIG_DIR", world.path("config"))
+        .env_remove("CLAUDE_CONFIG_DIR")
         .stdout(std::fs::File::create(world.path("server.out")).unwrap())
         .stderr(Stdio::null());
     let mut child = cmd.spawn().unwrap();

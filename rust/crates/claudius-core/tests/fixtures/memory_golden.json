@@ -3939,7 +3939,7 @@
      "threw": {
       "name": "Error",
       "code": "ENAMETOOLONG",
-      "message": "ENAMETOOLONG: name too long, mkdir '$ROOT/home/.claude/projects/$EROOT-long-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/memory'"
+      "message": "ENAMETOOLONG: name too long, open '$ROOT/home/.claude/projects/$EROOT-long-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/memory/MEMORY.md'"
      },
      "changes": []
     },
@@ -3966,7 +3966,7 @@
      "threw": {
       "name": "Error",
       "code": "ENAMETOOLONG",
-      "message": "ENAMETOOLONG: name too long, open '$ROOT/home/.claude/projects/$EROOT-long-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/memory/long.md'"
+      "message": "ENAMETOOLONG: name too long, stat '$ROOT/home/.claude/projects/$EROOT-long-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/memory/long.md'"
      },
      "changes": []
     },
@@ -3997,7 +3997,7 @@
      "result": {
       "ok": false,
       "status": 500,
-      "error": "ENAMETOOLONG: name too long, unlink '$ROOT/home/.claude/projects/$EROOT-long-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/memory/long.md'"
+      "error": "ENAMETOOLONG: name too long, access '$ROOT/home/.claude/projects/$EROOT-long-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/memory/long.md'"
      },
      "changes": []
     }
@@ -5398,11 +5398,26 @@
      ],
      "now": 978307309109,
      "result": {
-      "ok": false,
-      "status": 400,
-      "error": "unparseable frontmatter"
+      "ok": true,
+      "path": "$ROOT/home/.claude/projects/$EROOT-project/memory/bom.md",
+      "parsed": {
+       "name": "b",
+       "description": "",
+       "type": "user",
+       "body": "x",
+       "modified": "2001-01-01T00:01:49.109Z"
+      }
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/projects/$EROOT-project/memory/bom.md",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "﻿---\nname: b\ndescription: \"\"\ntype: user\nmodified: 2001-01-01T00:01:49.109Z\n---\n\nx"
+       }
+      ]
+     ]
     },
     {
      "call": [
@@ -5414,26 +5429,11 @@
      ],
      "now": 978307310110,
      "result": {
-      "ok": true,
-      "path": "$ROOT/home/.claude/projects/$EROOT-project/memory/bytes.md",
-      "parsed": {
-       "name": "bytes",
-       "description": "",
-       "type": "user",
-       "body": "��A�",
-       "modified": "2001-01-01T00:01:50.110Z"
-      }
+      "ok": false,
+      "status": 409,
+      "error": "Read-only: this file's encoding (likely Windows-1252, Shift-JIS or GBK) isn't UTF-8, and saving would convert it."
      },
-     "changes": [
-      [
-       "home/.claude/projects/$EROOT-project/memory/bytes.md",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "---\nname: bytes\ndescription: \"\"\ntype: user\nmodified: 2001-01-01T00:01:50.110Z\n---\n\n��A�"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "call": [
@@ -5587,16 +5587,7 @@
       "code": "EISDIR",
       "message": "EISDIR: illegal operation on a directory, read"
      },
-     "changes": [
-      [
-       "home/.claude/projects/$EROOT-project/memory/extra.md",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "---\nname: Extra\ndescription: index is a dir\ntype: user\nmodified: 2001-01-01T00:01:55.115Z\n---\n\nbody stays\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "call": [
@@ -5613,7 +5604,7 @@
       "path": "$ROOT/home/.claude/projects/$EROOT-project/memory/extra.md",
       "parsed": {
        "name": "Extra",
-       "description": "index is a dir",
+       "description": "no index",
        "type": "user",
        "body": "index is a dir, description kept",
        "modified": "2001-01-01T00:01:56.116Z"
@@ -5625,7 +5616,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "---\nname: Extra\ndescription: index is a dir\ntype: user\nmodified: 2001-01-01T00:01:56.116Z\n---\n\nindex is a dir, description kept"
+        "text": "---\nname: Extra\ndescription: no index\ntype: user\nmodified: 2001-01-01T00:01:56.116Z\n---\n\nindex is a dir, description kept"
        }
       ]
      ]
@@ -5658,7 +5649,7 @@
       "path": "$ROOT/home/.claude/projects/$EROOT-project/memory/extra.md",
       "parsed": {
        "name": "Extra",
-       "description": "index is a dir",
+       "description": "no index",
        "type": "user",
        "body": "index is a dir, description kept",
        "modified": "2001-01-01T00:01:57.117Z"
@@ -5670,7 +5661,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "# index\n- [Extra](extra.md) — index is a dir\n- [Q](q.md) kept\n"
+        "text": "# index\n- [Extra](extra.md) — no index\n- [Q](q.md) kept\n"
        }
       ],
       [
@@ -5678,7 +5669,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "---\nname: Extra\ndescription: index is a dir\ntype: user\nmodified: 2001-01-01T00:01:57.117Z\n---\n\nindex is a dir, description kept"
+        "text": "---\nname: Extra\ndescription: no index\ntype: user\nmodified: 2001-01-01T00:01:57.117Z\n---\n\nindex is a dir, description kept"
        }
       ]
      ]
@@ -5715,6 +5706,14 @@
      },
      "changes": [
       [
+       "home/.claude/projects/$EROOT-project/memory/MEMORY.md",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "- [Extra](extra.md) — index is a dir\n"
+       }
+      ],
+      [
        "home/.claude/projects/$EROOT-project/memory/extra.md",
        {
         "kind": "file",
@@ -5737,7 +5736,7 @@
     "home/.claude/projects/$EROOT-project/memory/MEMORY.md": {
      "kind": "file",
      "mode": 420,
-     "text": "- [Old name](extra.md) hand-edited\n"
+     "text": "- [Extra](extra.md) — index is a dir\n"
     },
     "home/.claude/projects/$EROOT-project/memory/a.md": {
      "kind": "file",
@@ -5747,12 +5746,38 @@
     "home/.claude/projects/$EROOT-project/memory/bom.md": {
      "kind": "file",
      "mode": 420,
-     "text": "﻿---\nname: b\n---\n"
+     "text": "﻿---\nname: b\ndescription: \"\"\ntype: user\nmodified: 2001-01-01T00:01:49.109Z\n---\n\nx"
     },
     "home/.claude/projects/$EROOT-project/memory/bytes.md": {
      "kind": "file",
      "mode": 420,
-     "text": "---\nname: bytes\ndescription: \"\"\ntype: user\nmodified: 2001-01-01T00:01:50.110Z\n---\n\n��A�"
+     "bytes": [
+      45,
+      45,
+      45,
+      10,
+      110,
+      97,
+      109,
+      101,
+      58,
+      32,
+      98,
+      121,
+      116,
+      101,
+      115,
+      10,
+      45,
+      45,
+      45,
+      10,
+      10,
+      255,
+      254,
+      65,
+      195
+     ]
     },
     "home/.claude/projects/$EROOT-project/memory/crlf.md": {
      "kind": "file",
@@ -6147,12 +6172,7 @@
       "code": "EISDIR",
       "message": "EISDIR: illegal operation on a directory, read"
      },
-     "changes": [
-      [
-       "home/.claude/projects/$EROOT-project/memory/link.md",
-       null
-      ]
-     ]
+     "changes": []
     },
     {
      "call": [
@@ -6161,17 +6181,12 @@
       "dangling.md"
      ],
      "now": 978307331131,
-     "threw": {
-      "name": "Error",
-      "code": "EISDIR",
-      "message": "EISDIR: illegal operation on a directory, read"
+     "result": {
+      "ok": false,
+      "status": 404,
+      "error": "not found"
      },
-     "changes": [
-      [
-       "home/.claude/projects/$EROOT-project/memory/dangling.md",
-       null
-      ]
-     ]
+     "changes": []
     },
     {
      "call": [
@@ -6185,12 +6200,7 @@
       "code": "EISDIR",
       "message": "EISDIR: illegal operation on a directory, read"
      },
-     "changes": [
-      [
-       "home/.claude/projects/$EROOT-project/memory/y.md",
-       null
-      ]
-     ]
+     "changes": []
     }
    ],
    "final": {
@@ -6205,6 +6215,19 @@
     "home/.claude/projects/$EROOT-project/memory/MEMORY.md": {
      "kind": "dir",
      "mode": 493
+    },
+    "home/.claude/projects/$EROOT-project/memory/dangling.md": {
+     "kind": "symlink",
+     "target": "$ROOT/outside/nope.md"
+    },
+    "home/.claude/projects/$EROOT-project/memory/link.md": {
+     "kind": "symlink",
+     "target": "$ROOT/outside/plain.txt"
+    },
+    "home/.claude/projects/$EROOT-project/memory/y.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "y"
     },
     "long": {
      "kind": "dir",
@@ -6756,16 +6779,7 @@
       "code": "EISDIR",
       "message": "EISDIR: illegal operation on a directory, read"
      },
-     "changes": [
-      [
-       "home/.claude/projects/$EROOT-project/memory/g.md",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "---\nname: G\ndescription: index is a dir\ntype: user\nmodified: 2001-01-01T00:02:32.152Z\n---\n\ng"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "call": [
@@ -6813,18 +6827,11 @@
      ],
      "now": 978307354154,
      "result": {
-      "ok": true
+      "ok": false,
+      "status": 409,
+      "error": "Read-only: this file's encoding (likely Windows-1252, Shift-JIS or GBK) isn't UTF-8, and saving would convert it."
      },
-     "changes": [
-      [
-       "home/.claude/projects/$EROOT-project/memory/MEMORY.md",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "- �\n�\n- [I](i.md) — lossy index\n"
-       }
-      ]
-     ]
+     "changes": []
     }
    ],
    "final": {
@@ -6839,17 +6846,19 @@
     "home/.claude/projects/$EROOT-project/memory/MEMORY.md": {
      "kind": "file",
      "mode": 420,
-     "text": "- �\n�\n- [I](i.md) — lossy index\n"
+     "bytes": [
+      45,
+      32,
+      255,
+      10,
+      226,
+      130
+     ]
     },
     "home/.claude/projects/$EROOT-project/memory/e0.md": {
      "kind": "file",
      "mode": 420,
      "text": "---\nname: Already\ndescription: indexed\ntype: user\nmodified: 2001-01-01T00:02:27.147Z\n---\n\nbody"
-    },
-    "home/.claude/projects/$EROOT-project/memory/g.md": {
-     "kind": "file",
-     "mode": 420,
-     "text": "---\nname: G\ndescription: index is a dir\ntype: user\nmodified: 2001-01-01T00:02:32.152Z\n---\n\ng"
     },
     "long": {
      "kind": "dir",
@@ -7002,7 +7011,7 @@
      "threw": {
       "name": "Error",
       "code": "ELOOP",
-      "message": "ELOOP: too many symbolic links encountered, open '$ROOT/home/.claude/projects/$EROOT-project/memory/loop.md'"
+      "message": "ELOOP: too many symbolic links encountered, stat '$ROOT/home/.claude/projects/$EROOT-project/memory/loop.md'"
      },
      "changes": []
     },
@@ -7157,14 +7166,11 @@
      ],
      "now": 978307366166,
      "result": {
-      "ok": true
+      "ok": false,
+      "status": 500,
+      "error": "ELOOP: too many symbolic links encountered, access '$ROOT/home/.claude/projects/$EROOT-project/memory/loop.md'"
      },
-     "changes": [
-      [
-       "home/.claude/projects/$EROOT-project/memory/loop.md",
-       null
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -7273,7 +7279,7 @@
      "threw": {
       "name": "Error",
       "code": "ENOTDIR",
-      "message": "ENOTDIR: not a directory, open '$ROOT/home/.claude/projects/$EROOT-project/memory/a.md'"
+      "message": "ENOTDIR: not a directory, stat '$ROOT/home/.claude/projects/$EROOT-project/memory/a.md'"
      },
      "changes": []
     },
@@ -7292,8 +7298,8 @@
      "now": 978307371171,
      "threw": {
       "name": "Error",
-      "code": "EEXIST",
-      "message": "EEXIST: file already exists, mkdir '$ROOT/home/.claude/projects/$EROOT-project/memory'"
+      "code": "ENOTDIR",
+      "message": "ENOTDIR: not a directory, open '$ROOT/home/.claude/projects/$EROOT-project/memory/MEMORY.md'"
      },
      "changes": []
     },
@@ -7323,7 +7329,7 @@
      "result": {
       "ok": false,
       "status": 500,
-      "error": "ENOTDIR: not a directory, unlink '$ROOT/home/.claude/projects/$EROOT-project/memory/a.md'"
+      "error": "ENOTDIR: not a directory, access '$ROOT/home/.claude/projects/$EROOT-project/memory/a.md'"
      },
      "changes": []
     },
@@ -8989,7 +8995,7 @@
      "threw": {
       "name": "Error",
       "code": "EACCES",
-      "message": "EACCES: permission denied, open '$ROOT/home/.claude/projects/$EROOT-project/memory/a.md'"
+      "message": "EACCES: permission denied, stat '$ROOT/home/.claude/projects/$EROOT-project/memory/a.md'"
      },
      "changes": []
     },
@@ -9003,7 +9009,7 @@
      "result": {
       "ok": false,
       "status": 500,
-      "error": "EACCES: permission denied, unlink '$ROOT/home/.claude/projects/$EROOT-project/memory/a.md'"
+      "error": "EACCES: permission denied, access '$ROOT/home/.claude/projects/$EROOT-project/memory/a.md'"
      },
      "changes": []
     },
@@ -9020,10 +9026,10 @@
       }
      ],
      "now": 978307393193,
-     "result": {
-      "ok": false,
-      "status": 500,
-      "error": "EACCES: permission denied, open '$ROOT/home/.claude/projects/$EROOT-project/memory/c.md'"
+     "threw": {
+      "name": "Error",
+      "code": "EACCES",
+      "message": "EACCES: permission denied, open '$ROOT/home/.claude/projects/$EROOT-project/memory/MEMORY.md'"
      },
      "changes": []
     },
@@ -9116,16 +9122,7 @@
       "code": "EACCES",
       "message": "EACCES: permission denied, open '$ROOT/home/.claude/projects/$EROOT-project/memory/MEMORY.md'"
      },
-     "changes": [
-      [
-       "home/.claude/projects/$EROOT-project/memory/e.md",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "---\nname: E\ndescription: index unreadable\ntype: user\nmodified: 2001-01-01T00:03:16.196Z\n---\n\ne"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -9155,11 +9152,6 @@
      "kind": "file",
      "mode": 420,
      "text": "---\nname: D\ndescription: index read-only\ntype: user\nmodified: 2001-01-01T00:03:14.194Z\n---\n\nd"
-    },
-    "home/.claude/projects/$EROOT-project/memory/e.md": {
-     "kind": "file",
-     "mode": 420,
-     "text": "---\nname: E\ndescription: index unreadable\ntype: user\nmodified: 2001-01-01T00:03:16.196Z\n---\n\ne"
     },
     "long": {
      "kind": "dir",
@@ -10634,7 +10626,7 @@
      "result": {
       "ok": false,
       "status": 500,
-      "error": "ELOOP: too many symbolic links encountered, access '$ROOT/project/.claude/rules/loop.md'"
+      "error": "ELOOP: too many symbolic links encountered, open '$ROOT/project/.claude/rules/loop.md'"
      },
      "changes": []
     },
@@ -10943,7 +10935,7 @@
      "result": {
       "ok": false,
       "status": 500,
-      "error": "EISDIR: illegal operation on a directory, open '$ROOT/home/.claude/rules/sub.md'"
+      "error": "EISDIR: illegal operation on a directory, read"
      },
      "changes": []
     },
@@ -11224,7 +11216,7 @@
      "result": {
       "ok": false,
       "status": 500,
-      "error": "EACCES: permission denied, access '$ROOT/home/.claude/rules/a.md'"
+      "error": "EACCES: permission denied, open '$ROOT/home/.claude/rules/a.md'"
      },
      "changes": []
     },
@@ -11434,7 +11426,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"name\":\"a.md\",\"content\":\"---\\nname: Alpha\\ndescription: first\\ntype: user\\nmodified: 2001-01-01T00:04:55.295Z\\n---\\n\\nAlpha body\\n\"}"
+      "body": "{\"name\":\"a.md\",\"content\":\"---\\nname: Alpha\\ndescription: first\\ntype: user\\nmodified: 2001-01-01T00:04:55.295Z\\n---\\n\\nAlpha body\\n\",\"modifiedMs\":\"<MTIME>\"}"
      },
      "changes": [],
      "reminders": {
@@ -12770,7 +12762,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"name\":\"a.md\",\"content\":\"---\\nname: Alpha\\ndescription: first\\ntype: user\\nmodified: 2001-01-01T00:05:41.341Z\\n---\\n\\nAlpha body\\n\"}"
+      "body": "{\"name\":\"a.md\",\"content\":\"---\\nname: Alpha\\ndescription: first\\ntype: user\\nmodified: 2001-01-01T00:05:41.341Z\\n---\\n\\nAlpha body\\n\",\"modifiedMs\":\"<MTIME>\"}"
      },
      "changes": [],
      "reminders": {
@@ -12787,7 +12779,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"name\":\"e.md\",\"content\":\"---\\nname: N\\ndescription: D\\ntype: user\\nmodified: 2001-01-01T00:05:43.343Z\\n---\\n\\ncafé 😀\"}"
+      "body": "{\"name\":\"e.md\",\"content\":\"---\\nname: N\\ndescription: D\\ntype: user\\nmodified: 2001-01-01T00:05:43.343Z\\n---\\n\\ncafé 😀\",\"modifiedMs\":\"<MTIME>\"}"
      },
      "changes": [],
      "reminders": {
@@ -12804,7 +12796,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"name\":\"MEMORY.md\",\"content\":\"- [n](bom.md) — d\\n- [Alpha](a.md) — first\\n- [N](e.md) — D\\n- [n�](s.md) — d\\n- [n](dup2.md) — d\\n\"}"
+      "body": "{\"name\":\"MEMORY.md\",\"content\":\"- [n](bom.md) — d\\n- [Alpha](a.md) — first\\n- [N](e.md) — D\\n- [n�](s.md) — d\\n- [n](dup2.md) — d\\n\",\"modifiedMs\":\"<MTIME>\"}"
      },
      "changes": [],
      "reminders": {
@@ -12906,7 +12898,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"name\":\"a.md\",\"content\":\"---\\nname: Alpha\\ndescription: first\\ntype: user\\nmodified: 2001-01-01T00:05:41.341Z\\n---\\n\\nAlpha body\\n\"}"
+      "body": "{\"name\":\"a.md\",\"content\":\"---\\nname: Alpha\\ndescription: first\\ntype: user\\nmodified: 2001-01-01T00:05:41.341Z\\n---\\n\\nAlpha body\\n\",\"modifiedMs\":\"<MTIME>\"}"
      },
      "changes": [],
      "reminders": {
@@ -12923,7 +12915,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"name\":\"a.md\",\"content\":\"---\\nname: Alpha\\ndescription: first\\ntype: user\\nmodified: 2001-01-01T00:05:41.341Z\\n---\\n\\nAlpha body\\n\"}"
+      "body": "{\"name\":\"a.md\",\"content\":\"---\\nname: Alpha\\ndescription: first\\ntype: user\\nmodified: 2001-01-01T00:05:41.341Z\\n---\\n\\nAlpha body\\n\",\"modifiedMs\":\"<MTIME>\"}"
      },
      "changes": [],
      "reminders": {
@@ -14035,7 +14027,7 @@
       "body": "{\"filename\":\"l.md\",\"type\":\"user\",\"name\":\"N\",\"description\":\"D\",\"body\":\"B\"}"
      },
      "got": {
-      "threw": "Error: ENAMETOOLONG: name too long, mkdir '$ROOT/home/.claude/projects/$EROOT-long-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/memory'"
+      "threw": "Error: ENAMETOOLONG: name too long, open '$ROOT/home/.claude/projects/$EROOT-long-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/memory/MEMORY.md'"
      },
      "changes": [],
      "reminders": {
@@ -14050,7 +14042,7 @@
       "url": "/api/memory/auto?cwd=$ROOT/long/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb&file=l.md"
      },
      "got": {
-      "threw": "Error: ENAMETOOLONG: name too long, open '$ROOT/home/.claude/projects/$EROOT-long-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/memory/l.md'"
+      "threw": "Error: ENAMETOOLONG: name too long, stat '$ROOT/home/.claude/projects/$EROOT-long-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/memory/l.md'"
      },
      "changes": [],
      "reminders": {
@@ -14085,7 +14077,7 @@
      "got": {
       "status": 500,
       "type": "application/json",
-      "body": "{\"error\":\"ENAMETOOLONG: name too long, unlink '$ROOT/home/.claude/projects/$EROOT-long-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/memory/l.md'\"}"
+      "body": "{\"error\":\"ENAMETOOLONG: name too long, access '$ROOT/home/.claude/projects/$EROOT-long-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/memory/l.md'\"}"
      },
      "changes": [],
      "reminders": {
@@ -14161,7 +14153,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"name\":\"n.md\",\"content\":\"---\\nname: Nul\\ndescription: nul root\\ntype: user\\nmodified: 2001-01-01T00:06:44.404Z\\n---\\n\\nB\"}"
+      "body": "{\"name\":\"n.md\",\"content\":\"---\\nname: Nul\\ndescription: nul root\\ntype: user\\nmodified: 2001-01-01T00:06:44.404Z\\n---\\n\\nB\",\"modifiedMs\":\"<MTIME>\"}"
      },
      "changes": [],
      "reminders": {
@@ -14408,7 +14400,7 @@
       "url": "/api/memory/auto?cwd=$ROOT/ws-extra&file=a.md"
      },
      "got": {
-      "threw": "Error: ENOTDIR: not a directory, open '$ROOT/home/.claude/projects/$EROOT-ws-extra/memory/a.md'"
+      "threw": "Error: ENOTDIR: not a directory, stat '$ROOT/home/.claude/projects/$EROOT-ws-extra/memory/a.md'"
      },
      "changes": [],
      "reminders": {
@@ -14424,7 +14416,7 @@
       "body": "{\"filename\":\"a.md\",\"type\":\"user\",\"name\":\"N\",\"description\":\"D\",\"body\":\"B\"}"
      },
      "got": {
-      "threw": "Error: EEXIST: file already exists, mkdir '$ROOT/home/.claude/projects/$EROOT-ws-extra/memory'"
+      "threw": "Error: ENOTDIR: not a directory, open '$ROOT/home/.claude/projects/$EROOT-ws-extra/memory/MEMORY.md'"
      },
      "changes": [],
      "reminders": {
@@ -14459,7 +14451,7 @@
      "got": {
       "status": 500,
       "type": "application/json",
-      "body": "{\"error\":\"ENOTDIR: not a directory, unlink '$ROOT/home/.claude/projects/$EROOT-ws-extra/memory/a.md'\"}"
+      "body": "{\"error\":\"ENOTDIR: not a directory, access '$ROOT/home/.claude/projects/$EROOT-ws-extra/memory/a.md'\"}"
      },
      "changes": [],
      "reminders": {
@@ -14489,16 +14481,7 @@
      "got": {
       "threw": "Error: EISDIR: illegal operation on a directory, read"
      },
-     "changes": [
-      [
-       "home/.claude/projects/$EROOT-ws-extra/memory/a.md",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "---\nname: N\ndescription: D\ntype: user\nmodified: 2001-01-01T00:06:54.414Z\n---\n\nB"
-       }
-      ]
-     ],
+     "changes": [],
      "reminders": {
       "A": null,
       "B": null,
@@ -14512,18 +14495,11 @@
       "body": "{\"description\":\"new\"}"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 404,
+      "type": "application/json",
+      "body": "{\"error\":\"not found\"}"
      },
-     "changes": [
-      [
-       "home/.claude/projects/$EROOT-ws-extra/memory/a.md",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "---\nname: N\ndescription: new\ntype: user\nmodified: 2001-01-01T00:06:55.415Z\n---\n\nB"
-       }
-      ]
-     ],
+     "changes": [],
      "reminders": {
       "A": null,
       "B": null,
@@ -14537,20 +14513,11 @@
       "body": "{\"body\":\"x\"}"
      },
      "got": {
-      "status": 200,
+      "status": 404,
       "type": "application/json",
-      "body": "{\"path\":\"$ROOT/home/.claude/projects/$EROOT-ws-extra/memory/a.md\",\"parsed\":{\"name\":\"N\",\"description\":\"new\",\"type\":\"user\",\"body\":\"x\",\"modified\":\"2001-01-01T00:06:56.416Z\"}}"
+      "body": "{\"error\":\"not found\"}"
      },
-     "changes": [
-      [
-       "home/.claude/projects/$EROOT-ws-extra/memory/a.md",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "---\nname: N\ndescription: new\ntype: user\nmodified: 2001-01-01T00:06:56.416Z\n---\n\nx"
-       }
-      ]
-     ],
+     "changes": [],
      "reminders": {
       "A": null,
       "B": null,
@@ -14563,14 +14530,11 @@
       "url": "/api/memory/auto?cwd=$ROOT/ws-extra&filename=a.md"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 404,
+      "type": "application/json",
+      "body": "{\"error\":\"not found\"}"
      },
-     "changes": [
-      [
-       "home/.claude/projects/$EROOT-ws-extra/memory/a.md",
-       null
-      ]
-     ],
+     "changes": [],
      "reminders": {
       "A": null,
       "B": null,
@@ -14669,7 +14633,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"name\":\"link.md\",\"content\":\"---\\nname: Secret\\ndescription: outside\\ntype: user\\n---\\n\\nsecret body\\n\"}"
+      "body": "{\"name\":\"link.md\",\"content\":\"---\\nname: Secret\\ndescription: outside\\ntype: user\\n---\\n\\nsecret body\\n\",\"modifiedMs\":\"<MTIME>\"}"
      },
      "changes": [],
      "reminders": {
@@ -14684,7 +14648,7 @@
       "url": "/api/memory/auto?cwd=$ROOT/ws-extra&file=loop.md"
      },
      "got": {
-      "threw": "Error: ELOOP: too many symbolic links encountered, open '$ROOT/home/.claude/projects/$EROOT-ws-extra/memory/loop.md'"
+      "threw": "Error: ELOOP: too many symbolic links encountered, stat '$ROOT/home/.claude/projects/$EROOT-ws-extra/memory/loop.md'"
      },
      "changes": [],
      "reminders": {
@@ -15070,7 +15034,7 @@
       "url": "/api/memory/auto?cwd=$ROOT/project&file=a.md"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/home/.claude/projects/$EROOT-project/memory/a.md'"
+      "threw": "Error: EACCES: permission denied, stat '$ROOT/home/.claude/projects/$EROOT-project/memory/a.md'"
      },
      "changes": [],
      "reminders": {}
@@ -15220,7 +15184,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"name\":\"a.md\",\"content\":\"# A\\n\"}"
+      "body": "{\"name\":\"a.md\",\"content\":\"# A\\n\",\"editable\":true}"
      },
      "changes": [],
      "reminders": {}
@@ -15359,7 +15323,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"name\":\"p.md\",\"content\":\"project rule\\n\"}"
+      "body": "{\"name\":\"p.md\",\"content\":\"project rule\\n\",\"editable\":true}"
      },
      "changes": [],
      "reminders": {}
@@ -16071,7 +16035,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"name\":\"a.md\",\"content\":\"\"}"
+      "body": "{\"name\":\"a.md\",\"content\":\"\",\"editable\":true}"
      },
      "changes": [],
      "reminders": {}
@@ -16084,7 +16048,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"name\":\"s.md\",\"content\":\"lone � half\"}"
+      "body": "{\"name\":\"s.md\",\"content\":\"lone � half\",\"editable\":true}"
      },
      "changes": [],
      "reminders": {}
@@ -16847,7 +16811,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"name\":\"link.md\",\"content\":\"plain\\n\"}"
+      "body": "{\"name\":\"link.md\",\"content\":\"plain\\n\",\"editable\":true}"
      },
      "changes": [],
      "reminders": {}
@@ -16874,7 +16838,7 @@
      "got": {
       "status": 500,
       "type": "application/json",
-      "body": "{\"error\":\"ELOOP: too many symbolic links encountered, access '$ROOT/home/.claude/rules/loop.md'\"}"
+      "body": "{\"error\":\"ELOOP: too many symbolic links encountered, open '$ROOT/home/.claude/rules/loop.md'\"}"
      },
      "changes": [],
      "reminders": {}
@@ -17105,7 +17069,7 @@
      "got": {
       "status": 500,
       "type": "application/json",
-      "body": "{\"error\":\"EISDIR: illegal operation on a directory, open '$ROOT/home/.claude/rules/sub.md'\"}"
+      "body": "{\"error\":\"EISDIR: illegal operation on a directory, read\"}"
      },
      "changes": [],
      "reminders": {}
@@ -17300,7 +17264,7 @@
      "got": {
       "status": 500,
       "type": "application/json",
-      "body": "{\"error\":\"EACCES: permission denied, access '$ROOT/home/.claude/rules/a.md'\"}"
+      "body": "{\"error\":\"EACCES: permission denied, open '$ROOT/home/.claude/rules/a.md'\"}"
      },
      "changes": [],
      "reminders": {}

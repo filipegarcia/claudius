@@ -28241,7 +28241,7 @@
     {
      "call": "readAllScopes",
      "args": "[\"$ROOT/project\"]",
-     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}]",
      "changes": []
     },
     {
@@ -28401,25 +28401,25 @@
     {
      "call": "readAllScopes",
      "args": "[\"$ROOT/project\"]",
-     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# project claude\\n\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"# local\\n\",\"writable\":true}]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# project claude\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"# local\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}]",
      "changes": []
     },
     {
      "call": "readAllScopes",
      "args": "[\"$ROOT/ws\"]",
-     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/ws/CLAUDE.md\",\"exists\":true,\"content\":\"ws 😀\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/ws/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/ws/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/ws/CLAUDE.md\",\"exists\":true,\"content\":\"ws 😀\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/ws/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/ws/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}]",
      "changes": []
     },
     {
      "call": "readAllScopes",
      "args": "[\"$ROOT/café x😀\"]",
-     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/café x😀/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/café x😀/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/café x😀/CLAUDE.local.md\",\"exists\":true,\"content\":\"\",\"writable\":true}]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/café x😀/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/café x😀/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/café x😀/CLAUDE.local.md\",\"exists\":true,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}]",
      "changes": []
     },
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\",\"writable\":true}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}",
      "changes": []
     },
     {
@@ -28438,7 +28438,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"writable\":true,\"usingAgentsFallback\":true}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"usingAgentsFallback\":true}",
      "changes": []
     },
     {
@@ -28468,7 +28468,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# claude again\\n\",\"writable\":true}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# claude again\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}",
      "changes": []
     },
     {
@@ -28502,7 +28502,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents rewritten\\n\",\"writable\":true,\"usingAgentsFallback\":true}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents rewritten\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"usingAgentsFallback\":true}",
      "changes": []
     },
     {
@@ -28531,7 +28531,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}",
      "changes": []
     },
     {
@@ -28582,7 +28582,7 @@
      "args": "[\"project\",\"$ROOT/project\",\"x\"]",
      "threw": {
       "name": "Error",
-      "message": "EISDIR: illegal operation on a directory, open '$ROOT/project/CLAUDE.md'"
+      "message": "EISDIR: illegal operation on a directory, read"
      },
      "changes": []
     },
@@ -28612,7 +28612,7 @@
      "args": "[\"project\",\"$ROOT/project\",\"# claude beside an AGENTS.md folder\\n\"]",
      "threw": {
       "name": "Error",
-      "message": "EISDIR: illegal operation on a directory, open '$ROOT/project/AGENTS.md'"
+      "message": "EISDIR: illegal operation on a directory, read"
      },
      "changes": []
     },
@@ -28636,7 +28636,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"secret line\\n\",\"writable\":true}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"secret line\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}",
      "changes": []
     },
     {
@@ -28671,13 +28671,13 @@
     {
      "call": "readScope",
      "args": "[\"local\",\"$ROOT/ws\"]",
-     "result": "{\"scope\":\"local\",\"path\":\"$ROOT/ws/CLAUDE.local.md\",\"exists\":true,\"content\":\"x\",\"writable\":true}",
+     "result": "{\"scope\":\"local\",\"path\":\"$ROOT/ws/CLAUDE.local.md\",\"exists\":true,\"content\":\"x\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}",
      "changes": []
     },
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/ws\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/ws/CLAUDE.md\",\"exists\":true,\"content\":\"ws 😀\",\"writable\":true}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/ws/CLAUDE.md\",\"exists\":true,\"content\":\"ws 😀\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}",
      "changes": []
     },
     {
@@ -28703,7 +28703,7 @@
      "args": "[\"project-claude\",\"$ROOT/dotfile\",\"x\"]",
      "threw": {
       "name": "Error",
-      "message": "EEXIST: file already exists, mkdir '$ROOT/dotfile/.claude'"
+      "message": "ENOTDIR: not a directory, open '$ROOT/dotfile/.claude/CLAUDE.md'"
      },
      "changes": []
     },
@@ -28734,7 +28734,7 @@
     {
      "call": "readScope",
      "args": "[\"user\",\"$ROOT/nul\\u0000x\"]",
-     "result": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\",\"writable\":true}",
+     "result": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"}",
      "changes": []
     },
     {
@@ -28797,7 +28797,7 @@
     {
      "call": "readScope",
      "args": "[\"local\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"---\\nname: �\\n---\\nb�(\\n\",\"writable\":true}",
+     "result": "{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"---\\nname: ÿ\\n---\\nbÃ(\\n\",\"encoding\":\"unsupported\",\"encodingLabel\":\"non-UTF-8\",\"editable\":false,\"readOnlyReason\":\"This CLAUDE.local.md isn't saved as UTF-8 (likely Windows-1252, Shift-JIS or GBK). Claudius opens it read-only so saving can't corrupt it.\",\"writable\":true}",
      "changes": []
     },
     {
@@ -29107,7 +29107,7 @@
     {
      "call": "resolveHierarchy",
      "args": "[\"$ROOT/project\"]",
-     "result": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"# user\",\"depth\":0},{\"scope\":\"import\",\"source\":\"@inc/a.md → (inline)\",\"content\":\"a line\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@inc/a.md → @b.md → (inline)\",\"content\":\"b 😀\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@inc/a.md → @b.md → a.md (cycle)\",\"content\":\"\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@inc/a.md → @b.md → (inline)\",\"content\":\"\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@inc/a.md → (inline)\",\"content\":\"a end\",\"depth\":1},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"after a\",\"depth\":0},{\"scope\":\"import\",\"source\":\"inc/b.md (cycle)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"missing.md (missing)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"~/x.md (missing)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"inc (missing)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"text @inc/a.md\\n@\\n@inc/a.md extra\",\"depth\":0},{\"scope\":\"import\",\"source\":\"@inc/c.md → (inline)\",\"content\":\"c\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@inc/c.md → c.md (cycle)\",\"content\":\"\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@inc/c.md → (inline)\",\"content\":\"\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@$ROOT/outside/secret.md → (inline)\",\"content\":\"secret line\\n\",\"depth\":1},{\"scope\":\"import\",\"source\":\"../../outside/secret.md (cycle)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"\",\"depth\":0}]},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"@d1.md → (inline)\",\"content\":\"depth 1\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → (inline)\",\"content\":\"depth 2\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → (inline)\",\"content\":\"depth 3\",\"depth\":3},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → (inline)\",\"content\":\"depth 4\",\"depth\":4},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → @d5.md → (inline)\",\"content\":\"depth 5\",\"depth\":5},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → @d5.md → @d6.md → (max import depth exceeded)\",\"content\":\"\",\"depth\":6},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → @d5.md → (inline)\",\"content\":\"\",\"depth\":5},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → (inline)\",\"content\":\"\",\"depth\":4},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → (inline)\",\"content\":\"\",\"depth\":3},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → (inline)\",\"content\":\"\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@d1.md → (inline)\",\"content\":\"\",\"depth\":1},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"\",\"depth\":0}]},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"@../CLAUDE.local.md → (inline)\",\"content\":\"---\\nname: �\\n---\\nb�(\\n\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@sib.md → (inline)\",\"content\":\"sibling\\n\",\"depth\":1},{\"scope\":\"import\",\"source\":\"sib.md (cycle)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"\",\"depth\":0}]},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"---\\nname: �\\n---\\nb�(\\n\",\"depth\":0}]}],\"totalChars\":156}",
+     "result": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"# user\",\"depth\":0},{\"scope\":\"import\",\"source\":\"@inc/a.md → (inline)\",\"content\":\"a line\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@inc/a.md → @b.md → (inline)\",\"content\":\"b 😀\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@inc/a.md → @b.md → a.md (cycle)\",\"content\":\"\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@inc/a.md → @b.md → (inline)\",\"content\":\"\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@inc/a.md → (inline)\",\"content\":\"a end\",\"depth\":1},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"after a\",\"depth\":0},{\"scope\":\"import\",\"source\":\"inc/b.md (cycle)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"missing.md (missing)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"~/x.md (missing)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"inc (missing)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"text @inc/a.md\\n@\\n@inc/a.md extra\",\"depth\":0},{\"scope\":\"import\",\"source\":\"@inc/c.md → (inline)\",\"content\":\"c\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@inc/c.md → c.md (cycle)\",\"content\":\"\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@inc/c.md → (inline)\",\"content\":\"\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@$ROOT/outside/secret.md → (inline)\",\"content\":\"secret line\\n\",\"depth\":1},{\"scope\":\"import\",\"source\":\"../../outside/secret.md (cycle)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"\",\"depth\":0}]},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"@d1.md → (inline)\",\"content\":\"depth 1\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → (inline)\",\"content\":\"depth 2\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → (inline)\",\"content\":\"depth 3\",\"depth\":3},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → (inline)\",\"content\":\"depth 4\",\"depth\":4},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → @d5.md → (inline)\",\"content\":\"depth 5\",\"depth\":5},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → @d5.md → @d6.md → (max import depth exceeded)\",\"content\":\"\",\"depth\":6},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → @d5.md → (inline)\",\"content\":\"\",\"depth\":5},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → (inline)\",\"content\":\"\",\"depth\":4},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → (inline)\",\"content\":\"\",\"depth\":3},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → (inline)\",\"content\":\"\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@d1.md → (inline)\",\"content\":\"\",\"depth\":1},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"\",\"depth\":0}]},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"@../CLAUDE.local.md → (inline)\",\"content\":\"---\\nname: �\\n---\\nb�(\\n\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@sib.md → (inline)\",\"content\":\"sibling\\n\",\"depth\":1},{\"scope\":\"import\",\"source\":\"sib.md (cycle)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"\",\"depth\":0}]},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"---\\nname: ÿ\\n---\\nbÃ(\\n\",\"depth\":0}]}],\"totalChars\":156}",
      "changes": []
     },
     {
@@ -29492,7 +29492,7 @@
     {
      "call": "readScope",
      "args": "[\"project-claude\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
+     "result": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false}",
      "changes": []
     },
     {
@@ -29690,7 +29690,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"writable\":false}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false}",
      "changes": []
     },
     {
@@ -29710,25 +29710,25 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"writable\":true}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}",
      "changes": []
     },
     {
      "call": "readScope",
      "args": "[\"local\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
+     "result": "{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false}",
      "changes": []
     },
     {
      "call": "readScope",
      "args": "[\"project-claude\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
+     "result": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false}",
      "changes": []
     },
     {
      "call": "readAllScopes",
      "args": "[\"$ROOT/project\"]",
-     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":false}]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false}]",
      "changes": []
     },
     {
@@ -29772,7 +29772,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"writable\":false,\"usingAgentsFallback\":true}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false,\"usingAgentsFallback\":true}",
      "changes": []
     },
     {
@@ -29806,7 +29806,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro target\\n\",\"writable\":false}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro target\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false}",
      "changes": []
     },
     {
@@ -29826,7 +29826,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro target\\n\",\"writable\":true}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro target\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}",
      "changes": []
     },
     {
@@ -29854,7 +29854,7 @@
     {
      "call": "readScope",
      "args": "[\"project-claude\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
+     "result": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false}",
      "changes": []
     },
     {
@@ -29883,7 +29883,7 @@
     {
      "call": "readScope",
      "args": "[\"user\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# user\\n\",\"writable\":true}",
+     "result": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# user\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"}",
      "changes": []
     },
     {
@@ -29907,7 +29907,7 @@
     {
      "call": "readScope",
      "args": "[\"user\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
+     "result": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false,\"displayPath\":\"~/.claude/CLAUDE.md\"}",
      "changes": []
     },
     {
@@ -29931,13 +29931,13 @@
     {
      "call": "readScope",
      "args": "[\"user\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
+     "result": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false,\"displayPath\":\"~/.claude/CLAUDE.md\"}",
      "changes": []
     },
     {
      "call": "readAllScopes",
      "args": "[\"$ROOT/project\"]",
-     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}]",
      "changes": []
     },
     {
@@ -29956,13 +29956,13 @@
     {
      "call": "readScope",
      "args": "[\"local\",\"/usr/claudius-golden-missing/deeper\"]",
-     "result": "{\"scope\":\"local\",\"path\":\"/usr/claudius-golden-missing/deeper/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
+     "result": "{\"scope\":\"local\",\"path\":\"/usr/claudius-golden-missing/deeper/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false}",
      "changes": []
     },
     {
      "call": "readAllScopes",
      "args": "[\"/usr/claudius-golden-missing\"]",
-     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"/usr/claudius-golden-missing/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false},{\"scope\":\"project-claude\",\"path\":\"/usr/claudius-golden-missing/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false},{\"scope\":\"local\",\"path\":\"/usr/claudius-golden-missing/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":false}]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"/usr/claudius-golden-missing/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false},{\"scope\":\"project-claude\",\"path\":\"/usr/claudius-golden-missing/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false},{\"scope\":\"local\",\"path\":\"/usr/claudius-golden-missing/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false}]",
      "changes": []
     }
    ],
@@ -35754,7 +35754,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}]}"
      },
      "changes": []
     },
@@ -35790,7 +35790,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}]}"
      },
      "changes": []
     },
@@ -35802,7 +35802,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true}"
+      "body": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"}"
      },
      "changes": []
     },
@@ -35814,7 +35814,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true}"
+      "body": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}"
      },
      "changes": []
     },
@@ -35838,7 +35838,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}]}"
      },
      "changes": []
     },
@@ -36157,7 +36157,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# project claude\\n\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"cwd 5\",\"writable\":true}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# project claude\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"cwd 5\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}]}"
      },
      "changes": []
     },
@@ -36169,7 +36169,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/ws/CLAUDE.md\",\"exists\":true,\"content\":\"ws 😀\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/ws/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/ws/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/ws/CLAUDE.md\",\"exists\":true,\"content\":\"ws 😀\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/ws/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/ws/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}]}"
      },
      "changes": []
     },
@@ -36181,7 +36181,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/café x😀\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/café x😀/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/café x😀/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/café x😀/CLAUDE.local.md\",\"exists\":true,\"content\":\"uni\",\"writable\":true}]}"
+      "body": "{\"cwd\":\"$ROOT/café x😀\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/café x😀/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/café x😀/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/café x😀/CLAUDE.local.md\",\"exists\":true,\"content\":\"uni\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}]}"
      },
      "changes": []
     },
@@ -36193,7 +36193,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\",\"writable\":true}"
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}"
      },
      "changes": []
     },
@@ -36218,7 +36218,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"writable\":true,\"usingAgentsFallback\":true}"
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"usingAgentsFallback\":true}"
      },
      "changes": []
     },
@@ -36230,7 +36230,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"writable\":true,\"usingAgentsFallback\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# project claude\\n\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"cwd 5\",\"writable\":true}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"usingAgentsFallback\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# project claude\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"cwd 5\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}]}"
      },
      "changes": []
     },
@@ -36273,7 +36273,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# claude again\\n\",\"writable\":true}"
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# claude again\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}"
      },
      "changes": []
     },
@@ -36320,7 +36320,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents rewritten\\n\",\"writable\":true,\"usingAgentsFallback\":true}"
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents rewritten\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"usingAgentsFallback\":true}"
      },
      "changes": []
     },
@@ -36422,7 +36422,7 @@
      "got": {
       "status": 500,
       "type": "application/json",
-      "body": "{\"error\":\"Couldn't save $ROOT/project/CLAUDE.md: EISDIR (is a directory)\"}"
+      "body": "{\"error\":\"Couldn't save file: EISDIR (is a directory)\"}"
      },
      "changes": []
     },
@@ -36469,7 +36469,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"secret line\\n\",\"writable\":true}"
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"secret line\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}"
      },
      "changes": []
     },
@@ -36524,7 +36524,7 @@
      "got": {
       "status": 500,
       "type": "application/json",
-      "body": "{\"error\":\"Couldn't save $ROOT/dotfile/.claude: EEXIST\"}"
+      "body": "{\"error\":\"Couldn't save $ROOT/dotfile/.claude/CLAUDE.md: ENOTDIR (not a directory)\"}"
      },
      "changes": []
     },
@@ -36568,7 +36568,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"writable\":true}"
+      "body": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"}"
      },
      "changes": []
     },
@@ -36907,7 +36907,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"# user\",\"depth\":0},{\"scope\":\"import\",\"source\":\"@inc/a.md → (inline)\",\"content\":\"a line\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@inc/a.md → @b.md → (inline)\",\"content\":\"b 😀\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@inc/a.md → @b.md → a.md (cycle)\",\"content\":\"\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@inc/a.md → @b.md → (inline)\",\"content\":\"\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@inc/a.md → (inline)\",\"content\":\"a end\",\"depth\":1},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"after a\",\"depth\":0},{\"scope\":\"import\",\"source\":\"inc/b.md (cycle)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"missing.md (missing)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"~/x.md (missing)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"inc (missing)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"text @inc/a.md\\n@\\n@inc/a.md extra\",\"depth\":0},{\"scope\":\"import\",\"source\":\"@inc/c.md → (inline)\",\"content\":\"c\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@inc/c.md → c.md (cycle)\",\"content\":\"\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@inc/c.md → (inline)\",\"content\":\"\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@$ROOT/outside/secret.md → (inline)\",\"content\":\"secret line\\n\",\"depth\":1},{\"scope\":\"import\",\"source\":\"../../outside/secret.md (cycle)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"\",\"depth\":0}]},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"@d1.md → (inline)\",\"content\":\"depth 1\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → (inline)\",\"content\":\"depth 2\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → (inline)\",\"content\":\"depth 3\",\"depth\":3},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → (inline)\",\"content\":\"depth 4\",\"depth\":4},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → @d5.md → (inline)\",\"content\":\"depth 5\",\"depth\":5},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → @d5.md → @d6.md → (max import depth exceeded)\",\"content\":\"\",\"depth\":6},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → @d5.md → (inline)\",\"content\":\"\",\"depth\":5},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → (inline)\",\"content\":\"\",\"depth\":4},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → (inline)\",\"content\":\"\",\"depth\":3},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → (inline)\",\"content\":\"\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@d1.md → (inline)\",\"content\":\"\",\"depth\":1},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"\",\"depth\":0}]},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"@../CLAUDE.local.md → (inline)\",\"content\":\"---\\nname: �\\n---\\nb�(\\n\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@sib.md → (inline)\",\"content\":\"sibling\\n\",\"depth\":1},{\"scope\":\"import\",\"source\":\"sib.md (cycle)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"\",\"depth\":0}]},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"---\\nname: �\\n---\\nb�(\\n\",\"depth\":0}]}],\"totalChars\":156}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"# user\",\"depth\":0},{\"scope\":\"import\",\"source\":\"@inc/a.md → (inline)\",\"content\":\"a line\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@inc/a.md → @b.md → (inline)\",\"content\":\"b 😀\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@inc/a.md → @b.md → a.md (cycle)\",\"content\":\"\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@inc/a.md → @b.md → (inline)\",\"content\":\"\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@inc/a.md → (inline)\",\"content\":\"a end\",\"depth\":1},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"after a\",\"depth\":0},{\"scope\":\"import\",\"source\":\"inc/b.md (cycle)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"missing.md (missing)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"~/x.md (missing)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"inc (missing)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"text @inc/a.md\\n@\\n@inc/a.md extra\",\"depth\":0},{\"scope\":\"import\",\"source\":\"@inc/c.md → (inline)\",\"content\":\"c\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@inc/c.md → c.md (cycle)\",\"content\":\"\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@inc/c.md → (inline)\",\"content\":\"\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@$ROOT/outside/secret.md → (inline)\",\"content\":\"secret line\\n\",\"depth\":1},{\"scope\":\"import\",\"source\":\"../../outside/secret.md (cycle)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"\",\"depth\":0}]},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"@d1.md → (inline)\",\"content\":\"depth 1\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → (inline)\",\"content\":\"depth 2\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → (inline)\",\"content\":\"depth 3\",\"depth\":3},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → (inline)\",\"content\":\"depth 4\",\"depth\":4},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → @d5.md → (inline)\",\"content\":\"depth 5\",\"depth\":5},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → @d5.md → @d6.md → (max import depth exceeded)\",\"content\":\"\",\"depth\":6},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → @d5.md → (inline)\",\"content\":\"\",\"depth\":5},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → @d4.md → (inline)\",\"content\":\"\",\"depth\":4},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → @d3.md → (inline)\",\"content\":\"\",\"depth\":3},{\"scope\":\"import\",\"source\":\"@d1.md → @d2.md → (inline)\",\"content\":\"\",\"depth\":2},{\"scope\":\"import\",\"source\":\"@d1.md → (inline)\",\"content\":\"\",\"depth\":1},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"\",\"depth\":0}]},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"@../CLAUDE.local.md → (inline)\",\"content\":\"---\\nname: �\\n---\\nb�(\\n\",\"depth\":1},{\"scope\":\"import\",\"source\":\"@sib.md → (inline)\",\"content\":\"sibling\\n\",\"depth\":1},{\"scope\":\"import\",\"source\":\"sib.md (cycle)\",\"content\":\"\",\"depth\":0},{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"\",\"depth\":0}]},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"segments\":[{\"scope\":\"import\",\"source\":\"(inline)\",\"content\":\"---\\nname: ÿ\\n---\\nbÃ(\\n\",\"depth\":0}]}],\"totalChars\":156}"
      },
      "changes": []
     },
@@ -37464,7 +37464,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"writable\":false},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":false}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true,\"displayPath\":\"~/.claude/CLAUDE.md\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false}]}"
      },
      "changes": []
     },
@@ -37476,7 +37476,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"writable\":false}"
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":false}"
      },
      "changes": []
     },
@@ -37541,7 +37541,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"writable\":true}"
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"encoding\":\"utf-8\",\"encodingLabel\":\"UTF-8\",\"editable\":true,\"writable\":true}"
      },
      "changes": []
     },
