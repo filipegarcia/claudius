@@ -112,7 +112,6 @@ const PENDING_RERECORD: &[(&str, &str)] = &[
     ("mcp_notices_golden.json", "R14z2c"),
     ("permission_mode_switch_golden.json", "R14z2c"),
     ("rewind_golden.json", "R14z2c"),
-    ("schedule_routes_golden.json", "R14z2c"),
     ("session_account_golden.json", "R14z2c"),
     ("session_input_golden.json", "R14z2c"),
     ("session_messages_golden.json", "R14z2c"),
@@ -141,13 +140,7 @@ const PENDING_RERECORD: &[(&str, &str)] = &[
 /// Here each entry must name a fixture under `rust/crates` or
 /// `rust/app/crates`, on this SDK when it's stamped, in neither list twice,
 /// with an open `rust/TODO.md` task, as both lists' entries must.
-const PENDING_TS_RERECORD: &[(&str, &str)] = &[
-    ("e2e_streams_golden.json", "R14z1"),
-    // Recorded on 0.3.352 from the merged TS with two of its changes taken
-    // out: CC 2.1.345's `modelPicker` curation (0db862e9) and CC 2.1.331's
-    // BOM / blank `settings.json` read (1917ea96).
-    ("models_golden.json", "R14z2e"),
-];
+const PENDING_TS_RERECORD: &[(&str, &str)] = &[("e2e_streams_golden.json", "R14z1")];
 
 /// The SDK a fixture was recorded from: its `sdkVersion`, else its
 /// `recordedWith.sdk`.
