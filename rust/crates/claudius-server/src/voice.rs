@@ -5,7 +5,9 @@
 //! Every route takes `?id=` (`searchParams.get`, first value, form-decoded)
 //! and refuses one that isn't 8–64 of `[a-zA-Z0-9_-]`: the stream with a
 //! plain-text 400 `invalid or missing id`, the posts with `{"error":"invalid
-//! id"}`.
+//! id"}`. The stream's `?lang=` reaches the upstream as
+//! [`voice_language::normalize_voice_language`] makes it (CC 2.1.334: the
+//! primary subtag, `nb` / `nn` as `no`, `en` without one).
 //!
 //! The stream answers `retry: 3600000\n\n` first, then each sink frame as
 //! `event: NAME\ndata: PAYLOAD\n\n` (the payload as it is, newlines
@@ -38,6 +40,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use claudius_agent::js;
+use claudius_core::voice_language;
 use claudius_core::voice_stream::{self, SseSink};
 use futures::{Stream, StreamExt};
 use serde_json::json;
@@ -152,9 +155,8 @@ async fn stream(RawQuery(q): RawQuery) -> Response {
         )
             .into_response();
     };
-    let language = search_param(q, "lang")
-        .filter(|l| !l.is_empty())
-        .unwrap_or_else(|| "en".to_owned());
+    // CC 2.1.334: the primary subtag, Norwegian `nb` / `nn` as `no`.
+    let language = voice_language::normalize_voice_language(search_param(q, "lang").as_deref());
 
     let (tx, rx) = mpsc::unbounded_channel();
     let _ = tx.send(Bytes::from_static(RETRY));

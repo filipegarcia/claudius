@@ -325,7 +325,7 @@
     {
      "op": "open",
      "s": "idleSession1",
-     "q": "id=idleSession1&lang=reject-idle"
+     "q": "id=idleSession1&lang=reject.idle"
     },
     {
      "op": "wait",
@@ -392,7 +392,7 @@
     {
      "op": "open",
      "s": "dupSession01",
-     "q": "id=dupSession01&lang=echo-dup"
+     "q": "id=dupSession01&lang=echo.dup"
     },
     {
      "op": "wait",
@@ -402,7 +402,7 @@
     {
      "op": "open",
      "s": "dupSession01-b",
-     "q": "id=dupSession01&lang=echo-other"
+     "q": "id=dupSession01&lang=echo.other"
     },
     {
      "op": "drain",
@@ -425,7 +425,7 @@
     },
     {
      "op": "upstream",
-     "lang": "echo-dup"
+     "lang": "echo.dup"
     },
     {
      "op": "post",
@@ -468,6 +468,78 @@
     {
      "op": "upstream",
      "lang": "en"
+    },
+    {
+     "op": "open",
+     "s": "langNorway01",
+     "q": "id=langNorway01&lang=nb-NO"
+    },
+    {
+     "op": "wait",
+     "s": "langNorway01",
+     "needle": "event: ready"
+    },
+    {
+     "op": "abort",
+     "s": "langNorway01"
+    },
+    {
+     "op": "upstream",
+     "lang": "no"
+    },
+    {
+     "op": "open",
+     "s": "langRegion01",
+     "q": "id=langRegion01&lang=%20Pt-BR%20"
+    },
+    {
+     "op": "wait",
+     "s": "langRegion01",
+     "needle": "event: ready"
+    },
+    {
+     "op": "abort",
+     "s": "langRegion01"
+    },
+    {
+     "op": "upstream",
+     "lang": "pt"
+    },
+    {
+     "op": "open",
+     "s": "langScript01",
+     "q": "id=langScript01&lang=ZH_hant"
+    },
+    {
+     "op": "wait",
+     "s": "langScript01",
+     "needle": "event: ready"
+    },
+    {
+     "op": "abort",
+     "s": "langScript01"
+    },
+    {
+     "op": "upstream",
+     "lang": "zh"
+    },
+    {
+     "op": "open",
+     "s": "langProto001",
+     "q": "id=langProto001&lang=constructor"
+    },
+    {
+     "op": "wait",
+     "s": "langProto001",
+     "needle": "event: ready"
+    },
+    {
+     "op": "abort",
+     "s": "langProto001"
+    },
+    {
+     "op": "upstream",
+     "lang": "function Object() { [native code] }"
     },
     {
      "op": "open",
@@ -667,7 +739,7 @@
     },
     {
      "op": "upstream",
-     "lang": "reject-idle"
+     "lang": "reject.idle"
     },
     {
      "op": "post",
@@ -930,7 +1002,7 @@
      "text": "retry: 3600000\n\nevent: ready\ndata: {\"id\":\"dupSession01\"}\n\nevent: message\ndata: {\"type\":\"TranscriptInterim\",\"data\":\"3 bytes\"}\n\n"
     },
     [
-     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=echo-dup&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
+     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=echo.dup&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
      "header Authorization: Bearer sk-ant-oat-golden",
      "header Sec-WebSocket-Version: 13",
      "header Sec-WebSocket-Key: <key>",
@@ -981,6 +1053,94 @@
     },
     [
      "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=en&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
+     "header Authorization: Bearer sk-ant-oat-golden",
+     "header Sec-WebSocket-Version: 13",
+     "header Sec-WebSocket-Key: <key>",
+     "header Connection: Upgrade",
+     "header Upgrade: websocket",
+     "header Host: 127.0.0.1:<port>",
+     "close 1000 client-abort",
+     "keepalive"
+    ],
+    {
+     "status": 200,
+     "type": "text/event-stream",
+     "cache": "no-cache, no-transform",
+     "connection": "keep-alive",
+     "buffering": "no"
+    },
+    null,
+    {
+     "text": "retry: 3600000\n\nevent: ready\ndata: {\"id\":\"langNorway01\"}\n\n"
+    },
+    [
+     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=no&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
+     "header Authorization: Bearer sk-ant-oat-golden",
+     "header Sec-WebSocket-Version: 13",
+     "header Sec-WebSocket-Key: <key>",
+     "header Connection: Upgrade",
+     "header Upgrade: websocket",
+     "header Host: 127.0.0.1:<port>",
+     "close 1000 client-abort",
+     "keepalive"
+    ],
+    {
+     "status": 200,
+     "type": "text/event-stream",
+     "cache": "no-cache, no-transform",
+     "connection": "keep-alive",
+     "buffering": "no"
+    },
+    null,
+    {
+     "text": "retry: 3600000\n\nevent: ready\ndata: {\"id\":\"langRegion01\"}\n\n"
+    },
+    [
+     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=pt&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
+     "header Authorization: Bearer sk-ant-oat-golden",
+     "header Sec-WebSocket-Version: 13",
+     "header Sec-WebSocket-Key: <key>",
+     "header Connection: Upgrade",
+     "header Upgrade: websocket",
+     "header Host: 127.0.0.1:<port>",
+     "close 1000 client-abort",
+     "keepalive"
+    ],
+    {
+     "status": 200,
+     "type": "text/event-stream",
+     "cache": "no-cache, no-transform",
+     "connection": "keep-alive",
+     "buffering": "no"
+    },
+    null,
+    {
+     "text": "retry: 3600000\n\nevent: ready\ndata: {\"id\":\"langScript01\"}\n\n"
+    },
+    [
+     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=zh&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
+     "header Authorization: Bearer sk-ant-oat-golden",
+     "header Sec-WebSocket-Version: 13",
+     "header Sec-WebSocket-Key: <key>",
+     "header Connection: Upgrade",
+     "header Upgrade: websocket",
+     "header Host: 127.0.0.1:<port>",
+     "close 1000 client-abort",
+     "keepalive"
+    ],
+    {
+     "status": 200,
+     "type": "text/event-stream",
+     "cache": "no-cache, no-transform",
+     "connection": "keep-alive",
+     "buffering": "no"
+    },
+    null,
+    {
+     "text": "retry: 3600000\n\nevent: ready\ndata: {\"id\":\"langProto001\"}\n\n"
+    },
+    [
+     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=function+Object%28%29+%7B+%5Bnative+code%5D+%7D&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
      "header Authorization: Bearer sk-ant-oat-golden",
      "header Sec-WebSocket-Version: 13",
      "header Sec-WebSocket-Key: <key>",
@@ -1278,7 +1438,7 @@
      "pinged": true
     },
     [
-     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=reject-idle&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
+     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=reject.idle&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
      "header Authorization: Bearer sk-ant-oat-golden",
      "header Sec-WebSocket-Version: 13",
      "header Sec-WebSocket-Key: <key>",
@@ -1723,7 +1883,7 @@
     {
      "op": "open",
      "s": "tlsOnce00002",
-     "q": "id=tlsOnce00002&lang=en-garbled"
+     "q": "id=tlsOnce00002&lang=en.garbled"
     },
     {
      "op": "wait",
@@ -1736,7 +1896,7 @@
     },
     {
      "op": "upstream",
-     "lang": "en-garbled"
+     "lang": "en.garbled"
     },
     {
      "op": "file",
@@ -1746,7 +1906,7 @@
     {
      "op": "open",
      "s": "tlsOnce00003",
-     "q": "id=tlsOnce00003&lang=en-removed"
+     "q": "id=tlsOnce00003&lang=en.removed"
     },
     {
      "op": "wait",
@@ -1759,7 +1919,7 @@
     },
     {
      "op": "upstream",
-     "lang": "en-removed"
+     "lang": "en.removed"
     }
    ],
    "results": [
@@ -1798,7 +1958,7 @@
      "text": "retry: 3600000\n\nevent: ready\ndata: {\"id\":\"tlsOnce00002\"}\n\n"
     },
     [
-     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=en-garbled&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
+     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=en.garbled&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
      "header Authorization: Bearer sk-ant-oat-golden",
      "header Sec-WebSocket-Version: 13",
      "header Sec-WebSocket-Key: <key>",
@@ -1821,7 +1981,7 @@
      "text": "retry: 3600000\n\nevent: ready\ndata: {\"id\":\"tlsOnce00003\"}\n\n"
     },
     [
-     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=en-removed&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
+     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=en.removed&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
      "header Authorization: Bearer sk-ant-oat-golden",
      "header Sec-WebSocket-Version: 13",
      "header Sec-WebSocket-Key: <key>",
@@ -2196,6 +2356,126 @@
     null,
     {
      "text": "retry: 3600000\n\nevent: ready\ndata: {\"id\":\"tlsIntRoot01\"}\n\n"
+    },
+    [
+     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=en&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
+     "header Authorization: Bearer sk-ant-oat-golden",
+     "header Sec-WebSocket-Version: 13",
+     "header Sec-WebSocket-Key: <key>",
+     "header Connection: Upgrade",
+     "header Upgrade: websocket",
+     "header Host: 127.0.0.1:<port>",
+     "close 1000 client-abort",
+     "keepalive"
+    ]
+   ]
+  },
+  {
+   "name": "tls-settings-ca-blank-lines",
+   "upstream": "tls:leaf",
+   "files": {
+    "ca.pem": {
+     "cert": "ca",
+     "spaced": true
+    }
+   },
+   "settings": {
+    "env": {
+     "NODE_EXTRA_CA_CERTS": "~/ca.pem"
+    }
+   },
+   "env": {},
+   "steps": [
+    {
+     "op": "open",
+     "s": "tlsSpaced001",
+     "q": "id=tlsSpaced001&lang=en"
+    },
+    {
+     "op": "wait",
+     "s": "tlsSpaced001",
+     "needle": "event: ready"
+    },
+    {
+     "op": "abort",
+     "s": "tlsSpaced001"
+    },
+    {
+     "op": "upstream",
+     "lang": "en"
+    }
+   ],
+   "results": [
+    {
+     "status": 200,
+     "type": "text/event-stream",
+     "cache": "no-cache, no-transform",
+     "connection": "keep-alive",
+     "buffering": "no"
+    },
+    null,
+    {
+     "text": "retry: 3600000\n\nevent: ready\ndata: {\"id\":\"tlsSpaced001\"}\n\n"
+    },
+    [
+     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=en&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
+     "header Authorization: Bearer sk-ant-oat-golden",
+     "header Sec-WebSocket-Version: 13",
+     "header Sec-WebSocket-Key: <key>",
+     "header Connection: Upgrade",
+     "header Upgrade: websocket",
+     "header Host: 127.0.0.1:<port>",
+     "close 1000 client-abort",
+     "keepalive"
+    ]
+   ]
+  },
+  {
+   "name": "tls-settings-trusted-ca",
+   "upstream": "tls:leaf",
+   "files": {
+    "ca.pem": {
+     "cert": "ca",
+     "label": "TRUSTED CERTIFICATE"
+    }
+   },
+   "settings": {
+    "env": {
+     "NODE_EXTRA_CA_CERTS": "~/ca.pem"
+    }
+   },
+   "env": {},
+   "steps": [
+    {
+     "op": "open",
+     "s": "tlsTrusted01",
+     "q": "id=tlsTrusted01&lang=en"
+    },
+    {
+     "op": "wait",
+     "s": "tlsTrusted01",
+     "needle": "event: ready"
+    },
+    {
+     "op": "abort",
+     "s": "tlsTrusted01"
+    },
+    {
+     "op": "upstream",
+     "lang": "en"
+    }
+   ],
+   "results": [
+    {
+     "status": 200,
+     "type": "text/event-stream",
+     "cache": "no-cache, no-transform",
+     "connection": "keep-alive",
+     "buffering": "no"
+    },
+    null,
+    {
+     "text": "retry: 3600000\n\nevent: ready\ndata: {\"id\":\"tlsTrusted01\"}\n\n"
     },
     [
      "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=en&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",

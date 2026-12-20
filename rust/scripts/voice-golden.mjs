@@ -10,15 +10,20 @@
 // with certificates made by `openssl` for each run), reached through
 // `VOICE_STREAM_BASE_URL`, the override the TS honours. It speaks raw
 // RFC 6455 and picks its behaviour from the `language` query parameter (the
-// route's `?lang=`): the leading [a-z] run names the scenario, the whole
-// value keys its connection log. Every world (one upstream origin plus its
-// files, user settings and environment) runs in its own node process, since
-// the TS reads the origin once at import; `CLAUDIUS_ACCOUNTS_DIR`, HOME and
-// CLAUDE_CONFIG_DIR point into a temp dir.
+// route's `?lang=` as `normalizeVoiceLanguage` leaves it: CC 2.1.334, the
+// primary subtag before any `-` or `_`, lowercased, `nb` / `nn` as `no`):
+// the leading [a-z] run names the scenario, the whole value keys its
+// connection log, so the languages of one world's connections stay apart
+// after that cut (`echo.dup`, not `echo-dup`). Every world (one upstream
+// origin plus its files, user settings and environment) runs in its own
+// node process, since the TS reads the origin once at import;
+// `CLAUDIUS_ACCOUNTS_DIR`, HOME and CLAUDE_CONFIG_DIR point into a temp dir.
 //
 // A world's files go into HOME: a fixed `text`, or a certificate made for
-// the run (`cert`) with optional `before` / `after` text around its PEM. Its
-// `env` paths are relative to HOME (`envRaw` values are set as they are).
+// the run (`cert`) with optional `before` / `after` text around its PEM;
+// `label` renames its BEGIN / END lines' `CERTIFICATE`, and `spaced` puts a
+// whitespace-only line after each line of its base64 body. Its `env` paths
+// are relative to HOME (`envRaw` values are set as they are).
 //
 // A world's `steps` drive the handlers: `accounts` (write / remove
 // accounts.json), `file` (rewrite or remove one of the world's files),
@@ -78,12 +83,15 @@ const flow = (id, lang) => [
   { op: "drain", s: id },
   { op: "upstream", lang },
 ];
-/** Opened until `ready`, then the client goes away. */
-const readyThenAbort = (id, lang) => [
+/**
+ * Opened until `ready`, then the client goes away. `upstream` is the
+ * language the upstream gets, when normalizing changes `lang`.
+ */
+const readyThenAbort = (id, lang, upstream = lang ?? "en") => [
   { op: "open", s: id, q: lang === undefined ? `id=${id}` : `id=${id}&lang=${encodeURIComponent(lang)}` },
   { op: "wait", s: id, needle: "event: ready" },
   { op: "abort", s: id },
-  { op: "upstream", lang: lang || "en" },
+  { op: "upstream", lang: upstream },
 ];
 /** A CERTIFICATE block whose DER isn't one (OpenSSL: `ASN1 lib`). */
 const BAD_DER = "-----BEGIN CERTIFICATE-----\nAAAAAAAA\n-----END CERTIFICATE-----\n";
@@ -125,7 +133,7 @@ const mainSteps = [
   { op: "accounts", json: OAUTH },
   // The idle reaper: a socket stuck in CONNECTING (a 401 the TS swallows)
   // with no chunk for 30 s. Drained last; everything else runs meanwhile.
-  { op: "open", s: "idleSession1", q: "id=idleSession1&lang=reject-idle" },
+  { op: "open", s: "idleSession1", q: "id=idleSession1&lang=reject.idle" },
   { op: "wait", s: "idleSession1", needle: "retry:" },
   // The full flow: ready, chunks relayed, CloseStream, the upstream's close.
   { op: "open", s: "echoSession1", q: "id=echoSession1&lang=echo" },
@@ -140,18 +148,25 @@ const mainSteps = [
   { op: "post", path: "/api/voice/chunk?id=echoSession1", hex: "00", cl: true },
   { op: "post", path: "/api/voice/close?id=echoSession1" },
   // A second stream for a live id fails on its own; the first lives on.
-  { op: "open", s: "dupSession01", q: "id=dupSession01&lang=echo-dup" },
+  { op: "open", s: "dupSession01", q: "id=dupSession01&lang=echo.dup" },
   { op: "wait", s: "dupSession01", needle: "event: ready" },
-  { op: "open", s: "dupSession01-b", q: "id=dupSession01&lang=echo-other" },
+  { op: "open", s: "dupSession01-b", q: "id=dupSession01&lang=echo.other" },
   { op: "drain", s: "dupSession01-b" },
   { op: "post", path: "/api/voice/chunk?id=dupSession01", hex: "0a0b0c", cl: true },
   { op: "wait", s: "dupSession01", needle: "3 bytes" },
   { op: "abort", s: "dupSession01" },
-  { op: "upstream", lang: "echo-dup" },
+  { op: "upstream", lang: "echo.dup" },
   { op: "post", path: "/api/voice/chunk?id=dupSession01", hex: "00", cl: true },
   // The language reaches the upstream form-encoded; none is `en`.
   ...readyThenAbort("langSession1", "echo \u00e9+&x"),
   ...readyThenAbort("deflangSess1", undefined),
+  // CC 2.1.334's normalizing: trimmed, lowercased, the primary subtag;
+  // Norwegian Bokmal as `no`; `ALIASES` is a plain object, so `constructor`
+  // finds `Object`, which `URLSearchParams` prints.
+  ...readyThenAbort("langNorway01", "nb-NO", "no"),
+  ...readyThenAbort("langRegion01", " Pt-BR ", "pt"),
+  ...readyThenAbort("langScript01", "ZH_hant", "zh"),
+  ...readyThenAbort("langProto001", "constructor", "function Object() { [native code] }"),
   // Frames relayed verbatim, a binary one dropped, a ping answered, the
   // upstream's close code and reason.
   ...flow("multiSession", "multi"),
@@ -178,7 +193,7 @@ const mainSteps = [
   ...flow("bigFrame0001", "big"),
   // The idle reaper's self-stop frame.
   { op: "drain", s: "idleSession1" },
-  { op: "upstream", lang: "reject-idle" },
+  { op: "upstream", lang: "reject.idle" },
   { op: "post", path: "/api/voice/close?id=idleSession1" },
 ];
 
@@ -243,9 +258,9 @@ const WORLDS = [
     steps: [
       ...readyThenAbort("tlsOnce00001", "en"),
       { op: "file", path: "ca.pem", text: "garbage\n" },
-      ...readyThenAbort("tlsOnce00002", "en-garbled"),
+      ...readyThenAbort("tlsOnce00002", "en.garbled"),
       { op: "file", path: "ca.pem", remove: true },
-      ...readyThenAbort("tlsOnce00003", "en-removed"),
+      ...readyThenAbort("tlsOnce00003", "en.removed"),
     ],
   },
   {
@@ -310,6 +325,25 @@ const WORLDS = [
     files: { "bundle.pem": { cert: "intca" } },
     settings: { env: { NODE_EXTRA_CA_CERTS: "~/bundle.pem" } },
     steps: [...readyThenAbort("tlsIntRoot01", "en")],
+  },
+  {
+    // CC 2.1.335: blank lines inside a certificate's body. The TS splits the
+    // settings' bundle per certificate and drops them; handed over raw, the
+    // bundle trusted nothing.
+    name: "tls-settings-ca-blank-lines",
+    upstream: "tls:leaf",
+    files: { "ca.pem": { cert: "ca", spaced: true } },
+    settings: { env: { NODE_EXTRA_CA_CERTS: "~/ca.pem" } },
+    steps: [...readyThenAbort("tlsSpaced001", "en")],
+  },
+  {
+    // The splitter keeps OpenSSL's `TRUSTED CERTIFICATE` blocks, which
+    // Node's `ca` reads (as X509_AUX).
+    name: "tls-settings-trusted-ca",
+    upstream: "tls:leaf",
+    files: { "ca.pem": { cert: "ca", label: "TRUSTED CERTIFICATE" } },
+    settings: { env: { NODE_EXTRA_CA_CERTS: "~/ca.pem" } },
+    steps: [...readyThenAbort("tlsTrusted01", "en")],
   },
 ];
 
@@ -663,6 +697,13 @@ try {
   ssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "self.key", "-out", "self.pem", "-days", "30",
     "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-addext", "extendedKeyUsage=serverAuth");
 
+  /** A world file's certificate, relabelled and spaced as it asks. */
+  const certPem = (src) => {
+    let pem = readFileSync(join(certs, `${src.cert}.pem`), "utf8");
+    if (src.label) pem = pem.split("-----BEGIN CERTIFICATE-----").join(`-----BEGIN ${src.label}-----`).split("-----END CERTIFICATE-----").join(`-----END ${src.label}-----`);
+    if (src.spaced) pem = pem.split("\n").map((l) => (l === "" || l.startsWith("-----") ? l : `${l}\n \t`)).join("\n");
+    return pem;
+  };
   const runWorld = (world, i) => {
     const dir = join(root, `w${i}`);
     const home = join(dir, "home");
@@ -670,8 +711,7 @@ try {
     const accounts = join(dir, "accounts");
     for (const d of [home, config, accounts]) mkdirSync(d, { recursive: true });
     for (const [rel, src] of Object.entries(world.files ?? {})) {
-      const bytes =
-        src.text ?? Buffer.concat([Buffer.from(src.before ?? ""), readFileSync(join(certs, `${src.cert}.pem`)), Buffer.from(src.after ?? "")]);
+      const bytes = src.text ?? Buffer.concat([Buffer.from(src.before ?? ""), Buffer.from(certPem(src)), Buffer.from(src.after ?? "")]);
       writeFileSync(join(home, rel), bytes);
     }
     // `readSettings("user", ...)` reads homedir()/.claude, not the config dir.

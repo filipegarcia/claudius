@@ -627,6 +627,39 @@ fn post(port: u16, step: &Value) -> Value {
 
 // ---------------------------------------------------------------- replay
 
+/// A world file's certificate, as the recorder writes it: `label` renames
+/// its BEGIN / END lines' `CERTIFICATE`, `spaced` puts a whitespace-only line
+/// after each line of its base64 body.
+fn cert_pem(src: &Value) -> String {
+    let path = certs().join(format!("{}.pem", src["cert"].as_str().unwrap()));
+    let mut pem = std::fs::read_to_string(path).unwrap();
+    if let Some(label) = src["label"].as_str() {
+        pem = pem
+            .replace(
+                "-----BEGIN CERTIFICATE-----",
+                &format!("-----BEGIN {label}-----"),
+            )
+            .replace(
+                "-----END CERTIFICATE-----",
+                &format!("-----END {label}-----"),
+            );
+    }
+    if src["spaced"] == json!(true) {
+        pem = pem
+            .split('\n')
+            .map(|l| {
+                if l.is_empty() || l.starts_with("-----") {
+                    l.to_owned()
+                } else {
+                    format!("{l}\n \t")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    pem
+}
+
 fn replay(name: &str) {
     let w = fixture()["worlds"]
         .as_array()
@@ -643,9 +676,8 @@ fn replay(name: &str) {
         let bytes = match src["text"].as_str() {
             Some(t) => t.as_bytes().to_vec(),
             None => {
-                let pem = certs().join(format!("{}.pem", src["cert"].as_str().unwrap()));
                 let text = |k: &str| src[k].as_str().unwrap_or_default().as_bytes().to_vec();
-                [text("before"), std::fs::read(pem).unwrap(), text("after")].concat()
+                [text("before"), cert_pem(src).into_bytes(), text("after")].concat()
             }
         };
         std::fs::write(home.join(rel), bytes).unwrap();
@@ -907,6 +939,19 @@ fn tls_settings_intermediate_and_root() {
     replay("tls-settings-intermediate-and-root");
 }
 
+/// CC 2.1.335: blank lines inside a certificate's body don't stop the
+/// settings' bundle from trusting it (split per certificate, R14t2).
+#[test]
+fn tls_settings_ca_blank_lines() {
+    replay("tls-settings-ca-blank-lines");
+}
+
+/// A `TRUSTED CERTIFICATE` block in the settings' bundle is trusted.
+#[test]
+fn tls_settings_trusted_ca() {
+    replay("tls-settings-trusted-ca");
+}
+
 // ------------------------------------------ the process's bundle (I23)
 
 const I19_CA: &[u8] = include_bytes!("../../claudius-core/tests/fixtures/tls/extra_ca_cert.der");
@@ -976,7 +1021,8 @@ fn the_env_bundle_is_read_once_at_boot() {
             2 => std::fs::remove_file(&bundle).unwrap(),
             _ => {}
         }
-        let (id, lang) = (format!("bootRead000{i}"), format!("en-{i}"));
+        // Apart after the route's normalizing (CC 2.1.334 cuts at `-`).
+        let (id, lang) = (format!("bootRead000{i}"), format!("en.{i}"));
         let mut s = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
         write!(
             s,
@@ -1040,7 +1086,9 @@ fn every_world_is_replayed() {
             "tls-env-blank-and-settings",
             "tls-settings-intermediate-ca",
             "tls-env-intermediate-ca",
-            "tls-settings-intermediate-and-root"
+            "tls-settings-intermediate-and-root",
+            "tls-settings-ca-blank-lines",
+            "tls-settings-trusted-ca"
         ]
     );
 }
