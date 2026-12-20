@@ -41,6 +41,11 @@ U36c2l1 records all 64 C0 measurements in `scripts/clamp-c0.test.mjs`.
 U22k2d1m1 inventories keyboard focus candidates in `scripts/scroller-audit`.
 Both checks leave native coverage classifications unchanged.
 
+U22k2d1m2 (2026-12-20) traced eight conditional Memory and Chat pressables
+to accessibility wrappers. Both Rust Chromium tests passed in
+`cc-parity-2.1.199-hook-stderr` and `cc-parity-2.1.326-memory-readonly`.
+The source audit leaves native behavior and coverage classifications unchanged.
+
 ## Chat banners and notices
 
 | spec | native test(s) | status | value | note |

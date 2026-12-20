@@ -1,6 +1,7 @@
 //! U22k2d1m1. Inventory source sites without building GPUI.
 //! Run cargo run --locked from this directory. The TSV includes wrapped sites
-//! as controls. Review candidates in context: this follows receiver chains,
+//! as controls. Review candidates in context: this follows receiver chains and
+//! FluentBuilder closure tails by method name (without type resolution),
 //! not bindings, helper returns, macro expansion or runtime containment.
 //! All cfg branches are included except plain #[cfg(test)] modules.
 use std::{collections::BTreeMap, fs, path::Path};
@@ -17,6 +18,21 @@ struct Audit {
 }
 
 impl Audit {
+    // Only the final expression supplies the value returned to the builder.
+    fn wrapped_block(&mut self, block: &syn::Block) {
+        self.wrapped = false;
+        if let Some((syn::Stmt::Expr(tail, None), preceding)) = block.stmts.split_last() {
+            for stmt in preceding {
+                self.visit_stmt(stmt);
+            }
+            self.wrapped = true;
+            self.visit_expr(tail);
+        } else {
+            self.visit_block(block);
+        }
+        self.wrapped = true;
+    }
+
     fn record(&mut self, id: &syn::Ident, status: &'static str) {
         self.sites
             .push((id.span().start().line, id.to_string(), status));
@@ -42,7 +58,8 @@ impl<'ast> Visit<'ast> for Audit {
         match expr {
             Expr::MethodCall(call) => {
                 let id = &call.method;
-                match id.to_string().as_str() {
+                let method = id.to_string();
+                match method.as_str() {
                     "pressable" | "focusable" | "track_focus" => self.record(id, self.status()),
                     "tab_stop" if matches!(call.args.first(), Some(Expr::Lit(l)) if matches!(&l.lit, syn::Lit::Bool(b) if !b.value)) => {
                         self.record(id, "negative")
@@ -60,10 +77,35 @@ impl<'ast> Visit<'ast> for Audit {
                     _ => {}
                 }
                 self.visit_expr(&call.receiver);
-                // A wrapper on a parent says nothing about its children.
+                // FluentBuilder callbacks return the receiver's replacement.
+                // Children, event handlers and conditions remain independent.
+                let builder = self.wrapped;
+                for (index, arg) in call.args.iter().enumerate() {
+                    let returns_builder = match method.as_str() {
+                        "map" => index == 0,
+                        "when" | "when_some" | "when_none" => index == 1,
+                        "when_else" => index == 1 || index == 2,
+                        _ => false,
+                    };
+                    if builder
+                        && returns_builder
+                        && let Expr::Closure(callback) = arg
+                    {
+                        self.wrapped = true;
+                        self.visit_expr(&callback.body);
+                    } else {
+                        self.wrapped = false;
+                        self.visit_expr(arg);
+                    }
+                }
+            }
+            Expr::Block(b) if outer => self.wrapped_block(&b.block),
+            Expr::If(branch) if outer => {
                 self.wrapped = false;
-                for arg in &call.args {
-                    self.visit_expr(arg);
+                self.visit_expr(&branch.cond);
+                self.wrapped_block(&branch.then_branch);
+                if let Some((_, other)) = &branch.else_branch {
+                    self.visit_expr(other);
                 }
             }
             Expr::Call(call) => {
@@ -165,6 +207,40 @@ mod tests {
                 "fn f(){ d.pressable().child(b.pressable()).a11y_disabled(true); c.pressable(); }"
             ),
             ["wrapped", "review", "review"]
+        );
+    }
+    #[test]
+    fn conditional_wrappers_follow_only_returned_values() {
+        assert_eq!(
+            statuses(
+                "fn f(){
+            d.map(|d| {
+                let child = c.pressable();
+                if test.pressable() { d.pressable().child(child) }
+                else { d.pressable().child(x.pressable()) }
+            }).a11y_disabled(false);
+        }"
+            ),
+            ["review", "review", "wrapped", "wrapped", "review"]
+        );
+    }
+    #[test]
+    fn builder_callbacks_exclude_conditions_handlers_and_unwrapped_chains() {
+        assert_eq!(
+            statuses(
+                "fn f(){
+            d.when(flag.pressable(), |d| { d.pressable() })
+             .when_else(ok, |d| d.pressable(), |d| d.track_focus(h))
+             .when_some(value, |d, v| d.pressable().child(v.pressable()))
+             .when_none(&value, |d| d.pressable())
+             .on_click(|_| x.pressable()).a11y();
+            d.when(ok, |d| d.pressable());
+        }"
+            ),
+            [
+                "review", "wrapped", "wrapped", "wrapped", "wrapped", "review", "wrapped",
+                "review", "review"
+            ]
         );
     }
     #[test]
