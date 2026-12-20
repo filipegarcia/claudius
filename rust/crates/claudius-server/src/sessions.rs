@@ -18,7 +18,7 @@ use claudius_core::managed_settings;
 use claudius_core::session::create_options;
 use claudius_core::session::{
     PermissionDecision, PlanDecision, SendOptions, Session, SetModelError, TodoItemAction,
-    TodosClearReason, TurnStatus,
+    TodosClearReason,
 };
 use claudius_core::{is_uuid, sessions_db, sessions_store, settings, trusted_cwd, workspaces};
 use futures::StreamExt;
@@ -565,7 +565,8 @@ async fn input(State(app): State<AppState>, Path(id): Path<String>, body: Bytes)
     }
     let force_queue = truthy("forceQueue");
     let wait = !s.queue_dispatch_asap();
-    let is_idle = s.status() == TurnStatus::Idle;
+    // CC 2.1.347 — a docked non-blocking ask must not hold up the next send.
+    let is_idle = s.is_idle_for_dispatch();
     let queue_len = s.queue_length();
     if force_queue || (wait && (!is_idle || queue_len > 0)) {
         return match s.enqueue_message(
@@ -668,7 +669,7 @@ async fn plan(State(app): State<AppState>, Path(id): Path<String>, body: Bytes) 
     let (Some(rid), Some(decision)) = (rid, decision) else {
         return err(StatusCode::BAD_REQUEST, "requestId and decision required");
     };
-    if !s.resolve_plan(rid, decision) {
+    if !s.resolve_plan(rid, decision).await {
         return ok(json!({"ok": false, "reason": "stale"}));
     }
     ok(json!({"ok": true}))

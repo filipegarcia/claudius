@@ -204,6 +204,7 @@ impl CanUseTool for DenyAllTools {
         Some(PermissionResult::Deny {
             message: DENY_MESSAGE.into(),
             interrupt: false,
+            decision_classification: None,
         })
     }
 }

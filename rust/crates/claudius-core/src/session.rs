@@ -152,6 +152,10 @@ pub enum PlanDecision {
     Accept {
         #[serde(default, rename = "editedPlan")]
         edited_plan: Option<String>,
+        /// CC 2.1.328 — `"auto"` executes the plan in auto mode unless
+        /// `disableAutoMode` or the model's catalog row refuses it.
+        #[serde(default)]
+        mode: Option<String>,
     },
     Reject {
         #[serde(default)]
@@ -282,6 +286,14 @@ struct State {
     advisor_model: Option<String>,
     last_cwd_broadcast: Option<String>,
     tips: Value,
+    /// CC 2.1.332 — normalized `spinnerVerbs` from user/project/local/managed
+    /// settings, cached at `start()` and sent on each subscriber's `tips` frame.
+    spinner_verbs: Option<Value>,
+    /// CC 2.1.331 — managed `allowManagedPermissionRulesOnly`, cached at `start()`.
+    managed_rules_only: bool,
+    /// CC 2.1.330 — per-transcript `uuid → ForkedFrom` cache read once before
+    /// replaying a forked session.
+    fork_lineage: HashMap<String, HashMap<String, crate::fork_lineage::ForkedFrom>>,
     queue_dispatch_asap: bool,
 
     pending_permissions: IndexMap<String, PendingPermission>,
@@ -443,26 +455,51 @@ impl State {
             .map(crate::resumed_transcript::display_path)
     }
 
-    fn status(&self) -> TurnStatus {
-        if !self.pending_permissions.is_empty()
+    fn has_active_foreground_subagents(&self) -> bool {
+        self.task_meta
+            .values()
+            .any(|m| m.is_backgrounded != Some(true) && m.ambient != Some(true) && task_is_live(m))
+    }
+
+    /// CC 2.1.347 — pending prompts Claude is actually waiting on (excludes
+    /// `nonBlocking` auto-mode asks offered after the turn ended).
+    fn has_blocking_user_prompts(&self) -> bool {
+        self.pending_permissions
+            .values()
+            .any(|p| p.meta.get("nonBlocking") != Some(&Value::Bool(true)))
             || !self.pending_asks.is_empty()
             || !self.pending_plans.is_empty()
             || !self.pending_elicitations.is_empty()
-        {
+    }
+
+    fn has_pending_user_prompts(&self) -> bool {
+        !self.pending_permissions.is_empty()
+            || !self.pending_asks.is_empty()
+            || !self.pending_plans.is_empty()
+            || !self.pending_elicitations.is_empty()
+    }
+
+    /// CC 2.1.347 — true when a new message can go straight to the SDK: no
+    /// turn or foreground subagent running and no blocking prompt open.
+    fn is_idle_for_dispatch(&self) -> bool {
+        !self.has_blocking_user_prompts()
+            && !self.turn_in_flight
+            && !self.has_active_foreground_subagents()
+    }
+
+    fn status(&self) -> TurnStatus {
+        if self.has_blocking_user_prompts() {
             return TurnStatus::NeedsInput;
         }
-        if self.turn_in_flight {
+        if self.turn_in_flight || self.has_active_foreground_subagents() {
             return TurnStatus::Running;
         }
-        let active_fg = self
-            .task_meta
-            .values()
-            .any(|m| m.is_backgrounded != Some(true) && m.ambient != Some(true) && task_is_live(m));
-        if active_fg {
-            TurnStatus::Running
-        } else {
-            TurnStatus::Idle
+        // CC 2.1.347 — a docked non-blocking ask only reads `needs_input` when
+        // nothing is running: a message sent while it's up reads `running`.
+        if self.has_pending_user_prompts() {
+            return TurnStatus::NeedsInput;
         }
+        TurnStatus::Idle
     }
 
     /// `hasActiveSubagents() || countActiveBackgroundTasks() > 0`.
@@ -479,10 +516,6 @@ impl State {
                 m.is_backgrounded == Some(true) && m.ambient != Some(true) && task_is_live(m)
             })
             .count()
-    }
-
-    fn has_pending_user_prompts(&self) -> bool {
-        self.status() == TurnStatus::NeedsInput
     }
 
     fn broadcast_turn_status_if_changed(&mut self) {
@@ -629,8 +662,12 @@ impl State {
                         f64::NEG_INFINITY
                     };
                     if at >= prev {
+                        // CC 2.1.334 — unwrap CLI `<pasted_content>` tags for
+                        // the snapshot user bubble only (display only;
+                        // `extract_user_prompt_text` keeps them for replay).
+                        let display = crate::user_prompt::strip_pasted_content_tags(&text);
                         self.latest_user_prompt =
-                            Some(json!({"uuid": uuid, "text": text, "at": crate::js_num(at)}));
+                            Some(json!({"uuid": uuid, "text": display, "at": crate::js_num(at)}));
                         self.latest_user_prompt_at = at;
                     }
                 }
@@ -1736,6 +1773,33 @@ impl Session {
     pub fn has_pending_user_prompts(&self) -> bool {
         self.with(|st| st.has_pending_user_prompts())
     }
+
+    /// CC 2.1.347 — `isIdleForDispatch()`: true when a new message can go
+    /// straight to the SDK (no turn or foreground subagent running and no
+    /// blocking prompt open; a docked `nonBlocking` ask does not block).
+    pub fn is_idle_for_dispatch(&self) -> bool {
+        self.with(|st| st.is_idle_for_dispatch())
+    }
+
+    /// Queue a next-turn `<system-reminder>` on this session instance.
+    pub fn queue_reminder(&self, body: &str) {
+        self.with(|st| st.queue_reminder(body));
+    }
+
+    /// CC 2.1.330 — per-transcript `uuid → ForkedFrom` cache. Read once per
+    /// transcript id before replaying, so broadcasts run without yielding.
+    fn read_fork_lineage(&self, id: &str) -> HashMap<String, crate::fork_lineage::ForkedFrom> {
+        if let Some(cached) = self.with(|st| st.fork_lineage.get(id).cloned()) {
+            return cached;
+        }
+        let map = sessions_store::find_file(id, Some(&self.cwd))
+            .map(|(file, _)| crate::fork_lineage::read_forked_from_by_uuid_default(&file))
+            .unwrap_or_default();
+        self.with(|st| {
+            st.fork_lineage.insert(id.to_owned(), map.clone());
+        });
+        map
+    }
     pub fn subscriber_count(&self) -> usize {
         self.with(|st| st.subs.len())
     }
@@ -1883,6 +1947,11 @@ impl Session {
             return;
         }
         *self.tool_budget_limits.lock().unwrap() = read_tool_budget_limits(&self.cwd);
+        // CC 2.1.331 — hide the permission card's "Always" buttons when managed
+        // settings enforce `allowManagedPermissionRulesOnly`.
+        let managed_rules_only =
+            crate::managed_permission_policy::resolve_managed_rules_only(&self.cwd);
+        self.with(|st| st.managed_rules_only = managed_rules_only);
         // `sweepOrphanedActionableForSession`: an earlier life's prompts are unanswerable.
         self.with(|st| st.bus.sweep());
 
@@ -2048,8 +2117,14 @@ impl Session {
             &paths::home_dir(),
         )
         .tips();
+        // CC 2.1.332 — `spinnerVerbs` from user/project/local/managed settings,
+        // cached at `start()` beside `tips` and sent on the `tips` frame.
+        let spinner_verbs = events::normalize_spinner_verbs(
+            resolve_spinner_verbs_setting(&self.cwd, user_settings.get("spinnerVerbs")).as_ref(),
+        );
         self.with(|st| {
             st.tips = tips;
+            st.spinner_verbs = spinner_verbs;
             st.queue_dispatch_asap = user_settings
                 .get("queueDispatchMode")
                 .and_then(Value::as_str)
@@ -2324,6 +2399,10 @@ impl Session {
             "[sess-load] start.resume loaded historical"
         );
         let mut carried: Option<i64> = None;
+        // CC 2.1.330 — read fork lineage once before the loop so copied
+        // messages carry `forkedFrom` and their `/loop` calls are marked
+        // inherited without yielding mid-replay.
+        let forked = self.read_fork_lineage(resume);
         let loaded = historical.clone();
         self.with(|st| {
             for m in historical {
@@ -2342,6 +2421,7 @@ impl Session {
                         c + 1
                     }),
                 };
+                let m = crate::fork_lineage::with_forked_from(m, &forked);
                 // Disk-resident loops too, armed at their JSONL time.
                 st.track_scheduled_loops(&m, at);
                 let mut ev = json!({"type": "sdk", "message": m});
@@ -3243,7 +3323,11 @@ impl Session {
             }
             let _ = tx.send(json!({"type": "turn_status", "status": st.status().as_str(), "backgroundTasks": st.background_tasks()}));
             let _ = tx.send(json!({"type": "usage_snapshot", "usage": st.usage_totals().to_json()}));
-            let _ = tx.send(json!({"type": "tips", "tips": st.tips}));
+            let mut tips_ev = json!({"type": "tips", "tips": st.tips});
+            if let Some(sv) = &st.spinner_verbs {
+                tips_ev["spinnerVerbs"] = sv.clone();
+            }
+            let _ = tx.send(tips_ev);
             if let Some(c) = &st.last_cwd_broadcast {
                 let _ = tx.send(json!({"type": "cwd_changed", "cwd": c}));
             }
@@ -3679,9 +3763,16 @@ impl Session {
                 "Could not auto-recover from the thinking-block error (no safe rewind point). Start a new session, or fork before the failing turn."}));
             return;
         };
+        let reminder =
+            crate::thinking_replay::build_replayed_turn_reminder(&plan.dropped_tool_uses);
         let message = match self
             .manager()
-            .recover_in_place(&self.id, &plan.resume_at, &plan.replay_prompt)
+            .recover_in_place(
+                &self.id,
+                &plan.resume_at,
+                &plan.replay_prompt,
+                reminder.as_deref(),
+            )
             .await
         {
             Ok(()) => return,
@@ -3712,7 +3803,7 @@ impl Session {
         // about to be rebuilt with the failed prompt re-sent; the queue
         // waits for the rebuilt session.
         if self.with(|st| {
-            st.done || st.thinking_replay_recovery_scheduled || st.status() != TurnStatus::Idle
+            st.done || st.thinking_replay_recovery_scheduled || !st.is_idle_for_dispatch()
         }) {
             return;
         }
@@ -3721,7 +3812,7 @@ impl Session {
         }
         let _guard = scopeguard(|| self.draining.store(false, Ordering::Release));
         self.load_queue_if_needed();
-        if self.with(|st| st.queue.is_empty() || st.status() != TurnStatus::Idle) {
+        if self.with(|st| st.queue.is_empty() || !st.is_idle_for_dispatch()) {
             return;
         }
         let Ok(Some(head)) = queue_db::pop_head(&self.cwd, &self.id, unless_held) else {
@@ -3753,7 +3844,7 @@ impl Session {
     ) -> PermissionResult {
         let request_id = uuid::Uuid::new_v4().to_string();
         if tool_name.starts_with("mcp__claudius_goal__") {
-            return PermissionResult::allow(input);
+            return PermissionResult::allow(input).host_decided();
         }
         if let Some(kind) = prompt_events::budget_kind(tool_name) {
             let limits = *self.tool_budget_limits.lock().unwrap();
@@ -3770,7 +3861,7 @@ impl Session {
                 denied
             });
             if let Some(msg) = denied {
-                return PermissionResult::deny(msg);
+                return PermissionResult::deny(msg).host_decided();
             }
         }
 
@@ -3784,7 +3875,7 @@ impl Session {
             ctx.decision_reason_type.as_deref(),
             ctx.matched_ask_rule.is_some(),
         ) {
-            return PermissionResult::deny(msg);
+            return PermissionResult::deny(msg).host_decided();
         }
 
         // The request's own `tool_use_id`, any type; `None` drops the key.
@@ -3870,11 +3961,24 @@ impl Session {
                         &request_id,
                         tool_name,
                         &ctx.raw,
-                        ctx.mcp_server.clone(),
-                        crate::hook_ask::hook_ask(
-                            ctx.decision_reason.as_deref(),
-                            ctx.decision_reason_type.as_deref(),
-                        ),
+                        prompt_events::PermissionEventExtras {
+                            mcp_server: ctx.mcp_server.clone(),
+                            hook_ask: crate::hook_ask::hook_ask(
+                                ctx.decision_reason.as_deref(),
+                                ctx.decision_reason_type.as_deref(),
+                            ),
+                            safety_reason: crate::hook_ask::safety_ask_reason(
+                                ctx.decision_reason.as_deref(),
+                                ctx.decision_reason_type.as_deref(),
+                            ),
+                            worktree_removal: crate::hook_ask::worktree_removal_ask(
+                                tool_name,
+                                &input,
+                                ctx.decision_reason.as_deref(),
+                                ctx.decision_reason_type.as_deref(),
+                            ),
+                            managed_rules_only: st.managed_rules_only,
+                        },
                     );
                     if let Some(s) = &symlink {
                         meta["symlink"] = s.to_json();
@@ -3924,8 +4028,18 @@ impl Session {
             st.bus.mark_read(request_id);
             st.prompt_settled("permission", request_id);
             if let PermissionDecision::Deny { message } = &decision {
-                st.user_rejected_tool_use_ids.mark(p.meta.get("toolUseId"));
-                let _ = p.tx.send(PermissionResult::deny(message.clone().unwrap_or_else(|| "User denied".into())));
+                let non_blocking = p.meta.get("nonBlocking") == Some(&Value::Bool(true));
+                if !non_blocking {
+                    st.user_rejected_tool_use_ids.mark(p.meta.get("toolUseId"));
+                }
+                let _ = p.tx.send(PermissionResult::deny(
+                    message.clone().unwrap_or_else(|| "User denied".into()),
+                ));
+                if non_blocking {
+                    // CC 2.1.347 — Dismiss on the docked card: nothing is
+                    // running, so broadcast the drop to idle.
+                    st.broadcast_turn_status_if_changed();
+                }
                 return true;
             }
             let input = if p.input.is_object() { p.input.clone() } else { json!({}) };
@@ -3945,7 +4059,11 @@ impl Session {
                         .collect()
                 }
             });
-            let _ = p.tx.send(PermissionResult::Allow { updated_input: Some(input), updated_permissions });
+            let _ = p.tx.send(PermissionResult::Allow {
+                updated_input: Some(input),
+                updated_permissions,
+                decision_classification: None,
+            });
             st.broadcast_turn_status_if_changed();
             true
         });
@@ -3979,7 +4097,7 @@ impl Session {
     }
 
     /// `resolvePlan(requestId, decision)`.
-    pub fn resolve_plan(&self, request_id: &str, decision: PlanDecision) -> bool {
+    pub async fn resolve_plan(&self, request_id: &str, decision: PlanDecision) -> bool {
         let Some(p) = self.with(|st| st.pending_plans.shift_remove(request_id)) else {
             return false;
         };
@@ -4001,7 +4119,28 @@ impl Session {
                 patch.insert("priorPlan".into(), json!(p.plan));
                 let _ = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
             }
-            PlanDecision::Accept { edited_plan } => {
+            PlanDecision::Accept { edited_plan, mode } => {
+                // CC 2.1.328 — "Accept & use auto mode": execute in `auto`
+                // behind the same two gates `apply_permission_mode` applies
+                // (`disableAutoMode` in user settings and `supportsAutoMode`
+                // on the model's catalog row). Falls back to `acceptEdits`.
+                let mut target_mode = "acceptEdits";
+                if mode.as_deref() == Some("auto") {
+                    let gate = settings::read_settings_js(Scope::User, &self.cwd)
+                        .unwrap_or_else(|_| Some(Map::new()))
+                        .map(Value::Object);
+                    if !crate::auto_mode_disabled::is_auto_mode_disabled(gate.as_ref()) {
+                        let unsupported = match self.effective_model().as_deref() {
+                            Some(m) => self.model_catalog_info(m, None).await.is_some_and(|info| {
+                                info.get("supportsAutoMode") == Some(&Value::Bool(false))
+                            }),
+                            None => false,
+                        };
+                        if !unsupported {
+                            target_mode = "auto";
+                        }
+                    }
+                }
                 let raw = if p.raw.is_object() {
                     p.raw.clone()
                 } else {
@@ -4017,8 +4156,8 @@ impl Session {
                 {
                     updated_input["plan"] = json!(e);
                 }
-                // CC 2.1.317 — the plan's `acceptEdits` is recorded in the
-                // same merge as `priorPlan`, so a reap before the next prompt
+                // CC 2.1.317 — the plan's target mode is recorded in the same
+                // merge as `priorPlan`, so a reap before the next prompt
                 // doesn't revive the session in plan from the transcript's
                 // last stamp.
                 let mut patch = Map::new();
@@ -4026,20 +4165,23 @@ impl Session {
                     "priorPlan".into(),
                     json!(edited.map(str::to_owned).unwrap_or_else(|| p.plan.clone())),
                 );
-                patch.extend(permission_mode_record("acceptEdits", crate::now_ms()));
+                patch.extend(permission_mode_record(target_mode, crate::now_ms()));
                 self.with(|st| {
                     // `permissionModeSeq++` with the merge under one lock: a
                     // switch awaiting the engine meanwhile then skips its
                     // own record (TS runs both in one tick).
                     st.permission_mode_seq += 1;
                     let _ = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
-                    st.permission_mode = "acceptEdits".into();
+                    st.permission_mode = target_mode.into();
                     st.plan_awaiting_verify = true;
                     let _ = p.tx.send(PermissionResult::Allow {
                         updated_input: Some(updated_input),
-                        updated_permissions: Some(vec![json!({"type": "setMode", "mode": "acceptEdits", "destination": "session"})]),
+                        updated_permissions: Some(vec![
+                            json!({"type": "setMode", "mode": target_mode, "destination": "session"}),
+                        ]),
+                        decision_classification: None,
                     });
-                    st.broadcast(json!({"type": "mode_changed", "mode": "acceptEdits"}));
+                    st.broadcast(json!({"type": "mode_changed", "mode": target_mode}));
                     st.broadcast_turn_status_if_changed();
                 });
             }
@@ -4945,6 +5087,10 @@ impl Session {
             return 0;
         }
         let disk_len = disk.len();
+        // CC 2.1.330 — read fork lineage once before acquiring the state lock
+        // and running the seen-set/broadcast loop, so broadcasts never yield
+        // mid-replay and live events can't interleave with replayed history.
+        let forked = self.read_fork_lineage(&self.id);
         self.with(|st| {
             let seen: std::collections::HashSet<String> = st
                 .buffer
@@ -4974,6 +5120,7 @@ impl Session {
                 if seen.contains(uuid) {
                     continue;
                 }
+                let m = crate::fork_lineage::with_forked_from(m, &forked);
                 // An external writer can arm or cancel loops on disk.
                 st.track_scheduled_loops(&m, parsed.or(carried));
                 let mut ev = json!({"type": "sdk", "message": m});
@@ -5168,6 +5315,13 @@ impl Session {
                 "uuid": uuid,
             }}));
         });
+        // CC 2.1.337 — strip ANSI from the returned stdout/stderr so inline
+        // Run-button output matches the chat echo and the model's copy.
+        let result = crate::bash_mode::BashExecResult {
+            stdout: crate::hook_ask::strip_ansi(&result.stdout),
+            stderr: crate::hook_ask::strip_ansi(&result.stderr),
+            ..result
+        };
         Ok(BashRun { uuid, result })
     }
 
@@ -5202,6 +5356,25 @@ impl Session {
             let _ = tokio::time::timeout(std::time::Duration::from_secs(5), h.wait_exit()).await;
         }
     }
+}
+
+/// `resolveSpinnerVerbsSetting(cwd, userValue)` (CC 2.1.332): read
+/// `spinnerVerbs` from the merged settings (managed > local > project > user),
+/// falling back to `user_value` when absent or unreadable.
+pub fn resolve_spinner_verbs_setting(cwd: &str, user_value: Option<&Value>) -> Option<Value> {
+    if let Some(managed) = crate::managed_settings::resolve_managed_raw()
+        && let Some(v) = managed.get("spinnerVerbs").filter(|v| !v.is_null())
+    {
+        return Some(v.clone());
+    }
+    for scope in [Scope::Local, Scope::Project] {
+        if let Ok(Some(map)) = settings::read_settings_js(scope, cwd)
+            && let Some(v) = map.get("spinnerVerbs").filter(|v| !v.is_null())
+        {
+            return Some(v.clone());
+        }
+    }
+    user_value.cloned()
 }
 
 /// What [`Session::run_bash_command`] returns: the uuid it broadcast under
@@ -6124,7 +6297,8 @@ mod tests {
         assert_eq!(
             p,
             PlanDecision::Accept {
-                edited_plan: Some("x".into())
+                edited_plan: Some("x".into()),
+                mode: None,
             }
         );
         let o: SessionOptions =

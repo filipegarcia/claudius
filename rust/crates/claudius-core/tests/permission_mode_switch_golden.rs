@@ -293,7 +293,16 @@ async fn replay(c: &Value) -> Value {
                 plan_request = ev["requestId"].as_str().unwrap().to_owned();
             }
             "acceptPlan" => {
-                assert!(s.resolve_plan(&plan_request, PlanDecision::Accept { edited_plan: None }));
+                assert!(
+                    s.resolve_plan(
+                        &plan_request,
+                        PlanDecision::Accept {
+                            edited_plan: None,
+                            mode: None,
+                        }
+                    )
+                    .await
+                );
             }
             "model" => {
                 s.set_model(arg.as_str().map(str::to_owned), "picker")

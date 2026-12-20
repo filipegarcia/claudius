@@ -166,10 +166,12 @@ impl CanUseTool for EchoPermission {
             "deny" => PermissionResult::Deny {
                 message: format!("no {}", ctx.tool_use_id.as_deref().unwrap_or("undefined")),
                 interrupt: true,
+                decision_classification: None,
             },
             "always" => PermissionResult::Allow {
                 updated_input: Some(input),
                 updated_permissions: ctx.suggestions.as_ref().and_then(|s| s.as_array().cloned()),
+                decision_classification: None,
             },
             _ => PermissionResult::allow(json!({
                 "input": input,

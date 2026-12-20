@@ -42,6 +42,7 @@ fn loop_of(v: &Value) -> SessionLoop {
         next_fire_at: v["nextFireAt"].as_f64(),
         noop: v["noop"].as_bool().unwrap_or(false),
         noop_streak: v["noopStreak"].as_u64().unwrap_or(0),
+        inherited: v["inherited"].as_bool().unwrap_or(false),
         cancelled: v["cancelled"].as_bool().unwrap(),
     }
 }

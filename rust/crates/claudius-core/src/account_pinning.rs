@@ -252,9 +252,32 @@ pub fn model_requiring_credits_from_text(text: &str) -> Option<String> {
     model_requires_credits(js::trim(text)).map(str::to_owned)
 }
 
+/// `isSyntheticApiMessage(msg)` (`lib/shared/rate-limit-prefixes.ts`,
+/// CC 2.1.332): the engine writes a usage-limit stop as a synthetic API-error
+/// message (`error` set live, `message.model === "<synthetic>"` both live and
+/// on disk). An ordinary model reply that happens to open with "You've hit
+/// your…" has a real model id and no `error`, so prose matching sits behind
+/// this gate.
+pub fn is_synthetic_api_message(msg: &Value) -> bool {
+    let Some(m) = msg.as_object() else {
+        return false;
+    };
+    if m.get("error")
+        .and_then(Value::as_str)
+        .is_some_and(|e| !e.is_empty())
+    {
+        return true;
+    }
+    m.get("message")
+        .and_then(|mm| mm.get("model"))
+        .and_then(Value::as_str)
+        == Some("<synthetic>")
+}
+
 /// `isRateLimitHitSdkMessage`: a main-thread (no truthy
-/// `parent_tool_use_id`) assistant message whose content is a non-empty
-/// array of text blocks only, the first one's `text` a usage-limit wall.
+/// `parent_tool_use_id`) synthetic API-error assistant message whose content
+/// is a non-empty array of text blocks only, the first one's `text` a
+/// usage-limit wall.
 pub fn is_rate_limit_hit_sdk_message(message: &Value) -> bool {
     let Some(m) = message.as_object() else {
         return false;
@@ -263,6 +286,9 @@ pub fn is_rate_limit_hit_sdk_message(message: &Value) -> bool {
         return false;
     }
     if m.get("parent_tool_use_id").is_some_and(js::truthy) {
+        return false;
+    }
+    if !is_synthetic_api_message(message) {
         return false;
     }
     let Some(Value::Array(content)) = m.get("message").and_then(|mm| mm.get("content")) else {
@@ -297,8 +323,16 @@ mod tests {
             "YOUR GROUP'S USAGE LIMIT IS SET TO $0."
         ));
         assert!(!matches_usage_limit_prefix("Hit your limit"));
-        let wall = json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "You've reached your limit"}]}});
+        let wall = json!({"type": "assistant", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "You've reached your limit"}]}});
         assert!(is_rate_limit_hit_sdk_message(&wall));
+        // CC 2.1.332: an ordinary model reply starting with a limit prefix must NOT match.
+        let ordinary = json!({"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "You've reached your limit on retries"}]}});
+        assert!(!is_rate_limit_hit_sdk_message(&ordinary));
+        let bare = json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "You've hit your limit"}]}});
+        assert!(!is_rate_limit_hit_sdk_message(&bare));
+        // Live synthetic message with `error` set also matches.
+        let with_err = json!({"type": "assistant", "error": "rate_limit", "message": {"content": [{"type": "text", "text": "You've hit your limit"}]}});
+        assert!(is_rate_limit_hit_sdk_message(&with_err));
         let mut sub = wall.clone();
         sub["parent_tool_use_id"] = json!("toolu_1");
         assert!(!is_rate_limit_hit_sdk_message(&sub));
@@ -368,7 +402,7 @@ mod tests {
             model_requiring_credits_from_text("Fable 5 requires usage credits"),
             None
         );
-        let wall = json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Fable 5.2 requires usage credits."}]}});
+        let wall = json!({"type": "assistant", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "Fable 5.2 requires usage credits."}]}});
         assert!(is_rate_limit_hit_sdk_message(&wall));
     }
 }

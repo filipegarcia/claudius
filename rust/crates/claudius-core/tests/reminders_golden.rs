@@ -340,7 +340,7 @@ async fn finish(
             "cwd_changed" => cwds.push(str_of(&ev["cwd"]).to_owned()),
             "plan_approval_request" => {
                 let decision = plans.next().expect("an unscripted plan prompt");
-                assert!(s.resolve_plan(str_of(&ev["requestId"]), decision));
+                assert!(s.resolve_plan(str_of(&ev["requestId"]), decision).await);
             }
             "turn_status" if ev["status"] == "running" => running = true,
             "turn_status" if running && !turn.open && ev["status"] == "idle" => break,

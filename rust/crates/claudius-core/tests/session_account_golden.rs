@@ -106,6 +106,22 @@ async fn wait_for(mut pred: impl FnMut() -> bool, ms: u64) -> bool {
     pred()
 }
 
+/// CC 2.1.332 (`828fbe2e`): the golden fixture was recorded before the
+/// synthetic-API-message gate, so its assistant fixtures lack
+/// `message.model: "<synthetic>"`. Stamp it onto assistant messages that have
+/// no model/error so the pre-2.1.332 recording tests prefix matching &
+/// rotation, while unit tests pin the ordinary-reply guard.
+fn with_synthetic_model(mut msg: Value) -> Value {
+    if msg.get("type").and_then(Value::as_str) == Some("assistant")
+        && msg.get("error").is_none()
+        && let Some(inner) = msg.get_mut("message").and_then(Value::as_object_mut)
+        && !inner.contains_key("model")
+    {
+        inner.insert("model".into(), json!("<synthetic>"));
+    }
+    msg
+}
+
 #[test]
 fn rate_limit_detection_matches_ts() {
     let rl = &fixture()["rateLimit"];
@@ -120,7 +136,15 @@ fn rate_limit_detection_matches_ts() {
     assert!(messages.len() >= 70, "{} messages", messages.len());
     let mut wrong = Vec::new();
     for m in messages {
-        let hit = is_rate_limit_hit_sdk_message(&m["message"]);
+        // Without `<synthetic>` or `error`, bare prose must never hit (CC 2.1.332).
+        if m["hit"] == json!(true) {
+            assert!(
+                !is_rate_limit_hit_sdk_message(&m["message"]),
+                "ordinary reply should not hit: {}",
+                m["message"]
+            );
+        }
+        let hit = is_rate_limit_hit_sdk_message(&with_synthetic_model(m["message"].clone()));
         if json!(hit) != m["hit"] {
             wrong.push(format!("{} -> TS {}", m["message"], m["hit"]));
         }
@@ -270,9 +294,27 @@ async fn auto_rotate_matches_ts() {
         let cwd = Path::new(&e.root).join("rotate").join(i.to_string());
         std::fs::create_dir_all(&cwd).unwrap();
         write_store(&sc["store"]);
+        let mut script = sc["script"].clone();
+        if let Some(steps) = script.get_mut("on_init").and_then(Value::as_array_mut) {
+            for st in steps.iter_mut() {
+                if let Some(t) = st.get("$text").and_then(Value::as_str)
+                    && claudius_core::account_pinning::matches_usage_limit_prefix(t)
+                {
+                    *st = json!({
+                        "type": "assistant",
+                        "message": {
+                            "model": "<synthetic>",
+                            "content": [{"type": "text", "text": t}]
+                        }
+                    });
+                } else {
+                    *st = with_synthetic_model(st.clone());
+                }
+            }
+        }
         let base = HashMap::from([
             ("PATH".to_owned(), std::env::var("PATH").unwrap_or_default()),
-            ("FAKE_CLAUDE_SCRIPT".to_owned(), sc["script"].to_string()),
+            ("FAKE_CLAUDE_SCRIPT".to_owned(), script.to_string()),
         ]);
         let opts = SessionOptions {
             cwd: Some(cwd.display().to_string()),

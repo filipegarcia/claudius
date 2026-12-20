@@ -225,7 +225,7 @@ async fn wait_for(mut pred: impl FnMut() -> bool, ms: u64) -> bool {
 
 /// The recorder's `answer`: the resolve call the case's entry names, or
 /// `null` when it names none.
-fn answer(s: &Session, ev: &Value, a: &Value) -> Value {
+async fn answer(s: &Session, ev: &Value, a: &Value) -> Value {
     let id = ev["requestId"].as_str().unwrap();
     if let Some(d) = a.get("perm") {
         let d: PermissionDecision = serde_json::from_value(d.clone()).unwrap();
@@ -234,7 +234,7 @@ fn answer(s: &Session, ev: &Value, a: &Value) -> Value {
         json!(s.submit_ask_answer(id, answers.as_array().unwrap()))
     } else if let Some(d) = a.get("plan") {
         let d: PlanDecision = serde_json::from_value(d.clone()).unwrap();
-        json!(s.resolve_plan(id, d))
+        json!(s.resolve_plan(id, d).await)
     } else if let Some(d) = a.get("elicit") {
         json!(s.resolve_elicitation(id, d["action"].as_str().unwrap(), d.get("content").cloned()))
     } else {
@@ -262,7 +262,7 @@ fn cli_replies(log: &Path) -> Vec<String> {
 /// (S27b3: the replies land in either order).
 async fn answer_in_order(s: &Session, ev: &Value, a: &Value, log: &Path) -> Value {
     let before = cli_replies(log).len();
-    let got = answer(s, ev, a);
+    let got = answer(s, ev, a).await;
     if got == true {
         wait_for(|| cli_replies(log).len() > before, 10_000).await;
     }

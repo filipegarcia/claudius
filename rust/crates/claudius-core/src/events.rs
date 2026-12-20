@@ -455,6 +455,59 @@ pub fn select_tips(enabled: Option<bool>, over: Option<&Value>) -> Value {
     Value::Array(all)
 }
 
+// ──────────────────────────── spinnerVerbs ──────────────────────────────
+
+/// `normalizeSpinnerVerbs(setting)` (`lib/shared/spinner-verbs.ts`, CC 2.1.332):
+/// `{ verbs, includeDefault }` when `setting` is `{ mode: "append" | "replace",
+/// verbs: string[] }` with at least one non-empty trimmed verb; else `None`.
+pub fn normalize_spinner_verbs(setting: Option<&Value>) -> Option<Value> {
+    let obj = setting?.as_object()?;
+    let mode = obj.get("mode").and_then(Value::as_str)?;
+    if mode != "append" && mode != "replace" {
+        return None;
+    }
+    let verbs = obj.get("verbs").and_then(Value::as_array)?;
+    let clean: Vec<Value> = verbs
+        .iter()
+        .filter_map(Value::as_str)
+        .map(js::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| json!(s))
+        .collect();
+    if clean.is_empty() {
+        return None;
+    }
+    Some(json!({
+        "verbs": clean,
+        "includeDefault": mode == "append",
+    }))
+}
+
+/// `pickSpinnerVerb(spinnerVerbs, roll)`: pick a verb for `roll` in `[0, 1)`.
+/// `None` means the default `"Claude is working…"` line.
+pub fn pick_spinner_verb(spinner_verbs: Option<&Value>, roll: f64) -> Option<String> {
+    let obj = spinner_verbs?.as_object()?;
+    let verbs = obj.get("verbs").and_then(Value::as_array)?;
+    if verbs.is_empty() {
+        return None;
+    }
+    let include_default = obj.get("includeDefault") == Some(&Value::Bool(true));
+    let pool = verbs.len() + usize::from(include_default);
+    let raw = (roll * pool as f64).floor();
+    let i = if raw.is_nan() || raw <= 0.0 {
+        0
+    } else if raw >= (pool - 1) as f64 {
+        pool - 1
+    } else {
+        raw as usize
+    };
+    if i < verbs.len() {
+        verbs[i].as_str().map(str::to_owned)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -517,5 +570,48 @@ mod tests {
         );
         assert_eq!(t[0]["id"], json!("custom:y"));
         assert_eq!(t[1]["id"], json!("custom:0"));
+    }
+
+    #[test]
+    fn spinner_verbs_normalize_and_pick() {
+        assert_eq!(normalize_spinner_verbs(None), None);
+        assert_eq!(
+            normalize_spinner_verbs(Some(&json!({"mode": "bad", "verbs": ["a"]}))),
+            None
+        );
+        assert_eq!(
+            normalize_spinner_verbs(Some(&json!({"mode": "replace", "verbs": ["  ", 42]}))),
+            None
+        );
+        let append = normalize_spinner_verbs(Some(
+            &json!({"mode": "append", "verbs": [" Pondering ", "", "Brewing"]}),
+        ))
+        .unwrap();
+        assert_eq!(
+            append,
+            json!({"verbs": ["Pondering", "Brewing"], "includeDefault": true})
+        );
+        // Pool size 3: 0 -> Pondering, 1 -> Brewing, 2 -> None (default).
+        assert_eq!(
+            pick_spinner_verb(Some(&append), 0.0).as_deref(),
+            Some("Pondering")
+        );
+        assert_eq!(
+            pick_spinner_verb(Some(&append), 0.5).as_deref(),
+            Some("Brewing")
+        );
+        assert_eq!(pick_spinner_verb(Some(&append), 0.9), None);
+
+        let replace =
+            normalize_spinner_verbs(Some(&json!({"mode": "replace", "verbs": ["Cooking"]})))
+                .unwrap();
+        assert_eq!(
+            replace,
+            json!({"verbs": ["Cooking"], "includeDefault": false})
+        );
+        assert_eq!(
+            pick_spinner_verb(Some(&replace), 0.99).as_deref(),
+            Some("Cooking")
+        );
     }
 }

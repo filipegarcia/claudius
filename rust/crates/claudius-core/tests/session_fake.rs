@@ -343,12 +343,16 @@ async fn ask_and_plan_prompts() {
         .pop()
         .unwrap();
     assert_eq!(plan["plan"], "1. do it");
-    assert!(s.resolve_plan(
-        plan["requestId"].as_str().unwrap(),
-        PlanDecision::Accept {
-            edited_plan: Some("2. edited".into())
-        }
-    ));
+    assert!(
+        s.resolve_plan(
+            plan["requestId"].as_str().unwrap(),
+            PlanDecision::Accept {
+                edited_plan: Some("2. edited".into()),
+                mode: None,
+            }
+        )
+        .await
+    );
     let evs = until(&mut sub, |e| assistant_text(e).is_some()).await;
     assert!(
         evs.iter()
@@ -3607,7 +3611,7 @@ async fn rebuilds_in_place_keep_the_id_and_settings() {
     use claudius_core::session_manager::RecoverError;
     let f = fixture();
     assert!(matches!(
-        f.mgr.recover_in_place("nope", "a0", "p").await,
+        f.mgr.recover_in_place("nope", "a0", "p", None).await,
         Err(RecoverError::Gone)
     ));
     assert!(matches!(

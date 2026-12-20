@@ -293,17 +293,19 @@ impl SessionManager {
         self.inner.lock().unwrap().sessions.shift_remove(id);
     }
 
-    /// `recoverInPlace(id, { resumeAt, replayPrompt })`: rebuild a session
-    /// wedged by the thinking-block replay 400 under the same id (so open
-    /// tabs keep their URL and reconnect), resumed at `resume_at` so the
-    /// poisoned turn is dropped, then re-send `replay_prompt`. Capped at
-    /// [`MAX_THINKING_RECOVERY_ATTEMPTS`] in a row, so a turn that re-poisons
-    /// on replay surfaces instead of looping.
+    /// `recoverInPlace(id, { resumeAt, replayPrompt, reminder })`: rebuild a
+    /// session wedged by the thinking-block replay 400 under the same id (so
+    /// open tabs keep their URL and reconnect), resumed at `resume_at` so the
+    /// poisoned turn is dropped, then re-send `replay_prompt` (with an optional
+    /// next-turn reminder listing the dropped turn's tool calls, CC 2.1.349).
+    /// Capped at [`MAX_THINKING_RECOVERY_ATTEMPTS`] in a row, so a turn that
+    /// re-poisons on replay surfaces instead of looping.
     pub async fn recover_in_place(
         self: &Arc<Self>,
         id: &str,
         resume_at: &str,
         replay_prompt: &str,
+        reminder: Option<&str>,
     ) -> Result<(), RecoverError> {
         let Some(carry) = self.get(id).map(|s| s.rebuild_options()) else {
             return Err(RecoverError::Gone);
@@ -327,6 +329,12 @@ impl SessionManager {
                 ..carry
             })
             .await?;
+        // CC 2.1.349: queue the "may have run already" note on the NEW instance
+        // before re-sending the prompt so send_input drains it onto the queued
+        // content only (never the visible echo).
+        if let Some(body) = reminder {
+            session.queue_reminder(body);
+        }
         session.send_input(replay_prompt, &[], SendOptions::default());
         Ok(())
     }

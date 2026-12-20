@@ -1605,6 +1605,20 @@ fn bind_restrictive(admin: &mut Map<String, Value>, tiers: &[Map<String, Value>]
     }
 }
 
+/// `iv`: the admin tier from `Bc` + `by` over the MDM and file tiers, keeping
+/// all validated/raw keys (not projected to [`MANAGED_KEYS`]). Used by
+/// consumers that read keys outside `MANAGED_KEYS` (e.g.
+/// `allowManagedPermissionRulesOnly`, `spinnerVerbs`).
+pub fn resolve_raw(os: &OsPolicy, file: &Tier) -> Option<Map<String, Value>> {
+    if let Some((admin, _)) = resolve_tiers_opt_keys(&os.mdm, os.mdm_origin, file, None) {
+        return Some(admin);
+    }
+    if os.mdm.policy_content || file.policy_content {
+        return None;
+    }
+    os.hkcu.as_ref().filter(|h| !h.is_empty()).cloned()
+}
+
 /// `iv`: the admin tier from `Bc` + `by` over the MDM and file tiers. With
 /// no admin tier, HKCU stands in, unless some tier had policy content that
 /// didn't survive (`ki`: the admin is then `{}`, an empty source).
@@ -1614,8 +1628,10 @@ pub fn resolve(os: &OsPolicy, file: &Tier) -> Option<ManagedSource> {
 
 /// [`resolve`] projected to an explicit key list (e.g. `["enabledPlugins"]`).
 fn resolve_with_keys(os: &OsPolicy, file: &Tier, keys: &[&str]) -> Option<ManagedSource> {
-    if let Some(admin) = resolve_tiers_with_keys(&os.mdm, os.mdm_origin, file, keys) {
-        return Some(admin);
+    if let Some((settings, origin)) =
+        resolve_tiers_opt_keys(&os.mdm, os.mdm_origin, file, Some(keys))
+    {
+        return Some(ManagedSource { settings, origin });
     }
     if os.mdm.policy_content || file.policy_content {
         return None;
@@ -1628,12 +1644,12 @@ fn resolve_with_keys(os: &OsPolicy, file: &Tier, keys: &[&str]) -> Option<Manage
 }
 
 /// `Bc` + `by` over the MDM and file tiers: `None` when neither has content.
-fn resolve_tiers_with_keys(
+fn resolve_tiers_opt_keys(
     mdm: &Tier,
     mdm_origin: &'static str,
     file: &Tier,
-    keys: &[&str],
-) -> Option<ManagedSource> {
+    keys: Option<&[&str]>,
+) -> Option<(Map<String, Value>, &'static str)> {
     let mdm_content = mdm.content();
     let file_content = file.content();
     let mdm_primary = mdm_content.is_some() && rank(mdm) >= rank(file);
@@ -1647,11 +1663,15 @@ fn resolve_tiers_with_keys(
     let tiers: Vec<Map<String, Value>> = [mdm_content.filter(|_| mdm_primary), file_content, loser]
         .into_iter()
         .flatten()
-        .map(|s| project_keys(s, keys))
+        .map(|s| match keys {
+            Some(k) => project_keys(s, k),
+            None => s.clone(),
+        })
         .collect();
     let primary = tiers.first()?;
     let merge = behavior == Some("merge") && tiers.len() >= 2;
     let losers = usize::from(loser.is_some());
+    let bind_avail = keys.is_none_or(|k| k.contains(&"availableModelsMatch"));
     let mut admin = primary.clone();
     if merge {
         let mut merged = Map::new();
@@ -1660,19 +1680,20 @@ fn resolve_tiers_with_keys(
         }
         merge_map(&mut merged, primary.clone(), true);
         admin = merged;
-        if keys.contains(&"availableModelsMatch") {
+        if bind_avail {
             bind_restrictive(&mut admin, &tiers);
         }
-    } else if losers > 0 && keys.contains(&"availableModelsMatch") {
+    } else if losers > 0 && bind_avail {
         let bound: Vec<Map<String, Value>> = std::iter::once(primary.clone())
             .chain(tiers[tiers.len() - losers..].iter().cloned())
             .collect();
         bind_restrictive(&mut admin, &bound);
     }
-    Some(ManagedSource {
-        settings: project_keys(&admin, keys),
-        origin: if mdm_primary { mdm_origin } else { "file" },
-    })
+    let settings = match keys {
+        Some(k) => project_keys(&admin, k),
+        None => admin,
+    };
+    Some((settings, if mdm_primary { mdm_origin } else { "file" }))
 }
 
 /// `UZe`/`Ay` text → document. A leading BOM is stripped. Text that isn't a
@@ -1741,6 +1762,13 @@ fn clamp_overflowing_numbers(text: &str) -> String {
 fn resolve_managed() -> Option<ManagedSource> {
     let os = os_policy();
     resolve(&os, &file_tier(&os, &managed_dir(), wsl_windows_dir()))
+}
+
+/// The full (unprojected) managed settings map for the real OS policy in force
+/// and the file tier in [`managed_dir`].
+pub fn resolve_managed_raw() -> Option<Map<String, Value>> {
+    let os = os_policy();
+    resolve_raw(&os, &file_tier(&os, &managed_dir(), wsl_windows_dir()))
 }
 
 /// 0.3.327 `resolveSettings().machinePolicy.didNotLoad` (`O7`): the kinds of

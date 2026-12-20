@@ -135,17 +135,26 @@ pub fn suggested_rules(suggestions: Option<&Value>) -> Vec<Value> {
         .collect()
 }
 
+/// Optional server-derived annotations attached to a `permission_request`
+/// event (CC 2.1.301 / 2.1.329 / 2.1.331 / 2.1.336).
+#[derive(Clone, Debug, Default)]
+pub struct PermissionEventExtras {
+    pub mcp_server: Option<Value>,
+    pub hook_ask: Option<Value>,
+    pub safety_reason: Option<String>,
+    pub worktree_removal: Option<Value>,
+    pub managed_rules_only: bool,
+}
+
 /// The `permission_request` `canUseTool` broadcasts. `raw` is the
-/// `can_use_tool` request; `mcp_server` the SDK's `{ name, source }` copy of
-/// a truthy `mcp_server`; `hook_ask` the CC 2.1.301
-/// [`crate::hook_ask::hook_ask`] marker, kept in the event so the reconnect
-/// re-emit and `/pending-prompts` carry it too.
+/// `can_use_tool` request; `extras` carries the server-computed annotations,
+/// kept in the event so the reconnect re-emit and `/pending-prompts` carry
+/// them too.
 pub fn permission_event(
     request_id: &str,
     tool_name: &str,
     raw: &Value,
-    mcp_server: Option<Value>,
-    hook_ask: Option<Value>,
+    extras: PermissionEventExtras,
 ) -> Value {
     let field = |k: &str| js::prop(Some(raw), k).cloned();
     let mut m = Map::new();
@@ -164,8 +173,23 @@ pub fn permission_event(
         "suppressAlwaysAllowRule",
         field("suppress_always_allow_rule"),
     );
-    put(&mut m, "mcpServer", mcp_server);
-    put(&mut m, "hookAsk", hook_ask);
+    if raw.get("auto_mode_unchecked") == Some(&Value::Bool(true)) {
+        m.insert("autoModeUnchecked".into(), json!(true));
+    }
+    if raw.get("non_blocking") == Some(&Value::Bool(true)) {
+        m.insert("nonBlocking".into(), json!(true));
+    }
+    put(&mut m, "mcpServer", extras.mcp_server);
+    put(&mut m, "hookAsk", extras.hook_ask);
+    put(
+        &mut m,
+        "safetyReason",
+        extras.safety_reason.map(Value::String),
+    );
+    put(&mut m, "worktreeRemoval", extras.worktree_removal);
+    if extras.managed_rules_only {
+        m.insert("managedRulesOnly".into(), json!(true));
+    }
     m.insert(
         "suggestedRules".into(),
         Value::Array(suggested_rules(js::prop(

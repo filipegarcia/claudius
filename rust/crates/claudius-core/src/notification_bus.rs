@@ -354,16 +354,26 @@ pub fn map_event_to_kind(
         request_id,
     };
     Ok(Some(match ty {
-        Some("permission_request") => mapped(
-            "permission_request",
-            "Claude needs permission",
-            match nullish(field("title")) {
-                Some(t) => Some(t.clone()),
-                None => field("toolName").cloned(),
-            },
-            Some(pick(&["toolName", "toolUseId"])),
-            request_id(),
-        ),
+        Some("permission_request") => {
+            // CC 2.1.347 — a non-blocking ask (an action auto mode blocked,
+            // offered after Claude finished without it): Claude doesn't need
+            // anything to carry on, so don't say it does.
+            let title = if field("nonBlocking").is_some_and(js::truthy) {
+                "Auto mode blocked an action"
+            } else {
+                "Claude needs permission"
+            };
+            mapped(
+                "permission_request",
+                title,
+                match nullish(field("title")) {
+                    Some(t) => Some(t.clone()),
+                    None => field("toolName").cloned(),
+                },
+                Some(pick(&["toolName", "toolUseId"])),
+                request_id(),
+            )
+        }
         Some("mcp_elicitation_request") => {
             let server = js::to_string(field("serverName"));
             let title = if string_is(field("mode"), "url") {

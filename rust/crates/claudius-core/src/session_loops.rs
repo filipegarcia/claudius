@@ -57,6 +57,9 @@ pub struct SessionLoop {
     /// quiet tick and the quiet ones it superseded (0 when not `noop`).
     pub noop: bool,
     pub noop_streak: u64,
+    /// CC 2.1.330 — armed by a message copied from the source session of a
+    /// fork (`forkedFrom`). Shown muted, never counted as armed.
+    pub inherited: bool,
     pub cancelled: bool,
 }
 
@@ -86,6 +89,9 @@ impl SessionLoop {
         if self.noop {
             m.insert("noop".into(), json!(true));
             m.insert("noopStreak".into(), json!(self.noop_streak));
+        }
+        if self.inherited {
+            m.insert("inherited".into(), json!(true));
         }
         if let Some(n) = self.next_fire_at {
             m.insert("nextFireAt".into(), js_num(n));
@@ -132,6 +138,13 @@ pub fn read_ended_loop_wakeup(tool_use_result: Option<&Value>) -> bool {
         .and_then(Value::as_object)
         .and_then(|o| o.get("endedLoopWakeup"))
         == Some(&Value::Bool(true))
+}
+
+/// `isForkedCopy(msg)` (`lib/shared/session-loops.ts`, CC 2.1.330): true for
+/// a replayed message the server marked as copied from the source session of a
+/// fork (`forkedFrom` is an object); loops it arms are `inherited`.
+pub fn is_forked_copy(msg: &Value) -> bool {
+    msg.get("forkedFrom").is_some_and(Value::is_object)
 }
 
 /// `isScheduleWakeupStop`: a strict `stop: true`.
@@ -295,6 +308,7 @@ impl LoopTracker {
         };
         match mtype {
             Some("assistant") => {
+                let inherited = is_forked_copy(message);
                 for block in content {
                     if block.get("type").and_then(Value::as_str) != Some("tool_use") {
                         continue;
@@ -328,6 +342,7 @@ impl LoopTracker {
                                     next_fire_at: None,
                                     noop: false,
                                     noop_streak: 0,
+                                    inherited,
                                     cancelled: false,
                                 },
                             );
@@ -396,6 +411,7 @@ impl LoopTracker {
                                     next_fire_at: None,
                                     noop,
                                     noop_streak: if noop { streak } else { 0 },
+                                    inherited,
                                     cancelled: false,
                                 },
                             );

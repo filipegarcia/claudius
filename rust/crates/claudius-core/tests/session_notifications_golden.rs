@@ -293,7 +293,7 @@ async fn session_bus_calls_match_the_ts_recording() {
                         s.submit_ask_answer(rid, a.as_array().unwrap())
                     } else if let Some(p) = d.get("plan") {
                         let dec: PlanDecision = serde_json::from_value(p.clone()).unwrap();
-                        s.resolve_plan(rid, dec)
+                        s.resolve_plan(rid, dec).await
                     } else {
                         let el = &d["elicit"];
                         let content = el.get("content").cloned();

@@ -22,10 +22,10 @@ use crate::js_string;
 pub const HOOK_ASK_REASON_MAX: usize = 600;
 
 /// `stripAnsi(text)`: `text.replace(ANSI_RE, "")` with
-/// `/\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]/g`
-/// (CSI sequences such as colours and cursor moves, OSC sequences such as
-/// titles and links ended by BEL or ST, and the two-character escapes),
-/// ported by hand.
+/// `/\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]|\u001b[ -/]*[0-~]/g`
+/// (CSI sequences, OSC sequences ended by BEL or ST, two-character Fe escapes,
+/// and nF/Fp/Fs sequences with optional intermediates such as `ESC ( B`,
+/// `ESC 7`, `ESC =`), ported by hand.
 pub fn strip_ansi(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -71,7 +71,32 @@ fn ansi_end(c: &[char], i: usize) -> Option<usize> {
             _ => {}
         }
     }
-    matches!(at(i + 1), Some('@'..='Z' | '\\'..='_')).then_some(i + 2)
+    if matches!(at(i + 1), Some('@'..='Z' | '\\'..='_')) {
+        return Some(i + 2);
+    }
+    // nF/Fp/Fs escapes with optional intermediates (`ESC ( B`, `ESC 7`, `ESC =`).
+    let mut j = i + 1;
+    while matches!(at(j), Some(' '..='/')) {
+        j += 1;
+    }
+    matches!(at(j), Some('0'..='~')).then_some(j + 1)
+}
+
+fn clean_and_cap(decision_reason: Option<&str>) -> Option<String> {
+    let stripped = strip_ansi(decision_reason.unwrap_or(""));
+    let clean = js::trim(&stripped);
+    if clean.is_empty() {
+        return None;
+    }
+    let units = js_string::units(clean);
+    if units.len() > HOOK_ASK_REASON_MAX {
+        Some(format!(
+            "{}\u{2026}",
+            js_string::from_units(&units[..HOOK_ASK_REASON_MAX - 1])
+        ))
+    } else {
+        Some(clean.to_owned())
+    }
 }
 
 /// `hookAsk(decisionReason, decisionReasonType)`: `{ reason? }` when a hook
@@ -85,21 +110,56 @@ pub fn hook_ask(
     if decision_reason_type != Some("hook") {
         return None;
     }
-    let stripped = strip_ansi(decision_reason.unwrap_or(""));
-    let clean = js::trim(&stripped);
-    if clean.is_empty() {
+    match clean_and_cap(decision_reason) {
+        Some(reason) => Some(json!({ "reason": reason })),
+        None => Some(Value::Object(Map::new())),
+    }
+}
+
+/// `safetyAskReason(decisionReason, decisionReasonType)` (CC 2.1.329):
+/// the engine's explanation for a safety-check ask (`"safetyCheck"` or
+/// `"subcommandResults"`), ANSI-stripped and length-capped, else `None`.
+/// Display only — never feeds a permission decision.
+pub fn safety_ask_reason(
+    decision_reason: Option<&str>,
+    decision_reason_type: Option<&str>,
+) -> Option<String> {
+    if !matches!(
+        decision_reason_type,
+        Some("safetyCheck" | "subcommandResults")
+    ) {
+        return None;
+    }
+    clean_and_cap(decision_reason)
+}
+
+/// `worktreeRemovalAsk(toolName, input, decisionReason, decisionReasonType)`
+/// (CC 2.1.336): `{ reason? }` when `ExitWorktree` is removing a worktree with
+/// `discard_changes: true`, else `None`. Quotes `decisionReason` when
+/// `decisionReasonType == "other"`, ANSI-stripped and length-capped. Display
+/// only.
+pub fn worktree_removal_ask(
+    tool_name: &str,
+    input: &Value,
+    decision_reason: Option<&str>,
+    decision_reason_type: Option<&str>,
+) -> Option<Value> {
+    if tool_name != "ExitWorktree" {
+        return None;
+    }
+    let obj = input.as_object()?;
+    if obj.get("action").and_then(Value::as_str) != Some("remove")
+        || obj.get("discard_changes") != Some(&Value::Bool(true))
+    {
+        return None;
+    }
+    if decision_reason_type != Some("other") {
         return Some(Value::Object(Map::new()));
     }
-    let units = js_string::units(clean);
-    let reason = if units.len() > HOOK_ASK_REASON_MAX {
-        format!(
-            "{}\u{2026}",
-            js_string::from_units(&units[..HOOK_ASK_REASON_MAX - 1])
-        )
-    } else {
-        clean.to_owned()
-    };
-    Some(json!({ "reason": reason }))
+    match clean_and_cap(decision_reason) {
+        Some(reason) => Some(json!({ "reason": reason })),
+        None => Some(Value::Object(Map::new())),
+    }
 }
 
 #[cfg(test)]
@@ -138,10 +198,12 @@ mod tests {
     fn strip_ansi_follows_ansi_re() {
         assert_eq!(strip_ansi("\u{1b}[1;31mred\u{1b}[0m"), "red");
         assert_eq!(strip_ansi("\u{1b}]8;;u\u{7}l\u{1b}]8;;\u{1b}\\"), "l");
-        // An OSC without its BEL / ST: only the two-character `ESC ]` goes.
-        assert_eq!(strip_ansi("\u{1b}]x\u{1b}y"), "x\u{1b}y");
-        // A CSI with no final byte isn't one; the `ESC M` after it is.
-        assert_eq!(strip_ansi("\u{1b}[\u{1b}M"), "\u{1b}[");
+        // An OSC without its BEL / ST: `ESC ]` goes (Fe), `ESC y` goes (Fs).
+        assert_eq!(strip_ansi("\u{1b}]x\u{1b}y"), "x");
+        // A CSI with no final byte matches `ESC [` via nF/Fp/Fs; `ESC M` is Fe.
+        assert_eq!(strip_ansi("\u{1b}[\u{1b}M"), "");
+        // CC 2.1.337: `tput sgr0` (`ESC ( B ESC [ m`), `ESC 7`, `ESC =`.
+        assert_eq!(strip_ansi("\u{1b}(B\u{1b}[mhello\u{1b}7\u{1b}="), "hello");
     }
 
     #[test]
@@ -151,9 +213,80 @@ mod tests {
         assert_eq!(strip_ansi("a\u{1b}[1 qb"), "ab");
         assert_eq!(strip_ansi("a\u{1b}[0/@b"), "ab");
         assert_eq!(strip_ansi("a\u{1b}[2~b"), "ab");
-        // Two-character escapes: 0x40-0x5A and 0x5C-0x5F, not `[` or 0x60.
+        // Two-character Fe and nF/Fp/Fs escapes (0x30-0x7E).
         assert_eq!(strip_ansi("a\u{1b}@\u{1b}Z\u{1b}\\\u{1b}_b"), "ab");
-        assert_eq!(strip_ansi("a\u{1b}`b"), "a\u{1b}`b");
+        assert_eq!(strip_ansi("a\u{1b}`b"), "ab");
+        // A bare trailing ESC (no following byte) is kept.
+        assert_eq!(strip_ansi("a\u{1b}"), "a\u{1b}");
+    }
+
+    #[test]
+    fn safety_ask_reason_extracts_and_cleans_only_safety_types() {
+        assert_eq!(
+            safety_ask_reason(Some("sensitive path"), Some("safetyCheck")),
+            Some("sensitive path".into())
+        );
+        assert_eq!(
+            safety_ask_reason(
+                Some("\u{1b}[31mdangerous rm\u{1b}[0m "),
+                Some("subcommandResults")
+            ),
+            Some("dangerous rm".into())
+        );
+        assert_eq!(safety_ask_reason(Some("hook reason"), Some("hook")), None);
+        assert_eq!(safety_ask_reason(Some("other"), Some("other")), None);
+        assert_eq!(safety_ask_reason(Some("   "), Some("safetyCheck")), None);
+        assert_eq!(safety_ask_reason(None, Some("safetyCheck")), None);
+        let long = "z".repeat(700);
+        let capped = safety_ask_reason(Some(&long), Some("safetyCheck")).unwrap();
+        assert_eq!(js_string::len16(&capped), HOOK_ASK_REASON_MAX);
+        assert!(capped.ends_with('\u{2026}'));
+    }
+
+    #[test]
+    fn worktree_removal_ask_requires_exit_worktree_remove_discard_changes() {
+        let remove_discard = json!({"action": "remove", "discard_changes": true});
+        assert_eq!(
+            worktree_removal_ask(
+                "ExitWorktree",
+                &remove_discard,
+                Some("3 uncommitted files"),
+                Some("other")
+            ),
+            Some(json!({"reason": "3 uncommitted files"}))
+        );
+        // Non-"other" reason type or empty reason still returns `{}` so the card warns.
+        assert_eq!(
+            worktree_removal_ask("ExitWorktree", &remove_discard, Some("x"), Some("rule")),
+            Some(json!({}))
+        );
+        assert_eq!(
+            worktree_removal_ask("ExitWorktree", &remove_discard, Some("  "), Some("other")),
+            Some(json!({}))
+        );
+        // Without discard_changes: true, or action != "remove", or other tool -> None.
+        assert_eq!(
+            worktree_removal_ask(
+                "ExitWorktree",
+                &json!({"action": "remove"}),
+                Some("x"),
+                Some("other")
+            ),
+            None
+        );
+        assert_eq!(
+            worktree_removal_ask(
+                "ExitWorktree",
+                &json!({"action": "keep", "discard_changes": true}),
+                Some("x"),
+                Some("other")
+            ),
+            None
+        );
+        assert_eq!(
+            worktree_removal_ask("Bash", &remove_discard, Some("x"), Some("other")),
+            None
+        );
     }
 
     #[test]

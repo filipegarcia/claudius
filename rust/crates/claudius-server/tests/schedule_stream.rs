@@ -87,6 +87,7 @@ fn a_loop(kind: &str, id: &str, started_at: i64, delay_seconds: Option<f64>) -> 
         next_fire_at: None,
         noop: false,
         noop_streak: 0,
+        inherited: false,
         cancelled: false,
     }
 }

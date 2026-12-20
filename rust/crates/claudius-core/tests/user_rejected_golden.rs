@@ -131,7 +131,7 @@ async fn wait_for(mut pred: impl FnMut() -> bool, ms: u64) -> bool {
 }
 
 /// The recorder's `answer`.
-fn answer(s: &Session, ev: &Value, a: &Value) -> bool {
+async fn answer(s: &Session, ev: &Value, a: &Value) -> bool {
     let id = ev["requestId"].as_str().unwrap();
     if let Some(d) = a.get("perm") {
         s.resolve_permission(
@@ -145,6 +145,7 @@ fn answer(s: &Session, ev: &Value, a: &Value) -> bool {
             id,
             serde_json::from_value::<PlanDecision>(d.clone()).unwrap(),
         )
+        .await
     } else {
         panic!("unknown answer {a}")
     }
@@ -227,7 +228,7 @@ async fn run(i: usize, case: &Value) -> Map<String, Value> {
         let a = answers
             .get(k)
             .unwrap_or_else(|| panic!("{name}: prompt {k} has no answer"));
-        assert!(answer(&s, &ev, a), "{name}: answer {k} was refused");
+        assert!(answer(&s, &ev, a).await, "{name}: answer {k} was refused");
         k += 1;
     }
     // As long as the recorder waits for its fire-and-forget task writes.

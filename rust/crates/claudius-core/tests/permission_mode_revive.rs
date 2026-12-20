@@ -258,12 +258,16 @@ async fn accepting_a_plan_records_accept_edits_with_the_prior_plan() {
     let (s, mut sub) = f.started("rev-plan", "plan").await;
     let req = plan_request(&s, &mut sub).await;
     let t0 = now_ms();
-    assert!(s.resolve_plan(
-        &req,
-        PlanDecision::Accept {
-            edited_plan: Some("2. edited".into())
-        }
-    ));
+    assert!(
+        s.resolve_plan(
+            &req,
+            PlanDecision::Accept {
+                edited_plan: Some("2. edited".into()),
+                mode: None,
+            }
+        )
+        .await
+    );
     let t1 = now_ms();
     assert_eq!(s.permission_mode(), "acceptEdits");
     assert_recorded(f.record("rev-plan"), "acceptEdits", t0, t1);
@@ -282,7 +286,10 @@ async fn a_rejected_plan_records_no_mode() {
     let f = fixture(None);
     let (s, mut sub) = f.started("rev-reject", "plan").await;
     let req = plan_request(&s, &mut sub).await;
-    assert!(s.resolve_plan(&req, PlanDecision::Reject { message: None }));
+    assert!(
+        s.resolve_plan(&req, PlanDecision::Reject { message: None })
+            .await
+    );
     assert_eq!(f.bag("rev-reject")["priorPlan"], "1. do it");
     assert_eq!(f.record("rev-reject"), None);
     f.mgr.remove(&s.id).await;
@@ -300,7 +307,16 @@ async fn a_switch_overtaken_by_plan_acceptance_records_accept_edits() {
         tokio::spawn(async move { s.set_permission_mode("plan", false).await })
     };
     eventually(|| f.switch_sent()).await;
-    assert!(s.resolve_plan(&req, PlanDecision::Accept { edited_plan: None }));
+    assert!(
+        s.resolve_plan(
+            &req,
+            PlanDecision::Accept {
+                edited_plan: None,
+                mode: None,
+            }
+        )
+        .await
+    );
     tokio::time::timeout(DEADLINE, switching)
         .await
         .expect("switch timeout")
@@ -434,7 +450,16 @@ async fn a_revive_after_an_accepted_plan_leaves_plan() {
     let f = fixture(None);
     let (s, mut sub) = f.started("rev-accepted", "plan").await;
     let req = plan_request(&s, &mut sub).await;
-    assert!(s.resolve_plan(&req, PlanDecision::Accept { edited_plan: None }));
+    assert!(
+        s.resolve_plan(
+            &req,
+            PlanDecision::Accept {
+                edited_plan: None,
+                mode: None,
+            }
+        )
+        .await
+    );
     f.mgr.remove(&s.id).await;
     // The last prompt was sent in plan mode, before the acceptance.
     f.transcript("rev-accepted", "plan", now_ms() - 60_000);

@@ -24,7 +24,9 @@ pub fn is_loop_armed(l: &SessionLoop, now: i64) -> bool {
 
 /// [`is_loop_armed`] with the cron resolved in `zone`.
 pub fn is_loop_armed_in(l: &SessionLoop, now: i64, zone: Zone) -> bool {
-    if l.cancelled {
+    // CC 2.1.330 — a loop copied in from a fork's source session lives in
+    // that source session, not this one, so it never keeps the fork alive.
+    if l.cancelled || l.inherited {
         return false;
     }
     if l.kind == LoopKind::Wakeup {

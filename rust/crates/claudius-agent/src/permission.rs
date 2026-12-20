@@ -23,6 +23,11 @@ pub struct ToolPermissionContext {
     pub description: Option<String>,
     pub default_to_no: Option<bool>,
     pub suppress_always_allow_rule: Option<bool>,
+    /// SDK 0.3.339 — `auto_mode_unchecked`, when a boolean.
+    pub auto_mode_unchecked: Option<bool>,
+    /// CC 2.1.347 — `non_blocking`, when `true` (an action auto mode blocked,
+    /// offered after the turn ended).
+    pub non_blocking: Option<bool>,
     /// `{ name, source }` for `mcp__*` tools: the SDK copies just those two
     /// keys off any truthy `mcp_server` (so a non-object gives `{}`).
     pub mcp_server: Option<Value>,
@@ -90,6 +95,8 @@ impl ToolPermissionContext {
             description: s("description"),
             default_to_no: b("default_to_no"),
             suppress_always_allow_rule: b("suppress_always_allow_rule"),
+            auto_mode_unchecked: b("auto_mode_unchecked"),
+            non_blocking: b("non_blocking"),
             mcp_server: truthy("mcp_server")
                 .map(|v| pick(v, &[("name", "name"), ("source", "source")])),
             decision_reason_type: s("decision_reason_type"),
@@ -126,10 +133,16 @@ pub enum PermissionResult {
         updated_input: Option<Value>,
         /// `PermissionUpdate[]`, e.g. `{type:"addRules", behavior:"allow", rules, destination}`.
         updated_permissions: Option<Vec<Value>>,
+        /// SDK 0.3.336 — `decisionClassification` (e.g. `"config"` for
+        /// host-decided non-interactive allow/deny answers).
+        decision_classification: Option<String>,
     },
     Deny {
         message: String,
         interrupt: bool,
+        /// SDK 0.3.336 — `decisionClassification` (e.g. `"config"` for
+        /// host-decided non-interactive allow/deny answers).
+        decision_classification: Option<String>,
     },
 }
 
@@ -138,12 +151,37 @@ impl PermissionResult {
         PermissionResult::Allow {
             updated_input: Some(input),
             updated_permissions: None,
+            decision_classification: None,
         }
     }
     pub fn deny(message: impl Into<String>) -> Self {
         PermissionResult::Deny {
             message: message.into(),
             interrupt: false,
+            decision_classification: None,
+        }
+    }
+
+    /// SDK 0.3.336 — `hostDecided`: mark a permission answer the host decided
+    /// by itself (`decisionClassification: "config"`) with nobody asked.
+    pub fn host_decided(self) -> Self {
+        match self {
+            PermissionResult::Allow {
+                updated_input,
+                updated_permissions,
+                ..
+            } => PermissionResult::Allow {
+                updated_input,
+                updated_permissions,
+                decision_classification: Some("config".into()),
+            },
+            PermissionResult::Deny {
+                message, interrupt, ..
+            } => PermissionResult::Deny {
+                message,
+                interrupt,
+                decision_classification: Some("config".into()),
+            },
         }
     }
 
@@ -154,6 +192,7 @@ impl PermissionResult {
             PermissionResult::Allow {
                 updated_input,
                 updated_permissions,
+                decision_classification,
             } => {
                 m.insert("behavior".into(), json!("allow"));
                 if let Some(i) = updated_input {
@@ -162,12 +201,22 @@ impl PermissionResult {
                 if let Some(p) = updated_permissions {
                     m.insert("updatedPermissions".into(), json!(p));
                 }
+                if let Some(c) = decision_classification {
+                    m.insert("decisionClassification".into(), json!(c));
+                }
             }
-            PermissionResult::Deny { message, interrupt } => {
+            PermissionResult::Deny {
+                message,
+                interrupt,
+                decision_classification,
+            } => {
                 m.insert("behavior".into(), json!("deny"));
                 m.insert("message".into(), json!(message));
                 if *interrupt {
                     m.insert("interrupt".into(), json!(true));
+                }
+                if let Some(c) = decision_classification {
+                    m.insert("decisionClassification".into(), json!(c));
                 }
             }
         }
