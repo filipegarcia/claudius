@@ -684,6 +684,10 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 
 ## Known gaps (parity debt)
 
+**Native keyboard scrolling and clamped text (2026-12-20)**
+- U22k2d1m1 inventories control sites with `cargo run --locked --manifest-path rust/scripts/scroller-audit/Cargo.toml`. At 4f5797c8, Memory has five keyboard scroller calls and Chat has two. The eight explicit negative Tab stops are in Assets, Community, Git, Overlays and Select. Of 612 pressable calls, 120 lack a visible wrapper on the same chain. Of 80 Input and Textarea constructors, 43 fall outside a visible `scroll::field`. The slider is wrapped. Review candidates in context before changing focus behavior. For example, Memory's create button gets its wrapper after a conditional closure. The audit cannot infer runtime ancestry or follow helper returns.
+- U36c2l1 measures all 32 C0 characters between digits in Chromium 147 with `node --test rust/scripts/clamp-c0.test.mjs` on macOS. Form feed spans 3.34375 CSS px in Geist 10 normal and zero in Geist Mono 10.5 pre-wrap. ESC and VT span 3.5 px in the latter context. Range edges round with placement. Whether to emulate these widths in the native clamp remains open.
+
 **Static UI (N05)**
 - Tested only against a hand-made fixture of N04's export; the real one (`bun run build:export`, N04) is checked by N05a (runbook step 2). The placeholders (`WS` / `SID` / `CUST`) are pinned on the TS side by `tests/unit/static-export-routes.test.ts`, which reads `static_ui.rs` and the fixture. The embedded bundle answers Range with a full 200; the disk backend sends no ETag (Last-Modified only). In static mode there is no HMR: use `--no-ui` with `next dev`.
 

@@ -35,6 +35,12 @@ The check is `cargo test -p claudius-app --test native_ui_status`, run from `rus
 
 Seeded on 2026-12-07 from the U21 research, then checked by U21c the same day. The check makes sure every named file and `::fn` exists. Every `covered`, `partial` and `gap` row was also read against its spec, and those rows name the test functions that do the asserting. A note saying "not checked as drawn" means the assertion is made on the model or a golden, not on the view. The `todo`, `backend` and `web-only` rows were checked against the spec's subject only.
 
+On 2026-12-20 the scoped Rust Chromium run passed all three tests in
+`cc-parity-2.1.199-hook-stderr` and `cc-parity-2.1.245-loops-breakdown`.
+U36c2l1 records all 64 C0 measurements in `scripts/clamp-c0.test.mjs`.
+U22k2d1m1 inventories keyboard focus candidates in `scripts/scroller-audit`.
+Both checks leave native coverage classifications unchanged.
+
 ## Chat banners and notices
 
 | spec | native test(s) | status | value | note |

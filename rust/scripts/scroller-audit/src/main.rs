@@ -1,0 +1,189 @@
+//! U22k2d1m1. Inventory source sites without building GPUI.
+//! Run cargo run --locked from this directory. The TSV includes wrapped sites
+//! as controls. Review candidates in context: this follows receiver chains,
+//! not bindings, helper returns, macro expansion or runtime containment.
+//! All cfg branches are included except plain #[cfg(test)] modules.
+use std::{collections::BTreeMap, fs, path::Path};
+use syn::{
+    Expr,
+    visit::{Visit, visit_expr},
+};
+
+#[derive(Default)]
+struct Audit {
+    wrapped: bool,
+    in_field: bool,
+    sites: Vec<(usize, String, &'static str)>,
+}
+
+impl Audit {
+    fn record(&mut self, id: &syn::Ident, status: &'static str) {
+        self.sites
+            .push((id.span().start().line, id.to_string(), status));
+    }
+
+    fn status(&self) -> &'static str {
+        if self.wrapped { "wrapped" } else { "review" }
+    }
+}
+
+impl<'ast> Visit<'ast> for Audit {
+    fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
+        if !module.attrs.iter().any(|a| {
+            a.path().is_ident("cfg") && a.parse_args::<syn::Ident>().is_ok_and(|id| id == "test")
+        }) {
+            syn::visit::visit_item_mod(self, module);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        let outer = self.wrapped;
+        let parent_field = self.in_field;
+        match expr {
+            Expr::MethodCall(call) => {
+                let id = &call.method;
+                match id.to_string().as_str() {
+                    "pressable" | "focusable" | "track_focus" => self.record(id, self.status()),
+                    "tab_stop" if matches!(call.args.first(), Some(Expr::Lit(l)) if matches!(&l.lit, syn::Lit::Bool(b) if !b.value)) => {
+                        self.record(id, "negative")
+                    }
+                    "keyboard_scroll" => self.record(id, "scroller"),
+                    "a11y"
+                    | "a11y_live"
+                    | "a11y_modal"
+                    | "a11y_disabled"
+                    | "a11y_busy"
+                    | "a11y_invalid"
+                    | "a11y_required"
+                    | "a11y_url"
+                    | "scroll_focus_into_view" => self.wrapped = true,
+                    _ => {}
+                }
+                self.visit_expr(&call.receiver);
+                // A wrapper on a parent says nothing about its children.
+                self.wrapped = false;
+                for arg in &call.args {
+                    self.visit_expr(arg);
+                }
+            }
+            Expr::Call(call) => {
+                self.wrapped = false;
+                if let Expr::Path(path) = call.func.as_ref() {
+                    let mut names = path.path.segments.iter().rev().map(|s| &s.ident);
+                    if let (Some(name), Some(owner)) = (names.next(), names.next()) {
+                        if name == "new"
+                            && matches!(
+                                owner.to_string().as_str(),
+                                "Input"
+                                    | "Textarea"
+                                    | "Slider"
+                                    | "Button"
+                                    | "Checkbox"
+                                    | "Switch"
+                                    | "Radio"
+                                    | "Select"
+                            )
+                        {
+                            self.record(owner, if self.in_field { "wrapped" } else { "review" });
+                        }
+                        // scroll::field often wraps a layout div containing the editor.
+                        self.in_field |= owner == "scroll" && name == "field";
+                        self.wrapped = owner == "A11yExtra" && name == "new";
+                    }
+                }
+                visit_expr(self, expr);
+            }
+            Expr::Paren(p) => self.visit_expr(&p.expr),
+            _ => {
+                self.wrapped = false;
+                visit_expr(self, expr);
+            }
+        }
+        self.wrapped = outer;
+        self.in_field = parent_field;
+    }
+}
+
+fn scan(path: &Path, files: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            scan(&entry.path(), files)?;
+        } else if entry.file_type()?.is_file()
+            && entry.path().extension().is_some_and(|ext| ext == "rs")
+        {
+            files.push(entry.path());
+        }
+    }
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/crates");
+    let mut files = vec![];
+    for entry in fs::read_dir(&root)? {
+        let src = entry?.path().join("src");
+        if src.is_dir() {
+            scan(&src, &mut files)?;
+        }
+    }
+    files.sort();
+    let mut counts = BTreeMap::new();
+    println!("file\tline\tcontrol\tstatus");
+    for path in files {
+        let file = syn::parse_file(&fs::read_to_string(&path)?)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut audit = Audit::default();
+        audit.visit_file(&file);
+        audit.sites.sort();
+        for (line, kind, status) in audit.sites {
+            println!(
+                "{}\t{line}\t{kind}\t{status}",
+                path.strip_prefix(&root)?.display()
+            );
+            *counts.entry((kind, status)).or_insert(0) += 1;
+        }
+    }
+    for ((kind, status), count) in counts {
+        eprintln!("{kind} {status} {count}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn statuses(source: &str) -> Vec<&'static str> {
+        let mut audit = Audit::default();
+        audit.visit_file(&syn::parse_file(source).unwrap());
+        audit.sites.into_iter().map(|s| s.2).collect()
+    }
+    #[test]
+    fn wrappers_do_not_cross_children_or_siblings() {
+        assert_eq!(
+            statuses(
+                "fn f(){ d.pressable().child(b.pressable()).a11y_disabled(true); c.pressable(); }"
+            ),
+            ["wrapped", "review", "review"]
+        );
+    }
+    #[test]
+    fn fields_and_negative_stops() {
+        assert_eq!(
+            statuses(
+                "fn f(){ scroll::field(div().child(compact::line(Input::new(s)).label(x))); Textarea::new(t); scroll::field(Slider::new(s)); b.tab_stop(false); c.tab_stop(true); }"
+            ),
+            ["wrapped", "review", "wrapped", "negative"]
+        );
+    }
+    #[test]
+    fn ignore_comments_strings_and_test_modules() {
+        assert_eq!(
+            statuses(
+                r#"#[cfg(test)] mod tests { fn f(){ d.pressable(); } }
+            fn f(){ /* b.tab_stop(false) */ let _ = "Input::new()"; d.keyboard_scroll(r); }"#
+            ),
+            ["scroller"]
+        );
+    }
+}
