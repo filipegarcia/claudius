@@ -2292,10 +2292,14 @@ fn system_row(
             if !shows {
                 return None;
             }
-            let tier = info
-                .rate_limit_type
-                .as_deref()
-                .map_or("limit", rate_limit_tier);
+            // CC 2.1.334 (`28bc9da5`): Pro and Enterprise call `seven_day_sonnet`
+            // "Weekly limit" rather than "Weekly Sonnet limit".
+            let tier = rate_limit::rate_limit_tier_label(
+                info.rate_limit_type.as_deref(),
+                opts.levers.subscription_type.as_deref(),
+                true,
+            )
+            .unwrap_or("limit");
             let pct = info.utilization.map(rate_limit_pct);
             let headline = match (status, pct) {
                 ("rejected", _) => format!("You've hit your {tier}"),
@@ -2390,19 +2394,6 @@ pub fn notification_color_tone(color: Option<&str>) -> Tone {
         Some("warning") => Tone::Amber,
         Some("error") => Tone::Red,
         _ => Tone::Muted,
-    }
-}
-
-/// `RATE_LIMIT_TYPE_LABEL[type] ?? "limit"`.
-fn rate_limit_tier(t: &str) -> &'static str {
-    match t {
-        "five_hour" => "5-hour limit",
-        "seven_day" => "Weekly limit",
-        "seven_day_opus" => "Weekly Opus limit",
-        "seven_day_sonnet" => "Weekly Sonnet limit",
-        "seven_day_overage_included" => "Weekly limit (overage incl.)",
-        "overage" => "Extra-usage limit",
-        _ => "limit",
     }
 }
 

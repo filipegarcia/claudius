@@ -166,6 +166,12 @@ fn the_sections_are_level_two_headings_and_the_rows_actions_are_named() {
     let mut app = app();
     let mut ui = open(&mut app, FixtureDoctorData::demo());
     heading(&ui.find("doctor-checks-heading"), 2, "Checks");
+    heading(
+        &ui.find("doctor-api-connectivity-heading"),
+        2,
+        "API connectivity",
+    );
+    heading(&ui.find("doctor-config-files-heading"), 2, "Config files");
     heading(&ui.find("doctor-prompt-audit-heading"), 2, "Prompt audit");
     let fix = ui.find("doctor-fix-projects-dir");
     control(&fix, Role::Button, "Fix");
@@ -198,7 +204,11 @@ fn a_fix_in_flight_is_a_disabled_button_out_of_the_tab_order() {
     ui.press("enter");
     assert_eq!(
         ui.data.calls(),
-        [Call::Report, Call::Fix("claude-dir".into())]
+        [
+            Call::Report,
+            Call::Connectivity,
+            Call::Fix("claude-dir".into())
+        ]
     );
     let busy = ui.find("doctor-fix-claude-dir");
     assert_eq!(
@@ -226,15 +236,32 @@ fn nth_stop(n: usize, key: &'static str) -> (Vec<DoctorEvent>, Vec<Call>) {
 
 #[test]
 fn tab_visits_the_controls_in_the_dom_s_order_and_enter_or_space_presses() {
-    let nav = |href: String| (vec![DoctorEvent::Navigate(href)], vec![Call::Report]);
+    let nav = |href: String| {
+        (
+            vec![DoctorEvent::Navigate(href)],
+            vec![Call::Report, Call::Connectivity],
+        )
+    };
     for key in ["enter", "space"] {
         // No stop yet: the key presses nothing.
-        assert_eq!(nth_stop(0, key), (vec![], vec![Call::Report]), "{key}");
+        assert_eq!(
+            nth_stop(0, key),
+            (vec![], vec![Call::Report, Call::Connectivity]),
+            "{key}"
+        );
         // page.tsx:111 Chat, :120 Re-run.
         assert_eq!(nth_stop(1, key), nav("/".into()), "{key}");
         assert_eq!(
             nth_stop(2, key),
-            (vec![], vec![Call::Report, Call::Report]),
+            (
+                vec![],
+                vec![
+                    Call::Report,
+                    Call::Connectivity,
+                    Call::Report,
+                    Call::Connectivity,
+                ]
+            ),
             "{key}"
         );
         // "Checks", row by row: the Fix, then the two links.
@@ -242,7 +269,13 @@ fn tab_visits_the_controls_in_the_dom_s_order_and_enter_or_space_presses() {
             nth_stop(3, key),
             (
                 vec![],
-                vec![Call::Report, Call::Fix("projects-dir".into()), Call::Report]
+                vec![
+                    Call::Report,
+                    Call::Connectivity,
+                    Call::Fix("projects-dir".into()),
+                    Call::Report,
+                    Call::Connectivity,
+                ]
             ),
             "{key}"
         );

@@ -83,6 +83,7 @@ fn full_facts() -> CostFacts {
                     "fiveHour".into(),
                     PlanUsageWindow {
                         utilization: Some(42.0),
+                        utilization_precise: None,
                         resets_at: Some("2026-12-18T18:00:00Z".into()),
                     },
                 ),
@@ -90,6 +91,7 @@ fn full_facts() -> CostFacts {
                     "sevenDay".into(),
                     PlanUsageWindow {
                         utilization: Some(78.0),
+                        utilization_precise: None,
                         resets_at: Some("2026-12-24T00:00:00Z".into()),
                     },
                 ),
@@ -97,6 +99,7 @@ fn full_facts() -> CostFacts {
             model_scoped: vec![ModelScopedWindow {
                 display_name: "Fable".into(),
                 utilization: Some(95.0),
+                utilization_precise: None,
                 resets_at: None,
             }],
             spend_limit: Some(SpendLimit {

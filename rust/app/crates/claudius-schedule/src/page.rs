@@ -61,8 +61,11 @@ pub enum Out {
     },
     /// `es.close()`.
     CloseStream,
-    /// `<Link href>` (the header's "Chat").
+    /// `<Link href>` (the header's "Chat", or a session loop's owning session).
     Navigate(String),
+    /// Finish a Back navigation that was held for the dirty-form confirm
+    /// (`useConfirmBackWhenDirty`, CC 2.1.334 `3e05f6df`).
+    GoBack,
 }
 
 /// A `window.confirm` the page is waiting on.
@@ -70,6 +73,8 @@ pub enum Out {
 pub enum Confirm {
     /// "Discard unsaved changes?" (page.tsx:80).
     Discard,
+    /// "Discard unsaved changes?" triggered by Back (`useConfirmBackWhenDirty`).
+    DiscardAndBack,
     /// "Delete this job and its run history?" (page.tsx:279).
     Delete(String),
 }
@@ -77,7 +82,7 @@ pub enum Confirm {
 impl Confirm {
     pub fn message(&self) -> &'static str {
         match self {
-            Confirm::Discard => "Discard unsaved changes?",
+            Confirm::Discard | Confirm::DiscardAndBack => "Discard unsaved changes?",
             Confirm::Delete(_) => "Delete this job and its run history?",
         }
     }
@@ -423,6 +428,18 @@ impl SchedulePage {
         self.close_form();
     }
 
+    /// CC 2.1.334 (`3e05f6df`, `useConfirmBackWhenDirty`): called when the user
+    /// triggers Back while on the Schedule page. If the new-job form is open
+    /// and dirty, opens the discard confirmation and returns `true` (holding
+    /// Back until the user confirms); otherwise returns `false`.
+    pub fn request_back(&mut self) -> bool {
+        if self.creating && self.form.as_ref().is_some_and(Form::dirty) {
+            self.confirm = Some(Confirm::DiscardAndBack);
+            return true;
+        }
+        false
+    }
+
     fn close_form(&mut self) {
         self.creating = false;
         self.form = None;
@@ -522,6 +539,10 @@ impl SchedulePage {
             Confirm::Discard => {
                 self.close_form();
                 Vec::new()
+            }
+            Confirm::DiscardAndBack => {
+                self.close_form();
+                vec![Out::GoBack]
             }
             Confirm::Delete(id) => vec![Out::Delete { id }],
         }
@@ -690,6 +711,14 @@ impl SchedulePage {
             session_id,
             loop_id,
         }]
+    }
+
+    /// A loop card (or its "in <session>" link) was clicked (`3a306cbe`):
+    /// navigate to `/?session=<encoded_session_id>`.
+    pub fn open_loop_session(&mut self, session_id: &str) -> Vec<Out> {
+        let encoded = claudius_core::js_string::encode_uri_component(session_id)
+            .unwrap_or_else(|| session_id.to_owned());
+        vec![Out::Navigate(format!("/?session={encoded}"))]
     }
 
     /// The cancel's answer: a failure drops the marker so it can be

@@ -4,7 +4,9 @@
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
-use claudius_doctor::data::{DoctorData, TransportDoctorData, read_fix, read_report, request};
+use claudius_doctor::data::{
+    DoctorData, TransportDoctorData, read_connectivity, read_fix, read_report, request,
+};
 use claudius_doctor::types::Status;
 use claudius_transport::{Request, Response, StreamResponse, Transport, TransportError};
 
@@ -24,6 +26,12 @@ fn the_requests() {
         ("GET", "/api/doctor", true)
     );
     assert!(r.headers.is_empty());
+    let c = request::connectivity();
+    assert_eq!(
+        (c.method.as_str(), c.url.as_str(), c.body.is_none()),
+        ("GET", "/api/doctor/connectivity", true)
+    );
+    assert!(c.headers.is_empty());
     let f = request::fix("projects-dir");
     assert_eq!(
         (f.method.as_str(), f.url.as_str()),
@@ -76,6 +84,24 @@ fn the_report_reads() {
     assert!(read_report(&res(200, "{}")).unwrap().is_some());
     // A BOM is dropped, as `res.json()` does.
     assert!(read_report(&res(200, "\u{feff}{}")).unwrap().is_some());
+}
+
+#[test]
+fn the_connectivity_reads() {
+    let c = read_connectivity(&res(
+        200,
+        r#"{"tested":true,"passed":true,"lines":["Reachable: HTTP 200 in 42 ms"]}"#,
+    ))
+    .unwrap()
+    .unwrap();
+    assert!(c.tested && c.passed);
+    assert_eq!(c.lines, ["Reachable: HTTP 200 in 42 ms"]);
+    assert_eq!(c.hint, None);
+    // Missing optional fields degrade cleanly.
+    let minimal = read_connectivity(&res(200, "{}")).unwrap().unwrap();
+    assert!(!minimal.tested && !minimal.passed && minimal.lines.is_empty());
+    assert_eq!(read_connectivity(&res(500, "")).unwrap_err(), "HTTP 500");
+    assert_eq!(read_connectivity(&res(200, "null")).unwrap(), None);
 }
 
 #[test]

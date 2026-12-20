@@ -28,15 +28,17 @@ use gpui_kit::{
 use super::OverlayEvent;
 use super::frame::Overlay;
 use super::style::{Colors, a, h, step, tagged, tooltip};
+use crate::data::OverlayData;
 use crate::diff::{
     Body, DiffModel, EMPTY, Fetch, LOADING, LOADING_DIFF, MAX_HEIGHT_VH, NOT_REPO, Pane, SUBTITLE,
-    TITLE, UNAVAILABLE, WIDTH,
+    TITLE, UNAVAILABLE, WIDTH, parse_git_diff_reply, parse_git_status_reply, parse_repos_reply,
 };
 use crate::frame::FrameProps;
 
 pub struct DiffOverlayView {
     model: DiffModel,
     git: Option<Arc<dyn GitData>>,
+    data: Option<Arc<dyn OverlayData>>,
     theme: ThemeName,
     colors: Colors,
     focus: FocusHandle,
@@ -46,7 +48,7 @@ impl EventEmitter<OverlayEvent> for DiffOverlayView {}
 
 impl DiffOverlayView {
     /// The overlay over `workspace_id`'s changes (`None`: "not available"),
-    /// opened under the session's refresh `token`.
+    /// opened under the session's refresh `token` (single-repo `GitData` only).
     pub fn new(
         workspace_id: Option<String>,
         token: &str,
@@ -54,10 +56,27 @@ impl DiffOverlayView {
         theme: ThemeName,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (model, fetches) = DiffModel::open(workspace_id, token);
+        Self::with_data(workspace_id, token, git, None, theme, cx)
+    }
+
+    /// The overlay over `workspace_id`'s changes, with `data` for multi-repo
+    /// discovery (`git/repos`) and repo-scoped status/diff fetches.
+    pub fn with_data(
+        workspace_id: Option<String>,
+        token: &str,
+        git: Option<Arc<dyn GitData>>,
+        data: Option<Arc<dyn OverlayData>>,
+        theme: ThemeName,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (mut model, fetches) = DiffModel::open(workspace_id, token);
+        if data.is_none() {
+            model.repos_settled = true;
+        }
         let mut v = DiffOverlayView {
             model,
             git,
+            data,
             theme,
             colors: Colors::of(theme),
             focus: cx.focus_handle(),
@@ -103,49 +122,132 @@ impl DiffOverlayView {
         self.start(fetches, cx);
     }
 
+    /// A repository tab's click (`DiffOverlay.tsx:334-336`).
+    pub fn pick_repo(&mut self, repo_id: &str, cx: &mut Context<Self>) {
+        let fetches = self.model.pick_repo(repo_id);
+        cx.notify();
+        self.start(fetches, cx);
+    }
+
     fn start(&mut self, fetches: Vec<Fetch>, cx: &mut Context<Self>) {
-        let Some(git) = self.git.clone() else {
-            return;
-        };
         for f in fetches {
             let t0 = Instant::now();
             match f {
-                Fetch::Status { ws, generation } => {
-                    let fut = git.status(&ws);
+                Fetch::Repos { ws, generation } => {
+                    let Some(data) = self.data.clone() else {
+                        continue;
+                    };
+                    let fut = data.git_repos(&ws);
                     cx.spawn(async move |this, cx| {
-                        let r = fut.await;
-                        let ms = t0.elapsed().as_secs_f64() * 1000.;
+                        let parsed = match fut.await {
+                            Ok(reply) => parse_repos_reply(&reply),
+                            Err(e) => Err(e),
+                        };
                         this.update(cx, |v, cx| {
-                            let (next, follow) = v.model.status_settled(generation, ms, r);
+                            let next = v.model.repos_settled(generation, parsed);
                             cx.notify();
                             v.start(next, cx);
-                            if let Some(delay) = follow {
-                                v.arm(true, generation, delay, cx);
-                            }
                         })
                         .ok();
                     })
                     .detach();
                 }
+                Fetch::Status {
+                    ws,
+                    repo,
+                    generation,
+                } => {
+                    if repo.is_some() || self.git.is_none() {
+                        let Some(data) = self.data.clone() else {
+                            continue;
+                        };
+                        let fut = data.git_status(&ws, repo.as_deref());
+                        cx.spawn(async move |this, cx| {
+                            let (r, http_status) = match fut.await {
+                                Ok(reply) => parse_git_status_reply(&reply),
+                                Err(e) => (Err(e), None),
+                            };
+                            let ms = t0.elapsed().as_secs_f64() * 1000.;
+                            this.update(cx, |v, cx| {
+                                let (next, follow) = v.model.status_settled_with_http(
+                                    generation,
+                                    ms,
+                                    r,
+                                    http_status,
+                                );
+                                cx.notify();
+                                v.start(next, cx);
+                                if let Some(delay) = follow {
+                                    v.arm(true, generation, delay, cx);
+                                }
+                            })
+                            .ok();
+                        })
+                        .detach();
+                    } else if let Some(git) = self.git.clone() {
+                        let fut = git.status(&ws);
+                        cx.spawn(async move |this, cx| {
+                            let r = fut.await;
+                            let ms = t0.elapsed().as_secs_f64() * 1000.;
+                            this.update(cx, |v, cx| {
+                                let (next, follow) = v.model.status_settled(generation, ms, r);
+                                cx.notify();
+                                v.start(next, cx);
+                                if let Some(delay) = follow {
+                                    v.arm(true, generation, delay, cx);
+                                }
+                            })
+                            .ok();
+                        })
+                        .detach();
+                    }
+                }
                 Fetch::Diff {
                     ws,
+                    repo,
                     sel,
                     generation,
                 } => {
-                    let fut = git.diff(&ws, &sel.path, sel.mode);
-                    cx.spawn(async move |this, cx| {
-                        let r = fut.await;
-                        let ms = t0.elapsed().as_secs_f64() * 1000.;
-                        this.update(cx, |v, cx| {
-                            let follow = v.model.diff_settled(generation, ms, r);
-                            cx.notify();
-                            if let Some(delay) = follow {
-                                v.arm(false, generation, delay, cx);
-                            }
+                    if repo.is_some() || self.git.is_none() {
+                        let Some(data) = self.data.clone() else {
+                            continue;
+                        };
+                        let fut = data.git_diff(&ws, &sel.path, sel.mode, repo.as_deref());
+                        cx.spawn(async move |this, cx| {
+                            let (r, http_status) = match fut.await {
+                                Ok(reply) => parse_git_diff_reply(&reply),
+                                Err(e) => (Err(e), None),
+                            };
+                            let ms = t0.elapsed().as_secs_f64() * 1000.;
+                            this.update(cx, |v, cx| {
+                                let (next, follow) =
+                                    v.model
+                                        .diff_settled_with_http(generation, ms, r, http_status);
+                                cx.notify();
+                                v.start(next, cx);
+                                if let Some(delay) = follow {
+                                    v.arm(false, generation, delay, cx);
+                                }
+                            })
+                            .ok();
                         })
-                        .ok();
-                    })
-                    .detach();
+                        .detach();
+                    } else if let Some(git) = self.git.clone() {
+                        let fut = git.diff(&ws, &sel.path, sel.mode);
+                        cx.spawn(async move |this, cx| {
+                            let r = fut.await;
+                            let ms = t0.elapsed().as_secs_f64() * 1000.;
+                            this.update(cx, |v, cx| {
+                                let follow = v.model.diff_settled(generation, ms, r);
+                                cx.notify();
+                                if let Some(delay) = follow {
+                                    v.arm(false, generation, delay, cx);
+                                }
+                            })
+                            .ok();
+                        })
+                        .detach();
+                    }
                 }
             }
         }
@@ -256,11 +358,69 @@ impl DiffOverlayView {
             .child(div().min_w_0().flex_1().flex().flex_col().child(pane))
             .into_any_element()
     }
+    fn repo_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.model.show_repo_strip() {
+            return None;
+        }
+        let repos = self.model.repos.as_deref()?;
+        let active_id = self.model.active_repo_id();
+        let c = self.colors;
+        let tabs = repos.iter().enumerate().map(|(i, r)| {
+            let active = active_id == Some(r.id.as_str());
+            let id = r.id.clone();
+            let title = r.tooltip();
+            tagged(format!("diff-repo-tab-{}", r.id))
+                .pressable(Role::Tab, r.label.clone(), c.accent)
+                .aria_selected(active)
+                .aria_description(title.clone())
+                .flex_none()
+                .px(px(8.))
+                .py(px(2.))
+                .text_size(px(10.))
+                .line_height(px(14.))
+                .cursor_pointer()
+                .when(i > 0, |d| d.border_l_1().border_color(h(c.border)))
+                .when(active, |d| {
+                    d.bg(a(c.accent, 20.)).text_color(h(c.foreground))
+                })
+                .when(!active, |d| {
+                    d.text_color(h(c.muted)).hover(|d| d.bg(h(c.panel_2)))
+                })
+                .on_click(cx.listener(move |this, _, _, cx| this.pick_repo(&id, cx)))
+                .tooltip(tooltip(title))
+                .child(SharedString::from(r.label.clone()))
+                .a11y()
+        });
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .border_b_1()
+                .border_color(h(c.border))
+                .bg(h(c.panel))
+                .px(px(12.))
+                .py(px(6.))
+                .child(
+                    tagged("diff-repo-tabs")
+                        .flex()
+                        .flex_none()
+                        .overflow_hidden()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .bg(h(c.panel))
+                        .children(tabs),
+                )
+                .into_any_element(),
+        )
+    }
 }
 
 impl Render for DiffOverlayView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = self.colors;
+        let strip = self.repo_strip(cx);
         let body = match self.model.body() {
             Body::Unavailable => self.message("diff-overlay-unavailable", UNAVAILABLE, false),
             Body::Loading => self.message("diff-overlay-loading", LOADING, false),
@@ -269,6 +429,13 @@ impl Render for DiffOverlayView {
             Body::Empty => self.message("diff-overlay-empty", EMPTY, false),
             Body::Files => self.files(window, cx),
         };
+        let content = div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .flex_1()
+            .children(strip)
+            .child(body);
         let this = cx.entity().downgrade();
         let on_close = Rc::new(move |_: &mut Window, cx: &mut App| {
             this.update(cx, |v, cx| v.close(cx)).ok();
@@ -281,7 +448,7 @@ impl Render for DiffOverlayView {
             .title(TITLE)
             .subtitle(SUBTITLE)
             .track_focus(&self.focus)
-            .child(body)
+            .child(content)
             .render(window, cx)
     }
 }

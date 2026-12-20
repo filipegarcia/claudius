@@ -1204,6 +1204,15 @@ impl Shell {
         self.run(effects, cx);
     }
 
+    /// History Back (titlebar button and `⌘[`): gives the active Schedule
+    /// form a chance to confirm before dropping unsaved edits (`3e05f6df`).
+    pub(crate) fn go_back(&mut self, cx: &mut Context<Self>) {
+        if self.state.can_go_back() && crate::schedule::intercept_back(self, cx) {
+            return;
+        }
+        self.update_state(cx, |s| s.back());
+    }
+
     fn load_workspaces(&mut self, cx: &mut Context<Self>) {
         let fut = self.data.workspaces();
         cx.spawn(async move |this, cx| {
@@ -2112,7 +2121,7 @@ pub(crate) fn on_actions(
         .act(cx, |s| s.nav("nav.workspace")));
     let el = on!(el, OpenSettings, |this, cx| this
         .act(cx, |s| s.navigate(Route::Settings)));
-    let el = on!(el, GoBack, |this, cx| this.act(cx, ShellState::back));
+    let el = on!(el, GoBack, |this, cx| this.go_back(cx));
     let el = on!(el, GoForward, |this, cx| this.act(cx, ShellState::forward));
     let el = on!(el, CycleFocus, |this, cx| {
         this.state.cycle_focus();

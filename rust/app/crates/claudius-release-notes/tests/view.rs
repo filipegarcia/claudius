@@ -498,3 +498,51 @@ fn an_entrys_dot_sits_on_its_first_line_as_the_ts_draws_it() {
         }
     }
 }
+
+#[test]
+fn changelog_search_and_new_since_update_badges() {
+    use claudius_release_notes::notes::SeenVersions;
+
+    let app = &mut app();
+    let mut ui = open(app, FixtureReleaseNotesData::demo());
+    assert!(ui.drawn("changelog-title"));
+    assert!(ui.drawn("release-notes-search"));
+    assert!(!ui.drawn("release-notes-new-summary"));
+
+    // Mark an upgrade from the 3rd demo note: top 2 user-facing releases get the badge.
+    let notes = demo_notes();
+    let baseline = notes[2].tag.clone();
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.set_seen_versions(
+                SeenVersions {
+                    last_seen: Some(DEMO_CURRENT.trim_start_matches('v').into()),
+                    previous_seen: Some(baseline.trim_start_matches('v').into()),
+                },
+                cx,
+            );
+        });
+    });
+    ui.settle();
+    assert!(ui.drawn("release-notes-new-summary"));
+    assert!(ui.drawn(&format!("release-notes-new-since-{DEMO_CURRENT}")));
+    assert!(!ui.drawn(&format!("release-notes-new-since-{baseline}")));
+
+    // Search hides the maintenance toggle and filters to matching releases.
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| s.act(|p| p.set_query(DEMO_CURRENT), cx));
+    });
+    ui.settle();
+    assert!(!ui.drawn("release-notes-show-maintenance"));
+    assert!(ui.drawn(&format!("release-note-{DEMO_CURRENT}")));
+    assert!(!ui.drawn(&format!("release-note-{baseline}")));
+
+    // Non-matching query shows the no-matches empty state.
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| s.act(|p| p.set_query("no-such-xyz-999"), cx));
+    });
+    ui.settle();
+    assert!(ui.drawn("release-notes-no-matches"));
+    assert!(!ui.drawn("release-notes-history"));
+}

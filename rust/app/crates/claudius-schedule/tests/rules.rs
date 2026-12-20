@@ -1019,7 +1019,7 @@ fn a_runs_stats_are_the_ts_ones_and_none_is_its_kind() {
         texts(&live),
         [
             ("started", "Started", "12/6/2026, 2:30:00 PM".to_owned()),
-            ("status", "Status", "running".to_owned()),
+            ("status", "Status", "Live".to_owned()),
         ]
     );
     // Attached changes nothing in the pane.
@@ -1071,4 +1071,97 @@ fn the_effort_stat_is_the_saved_level_and_absent_on_default() {
     let mut v = base.clone();
     v["effort"] = "".into();
     assert_eq!(job(v).effort_stat(), None);
+}
+
+#[test]
+fn needs_input_and_is_error_runs_format_their_status_and_notes() {
+    assert_eq!(RunStatus::parse("needs_input"), Some(RunStatus::NeedsInput));
+    assert_eq!(RunStatus::NeedsInput.as_str(), "needs_input");
+    assert_eq!(RunStatus::NeedsInput.tone(), Some("blue"));
+
+    let q_run = run(json!({
+        "id": "r-q",
+        "startedAt": 1_796_567_400_000.0,
+        "endedAt": 1_796_567_405_000.0,
+        "status": "needs_input",
+        "note": types::RUN_ENDED_WITH_QUESTION,
+    }));
+    assert_eq!(q_run.chip(), "Needs input");
+    assert!(
+        q_run
+            .line()
+            .contains("Claude stopped on a question nobody was there to answer"),
+        "{}",
+        q_run.line()
+    );
+    let tz = FixedOffset::east_opt(0).unwrap();
+    let status_stat = q_run
+        .stats(&tz)
+        .into_iter()
+        .find(|s| s.key == "status")
+        .unwrap();
+    assert_eq!(status_stat.value, "Needs input");
+
+    let custom_q = run(json!({
+        "id": "r-q2",
+        "startedAt": 1000,
+        "endedAt": 2000,
+        "status": "needs_input",
+        "note": "Claude asked: Which branch?",
+    }));
+    assert!(custom_q.line().contains("Claude asked: Which branch?"));
+
+    let auto_err = run(json!({
+        "id": "r-e1",
+        "startedAt": 1000,
+        "endedAt": 2000,
+        "status": "error",
+        "note": types::RUN_AUTO_MODE_UNCHECKED,
+    }));
+    assert!(
+        auto_err
+            .line()
+            .contains("Auto mode couldn't check an action, so it was refused")
+    );
+
+    let generic_err = run(json!({
+        "id": "r-e2",
+        "startedAt": 1000,
+        "endedAt": 2000,
+        "status": "error",
+        "note": types::RUN_ENDED_ON_ERROR,
+    }));
+    assert!(generic_err.line().contains("The run ended on an error"));
+}
+
+#[test]
+fn request_back_guards_dirty_form_and_open_loop_session_navigates() {
+    let (mut p, _) = SchedulePage::mount(1_000.0);
+    // Clean page: Back is not intercepted.
+    assert!(!p.request_back());
+    // Clean form: Back is not intercepted.
+    p.open_form();
+    assert!(!p.request_back());
+    // Dirty form: Back asks "Discard unsaved changes?".
+    p.set_field(FieldId::Name, "Nightly audit");
+    assert!(p.request_back());
+    assert_eq!(p.confirm, Some(Confirm::DiscardAndBack));
+    assert_eq!(
+        p.confirm.as_ref().unwrap().message(),
+        "Discard unsaved changes?"
+    );
+    // Dismissing stays on the dirty form.
+    assert_eq!(p.answer(false), Vec::new());
+    assert!(p.creating);
+    assert_eq!(p.confirm, None);
+    // Confirming closes the form and emits Out::GoBack.
+    assert!(p.request_back());
+    assert_eq!(p.answer(true), vec![Out::GoBack]);
+    assert!(!p.creating);
+
+    // Opening a session loop navigates to /?session=<encoded>.
+    assert_eq!(
+        p.open_loop_session("sess/123?a=b"),
+        vec![Out::Navigate("/?session=sess%2F123%3Fa%3Db".into())]
+    );
 }

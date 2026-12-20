@@ -10,12 +10,18 @@
 //! | [`OverlayData::set_output_style`] | `PATCH /api/sessions/<id>/output-style {outputStyle}` (OutputStyleOverlay.tsx:51) | [`Fetched`]: raw status + body text |
 //! | [`OverlayData::worktrees`] | `GET /api/worktrees?cwd=` (WorktreesOverlay.tsx:36-37) | [`Fetched`]: raw status + body text |
 //! | [`OverlayData::usage_behaviors`] | `GET /api/sessions/<id>/usage-behaviors` (CostOverlay.tsx:395) | [`Fetched`]: raw status + body text |
+//! | [`OverlayData::doctor_files`] | `GET /api/doctor/files` (StatusOverlay.tsx:50) | [`Fetched`]: raw status + body text |
+//! | [`OverlayData::session_models`] | `GET /api/sessions/<id>/model` (StatusOverlay.tsx:84) | [`Fetched`]: raw status + body text |
+//! | [`OverlayData::git_repos`] | `GET /api/workspaces/<id>/git/repos` (DiffOverlay.tsx:150) | [`Fetched`]: raw status + body text |
+//! | [`OverlayData::git_status`] | `GET /api/workspaces/<id>/git/status[?repo=]` (DiffOverlay.tsx:196) | [`Fetched`]: raw status + body text |
+//! | [`OverlayData::git_diff`] | `GET /api/workspaces/<id>/git/diff?path=&mode=[&repo=]` (DiffOverlay.tsx:253) | [`Fetched`]: raw status + body text |
 //!
 //! [`TransportOverlayData`] sends them through a [`Transport`];
 //! [`crate::fixture::FixtureOverlayData`] answers from memory.
 
 use std::sync::Arc;
 
+use claudius_git::changes::DiffMode;
 use claudius_git::data::GitData;
 use claudius_transport::{Request, Response, Transport};
 use futures::future::{BoxFuture, FutureExt as _};
@@ -67,6 +73,21 @@ pub enum OverlayRequest {
     Worktrees { cwd: String },
     /// CostOverlay's usage behaviours (CostOverlay.tsx:395).
     UsageBehaviors { session_id: String },
+    /// StatusOverlay's config-file problems & telemetry notices (StatusOverlay.tsx:50).
+    DoctorFiles,
+    /// StatusOverlay's session model catalog for plan-mode naming (StatusOverlay.tsx:84).
+    SessionModels { session_id: String },
+    /// DiffOverlay's multi-repo listing (DiffOverlay.tsx:150).
+    GitRepos { ws: String },
+    /// DiffOverlay's repo-scoped git status (DiffOverlay.tsx:196).
+    GitStatus { ws: String, repo: Option<String> },
+    /// DiffOverlay's repo-scoped git diff (DiffOverlay.tsx:253).
+    GitDiff {
+        ws: String,
+        path: String,
+        mode: DiffMode,
+        repo: Option<String>,
+    },
 }
 
 impl OverlayRequest {
@@ -91,6 +112,35 @@ impl OverlayRequest {
                     "/api/sessions/{}/usage-behaviors",
                     uri_component(session_id)
                 )
+            }
+            OverlayRequest::DoctorFiles => "/api/doctor/files".into(),
+            OverlayRequest::SessionModels { session_id } => {
+                format!("/api/sessions/{}/model", uri_component(session_id))
+            }
+            OverlayRequest::GitRepos { ws } => format!("/api/workspaces/{ws}/git/repos"),
+            OverlayRequest::GitStatus { ws, repo } => match repo.as_deref() {
+                Some(r) if !r.is_empty() => format!(
+                    "/api/workspaces/{ws}/git/status?repo={}",
+                    encode_uri_component(r)
+                ),
+                _ => format!("/api/workspaces/{ws}/git/status"),
+            },
+            OverlayRequest::GitDiff {
+                ws,
+                path,
+                mode,
+                repo,
+            } => {
+                let mut url = format!(
+                    "/api/workspaces/{ws}/git/diff?path={}&mode={}",
+                    encode_uri_component(path),
+                    mode.as_str()
+                );
+                if let Some(r) = repo.as_deref().filter(|r| !r.is_empty()) {
+                    url.push_str("&repo=");
+                    url.push_str(&encode_uri_component(r));
+                }
+                url
             }
         }
     }
@@ -144,6 +194,22 @@ pub trait OverlayData: Send + Sync + 'static {
     fn worktrees(&self, cwd: &str) -> BoxFuture<'static, Fetched>;
     /// `GET /api/sessions/<id>/usage-behaviors`.
     fn usage_behaviors(&self, session_id: &str) -> BoxFuture<'static, Fetched>;
+    /// `GET /api/doctor/files`.
+    fn doctor_files(&self) -> BoxFuture<'static, Fetched>;
+    /// `GET /api/sessions/<id>/model`.
+    fn session_models(&self, session_id: &str) -> BoxFuture<'static, Fetched>;
+    /// `GET /api/workspaces/<ws>/git/repos`.
+    fn git_repos(&self, ws: &str) -> BoxFuture<'static, Fetched>;
+    /// `GET /api/workspaces/<ws>/git/status[?repo=<repo>]`.
+    fn git_status(&self, ws: &str, repo: Option<&str>) -> BoxFuture<'static, Fetched>;
+    /// `GET /api/workspaces/<ws>/git/diff?path=<path>&mode=<mode>[&repo=<repo>]`.
+    fn git_diff(
+        &self,
+        ws: &str,
+        path: &str,
+        mode: DiffMode,
+        repo: Option<&str>,
+    ) -> BoxFuture<'static, Fetched>;
 }
 
 /// What the shell hands the overlays: their own routes and the Git page's.
@@ -343,6 +409,51 @@ impl OverlayData for TransportOverlayData {
         self.send_raw(
             OverlayRequest::UsageBehaviors {
                 session_id: session_id.to_owned(),
+            }
+            .to_request(),
+        )
+    }
+
+    fn doctor_files(&self) -> BoxFuture<'static, Fetched> {
+        self.send_raw(OverlayRequest::DoctorFiles.to_request())
+    }
+
+    fn session_models(&self, session_id: &str) -> BoxFuture<'static, Fetched> {
+        self.send_raw(
+            OverlayRequest::SessionModels {
+                session_id: session_id.to_owned(),
+            }
+            .to_request(),
+        )
+    }
+
+    fn git_repos(&self, ws: &str) -> BoxFuture<'static, Fetched> {
+        self.send_raw(OverlayRequest::GitRepos { ws: ws.to_owned() }.to_request())
+    }
+
+    fn git_status(&self, ws: &str, repo: Option<&str>) -> BoxFuture<'static, Fetched> {
+        self.send_raw(
+            OverlayRequest::GitStatus {
+                ws: ws.to_owned(),
+                repo: repo.map(str::to_owned),
+            }
+            .to_request(),
+        )
+    }
+
+    fn git_diff(
+        &self,
+        ws: &str,
+        path: &str,
+        mode: DiffMode,
+        repo: Option<&str>,
+    ) -> BoxFuture<'static, Fetched> {
+        self.send_raw(
+            OverlayRequest::GitDiff {
+                ws: ws.to_owned(),
+                path: path.to_owned(),
+                mode,
+                repo: repo.map(str::to_owned),
             }
             .to_request(),
         )

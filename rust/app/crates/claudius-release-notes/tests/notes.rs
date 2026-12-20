@@ -316,3 +316,119 @@ fn a_generated_file_end_to_end() {
     );
     assert_eq!(notes[1].groups[0].entries[0].text, "First feature");
 }
+
+#[test]
+fn seen_versions_advance_and_since_last_update_tracks_upgrades() {
+    use claudius_release_notes::notes::{
+        SeenVersions, advance_seen_versions, is_new_since, since_last_update,
+    };
+
+    // First run: sets last_seen, no previous_seen.
+    let s1 = advance_seen_versions(&SeenVersions::default(), "0.3.340.0");
+    assert_eq!(s1.last_seen, "0.3.340.0");
+    assert_eq!(s1.previous_seen, None);
+
+    // Real upgrade: previous_seen moves to old last_seen.
+    let s2 = advance_seen_versions(
+        &SeenVersions {
+            last_seen: Some(s1.last_seen.clone()),
+            previous_seen: s1.previous_seen.clone(),
+        },
+        "0.3.345.0",
+    );
+    assert_eq!(s2.last_seen, "0.3.345.0");
+    assert_eq!(s2.previous_seen.as_deref(), Some("0.3.340.0"));
+
+    // Re-recording the same or an older version keeps previous_seen intact.
+    let s3 = advance_seen_versions(
+        &SeenVersions {
+            last_seen: Some(s2.last_seen.clone()),
+            previous_seen: s2.previous_seen.clone(),
+        },
+        "0.3.345.0",
+    );
+    assert_eq!(s3.last_seen, "0.3.345.0");
+    assert_eq!(s3.previous_seen.as_deref(), Some("0.3.340.0"));
+
+    // since_last_update uses previous_seen once last_seen caught up to current.
+    assert_eq!(
+        since_last_update(
+            &SeenVersions {
+                last_seen: Some("0.3.345.0".into()),
+                previous_seen: Some("0.3.340.0".into()),
+            },
+            "0.3.345.0"
+        )
+        .as_deref(),
+        Some("0.3.340.0")
+    );
+    // If last_seen is still behind current (window hasn't advanced it yet), last_seen is the baseline.
+    assert_eq!(
+        since_last_update(
+            &SeenVersions {
+                last_seen: Some("0.3.342.0".into()),
+                previous_seen: Some("0.3.340.0".into()),
+            },
+            "0.3.345.0"
+        )
+        .as_deref(),
+        Some("0.3.342.0")
+    );
+
+    assert!(is_new_since("v0.3.345.0", Some("0.3.340.0"), "0.3.345.0"));
+    assert!(is_new_since("v0.3.341.0", Some("0.3.340.0"), "0.3.345.0"));
+    assert!(!is_new_since("v0.3.340.0", Some("0.3.340.0"), "0.3.345.0"));
+    assert!(!is_new_since("v0.3.346.0", Some("0.3.340.0"), "0.3.345.0"));
+    assert!(!is_new_since("v0.3.345.0", None, "0.3.345.0"));
+}
+
+#[test]
+fn filter_release_notes_matches_tag_text_and_scope_literally() {
+    use claudius_release_notes::notes::filter_release_notes;
+
+    let notes = parse_release_notes(&json!({
+        "releases": [
+            {
+                "tag": "v0.3.345.0",
+                "previous": "v0.3.344.0",
+                "date": "2026-12-12T00:00:00Z",
+                "commits": [
+                    {"sha": "a1", "subject": "feat(changelog): add search box"},
+                ],
+            },
+            {
+                "tag": "v0.3.344.0",
+                "previous": "v0.3.343.0",
+                "date": "2026-12-11T00:00:00Z",
+                "commits": [
+                    {"sha": "b1", "subject": "chore: internal maintenance only"},
+                ],
+            },
+            {
+                "tag": "v0.3.343.0",
+                "previous": "v0.3.342.0",
+                "date": "2026-12-10T00:00:00Z",
+                "commits": [
+                    {"sha": "c1", "subject": "fix(doctor): handle [regex] chars literally"},
+                ],
+            },
+        ]
+    }));
+
+    // Blank query returns all notes unchanged.
+    assert_eq!(filter_release_notes(&notes, "   ").len(), 3);
+    // Finds hidden maintenance release by version tag.
+    let by_tag = filter_release_notes(&notes, "344");
+    assert_eq!(by_tag.len(), 1);
+    assert_eq!(by_tag[0].tag, "v0.3.344.0");
+    // Case-insensitive match on entry scope.
+    let by_scope = filter_release_notes(&notes, "CHANGELOG");
+    assert_eq!(by_scope.len(), 1);
+    assert_eq!(by_scope[0].tag, "v0.3.345.0");
+    // Literal substring (regex metacharacters don't act as regex).
+    let literal = filter_release_notes(&notes, "[regex]");
+    assert_eq!(literal.len(), 1);
+    assert_eq!(literal[0].tag, "v0.3.343.0");
+    // No matches.
+    assert!(filter_release_notes(&notes, "nonexistent-needle").is_empty());
+}

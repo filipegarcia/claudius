@@ -1,8 +1,10 @@
 //! [`FixtureOverlayData`]: the overlays' routes from memory (the demo app,
 //! the view tests and the screenshots).
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 
+use claudius_git::changes::DiffMode;
 use futures::channel::oneshot;
 use futures::future::{BoxFuture, FutureExt as _};
 use serde_json::{Map, Value, json};
@@ -25,6 +27,11 @@ struct SlashAnswers {
     set_style: Option<Fetched>,
     worktrees: Fetched,
     usage_behaviors: Fetched,
+    doctor_files: Fetched,
+    session_models: Fetched,
+    git_repos: Fetched,
+    git_status: HashMap<Option<String>, Fetched>,
+    git_diff: HashMap<(Option<String>, String), Fetched>,
 }
 
 struct SlashFx {
@@ -50,6 +57,11 @@ impl SlashFx {
                 set_style: None,
                 worktrees: Ok(Reply::json_ok(&demo_worktrees())),
                 usage_behaviors: Ok(Reply::json_ok(&json!({ "behaviors": null }))),
+                doctor_files: Ok(Reply::json_ok(&json!({ "problems": [] }))),
+                session_models: Ok(Reply::json_ok(&json!({ "models": [] }))),
+                git_repos: Ok(Reply::json_ok(&json!({ "repos": [] }))),
+                git_status: HashMap::new(),
+                git_diff: HashMap::new(),
             },
             requests: Vec::new(),
             held: Vec::new(),
@@ -120,6 +132,41 @@ impl FixtureOverlayData {
         self.slash.lock().unwrap().answers.usage_behaviors = answer;
     }
 
+    /// What `GET /api/doctor/files` answers.
+    pub fn set_doctor_files(&self, answer: Fetched) {
+        self.slash.lock().unwrap().answers.doctor_files = answer;
+    }
+
+    /// What `GET /api/sessions/<id>/model` answers.
+    pub fn set_session_models(&self, answer: Fetched) {
+        self.slash.lock().unwrap().answers.session_models = answer;
+    }
+
+    /// What `GET /api/workspaces/<ws>/git/repos` answers.
+    pub fn set_git_repos(&self, answer: Fetched) {
+        self.slash.lock().unwrap().answers.git_repos = answer;
+    }
+
+    /// What `GET /api/workspaces/<ws>/git/status[?repo=<repo>]` answers.
+    pub fn set_git_status(&self, repo: Option<&str>, answer: Fetched) {
+        self.slash
+            .lock()
+            .unwrap()
+            .answers
+            .git_status
+            .insert(repo.map(str::to_owned), answer);
+    }
+
+    /// What `GET /api/workspaces/<ws>/git/diff?path=<path>&...[&repo=<repo>]` answers.
+    pub fn set_git_diff(&self, repo: Option<&str>, path: &str, answer: Fetched) {
+        self.slash
+            .lock()
+            .unwrap()
+            .answers
+            .git_diff
+            .insert((repo.map(str::to_owned), path.to_owned()), answer);
+    }
+
     /// Holds every output-style / worktrees reply from now on until
     /// [`Self::release`].
     pub fn hold(&self, on: bool) {
@@ -168,6 +215,21 @@ impl FixtureOverlayData {
             },
             OverlayRequest::Worktrees { .. } => fx.answers.worktrees.clone(),
             OverlayRequest::UsageBehaviors { .. } => fx.answers.usage_behaviors.clone(),
+            OverlayRequest::DoctorFiles => fx.answers.doctor_files.clone(),
+            OverlayRequest::SessionModels { .. } => fx.answers.session_models.clone(),
+            OverlayRequest::GitRepos { .. } => fx.answers.git_repos.clone(),
+            OverlayRequest::GitStatus { repo, .. } => fx
+                .answers
+                .git_status
+                .get(repo)
+                .cloned()
+                .unwrap_or_else(|| Ok(Reply::json_ok(&json!({ "isRepo": false, "files": [] })))),
+            OverlayRequest::GitDiff { repo, path, .. } => fx
+                .answers
+                .git_diff
+                .get(&(repo.clone(), path.clone()))
+                .cloned()
+                .unwrap_or_else(|| Ok(Reply::json_ok(&json!({ "diff": "", "binary": false })))),
         };
         fx.requests.push(req);
         if fx.hold {
@@ -233,6 +295,42 @@ impl OverlayData for FixtureOverlayData {
     fn usage_behaviors(&self, session_id: &str) -> BoxFuture<'static, Fetched> {
         self.answer_slash(OverlayRequest::UsageBehaviors {
             session_id: session_id.to_owned(),
+        })
+    }
+
+    fn doctor_files(&self) -> BoxFuture<'static, Fetched> {
+        self.answer_slash(OverlayRequest::DoctorFiles)
+    }
+
+    fn session_models(&self, session_id: &str) -> BoxFuture<'static, Fetched> {
+        self.answer_slash(OverlayRequest::SessionModels {
+            session_id: session_id.to_owned(),
+        })
+    }
+
+    fn git_repos(&self, ws: &str) -> BoxFuture<'static, Fetched> {
+        self.answer_slash(OverlayRequest::GitRepos { ws: ws.to_owned() })
+    }
+
+    fn git_status(&self, ws: &str, repo: Option<&str>) -> BoxFuture<'static, Fetched> {
+        self.answer_slash(OverlayRequest::GitStatus {
+            ws: ws.to_owned(),
+            repo: repo.map(str::to_owned),
+        })
+    }
+
+    fn git_diff(
+        &self,
+        ws: &str,
+        path: &str,
+        mode: DiffMode,
+        repo: Option<&str>,
+    ) -> BoxFuture<'static, Fetched> {
+        self.answer_slash(OverlayRequest::GitDiff {
+            ws: ws.to_owned(),
+            path: path.to_owned(),
+            mode,
+            repo: repo.map(str::to_owned),
         })
     }
 }

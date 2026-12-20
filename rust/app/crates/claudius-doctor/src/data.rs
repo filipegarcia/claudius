@@ -22,7 +22,7 @@ use claudius_transport::{Request, Response, Transport};
 use futures::future::{BoxFuture, FutureExt as _};
 use serde_json::{Map, Value};
 
-use crate::types::Report;
+use crate::types::{ApiConnectivityReport, Report};
 
 /// An answer: the value, or the error text the page shows.
 pub type DoctorFuture<T> = BoxFuture<'static, Result<T, String>>;
@@ -32,6 +32,9 @@ pub trait DoctorData: Send + Sync + 'static {
     /// The report (none for a falsy body: `report && …` draws nothing), or
     /// `error`.
     fn report(&self) -> DoctorFuture<Option<Report>>;
+    /// `GET /api/doctor/connectivity` (CC 2.1.331): whether the API can be
+    /// reached, or why the test was skipped.
+    fn connectivity(&self) -> DoctorFuture<Option<ApiConnectivityReport>>;
     /// `fixCheck(id)`'s POST: `Ok` when the page re-runs the checks, else
     /// the `fixError` it shows after "Fix failed: ".
     fn fix(&self, id: &str) -> DoctorFuture<()>;
@@ -44,10 +47,15 @@ pub mod request {
     use super::*;
 
     pub const REPORT: &str = "/api/doctor";
+    pub const CONNECTIVITY: &str = "/api/doctor/connectivity";
     pub const FIX: &str = "/api/doctor/fix";
 
     pub fn report() -> Request {
         Request::get(REPORT)
+    }
+
+    pub fn connectivity() -> Request {
+        Request::get(CONNECTIVITY)
     }
 
     /// `{ method: "POST", headers: { "Content-Type": "application/json" },
@@ -71,6 +79,16 @@ pub fn read_report(res: &Response) -> Result<Option<Report>, String> {
     }
     let v = parse_json(res)?;
     Ok(js::truthy(&v).then(|| Report::from_value(&v)))
+}
+
+/// `ApiConnectivitySection`'s read: `if (!res.ok) throw new Error(\`HTTP ${res.status}\`)`,
+/// then `(await res.json()) as ApiConnectivityReport`.
+pub fn read_connectivity(res: &Response) -> Result<Option<ApiConnectivityReport>, String> {
+    if !res.ok() {
+        return Err(format!("HTTP {}", res.status));
+    }
+    let v = parse_json(res)?;
+    Ok(js::truthy(&v).then(|| ApiConnectivityReport::from_value(&v)))
 }
 
 /// `data.<key>` as JS reads it: `Err` (the TypeError's message) on `null`,
@@ -137,6 +155,10 @@ impl TransportDoctorData {
 impl DoctorData for TransportDoctorData {
     fn report(&self) -> DoctorFuture<Option<Report>> {
         self.send(request::report(), read_report)
+    }
+
+    fn connectivity(&self) -> DoctorFuture<Option<ApiConnectivityReport>> {
+        self.send(request::connectivity(), read_connectivity)
     }
 
     fn fix(&self, id: &str) -> DoctorFuture<()> {

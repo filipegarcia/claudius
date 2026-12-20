@@ -526,8 +526,9 @@ fn the_footer_s_dashboard_link_opens_from_the_keyboard_only_on_its_words() {
     let mut ui = demo(app);
     let link = ui.find("spend-overview-dashboard-link");
     control(&link, Role::Link, "your Anthropic usage dashboard");
-    // The page's last tab stop: Shift-Tab from the root, then Enter.
-    ui.keys("shift-tab", 1);
+    // Second-to-last tab stop (before the Logout section's Accounts link):
+    // Shift-Tab twice from the root, then Enter.
+    ui.keys("shift-tab", 2);
     ui.press("enter");
     let opened = [UsageEvent::External(ACCOUNT_USAGE_URL.into())];
     assert_eq!(ui.events(), opened);
@@ -537,6 +538,25 @@ fn the_footer_s_dashboard_link_opens_from_the_keyboard_only_on_its_words() {
         .simulate_click(b.origin + point(px(6.), px(6.)), Modifiers::none());
     ui.settle();
     assert_eq!(ui.events(), opened);
+}
+
+#[test]
+fn the_logout_section_recommends_claude_auth_logout_and_links_to_accounts() {
+    let app = &mut app();
+    let mut ui = demo(app);
+    // CC 2.1.347 (`43eabf47`, `7c9af291`): snippet leads with `claude auth logout`
+    // and keeps `rm ~/.claude/.credentials.json` as a labelled fallback.
+    let snippet = claudius_usage::types::LOGOUT_SNIPPET;
+    assert!(
+        snippet.find("claude auth logout").unwrap()
+            < snippet.find("rm ~/.claude/.credentials.json").unwrap()
+    );
+    let link = ui.find("usage-logout-accounts-link");
+    control(&link, Role::Link, "Accounts");
+    // The page's last tab stop: Shift-Tab once from the root, then Enter.
+    ui.keys("shift-tab", 1);
+    ui.press("enter");
+    assert_eq!(ui.events(), Vec::<UsageEvent>::new());
 }
 
 /// What pressing the `n`th Tab stop with `key` does on the demo machine.

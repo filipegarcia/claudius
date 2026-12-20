@@ -9,10 +9,11 @@
 use claudius_agent::js;
 use serde_json::Value;
 
-/// `Check.category`'s one value (CC 2.1.283): the `/doctor prompt-audit`
-/// checks, drawn in their own section, which `?section=prompt-audit`
-/// scrolls to.
+/// `Check.category` values (CC 2.1.283 / 2.1.327): the `/doctor prompt-audit`
+/// and `/doctor` config-files checks, drawn in their own sections, which
+/// `?section=prompt-audit` and `?section=config-files` scroll to.
 pub const PROMPT_AUDIT: &str = "prompt-audit";
+pub const CONFIG_FILES: &str = "config-files";
 
 /// `Check.status`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +69,16 @@ impl Check {
     /// `c.category === "prompt-audit"`.
     pub fn is_prompt_audit(&self) -> bool {
         self.category.as_deref() == Some(PROMPT_AUDIT)
+    }
+
+    /// `c.category === "config-files"`.
+    pub fn is_config_files(&self) -> bool {
+        self.category.as_deref() == Some(CONFIG_FILES)
+    }
+
+    /// `c.category === undefined` (general "Checks" section).
+    pub fn is_general(&self) -> bool {
+        self.category.is_none()
     }
 
     /// A check as the page reads one.
@@ -136,6 +147,59 @@ impl Report {
     /// The "Agent SDK" stat: `report.sdk.version ?? "—"`.
     pub fn sdk_shown(&self) -> &str {
         self.sdk_version.as_deref().unwrap_or("\u{2014}")
+    }
+}
+
+/// The `GET /api/doctor/connectivity` body (`ApiConnectivityReport`,
+/// CC 2.1.331).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ApiConnectivityReport {
+    pub tested: bool,
+    pub passed: bool,
+    pub lines: Vec<String>,
+    /// `report.hint`, when truthy.
+    pub hint: Option<String>,
+}
+
+impl ApiConnectivityReport {
+    /// Reads an `ApiConnectivityReport` from JSON defensively (missing or
+    /// unexpected fields degrade cleanly to defaults).
+    pub fn from_value(v: &Value) -> ApiConnectivityReport {
+        let get = |k: &str| v.get(k);
+        ApiConnectivityReport {
+            tested: get("tested").is_some_and(js::truthy),
+            passed: get("passed").is_some_and(js::truthy),
+            lines: get("lines")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().map(|x| shown(Some(x))).collect())
+                .unwrap_or_default(),
+            hint: get("hint")
+                .filter(|h| js::truthy(h))
+                .map(|h| shown(Some(h))),
+        }
+    }
+}
+
+/// Visual state of the API connectivity section (`app/doctor/page.tsx:251`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectivityState {
+    Testing,
+    Error,
+    Skipped,
+    Ok,
+    Fail,
+}
+
+impl ConnectivityState {
+    /// The `data-state` attribute value (`testing`, `error`, `skipped`, `ok`, `fail`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ConnectivityState::Testing => "testing",
+            ConnectivityState::Error => "error",
+            ConnectivityState::Skipped => "skipped",
+            ConnectivityState::Ok => "ok",
+            ConnectivityState::Fail => "fail",
+        }
     }
 }
 

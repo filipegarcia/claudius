@@ -1274,11 +1274,17 @@ impl CostScreen {
                         )
                         .when_some(l.error.clone().filter(|e| !e.is_empty()), |d, e| {
                             d.child(
-                                tagged("limits-error")
+                                // LimitsPanel.tsx:70-74 (`7f30ba2a`): `role="alert"`.
+                                div()
+                                    .id("limits-error")
+                                    .debug_selector(|| "limits-error".into())
+                                    .role(Role::Alert)
+                                    .aria_label(e.clone())
                                     .ml_auto()
                                     .map(text_px(12., 16.))
                                     .text_color(h(step("red-400")))
-                                    .child(e),
+                                    .child(e)
+                                    .a11y(),
                             )
                         }),
                 )

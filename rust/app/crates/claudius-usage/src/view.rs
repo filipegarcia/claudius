@@ -620,6 +620,17 @@ impl UsageScreen {
             .set_offset(point(self.scroll.offset().x, px(-to)));
     }
 
+    /// Scroll the body to the Accounts section (triggered by the `#accounts`
+    /// link inside the Logout help section, CC 2.1.347).
+    fn jump_to_accounts(&mut self, cx: &mut Context<Self>) {
+        if let Some(at) = self.accounts_at.get() {
+            self.scroll_to_accounts(at);
+        } else {
+            self.hash_scroll = true;
+        }
+        cx.notify();
+    }
+
     /// Runs `f` on the mounted page, then its requests.
     pub fn act(&mut self, f: impl FnOnce(&mut UsagePage) -> Vec<Req>, cx: &mut Context<Self>) {
         let Some(m) = self.mounted.as_mut() else {
@@ -3072,7 +3083,51 @@ impl UsageScreen {
             .child(grid)
     }
 
-    fn logout(&self, c: &Colors) -> Div {
+    fn logout(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let accent = h(c.accent);
+        let lead = "Claudius stores only the account profiles you add on this page; otherwise it uses whatever Claude Code itself has authenticated. To sign out, run ";
+        let cmd = "claude auth logout";
+        let mid = " in a terminal: it signs you out, asks MCP servers to revoke recently used logins, and names any MCP server logins it couldn't revoke. That doesn't sign out a Claudius account profile \u{2014} delete or switch it in ";
+        let link = "Accounts";
+        let tail = ". For other providers, revoke at the source.";
+        let parts = [
+            Part::Plain(lead),
+            Part::Code(cmd),
+            Part::Plain(mid),
+            Part::Colored(link, accent),
+            Part::Plain(tail),
+        ];
+        let start = lead.len() + cmd.len() + mid.len();
+        let copy = rich(&parts, muted, h(c.panel_2));
+        // CC 2.1.347 (`43eabf47`, `7c9af291`, page.tsx:543-552): pill-style
+        // `claude auth logout` command and an `#accounts` link to the Accounts
+        // section. Mirrors `spend-overview-dashboard-link`: keyboard activation
+        // on the Link node jumps to Accounts, pointer clicks hit the link text.
+        let para = div()
+            .id("usage-logout-accounts-link")
+            .mb(px(8.))
+            .text_size(px(11.))
+            .line_height(px(16.5))
+            .text_color(muted)
+            .pressable(Role::Link, link, c.accent)
+            .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                if ev.is_keyboard() {
+                    this.jump_to_accounts(cx);
+                }
+            }))
+            .child(
+                InteractiveText::new("usage-logout-accounts-text", copy).on_click(
+                    std::iter::once(start..start + link.len()).collect(),
+                    {
+                        let this = cx.entity().downgrade();
+                        move |_, _, cx| {
+                            this.update(cx, |this, cx| this.jump_to_accounts(cx)).ok();
+                        }
+                    },
+                ),
+            )
+            .a11y();
         section(c)
             .debug_selector(|| "usage-logout".into())
             .child(section_title(
@@ -3081,10 +3136,7 @@ impl UsageScreen {
                 "Logout / clear credentials",
                 c,
             ))
-            .child(note(
-                "Claudius doesn't mint or store credentials \u{2014} it reads whatever Claude Code itself has authenticated. To sign out, clear the credentials file or revoke at the source.",
-                c,
-            ).mb(px(8.)))
+            .child(para)
             .child(
                 div()
                     .overflow_hidden()
@@ -3236,7 +3288,7 @@ impl Render for UsageScreen {
                 .child(self.spend(&page, today, &c, cx))
                 .child(self.account_section(&page, &c))
                 .child(self.providers(&page, &c))
-                .child(self.logout(&c))
+                .child(self.logout(&c, cx))
                 .child(self.counters(&c)),
         );
         let confirm = self.confirm(cx);

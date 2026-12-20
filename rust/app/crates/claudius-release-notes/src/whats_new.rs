@@ -7,27 +7,56 @@
 //! with maintenance releases folded into a count) and the manual-open recent
 //! list (capped at [`RECENT_LIMIT`]), and formats the window's labels.
 
-use crate::notes::{ReleaseNote, is_version, later_version, releases_in_range};
+use crate::notes::{
+    AdvancedSeenVersions, ReleaseNote, SeenVersions, advance_seen_versions, is_version,
+    later_version, releases_in_range,
+};
 
-/// `LAST_SEEN_KEY` (`lib/client/whats-new.ts:25`): `localStorage` key storing
+/// `LAST_SEEN_KEY` (`lib/client/whats-new.ts:26`): `localStorage` key storing
 /// the latest version the user has already seen.
 pub const LAST_SEEN_KEY: &str = "claudius.whatsNew.lastSeen";
 
+/// `PREVIOUS_SEEN_KEY` (CC 2.1.345, `lib/client/whats-new.ts:28`): the
+/// last-seen version before the most recent update (see `advance_seen_versions`).
+pub const PREVIOUS_SEEN_KEY: &str = "claudius.whatsNew.previousSeen";
+
 /// `RECENT_LIMIT` (`WhatsNewWindow.tsx:42`): how many releases the manually
-/// opened window lists before "All release notes".
+/// opened window lists before "Full changelog".
 pub const RECENT_LIMIT: usize = 8;
 
-/// `readLastSeenVersion` (`lib/client/whats-new.ts:66`): returns the stored
+/// `readLastSeenVersion` (`lib/client/whats-new.ts:78`): returns the stored
 /// value only when it matches `isVersion`, else `None`.
 pub fn read_last_seen_version(raw: Option<&str>) -> Option<String> {
     raw.filter(|v| is_version(Some(v))).map(str::to_owned)
 }
 
-/// What `rememberSeenVersion` (`lib/client/whats-new.ts:76`) writes: never
-/// moves backwards (`laterVersion(readLastSeenVersion(), version)`).
+/// `readPreviousSeenVersion` (CC 2.1.345, `lib/client/whats-new.ts:86`):
+/// returns the stored previous-seen version only when it matches `isVersion`.
+pub fn read_previous_seen_version(raw: Option<&str>) -> Option<String> {
+    raw.filter(|v| is_version(Some(v))).map(str::to_owned)
+}
+
+/// What `rememberSeenVersion` (`lib/client/whats-new.ts:94`) writes for
+/// `LAST_SEEN_KEY`: never moves backwards (`laterVersion(readLastSeenVersion(), version)`).
 pub fn next_last_seen_version(prev_raw: Option<&str>, version: &str) -> String {
     let prev = read_last_seen_version(prev_raw);
     later_version(prev.as_deref(), version)
+}
+
+/// What `rememberSeenVersion` (CC 2.1.345, `lib/client/whats-new.ts:94`) writes
+/// for both `LAST_SEEN_KEY` and `PREVIOUS_SEEN_KEY`.
+pub fn next_seen_versions(
+    prev_last_raw: Option<&str>,
+    prev_previous_raw: Option<&str>,
+    version: &str,
+) -> AdvancedSeenVersions {
+    advance_seen_versions(
+        &SeenVersions {
+            last_seen: read_last_seen_version(prev_last_raw),
+            previous_seen: read_previous_seen_version(prev_previous_raw),
+        },
+        version,
+    )
 }
 
 /// `` `v${CLAUDIUS_VERSION}` ``: ensures a single leading `v` regardless of

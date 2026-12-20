@@ -37,19 +37,23 @@ use std::time::Duration;
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
-use claudius_theme::{Rgba, Theme as Tokens, color};
+use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::AnimationExt as _;
 use gpui_kit::component::Icon;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, Context, Div, ElementId, EventEmitter, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, Stateful,
-    StatefulInteractiveElement as _, Styled, Window, div, point, px,
+    AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter,
+    FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled, Subscription, Window, div,
+    point, px,
 };
 
 use crate::data::ReleaseNotesData;
-use crate::notes::{ChangelogGroup, GITHUB_RELEASES_URL, ReleaseNote};
+use crate::notes::{
+    ChangelogGroup, GITHUB_RELEASES_URL, ReleaseNote, SeenVersions, is_new_since, since_last_update,
+};
 use crate::page::{self, Notes, ReleasesPage};
 
 /// The official Claude Code changelog the page links to.
@@ -74,7 +78,7 @@ struct Mounted {
     generation: u64,
 }
 
-/// The Release notes page's screen.
+/// The Changelog (Release notes) page's screen.
 pub struct ReleaseNotesScreen {
     data: Arc<dyn ReleaseNotesData>,
     mounted: Option<Mounted>,
@@ -82,6 +86,11 @@ pub struct ReleaseNotesScreen {
     theme: ThemeName,
     /// `` `v${CLAUDIUS_VERSION}` ``: the release marked "this version".
     current: String,
+    /// Last-seen and previous-seen versions for "new since your last update"
+    /// badges (CC 2.1.345).
+    seen: SeenVersions,
+    /// Search input state (created when mounted, cleared on unmount).
+    search: Option<(Entity<InputState>, Subscription)>,
     /// `formatReleaseDate` (tests and the screenshots pin the zone).
     date: fn(&str) -> String,
     scroll: ScrollHandle,
@@ -103,8 +112,44 @@ impl ReleaseNotesScreen {
             generation: 0,
             theme: ThemeName::DEFAULT,
             current: current.into(),
+            seen: SeenVersions::default(),
+            search: None,
             date: page::format_release_date,
             scroll: ScrollHandle::new(),
+        }
+    }
+
+    /// Sets the last-seen and previous-seen versions used to badge releases
+    /// newer than the user's last update (CC 2.1.345).
+    pub fn set_seen_versions(&mut self, seen: SeenVersions, cx: &mut Context<Self>) {
+        if self.seen != seen {
+            self.seen = seen;
+            cx.notify();
+        }
+    }
+
+    /// The search box's input state, once mounted and rendered.
+    pub fn search_input(&self) -> Option<Entity<InputState>> {
+        self.search.as_ref().map(|(s, _)| s.clone())
+    }
+
+    fn ensure_search_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mounted.is_none() {
+            self.search = None;
+            return;
+        }
+        if self.search.is_none() {
+            let input = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("Search releases by version or change\u{2026}")
+            });
+            let sub = cx.subscribe(&input, |this: &mut Self, input, ev: &InputEvent, cx| {
+                if let InputEvent::Change = ev {
+                    let text = input.read(cx).value().to_string();
+                    this.act(|p| p.set_query(text), cx);
+                }
+            });
+            self.search = Some((input, sub));
         }
     }
 
@@ -134,6 +179,7 @@ impl ReleaseNotesScreen {
         match (shown, self.mounted.is_some()) {
             (false, true) => {
                 self.mounted = None;
+                self.search = None;
                 cx.notify();
             }
             (true, false) => {
@@ -213,6 +259,10 @@ pub(crate) fn h(c: Rgba) -> Hsla {
 /// Tailwind's `/N`.
 pub(crate) fn a(c: Rgba, pct: f64) -> Hsla {
     hsla(color::with_opacity(c, pct))
+}
+
+pub(crate) fn step(name: &str) -> Rgba {
+    tailwind::color(name).unwrap_or_else(|| panic!("{name} is a Tailwind step"))
 }
 
 pub(crate) fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
@@ -374,12 +424,14 @@ fn changelog_groups(groups: &[ChangelogGroup], c: &Colors) -> Div {
     out
 }
 
-/// `ReleaseNoteSection`: one release (tag, "this version" pill, date, Diff
-/// link, `ChangelogGroups`, and `+N internal changes`), shared by
-/// [`ReleaseNotesScreen`] and [`crate::whats_new_view::WhatsNewView`].
+/// `ReleaseNoteSection`: one release (tag, "this version" pill, "new since
+/// your last update" pill, date, Diff link, `ChangelogGroups`, and
+/// `+N internal changes`), shared by [`ReleaseNotesScreen`] and
+/// [`crate::whats_new_view::WhatsNewView`].
 pub(crate) fn release_note_section(
     note: &ReleaseNote,
     current: bool,
+    new_since: bool,
     date: fn(&str) -> String,
     id_prefix: &str,
     c: &Colors,
@@ -387,6 +439,7 @@ pub(crate) fn release_note_section(
 ) -> Div {
     let muted = h(c.muted);
     let accent = h(c.accent);
+    let emerald = step("emerald-500");
     let url = note.compare_url.clone();
     let head = div()
         .flex()
@@ -410,6 +463,19 @@ pub(crate) fn release_note_section(
                     .map(text_px(10., 16.))
                     .text_color(accent)
                     .child("this version"),
+            )
+        })
+        .when(new_since, |d| {
+            d.child(
+                tagged(format!("{id_prefix}release-notes-new-since-{}", note.tag))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(a(emerald, 40.))
+                    .bg(a(emerald, 10.))
+                    .px(px(6.))
+                    .map(text_px(10., 16.))
+                    .text_color(h(emerald))
+                    .child("new since your last update"),
             )
         })
         .child(
@@ -496,18 +562,38 @@ impl ReleaseNotesScreen {
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(icon("FileText", 14., muted))
-            .child(div().font_weight(FontWeight::MEDIUM).child("Release notes"))
+            .child(
+                tagged("changelog-title")
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Changelog"),
+            )
     }
 
     /// `ReleaseNoteSection`: one release in its card.
-    fn release(&self, note: &ReleaseNote, c: &Colors, cx: &mut Context<Self>) -> Div {
+    fn release(
+        &self,
+        note: &ReleaseNote,
+        since: Option<&str>,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let current = page::is_current(note, &self.current);
+        let current_bare = self.current.strip_prefix('v').unwrap_or(&self.current);
+        let new_since = is_new_since(&note.tag, since, current_bare);
         let entity = cx.entity().downgrade();
-        let section = release_note_section(note, current, self.date, "", c, move |url, _, cx| {
-            let _ = entity.update(cx, |_, cx| {
-                cx.emit(ReleaseNotesEvent::External(url));
-            });
-        });
+        let section = release_note_section(
+            note,
+            current,
+            new_since,
+            self.date,
+            "",
+            c,
+            move |url, _, cx| {
+                let _ = entity.update(cx, |_, cx| {
+                    cx.emit(ReleaseNotesEvent::External(url));
+                });
+            },
+        );
         div()
             .rounded(px(8.))
             .border_1()
@@ -562,9 +648,45 @@ impl ReleaseNotesScreen {
         }
         let all = p.all().len();
         let maintenance = p.maintenance();
+        let searching = p.searching();
+        let listed_len = p.listed().len();
         let visible = p.visible();
         let more = p.more();
         let show = p.show_maintenance;
+        let current_bare = self.current.strip_prefix('v').unwrap_or(&self.current);
+        let since = since_last_update(&self.seen, current_bare);
+        let new_count = p.new_count(since.as_deref(), current_bare);
+        let emerald = h(step("emerald-500"));
+
+        let search_box = tagged("release-notes-search")
+            .relative()
+            .flex()
+            .items_center()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .pl(px(32.))
+            .pr(px(12.))
+            .py(px(4.))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(10.))
+                    .child(icon("Search", 14., muted)),
+            )
+            .when_some(self.search.as_ref().map(|(s, _)| s.clone()), |d, s| {
+                d.child(
+                    div().flex_1().min_w_0().child(
+                        Input::new(&s)
+                            .aria_label("Search the changelog")
+                            .appearance(false)
+                            .h(px(22.))
+                            .text_size(px(14.)),
+                    ),
+                )
+            });
+
         let bar = div()
             .flex()
             .flex_wrap()
@@ -573,11 +695,25 @@ impl ReleaseNotesScreen {
             .gap_y(px(4.))
             .map(text_px(12., 16.))
             .text_color(muted)
-            .child(tagged("release-notes-summary").child(page::summary(all)))
-            .when(maintenance > 0, |d| {
+            .child(tagged("release-notes-summary").child(if searching {
+                page::search_summary(listed_len, all)
+            } else {
+                page::summary(all)
+            }))
+            .when_some(
+                since.as_deref().filter(|_| new_count > 0),
+                |d, since_ver| {
+                    d.child(
+                        tagged("release-notes-new-summary")
+                            .text_color(emerald)
+                            .child(page::new_since_summary(new_count, since_ver)),
+                    )
+                },
+            )
+            .when(maintenance > 0 && !searching, |d| {
                 d.child(
                     hit("release-notes-show-maintenance")
-                        // page.tsx:55-64: a checkbox named by its `<label>`.
+                        // page.tsx:109-118: a checkbox named by its `<label>`.
                         .pressable(
                             Role::CheckBox,
                             page::maintenance_label(maintenance),
@@ -598,7 +734,7 @@ impl ReleaseNotesScreen {
             })
             .child(
                 hit("release-notes-whats-new")
-                    // page.tsx:66: a `<button>` named by its text.
+                    // page.tsx:119: a `<button>` named by its text.
                     .pressable(Role::Button, "Open What's new", c.accent)
                     .ml_auto()
                     .text_color(accent)
@@ -611,16 +747,22 @@ impl ReleaseNotesScreen {
                     .a11y(),
             );
         let list = if visible.is_empty() {
-            tagged("release-notes-empty")
-                .text_color(muted)
-                .child("No user-facing changes recorded yet.")
+            if searching {
+                tagged("release-notes-no-matches")
+                    .text_color(muted)
+                    .child(page::no_matches_label(&p.query))
+            } else {
+                tagged("release-notes-empty")
+                    .text_color(muted)
+                    .child("No user-facing changes recorded yet.")
+            }
         } else {
             let mut l = tagged("release-notes-history")
                 .flex()
                 .flex_col()
                 .gap(px(12.));
             for note in visible {
-                l = l.child(self.release(note, c, cx));
+                l = l.child(self.release(note, since.as_deref(), c, cx));
             }
             l
         };
@@ -629,6 +771,7 @@ impl ReleaseNotesScreen {
             .flex()
             .flex_col()
             .gap(px(16.))
+            .child(search_box)
             .child(bar)
             .child(list)
             .when(more > 0, |d| {
@@ -730,7 +873,8 @@ impl ReleaseNotesScreen {
 }
 
 impl Render for ReleaseNotesScreen {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_search_input(window, cx);
         let c = Colors::of(self.theme);
         let root = div()
             .id("release-notes-screen")

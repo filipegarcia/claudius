@@ -10,12 +10,13 @@ use futures::future::{BoxFuture, FutureExt as _};
 use serde_json::{Value, json};
 
 use crate::data::{DoctorData, DoctorFuture};
-use crate::types::Report;
+use crate::types::{ApiConnectivityReport, Report};
 
 /// A request the page made.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Call {
     Report,
+    Connectivity,
     Fix(String),
 }
 
@@ -39,6 +40,8 @@ impl<T: Clone + Send + 'static> Answer<T> {
 struct Inner {
     /// The report as JSON (what `GET /api/doctor` answers), or the error.
     report: Answer<Result<Value, String>>,
+    /// The connectivity report as JSON (`GET /api/doctor/connectivity`).
+    connectivity: Answer<Result<Value, String>>,
     /// `None`: a fix works and turns its check ok.
     fix: Option<Answer<Result<(), String>>>,
     calls: Vec<Call>,
@@ -84,9 +87,66 @@ fn report_of(checks: Vec<Value>, sdk: Value) -> Value {
     })
 }
 
-/// Every check ok, one clean prompt audit.
+/// A reachable API connectivity report (`GET /api/doctor/connectivity`, CC 2.1.331).
+pub fn api_connectivity_ok() -> Value {
+    json!({
+        "tested": true,
+        "passed": true,
+        "lines": [
+            "Reachable: HTTP 200 in 84 ms",
+            "API URL: https://api.anthropic.com (default)",
+        ],
+    })
+}
+
+/// A failed API connectivity report with TLS hint (`GET /api/doctor/connectivity`).
+pub fn api_connectivity_failed() -> Value {
+    json!({
+        "tested": true,
+        "passed": false,
+        "lines": [
+            "Unreachable: UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+            "API URL: https://api.anthropic.com (default)",
+        ],
+        "hint": "Check your proxy, firewall, or VPN settings, or set NODE_EXTRA_CA_CERTS.",
+    })
+}
+
+/// A skipped API connectivity report (`GET /api/doctor/connectivity`).
+pub fn api_connectivity_skipped() -> Value {
+    json!({
+        "tested": false,
+        "passed": false,
+        "lines": [
+            "Skipped: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set",
+        ],
+    })
+}
+
+/// Clean `config-files` rows (`app/api/doctor/route.ts` / `configFileChecks`).
+fn clean_config_files() -> Vec<Value> {
+    vec![
+        json!({
+            "id": "config-files:agents-skills",
+            "label": "Agent and skill files",
+            "status": "ok",
+            "detail": "No broken frontmatter found",
+            "category": "config-files",
+        }),
+        json!({
+            "id": "config-files:keybindings",
+            "label": "Keybindings",
+            "status": "ok",
+            "detail": "No errors found",
+            "category": "config-files",
+        }),
+    ]
+}
+
+/// Every check ok, clean config files, one clean prompt audit.
 pub fn all_green() -> Value {
     let mut checks = environment();
+    checks.extend(clean_config_files());
     checks.push(json!({
         "id": format!("prompt-audit:{DEMO_WS}"),
         "label": "Prompt audit \u{2014} claudius",
@@ -98,8 +158,8 @@ pub fn all_green() -> Value {
 }
 
 /// Warnings: no credentials, `~/.claude/projects` missing (fixable), a
-/// large CLAUDE.md, ignored telemetry env and a prompt audit with
-/// findings.
+/// large CLAUDE.md, ignored telemetry env, clean config files, and a prompt
+/// audit with findings.
 pub fn warnings() -> Value {
     let mut checks = environment();
     checks[2] = check(
@@ -117,6 +177,7 @@ pub fn warnings() -> Value {
         "detail": "412 lines (~23 KB) across 3 instruction files (CLAUDE.md scopes incl. @-imports and .claude/rules) \u{2014} Claude can usually re-derive routine info (file layout, tech stack, build commands) from the codebase itself; consider trimming content it doesn't need spelled out, or moving procedures into a skill.",
         "link": {"href": format!("/{DEMO_WS}/memory"), "label": "Review in Memory"},
     }));
+    checks.extend(clean_config_files());
     checks.push(json!({
         "id": format!("prompt-audit:{DEMO_WS}"),
         "label": "Prompt audit \u{2014} claudius",
@@ -140,6 +201,64 @@ pub fn warnings() -> Value {
         "link": {"href": "/settings", "label": "Open Settings \u{2192} Environment"},
     }));
     report_of(checks, json!("0.3.299"))
+}
+
+/// Parity scenarios (CC 2.1.327, 2.1.328, 2.1.352): broken agent/skill/keybindings
+/// files, OpenTelemetry exporter with no endpoint, `fseventsd` memory warning,
+/// slow shell start warning, and unexpanded `~` `CLAUDE_CONFIG_DIR`.
+pub fn parity_warnings() -> Value {
+    let mut checks = environment();
+    checks.push(json!({
+        "id": "claude-config-dir-tilde",
+        "label": "CLAUDE_CONFIG_DIR",
+        "status": "warn",
+        "detail": "CLAUDE_CONFIG_DIR starts with '~' (~/.claude-custom) \u{2014} use an absolute path instead so tools don't create a literal '~' folder.",
+    }));
+    checks.push(json!({
+        "id": "fseventsd-memory",
+        "label": "macOS file watcher (fseventsd)",
+        "status": "warn",
+        "detail": "fseventsd is using 1.8 GB of RAM. Restarting macOS or excluding heavy build directories can reduce watcher load.",
+    }));
+    checks.push(json!({
+        "id": "slow-shell-start",
+        "label": "Shell startup",
+        "status": "warn",
+        "detail": "/bin/zsh took 2.4s to start \u{2014} slow shell profiles delay tool commands. Trim heavy init scripts and restart Claudius.",
+    }));
+    checks.push(json!({
+        "id": "config-file:agent:user:broken-agent",
+        "label": "Broken agent \u{2014} broken-agent.md",
+        "status": "warn",
+        "detail": "YAML parse error at line 2: bad indentation",
+        "link": {"href": format!("/{DEMO_WS}/agents"), "label": "Open Agents"},
+        "category": "config-files",
+    }));
+    checks.push(json!({
+        "id": "config-file:skill:project:broken-skill",
+        "label": "Broken skill \u{2014} broken-skill/SKILL.md",
+        "status": "warn",
+        "detail": "YAML parse error at line 3: unexpected end of stream",
+        "link": {"href": format!("/{DEMO_WS}/skills"), "label": "Open Skills"},
+        "category": "config-files",
+    }));
+    checks.push(json!({
+        "id": "config-file:keybindings",
+        "label": "Keybindings",
+        "status": "warn",
+        "detail": "Invalid JSON in ~/.claude/keybindings.json",
+        "link": {"href": format!("/{DEMO_WS}/keybindings"), "label": "Open Keybindings"},
+        "category": "config-files",
+    }));
+    checks.push(json!({
+        "id": "config-file:telemetry:otel-endpoint",
+        "label": "OpenTelemetry exporter has no endpoint",
+        "status": "warn",
+        "detail": "OTEL_METRICS_EXPORTER is set to otlp without OTEL_EXPORTER_OTLP_ENDPOINT \u{2014} telemetry data will be dropped.",
+        "link": {"href": "/settings", "label": "Open Settings \u{2192} Environment"},
+        "category": "config-files",
+    }));
+    report_of(checks, json!("0.3.352"))
 }
 
 /// Failures: an old Node, no SDK package, `~/.claude` missing (both
@@ -203,6 +322,7 @@ impl FixtureDoctorData {
         FixtureDoctorData {
             inner: Arc::new(Mutex::new(Inner {
                 report: Answer::Ready(Ok(report)),
+                connectivity: Answer::Ready(Ok(api_connectivity_ok())),
                 fix: None,
                 calls: Vec::new(),
             })),
@@ -217,6 +337,11 @@ impl FixtureDoctorData {
     /// The next runs answer `answer` (the body, or the error text).
     pub fn set_report(&self, answer: Answer<Result<Value, String>>) {
         self.inner.lock().unwrap().report = answer;
+    }
+
+    /// The next connectivity runs answer `answer` (the body, or the error text).
+    pub fn set_connectivity(&self, answer: Answer<Result<Value, String>>) {
+        self.inner.lock().unwrap().connectivity = answer;
     }
 
     /// The next fixes answer `answer` (`None`: they work).
@@ -249,6 +374,18 @@ impl DoctorData for FixtureDoctorData {
         async move {
             fut.await
                 .map(|v| claudius_agent::js::truthy(&v).then(|| Report::from_value(&v)))
+        }
+        .boxed()
+    }
+
+    fn connectivity(&self) -> DoctorFuture<Option<ApiConnectivityReport>> {
+        let mut inner = self.inner.lock().unwrap();
+        inner.calls.push(Call::Connectivity);
+        let fut = inner.connectivity.future();
+        async move {
+            fut.await.map(|v| {
+                claudius_agent::js::truthy(&v).then(|| ApiConnectivityReport::from_value(&v))
+            })
         }
         .boxed()
     }

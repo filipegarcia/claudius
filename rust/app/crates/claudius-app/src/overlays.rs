@@ -972,9 +972,12 @@ impl Shell {
                 // (`workspace not found`, the TS's red status error).
                 let ws = self.state.route().workspace().map(str::to_owned);
                 let token = self.diff_token();
-                let git = sources.map(|s| s.git);
+                let (git, data) = match sources {
+                    Some(s) => (Some(s.git), Some(s.data)),
+                    None => (None, None),
+                };
                 self.remember_focus(window, cx);
-                let v = cx.new(|cx| DiffOverlayView::new(ws, &token, git, theme, cx));
+                let v = cx.new(|cx| DiffOverlayView::with_data(ws, &token, git, data, theme, cx));
                 let sub = self.close_on(&v, window, cx);
                 self.show(OverlayKind::Diff, OverlayView::Diff(v), sub, window, cx);
                 true
@@ -982,13 +985,20 @@ impl Shell {
             "transcript" => self.open_transcript_viewer_from_chat(window, cx),
             "status" => {
                 let facts = self.status_facts(cx);
+                let data = sources.map(|s| s.data);
                 self.remember_focus(window, cx);
-                let view = cx.new(|cx| StatusOverlayView::new(facts, theme, window, cx));
+                let view =
+                    cx.new(|cx| StatusOverlayView::with_data(facts, data, theme, window, cx));
                 let sub = cx.subscribe_in(
                     &view,
                     window,
                     |this: &mut Shell, _, e: &StatusEvent, window, cx| match e {
                         StatusEvent::Close => this.close_overlay(window, cx),
+                        StatusEvent::Navigate(href) => {
+                            let href = href.clone();
+                            this.close_overlay(window, cx);
+                            this.open_url(&href, cx);
+                        }
                     },
                 );
                 self.show(

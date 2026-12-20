@@ -19,5 +19,7 @@ pub mod whats_new_view;
 
 pub use data::{ReleaseNotesData, TransportReleaseNotesData};
 pub use view::{ReleaseNotesEvent, ReleaseNotesScreen};
-pub use whats_new::{LAST_SEEN_KEY, RECENT_LIMIT, WhatsNewState, WhatsNewStatus};
+pub use whats_new::{
+    LAST_SEEN_KEY, PREVIOUS_SEEN_KEY, RECENT_LIMIT, WhatsNewState, WhatsNewStatus,
+};
 pub use whats_new_view::{WhatsNewEvent, WhatsNewView};

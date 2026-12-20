@@ -32,8 +32,8 @@ use crate::cost::{
     STALE_TOOLTIP, SUBTITLE, StatCell, TITLE, USAGE_FLAG_THRESHOLD_PCT, UsageBehaviors,
     UsagePeriod, VIEW_ALL_COST_HREF, VIEW_ALL_COST_LABEL, WIDTH, bar_fraction, bar_tone,
     capitalize_first, compute_prompt_cache_stats, filter_usage_flags, fmt_as_of, fmt_cache_ratio,
-    fmt_resets_at, fmt_spend_pair, fmt_utilization, parse_usage_behaviors_response, stat_grid,
-    usage_flag_copy, window_label,
+    fmt_resets_at, fmt_spend_pair, format_plan_utilization, parse_usage_behaviors_response,
+    stat_grid, usage_flag_copy, window_label,
 };
 use crate::data::OverlayData;
 use crate::frame::FrameProps;
@@ -353,7 +353,7 @@ impl CostOverlayView {
             let mut rows = Vec::new();
             for (key, w) in &plan.rate_limits {
                 let label = window_label(key).to_owned();
-                let pct_text = fmt_utilization(w.utilization);
+                let pct_text = format_plan_utilization(w.utilization, w.utilization_precise);
                 let resets_text = fmt_resets_at(w.resets_at.as_deref(), &tz);
                 rows.push(
                     tagged(format!("plan-usage-window-{key}"))
@@ -392,7 +392,7 @@ impl CostOverlayView {
             }
             for (i, ms) in plan.model_scoped.iter().enumerate() {
                 let label = format!("7-day ({})", ms.display_name);
-                let pct_text = fmt_utilization(ms.utilization);
+                let pct_text = format_plan_utilization(ms.utilization, ms.utilization_precise);
                 let resets_text = fmt_resets_at(ms.resets_at.as_deref(), &tz);
                 rows.push(
                     tagged(format!("model-scoped-window-{i}"))

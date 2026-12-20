@@ -1,7 +1,12 @@
 //! The session status card's rules (`StatusOverlay.tsx`, `/status`): the
 //! rows it lists off the session (ChatSurface.tsx:3055-3071 passes them
-//! from `useSession()`; nothing is fetched or polled) and the session's
-//! "kind". [`crate::view::status::StatusOverlayView`] draws it.
+//! from `useSession()`), the `/api/doctor/files` problem count & telemetry
+//! notices (CC 2.1.327–2.1.328), and the plan-mode model note for `opusplan`
+//! / `haiku` (CC 2.1.329). [`crate::view::status::StatusOverlayView`] draws it.
+
+use serde_json::Value as JsonValue;
+
+use crate::data::Reply;
 
 /// `<Overlay title="Session status" subtitle="/status" width={520}>`.
 pub const TITLE: &str = "Session status";
@@ -12,6 +17,210 @@ pub const WIDTH: f32 = 520.;
 pub const NONE: &str = "—";
 /// No account configured (StatusOverlay.tsx:79).
 pub const AMBIENT: &str = "ambient environment";
+/// Link target for the Problems row (StatusOverlay.tsx:185).
+pub const DOCTOR_CONFIG_FILES_HREF: &str = "/doctor?section=config-files";
+/// Link label for the Problems row (StatusOverlay.tsx:190).
+pub const DOCTOR_LINK_LABEL: &str = "Open /doctor";
+
+/// Parsed summary of `GET /api/doctor/files` (CC 2.1.327–2.1.328).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConfigFileProblems {
+    /// Total count of problems (broken agent/skill/keybinding files + telemetry).
+    pub count: usize,
+    /// `reason` texts of `kind === "telemetry"` problems (e.g. OTEL exporter with no endpoint).
+    pub notices: Vec<String>,
+}
+
+/// Parses `GET /api/doctor/files` (`StatusOverlay.tsx:50-59`). Returns `None`
+/// on non-OK HTTP status or invalid JSON so the Problems row is omitted.
+pub fn parse_doctor_files(reply: &Reply) -> Option<ConfigFileProblems> {
+    if !reply.ok() {
+        return None;
+    }
+    let val = reply.json().ok()?;
+    let problems = val
+        .get("problems")
+        .and_then(JsonValue::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let notices = problems
+        .iter()
+        .filter_map(|p| {
+            let obj = p.as_object()?;
+            if obj.get("kind").and_then(JsonValue::as_str) == Some("telemetry") {
+                obj.get("reason")
+                    .and_then(JsonValue::as_str)
+                    .map(str::to_owned)
+            } else {
+                None
+            }
+        })
+        .collect();
+    Some(ConfigFileProblems {
+        count: problems.len(),
+        notices,
+    })
+}
+
+/// One row from `GET /api/sessions/<id>/model` (`StatusOverlay.tsx:87`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelCatalogRow {
+    pub value: String,
+    pub resolved_model: Option<String>,
+}
+
+/// Parses `GET /api/sessions/<id>/model` (`StatusOverlay.tsx:84-89`).
+pub fn parse_model_catalog(reply: &Reply) -> Option<Vec<ModelCatalogRow>> {
+    if !reply.ok() {
+        return None;
+    }
+    let val = reply.json().ok()?;
+    let models = val
+        .get("models")
+        .and_then(JsonValue::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let out = models
+        .iter()
+        .filter_map(|m| {
+            let obj = m.as_object()?;
+            let value = obj.get("value").and_then(JsonValue::as_str)?.to_owned();
+            let resolved_model = obj
+                .get("resolvedModel")
+                .and_then(JsonValue::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            Some(ModelCatalogRow {
+                value,
+                resolved_model,
+            })
+        })
+        .collect();
+    Some(out)
+}
+
+/// Plan-mode model descriptor (`lib/shared/model-recognition.ts:204-208`, CC 2.1.329).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlanModeModel {
+    /// `"opus"` or `"sonnet"`.
+    pub family: &'static str,
+    pub up_to_200k: bool,
+}
+
+/// `planModeModel(setting)` (`lib/shared/model-recognition.ts:204-208`):
+/// `opusplan` / `opusplan[1m]` run plan-mode turns on Opus up to 200k tokens;
+/// the bare `haiku` alias runs them on Sonnet.
+pub fn plan_mode_model(setting: Option<&str>) -> Option<PlanModeModel> {
+    match setting {
+        Some("opusplan") | Some("opusplan[1m]") => Some(PlanModeModel {
+            family: "opus",
+            up_to_200k: true,
+        }),
+        Some("haiku") => Some(PlanModeModel {
+            family: "sonnet",
+            up_to_200k: false,
+        }),
+        _ => None,
+    }
+}
+
+/// `canonicalModelId(raw)` (`lib/shared/advisor.ts`).
+fn canonical_model_id(raw: &str) -> Option<String> {
+    if raw.is_empty() {
+        return None;
+    }
+    let lower = raw.to_lowercase();
+    let s = lower.as_bytes();
+    let digits = |from: usize| {
+        s[from.min(s.len())..]
+            .iter()
+            .take_while(|c| c.is_ascii_digit())
+            .count()
+    };
+    for (at, _) in lower.match_indices("claude-") {
+        let rest = &lower[at + 7..];
+        let Some(family) = ["opus", "sonnet", "haiku", "fable", "mythos"]
+            .into_iter()
+            .find(|f| rest.starts_with(f) && rest[f.len()..].starts_with('-'))
+        else {
+            continue;
+        };
+        let major_at = at + 7 + family.len() + 1;
+        let n = digits(major_at);
+        if n == 0 {
+            continue;
+        }
+        let major = &lower[major_at..major_at + n];
+        let after = major_at + n;
+        let minor = (matches!(s.get(after), Some(b'-' | b'.'))
+            && s.get(after + 1).is_some_and(u8::is_ascii_digit)
+            && !s.get(after + 2).is_some_and(u8::is_ascii_digit))
+        .then(|| &lower[after + 1..after + 2]);
+        return Some(match minor {
+            Some(m) => format!("claude-{family}-{major}-{m}"),
+            None => format!("claude-{family}-{major}"),
+        });
+    }
+    None
+}
+
+/// `prettyModelName(id)` (`lib/shared/advisor.ts`): `"Opus 5.5"`, or the raw id.
+pub fn pretty_model_name(id: &str) -> String {
+    let Some(c) = canonical_model_id(id) else {
+        return id.to_owned();
+    };
+    let mut parts = c["claude-".len()..].split('-');
+    let family = parts.next().unwrap_or_default();
+    let major = parts.next().unwrap_or_default();
+    let minor = parts.next();
+    let mut chars = family.chars();
+    let cap: String = chars
+        .next()
+        .map(|f| f.to_uppercase().chain(chars).collect())
+        .unwrap_or_default();
+    match minor {
+        Some(m) => format!("{cap} {major}.{m}"),
+        None => format!("{cap} {major}"),
+    }
+}
+
+/// `planModeNote(setting, models)` (`lib/shared/model-recognition.ts:216-223`,
+/// CC 2.1.329): `"Opus 5.5 in plan mode, up to 200k tokens"` / `"Sonnet 5.5 in
+/// plan mode"`, or `None`.
+pub fn plan_mode_note(setting: Option<&str>, models: Option<&[ModelCatalogRow]>) -> Option<String> {
+    let plan = plan_mode_model(setting)?;
+    let candidates: &[&str] = if setting == Some("opusplan[1m]") {
+        &["opus[1m]", "opus"]
+    } else {
+        &[plan.family]
+    };
+    let resolved = models.and_then(|list| {
+        candidates.iter().find_map(|v| {
+            list.iter()
+                .find(|m| m.value == *v)
+                .and_then(|m| m.resolved_model.as_deref())
+                .filter(|s| !s.is_empty())
+        })
+    });
+    let name = match resolved {
+        Some(r) => pretty_model_name(r),
+        None => {
+            if plan.family == "opus" {
+                "Opus".to_owned()
+            } else {
+                "Sonnet".to_owned()
+            }
+        }
+    };
+    Some(format!(
+        "{name} in plan mode{}",
+        if plan.up_to_200k {
+            ", up to 200k tokens"
+        } else {
+            ""
+        }
+    ))
+}
 
 /// The signed-in account (`SessionReadyEvent.account`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -110,6 +319,16 @@ pub enum Value {
     Account { label: String, note: Option<String> },
     /// Muted text (no account).
     Muted(String),
+    /// Model row with a plan-mode suffix (`opusplan`, `opusplan[1m]`, `haiku`;
+    /// CC 2.1.329).
+    Model {
+        model: String,
+        plan_note: String,
+        /// True when `permission_mode == "plan"` (draws the note in accent).
+        plan_active: bool,
+    },
+    /// Problems row (`GET /api/doctor/files`; CC 2.1.327–2.1.328).
+    Problems { count: usize, notices: Vec<String> },
 }
 
 /// One `<Row>`: the label (drawn upper-cased) and its value.
@@ -119,8 +338,19 @@ pub struct Row {
     pub value: Value,
 }
 
-/// The card's rows, in order (StatusOverlay.tsx:65-91).
+/// The card's rows, in order (StatusOverlay.tsx:134-205), without fetched
+/// extras (no Problems row, family-only plan-mode fallback).
 pub fn rows(f: &StatusFacts) -> Vec<Row> {
+    rows_with_extras(f, None, None)
+}
+
+/// The card's rows, including the fetched `/api/doctor/files` problems and
+/// `/api/sessions/<id>/model` catalog when available.
+pub fn rows_with_extras(
+    f: &StatusFacts,
+    problems: Option<&ConfigFileProblems>,
+    catalog: Option<&[ModelCatalogRow]>,
+) -> Vec<Row> {
     let or_none = |v: &Option<String>| v.clone().unwrap_or_else(|| NONE.to_owned());
     let account = match &f.account {
         Some(a) => Value::Account {
@@ -132,7 +362,16 @@ pub fn rows(f: &StatusFacts) -> Vec<Row> {
         },
         None => Value::Muted(AMBIENT.to_owned()),
     };
-    vec![
+    let model_text = or_none(&f.model);
+    let model_value = match plan_mode_note(f.model.as_deref(), catalog) {
+        Some(plan_note) => Value::Model {
+            model: model_text,
+            plan_note,
+            plan_active: f.permission_mode == "plan",
+        },
+        None => Value::Code(model_text),
+    };
+    let mut out = vec![
         Row {
             label: "Session id",
             value: Value::Code(or_none(&f.session_id)),
@@ -151,7 +390,7 @@ pub fn rows(f: &StatusFacts) -> Vec<Row> {
         },
         Row {
             label: "Model",
-            value: Value::Code(or_none(&f.model)),
+            value: model_value,
         },
         Row {
             label: "Permission mode",
@@ -165,7 +404,17 @@ pub fn rows(f: &StatusFacts) -> Vec<Row> {
             label: "Capabilities",
             value: Value::Text(capabilities(f)),
         },
-    ]
+    ];
+    if let Some(p) = problems {
+        out.push(Row {
+            label: "Problems",
+            value: Value::Problems {
+                count: p.count,
+                notices: p.notices.clone(),
+            },
+        });
+    }
+    out
 }
 
 #[cfg(test)]

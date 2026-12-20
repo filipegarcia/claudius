@@ -77,6 +77,9 @@ impl SessionUsage {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlanUsageWindow {
     pub utilization: Option<f64>,
+    /// SDK 0.3.335 — one-decimal utilization percentage when sent by the server
+    /// (display only; the progress bar keeps using `utilization`).
+    pub utilization_precise: Option<f64>,
     pub resets_at: Option<String>,
 }
 
@@ -85,6 +88,8 @@ pub struct PlanUsageWindow {
 pub struct ModelScopedWindow {
     pub display_name: String,
     pub utilization: Option<f64>,
+    /// SDK 0.3.335 — one-decimal utilization percentage when sent by the server.
+    pub utilization_precise: Option<f64>,
     pub resets_at: Option<String>,
 }
 
@@ -143,6 +148,11 @@ impl PlanRateLimits {
                         k.clone(),
                         PlanUsageWindow {
                             utilization: opt_finite_num(w_obj.get("utilization")),
+                            utilization_precise: opt_finite_num(
+                                w_obj
+                                    .get("utilizationPrecise")
+                                    .or_else(|| w_obj.get("utilization_precise")),
+                            ),
                             resets_at: opt_non_empty_str(w_obj.get("resetsAt")),
                         },
                     ));
@@ -160,6 +170,10 @@ impl PlanRateLimits {
                             .unwrap_or_default()
                             .to_owned(),
                         utilization: opt_finite_num(m.get("utilization")),
+                        utilization_precise: opt_finite_num(
+                            m.get("utilizationPrecise")
+                                .or_else(|| m.get("utilization_precise")),
+                        ),
                         resets_at: opt_non_empty_str(m.get("resetsAt")),
                     });
                 }
@@ -373,6 +387,21 @@ pub fn fmt_utilization(pct: Option<f64>) -> String {
     match pct {
         None => NONE.into(),
         Some(p) => format!("{}%", clamp_pct(js_round(p)) as u64),
+    }
+}
+
+/// `formatPlanUtilization` (`lib/shared/plan-usage.ts:81-91`, SDK 0.3.335):
+/// prefers the one-decimal `utilization_precise` ("42.7%") and falls back to
+/// the rounded whole `utilization`. Clamped to 0–100; null/non-finite
+/// utilization with no precise value reads "—".
+pub fn format_plan_utilization(utilization: Option<f64>, precise: Option<f64>) -> String {
+    if let Some(p) = precise.filter(|v| v.is_finite()) {
+        let c = p.clamp(0.0, 100.0);
+        return format!("{}%", crate::context::to_fixed(c, 1));
+    }
+    match utilization.filter(|v| v.is_finite()) {
+        None => NONE.into(),
+        Some(u) => format!("{}%", js_round(u).clamp(0.0, 100.0) as u64),
     }
 }
 

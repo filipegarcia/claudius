@@ -224,8 +224,8 @@ fn the_releases_controls_are_named_and_the_checkbox_says_its_state() {
         diff.description(),
         Some(format!("Every commit in {DEMO_CURRENT} on GitHub").as_str())
     );
-    // Chat, then the checkbox: Space checks it.
-    ui.tab(2);
+    // Chat, search box, then the checkbox: Space checks it.
+    ui.tab(3);
     ui.press("space");
     assert!(ui.page().show_maintenance);
     let check = ui.find("release-notes-show-maintenance");
@@ -288,36 +288,37 @@ fn tab_visits_the_controls_in_the_dom_s_order_and_enter_or_space_presses() {
         let key = "enter";
         // No stop yet: the key presses nothing.
         assert_eq!(nth_stop(0, key), (vec![], false, 25), "{key}");
-        // page.tsx:103 Chat; :55 the checkbox; :66 Open What's new.
+        // page.tsx:166 Chat; :84 search input; :110 the checkbox; :119 Open What's new.
         assert_eq!(nth_stop(1, key), nav("/"), "{key}");
-        assert_eq!(nth_stop(2, key), (vec![], true, 25), "{key}");
+        assert_eq!(nth_stop(2, key), (vec![], false, 25), "{key}");
+        assert_eq!(nth_stop(3, key), (vec![], true, 25), "{key}");
         assert_eq!(
-            nth_stop(3, key),
+            nth_stop(4, key),
             ev(ReleaseNotesEvent::OpenWhatsNew),
             "{key}"
         );
         // Each of the 25 cards' Diff, newest first.
-        assert_eq!(nth_stop(4, key), ext(&listed[0]), "{key}");
-        assert_eq!(nth_stop(5, key), ext(&listed[1]), "{key}");
-        assert_eq!(nth_stop(28, key), ext(&listed[24]), "{key}");
-        // :85 Show older releases; :138 the changelog; :153 /doctor.
-        assert_eq!(nth_stop(29, key), (vec![], false, 50), "{key}");
-        assert_eq!(nth_stop(30, key), ext(CLAUDE_CODE_CHANGELOG_URL), "{key}");
-        assert_eq!(nth_stop(31, key), nav("/doctor"), "{key}");
+        assert_eq!(nth_stop(5, key), ext(&listed[0]), "{key}");
+        assert_eq!(nth_stop(6, key), ext(&listed[1]), "{key}");
+        assert_eq!(nth_stop(29, key), ext(&listed[24]), "{key}");
+        // :148 Show older releases; :203 the changelog; :218 /doctor.
+        assert_eq!(nth_stop(30, key), (vec![], false, 50), "{key}");
+        assert_eq!(nth_stop(31, key), ext(CLAUDE_CODE_CHANGELOG_URL), "{key}");
+        assert_eq!(nth_stop(32, key), nav("/doctor"), "{key}");
         // Past the last one, Tab is back on Chat.
-        assert_eq!(nth_stop(32, key), nav("/"), "{key}");
+        assert_eq!(nth_stop(33, key), nav("/"), "{key}");
     }
     // Space presses as Enter does: a link, the checkbox, a button.
     assert_eq!(nth_stop(1, "space"), nav("/"));
-    assert_eq!(nth_stop(2, "space"), (vec![], true, 25));
-    assert_eq!(nth_stop(29, "space"), (vec![], false, 50));
+    assert_eq!(nth_stop(3, "space"), (vec![], true, 25));
+    assert_eq!(nth_stop(30, "space"), (vec![], false, 50));
 }
 
 // ---- U22k2a: the page's scroll area follows Tab's focus ---------------------
 
 /// page.tsx's `overflow-auto` body: the `/doctor` link, the last stop and
 /// far below the fold, comes into view by its end when Tab reaches it (the
-/// 31st Tab), and not before.
+/// 32nd Tab), and not before.
 #[test]
 fn tab_scrolls_the_focused_control_into_the_page() {
     let mut app = app();
@@ -330,11 +331,11 @@ fn tab_scrolls_the_focused_control_into_the_page() {
     let mut steps = 0;
     while link(&mut ui).bottom() != area.bottom() {
         assert!(link(&mut ui).bottom() > area.bottom(), "step {steps}");
-        assert!(steps < 31, "the link never came into view");
+        assert!(steps < 32, "the link never came into view");
         ui.press("tab");
         steps += 1;
     }
-    assert_eq!(steps, 31, "shown when Tab reached it");
+    assert_eq!(steps, 32, "shown when Tab reached it");
     ui.press("enter");
     assert_eq!(
         ui.events(),

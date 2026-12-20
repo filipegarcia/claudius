@@ -295,3 +295,96 @@ pub fn later_version(a: Option<&str>, b: &str) -> String {
         _ => b.to_owned(),
     }
 }
+
+/// `SeenVersions` (`lib/shared/release-notes.ts:154`): the newest version
+/// seen, and the one before it (the baseline for "new since your last update").
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SeenVersions {
+    pub last_seen: Option<String>,
+    pub previous_seen: Option<String>,
+}
+
+/// Result of [`advance_seen_versions`]: `last_seen` is always present.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdvancedSeenVersions {
+    pub last_seen: String,
+    pub previous_seen: Option<String>,
+}
+
+/// `advanceSeenVersions(prev, version)` (CC 2.1.345, `lib/shared/release-notes.ts:168`):
+/// only a real upgrade (a valid old version, strictly older than `version`)
+/// moves `previous_seen`. A first run has nothing to remember, and re-recording
+/// the same (or an older) version keeps `previous_seen` intact.
+pub fn advance_seen_versions(prev: &SeenVersions, version: &str) -> AdvancedSeenVersions {
+    let last_seen = later_version(prev.last_seen.as_deref(), version);
+    let upgraded = prev
+        .last_seen
+        .as_deref()
+        .is_some_and(|p| is_version(Some(p)) && compare_versions(&last_seen, p) > 0);
+    let previous_seen = if upgraded {
+        prev.last_seen.clone()
+    } else {
+        prev.previous_seen
+            .as_deref()
+            .filter(|v| is_version(Some(v)))
+            .map(str::to_owned)
+    };
+    AdvancedSeenVersions {
+        last_seen,
+        previous_seen,
+    }
+}
+
+/// `sinceLastUpdate(seen, current)` (CC 2.1.345, `lib/shared/release-notes.ts:188`):
+/// the baseline "since your last update" is measured from, or `None` when
+/// there's none (fresh install, or no update recorded yet).
+///
+/// If `last_seen` is still behind `current`, `last_seen` itself is the
+/// baseline; otherwise `previous_seen` is.
+pub fn since_last_update(seen: &SeenVersions, current: &str) -> Option<String> {
+    if let Some(last) = seen.last_seen.as_deref()
+        && is_version(Some(last))
+        && is_version(Some(current))
+        && compare_versions(current, last) > 0
+    {
+        return Some(last.to_owned());
+    }
+    seen.previous_seen
+        .as_deref()
+        .filter(|v| is_version(Some(v)))
+        .map(str::to_owned)
+}
+
+/// `isNewSince(tag, since, current)` (CC 2.1.345, `lib/shared/release-notes.ts:196`):
+/// whether `tag` shipped after `since` and is part of the running build
+/// (`<= current`).
+pub fn is_new_since(tag: &str, since: Option<&str>, current: &str) -> bool {
+    let Some(since) = since else {
+        return false;
+    };
+    compare_versions(tag, since) > 0 && compare_versions(tag, current) <= 0
+}
+
+/// `filterReleaseNotes(notes, query)` (CC 2.1.345, `lib/shared/release-notes.ts:208`):
+/// case-insensitive literal substring over `tag` and each entry's `text` and
+/// `scope` (never a RegExp). A blank query returns `notes` unchanged.
+pub fn filter_release_notes<'a>(notes: &'a [ReleaseNote], query: &str) -> Vec<&'a ReleaseNote> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return notes.iter().collect();
+    }
+    notes
+        .iter()
+        .filter(|n| {
+            n.tag.to_lowercase().contains(&q)
+                || n.groups.iter().any(|g| {
+                    g.entries.iter().any(|e| {
+                        e.text.to_lowercase().contains(&q)
+                            || e.scope
+                                .as_deref()
+                                .is_some_and(|s| s.to_lowercase().contains(&q))
+                    })
+                })
+        })
+        .collect()
+}

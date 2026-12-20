@@ -124,8 +124,17 @@ fn the_reads() {
     assert_eq!(l.limits.project_daily_usd, None);
     assert_eq!(read_limits(&res(200, "null")).unwrap(), None);
     assert_eq!(read_limits(&res(400, "{}")).unwrap_err(), "HTTP 400");
-    // useLimits.save.
-    assert_eq!(read_saved(&res(400, "{}")).unwrap(), Saved::NotOk);
+    // useLimits.save (CC 2.1.327, `7f30ba2a`): non-ok surfaces body.error or HTTP status.
+    assert_eq!(read_saved(&res(400, "{}")).unwrap_err(), "HTTP 400");
+    assert_eq!(
+        read_saved(&res(500, r#"{"error":"Couldn't save limits: EACCES"}"#)).unwrap_err(),
+        "Couldn't save limits: EACCES"
+    );
+    assert_eq!(
+        read_saved(&res(500, r#"{"error":""}"#)).unwrap_err(),
+        "HTTP 500"
+    );
+    assert_eq!(read_saved(&res(503, "not json")).unwrap_err(), "HTTP 503");
     assert_eq!(read_saved(&res(200, "null")).unwrap(), Saved::Ok(None));
     assert!(matches!(
         read_saved(&res(200, r#"{"limits":{}}"#)).unwrap(),

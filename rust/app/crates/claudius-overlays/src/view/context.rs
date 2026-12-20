@@ -26,8 +26,9 @@ use super::OverlayEvent;
 use super::frame::{Overlay, caps};
 use super::style::{Colors, a, h, icon, step, tagged, tooltip};
 use crate::context::{
-    BannerRun, ContextData, ContextModel, MCP_INSTRUCTIONS_NOTE, SKILLS_NOTE, SKILLS_NOTE_WEEKLY,
-    TITLE, UNUSED_TITLE, WIDTH, fmt_tokens, paint,
+    BannerRun, ContextData, ContextModel, ContextRowKind, MCP_INSTRUCTIONS_NOTE, SKILLS_NOTE,
+    SKILLS_NOTE_WEEKLY, TITLE, UNUSED_TITLE, WIDTH, classify_context_category, fmt_tokens,
+    mcp_tool_label, paint,
 };
 use crate::data::OverlayData;
 use crate::frame::FrameProps;
@@ -271,6 +272,8 @@ impl ContextOverlayView {
                 .tooltip(tooltip(s.title.clone()))
         });
         let free_title = bar.free_title.clone();
+        let buffer_title = bar.buffer_title.clone();
+        let buffer_share = bar.buffer_share;
         div()
             .debug_selector(|| "context-bar".into())
             .rounded(px(6.))
@@ -295,6 +298,18 @@ impl ContextOverlayView {
                                 .flex_1()
                                 .bg(gpui_kit::white().opacity(if c.dark { 0.02 } else { 0. }))
                                 .tooltip(tooltip(free_title)),
+                        )
+                    })
+                    .when(buffer_share > 0., |d| {
+                        d.child(
+                            tagged("context-bar-buffer")
+                                .h_full()
+                                .flex_none()
+                                .w(relative(buffer_share as f32))
+                                .border_l_1()
+                                .border_color(h(c.border))
+                                .bg(a(c.muted, 25.))
+                                .when_some(buffer_title, |d, t| d.tooltip(tooltip(t))),
                         )
                     }),
             )
@@ -321,8 +336,20 @@ impl ContextOverlayView {
                     )
                     .child(
                         div()
-                            .debug_selector(|| "context-bar-free-line".into())
-                            .child(bar.free_line),
+                            .flex()
+                            .items_baseline()
+                            .when_some(bar.buffer_line, |d, line| {
+                                d.child(
+                                    div()
+                                        .debug_selector(|| "context-bar-buffer-label".into())
+                                        .child(line),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .debug_selector(|| "context-bar-free-line".into())
+                                    .child(bar.free_line),
+                            ),
                     ),
             )
             .into_any_element()
@@ -361,6 +388,22 @@ impl ContextOverlayView {
                     .child(d.raw_cap()),
             );
         let categories = d.categories.iter().map(|cat| {
+            let kind = classify_context_category(cat);
+            let swatch = if kind == ContextRowKind::Buffer {
+                div()
+                    .flex_none()
+                    .size(px(8.))
+                    .rounded(px(2.))
+                    .border_1()
+                    .border_color(h(c.border))
+                    .bg(a(c.muted, 35.))
+            } else {
+                div()
+                    .flex_none()
+                    .size(px(8.))
+                    .rounded(px(2.))
+                    .bg(h(paint(&cat.css_color(), &cat.name)))
+            };
             div()
                 .debug_selector({
                     let key = format!(
@@ -376,14 +419,29 @@ impl ContextOverlayView {
                 .bg(a(c.panel_2, 40.))
                 .px(px(8.))
                 .py(px(4.))
+                .child(swatch)
                 .child(
                     div()
-                        .flex_none()
-                        .size(px(8.))
-                        .rounded(px(2.))
-                        .bg(h(paint(&cat.css_color(), &cat.name))),
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .when(kind != ContextRowKind::Used, |d| d.text_color(h(c.muted)))
+                        .child(cat.name.clone()),
                 )
-                .child(div().flex_1().min_w_0().truncate().child(cat.name.clone()))
+                .when_some(kind.badge_label(), |d, badge| {
+                    d.child(
+                        div()
+                            .debug_selector(|| "context-category-kind".into())
+                            .flex_none()
+                            .rounded(px(4.))
+                            .bg(h(c.panel_2))
+                            .px(px(4.))
+                            .text_size(px(9.))
+                            .line_height(px(12.))
+                            .text_color(h(c.muted))
+                            .child(caps(badge)),
+                    )
+                })
                 .child(
                     div()
                         .flex_none()
@@ -444,7 +502,7 @@ impl ContextOverlayView {
                 .mcp_tools
                 .iter()
                 .map(|t| {
-                    let state = if t.is_loaded { "loaded" } else { "deferred" };
+                    let state = mcp_tool_label(t, &d.categories);
                     self.row("context-mcp-tool-row")
                         .child(self.name_cell(format!("{}.{}", t.server_name, t.name)))
                         .child(self.meta_cell(format!("{state} \u{b7} {}", fmt_tokens(t.tokens))))

@@ -406,19 +406,30 @@ fn tab_visits_the_header_the_loops_and_the_jobs_in_the_dom_s_order() {
         assert_eq!(ui.count(|c| *c == Call::Jobs), 2, "{key}");
         let (_app, mut ui) = nth_stop(3, key, |_| ());
         assert!(ui.page(|p| p.creating), "{key}");
-        // :974 the loops' X, one per loop.
-        for (n, id) in [(4, "c7f2"), (5, "toolu_2"), (6, "toolu_3")] {
-            let (_app, ui) = nth_stop(n, key, |_| ());
-            assert_eq!(cancelled(&ui), [id], "{key} {n}");
+        // :953 each loop card is a Link opening its session, followed by :974
+        // its X cancel button (3a306cbe).
+        for (link_n, cancel_n, sid, id) in [
+            (4, 5, "5f0c2a7e-91b4-4d0e-8a3c-2e6f1d9b7c40", "c7f2"),
+            (6, 7, "a41d9c02-77e3-4b8f-9d10-3c5e8f2a6b11", "toolu_2"),
+            (8, 9, "a41d9c02-77e3-4b8f-9d10-3c5e8f2a6b11", "toolu_3"),
+        ] {
+            let (_app, ui) = nth_stop(link_n, key, |_| ());
+            assert_eq!(
+                ui.events(),
+                vec![ScheduleEvent::Navigate(format!("/?session={sid}"))],
+                "{key} {link_n}"
+            );
+            let (_app, ui) = nth_stop(cancel_n, key, |_| ());
+            assert_eq!(cancelled(&ui), [id], "{key} {cancel_n}");
         }
         // :357 the jobs.
-        let (_app, mut ui) = nth_stop(7, key, |ui| ui.select("job-backup"));
+        let (_app, mut ui) = nth_stop(10, key, |ui| ui.select("job-backup"));
         assert_eq!(
             ui.page(|p| p.active_id.clone()).as_deref(),
             Some("job-digest"),
             "{key}"
         );
-        for (n, id) in [(8, "job-deps"), (9, "job-backup")] {
+        for (n, id) in [(11, "job-deps"), (12, "job-backup")] {
             let (_app, mut ui) = nth_stop(n, key, |_| ());
             assert_eq!(
                 ui.page(|p| p.active_id.clone()).as_deref(),
@@ -433,7 +444,7 @@ fn tab_visits_the_header_the_loops_and_the_jobs_in_the_dom_s_order() {
 fn tab_goes_on_through_the_detail_s_buttons_and_runs() {
     for key in ["enter", "space"] {
         // page.tsx:584 Disable, :595 Run now, :601 Delete.
-        let (_app, ui) = nth_stop(10, key, |_| ());
+        let (_app, ui) = nth_stop(13, key, |_| ());
         assert_eq!(
             ui.data
                 .calls()
@@ -446,25 +457,25 @@ fn tab_goes_on_through_the_detail_s_buttons_and_runs() {
             }],
             "{key}"
         );
-        let (_app, ui) = nth_stop(11, key, |_| ());
+        let (_app, ui) = nth_stop(14, key, |_| ());
         assert_eq!(
             ui.count(|c| *c == Call::RunNow("job-digest".into())),
             1,
             "{key}"
         );
-        let (_app, mut ui) = nth_stop(12, key, |_| ());
+        let (_app, mut ui) = nth_stop(15, key, |_| ());
         assert!(
             matches!(ui.page(|p| p.confirm.clone()), Some(Confirm::Delete(_))),
             "{key}"
         );
         // :651 Refresh runs, then the runs.
-        let (_app, ui) = nth_stop(13, key, |_| ());
+        let (_app, ui) = nth_stop(16, key, |_| ());
         assert_eq!(
             ui.count(|c| *c == Call::Runs("job-digest".into())),
             2,
             "{key}"
         );
-        for (n, id) in [(14, "run-d1"), (15, "run-d2"), (16, "run-d3")] {
+        for (n, id) in [(17, "run-d1"), (18, "run-d2"), (19, "run-d3")] {
             let (_app, mut ui) = nth_stop(n, key, |_| ());
             assert_eq!(
                 ui.page(|p| p.active_run_id.clone()).as_deref(),
@@ -480,23 +491,23 @@ fn tab_goes_through_the_form_s_fields_presets_and_buttons() {
     let form = |ui: &mut Ui| ui.act(SchedulePage::open_form);
     let cron = |ui: &mut Ui| ui.page(|p| p.form.as_ref().unwrap().fields.cron.clone());
     for key in ["enter", "space"] {
-        // After the header (3), the loops (3) and the jobs (3): the Name
-        // and Cron fields, then CronEditor.tsx:31's presets.
+        // After the header (3), the loops (6: link + X per loop) and the jobs
+        // (3): the Name and Cron fields, then CronEditor.tsx:31's presets.
         // (The first preset is the form's default cron: not told apart.)
-        let (_app, mut ui) = nth_stop(14, key, form);
-        assert_eq!(cron(&mut ui), "0 * * * *", "{key}");
-        let (_app, mut ui) = nth_stop(13, key, form);
-        assert_eq!(cron(&mut ui), "*/15 * * * *", "{key}");
         let (_app, mut ui) = nth_stop(17, key, form);
+        assert_eq!(cron(&mut ui), "0 * * * *", "{key}");
+        let (_app, mut ui) = nth_stop(16, key, form);
+        assert_eq!(cron(&mut ui), "*/15 * * * *", "{key}");
+        let (_app, mut ui) = nth_stop(20, key, form);
         assert_ne!(cron(&mut ui), "*/15 * * * *", "{key}");
         assert!(ui.page(|p| p.creating));
-        // page.tsx:487 the prompt (18): Tab leaves the `<textarea>` as in the
+        // page.tsx:487 the prompt (21): Tab leaves the `<textarea>` as in the
         // browser, on to :496 the working directory, :508 the model and
-        // :516 the effort select (19-21), then :533 Cancel.
-        let (_app, mut ui) = nth_stop(22, key, form);
+        // :516 the effort select (22-24), then :533 Cancel.
+        let (_app, mut ui) = nth_stop(25, key, form);
         assert!(ui.page(|p| !p.creating && p.form.is_none()), "{key}");
         // :540 Save is disabled: the stop after Cancel is Chat again.
-        let (_app, ui) = nth_stop(23, key, form);
+        let (_app, ui) = nth_stop(26, key, form);
         assert_eq!(
             ui.events(),
             vec![ScheduleEvent::Navigate("/".into())],
@@ -504,7 +515,7 @@ fn tab_goes_through_the_form_s_fields_presets_and_buttons() {
         );
         assert_eq!(ui.count(|c| matches!(c, Call::Create(_))), 0);
         // With the form filled it is the last stop.
-        let (_app, ui) = nth_stop(23, key, |ui| {
+        let (_app, ui) = nth_stop(26, key, |ui| {
             ui.act(SchedulePage::open_form);
             ui.fill(Field::Name, "Nightly");
             ui.fill(Field::Prompt, "/review");
@@ -514,7 +525,7 @@ fn tab_goes_through_the_form_s_fields_presets_and_buttons() {
         // Shift-Tab leaves the prompt too, back to the last preset.
         let (_app, mut ui) = nth_stop(0, key, |ui| {
             ui.act(SchedulePage::open_form);
-            ui.tab(18);
+            ui.tab(21);
             ui.cx.simulate_keystrokes("shift-tab");
             ui.settle();
         });
@@ -526,11 +537,11 @@ fn tab_goes_through_the_form_s_fields_presets_and_buttons() {
         );
     }
     // The effort select is the stop before Cancel: Space opens its list.
-    let (_app, ui) = nth_stop(21, "space", form);
+    let (_app, ui) = nth_stop(24, "space", form);
     let screen = ui.screen.clone();
     assert!(ui.cx.read(|cx| screen.read(cx).effort_open()));
-    // The prompt itself is the 18th: nothing is pressed there.
-    let (_app, mut ui) = nth_stop(18, "enter", form);
+    // The prompt itself is the 21st: nothing is pressed there.
+    let (_app, mut ui) = nth_stop(21, "enter", form);
     assert!(ui.page(|p| p.creating && p.confirm.is_none()));
     assert_eq!(ui.events(), vec![]);
     assert_eq!(cron(&mut ui), "*/5 * * * *");

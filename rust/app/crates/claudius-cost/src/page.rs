@@ -546,9 +546,22 @@ impl CostPage {
             }
             Reply::SaveLimits(ticket, r) => {
                 if let Some(l) = self.limits.as_mut().filter(|l| l.ticket == ticket) {
-                    if let Ok(Saved::Ok(state)) = r {
-                        l.take_state(state);
-                        l.saved_tick += 1;
+                    // CC 2.1.327 (`7f30ba2a`): a refused save surfaces its
+                    // reason, keeps the edited inputs (does not call
+                    // `take_state`), and hides any earlier "Saved.".
+                    match r {
+                        Ok(Saved::Ok(state)) => {
+                            l.take_state(state);
+                            l.error = None;
+                            l.saved_tick += 1;
+                        }
+                        Ok(Saved::NotOk) => {
+                            l.saved_tick = 0;
+                        }
+                        Err(e) => {
+                            l.error = Some(e);
+                            l.saved_tick = 0;
+                        }
                     }
                     l.saving = false;
                 }

@@ -5,12 +5,32 @@
 
 use chrono::{DateTime, Datelike as _, TimeZone, Timelike as _};
 use claudius_agent::js;
-use claudius_core::schedule_skip::{SKIP_PREVIOUS_RUN, run_note_text};
+use claudius_core::schedule_skip::SKIP_PREVIOUS_RUN;
 use claudius_core::session_loops::{LoopKind, SessionLoop, is_stale_wakeup};
 use claudius_status::line::to_fixed;
 use serde_json::Value;
 
-/// `RunStatus` (scheduler-store.ts:37).
+/// CC 2.1.337 (`182b6eec`): SDK run ended with `is_error: true` when auto mode
+/// could not check an action.
+pub const RUN_AUTO_MODE_UNCHECKED: &str = "auto_mode_unchecked";
+/// CC 2.1.337 (`182b6eec`): final result had `is_error: true` with no error text.
+pub const RUN_ENDED_ON_ERROR: &str = "result_is_error";
+/// CC 2.1.347 (`fa22b9bf`, `d7b6ccb6`): run stopped on an `AskUserQuestion`
+/// nobody was there to answer.
+pub const RUN_ENDED_WITH_QUESTION: &str = "ended_with_question";
+
+/// `runNoteText(note)` (`lib/shared/schedule-skip.ts`, CC 2.1.337 & 2.1.347):
+/// readable text for a known run note; unknown notes pass through unchanged.
+pub fn run_note_text(note: &str) -> &str {
+    match note {
+        RUN_AUTO_MODE_UNCHECKED => "Auto mode couldn't check an action, so it was refused",
+        RUN_ENDED_ON_ERROR => "The run ended on an error",
+        RUN_ENDED_WITH_QUESTION => "Claude stopped on a question nobody was there to answer",
+        other => claudius_core::schedule_skip::run_note_text(other),
+    }
+}
+
+/// `RunStatus` (scheduler-store.ts:37; CC 2.1.347 adds `needs_input`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunStatus {
     Running,
@@ -18,6 +38,7 @@ pub enum RunStatus {
     Error,
     Cancelled,
     Skipped,
+    NeedsInput,
 }
 
 impl RunStatus {
@@ -28,6 +49,7 @@ impl RunStatus {
             "error" => RunStatus::Error,
             "cancelled" => RunStatus::Cancelled,
             "skipped" => RunStatus::Skipped,
+            "needs_input" => RunStatus::NeedsInput,
             _ => return None,
         })
     }
@@ -39,6 +61,7 @@ impl RunStatus {
             RunStatus::Error => "error",
             RunStatus::Cancelled => "cancelled",
             RunStatus::Skipped => "skipped",
+            RunStatus::NeedsInput => "needs_input",
         }
     }
 
@@ -51,6 +74,7 @@ impl RunStatus {
             RunStatus::Error => Some("red"),
             RunStatus::Cancelled => Some("amber"),
             RunStatus::Skipped => None,
+            RunStatus::NeedsInput => Some("blue"),
         }
     }
 }
@@ -185,12 +209,13 @@ impl Run {
         s
     }
 
-    /// The status chip's text (page.tsx:684): `Live` while running.
+    /// `runStatusLabel(status)` (page.tsx:62, CC 2.1.347): `Live` while
+    /// running, `Needs input` for `needs_input`, else the status code.
     pub fn chip(&self) -> &'static str {
-        if self.status == RunStatus::Running {
-            "Live"
-        } else {
-            self.status.as_str()
+        match self.status {
+            RunStatus::Running => "Live",
+            RunStatus::NeedsInput => "Needs input",
+            _ => self.status.as_str(),
         }
     }
 
@@ -242,7 +267,7 @@ impl Run {
         out.push(RunStat {
             key: "status",
             label: "Status",
-            value: self.status.as_str().into(),
+            value: self.chip().into(),
         });
         if self.cost_usd.is_some() {
             out.push(RunStat {

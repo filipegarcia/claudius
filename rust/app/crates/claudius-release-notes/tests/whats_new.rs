@@ -391,7 +391,7 @@ mod view_tests {
 
         for (id, role, name) in [
             ("whats-new-close", Role::Button, "Close"),
-            ("whats-new-all", Role::Link, "All release notes"),
+            ("whats-new-all", Role::Link, "Full changelog"),
             ("whats-new-dismiss", Role::Button, "Got it"),
             ("whats-new-release-note-diff-v0.3.327.0", Role::Link, "Diff"),
         ] {

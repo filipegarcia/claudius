@@ -545,11 +545,13 @@ impl Route {
 }
 
 /// A first segment that is a global page's (`/doctor/x` is a 404, not a
-/// workspace).
+/// workspace). Includes `/changelog` (alias redirecting to `/release-notes`,
+/// CC 2.1.345).
 fn is_global_name(first: &str) -> bool {
-    GLOBAL
-        .iter()
-        .any(|(p, _)| p[1..].split('/').next() == Some(first))
+    first == "changelog"
+        || GLOBAL
+            .iter()
+            .any(|(p, _)| p[1..].split('/').next() == Some(first))
 }
 
 /// What the redirect rules read.
@@ -614,6 +616,12 @@ pub fn resolve_step(url: &str, ws: &dyn Workspaces) -> Resolution {
     // R5: the splash, once a workspace exists.
     if path == "/welcome" && ws.first().is_some() {
         return Resolution::Redirect("/".into());
+    }
+
+    // CC 2.1.345 (`app/changelog/page.tsx`): `/changelog` redirects to
+    // `/release-notes`.
+    if path == "/changelog" {
+        return Resolution::Redirect("/release-notes".into());
     }
 
     match Route::parse(url) {

@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use claudius_release_notes::notes::{WhatsNewDecision, decide_whats_new};
+use claudius_release_notes::notes::{SeenVersions, WhatsNewDecision, decide_whats_new};
 use claudius_release_notes::{
     ReleaseNotesData, ReleaseNotesEvent, ReleaseNotesScreen, WhatsNewEvent, WhatsNewState,
     WhatsNewView,
@@ -212,7 +212,14 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     };
     let shown = matches!(shell.state().route(), Route::ReleaseNotes);
     let theme = shell.theme;
-    screen.update(cx, |s, cx| s.sync(shown, theme, cx));
+    let seen = SeenVersions {
+        last_seen: shell.store.whats_new_last_seen(),
+        previous_seen: shell.store.whats_new_previous_seen(),
+    };
+    screen.update(cx, |s, cx| {
+        s.set_seen_versions(seen, cx);
+        s.sync(shown, theme, cx);
+    });
 }
 
 /// The content area on the Release notes route, when the shell has the

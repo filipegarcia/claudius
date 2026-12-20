@@ -9,6 +9,9 @@
 use claudius_git::changes::{DiffMode, DiffSelection};
 use claudius_git::poll::next_git_poll_delay_ms;
 use claudius_git::types::{DiffPayload, GitFileChange, GitStatusPayload};
+use serde_json::Value;
+
+use crate::data::Reply;
 
 /// `<Overlay … width={880} maxHeightVh={82}>`.
 pub const WIDTH: f32 = 880.;
@@ -20,6 +23,103 @@ pub const LOADING: &str = "Loading changes\u{2026}";
 pub const NOT_REPO: &str = "This workspace isn't a git repository.";
 pub const EMPTY: &str = "No uncommitted changes.";
 pub const LOADING_DIFF: &str = "Loading diff\u{2026}";
+
+/// Mirrors `PublicWorkspaceRepo` / `RepoTab` (`DiffOverlay.tsx:35`, CC 2.1.352).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepoTab {
+    pub id: String,
+    pub label: String,
+    pub source: String,
+}
+
+impl RepoTab {
+    /// Tooltip text: `${r.label} — ${REPO_SOURCE_LABEL[r.source] ?? r.source}`
+    /// (`DiffOverlay.tsx:333`).
+    pub fn tooltip(&self) -> String {
+        format!(
+            "{} \u{2014} {}",
+            self.label,
+            repo_source_label(&self.source)
+        )
+    }
+}
+
+/// `REPO_SOURCE_LABEL` (`DiffOverlay.tsx:43-49`): tooltip wording matching the
+/// Files page's root groups.
+pub fn repo_source_label(source: &str) -> &str {
+    match source {
+        "primary" => "Workspace root",
+        "nested" => "inside the workspace root",
+        "workspace" => "defaults",
+        "settings" => "settings.json",
+        "local-settings" => "settings.local.json",
+        other => other,
+    }
+}
+
+/// Parses `GET /api/workspaces/<ws>/git/repos` (`DiffOverlay.tsx:151-158`).
+pub fn parse_repos_reply(reply: &Reply) -> Result<Option<Vec<RepoTab>>, String> {
+    if !reply.ok() {
+        return Err(format!("HTTP {}", reply.status));
+    }
+    let val = reply.json()?;
+    let Some(arr) = val.get("repos").and_then(Value::as_array) else {
+        return Ok(None);
+    };
+    let tabs = arr
+        .iter()
+        .filter_map(|item| {
+            let obj = item.as_object()?;
+            let id = obj.get("id").and_then(Value::as_str)?.to_owned();
+            let label = obj.get("label").and_then(Value::as_str)?.to_owned();
+            let source = obj
+                .get("source")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            Some(RepoTab { id, label, source })
+        })
+        .collect();
+    Ok(Some(tabs))
+}
+
+fn reply_error_text(reply: &Reply) -> String {
+    reply
+        .json()
+        .ok()
+        .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_else(|| format!("HTTP {}", reply.status))
+}
+
+/// Parses a `git/status` [`Reply`], preserving the HTTP status code on non-OK
+/// replies so stale `?repo=` 404s trigger re-listing.
+pub fn parse_git_status_reply(reply: &Reply) -> (Result<GitStatusPayload, String>, Option<u16>) {
+    if !reply.ok() {
+        return (Err(reply_error_text(reply)), Some(reply.status));
+    }
+    match reply.json() {
+        Ok(v) => (
+            serde_json::from_value(v).map_err(|e| e.to_string()),
+            Some(reply.status),
+        ),
+        Err(e) => (Err(e), Some(reply.status)),
+    }
+}
+
+/// Parses a `git/diff` [`Reply`], preserving the HTTP status code on non-OK
+/// replies so stale `?repo=` 404s trigger re-listing.
+pub fn parse_git_diff_reply(reply: &Reply) -> (Result<DiffPayload, String>, Option<u16>) {
+    if !reply.ok() {
+        return (Err(reply_error_text(reply)), Some(reply.status));
+    }
+    match reply.json() {
+        Ok(v) => (
+            serde_json::from_value(v).map_err(|e| e.to_string()),
+            Some(reply.status),
+        ),
+        Err(e) => (Err(e), Some(reply.status)),
+    }
+}
 
 /// `modeFor` (diff-overlay.ts:22): untracked, else worktree-first, else
 /// staged.
@@ -199,6 +299,16 @@ pub struct DiffModel {
     pub diff: Option<DiffPayload>,
     pub diff_loading: bool,
     pub diff_error: Option<String>,
+    /// `None` = not loaded yet or the repos call failed (fall back to
+    /// `status.is_repo` for the not-a-repo message).
+    pub repos: Option<Vec<RepoTab>>,
+    /// Whether the repos call has landed (either way). Until it has, a
+    /// no-`?repo=` status saying "not a repo" waits rather than flashing.
+    pub repos_settled: bool,
+    /// Generation for `git/repos` fetches (guards stale answers and bumps on 404).
+    pub repos_generation: u64,
+    /// User-picked repo id (`None` = server default / primary root).
+    pub picked_repo: Option<String>,
     pub status_runner: Runner,
     pub diff_runner: Runner,
     /// The refresh token each runner last covered.
@@ -209,12 +319,18 @@ pub struct DiffModel {
 /// A fetch the model asks the view to start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fetch {
+    Repos {
+        ws: String,
+        generation: u64,
+    },
     Status {
         ws: String,
+        repo: Option<String>,
         generation: u64,
     },
     Diff {
         ws: String,
+        repo: Option<String>,
         sel: DiffSelection,
         generation: u64,
     },
@@ -222,8 +338,8 @@ pub enum Fetch {
 
 impl DiffModel {
     /// The overlay as it opens over `workspace_id` (`null` disables the
-    /// fetch), with the refresh token it opens under, and the status fetch
-    /// to start.
+    /// fetch), with the refresh token it opens under, and the initial fetches
+    /// (`git/repos` + `git/status`) to start.
     pub fn open(workspace_id: Option<String>, token: &str) -> (Self, Vec<Fetch>) {
         let mut m = DiffModel {
             workspace_id: workspace_id.clone(),
@@ -235,18 +351,134 @@ impl DiffModel {
         };
         let mut out = Vec::new();
         if let Some(ws) = workspace_id {
+            m.repos_generation = 1;
+            out.push(Fetch::Repos {
+                ws: ws.clone(),
+                generation: m.repos_generation,
+            });
             out.push(Fetch::Status {
                 ws,
+                repo: None,
                 generation: m.status_runner.restart(),
             });
         }
         (m, out)
     }
 
+    /// When the workspace folder isn't a repo itself (`!repos.some(r => r.id === "primary")`),
+    /// auto-pick the first listed repo (`DiffOverlay.tsx:112-113`).
+    pub fn first_repo_when_primary_is_not(&self) -> Option<&str> {
+        let repos = self.repos.as_deref()?;
+        if repos.is_empty() || repos.iter().any(|r| r.id == "primary") {
+            return None;
+        }
+        Some(repos[0].id.as_str())
+    }
+
+    /// The `?repo=` id sent on status/diff fetches (`None` for primary root
+    /// default; `DiffOverlay.tsx:114`).
+    pub fn query_repo(&self) -> Option<&str> {
+        self.picked_repo
+            .as_deref()
+            .or_else(|| self.first_repo_when_primary_is_not())
+    }
+
+    /// The active tab id (`DiffOverlay.tsx:115`).
+    pub fn active_repo_id(&self) -> Option<&str> {
+        self.query_repo().or_else(|| {
+            self.repos
+                .as_deref()
+                .and_then(|r| r.first())
+                .map(|r| r.id.as_str())
+        })
+    }
+
+    /// Whether no repository exists anywhere (`DiffOverlay.tsx:302`).
+    pub fn no_repos(&self) -> bool {
+        self.repos.as_deref().is_none_or(|rs| rs.is_empty())
+    }
+
+    /// Whether to show the repository tab strip (`DiffOverlay.tsx:306-308`):
+    /// more than one repo, OR a single repo that isn't `"primary"`.
+    pub fn show_repo_strip(&self) -> bool {
+        self.workspace_id.is_some()
+            && self.repos.as_deref().is_some_and(|rs| {
+                !rs.is_empty() && (rs.len() > 1 || self.active_repo_id() != Some("primary"))
+            })
+    }
+
+    fn reset_for_repo_switch(&mut self) -> Vec<Fetch> {
+        self.status = None;
+        self.status_error = None;
+        self.loading_status = self.workspace_id.is_some();
+        self.selected = None;
+        self.diff = None;
+        self.diff_error = None;
+        self.diff_loading = false;
+        self.diff_runner.dispose();
+        let Some(ws) = self.workspace_id.clone() else {
+            return Vec::new();
+        };
+        let repo = self.query_repo().map(str::to_owned);
+        vec![Fetch::Status {
+            ws,
+            repo,
+            generation: self.status_runner.restart(),
+        }]
+    }
+
+    /// The `git/repos` fetch under `generation` settled (`DiffOverlay.tsx:155-168`).
+    pub fn repos_settled(
+        &mut self,
+        generation: u64,
+        r: Result<Option<Vec<RepoTab>>, String>,
+    ) -> Vec<Fetch> {
+        if generation != self.repos_generation {
+            return Vec::new();
+        }
+        let prev_query = self.query_repo().map(str::to_owned);
+        self.repos_settled = true;
+        if let Ok(list) = r {
+            self.repos = list;
+            // Re-list after a 404: forget a pick that's no longer offered.
+            if let Some(cur) = self.picked_repo.as_deref() {
+                let still_there = self
+                    .repos
+                    .as_deref()
+                    .is_some_and(|rs| rs.iter().any(|r| r.id == cur));
+                if !still_there {
+                    self.picked_repo = None;
+                }
+            }
+        }
+        let next_query = self.query_repo().map(str::to_owned);
+        if prev_query != next_query {
+            self.reset_for_repo_switch()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// A repository tab click (`DiffOverlay.tsx:334-336`).
+    pub fn pick_repo(&mut self, repo_id: &str) -> Vec<Fetch> {
+        if self.active_repo_id() == Some(repo_id) {
+            return Vec::new();
+        }
+        let prev_query = self.query_repo().map(str::to_owned);
+        self.picked_repo = Some(repo_id.to_owned());
+        let next_query = self.query_repo().map(str::to_owned);
+        if prev_query != next_query {
+            self.reset_for_repo_switch()
+        } else {
+            Vec::new()
+        }
+    }
+
     fn diff_fetch(&mut self) -> Vec<Fetch> {
         match (&self.workspace_id, &self.selected) {
             (Some(ws), Some(sel)) => vec![Fetch::Diff {
                 ws: ws.clone(),
+                repo: self.query_repo().map(str::to_owned),
                 sel: sel.clone(),
                 generation: self.diff_runner.restart(),
             }],
@@ -277,6 +509,18 @@ impl DiffModel {
         ms: f64,
         r: Result<GitStatusPayload, String>,
     ) -> (Vec<Fetch>, Option<f64>) {
+        self.status_settled_with_http(generation, ms, r, None)
+    }
+
+    /// Like [`Self::status_settled`], also handling a 404 on a `?repo=` fetch
+    /// by re-listing `git/repos` (`DiffOverlay.tsx:201`).
+    pub fn status_settled_with_http(
+        &mut self,
+        generation: u64,
+        ms: f64,
+        r: Result<GitStatusPayload, String>,
+        http_status: Option<u16>,
+    ) -> (Vec<Fetch>, Option<f64>) {
         let (current, follow) = self.status_runner.settled(generation, ms);
         if !current {
             return (Vec::new(), None);
@@ -292,7 +536,19 @@ impl DiffModel {
                     out = self.select(&f.path, mode_for(&f));
                 }
             }
-            Err(e) => self.status_error = Some(e),
+            Err(e) => {
+                if http_status == Some(404)
+                    && self.query_repo().is_some()
+                    && let Some(ws) = self.workspace_id.clone()
+                {
+                    self.repos_generation += 1;
+                    out.push(Fetch::Repos {
+                        ws,
+                        generation: self.repos_generation,
+                    });
+                }
+                self.status_error = Some(e);
+            }
         }
         self.loading_status = false;
         (out, follow)
@@ -305,16 +561,41 @@ impl DiffModel {
         ms: f64,
         r: Result<DiffPayload, String>,
     ) -> Option<f64> {
+        self.diff_settled_with_http(generation, ms, r, None).1
+    }
+
+    /// Like [`Self::diff_settled`], also handling a 404 on a `?repo=` fetch
+    /// by re-listing `git/repos` (`DiffOverlay.tsx:258`).
+    pub fn diff_settled_with_http(
+        &mut self,
+        generation: u64,
+        ms: f64,
+        r: Result<DiffPayload, String>,
+        http_status: Option<u16>,
+    ) -> (Vec<Fetch>, Option<f64>) {
         let (current, follow) = self.diff_runner.settled(generation, ms);
         if !current {
-            return None;
+            return (Vec::new(), None);
         }
+        let mut out = Vec::new();
         match r {
             Ok(p) => self.diff = Some(p),
-            Err(e) => self.diff_error = Some(e),
+            Err(e) => {
+                if http_status == Some(404)
+                    && self.query_repo().is_some()
+                    && let Some(ws) = self.workspace_id.clone()
+                {
+                    self.repos_generation += 1;
+                    out.push(Fetch::Repos {
+                        ws,
+                        generation: self.repos_generation,
+                    });
+                }
+                self.diff_error = Some(e);
+            }
         }
         self.diff_loading = false;
-        follow
+        (out, follow)
     }
 
     /// A follow-up's timer fired.
@@ -322,6 +603,7 @@ impl DiffModel {
         match (&self.workspace_id, self.status_runner.fire(generation)) {
             (Some(ws), Some(generation)) => vec![Fetch::Status {
                 ws: ws.clone(),
+                repo: self.query_repo().map(str::to_owned),
                 generation,
             }],
             _ => Vec::new(),
@@ -336,6 +618,7 @@ impl DiffModel {
         ) {
             (Some(ws), Some(sel), Some(generation)) => vec![Fetch::Diff {
                 ws: ws.clone(),
+                repo: self.query_repo().map(str::to_owned),
                 sel: sel.clone(),
                 generation,
             }],
@@ -347,6 +630,7 @@ impl DiffModel {
     /// asks for a refresh (coalesced behind a running fetch).
     pub fn refresh(&mut self, token: &str) -> Vec<Fetch> {
         let mut out = Vec::new();
+        let repo = self.query_repo().map(str::to_owned);
         if self.status_token != token {
             self.status_token = token.to_owned();
             if let Some(ws) = &self.workspace_id
@@ -354,6 +638,7 @@ impl DiffModel {
             {
                 out.push(Fetch::Status {
                     ws: ws.clone(),
+                    repo: repo.clone(),
                     generation,
                 });
             }
@@ -365,6 +650,7 @@ impl DiffModel {
             {
                 out.push(Fetch::Diff {
                     ws: ws.clone(),
+                    repo,
                     sel: sel.clone(),
                     generation,
                 });
@@ -373,19 +659,21 @@ impl DiffModel {
         out
     }
 
-    /// The body's branch.
+    /// The body's branch (`DiffOverlay.tsx:352-366`).
     pub fn body(&self) -> Body {
         if self.workspace_id.is_none() {
             return Body::Unavailable;
         }
-        if self.loading_status {
+        if self.loading_status
+            || (self.status.as_ref().is_some_and(|s| !s.is_repo) && !self.repos_settled)
+        {
             return Body::Loading;
         }
         if let Some(e) = self.status_error.as_ref().filter(|e| !e.is_empty()) {
             return Body::Error(e.clone());
         }
         match &self.status {
-            Some(s) if !s.is_repo => Body::NotRepo,
+            Some(s) if !s.is_repo && self.no_repos() => Body::NotRepo,
             Some(s) if !s.files.is_empty() => Body::Files,
             _ => Body::Empty,
         }

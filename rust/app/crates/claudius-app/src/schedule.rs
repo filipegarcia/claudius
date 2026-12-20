@@ -51,6 +51,7 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
                 &screen,
                 |this: &mut Shell, _, ev: &ScheduleEvent, cx| match ev {
                     ScheduleEvent::Navigate(url) => this.open_url(url, cx),
+                    ScheduleEvent::GoBack => this.update_state(cx, |s| s.back()),
                 },
             );
             shell.schedule.screen = Some((screen.clone(), sub));
@@ -70,6 +71,27 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     };
     let theme = shell.theme;
     screen.update(cx, |s, cx| s.sync(workspace.as_deref(), theme, cx));
+}
+
+/// CC 2.1.334 (`3e05f6df`): if the Schedule route is active and its new-job
+/// form has unsaved edits, opens the discard confirmation and returns `true`
+/// so the caller holds Back until confirmed.
+pub(crate) fn intercept_back(shell: &mut Shell, cx: &mut Context<Shell>) -> bool {
+    let on_schedule = matches!(
+        shell.state().route(),
+        Route::Workspace {
+            page: WorkspacePage::Schedule,
+            ..
+        }
+    ) && !shell.state().is_checking_workspace();
+    if !on_schedule {
+        return false;
+    }
+    let Some((screen, _)) = &shell.schedule.screen else {
+        return false;
+    };
+    let screen = screen.clone();
+    screen.update(cx, |s, cx| s.intercept_back(cx))
 }
 
 /// The content area on the Schedule route, when the shell has the screen.

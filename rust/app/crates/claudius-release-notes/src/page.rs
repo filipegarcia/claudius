@@ -5,7 +5,7 @@
 
 use chrono::{Datelike as _, Local};
 
-use crate::notes::{ReleaseNote, compare_versions};
+use crate::notes::{ReleaseNote, compare_versions, filter_release_notes, is_new_since};
 
 /// `PAGE_SIZE`: releases per "Show older releases" step.
 pub const PAGE_SIZE: usize = 25;
@@ -20,7 +20,7 @@ pub enum Notes {
     Unavailable,
 }
 
-/// One mount of `ClaudiusReleases`: the notes and the two `useState`s.
+/// One mount of `ClaudiusReleases`: the notes and the three `useState`s.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReleasesPage {
     pub notes: Notes,
@@ -28,6 +28,8 @@ pub struct ReleasesPage {
     pub limit: usize,
     /// `showMaintenance`.
     pub show_maintenance: bool,
+    /// `query`: search filter (CC 2.1.345).
+    pub query: String,
 }
 
 impl Default for ReleasesPage {
@@ -36,6 +38,7 @@ impl Default for ReleasesPage {
             notes: Notes::Loading,
             limit: PAGE_SIZE,
             show_maintenance: false,
+            query: String::new(),
         }
     }
 }
@@ -67,13 +70,30 @@ impl ReleasesPage {
         self.all().iter().filter(|n| n.shown == 0).count()
     }
 
-    /// `listed`: every release with "Show maintenance" on, else the ones
-    /// with user-facing changes.
+    /// `searching = query.trim() !== ""`.
+    pub fn searching(&self) -> bool {
+        !self.query.trim().is_empty()
+    }
+
+    /// `listed`: when searching, literal-substring matches across all
+    /// releases (including maintenance); otherwise every release with "Show
+    /// maintenance" on, else the ones with user-facing changes.
     pub fn listed(&self) -> Vec<&ReleaseNote> {
+        if self.searching() {
+            filter_release_notes(self.all(), &self.query)
+        } else if self.show_maintenance {
+            self.all().iter().collect()
+        } else {
+            self.all().iter().filter(|n| n.shown > 0).collect()
+        }
+    }
+
+    /// `all.filter((n) => n.shown > 0 && isNewSince(n.tag, since, current)).length`.
+    pub fn new_count(&self, since: Option<&str>, current: &str) -> usize {
         self.all()
             .iter()
-            .filter(|n| self.show_maintenance || n.shown > 0)
-            .collect()
+            .filter(|n| n.shown > 0 && is_new_since(&n.tag, since, current))
+            .count()
     }
 
     /// `visible = listed.slice(0, limit)`.
@@ -98,6 +118,12 @@ impl ReleasesPage {
     pub fn set_show_maintenance(&mut self, on: bool) {
         self.show_maintenance = on;
     }
+
+    /// Search input `onChange`: updates `query` and resets `limit` to `PAGE_SIZE`.
+    pub fn set_query(&mut self, query: impl Into<String>) {
+        self.query = query.into();
+        self.limit = PAGE_SIZE;
+    }
 }
 
 /// `n === 1 ? one : many`.
@@ -111,6 +137,24 @@ pub fn summary(all: usize) -> String {
         "{} bundled with this build",
         plural(all, "release", "releases")
     )
+}
+
+/// `{listed.length} of {all.length} {release|releases} match` (CC 2.1.345).
+pub fn search_summary(matched: usize, all: usize) -> String {
+    format!("{matched} of {} match", plural(all, "release", "releases"))
+}
+
+/// `{newCount} new since your last update (v{since})` (CC 2.1.345).
+pub fn new_since_summary(new_count: usize, since: &str) -> String {
+    format!(
+        "{new_count} new since your last update (v{})",
+        since.strip_prefix('v').unwrap_or(since)
+    )
+}
+
+/// `No releases match “{query.trim()}”.` (CC 2.1.345).
+pub fn no_matches_label(query: &str) -> String {
+    format!("No releases match \u{201c}{}\u{201d}.", query.trim())
 }
 
 /// `Show {maintenance} maintenance {release|releases}`.

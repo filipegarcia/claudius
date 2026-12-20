@@ -142,9 +142,18 @@ fn the_free_row_falls_back_to_its_id_then_its_name() {
         "totalTokens": 5, "maxTokens": 5, "percentage": 100
     });
     let bar = ContextData::from_json(&v).bar();
-    // `kind` wins over the id; a zero share draws nothing; no free space.
+    // `kind` wins over the id; a zero share draws nothing; CC 2.1.334 reads
+    // free space from the `free` rows (10 + 10 + 10 = 30).
     assert_eq!(bar.segments.len(), 1);
     assert_eq!(bar.segments[0].key, "free_space");
+    assert!(bar.free);
+    assert_eq!(bar.free_line, "30 free");
+    // Without free rows, free space falls back to `max - total - buffer`.
+    let no_free = json!({
+        "categories": [{ "kind": "used", "name": "Messages", "tokens": 5 }],
+        "totalTokens": 5, "maxTokens": 5, "percentage": 100
+    });
+    let bar = ContextData::from_json(&no_free).bar();
     assert!(!bar.free);
     assert_eq!(bar.free_line, "0 free");
 }
@@ -495,16 +504,26 @@ fn the_body_branches_in_the_ts_order() {
     let (mut m, out) = DiffModel::open(Some("w".into()), "0:0");
     assert_eq!(
         out,
-        [Fetch::Status {
-            ws: "w".into(),
-            generation: 1
-        }]
+        [
+            Fetch::Repos {
+                ws: "w".into(),
+                generation: 1
+            },
+            Fetch::Status {
+                ws: "w".into(),
+                repo: None,
+                generation: 1
+            }
+        ]
     );
     assert_eq!(m.body(), Body::Loading);
     m.status_settled(1, 5., Err("boom".into()));
     assert_eq!(m.body(), Body::Error("boom".into()));
     let (mut m, _) = DiffModel::open(Some("w".into()), "0:0");
     m.status_settled(1, 5., Ok(GitStatusPayload::default()));
+    // Waits for git/repos to settle before showing NotRepo.
+    assert_eq!(m.body(), Body::Loading);
+    m.repos_settled(1, Ok(Some(vec![])));
     assert_eq!(m.body(), Body::NotRepo);
     let (mut m, _) = DiffModel::open(Some("w".into()), "0:0");
     m.status_settled(1, 5., Ok(status(vec![])));
@@ -635,6 +654,7 @@ fn a_token_change_requests_only_once_per_runner() {
         m.fire_status(1),
         [Fetch::Status {
             ws: "w".into(),
+            repo: None,
             generation: 2
         }]
     );

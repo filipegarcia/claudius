@@ -76,8 +76,11 @@ use crate::types::{self, CRON_PRESETS, Job, LoopItem, Run, RunStatus};
 /// What the screen asks its host for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ScheduleEvent {
-    /// `<Link href>` (the header's "Chat").
+    /// `<Link href>` (the header's "Chat", or a session loop's owning session).
     Navigate(String),
+    /// Finish a Back navigation that was held for the dirty-form confirm
+    /// (CC 2.1.334 `3e05f6df`).
+    GoBack,
 }
 
 /// The form's text fields.
@@ -454,9 +457,25 @@ impl ScheduleScreen {
                     }
                 }
                 Out::Navigate(url) => cx.emit(ScheduleEvent::Navigate(url)),
+                Out::GoBack => cx.emit(ScheduleEvent::GoBack),
             }
         }
         self.sync_runs_poll(cx);
+    }
+
+    /// CC 2.1.334 (`3e05f6df`): called by the host when Back is triggered
+    /// while the Schedule page is shown. If the new-job form is open and
+    /// dirty, opens the discard confirmation dialog and returns `true`
+    /// (holding Back until the user confirms); otherwise returns `false`.
+    pub fn intercept_back(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(m) = self.mounted.as_mut() else {
+            return false;
+        };
+        if m.page.request_back() {
+            cx.notify();
+            return true;
+        }
+        false
     }
 
     /// The 2 s runs poll runs while any run is live (page.tsx:174-179).
@@ -1280,7 +1299,7 @@ impl ScheduleScreen {
         l: &LoopItem,
         c: &Colors,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> impl IntoElement {
         let muted = h(c.muted);
         let key = l.key();
         let is_muted = p.is_muted(l);
@@ -1369,13 +1388,16 @@ impl ScheduleScreen {
                         .into(),
                     ))
                     .child(icon("X", 12., muted))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
                         let k = k.clone();
                         this.act(move |p| p.cancel_loop(&k), cx)
                     }))
                     .a11y(),
             );
         }
+        let session_text = l.session_text();
         let mut meta = div()
             .mt(px(4.))
             .flex()
@@ -1385,19 +1407,36 @@ impl ScheduleScreen {
         if let Some(cron) = l.cron_under() {
             meta = meta.child(div().font_family(fonts::MONO).child(cron.to_owned()));
         }
-        meta = meta.child(div().min_w_0().truncate().child(l.session_text()));
+        meta = meta.child(
+            tagged(format!("schedule-loop-open-{key}"))
+                .min_w_0()
+                .truncate()
+                .child(session_text.clone()),
+        );
         let prompt = clamped_text(l.first_line(), 2);
         self.prompts
             .borrow_mut()
             .insert(key.clone(), prompt.drawn().clone());
+        let sid = l.session_id.clone();
+        let hover_bg = a(c.panel_2, 40.);
+        // `3a306cbe` (page.tsx:953-1035): the whole card opens the owning
+        // session (`/?session=<id>`), while the cancel button sits above it
+        // (`stop_propagation`) and still cancels in place.
         hit(format!("schedule-loop-{key}"))
+            .pressable(Role::Link, session_text, c.accent)
             .border_b_1()
             .border_color(a(c.border, 60.))
             .px(px(12.))
             .py(px(8.))
             .text_size(px(12.))
+            .cursor_pointer()
+            .hover(move |d| d.bg(hover_bg))
             .when(is_muted, |d| d.opacity(0.6))
             .tooltip(tooltip(l.inner.prompt.clone()))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let sid = sid.clone();
+                this.act(move |p| p.open_loop_session(&sid), cx)
+            }))
             .child(top)
             .child(
                 div()
@@ -1410,6 +1449,7 @@ impl ScheduleScreen {
                     .child(prompt),
             )
             .child(meta)
+            .a11y()
     }
 
     /// The "Durable jobs" header (`sticky top-0 z-10 border-y
@@ -1838,17 +1878,27 @@ impl ScheduleScreen {
             let active = p.active_run_id.as_deref() == Some(r.id.as_str());
             let panel_2 = h(c.panel_2);
             let id = r.id.clone();
-            let (border, bg, fg) = match r.status.tone() {
-                Some(t) => {
-                    let base = step(&format!("{t}-500"));
-                    let border = if r.status == RunStatus::Success {
-                        30.
-                    } else {
-                        40.
-                    };
-                    (a(base, border), a(base, 10.), h(step(&format!("{t}-200"))))
-                }
-                None => (h(c.border), h(c.panel_2), muted),
+            let (border, bg, fg) = match r.status {
+                // CC 2.1.347 (`d7b6ccb6`, page.tsx:63): `border-blue-400/50
+                // bg-blue-500/15 text-blue-200` — blue, distinct from amber
+                // `cancelled` and sky `running`.
+                RunStatus::NeedsInput => (
+                    a(color::oklch_to_srgb(0.707, 0.165, 254.624, 1.0), 50.),
+                    a(color::oklch_to_srgb(0.623, 0.214, 259.815, 1.0), 15.),
+                    h(color::oklch_to_srgb(0.882, 0.059, 254.128, 1.0)),
+                ),
+                _ => match r.status.tone() {
+                    Some(t) => {
+                        let base = step(&format!("{t}-500"));
+                        let border = if r.status == RunStatus::Success {
+                            30.
+                        } else {
+                            40.
+                        };
+                        (a(base, border), a(base, 10.), h(step(&format!("{t}-200"))))
+                    }
+                    None => (h(c.border), h(c.panel_2), muted),
+                },
             };
             let running = r.status == RunStatus::Running;
             let started = types::fmt_rel(Some(r.started_at), now, &tz);
@@ -1874,6 +1924,7 @@ impl ScheduleScreen {
                     .py(px(2.))
                     .text_size(px(10.))
                     .text_color(fg)
+                    .test_text(r.chip().to_uppercase())
                     .when(running, |d| {
                         let sel = format!("schedule-run-pulse-{}", r.id);
                         d.child(pulse(

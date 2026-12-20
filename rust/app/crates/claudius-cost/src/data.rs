@@ -174,11 +174,21 @@ pub fn read_limits(res: &Response) -> Result<Option<LimitsState>, String> {
     }
 }
 
-/// `useLimits.save`'s read: `false` for a non-ok answer, else the body as
-/// the new state.
+/// `useLimits.save`'s read (CC 2.1.327, `7f30ba2a`): a non-ok answer surfaces
+/// its JSON `error` string (else `HTTP <status>`), else the body as the new
+/// state.
 pub fn read_saved(res: &Response) -> Result<Saved, String> {
     if !res.ok() {
-        return Ok(Saved::NotOk);
+        let msg = parse_json(res)
+            .ok()
+            .and_then(|v| {
+                v.get("error")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| format!("HTTP {}", res.status));
+        return Err(msg);
     }
     match parse_json(res)? {
         Value::Null => Ok(Saved::Ok(None)),

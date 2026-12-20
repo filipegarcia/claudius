@@ -240,6 +240,103 @@ fn list<T>(v: &Value, key: &str, f: impl Fn(&Value) -> T) -> Vec<T> {
         .unwrap_or_default()
 }
 
+/// Classification of a `/context` category row (`lib/shared/context-bar.ts`, CC 2.1.334).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContextRowKind {
+    Used,
+    Buffer,
+    Free,
+    Deferred,
+}
+
+impl ContextRowKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ContextRowKind::Used => "used",
+            ContextRowKind::Buffer => "buffer",
+            ContextRowKind::Free => "free",
+            ContextRowKind::Deferred => "deferred",
+        }
+    }
+
+    /// Legend badge label (ContextOverlay.tsx:275): `None` for `used`,
+    /// `"reserved"` for `buffer`, `"free"` / `"deferred"` otherwise.
+    pub fn badge_label(self) -> Option<&'static str> {
+        match self {
+            ContextRowKind::Used => None,
+            ContextRowKind::Buffer => Some("reserved"),
+            ContextRowKind::Free => Some("free"),
+            ContextRowKind::Deferred => Some("deferred"),
+        }
+    }
+}
+
+/// `classifyContextCategory` (`lib/shared/context-bar.ts:45-60`, CC 2.1.334):
+/// `kind` wins when known; falls back to stable `id`, then `isDeferred`,
+/// then English `name` when `id` is absent.
+pub fn classify_context_category(c: &Category) -> ContextRowKind {
+    match c.kind.as_deref() {
+        Some("used") => return ContextRowKind::Used,
+        Some("buffer") => return ContextRowKind::Buffer,
+        Some("free") => return ContextRowKind::Free,
+        Some("deferred") => return ContextRowKind::Deferred,
+        _ => {}
+    }
+    if let Some(id) = c.id.as_deref().filter(|s| !s.is_empty()) {
+        if id == "free_space" {
+            return ContextRowKind::Free;
+        }
+        if id == "autocompact_buffer" || id == "compact_buffer" {
+            return ContextRowKind::Buffer;
+        }
+    }
+    if c.is_deferred {
+        return ContextRowKind::Deferred;
+    }
+    if c.id.as_deref().is_none_or(str::is_empty) {
+        let name = js::trim(&c.name).to_lowercase();
+        if name == "free space" {
+            return ContextRowKind::Free;
+        }
+        if name == "autocompact buffer" || name == "compact buffer" {
+            return ContextRowKind::Buffer;
+        }
+    }
+    ContextRowKind::Used
+}
+
+/// `mcpToolDeferralActive` (`lib/shared/context-bar.ts:125-129`, CC 2.1.335):
+/// true when `mcp_tools_deferred` is present, or (for older CLIs without ids)
+/// any category is classified as `deferred`. `system_tools_deferred` alone does
+/// not count.
+pub fn mcp_tool_deferral_active(categories: &[Category]) -> bool {
+    if categories
+        .iter()
+        .any(|c| c.id.as_deref() == Some("mcp_tools_deferred"))
+    {
+        return true;
+    }
+    if categories
+        .iter()
+        .any(|c| c.id.as_deref().is_some_and(|id| !id.is_empty()))
+    {
+        return false;
+    }
+    categories
+        .iter()
+        .any(|c| classify_context_category(c) == ContextRowKind::Deferred)
+}
+
+/// `mcpToolLabel` (`lib/shared/context-bar.ts:131-136`, CC 2.1.335):
+/// `"deferred"` only when MCP deferral is active AND `isLoaded === false`.
+pub fn mcp_tool_label(tool: &McpTool, categories: &[Category]) -> &'static str {
+    if tool.is_loaded_explicit == Some(false) && mcp_tool_deferral_active(categories) {
+        "deferred"
+    } else {
+        "loaded"
+    }
+}
+
 /// One `categories` row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Category {
@@ -248,6 +345,7 @@ pub struct Category {
     pub name: String,
     pub tokens: f64,
     pub color: Option<String>,
+    pub is_deferred: bool,
     /// SDK 0.3.268: `used` / `free` / `buffer` / `deferred`.
     pub kind: Option<String>,
 }
@@ -272,6 +370,9 @@ pub struct McpTool {
     pub server_name: String,
     pub tokens: f64,
     pub is_loaded: bool,
+    /// Explicit boolean value of `isLoaded` from JSON (`None` when omitted),
+    /// so `mcp_tool_label` distinguishes `isLoaded: false` from `undefined`.
+    pub is_loaded_explicit: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -355,6 +456,7 @@ impl ContextData {
                 name: text(c, "name"),
                 tokens: num(c, "tokens"),
                 color: opt_text(c, "color"),
+                is_deferred: truthy(c, "isDeferred"),
                 kind: opt_text(c, "kind"),
             }),
             total_tokens: num(v, "totalTokens"),
@@ -372,6 +474,7 @@ impl ContextData {
                 server_name: text(t, "serverName"),
                 tokens: num(t, "tokens"),
                 is_loaded: truthy(t, "isLoaded"),
+                is_loaded_explicit: t.get("isLoaded").and_then(Value::as_bool),
             }),
             mcp_instructions: list(v, "mcpInstructions", |m| McpInstruction {
                 server_name: text(m, "serverName"),
@@ -457,22 +560,43 @@ impl ContextData {
         ])
     }
 
-    /// The stacked bar (ContextOverlay.tsx:430).
+    /// The stacked bar (`ContextOverlay.tsx:447`, `lib/shared/context-bar.ts`,
+    /// CC 2.1.334): colored `used` segments, the free filler, and one trailing
+    /// reserved segment for compaction-buffer rows (`autocompact_buffer` /
+    /// `compact_buffer`). `deferred` rows stay out of the bar.
     pub fn bar(&self) -> Bar {
         let denom = self.max_tokens.max(self.total_tokens).max(1.);
         let used = (self.total_tokens / denom).min(1.);
-        let free_tokens = (self.max_tokens - self.total_tokens).max(0.);
-        // `kind` first, then the `free_space` id, then the English name.
-        let mut used_cats: Vec<&Category> = self
-            .categories
-            .iter()
-            .filter(|c| match (&c.kind, &c.id) {
-                (Some(k), _) if !k.is_empty() => k != "free",
-                (_, Some(id)) if !id.is_empty() => id != "free_space",
-                _ => c.name != "Free space",
-            })
-            .collect();
+        let mut used_cats: Vec<&Category> = Vec::new();
+        let mut buffer_cats: Vec<&Category> = Vec::new();
+        let mut free_row_tokens: Option<f64> = None;
+        for c in &self.categories {
+            match classify_context_category(c) {
+                ContextRowKind::Used => {
+                    if c.tokens > 0. {
+                        used_cats.push(c);
+                    }
+                }
+                ContextRowKind::Buffer => {
+                    if c.tokens > 0. {
+                        buffer_cats.push(c);
+                    }
+                }
+                ContextRowKind::Free => {
+                    free_row_tokens = Some(free_row_tokens.unwrap_or(0.) + c.tokens.max(0.));
+                }
+                ContextRowKind::Deferred => {}
+            }
+        }
         sort_desc(&mut used_cats, |c| c.tokens);
+        let buffer_tokens: f64 = buffer_cats.iter().map(|c| c.tokens).sum();
+        let free_tokens = free_row_tokens
+            .unwrap_or_else(|| (self.max_tokens - self.total_tokens - buffer_tokens).max(0.));
+        let buffer_name = buffer_cats
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>()
+            .join(" + ");
         let segments = used_cats
             .into_iter()
             .filter_map(|c| {
@@ -482,7 +606,7 @@ impl ContextData {
                     name: c.name.clone(),
                     color: c.css_color(),
                     share,
-                    // ContextOverlay.tsx:460.
+                    // ContextOverlay.tsx:492.
                     title: format!(
                         "{} \u{b7} {} tok ({}% of used)",
                         c.name,
@@ -493,11 +617,36 @@ impl ContextData {
             })
             .collect();
         let pct = js::number(js_round(used * 100.));
+        let buffer_share = if buffer_tokens > 0. {
+            buffer_tokens / denom
+        } else {
+            0.
+        };
+        let buffer_title = (buffer_tokens > 0.).then(|| {
+            format!(
+                "{buffer_name} \u{b7} {} tok (reserved)",
+                locale_number(buffer_tokens)
+            )
+        });
+        let buffer_line =
+            (buffer_tokens > 0.).then(|| format!("{} reserved \u{b7} ", fmt_tokens(buffer_tokens)));
+        let aria = if buffer_tokens > 0. {
+            format!(
+                "{pct} percent of context used, {} tokens reserved",
+                locale_number(buffer_tokens)
+            )
+        } else {
+            format!("{pct} percent of context used")
+        };
         Bar {
             segments,
             free: free_tokens > 0.,
-            // ContextOverlay.tsx:468.
+            // ContextOverlay.tsx:501.
             free_title: format!("Free space \u{b7} {} tok", locale_number(free_tokens)),
+            buffer_share,
+            buffer_tokens,
+            buffer_title,
+            buffer_line,
             used_pct: format!("{pct}%"),
             used_line: format!(
                 " used \u{b7} {} / {} tokens",
@@ -505,7 +654,7 @@ impl ContextData {
                 fmt_tokens(self.max_tokens)
             ),
             free_line: format!("{} free", fmt_tokens(free_tokens)),
-            aria: format!("{pct} percent of context used"),
+            aria,
         }
     }
 
@@ -618,6 +767,14 @@ pub struct Bar {
     pub free: bool,
     /// The filler's `title`: `Free space · {free} tok`.
     pub free_title: String,
+    /// Trailing reserved compaction-buffer share of the bar's width, 0..=1.
+    pub buffer_share: f64,
+    /// Total tokens reserved for the compaction buffer.
+    pub buffer_tokens: f64,
+    /// The buffer segment's `title`: `{names} · {tokens} tok (reserved)`.
+    pub buffer_title: Option<String>,
+    /// `{buffer} reserved · ` when `buffer_tokens > 0`.
+    pub buffer_line: Option<String>,
     /// `{Math.round(used * 100)}%`.
     pub used_pct: String,
     /// ` used · {total} / {max} tokens`.

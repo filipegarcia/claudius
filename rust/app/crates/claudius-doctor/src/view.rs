@@ -46,8 +46,8 @@ use gpui_kit::{
 };
 
 use crate::data::DoctorData;
-use crate::page::{AUDIT_EMPTY, DoctorPage, Reply, Req};
-use crate::types::{Check, Status};
+use crate::page::{AUDIT_EMPTY, CONNECTIVITY_TESTING, DoctorPage, Reply, Req, ScrollTarget};
+use crate::types::{Check, ConnectivityState, Status};
 
 /// What the screen asks of its host.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,9 +57,11 @@ pub enum DoctorEvent {
     Navigate(String),
 }
 
-/// The body's children once a report is in: the stats, "Checks", "Prompt
-/// audit". The deep link scrolls to the last.
-const AUDIT_CHILD: usize = 2;
+/// The body's children once a report is in:
+/// 0: stats, 1: "Checks", 2: "API connectivity", 3: "Config files",
+/// 4: "Prompt audit". The deep links scroll to 3 or 4.
+const CONFIG_FILES_CHILD: usize = 3;
+const AUDIT_CHILD: usize = 4;
 
 /// Tailwind's `sm:` breakpoint: the stats go from two columns to four.
 const SM: f32 = 640.;
@@ -85,6 +87,10 @@ impl EventEmitter<DoctorEvent> for DoctorScreen {}
 fn request(data: &Arc<dyn DoctorData>, req: Req) -> BoxFuture<'static, Reply> {
     match req {
         Req::Report { ticket } => data.report().map(move |r| Reply::Report(ticket, r)).boxed(),
+        Req::Connectivity { ticket } => data
+            .connectivity()
+            .map(move |r| Reply::Connectivity(ticket, r))
+            .boxed(),
         Req::Fix { id } => data.fix(&id).map(Reply::Fix).boxed(),
     }
 }
@@ -552,16 +558,111 @@ impl DoctorScreen {
         ul
     }
 
+    /// `ApiConnectivitySection` (CC 2.1.331, `app/doctor/page.tsx:231-281`).
+    fn api_connectivity(&self, p: &DoctorPage, c: &Colors) -> Div {
+        let state = p.connectivity_state();
+        let (border, bg, icon_name, icon_color) = match state {
+            ConnectivityState::Ok => {
+                let c500 = step("emerald-500");
+                (
+                    a(c500, 30.),
+                    a(c500, 5.),
+                    "CheckCircle2",
+                    h(step("emerald-400")),
+                )
+            }
+            ConnectivityState::Fail | ConnectivityState::Error => {
+                let c500 = step("red-500");
+                (a(c500, 30.), a(c500, 5.), "XCircle", h(step("red-400")))
+            }
+            ConnectivityState::Testing | ConnectivityState::Skipped => {
+                (h(c.border), a(c.panel, 40.), "MinusCircle", h(c.muted))
+            }
+        };
+        let mut content = div().min_w_0().flex_1().flex().flex_col().gap(px(2.));
+        match state {
+            ConnectivityState::Testing => {
+                content = content.child(
+                    tagged("doctor-api-connectivity-testing")
+                        .text_color(h(c.muted))
+                        .child(CONNECTIVITY_TESTING),
+                );
+            }
+            ConnectivityState::Error => {
+                if let Some(err) = p.connectivity_error() {
+                    content = content.child(
+                        tagged("doctor-api-connectivity-error")
+                            .text_color(h(step("red-300")))
+                            .child(err),
+                    );
+                }
+            }
+            ConnectivityState::Skipped | ConnectivityState::Ok | ConnectivityState::Fail => {
+                if let Some(report) = p.connectivity_report() {
+                    for (i, line) in report.lines.iter().enumerate() {
+                        content = content.child(
+                            tagged(format!("doctor-api-connectivity-line-{i}"))
+                                .font_family(fonts::MONO)
+                                .map(text_px(11., 15.))
+                                .child(line.clone()),
+                        );
+                    }
+                    if let Some(hint) = &report.hint {
+                        content = content.child(
+                            tagged("doctor-api-connectivity-hint")
+                                .pt(px(4.))
+                                .map(text_px(11., 15.))
+                                .text_color(h(c.muted))
+                                .child(hint.clone()),
+                        );
+                    }
+                }
+            }
+        }
+        let card = tagged(format!("doctor-api-connectivity-state-{}", state.as_str()))
+            .flex()
+            .items_start()
+            .gap(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(border)
+            .bg(bg)
+            .px(px(12.))
+            .py(px(8.))
+            .map(text_px(12., 16.))
+            .child(
+                div()
+                    .flex_none()
+                    .mt(px(2.))
+                    .child(icon(icon_name, 16., icon_color)),
+            )
+            .child(content);
+        tagged("doctor-api-connectivity-section")
+            .w_full()
+            .child(heading(
+                "doctor-api-connectivity-heading",
+                "API connectivity",
+                c,
+            ))
+            .child(card)
+    }
+
     fn body(&self, p: &DoctorPage, wide: bool, c: &Colors, cx: &mut Context<Self>) -> Vec<Div> {
         if p.report.is_none() {
             return Vec::new();
         }
         let general = p.general();
+        let config_files = p.config_files();
         let audit = p.audit();
         let checks = tagged("doctor-checks-section")
             .w_full()
             .child(heading("doctor-checks-heading", "Checks", c))
             .child(self.list("doctor-checks-list", p, &general, c, cx));
+        let connectivity = self.api_connectivity(p, c);
+        let config_files_section = tagged("doctor-config-files-section")
+            .w_full()
+            .child(heading("doctor-config-files-heading", "Config files", c))
+            .child(self.list("doctor-config-files-list", p, &config_files, c, cx));
         let audit_section = tagged("doctor-prompt-audit-section")
             .w_full()
             .child(heading("doctor-prompt-audit-heading", "Prompt audit", c))
@@ -573,7 +674,13 @@ impl DoctorScreen {
             } else {
                 self.list("doctor-prompt-audit-list", p, &audit, c, cx)
             });
-        vec![self.stats(p, wide, c), checks, audit_section]
+        vec![
+            self.stats(p, wide, c),
+            checks,
+            connectivity,
+            config_files_section,
+            audit_section,
+        ]
     }
 }
 
@@ -597,10 +704,18 @@ impl Render for DoctorScreen {
             return root;
         };
         let page = m.page.clone();
-        if page.audit_scrolls != self.scrolled {
+        if page.scroll_seq != self.scrolled {
             // The `[report]` effect's `scrollIntoView({ block: "start" })`.
-            self.scrolled = page.audit_scrolls;
-            self.scroll.scroll_to_top_of_item(AUDIT_CHILD);
+            self.scrolled = page.scroll_seq;
+            match page.scroll_target {
+                Some(ScrollTarget::ConfigFiles) => {
+                    self.scroll.scroll_to_top_of_item(CONFIG_FILES_CHILD);
+                }
+                Some(ScrollTarget::PromptAudit) => {
+                    self.scroll.scroll_to_top_of_item(AUDIT_CHILD);
+                }
+                None => {}
+            }
         }
         let wide = f32::from(window.viewport_size().width) >= SM;
         // `mx-auto max-w-3xl space-y-5 px-6 py-6`: the sections are the

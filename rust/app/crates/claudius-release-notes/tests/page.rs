@@ -224,3 +224,32 @@ fn the_demo() {
     assert!(hidden_label(&notes[0]).is_some());
     assert_eq!(demo_file()["head"], DEMO_CURRENT);
 }
+
+#[test]
+fn search_filters_resets_limit_and_formats_changelog_labels() {
+    use claudius_release_notes::page::{new_since_summary, no_matches_label, search_summary};
+
+    let mut p = ready(demo_notes());
+    p.show_more();
+    assert_eq!(p.limit, 50);
+    // Searching resets limit to PAGE_SIZE and matches across all releases.
+    p.set_query(DEMO_CURRENT);
+    assert!(p.searching());
+    assert_eq!(p.limit, 25);
+    assert_eq!(p.listed().len(), 1);
+    assert_eq!(p.listed()[0].tag, DEMO_CURRENT);
+    assert_eq!(search_summary(1, 40), "1 of 40 releases match");
+    assert_eq!(search_summary(1, 1), "1 of 1 release match");
+    assert_eq!(
+        new_since_summary(3, "0.3.320.0"),
+        "3 new since your last update (v0.3.320.0)"
+    );
+    assert_eq!(
+        new_since_summary(1, "v0.3.320.0"),
+        "1 new since your last update (v0.3.320.0)"
+    );
+    assert_eq!(
+        no_matches_label("  zzz  "),
+        "No releases match \u{201c}zzz\u{201d}."
+    );
+}

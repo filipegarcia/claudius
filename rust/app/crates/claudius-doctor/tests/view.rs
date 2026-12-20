@@ -306,7 +306,13 @@ fn a_fix_reruns_and_the_row_turns_ok() {
     ui.click("doctor-fix-projects-dir");
     assert_eq!(
         ui.data.calls(),
-        [Call::Report, Call::Fix("projects-dir".into()), Call::Report]
+        [
+            Call::Report,
+            Call::Connectivity,
+            Call::Fix("projects-dir".into()),
+            Call::Report,
+            Call::Connectivity,
+        ]
     );
     assert!(!ui.drawn("doctor-fix-projects-dir"));
     assert!(ui.drawn("doctor-check-projects-dir"));
@@ -525,5 +531,81 @@ fn a_remount_starts_at_the_top_and_scrolls_again() {
     ui.sync(None);
     ui.sync(Some(Some("prompt-audit")));
     assert_eq!(ui.reports(), 3);
+    assert!(ui.scroll_top() > 0.);
+}
+
+#[test]
+fn api_connectivity_renders_all_states() {
+    let mut app = app();
+    let data = FixtureDoctorData::demo();
+    data.set_connectivity(Answer::Pending);
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("doctor-api-connectivity-section"));
+    assert!(ui.drawn("doctor-api-connectivity-state-testing"));
+    assert!(ui.drawn("doctor-api-connectivity-testing"));
+
+    // Ok state.
+    ui.data
+        .set_connectivity(Answer::Ready(Ok(fixture::api_connectivity_ok())));
+    ui.click("doctor-rerun");
+    assert!(ui.drawn("doctor-api-connectivity-state-ok"));
+    assert!(ui.drawn("doctor-api-connectivity-line-0"));
+    assert!(ui.drawn("doctor-api-connectivity-line-1"));
+    assert!(!ui.drawn("doctor-api-connectivity-hint"));
+
+    // Fail state with hint.
+    ui.data
+        .set_connectivity(Answer::Ready(Ok(fixture::api_connectivity_failed())));
+    ui.click("doctor-rerun");
+    assert!(ui.drawn("doctor-api-connectivity-state-fail"));
+    assert!(ui.drawn("doctor-api-connectivity-hint"));
+
+    // Skipped state.
+    ui.data
+        .set_connectivity(Answer::Ready(Ok(fixture::api_connectivity_skipped())));
+    ui.click("doctor-rerun");
+    assert!(ui.drawn("doctor-api-connectivity-state-skipped"));
+
+    // Error state.
+    ui.data
+        .set_connectivity(Answer::Ready(Err("HTTP 503".into())));
+    ui.click("doctor-rerun");
+    assert!(ui.drawn("doctor-api-connectivity-state-error"));
+    assert!(ui.drawn("doctor-api-connectivity-error"));
+}
+
+#[test]
+fn parity_checks_and_config_files_section_render_and_deep_link() {
+    let mut app = app();
+    let mut ui = open_at(
+        &mut app,
+        FixtureDoctorData::new(fixture::parity_warnings()),
+        Some("config-files"),
+        520.,
+    );
+    // General checks: tilde CLAUDE_CONFIG_DIR, fseventsd memory, slow shell start.
+    for id in [
+        "claude-config-dir-tilde",
+        "fseventsd-memory",
+        "slow-shell-start",
+    ] {
+        let row = format!("doctor-check-{id}");
+        assert!(ui.drawn(&row), "{id}");
+        assert!(ui.within(&row, "doctor-checks-section"), "{id}");
+    }
+    // Config files section: broken agent, skill, keybindings, OTel exporter with no endpoint.
+    assert!(ui.drawn("doctor-config-files-section"));
+    for id in [
+        "config-file:agent:user:broken-agent",
+        "config-file:skill:project:broken-skill",
+        "config-file:keybindings",
+        "config-file:telemetry:otel-endpoint",
+    ] {
+        let row = format!("doctor-check-{id}");
+        assert!(ui.drawn(&row), "{id}");
+        assert!(ui.within(&row, "doctor-config-files-section"), "{id}");
+        assert!(ui.drawn(&format!("doctor-link-{id}")), "{id}");
+    }
+    // Deep-linked to config-files: scrolled down.
     assert!(ui.scroll_top() > 0.);
 }

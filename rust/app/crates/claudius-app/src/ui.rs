@@ -475,7 +475,7 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
         "Back".into(),
         chord("history.back", cx),
     )
-    .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.back())))
+    .on_click(cx.listener(|this, _, _, cx| this.go_back(cx)))
     .map(|d| press_keeps_focus(d, cx))
     .a11y();
     let forward = nav_button(

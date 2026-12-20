@@ -456,3 +456,24 @@ fn the_fragment_is_read_beside_the_page() {
     // Only the first `#` starts it.
     assert_eq!(fragment("/usage#a#b").as_deref(), Some("a#b"));
 }
+
+#[test]
+fn changelog_redirects_to_release_notes_and_subpaths_are_404() {
+    assert_eq!(
+        resolve_step("/changelog", &two()),
+        Resolution::Redirect("/release-notes".into())
+    );
+    assert_eq!(resolve("/changelog", &two()), Route::ReleaseNotes);
+    assert_eq!(
+        resolve("/changelog/extra", &two()),
+        Route::NotFound {
+            path: "/changelog/extra".into()
+        }
+    );
+    assert_eq!(
+        Route::parse("/doctor?section=config-files"),
+        Some(Route::Doctor {
+            section: Some("config-files".into())
+        })
+    );
+}

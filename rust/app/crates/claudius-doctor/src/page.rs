@@ -13,10 +13,22 @@
 //!   section is read then (`window.location.search`), so a section change
 //!   on a mounted page scrolls nothing until the next report.
 
-use crate::types::{Check, PROMPT_AUDIT, Report};
+use crate::types::{
+    ApiConnectivityReport, CONFIG_FILES, Check, ConnectivityState, PROMPT_AUDIT, Report,
+};
 
-/// The Prompt audit section's empty state (page.tsx:178).
+/// The Prompt audit section's empty state (page.tsx:200).
 pub const AUDIT_EMPTY: &str = "No CLAUDE.md files, skills, agents, or commands found to audit yet.";
+
+/// The API connectivity section's testing copy (page.tsx:269).
+pub const CONNECTIVITY_TESTING: &str = "Testing whether the API can be reached\u{2026}";
+
+/// Which section a `?section=` deep link asked to scroll to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollTarget {
+    ConfigFiles,
+    PromptAudit,
+}
 
 /// A request the page wants made.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,6 +36,9 @@ pub enum Req {
     /// `GET /api/doctor`; its answer counts only while `ticket` is the
     /// latest run's.
     Report { ticket: u64 },
+    /// `GET /api/doctor/connectivity` (CC 2.1.331); its answer counts only
+    /// while `ticket` is the latest run's.
+    Connectivity { ticket: u64 },
     /// `POST /api/doctor/fix` `{id}`.
     Fix { id: String },
 }
@@ -32,7 +47,15 @@ pub enum Req {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
     Report(u64, Result<Option<Report>, String>),
+    Connectivity(u64, Result<Option<ApiConnectivityReport>, String>),
     Fix(Result<(), String>),
+}
+
+/// Settled result of one `GET /api/doctor/connectivity` run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ConnectivityResult {
+    ticket: u64,
+    result: Result<Option<ApiConnectivityReport>, String>,
 }
 
 /// The page's state (page.tsx:30–56).
@@ -52,8 +75,17 @@ pub struct DoctorPage {
     /// The route's `?section=`, as `window.location.search` reads it.
     pub section: Option<String>,
     /// Bumped each time the `[report]` effect scrolls the Prompt audit
-    /// section into view; the view scrolls when it changes.
+    /// section into view.
     pub audit_scrolls: u64,
+    /// Bumped each time the `[report]` effect scrolls the Config files
+    /// section into view.
+    pub config_files_scrolls: u64,
+    /// The most recent scroll target requested by the `[report]` effect.
+    pub scroll_target: Option<ScrollTarget>,
+    /// Bumped each time the `[report]` effect requests any section scroll;
+    /// the view scrolls when it changes.
+    pub scroll_seq: u64,
+    connectivity: Option<ConnectivityResult>,
     ticket: u64,
 }
 
@@ -70,9 +102,13 @@ impl DoctorPage {
                 fix_error: None,
                 section,
                 audit_scrolls: 0,
+                config_files_scrolls: 0,
+                scroll_target: None,
+                scroll_seq: 0,
+                connectivity: None,
                 ticket: 1,
             },
-            vec![Req::Report { ticket: 1 }],
+            vec![Req::Report { ticket: 1 }, Req::Connectivity { ticket: 1 }],
         )
     }
 
@@ -82,13 +118,19 @@ impl DoctorPage {
         self.section = section;
     }
 
-    /// `refresh` (Re-run): `setLoading(true)`, then a new run.
+    /// `refresh` (Re-run): `setLoading(true)`, then a new run of both
+    /// `/api/doctor` and `/api/doctor/connectivity`.
     pub fn refresh(&mut self) -> Vec<Req> {
         self.loading = true;
         self.ticket += 1;
-        vec![Req::Report {
-            ticket: self.ticket,
-        }]
+        vec![
+            Req::Report {
+                ticket: self.ticket,
+            },
+            Req::Connectivity {
+                ticket: self.ticket,
+            },
+        ]
     }
 
     /// `fixCheck(id)`: `setFixingId(id)`, `setFixError(null)`, the POST.
@@ -117,8 +159,20 @@ impl DoctorPage {
                         // `setReport(d)` is always a new object: the
                         // `[report]` effect runs (and returns early on a
                         // falsy one).
-                        if report.is_some() && self.section.as_deref() == Some(PROMPT_AUDIT) {
-                            self.audit_scrolls += 1;
+                        if report.is_some() {
+                            match self.section.as_deref() {
+                                Some(PROMPT_AUDIT) => {
+                                    self.audit_scrolls += 1;
+                                    self.scroll_target = Some(ScrollTarget::PromptAudit);
+                                    self.scroll_seq += 1;
+                                }
+                                Some(CONFIG_FILES) => {
+                                    self.config_files_scrolls += 1;
+                                    self.scroll_target = Some(ScrollTarget::ConfigFiles);
+                                    self.scroll_seq += 1;
+                                }
+                                _ => {}
+                            }
                         }
                         self.report = report;
                         self.error = None;
@@ -126,6 +180,16 @@ impl DoctorPage {
                     Err(e) => self.error = Some(e),
                 }
                 self.loading = false;
+                Vec::new()
+            }
+            Reply::Connectivity(ticket, r) => {
+                if ticket != self.ticket {
+                    return Vec::new();
+                }
+                self.connectivity = Some(ConnectivityResult { ticket, result: r });
+                if self.report.is_some() && self.scroll_target.is_some() {
+                    self.scroll_seq += 1;
+                }
                 Vec::new()
             }
             Reply::Fix(r) => {
@@ -142,15 +206,58 @@ impl DoctorPage {
         }
     }
 
-    /// The "Checks" list: `report.checks.filter((c) => c.category !==
-    /// "prompt-audit")`.
+    /// The "Checks" list: `report.checks.filter((c) => c.category === undefined)`.
     pub fn general(&self) -> Vec<&Check> {
-        self.checks().filter(|c| !c.is_prompt_audit()).collect()
+        self.checks().filter(|c| c.is_general()).collect()
+    }
+
+    /// The "Config files" list: `report.checks.filter((c) => c.category === "config-files")`.
+    pub fn config_files(&self) -> Vec<&Check> {
+        self.checks().filter(|c| c.is_config_files()).collect()
     }
 
     /// The "Prompt audit" list (empty: [`AUDIT_EMPTY`]).
     pub fn audit(&self) -> Vec<&Check> {
         self.checks().filter(|c| c.is_prompt_audit()).collect()
+    }
+
+    /// Current state of the API connectivity section (`page.tsx:251`).
+    pub fn connectivity_state(&self) -> ConnectivityState {
+        let Some(c) = self
+            .connectivity
+            .as_ref()
+            .filter(|c| c.ticket == self.ticket)
+        else {
+            return ConnectivityState::Testing;
+        };
+        match &c.result {
+            Err(_) | Ok(None) => ConnectivityState::Error,
+            Ok(Some(r)) if !r.tested => ConnectivityState::Skipped,
+            Ok(Some(r)) if r.passed => ConnectivityState::Ok,
+            Ok(Some(_)) => ConnectivityState::Fail,
+        }
+    }
+
+    /// The settled API connectivity report for the current run, if any.
+    pub fn connectivity_report(&self) -> Option<&ApiConnectivityReport> {
+        self.connectivity
+            .as_ref()
+            .filter(|c| c.ticket == self.ticket)
+            .and_then(|c| c.result.as_ref().ok())
+            .and_then(Option::as_ref)
+    }
+
+    /// The API connectivity error text for the current run (`"The test couldn't run: …"`).
+    pub fn connectivity_error(&self) -> Option<String> {
+        let c = self
+            .connectivity
+            .as_ref()
+            .filter(|c| c.ticket == self.ticket)?;
+        match &c.result {
+            Err(e) => Some(format!("The test couldn't run: {e}")),
+            Ok(None) => Some("The test couldn't run: ".into()),
+            Ok(Some(_)) => None,
+        }
     }
 
     fn checks(&self) -> impl Iterator<Item = &Check> {

@@ -355,8 +355,10 @@ pub const PROVIDERS: [Provider; 6] = [
     },
 ];
 
-/// The Logout section's `<pre>` (page.tsx:539).
-pub const LOGOUT_SNIPPET: &str = "# Anthropic OAuth\nrm ~/.claude/.credentials.json\n\n# API key (env)\nunset ANTHROPIC_API_KEY\n\n# Bedrock (uses AWS chain)\naws sso logout\n\n# Vertex (uses ADC)\ngcloud auth application-default revoke";
+/// The Logout section's `<pre>` (page.tsx:554; CC 2.1.347 — leads with
+/// `claude auth logout` so MCP logins get revoked, keeps `rm` as a labelled
+/// Linux/Windows fallback).
+pub const LOGOUT_SNIPPET: &str = "# Anthropic sign-in (also revokes recent MCP server logins)\nclaude auth logout\n\n# Fallback without the claude CLI on PATH \u{2014} does NOT revoke MCP logins\n# Linux/Windows only \u{2014} on macOS the sign-in is in the Keychain\nrm ~/.claude/.credentials.json\n\n# API key (env)\nunset ANTHROPIC_API_KEY\n\n# Bedrock (uses AWS chain)\naws sso logout\n\n# Vertex (uses ADC)\ngcloud auth application-default revoke";
 
 // ---- lib/shared/cost-overview.ts ------------------------------------------------
 

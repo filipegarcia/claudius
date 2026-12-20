@@ -191,6 +191,13 @@ fn context_over_the_window_warns() {
     let mut v = demo_context();
     v["percentage"] = json!(112.4);
     v["totalTokens"] = json!(224_800);
+    if let Some(cats) = v["categories"].as_array_mut() {
+        for c in cats {
+            if c["id"] == "free_space" {
+                c["tokens"] = json!(0);
+            }
+        }
+    }
     let (_, closed, cx) = context(&mut app, Some("s1"), ContextReply::Json(v));
     assert!(shown(cx, "context-overlay-exceeded"));
     assert!(!shown(cx, "context-bar-free"));

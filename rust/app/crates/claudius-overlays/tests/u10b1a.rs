@@ -20,6 +20,13 @@ fn exceeded() -> serde_json::Value {
     let mut v = demo_context();
     v["percentage"] = json!(112.4);
     v["totalTokens"] = json!(224_800);
+    if let Some(cats) = v["categories"].as_array_mut() {
+        for c in cats {
+            if c["id"] == "free_space" {
+                c["tokens"] = json!(0);
+            }
+        }
+    }
     v
 }
 

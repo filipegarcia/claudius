@@ -402,19 +402,52 @@ pub fn pill_countdown(
     countdown.filter(|_| !(rejected && has_reset))
 }
 
-/// `RATE_LIMIT_TYPE_LABEL[hit.rateLimitType] ?? "usage limit"`
-/// (`RateLimitHitPanel.tsx:37`, lower case where the pill's map
-/// capitalizes).
-pub fn hit_tier_label(rate_limit_type: Option<&str>) -> &'static str {
-    match rate_limit_type {
-        Some("five_hour") => "5-hour limit",
-        Some("seven_day") => "weekly limit",
-        Some("seven_day_opus") => "weekly Opus limit",
-        Some("seven_day_sonnet") => "weekly Sonnet limit",
-        Some("seven_day_overage_included") => "weekly limit (overage incl.)",
-        Some("overage") => "extra-usage limit",
-        _ => "usage limit",
-    }
+/// Plans whose `seven_day_sonnet` window is the account's weekly limit, so the
+/// CLI calls it just "weekly limit" there (`lib/client/rate-limit-cta.ts`).
+fn sonnet_window_is_weekly_limit(subscription_type: Option<&str>) -> bool {
+    matches!(subscription_type, Some("pro" | "enterprise"))
+}
+
+/// `rateLimitTierLabel(rateLimitType, subscriptionType, { capitalized })`
+/// (`lib/client/rate-limit-cta.ts`, CC 2.1.334 `28bc9da5`).
+///
+/// On Pro and Enterprise plans the CLI names `seven_day_sonnet` "weekly limit";
+/// every other plan (Max, Team, unknown) keeps "weekly Sonnet limit".
+pub fn rate_limit_tier_label(
+    rate_limit_type: Option<&str>,
+    subscription_type: Option<&str>,
+    capitalized: bool,
+) -> Option<&'static str> {
+    let ty = rate_limit_type.filter(|s| !s.is_empty())?;
+    let effective = if ty == "seven_day_sonnet" && sonnet_window_is_weekly_limit(subscription_type)
+    {
+        "seven_day"
+    } else {
+        ty
+    };
+    Some(match (effective, capitalized) {
+        ("five_hour", _) => "5-hour limit",
+        ("seven_day", false) => "weekly limit",
+        ("seven_day", true) => "Weekly limit",
+        ("seven_day_opus", false) => "weekly Opus limit",
+        ("seven_day_opus", true) => "Weekly Opus limit",
+        ("seven_day_sonnet", false) => "weekly Sonnet limit",
+        ("seven_day_sonnet", true) => "Weekly Sonnet limit",
+        ("seven_day_overage_included", false) => "weekly limit (overage incl.)",
+        ("seven_day_overage_included", true) => "Weekly limit (overage incl.)",
+        ("overage", false) => "extra-usage limit",
+        ("overage", true) => "Extra-usage limit",
+        _ => return None,
+    })
+}
+
+/// `rateLimitTierLabel(hit.rateLimitType, hit.subscriptionType) ?? "usage limit"`
+/// (`RateLimitHitPanel.tsx`, lower case where the pill's map capitalizes).
+pub fn hit_tier_label(
+    rate_limit_type: Option<&str>,
+    subscription_type: Option<&str>,
+) -> &'static str {
+    rate_limit_tier_label(rate_limit_type, subscription_type, false).unwrap_or("usage limit")
 }
 
 /// `isTopPlan(subscriptionType)` (`rate-limit-cta.ts:30`): Team and
@@ -575,7 +608,10 @@ pub fn hit_panel(
         _ => HitTitle::Limit {
             text: format!(
                 "You've hit your {}",
-                hit_tier_label(nonempty(&hit.rate_limit_type))
+                hit_tier_label(
+                    nonempty(&hit.rate_limit_type),
+                    nonempty(&hit.subscription_type),
+                )
             ),
             reset_clock,
         },
@@ -1025,5 +1061,49 @@ mod tests {
         assert!(offers_get_more_usage(Some("pro")));
         assert!(!offers_get_more_usage(Some("team")));
         assert!(!offers_get_more_usage(None));
+    }
+
+    #[test]
+    fn seven_day_sonnet_is_weekly_limit_on_pro_and_enterprise() {
+        // CC 2.1.334 (`28bc9da5`): Pro and Enterprise call `seven_day_sonnet`
+        // "weekly limit" / "Weekly limit"; Max, Team, and unknown keep Sonnet.
+        for plan in [Some("pro"), Some("enterprise")] {
+            assert_eq!(
+                rate_limit_tier_label(Some("seven_day_sonnet"), plan, false),
+                Some("weekly limit")
+            );
+            assert_eq!(
+                rate_limit_tier_label(Some("seven_day_sonnet"), plan, true),
+                Some("Weekly limit")
+            );
+            assert_eq!(
+                hit_tier_label(Some("seven_day_sonnet"), plan),
+                "weekly limit"
+            );
+        }
+        for plan in [Some("max"), Some("team"), None] {
+            assert_eq!(
+                rate_limit_tier_label(Some("seven_day_sonnet"), plan, false),
+                Some("weekly Sonnet limit")
+            );
+            assert_eq!(
+                rate_limit_tier_label(Some("seven_day_sonnet"), plan, true),
+                Some("Weekly Sonnet limit")
+            );
+            assert_eq!(
+                hit_tier_label(Some("seven_day_sonnet"), plan),
+                "weekly Sonnet limit"
+            );
+        }
+        // Other types are unaffected by plan tier.
+        assert_eq!(
+            rate_limit_tier_label(Some("seven_day_opus"), Some("pro"), true),
+            Some("Weekly Opus limit")
+        );
+        assert_eq!(
+            rate_limit_tier_label(Some("unknown"), Some("pro"), false),
+            None
+        );
+        assert_eq!(hit_tier_label(None, Some("pro")), "usage limit");
     }
 }

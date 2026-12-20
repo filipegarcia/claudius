@@ -4,8 +4,11 @@
 //! scroll.
 
 use claudius_doctor::fixture;
-use claudius_doctor::page::{AUDIT_EMPTY, DoctorPage, Reply, Req};
-use claudius_doctor::types::{Check, CheckLink, PROMPT_AUDIT, Report, Status};
+use claudius_doctor::page::{AUDIT_EMPTY, DoctorPage, Reply, Req, ScrollTarget};
+use claudius_doctor::types::{
+    ApiConnectivityReport, CONFIG_FILES, Check, CheckLink, ConnectivityState, PROMPT_AUDIT, Report,
+    Status,
+};
 use serde_json::{Value, json};
 
 fn report(v: Value) -> Report {
@@ -14,7 +17,10 @@ fn report(v: Value) -> Report {
 
 fn loaded(v: Value) -> DoctorPage {
     let (mut p, out) = DoctorPage::new(None);
-    assert_eq!(out, [Req::Report { ticket: 1 }]);
+    assert_eq!(
+        out,
+        [Req::Report { ticket: 1 }, Req::Connectivity { ticket: 1 },]
+    );
     assert!(p.reply(Reply::Report(1, Ok(Some(report(v))))).is_empty());
     p
 }
@@ -147,12 +153,15 @@ fn the_checks_group_by_category() {
     // Nothing before a report.
     let (p, _) = DoctorPage::new(None);
     assert!(p.general().is_empty() && p.audit().is_empty());
-    // Only the exact category groups.
+    // Only the exact category groups (general has category === undefined).
     let p = loaded(json!({"checks": [
+        {"id": "g"},
         {"id": "a", "category": "Prompt-Audit"},
+        {"id": "c", "category": "config-files"},
         {"id": "b", "category": "prompt-audit"},
     ]}));
-    assert_eq!(ids(&p.general()), ["a"]);
+    assert_eq!(ids(&p.general()), ["g"]);
+    assert_eq!(ids(&p.config_files()), ["c"]);
     assert_eq!(ids(&p.audit()), ["b"]);
 }
 
@@ -187,7 +196,10 @@ fn a_row_offers_its_fix_or_link_only_while_not_ok() {
 fn a_run_loads_and_errors_as_the_effect() {
     let (mut p, out) = DoctorPage::new(None);
     assert!(p.loading);
-    assert_eq!(out, [Req::Report { ticket: 1 }]);
+    assert_eq!(
+        out,
+        [Req::Report { ticket: 1 }, Req::Connectivity { ticket: 1 },]
+    );
     assert_eq!(p.report, None);
     // An error: shown, loading over, nothing drawn below.
     p.reply(Reply::Report(1, Err("HTTP 500".into())));
@@ -195,13 +207,16 @@ fn a_run_loads_and_errors_as_the_effect() {
     assert!(!p.loading);
     assert_eq!(p.report, None);
     // Re-run: loading again, the error kept until a run works.
-    assert_eq!(p.refresh(), [Req::Report { ticket: 2 }]);
+    assert_eq!(
+        p.refresh(),
+        [Req::Report { ticket: 2 }, Req::Connectivity { ticket: 2 },]
+    );
     assert!(p.loading);
     assert_eq!(p.error_shown(), Some("HTTP 500"));
     p.reply(Reply::Report(2, Ok(Some(report(fixture::all_green())))));
     assert_eq!(p.error, None);
     assert!(!p.loading);
-    assert_eq!(p.report.as_ref().unwrap().checks.len(), 7);
+    assert_eq!(p.report.as_ref().unwrap().checks.len(), 9);
     // A failed run keeps the report under the error.
     p.refresh();
     p.reply(Reply::Report(3, Err("Failed to fetch".into())));
@@ -221,7 +236,10 @@ fn a_run_loads_and_errors_as_the_effect() {
 #[test]
 fn a_rerun_drops_the_run_in_flight() {
     let (mut p, _) = DoctorPage::new(None);
-    assert_eq!(p.refresh(), [Req::Report { ticket: 2 }]);
+    assert_eq!(
+        p.refresh(),
+        [Req::Report { ticket: 2 }, Req::Connectivity { ticket: 2 },]
+    );
     // The aborted first run: its `.then` and its `finally` both skip.
     p.reply(Reply::Report(1, Ok(Some(report(fixture::failures())))));
     assert_eq!(p.report, None);
@@ -254,7 +272,10 @@ fn a_fix_runs_then_reruns() {
     // Its own button is disabled meanwhile.
     assert!(p.fix("projects-dir").is_empty());
     // It worked: no longer fixing, and a Re-run.
-    assert_eq!(p.reply(Reply::Fix(Ok(()))), [Req::Report { ticket: 2 }]);
+    assert_eq!(
+        p.reply(Reply::Fix(Ok(()))),
+        [Req::Report { ticket: 2 }, Req::Connectivity { ticket: 2 },]
+    );
     assert_eq!(p.fixing_id, None);
     assert!(p.loading);
     assert_eq!(p.fix_error, None);
@@ -300,9 +321,15 @@ fn two_fixes_share_one_fixing_id() {
     );
     assert_eq!(p.fixing_id.as_deref(), Some("projects-dir"));
     // Whichever settles first clears it (`finally`), the other in flight.
-    assert_eq!(p.reply(Reply::Fix(Ok(()))), [Req::Report { ticket: 2 }]);
+    assert_eq!(
+        p.reply(Reply::Fix(Ok(()))),
+        [Req::Report { ticket: 2 }, Req::Connectivity { ticket: 2 },]
+    );
     assert_eq!(p.fixing_id, None);
-    assert_eq!(p.reply(Reply::Fix(Ok(()))), [Req::Report { ticket: 3 }]);
+    assert_eq!(
+        p.reply(Reply::Fix(Ok(()))),
+        [Req::Report { ticket: 3 }, Req::Connectivity { ticket: 3 },]
+    );
 }
 
 #[test]
@@ -339,4 +366,52 @@ fn the_deep_link_scrolls_each_time_a_report_lands() {
     let (mut p, _) = DoctorPage::new(Some("Prompt-Audit".into()));
     p.reply(Reply::Report(1, Ok(Some(report(fixture::warnings())))));
     assert_eq!(p.audit_scrolls, 0);
+    // `?section=config-files` deep link (CC 2.1.327).
+    let (mut p, _) = DoctorPage::new(Some(CONFIG_FILES.into()));
+    assert_eq!(p.config_files_scrolls, 0);
+    p.reply(Reply::Report(1, Ok(Some(report(fixture::warnings())))));
+    assert_eq!(p.config_files_scrolls, 1);
+    assert_eq!(p.scroll_target, Some(ScrollTarget::ConfigFiles));
+}
+
+#[test]
+fn api_connectivity_states_and_superseded_tickets() {
+    let (mut p, _) = DoctorPage::new(None);
+    assert_eq!(p.connectivity_state(), ConnectivityState::Testing);
+    assert_eq!(p.connectivity_report(), None);
+
+    // Ok report.
+    let ok = ApiConnectivityReport::from_value(&fixture::api_connectivity_ok());
+    p.reply(Reply::Connectivity(1, Ok(Some(ok.clone()))));
+    assert_eq!(p.connectivity_state(), ConnectivityState::Ok);
+    assert_eq!(p.connectivity_report(), Some(&ok));
+    assert_eq!(p.connectivity_error(), None);
+
+    // Re-run resets connectivity back to Testing until ticket 2 lands.
+    p.refresh();
+    assert_eq!(p.connectivity_state(), ConnectivityState::Testing);
+    // Stale reply for ticket 1 is ignored.
+    p.reply(Reply::Connectivity(1, Err("late".into())));
+    assert_eq!(p.connectivity_state(), ConnectivityState::Testing);
+
+    // Failed report with hint.
+    let fail = ApiConnectivityReport::from_value(&fixture::api_connectivity_failed());
+    p.reply(Reply::Connectivity(2, Ok(Some(fail.clone()))));
+    assert_eq!(p.connectivity_state(), ConnectivityState::Fail);
+    assert!(fail.hint.is_some());
+
+    // Skipped report.
+    p.refresh();
+    let skipped = ApiConnectivityReport::from_value(&fixture::api_connectivity_skipped());
+    p.reply(Reply::Connectivity(3, Ok(Some(skipped))));
+    assert_eq!(p.connectivity_state(), ConnectivityState::Skipped);
+
+    // Transport / HTTP error.
+    p.refresh();
+    p.reply(Reply::Connectivity(4, Err("HTTP 502".into())));
+    assert_eq!(p.connectivity_state(), ConnectivityState::Error);
+    assert_eq!(
+        p.connectivity_error().as_deref(),
+        Some("The test couldn't run: HTTP 502")
+    );
 }

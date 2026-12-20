@@ -1051,11 +1051,8 @@ fn live_runs_show_their_kind_chip_and_the_pane_does_not_repeat_it() {
             claudius_schedule::types::locale_string(&chrono::Local, DEMO_NOW - 20_000.0),
         ]
     );
-    assert_eq!(
-        ui.drawn_texts("schedule-stat-status"),
-        ["STATUS", "running"]
-    );
-    assert_eq!(ui.drawn_text("schedule-stat-status-value"), "running");
+    assert_eq!(ui.drawn_texts("schedule-stat-status"), ["STATUS", "Live"]);
+    assert_eq!(ui.drawn_text("schedule-stat-status-value"), "Live");
     // The pane draws Started and Status and no other: no kind, and none of
     // a finished run's.
     for sel in ["kind", "attached", "ended", "cost", "in", "out"] {
@@ -1297,4 +1294,87 @@ fn a_long_loop_prompt_draws_chromium_s_two_lines() {
         ui.cx.debug_bounds(sel).unwrap().size.height
     };
     assert_eq!(box_.size.height, one_line * 2.);
+}
+
+#[test]
+fn clicking_a_session_loop_card_opens_its_session_and_cancel_stays_in_place() {
+    let data = FixtureScheduleData::demo();
+    let mut app = app();
+    let mut ui = open(&mut app, data);
+    let key = "5f0c2a7e-91b4-4d0e-8a3c-2e6f1d9b7c40:c7f2";
+    // Clicking the cancel button cancels in place and does NOT navigate.
+    ui.click(&format!("schedule-loop-cancel-{key}"));
+    assert_eq!(
+        ui.events.lock().unwrap().clone(),
+        Vec::<ScheduleEvent>::new()
+    );
+    // Clicking the loop card opens its owning session.
+    ui.click(&format!("schedule-loop-{key}"));
+    assert_eq!(
+        ui.events.lock().unwrap().clone(),
+        vec![ScheduleEvent::Navigate(
+            "/?session=5f0c2a7e-91b4-4d0e-8a3c-2e6f1d9b7c40".into()
+        )]
+    );
+}
+
+#[test]
+fn intercept_back_confirms_before_dropping_an_unsaved_job() {
+    let data = FixtureScheduleData::demo();
+    let mut app = app();
+    let mut ui = open(&mut app, data);
+    let intercept = |ui: &mut Ui| {
+        let screen = ui.screen.clone();
+        let held = ui
+            .cx
+            .update(|_, cx| screen.update(cx, |s, cx| s.intercept_back(cx)));
+        ui.settle();
+        held
+    };
+    // Clean page: not intercepted.
+    assert!(!intercept(&mut ui));
+    ui.click("schedule-new");
+    // Unedited form: not intercepted.
+    assert!(!intercept(&mut ui));
+    // Dirty form: intercepted, shows discard confirm dialog.
+    ui.fill(Field::Name, "Unsaved job");
+    assert!(intercept(&mut ui));
+    assert!(ui.drawn("schedule-confirm"));
+    // Cancel keeps the form open and does not emit GoBack.
+    ui.click("schedule-confirm-cancel");
+    assert!(ui.page(|p| p.creating));
+    assert_eq!(
+        ui.events.lock().unwrap().clone(),
+        Vec::<ScheduleEvent>::new()
+    );
+    // Trigger Back again and confirm -> closes form and emits GoBack.
+    assert!(intercept(&mut ui));
+    ui.click("schedule-confirm-ok");
+    assert!(!ui.page(|p| p.creating));
+    assert_eq!(
+        ui.events.lock().unwrap().clone(),
+        vec![ScheduleEvent::GoBack]
+    );
+}
+
+#[test]
+fn needs_input_run_draws_label_and_status_stat() {
+    let data = FixtureScheduleData::demo();
+    data.set_runs(vec![json!({
+        "id": "r-needs-input",
+        "jobId": "job-digest",
+        "startedAt": DEMO_NOW - 10_000.0,
+        "endedAt": DEMO_NOW - 5_000.0,
+        "status": "needs_input",
+        "note": "ended_with_question",
+        "transcript": []
+    })]);
+    let mut app = app();
+    let mut ui = open(&mut app, data);
+    assert_eq!(
+        ui.drawn_text("schedule-run-status-r-needs-input"),
+        "NEEDS INPUT"
+    );
+    ui.click("schedule-run-r-needs-input");
+    assert_eq!(ui.drawn_text("schedule-stat-status-value"), "Needs input");
 }

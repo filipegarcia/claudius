@@ -216,6 +216,7 @@ impl Render for WhatsNewView {
                 list = list.child(release_note_section(
                     note,
                     is_current,
+                    false,
                     self.date,
                     "whats-new-",
                     &c,
@@ -251,12 +252,12 @@ impl Render for WhatsNewView {
                 div()
                     .id("whats-new-all")
                     .debug_selector(|| "whats-new-all".into())
-                    .pressable(Role::Link, "All release notes", c.accent)
+                    .pressable(Role::Link, "Full changelog", c.accent)
                     .map(text_px(12., 16.))
                     .text_color(accent)
                     .cursor_pointer()
                     .hover(|s| s.underline())
-                    .child("All release notes")
+                    .child("Full changelog")
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.emit(WhatsNewEvent::Navigate("/release-notes".into()));
                     }))
