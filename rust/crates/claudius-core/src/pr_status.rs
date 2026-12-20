@@ -5,8 +5,10 @@
 //!
 //! [`get_pr_status`] classifies `origin`'s URL ([`detect_git_remote_host`]),
 //! reads the branch (`git rev-parse --abbrev-ref HEAD`, 2 s), and runs
-//! `gh pr view <branch> --json …` (GitHub) or `glab mr view <branch> -F
-//! json` (GitLab) in the workspace's dir, 6 s and 1 MiB at most, with the
+//! `gh pr view <branch> --json …` (GitHub, [`GH_FIELDS`]: since CC 2.1.348
+//! the PR's base branch and head commit too, for
+//! [`crate::git::get_base_divergence`]) or `glab mr view <branch> -F json`
+//! (GitLab) in the workspace's dir, 6 s and 1 MiB at most, with the
 //! server's env plus `GH_PROMPT_DISABLED=1` / `GH_NO_UPDATE_NOTIFIER=1`
 //! (gh) or `GLAB_CHECK_UPDATE=false` (glab). Any failure is no badge: a
 //! missing CLI, a non-zero exit, a timeout, output that isn't JSON or a
@@ -38,6 +40,10 @@ const CACHE_TTL_MS: i64 = 30_000;
 const EXEC_TIMEOUT_MS: u64 = 6_000;
 /// `currentBranch`'s timeout.
 const BRANCH_TIMEOUT_MS: u64 = 2_000;
+/// `gh pr view <branch> --json <fields>`: `baseRefName` and `headRefOid`
+/// since CC 2.1.348.
+pub const GH_FIELDS: &str =
+    "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid";
 
 // ------------------------------- git-host.ts -------------------------------
 
@@ -139,25 +145,55 @@ fn upper_string(v: Option<&Value>) -> Result<String, NoPrimitive> {
     })
 }
 
-/// `{ host, number, url, title?, state, checks }`.
+/// The CLI's keys for the badge's `url` and (CC 2.1.348) `baseRefName` /
+/// `headRefOid`.
+struct Keys {
+    url: &'static str,
+    base: &'static str,
+    head: &'static str,
+}
+
+/// `gh pr view --json …`'s.
+const GITHUB_KEYS: Keys = Keys {
+    url: "url",
+    base: "baseRefName",
+    head: "headRefOid",
+};
+
+/// `glab mr view -F json`'s.
+const GITLAB_KEYS: Keys = Keys {
+    url: "web_url",
+    base: "target_branch",
+    head: "sha",
+};
+
+/// `{ host, number, url, title?, state, checks, baseRefName?, headRefOid? }`:
+/// the last two (CC 2.1.348) only for a non-empty string.
 fn badge(
     host: &str,
     number: &Value,
     o: &Map<String, Value>,
-    url_key: &str,
+    keys: &Keys,
     state: &str,
     checks: &str,
 ) -> Value {
     let mut b = Map::new();
     b.insert("host".into(), json!(host));
     b.insert("number".into(), number_json(number));
-    let url = o.get(url_key).and_then(as_str).unwrap_or("");
+    let url = o.get(keys.url).and_then(as_str).unwrap_or("");
     b.insert("url".into(), json!(url));
     if let Some(title) = o.get("title").and_then(as_str) {
         b.insert("title".into(), json!(title));
     }
     b.insert("state".into(), json!(state));
     b.insert("checks".into(), json!(checks));
+    let non_empty = |k: &str| o.get(k).and_then(as_str).filter(|s| !s.is_empty());
+    if let Some(base) = non_empty(keys.base) {
+        b.insert("baseRefName".into(), json!(base));
+    }
+    if let Some(head) = non_empty(keys.head) {
+        b.insert("headRefOid".into(), json!(head));
+    }
     Value::Object(b)
 }
 
@@ -168,7 +204,8 @@ fn badge(
 /// `failing`; else any IN_PROGRESS / QUEUED / PENDING `status` or PENDING /
 /// EXPECTED `state` makes them `pending`; else a SUCCESS makes them
 /// `passing`; else `none`. Each field is read as `String(…)`, which throws
-/// for an object with its own `toString` (no badge).
+/// for an object with its own `toString` (no badge). A non-empty string
+/// `baseRefName` / `headRefOid` is carried over (CC 2.1.348).
 pub fn normalize_github_pr(raw: &Value) -> Result<Option<Value>, NoPrimitive> {
     let Some(o) = as_record(Some(raw)) else {
         return Ok(None);
@@ -224,14 +261,16 @@ pub fn normalize_github_pr(raw: &Value) -> Result<Option<Value>, NoPrimitive> {
     } else {
         "none"
     };
-    Ok(Some(badge("github", n, o, "url", state, checks)))
+    Ok(Some(badge("github", n, o, &GITHUB_KEYS, state, checks)))
 }
 
 /// `normalizeGitlabMr`: `None` without a numeric `iid`. The state is
 /// `merged` / `closed` (lower-cased), else `draft` for `draft: true` or
 /// `work_in_progress: true`, else `open`. The checks come from `pipeline`
 /// (or, when that isn't an object, `head_pipeline`) `status`: `success`,
-/// `failed`, one of the waiting states (`pending`), else `none`.
+/// `failed`, one of the waiting states (`pending`), else `none`. A non-empty
+/// string `target_branch` / `sha` is the `baseRefName` / `headRefOid` (CC
+/// 2.1.348).
 pub fn normalize_gitlab_mr(raw: &Value) -> Option<Value> {
     let o = as_record(Some(raw))?;
     let iid = o.get("iid").filter(|v| number(v).is_some())?;
@@ -261,7 +300,7 @@ pub fn normalize_gitlab_mr(raw: &Value) -> Option<Value> {
         }
         _ => "none",
     };
-    Some(badge("gitlab", iid, o, "web_url", state, checks))
+    Some(badge("gitlab", iid, o, &GITLAB_KEYS, state, checks))
 }
 
 /// `normalize…(JSON.parse(stdout))` inside `getPrStatus`'s `try`: any throw
@@ -328,13 +367,7 @@ pub async fn get_pr_status(cwd: &str) -> Option<Value> {
     let run = if host == GitRemoteHost::Github {
         exec_file::exec_file_env(
             "gh",
-            &[
-                "pr",
-                "view",
-                &branch,
-                "--json",
-                "number,state,isDraft,statusCheckRollup,title,url",
-            ],
+            &["pr", "view", &branch, "--json", GH_FIELDS],
             opts,
             &[("GH_PROMPT_DISABLED", "1"), ("GH_NO_UPDATE_NOTIFIER", "1")],
         )

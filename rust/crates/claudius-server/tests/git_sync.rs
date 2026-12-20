@@ -20,7 +20,8 @@
 //! same git / gh / glab calls, in order, in the same dirs, each git with
 //! `GIT_OPTIONAL_LOCKS=0` or without it as in TS (CC 2.1.314: `git.ts` sets
 //! it on every run but its `execFileP` probes; `pr-status.ts`' own branch
-//! read has none; the wrapper logs it). A `par` step
+//! read has none, the one `getBaseDivergence` runs after it through `git()`
+//! has it, CC 2.1.348; the wrapper logs it). A `par` step
 //! sends its requests at once and compares the calls as a sorted list. After
 //! each mutating request, `state` reads the repo back with real git (every
 //! ref, HEAD, status, MERGE_HEAD / REBASE_HEAD, branch and remote config) and
@@ -86,6 +87,14 @@ const OPTIONS: &[&str] = &[
     // checkoutBranch, before a `checkoutBranch` rebase:
     "--verify",
     "--quiet",
+    // pr-status's getBaseDivergence (CC 2.1.348): `symbolic-ref --quiet
+    // --short`, `rev-parse --verify --quiet`, `rev-list --left-right --count
+    // HEAD...<ref> --`, `merge-base --is-ancestor`.
+    "--short",
+    "--left-right",
+    "--count",
+    "--",
+    "--is-ancestor",
 ];
 
 /// The `-`-named remote and branch two repos are set up with: as in TS, what
@@ -244,7 +253,19 @@ impl World {
             "write" => {
                 let path = p("path");
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                std::fs::write(path, bytes_of(step)).unwrap();
+                let mut bytes = bytes_of(step);
+                // `@SHA@` is `git rev-parse <rev>` in a repo (a PR head).
+                if let Some(at) = step.get("shaOf") {
+                    let rev = at["rev"].as_str().unwrap();
+                    let out = self.git(&["rev-parse", rev], at["cwd"].as_str().unwrap());
+                    assert!(out.status.success(), "rev-parse {rev}: {out:?}");
+                    let sha = js::trim(&String::from_utf8_lossy(&out.stdout)).to_owned();
+                    bytes = String::from_utf8(bytes)
+                        .unwrap()
+                        .replace("@SHA@", &sha)
+                        .into_bytes();
+                }
+                std::fs::write(path, bytes).unwrap();
             }
             "big" => {
                 let path = p("path");
@@ -452,6 +473,24 @@ fn coarse(v: &Value) -> Value {
     })
 }
 
+/// Who ran each call of a `pr-status` request: `getPrStatus` (its own
+/// branch read has no env) up to `getBaseDivergence`'s first call, the
+/// `rev-parse --show-toplevel` probe (CC 2.1.348), and `git.ts` from there
+/// (its branch read is a `git()` run, so it has the env).
+fn pr_status_callers(calls: &[Vec<String>]) -> Vec<git_env::Caller> {
+    let mut caller = git_env::Caller::PrStatus;
+    calls
+        .iter()
+        .map(|c| {
+            if c[0] == "git" && c[2..].starts_with(&["rev-parse".into(), "--show-toplevel".into()])
+            {
+                caller = git_env::Caller::GitTs;
+            }
+            caller
+        })
+        .collect()
+}
+
 /// JS `sort` of the joined calls: UTF-16 order.
 fn sort_calls(calls: &mut [Vec<String>]) {
     calls.sort_by_key(|c| c.join("\u{1f}").encode_utf16().collect::<Vec<u16>>());
@@ -469,7 +508,7 @@ fn assert_no_injected_options(call: &[String], caller: git_env::Caller) {
                 "pr",
                 "view",
                 "--json",
-                "number,state,isDraft,statusCheckRollup,title,url",
+                "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
             ]
         } else {
             &["mr", "view", "-F", "json"]
@@ -573,12 +612,11 @@ fn replays_the_ts_golden() {
                 let got = shape(&world, send(port, &method, &path, body.as_deref()));
                 let calls = world.take_calls();
                 all_calls.extend(calls.iter().cloned());
-                let caller = if s["route"] == "pr-status" {
-                    git_env::Caller::PrStatus
+                if s["route"] == "pr-status" {
+                    callers.extend(pr_status_callers(&calls));
                 } else {
-                    git_env::Caller::GitTs
-                };
-                callers.extend(calls.iter().map(|_| caller));
+                    callers.extend(calls.iter().map(|_| git_env::Caller::GitTs));
+                }
                 let what = format!("#{i} {label} ({method} {path})");
                 if let Some((_, st, rust_body)) = KNOWN.iter().find(|(l, ..)| *l == label) {
                     known_seen += 1;

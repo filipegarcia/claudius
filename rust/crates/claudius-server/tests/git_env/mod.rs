@@ -2,7 +2,9 @@
 //! (CC 2.1.314). Their git wrappers append `env GIT_OPTIONAL_LOCKS=<value>`
 //! (`unset` when it isn't) to each call: `lib/server/git.ts` sets it on every
 //! `git()` run and `diffNoIndex`, and its `execFileP` probes pass no `env`;
-//! nor do the other modules' own git runs (`pr-status.ts`' branch read).
+//! nor do the other modules' own git runs (`pr-status.ts`' branch read; the
+//! pr-status route's `getBaseDivergence`, CC 2.1.348, is `git.ts`, so its
+//! own branch read has it).
 
 /// The entry a `git()` / `diffNoIndex` run logs.
 pub const SET: &str = "env GIT_OPTIONAL_LOCKS=0";
@@ -36,7 +38,8 @@ pub fn is_probe(argv: &[String]) -> bool {
 pub enum Caller {
     /// Only `lib/server/git.ts` (a D07 / D08 request, a D09 git route).
     GitTs,
-    /// A D09 `pr-status` request: its branch read has no env.
+    /// A D09 `pr-status` request's `getPrStatus` calls: its branch read has
+    /// no env. (Its `getBaseDivergence` calls are [`Caller::GitTs`].)
     PrStatus,
     /// A `par` step mixing routes: the branch read may be either.
     Mixed,

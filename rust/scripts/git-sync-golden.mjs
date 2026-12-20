@@ -21,7 +21,9 @@
 //   texts, as `getPrStatus` runs them (`JSON.parse` first; `how` says which
 //   step threw, if one did);
 // * `steps`: the setup of every repo as data (`git` runs, with an optional
-//   commit `date`; `write` / `big` / `rm` / `mkdir` / `symlink` / `chmod`;
+//   commit `date`; `write` (its `shaOf` fills `@SHA@` with `git rev-parse
+//   <rev>` in a repo: a PR head at a commit) / `big` / `rm` / `mkdir` /
+//   `symlink` / `chmod`;
 //   `workspaces` writes workspaces.json; `sysbin` links the few tools the
 //   fakes use; `fakes` installs the wrappers below; `wait` sleeps until `ms`
 //   after the request marked `since` was sent), interleaved with the real
@@ -347,6 +349,18 @@ const BADGES = [
   ["github", gh({ number: 3, statusCheckRollup: [{ conclusion: 0 }] })],
   ["github", '{"number":3,"statusCheckRollup":[{"conclusion":"\\ud800SUCCESS"}]}'],
   ["github", gh({ number: 3, state: "MERGED", isDraft: false, statusCheckRollup: [{ conclusion: "FAILURE" }], title: "done", url: "https://github.com/o/r/pull/3" })],
+  // GitHub: the PR's base branch and head commit (CC 2.1.348)
+  ["github", gh({ number: 4, state: "OPEN", isDraft: false, title: "T", url: "u", baseRefName: "main", headRefOid: "a".repeat(40) })],
+  ["github", gh({ headRefOid: "h", baseRefName: "b", number: 4 })],
+  ["github", gh({ number: 4, baseRefName: "", headRefOid: "" })],
+  ["github", gh({ number: 4, baseRefName: 5, headRefOid: null })],
+  ["github", gh({ number: 4, baseRefName: ["main"], headRefOid: { toString: "x" } })],
+  ["github", gh({ number: 4, baseRefName: " ", headRefOid: "HEAD~1" })],
+  ["github", gh({ number: 4, baseRefName: "--upload-pack=evil" })],
+  ["github", gh({ number: 4, target_branch: "main", sha: "a".repeat(40) })],
+  ["github", '{"number":4,"baseRefName":"\\ud800","headRefOid":"\\udc00x"}'],
+  ["github", '{"number":4,"baseRefName":"a","baseRefName":"b"}'],
+  ["github", '{"number":4,"baseRefName":1e400}'],
   // Not a badge at all
   ["github", "null"],
   ["github", "[]"],
@@ -395,6 +409,13 @@ const BADGES = [
   ["gitlab", J({ iid: 3, pipeline: { status: ["success"] } })],
   ["gitlab", J({ iid: 3, pipeline: { status: { toString: 1 } } })],
   ["gitlab", J({ iid: 3, head_pipeline: [] })],
+  // GitLab: target_branch and sha (CC 2.1.348)
+  ["gitlab", J({ iid: 4, state: "opened", web_url: "w", title: "t", target_branch: "develop", sha: "b".repeat(40) })],
+  ["gitlab", J({ sha: "s", target_branch: "t", iid: 4 })],
+  ["gitlab", J({ iid: 4, target_branch: "", sha: "" })],
+  ["gitlab", J({ iid: 4, target_branch: 5, sha: [] })],
+  ["gitlab", J({ iid: 4, baseRefName: "main", headRefOid: "b".repeat(40) })],
+  ["gitlab", '{"iid":4,"target_branch":"\\udbff","sha":"x"}'],
   ["gitlab", "null"],
   ["gitlab", "[]"],
   ["gitlab", J([{ iid: 1 }])],
@@ -531,10 +552,18 @@ function exec(step) {
     case "mkdir":
       mkdirSync(abs(step.path), { recursive: true });
       break;
-    case "write":
+    case "write": {
       mkdirSync(dirname(abs(step.path)), { recursive: true });
-      writeFileSync(abs(step.path), step.hex != null ? Buffer.from(step.hex, "hex") : step.text);
+      let data = step.hex != null ? Buffer.from(step.hex, "hex") : step.text;
+      // `@SHA@` is `git rev-parse <rev>` in a repo (a PR head at a commit).
+      if (step.shaOf) {
+        const r = spawnSync("git", ["rev-parse", step.shaOf.rev], { cwd: abs(step.shaOf.cwd), encoding: "utf8" });
+        if (r.status !== 0) throw new Error(`rev-parse ${step.shaOf.rev}: ${r.stderr}`);
+        data = data.replaceAll("@SHA@", r.stdout.trim());
+      }
+      writeFileSync(abs(step.path), data);
       break;
+    }
     case "big":
       mkdirSync(dirname(abs(step.path)), { recursive: true });
       writeFileSync(abs(step.path), step.head + "x".repeat(step.n) + step.tail);
@@ -794,6 +823,18 @@ repoWith(PRR, 2, { "f.txt": "pr\n", "sub/k.txt": "k\n" });
 G(PRR, "remote", "add", "origin", "https://github.com/o/r.git");
 MKDIR("links");
 LN("links/pr", "../repos/pr");
+// -- pr-status's base divergence (CC 2.1.348): feature is 1 ahead of main,
+// which bd-up moves 2 ahead upstream (not fetched yet) --
+const BD = "repos/bd";
+repoWith(BD, 2, { "a.txt": "init\n" }, "bd-origin");
+upClone("bd-origin", "repos/bd-up");
+G(BD, "switch", "-q", "-c", "feature");
+commit(BD, 3, "feature work", { "f.txt": "feature\n" });
+G(BD, "push", "-q", "-u", "origin", "feature");
+G(BD, "branch", "-q", "develop", "main");
+commit("repos/bd-up", 4, "main 1", { "b.txt": "b\n" });
+commit("repos/bd-up", 5, "main 2", { "c.txt": "c\n" });
+G("repos/bd-up", "push", "-q", "origin", "main");
 // -- empty, bare --
 MKDIR("repos/empty");
 G("repos/empty", "init", "-q");
@@ -836,6 +877,7 @@ const WORKSPACES = [
   { id: "wks_pr", root: PRR },
   { id: "wks_prsub", root: `${PRR}/sub` },
   { id: "wks_prlink", root: "links/pr" },
+  { id: "wks_bd", root: BD },
   { id: "wks_empty", root: "repos/empty" },
   { id: "wks_bare", root: "repos/bare.git" },
   { id: "wks_plain", root: "plain" },
@@ -1364,6 +1406,73 @@ P("plain dir", "wks_plain");
 P("missing dir", "wks_missing");
 P("bare repo: no branch", "wks_bare");
 P("no git", "wks_pr", { nogit: true });
+DIR("fakemarks");
+
+// -- pr-status: how far behind its base, and the PR's new commits (CC 2.1.348) --
+const BDP = (label, extra) => PR(label, "wks_bd", extra);
+const BSW = (b) => G(BD, "switch", "-q", "-c", b, "feature");
+const BGH = (o, prog = "gh") => GHM("out", J(o), "bd", prog);
+/** A gh answer whose `@SHA@` is `rev` in the repo. */
+const BGHAT = (o, rev) => S.push({ op: "write", path: "fakemarks/gh-bd-out", text: J(o), shaOf: { cwd: BD, rev } });
+const NEW_OID = "0123456789abcdef0123456789abcdef01234567";
+BDP("base: no origin/HEAD and no PR, none");
+G(BD, "remote", "set-head", "origin", "main");
+BDP("base: origin/HEAD, as of the last fetch");
+G(BD, "fetch", "-q", "origin");
+BDP("base: after a fetch, 2 behind and 1 ahead");
+G(BD, "switch", "-q", "main");
+BDP("base: on the base itself, no counts");
+G(BD, "remote", "set-url", "origin", "https://github.com/o/bd.git");
+BSW("b01");
+BGH({ number: 31, state: "OPEN", baseRefName: "main", headRefOid: NEW_OID });
+BDP("base: the PR's head not in this clone, new commits");
+BSW("b02");
+BGHAT({ number: 32, state: "OPEN", baseRefName: "main", headRefOid: "@SHA@" }, "HEAD");
+BDP("base: the PR's head is HEAD, no merge-base");
+BSW("b03");
+BGHAT({ number: 33, state: "OPEN", baseRefName: "main", headRefOid: "@SHA@" }, "HEAD~1");
+BDP("base: the PR's head already in HEAD");
+BSW("b04");
+BGH({ number: 34, state: "OPEN", baseRefName: "main", headRefOid: NEW_OID.toUpperCase() });
+BDP("base: an upper-case head is lower-cased");
+BSW("b05");
+BGH({ number: 35, state: "MERGED", baseRefName: "main", headRefOid: NEW_OID });
+BDP("base: a merged PR's head is not looked at");
+BSW("b06");
+BGH({ number: 36, state: "OPEN", isDraft: true, baseRefName: "main", headRefOid: NEW_OID });
+BDP("base: a draft PR's head is");
+BSW("b07");
+BGH({ number: 37, state: "OPEN", baseRefName: "--upload-pack=evil", headRefOid: "HEAD~1" });
+BDP("base: an invalid PR base is origin/HEAD's, a non-SHA head is ignored");
+BSW("b08");
+BGH({ number: 38, state: "OPEN", baseRefName: "nowhere", headRefOid: NEW_OID });
+BDP("base: no ref for the PR base, its name stands in");
+BSW("b09");
+BGH({ number: 39, state: "OPEN", baseRefName: "nowhere" });
+BDP("base: no ref for the PR base and nothing to pull, none");
+BSW("b10");
+BGH({ number: 40, state: "OPEN", baseRefName: "develop" });
+BDP("base: a local PR base without a remote-tracking ref");
+BSW("b11");
+GHM("out", '{"number":41,"state":"OPEN","baseRefName":"x\\ud800","headRefOid":"' + NEW_OID + '"}', "bd");
+BDP("base: a lone surrogate in the PR base");
+BSW("b12");
+BGH({ number: 42, state: "OPEN", baseRefName: "main", headRefOid: "ab".repeat(32) });
+BDP("base: a 64-digit head");
+G(BD, "remote", "set-head", "origin", "--delete");
+BSW("b13");
+BGH({ number: 43, state: "OPEN", baseRefName: "", headRefOid: "" });
+BDP("base: no PR base and no origin/HEAD, none");
+BSW("b14");
+BGH({ number: 44, state: "CLOSED", baseRefName: "main" });
+BDP("base: the PR base without origin/HEAD");
+G(BD, "remote", "set-url", "origin", "git@gitlab.com:o/bd.git");
+BSW("b15");
+BGH({ iid: 45, state: "opened", target_branch: "main", sha: NEW_OID }, "glab");
+BDP("base: gitlab's target_branch and sha");
+BSW("b16");
+BGH({ iid: 46, state: "merged", target_branch: "develop", sha: NEW_OID }, "glab");
+BDP("base: a merged MR's sha is not looked at");
 DIR("fakemarks");
 
 // -- the timeouts: one request per call site, all at once --

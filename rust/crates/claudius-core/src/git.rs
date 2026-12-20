@@ -1,8 +1,10 @@
 //! `lib/server/git.ts`: the exec wrapper every git route runs through, the
 //! readers behind `workspaces/[id]/git/{status,diff,show}` (D06), the
 //! branch commands behind `git/{branches,branch-compare,branch-delete,
-//! branch-rename,checkout}` (D07), and the stage / commit / commit-message
-//! diff behind `git/{stage,commit,commit-message}` (D08).
+//! branch-rename,checkout}` (D07), the stage / commit / commit-message
+//! diff behind `git/{stage,commit,commit-message}` (D08), and how far the
+//! branch is behind its base for `git/pr-status`'s `base`
+//! ([`get_base_divergence`], CC 2.1.348).
 //!
 //! The wrapper is TS's `git()` over `execFile("git", args, {cwd, env:
 //! gitEnv(), maxBuffer, timeout, encoding: "utf8"})`, with what that implies:
@@ -49,7 +51,9 @@
 //! `-`, and each argument that carries one starts with a checked name
 //! (`<base>..<head>` too) or with `refs/`, so none can be an option. Only
 //! the branch-against-worktree diff ends its revision with `--` (CC 2.1.319:
-//! a branch named like a top-level file or folder was "ambiguous").
+//! a branch named like a top-level file or folder was "ambiguous"), and the
+//! base divergence's `rev-list` (its range starts with `HEAD...`; the PR's
+//! base is checked the same way and its head must be a hex SHA).
 
 use std::path::Path;
 use std::process::Stdio;
@@ -2004,6 +2008,161 @@ pub async fn commit_staged(cwd: &str, message: &str) -> Result<Commit, GitError>
     let sha = js::trim(lines.next().unwrap_or_default()).to_owned();
     let subject = js::trim(lines.next().unwrap_or_default()).to_owned();
     Ok(Commit { sha, subject })
+}
+
+// ----------------------- base divergence (CC 2.1.348) -----------------------
+
+/// `getBaseDivergence`'s `opts`: what the branch's PR / MR says, if it has
+/// one. Both are JS strings from the CLI's JSON ([`crate::js_string`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BaseDivergenceOpts<'a> {
+    /// `prBase`: the branch the PR merges into (`baseRefName` /
+    /// `target_branch`).
+    pub pr_base: Option<&'a str>,
+    /// `prHeadOid`: the open PR's head commit (`headRefOid` / `sha`).
+    pub pr_head_oid: Option<&'a str>,
+}
+
+/// `getBaseDivergence`'s runs: `{ timeoutMs: 5_000 }`.
+const BASE_DIVERGENCE_OPTS: GitOpts<'static> = GitOpts {
+    input: None,
+    timeout_ms: Some(5_000),
+};
+
+/// `getBaseDivergence`'s `quiet(args)`: the run's JS-trimmed stdout, `None`
+/// when it failed.
+async fn quiet_stdout(args: &[&str], root: &Path) -> Option<String> {
+    let out = git(args, root, BASE_DIVERGENCE_OPTS).await.ok()?;
+    Some(js::trim(&out.stdout).to_owned())
+}
+
+/// `SHA_RE` (`/^[0-9a-f]{40}$|^[0-9a-f]{64}$/`) on the JS-lower-cased PR
+/// head: the lower-cased oid when it is one. No non-ASCII character lower-
+/// cases into `[0-9a-f]`, so the input is ASCII hex of either case.
+fn pr_head_sha(oid: &str) -> Option<String> {
+    ((oid.len() == 40 || oid.len() == 64) && oid.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| oid.to_ascii_lowercase())
+}
+
+/// `/^(\d+)\s+(\d+)$/` on `rev-list --left-right --count`'s trimmed output
+/// (`\d` ASCII, `\s` JS whitespace): `(ahead, behind)`.
+fn left_right_counts(s: &str) -> Option<(f64, f64)> {
+    let digits = |s: &str| s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    let n = digits(s);
+    let rest = &s[n..];
+    let gap = rest.len() - rest.trim_start_matches(js::is_whitespace).len();
+    let right = &rest[gap..];
+    let m = digits(right);
+    (n > 0 && gap > 0 && m > 0 && m == right.len())
+        .then(|| (js::to_number(&s[..n]), js::to_number(right)))
+}
+
+/// `getBaseDivergence(cwd, opts)` (CC 2.1.348): how far the branch is behind
+/// / ahead of its base, and whether its open PR has commits to pull, as of
+/// the last fetch (this never fetches). `None` outside a work tree, on a
+/// detached HEAD, or with no base to compare against.
+///
+/// The base is the PR's (`pr_base`, when [`is_valid_ref_name`] takes it),
+/// else the remote's default (`symbolic-ref --quiet --short
+/// refs/remotes/origin/HEAD`, its `origin/` stripped, checked the same way).
+/// The counts are `rev-list --left-right --count HEAD...<ref> --` against
+/// `origin/<base>` (or a local `<base>`, whichever `rev-parse --verify
+/// --quiet <full>^{commit}` finds first), and stay 0 when the branch is the
+/// base. The PR has new commits when its head (`pr_head_oid`, a 40 or 64
+/// hex SHA, lower-cased; anything else is ignored) is neither HEAD nor in it
+/// (`merge-base --is-ancestor <oid> HEAD` exits non-zero: 1, or 128 for a
+/// commit this clone doesn't have yet). With no ref found and nothing new to
+/// pull, `None`; else `baseRef` falls back to the base's name.
+///
+/// Every run is [`git`] at the repo root with a 5 s timeout (the root comes
+/// from the [`get_repo_root`] probe), best-effort: a failure is a missing
+/// answer, never an error. A PR base reaches git as UTF-8 (each lone
+/// surrogate U+FFFD, as Node encodes an argv) and comes back in `base` /
+/// `baseRef` as given.
+pub async fn get_base_divergence(
+    cwd: &str,
+    opts: BaseDivergenceOpts<'_>,
+) -> Option<crate::base_divergence::BaseDivergence> {
+    use crate::js_string::lossy;
+
+    let root = get_repo_root(cwd).await?;
+    let root = Path::new(&root);
+    let branch = quiet_stdout(&["rev-parse", "--abbrev-ref", "HEAD"], root).await?;
+    if branch.is_empty() || branch == "HEAD" {
+        return None;
+    }
+
+    let mut base = opts
+        .pr_base
+        .filter(|b| is_valid_ref_name(&lossy(b)))
+        .map(str::to_owned);
+    if base.is_none() {
+        // "origin/main" → "main". Set by clone; absent on some repos.
+        let args = [
+            "symbolic-ref",
+            "--quiet",
+            "--short",
+            "refs/remotes/origin/HEAD",
+        ];
+        let def = quiet_stdout(&args, root).await;
+        base = def
+            .as_deref()
+            .and_then(|d| d.strip_prefix("origin/"))
+            .filter(|name| is_valid_ref_name(name))
+            .map(str::to_owned);
+    }
+    let base = base?;
+
+    let mut base_ref = None;
+    for (full, short) in [
+        (
+            format!("refs/remotes/origin/{base}"),
+            format!("origin/{base}"),
+        ),
+        (format!("refs/heads/{base}"), base.clone()),
+    ] {
+        let probe = lossy(&format!("{full}^{{commit}}")).into_owned();
+        let found = quiet_stdout(&["rev-parse", "--verify", "--quiet", &probe], root).await;
+        if found.is_some_and(|sha| !sha.is_empty()) {
+            base_ref = Some(short);
+            break;
+        }
+    }
+
+    let (mut behind, mut ahead) = (0.0, 0.0);
+    if let Some(r) = &base_ref
+        && base != branch
+    {
+        let range = lossy(&format!("HEAD...{r}")).into_owned();
+        let counts =
+            quiet_stdout(&["rev-list", "--left-right", "--count", &range, "--"], root).await;
+        if let Some((a, b)) = counts.as_deref().and_then(left_right_counts) {
+            ahead = a;
+            behind = b;
+        }
+    }
+
+    let mut pr_has_new_commits = false;
+    if let Some(oid) = opts.pr_head_oid.and_then(pr_head_sha) {
+        let head = quiet_stdout(&["rev-parse", "HEAD"], root).await;
+        if head.is_some_and(|h| !h.is_empty() && h != oid) {
+            // Exit 0: the PR head is already in HEAD. Exit 1: it isn't.
+            // Anything else (128: the commit isn't in this clone yet): new too.
+            let args = ["merge-base", "--is-ancestor", oid.as_str(), "HEAD"];
+            pr_has_new_commits = git(&args, root, BASE_DIVERGENCE_OPTS).await.is_err();
+        }
+    }
+
+    if base_ref.is_none() && !pr_has_new_commits {
+        return None;
+    }
+    Some(crate::base_divergence::BaseDivergence {
+        base_ref: base_ref.unwrap_or_else(|| base.clone()),
+        base,
+        behind,
+        ahead,
+        pr_has_new_commits,
+    })
 }
 
 #[cfg(test)]

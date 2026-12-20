@@ -10,7 +10,10 @@
 //!   or 500 `{error, code}`.
 //! * `GET remote-host`: `{host, url}`, `origin`'s URL (or `null`) and its
 //!   host class.
-//! * `GET pr-status`: `{badge}`, the current branch's PR / MR or `null`.
+//! * `GET pr-status`: `{badge, base}`: the current branch's PR / MR or
+//!   `null`, and (CC 2.1.348) how far the branch is behind its base (the
+//!   PR's base branch, else `origin/HEAD`'s) and whether the open PR has
+//!   commits to pull ([`git::get_base_divergence`]), or `null`.
 //!
 //! The four POSTs look the id up as a workspace (a `cust_…` id too), the two
 //! GETs take a customization's `cust_…` id to its mirror as `status` does:
@@ -162,11 +165,21 @@ async fn pr_status(Path(id): Path<String>) -> Response {
         Err(r) => return *r,
     };
     let badge = pr_status::get_pr_status(&root).await;
+    // CC 2.1.348: the PR's base, and its head only while it is open.
+    let field = |k: &str| badge.as_ref()?.get(k)?.as_str();
+    let open = matches!(field("state"), Some("open" | "draft"));
+    let opts = git::BaseDivergenceOpts {
+        pr_base: field("baseRefName"),
+        pr_head_oid: field("headRefOid").filter(|_| open),
+    };
+    let base = git::get_base_divergence(&root, opts)
+        .await
+        .map(|b| b.to_json());
     // The CLI's strings may hold lone surrogates (`js_string`).
     (
         StatusCode::OK,
         [(header::CONTENT_TYPE, "application/json")],
-        js_string::stringify(&json!({ "badge": badge })),
+        js_string::stringify(&json!({ "badge": badge, "base": base })),
     )
         .into_response()
 }

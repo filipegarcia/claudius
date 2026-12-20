@@ -962,6 +962,72 @@
   },
   {
    "host": "github",
+   "stdout": "{\"number\":4,\"state\":\"OPEN\",\"isDraft\":false,\"title\":\"T\",\"url\":\"u\",\"baseRefName\":\"main\",\"headRefOid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+   "how": "value",
+   "got": "{\"host\":\"github\",\"number\":4,\"url\":\"u\",\"title\":\"T\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"main\",\"headRefOid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+  },
+  {
+   "host": "github",
+   "stdout": "{\"headRefOid\":\"h\",\"baseRefName\":\"b\",\"number\":4}",
+   "how": "value",
+   "got": "{\"host\":\"github\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"b\",\"headRefOid\":\"h\"}"
+  },
+  {
+   "host": "github",
+   "stdout": "{\"number\":4,\"baseRefName\":\"\",\"headRefOid\":\"\"}",
+   "how": "value",
+   "got": "{\"host\":\"github\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"}"
+  },
+  {
+   "host": "github",
+   "stdout": "{\"number\":4,\"baseRefName\":5,\"headRefOid\":null}",
+   "how": "value",
+   "got": "{\"host\":\"github\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"}"
+  },
+  {
+   "host": "github",
+   "stdout": "{\"number\":4,\"baseRefName\":[\"main\"],\"headRefOid\":{\"toString\":\"x\"}}",
+   "how": "value",
+   "got": "{\"host\":\"github\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"}"
+  },
+  {
+   "host": "github",
+   "stdout": "{\"number\":4,\"baseRefName\":\" \",\"headRefOid\":\"HEAD~1\"}",
+   "how": "value",
+   "got": "{\"host\":\"github\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\" \",\"headRefOid\":\"HEAD~1\"}"
+  },
+  {
+   "host": "github",
+   "stdout": "{\"number\":4,\"baseRefName\":\"--upload-pack=evil\"}",
+   "how": "value",
+   "got": "{\"host\":\"github\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"--upload-pack=evil\"}"
+  },
+  {
+   "host": "github",
+   "stdout": "{\"number\":4,\"target_branch\":\"main\",\"sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+   "how": "value",
+   "got": "{\"host\":\"github\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"}"
+  },
+  {
+   "host": "github",
+   "stdout": "{\"number\":4,\"baseRefName\":\"\\ud800\",\"headRefOid\":\"\\udc00x\"}",
+   "how": "value",
+   "got": "{\"host\":\"github\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"\\ud800\",\"headRefOid\":\"\\udc00x\"}"
+  },
+  {
+   "host": "github",
+   "stdout": "{\"number\":4,\"baseRefName\":\"a\",\"baseRefName\":\"b\"}",
+   "how": "value",
+   "got": "{\"host\":\"github\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"b\"}"
+  },
+  {
+   "host": "github",
+   "stdout": "{\"number\":4,\"baseRefName\":1e400}",
+   "how": "value",
+   "got": "{\"host\":\"github\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"}"
+  },
+  {
+   "host": "github",
    "stdout": "null",
    "how": "value",
    "got": "null"
@@ -1301,6 +1367,42 @@
    "stdout": "{\"iid\":3,\"head_pipeline\":[]}",
    "how": "value",
    "got": "{\"host\":\"gitlab\",\"number\":3,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"}"
+  },
+  {
+   "host": "gitlab",
+   "stdout": "{\"iid\":4,\"state\":\"opened\",\"web_url\":\"w\",\"title\":\"t\",\"target_branch\":\"develop\",\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
+   "how": "value",
+   "got": "{\"host\":\"gitlab\",\"number\":4,\"url\":\"w\",\"title\":\"t\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"develop\",\"headRefOid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}"
+  },
+  {
+   "host": "gitlab",
+   "stdout": "{\"sha\":\"s\",\"target_branch\":\"t\",\"iid\":4}",
+   "how": "value",
+   "got": "{\"host\":\"gitlab\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"t\",\"headRefOid\":\"s\"}"
+  },
+  {
+   "host": "gitlab",
+   "stdout": "{\"iid\":4,\"target_branch\":\"\",\"sha\":\"\"}",
+   "how": "value",
+   "got": "{\"host\":\"gitlab\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"}"
+  },
+  {
+   "host": "gitlab",
+   "stdout": "{\"iid\":4,\"target_branch\":5,\"sha\":[]}",
+   "how": "value",
+   "got": "{\"host\":\"gitlab\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"}"
+  },
+  {
+   "host": "gitlab",
+   "stdout": "{\"iid\":4,\"baseRefName\":\"main\",\"headRefOid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
+   "how": "value",
+   "got": "{\"host\":\"gitlab\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"}"
+  },
+  {
+   "host": "gitlab",
+   "stdout": "{\"iid\":4,\"target_branch\":\"\\udbff\",\"sha\":\"x\"}",
+   "how": "value",
+   "got": "{\"host\":\"gitlab\",\"number\":4,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"\\udbff\",\"headRefOid\":\"x\"}"
   },
   {
    "host": "gitlab",
@@ -2725,6 +2827,205 @@
    "op": "symlink",
    "path": "links/pr",
    "target": "../repos/pr"
+  },
+  {
+   "op": "mkdir",
+   "path": "repos/bd"
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "init",
+    "-q"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "repos/bd/a.txt",
+   "text": "init\n"
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "add",
+    "-A"
+   ]
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "commit",
+    "-qm",
+    "base"
+   ],
+   "date": "2026-01-02T00:00:00Z"
+  },
+  {
+   "op": "mkdir",
+   "path": "repos/bd-origin.git"
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd-origin.git",
+   "args": [
+    "init",
+    "-q",
+    "--bare"
+   ]
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "remote",
+    "add",
+    "origin",
+    "../bd-origin.git"
+   ]
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "push",
+    "-q",
+    "-u",
+    "origin",
+    "main"
+   ]
+  },
+  {
+   "op": "git",
+   "cwd": "repos",
+   "args": [
+    "clone",
+    "-q",
+    "bd-origin.git",
+    "bd-up"
+   ]
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd-up",
+   "args": [
+    "remote",
+    "set-url",
+    "origin",
+    "../bd-origin.git"
+   ]
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "repos/bd/f.txt",
+   "text": "feature\n"
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "add",
+    "-A"
+   ]
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "commit",
+    "-qm",
+    "feature work"
+   ],
+   "date": "2026-01-03T00:00:00Z"
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "push",
+    "-q",
+    "-u",
+    "origin",
+    "feature"
+   ]
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "branch",
+    "-q",
+    "develop",
+    "main"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "repos/bd-up/b.txt",
+   "text": "b\n"
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd-up",
+   "args": [
+    "add",
+    "-A"
+   ]
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd-up",
+   "args": [
+    "commit",
+    "-qm",
+    "main 1"
+   ],
+   "date": "2026-01-04T00:00:00Z"
+  },
+  {
+   "op": "write",
+   "path": "repos/bd-up/c.txt",
+   "text": "c\n"
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd-up",
+   "args": [
+    "add",
+    "-A"
+   ]
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd-up",
+   "args": [
+    "commit",
+    "-qm",
+    "main 2"
+   ],
+   "date": "2026-01-05T00:00:00Z"
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd-up",
+   "args": [
+    "push",
+    "-q",
+    "origin",
+    "main"
+   ]
   },
   {
    "op": "mkdir",
@@ -4257,6 +4558,10 @@
     {
      "id": "wks_prlink",
      "root": "links/pr"
+    },
+    {
+     "id": "wks_bd",
+     "root": "repos/bd"
     },
     {
      "id": "wks_empty",
@@ -15858,7 +16163,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":12,\"url\":\"https://github.com/o/r/pull/12\",\"title\":\"Add things\",\"state\":\"open\",\"checks\":\"passing\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":12,\"url\":\"https://github.com/o/r/pull/12\",\"title\":\"Add things\",\"state\":\"open\",\"checks\":\"passing\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -15889,11 +16194,35 @@
       "view",
       "c01",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -15912,7 +16241,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":12,\"url\":\"https://github.com/o/r/pull/12\",\"title\":\"Add things\",\"state\":\"open\",\"checks\":\"passing\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":12,\"url\":\"https://github.com/o/r/pull/12\",\"title\":\"Add things\",\"state\":\"open\",\"checks\":\"passing\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -15935,6 +16264,30 @@
       "--abbrev-ref",
       "HEAD",
       "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -15964,7 +16317,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":13,\"url\":\"\",\"state\":\"draft\",\"checks\":\"none\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":13,\"url\":\"\",\"state\":\"draft\",\"checks\":\"none\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -15995,11 +16348,35 @@
       "view",
       "c01",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr/sub",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16018,7 +16395,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":14,\"url\":\"\",\"state\":\"closed\",\"checks\":\"none\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":14,\"url\":\"\",\"state\":\"closed\",\"checks\":\"none\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -16049,11 +16426,35 @@
       "view",
       "c01",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16088,7 +16489,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -16119,11 +16520,35 @@
       "view",
       "c02",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16142,7 +16567,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -16165,6 +16590,30 @@
       "--abbrev-ref",
       "HEAD",
       "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16204,7 +16653,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -16235,11 +16684,35 @@
       "view",
       "c03",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16268,7 +16741,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -16299,11 +16772,35 @@
       "view",
       "c04",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16332,7 +16829,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -16363,11 +16860,35 @@
       "view",
       "c05",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16396,7 +16917,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":null,\"url\":\"u\",\"title\":\"\\ud800x\",\"state\":\"draft\",\"checks\":\"pending\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":null,\"url\":\"u\",\"title\":\"\\ud800x\",\"state\":\"draft\",\"checks\":\"pending\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -16427,11 +16948,35 @@
       "view",
       "c06",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16465,7 +17010,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":7,\"url\":\"\",\"title\":\"café 😀\",\"state\":\"open\",\"checks\":\"failing\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":7,\"url\":\"\",\"title\":\"café 😀\",\"state\":\"open\",\"checks\":\"failing\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -16496,11 +17041,35 @@
       "view",
       "c07",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16531,7 +17100,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -16562,11 +17131,35 @@
       "view",
       "c08",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16594,7 +17187,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -16617,6 +17210,30 @@
       "--abbrev-ref",
       "HEAD",
       "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16648,7 +17265,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -16679,11 +17296,35 @@
       "view",
       "c10",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16717,7 +17358,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":11,\"url\":\"https://github.com/o/r/pull/11\",\"title\":\"pending\",\"state\":\"open\",\"checks\":\"pending\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":11,\"url\":\"https://github.com/o/r/pull/11\",\"title\":\"pending\",\"state\":\"open\",\"checks\":\"pending\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -16748,11 +17389,35 @@
       "view",
       "c11",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16781,7 +17446,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":18,\"url\":\"\",\"title\":\"bad � byte\",\"state\":\"open\",\"checks\":\"none\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":18,\"url\":\"\",\"title\":\"bad � byte\",\"state\":\"open\",\"checks\":\"none\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -16812,11 +17477,35 @@
       "view",
       "c18",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16850,7 +17539,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -16881,11 +17570,35 @@
       "view",
       "c12",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16909,7 +17622,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -16932,6 +17645,21 @@
       "--abbrev-ref",
       "HEAD",
       "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -16968,7 +17696,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":15,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":15,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -16999,11 +17727,35 @@
       "view",
       "-dash",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17032,7 +17784,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":16,\"url\":\"\",\"title\":\"unicode branch\",\"state\":\"open\",\"checks\":\"none\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":16,\"url\":\"\",\"title\":\"unicode branch\",\"state\":\"open\",\"checks\":\"none\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -17063,11 +17815,35 @@
       "view",
       "café",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17096,7 +17872,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":17,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":17,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -17127,11 +17903,35 @@
       "view",
       "nelx",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17160,7 +17960,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":18,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":18,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -17191,11 +17991,35 @@
       "view",
       "c13",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17224,7 +18048,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"gitlab\",\"number\":45,\"url\":\"https://gitlab.com/o/r/-/merge_requests/45\",\"title\":\"M\",\"state\":\"open\",\"checks\":\"pending\"}}",
+    "body": "{\"badge\":{\"host\":\"gitlab\",\"number\":45,\"url\":\"https://gitlab.com/o/r/-/merge_requests/45\",\"title\":\"M\",\"state\":\"open\",\"checks\":\"pending\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -17260,6 +18084,30 @@
       "env GH_NO_UPDATE_NOTIFIER=unset",
       "env GLAB_CHECK_UPDATE=false",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17278,7 +18126,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"gitlab\",\"number\":45,\"url\":\"https://gitlab.com/o/r/-/merge_requests/45\",\"title\":\"M\",\"state\":\"open\",\"checks\":\"pending\"}}",
+    "body": "{\"badge\":{\"host\":\"gitlab\",\"number\":45,\"url\":\"https://gitlab.com/o/r/-/merge_requests/45\",\"title\":\"M\",\"state\":\"open\",\"checks\":\"pending\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -17301,6 +18149,30 @@
       "--abbrev-ref",
       "HEAD",
       "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17335,7 +18207,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -17371,6 +18243,30 @@
       "env GH_NO_UPDATE_NOTIFIER=unset",
       "env GLAB_CHECK_UPDATE=false",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17398,7 +18294,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -17421,6 +18317,30 @@
       "--abbrev-ref",
       "HEAD",
       "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17457,7 +18377,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -17472,6 +18392,30 @@
       "--get",
       "remote.origin.url",
       "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17494,7 +18438,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -17509,6 +18453,30 @@
       "--get",
       "remote.origin.url",
       "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17552,7 +18520,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -17575,6 +18543,30 @@
       "--abbrev-ref",
       "HEAD",
       "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17604,13 +18596,37 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
       "$ROOT/servercwd",
       "--version",
       "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17634,7 +18650,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":19,\"url\":\"\",\"title\":\"server cwd\",\"state\":\"open\",\"checks\":\"none\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":19,\"url\":\"\",\"title\":\"server cwd\",\"state\":\"open\",\"checks\":\"none\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -17665,11 +18681,35 @@
       "view",
       "main",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/servercwd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/servercwd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/servercwd",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17688,7 +18728,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"gitlab\",\"number\":20,\"url\":\"\",\"title\":\"mirror\",\"state\":\"open\",\"checks\":\"failing\"}}",
+    "body": "{\"badge\":{\"host\":\"gitlab\",\"number\":20,\"url\":\"\",\"title\":\"mirror\",\"state\":\"open\",\"checks\":\"failing\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -17724,6 +18764,30 @@
       "env GH_NO_UPDATE_NOTIFIER=unset",
       "env GLAB_CHECK_UPDATE=false",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/home/.claude/.claudius/customizations/cust_a/src",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/home/.claude/.claudius/customizations/cust_a/src",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/home/.claude/.claudius/customizations/cust_a/src",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -17737,7 +18801,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -17796,7 +18860,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -17811,6 +18875,13 @@
       "--get",
       "remote.origin.url",
       "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/plain",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -17824,7 +18895,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -17844,7 +18915,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": [
      [
       "git",
@@ -17867,6 +18938,13 @@
       "--abbrev-ref",
       "HEAD",
       "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bare.git",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -17881,8 +18959,2067 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":null}",
+    "body": "{\"badge\":null,\"base\":null}",
     "calls": []
+   }
+  },
+  {
+   "op": "ls",
+   "path": "fakemarks",
+   "got": []
+  },
+  {
+   "op": "req",
+   "label": "base: no origin/HEAD and no PR, none",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":null,\"base\":null}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "remote",
+    "set-head",
+    "origin",
+    "main"
+   ]
+  },
+  {
+   "op": "req",
+   "label": "base: origin/HEAD, as of the last fetch",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":null,\"base\":{\"base\":\"main\",\"baseRef\":\"origin/main\",\"behind\":0,\"ahead\":1,\"prHasNewCommits\":false}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/main^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...origin/main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "fetch",
+    "-q",
+    "origin"
+   ]
+  },
+  {
+   "op": "req",
+   "label": "base: after a fetch, 2 behind and 1 ahead",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":null,\"base\":{\"base\":\"main\",\"baseRef\":\"origin/main\",\"behind\":2,\"ahead\":1,\"prHasNewCommits\":false}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/main^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...origin/main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "main"
+   ]
+  },
+  {
+   "op": "req",
+   "label": "base: on the base itself, no counts",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":null,\"base\":{\"base\":\"main\",\"baseRef\":\"origin/main\",\"behind\":0,\"ahead\":0,\"prHasNewCommits\":false}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/main^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "remote",
+    "set-url",
+    "origin",
+    "https://github.com/o/bd.git"
+   ]
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b01",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":31,\"state\":\"OPEN\",\"baseRefName\":\"main\",\"headRefOid\":\"0123456789abcdef0123456789abcdef01234567\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: the PR's head not in this clone, new commits",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":31,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"main\",\"headRefOid\":\"0123456789abcdef0123456789abcdef01234567\"},\"base\":{\"base\":\"main\",\"baseRef\":\"origin/main\",\"behind\":2,\"ahead\":1,\"prHasNewCommits\":true}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b01",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/main^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...origin/main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "merge-base",
+      "--is-ancestor",
+      "0123456789abcdef0123456789abcdef01234567",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b02",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":32,\"state\":\"OPEN\",\"baseRefName\":\"main\",\"headRefOid\":\"@SHA@\"}",
+   "shaOf": {
+    "cwd": "repos/bd",
+    "rev": "HEAD"
+   }
+  },
+  {
+   "op": "req",
+   "label": "base: the PR's head is HEAD, no merge-base",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":32,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"main\",\"headRefOid\":\"b3c8c707e33f961fcfdbd3d82c951098aedc0e8c\"},\"base\":{\"base\":\"main\",\"baseRef\":\"origin/main\",\"behind\":2,\"ahead\":1,\"prHasNewCommits\":false}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b02",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/main^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...origin/main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b03",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":33,\"state\":\"OPEN\",\"baseRefName\":\"main\",\"headRefOid\":\"@SHA@\"}",
+   "shaOf": {
+    "cwd": "repos/bd",
+    "rev": "HEAD~1"
+   }
+  },
+  {
+   "op": "req",
+   "label": "base: the PR's head already in HEAD",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":33,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"main\",\"headRefOid\":\"ccee456a93d176e7544dead083c80f631c680183\"},\"base\":{\"base\":\"main\",\"baseRef\":\"origin/main\",\"behind\":2,\"ahead\":1,\"prHasNewCommits\":false}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b03",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/main^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...origin/main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "merge-base",
+      "--is-ancestor",
+      "ccee456a93d176e7544dead083c80f631c680183",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b04",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":34,\"state\":\"OPEN\",\"baseRefName\":\"main\",\"headRefOid\":\"0123456789ABCDEF0123456789ABCDEF01234567\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: an upper-case head is lower-cased",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":34,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"main\",\"headRefOid\":\"0123456789ABCDEF0123456789ABCDEF01234567\"},\"base\":{\"base\":\"main\",\"baseRef\":\"origin/main\",\"behind\":2,\"ahead\":1,\"prHasNewCommits\":true}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b04",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/main^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...origin/main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "merge-base",
+      "--is-ancestor",
+      "0123456789abcdef0123456789abcdef01234567",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b05",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":35,\"state\":\"MERGED\",\"baseRefName\":\"main\",\"headRefOid\":\"0123456789abcdef0123456789abcdef01234567\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: a merged PR's head is not looked at",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":35,\"url\":\"\",\"state\":\"merged\",\"checks\":\"none\",\"baseRefName\":\"main\",\"headRefOid\":\"0123456789abcdef0123456789abcdef01234567\"},\"base\":{\"base\":\"main\",\"baseRef\":\"origin/main\",\"behind\":2,\"ahead\":1,\"prHasNewCommits\":false}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b05",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/main^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...origin/main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b06",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":36,\"state\":\"OPEN\",\"isDraft\":true,\"baseRefName\":\"main\",\"headRefOid\":\"0123456789abcdef0123456789abcdef01234567\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: a draft PR's head is",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":36,\"url\":\"\",\"state\":\"draft\",\"checks\":\"none\",\"baseRefName\":\"main\",\"headRefOid\":\"0123456789abcdef0123456789abcdef01234567\"},\"base\":{\"base\":\"main\",\"baseRef\":\"origin/main\",\"behind\":2,\"ahead\":1,\"prHasNewCommits\":true}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b06",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/main^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...origin/main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "merge-base",
+      "--is-ancestor",
+      "0123456789abcdef0123456789abcdef01234567",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b07",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":37,\"state\":\"OPEN\",\"baseRefName\":\"--upload-pack=evil\",\"headRefOid\":\"HEAD~1\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: an invalid PR base is origin/HEAD's, a non-SHA head is ignored",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":37,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"--upload-pack=evil\",\"headRefOid\":\"HEAD~1\"},\"base\":{\"base\":\"main\",\"baseRef\":\"origin/main\",\"behind\":2,\"ahead\":1,\"prHasNewCommits\":false}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b07",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/main^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...origin/main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b08",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":38,\"state\":\"OPEN\",\"baseRefName\":\"nowhere\",\"headRefOid\":\"0123456789abcdef0123456789abcdef01234567\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: no ref for the PR base, its name stands in",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":38,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"nowhere\",\"headRefOid\":\"0123456789abcdef0123456789abcdef01234567\"},\"base\":{\"base\":\"nowhere\",\"baseRef\":\"nowhere\",\"behind\":0,\"ahead\":0,\"prHasNewCommits\":true}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b08",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/nowhere^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/heads/nowhere^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "merge-base",
+      "--is-ancestor",
+      "0123456789abcdef0123456789abcdef01234567",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b09",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":39,\"state\":\"OPEN\",\"baseRefName\":\"nowhere\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: no ref for the PR base and nothing to pull, none",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":39,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"nowhere\"},\"base\":null}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b09",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/nowhere^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/heads/nowhere^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b10",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":40,\"state\":\"OPEN\",\"baseRefName\":\"develop\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: a local PR base without a remote-tracking ref",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":40,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"develop\"},\"base\":{\"base\":\"develop\",\"baseRef\":\"develop\",\"behind\":0,\"ahead\":1,\"prHasNewCommits\":false}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b10",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/develop^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/heads/develop^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...develop",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b11",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":41,\"state\":\"OPEN\",\"baseRefName\":\"x\\ud800\",\"headRefOid\":\"0123456789abcdef0123456789abcdef01234567\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: a lone surrogate in the PR base",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":41,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"x\\ud800\",\"headRefOid\":\"0123456789abcdef0123456789abcdef01234567\"},\"base\":{\"base\":\"x\\ud800\",\"baseRef\":\"x\\ud800\",\"behind\":0,\"ahead\":0,\"prHasNewCommits\":true}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b11",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/x�^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/heads/x�^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "merge-base",
+      "--is-ancestor",
+      "0123456789abcdef0123456789abcdef01234567",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b12",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":42,\"state\":\"OPEN\",\"baseRefName\":\"main\",\"headRefOid\":\"abababababababababababababababababababababababababababababababab\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: a 64-digit head",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":42,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"main\",\"headRefOid\":\"abababababababababababababababababababababababababababababababab\"},\"base\":{\"base\":\"main\",\"baseRef\":\"origin/main\",\"behind\":2,\"ahead\":1,\"prHasNewCommits\":true}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b12",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/main^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...origin/main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "merge-base",
+      "--is-ancestor",
+      "abababababababababababababababababababababababababababababababab",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "remote",
+    "set-head",
+    "origin",
+    "--delete"
+   ]
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b13",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":43,\"state\":\"OPEN\",\"baseRefName\":\"\",\"headRefOid\":\"\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: no PR base and no origin/HEAD, none",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":43,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"},\"base\":null}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b13",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b14",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/gh-bd-out",
+   "text": "{\"number\":44,\"state\":\"CLOSED\",\"baseRefName\":\"main\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: the PR base without origin/HEAD",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":44,\"url\":\"\",\"state\":\"closed\",\"checks\":\"none\",\"baseRefName\":\"main\"},\"base\":{\"base\":\"main\",\"baseRef\":\"origin/main\",\"behind\":2,\"ahead\":1,\"prHasNewCommits\":false}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "gh",
+      "$ROOT/repos/bd",
+      "pr",
+      "view",
+      "b14",
+      "--json",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
+      "env GH_PROMPT_DISABLED=1",
+      "env GH_NO_UPDATE_NOTIFIER=1",
+      "env GLAB_CHECK_UPDATE=true",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/main^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...origin/main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "remote",
+    "set-url",
+    "origin",
+    "git@gitlab.com:o/bd.git"
+   ]
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b15",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/glab-bd-out",
+   "text": "{\"iid\":45,\"state\":\"opened\",\"target_branch\":\"main\",\"sha\":\"0123456789abcdef0123456789abcdef01234567\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: gitlab's target_branch and sha",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"gitlab\",\"number\":45,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\",\"baseRefName\":\"main\",\"headRefOid\":\"0123456789abcdef0123456789abcdef01234567\"},\"base\":{\"base\":\"main\",\"baseRef\":\"origin/main\",\"behind\":2,\"ahead\":1,\"prHasNewCommits\":true}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "glab",
+      "$ROOT/repos/bd",
+      "mr",
+      "view",
+      "b15",
+      "-F",
+      "json",
+      "env GH_PROMPT_DISABLED=0",
+      "env GH_NO_UPDATE_NOTIFIER=unset",
+      "env GLAB_CHECK_UPDATE=false",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/main^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...origin/main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "merge-base",
+      "--is-ancestor",
+      "0123456789abcdef0123456789abcdef01234567",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "git",
+   "cwd": "repos/bd",
+   "args": [
+    "switch",
+    "-q",
+    "-c",
+    "b16",
+    "feature"
+   ]
+  },
+  {
+   "op": "write",
+   "path": "fakemarks/glab-bd-out",
+   "text": "{\"iid\":46,\"state\":\"merged\",\"target_branch\":\"develop\",\"sha\":\"0123456789abcdef0123456789abcdef01234567\"}"
+  },
+  {
+   "op": "req",
+   "label": "base: a merged MR's sha is not looked at",
+   "method": "GET",
+   "route": "pr-status",
+   "id": "wks_bd",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"badge\":{\"host\":\"gitlab\",\"number\":46,\"url\":\"\",\"state\":\"merged\",\"checks\":\"none\",\"baseRefName\":\"develop\",\"headRefOid\":\"0123456789abcdef0123456789abcdef01234567\"},\"base\":{\"base\":\"develop\",\"baseRef\":\"develop\",\"behind\":0,\"ahead\":1,\"prHasNewCommits\":false}}",
+    "calls": [
+     [
+      "git",
+      "$ROOT/servercwd",
+      "--version",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "config",
+      "--get",
+      "remote.origin.url",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "glab",
+      "$ROOT/repos/bd",
+      "mr",
+      "view",
+      "b16",
+      "-F",
+      "json",
+      "env GH_PROMPT_DISABLED=0",
+      "env GH_NO_UPDATE_NOTIFIER=unset",
+      "env GLAB_CHECK_UPDATE=false",
+      "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/remotes/origin/develop^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/heads/develop^{commit}",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/bd",
+      "rev-list",
+      "--left-right",
+      "--count",
+      "HEAD...develop",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
    }
   },
   {
@@ -18235,7 +21372,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"badge\":null}"
+      "body": "{\"badge\":null,\"base\":null}"
      }
     },
     {
@@ -18247,7 +21384,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"badge\":{\"host\":\"github\",\"number\":23,\"url\":\"\",\"title\":\"sghm\",\"state\":\"open\",\"checks\":\"none\"}}"
+      "body": "{\"badge\":{\"host\":\"github\",\"number\":23,\"url\":\"\",\"title\":\"sghm\",\"state\":\"open\",\"checks\":\"none\"},\"base\":null}"
      }
     }
    ],
@@ -18259,7 +21396,7 @@
      "view",
      "main",
      "--json",
-     "number,state,isDraft,statusCheckRollup,title,url",
+     "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
      "env GH_PROMPT_DISABLED=1",
      "env GH_NO_UPDATE_NOTIFIER=1",
      "env GLAB_CHECK_UPDATE=true",
@@ -18272,7 +21409,7 @@
      "view",
      "main",
      "--json",
-     "number,state,isDraft,statusCheckRollup,title,url",
+     "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
      "env GH_PROMPT_DISABLED=1",
      "env GH_NO_UPDATE_NOTIFIER=1",
      "env GLAB_CHECK_UPDATE=true",
@@ -18323,7 +21460,31 @@
      "rev-parse",
      "--abbrev-ref",
      "HEAD",
+     "env GIT_OPTIONAL_LOCKS=0"
+    ],
+    [
+     "git",
+     "$ROOT/repos/sgh",
+     "rev-parse",
+     "--abbrev-ref",
+     "HEAD",
      "env GIT_OPTIONAL_LOCKS=unset"
+    ],
+    [
+     "git",
+     "$ROOT/repos/sgh",
+     "rev-parse",
+     "--show-toplevel",
+     "env GIT_OPTIONAL_LOCKS=unset"
+    ],
+    [
+     "git",
+     "$ROOT/repos/sgh",
+     "symbolic-ref",
+     "--quiet",
+     "--short",
+     "refs/remotes/origin/HEAD",
+     "env GIT_OPTIONAL_LOCKS=0"
     ],
     [
      "git",
@@ -18339,7 +21500,31 @@
      "rev-parse",
      "--abbrev-ref",
      "HEAD",
+     "env GIT_OPTIONAL_LOCKS=0"
+    ],
+    [
+     "git",
+     "$ROOT/repos/sghm",
+     "rev-parse",
+     "--abbrev-ref",
+     "HEAD",
      "env GIT_OPTIONAL_LOCKS=unset"
+    ],
+    [
+     "git",
+     "$ROOT/repos/sghm",
+     "rev-parse",
+     "--show-toplevel",
+     "env GIT_OPTIONAL_LOCKS=unset"
+    ],
+    [
+     "git",
+     "$ROOT/repos/sghm",
+     "symbolic-ref",
+     "--quiet",
+     "--short",
+     "refs/remotes/origin/HEAD",
+     "env GIT_OPTIONAL_LOCKS=0"
     ],
     [
      "git",
@@ -19105,7 +22290,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"github\",\"number\":21,\"url\":\"\",\"title\":\"after the cache\",\"state\":\"open\",\"checks\":\"none\"}}",
+    "body": "{\"badge\":{\"host\":\"github\",\"number\":21,\"url\":\"\",\"title\":\"after the cache\",\"state\":\"open\",\"checks\":\"none\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -19136,11 +22321,35 @@
       "view",
       "c02",
       "--json",
-      "number,state,isDraft,statusCheckRollup,title,url",
+      "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid",
       "env GH_PROMPT_DISABLED=1",
       "env GH_NO_UPDATE_NOTIFIER=1",
       "env GLAB_CHECK_UPDATE=true",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/repos/pr",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -19271,7 +22480,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"badge\":{\"host\":\"gitlab\",\"number\":22,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"}}",
+    "body": "{\"badge\":{\"host\":\"gitlab\",\"number\":22,\"url\":\"\",\"state\":\"open\",\"checks\":\"none\"},\"base\":null}",
     "calls": [
      [
       "git",
@@ -19307,6 +22516,30 @@
       "env GH_NO_UPDATE_NOTIFIER=unset",
       "env GLAB_CHECK_UPDATE=false",
       "env GOLDEN_CANARY=inherited"
+     ],
+     [
+      "git",
+      "$ROOT/home/.claude/.claudius/customizations/cust_a/src",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "git",
+      "$ROOT/home/.claude/.claudius/customizations/cust_a/src",
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ],
+     [
+      "git",
+      "$ROOT/home/.claude/.claudius/customizations/cust_a/src",
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
