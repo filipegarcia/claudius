@@ -108,6 +108,19 @@ impl<'ast> Visit<'ast> for Audit {
                     self.visit_expr(other);
                 }
             }
+            Expr::Match(branch) if outer => {
+                self.wrapped = false;
+                self.visit_expr(&branch.expr);
+                for arm in &branch.arms {
+                    self.wrapped = false;
+                    self.visit_pat(&arm.pat);
+                    if let Some((_, guard)) = &arm.guard {
+                        self.visit_expr(guard);
+                    }
+                    self.wrapped = true;
+                    self.visit_expr(&arm.body);
+                }
+            }
             Expr::Call(call) => {
                 self.wrapped = false;
                 if let Expr::Path(path) = call.func.as_ref() {
@@ -240,6 +253,43 @@ mod tests {
             [
                 "review", "wrapped", "wrapped", "wrapped", "wrapped", "review", "wrapped",
                 "review", "review"
+            ]
+        );
+    }
+    #[test]
+    fn match_wrappers_exclude_scrutinees_guards_and_non_tail_statements() {
+        assert_eq!(
+            statuses(
+                "fn f(){
+                d.map(|d| match mode.pressable() {
+                    A => d.track_focus(h),
+                    B if guard.pressable() => {
+                        let child = c.pressable();
+                        d.pressable().child(child)
+                    }
+                    _ => d.pressable().child(x.pressable()),
+                }).a11y();
+            }"
+            ),
+            [
+                "review", "wrapped", "review", "review", "wrapped", "wrapped", "review"
+            ]
+        );
+    }
+    #[test]
+    fn nested_matches_inherit_only_their_own_receiver_wrapper() {
+        assert_eq!(
+            statuses(
+                "fn f(){
+                (match mode {
+                    A => match kind { X => d.pressable(), _ => d.track_focus(h) },
+                    _ => d.child(match kind { X => c.pressable(), _ => c.pressable().a11y() }),
+                }).a11y();
+                match mode { A => d.pressable(), _ => d.focusable() }
+            }"
+            ),
+            [
+                "wrapped", "wrapped", "review", "wrapped", "review", "review"
             ]
         );
     }

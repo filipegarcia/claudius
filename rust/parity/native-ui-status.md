@@ -46,6 +46,8 @@ to accessibility wrappers. Both Rust Chromium tests passed in
 `cc-parity-2.1.199-hook-stderr` and `cc-parity-2.1.326-memory-readonly`.
 The source audit leaves native behavior and coverage classifications unchanged.
 
+U22k2d1m3 (2026-12-20) adds two match-expression tests to the keyboard-scroller audit. Both TSV runs agreed. Rust Chromium passed `cc-parity-2.1.199-hook-stderr` and `cc-parity-2.1.326-memory-readonly`.
+
 ## Chat banners and notices
 
 | spec | native test(s) | status | value | note |
