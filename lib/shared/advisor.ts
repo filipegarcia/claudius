@@ -442,9 +442,24 @@ const ADVISOR_PAIRS: Record<string, readonly string[]> = (() => {
 })();
 
 /**
+ * Every model the pairing table knows about, as an executor or an advisor.
+ * CC 2.1.354 (Opus 5.6 / Sonnet 5.6): an advisor id outside this set is a
+ * model newer than the table, and its pairings aren't published yet.
+ */
+const KNOWN_PAIRING_MODELS: ReadonlySet<string> = new Set([
+  ...Object.keys(ADVISOR_PAIRS),
+  ...Object.values(ADVISOR_PAIRS).flat(),
+]);
+
+/**
  * `true` when the API is known to refuse `advisor` as the advisor for a
  * session running `executor`. Unknown or unresolved models (aliases, custom
  * ids, models newer than this table) return false — only flag what we know.
+ *
+ * That holds on both sides. Before CC 2.1.354 only an unknown *executor* was
+ * let through: an unknown advisor such as `claude-opus-5-6` missed every
+ * row's allow-list, so an Opus 5.5 session with an Opus 5.6 advisor was told
+ * "The API won't accept Opus 5.6 as an advisor".
  */
 export function advisorPairingRejected(
   executor: string | null | undefined,
@@ -455,6 +470,7 @@ export function advisorPairingRejected(
   if (!exec || !adv) return false;
   const allowed = ADVISOR_PAIRS[exec];
   if (!allowed) return false;
+  if (!KNOWN_PAIRING_MODELS.has(adv)) return false;
   return !allowed.includes(adv);
 }
 

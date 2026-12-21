@@ -55,6 +55,13 @@ const HAIKU: Pricing = {
 // opus at $15/$75 (≈3.75× high for Opus 5.5), every sonnet at $3/$15, and fable
 // at Sonnet rates.
 const OPUS_5_5: Pricing = { input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8 };
+// CC 2.1.354 — Opus 5.6 / Sonnet 5.6 (the new default Opus and Sonnet):
+// $4/$20 and $2/$10 per Mtok, the same list prices as 5.5. Cache rates aren't
+// in the changelog; the bundled engine carries exactly one $4/$20 tier
+// (`tier_4_20_cache_read_0_20`) and one $2/$10 tier
+// (`tier_2_10_cache_read_0_10`) and no new tier for 5.6, so 5.6 bills on the
+// 5.5 tiers. Without these, `opus-5-6` fell through to Opus 5's $5/$25.
+const OPUS_5_6: Pricing = { ...OPUS_5_5 };
 const OPUS_5: Pricing = { input: 5, output: 25, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10 };
 // Haiku 5.5 (CC 2.1.293): $0.10/$0.50 per MT. Prompts over 100K bill at
 // $0.50/$2.50 upstream; this estimator has no per-request tiering, so it uses
@@ -66,6 +73,7 @@ const HAIKU_5_5: Pricing = { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrit
 // Sonnet 5.5 cache reads to $0.10/MT (was $0.20); Sonnet 5 keeps $0.20.
 const SONNET_5: Pricing = { input: 2, output: 10, cacheRead: 0.2, cacheWrite5m: 2.5, cacheWrite1h: 4 };
 const SONNET_5_5: Pricing = { ...SONNET_5, cacheRead: 0.1 };
+const SONNET_5_6: Pricing = { ...SONNET_5_5 }; // CC 2.1.354, see OPUS_5_6
 // Fable 5.2 (current default Fable, CC 2.1.321): $8/$40, $0.20 cache reads,
 // writes at 1.25x (5m) / 2x (1h) — the engine catalog's `tier_8_40_cache_read_0_20`.
 const FABLE_5_2: Pricing = { input: 8, output: 40, cacheRead: 0.2, cacheWrite5m: 10, cacheWrite1h: 16 };
@@ -79,6 +87,7 @@ export function priceFor(model: string | undefined): Pricing {
   const m = normalizeDottedModelVersion((model ?? "").toLowerCase());
   // Specific current-gen ids before the generic family fallbacks (match the
   // more specific id first, e.g. opus-5-5 before opus-5 before opus).
+  if (m.includes("opus-5-6")) return OPUS_5_6; // CC 2.1.354
   if (m.includes("opus-5-5")) return OPUS_5_5;
   if (m.includes("opus-5")) return OPUS_5;
   if (m.includes("opus")) return OPUS;
@@ -92,6 +101,7 @@ export function priceFor(model: string | undefined): Pricing {
   // The bare `fable` alias (or an unrecognised Fable id) is the current
   // default Fable, which is Fable 5.2 since CC 2.1.321 — not Fable 5.
   if (m.includes("fable")) return FABLE_5_2;
+  if (m.includes("sonnet-5-6")) return SONNET_5_6; // CC 2.1.354
   if (m.includes("sonnet-5-5")) return SONNET_5_5; // CC 2.1.296
   if (m.includes("sonnet-5")) return SONNET_5;
   return SONNET; // sonnet covers most defaults including unknown
