@@ -32,13 +32,17 @@
 //   environment the last started CLI got, or null when the step started
 //   none).
 // - `rotate`: the real `new Session({ cwd }).start()` with the fake CLI
-//   running `script` (`on_init` steps: rate-limit walls, other messages,
+//   running `script` (`on_init` steps: rate-limit walls, which are the
+//   engine's synthetic API-error messages unless a case says otherwise (CC
+//   2.1.332: a model reply opening with the same words doesn't rotate),
+//   other messages,
 //   `$wait_file` gates the recorder opens after writing `gates`' store
 //   text), on the store `store`: the order of the assistant texts and
 //   `account_auto_rotated` events in the buffer (`seq`), the store text and
 //   the session's pin afterwards.
-// - `rateLimit`: `isRateLimitHitSdkMessage(message)` for each message, and
-//   `USAGE_LIMIT_ERROR_PREFIXES`.
+// - `rateLimit`: `isRateLimitHitSdkMessage(message)` for each message (the
+//   prose cases on synthetic messages, then the CC 2.1.332
+//   `isSyntheticApiMessage` gate's), and `USAGE_LIMIT_ERROR_PREFIXES`.
 // - `listing`: `resolveSessionAccounts(pairs)` (its entries in order and
 //   `accountsConfigured`) and `lookupSessionAccount` for each pair, over
 //   project databases seeded with `sessions` rows (`[id, state]`; a string
@@ -479,7 +483,17 @@ rmSync(PROFILES_DIR, { recursive: true, force: true });
 // --------------------------------- rotate ---------------------------------
 
 const WALL = `You've hit your session limit ${cp(0xb7)} resets 5pm`;
-const wall = (text = WALL, o = {}) => ({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text }] }, parent_tool_use_id: null, ...o });
+// CC 2.1.332 (828fbe2e, `isSyntheticApiMessage`): the engine writes a limit
+// stop as a synthetic API-error message, `error` set live and
+// `message.model: "<synthetic>"` (the e2e helper `apiErrorText`'s shape).
+const SYNTHETIC = { model: "<synthetic>" };
+const wall = (text = WALL, o = {}, m = SYNTHETIC) => ({
+  type: "assistant",
+  error: "rate_limit",
+  message: { role: "assistant", ...m, content: [{ type: "text", text }] },
+  parent_tool_use_id: null,
+  ...o,
+});
 const say = (text) => ({ $text: text });
 const pause = { $delay_ms: 300 };
 const DONE = "s30-done";
@@ -498,16 +512,23 @@ const ROTATE = [
   [
     "mixed blocks",
     ROT([PA, PB], "acc_alpha"),
-    [{ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: WALL }, { type: "tool_use", id: "toolu_1", name: "Bash", input: {} }] } }, pause],
+    [{ type: "assistant", error: "rate_limit", message: { role: "assistant", ...SYNTHETIC, content: [{ type: "text", text: WALL }, { type: "tool_use", id: "toolu_1", name: "Bash", input: {} }] } }, pause],
   ],
   [
     "wall in the second block",
     ROT([PA, PB], "acc_alpha"),
-    [{ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "ok" }, { type: "text", text: WALL }] } }, pause],
+    [{ type: "assistant", error: "rate_limit", message: { role: "assistant", ...SYNTHETIC, content: [{ type: "text", text: "ok" }, { type: "text", text: WALL }] } }, pause],
   ],
   ["curly quote, padded, upper case", ROT([PA, PB], "acc_alpha"), [wall(`  \n YOU${cp(0x2019)}RE OUT OF EXTRA USAGE now`), pause]],
   ["org out of usage", ROT([PA, PB], "acc_alpha"), [wall(`Your org is out of usage ${cp(0xb7)} contact your admin.`), pause]],
-  ["plain text first", ROT([PA, PB], "acc_alpha"), [say("hello"), pause, say(WALL), pause]],
+  ["plain text first", ROT([PA, PB], "acc_alpha"), [say("hello"), pause, wall(), pause]],
+  // CC 2.1.332: the model's own reply (the fake's `$text`, a real model id, no
+  // `error`) that opens with a limit phrase doesn't rotate; either synthetic
+  // marker alone does (`message.model` survives on disk, `error` live).
+  ["a model reply opening with the wall", ROT([PA, PB], "acc_alpha"), [say(WALL), pause, say(`You${cp(0x2019)}ve hit your limit on retries`), pause]],
+  ["synthetic model only", ROT([PA, PB], "acc_alpha"), [wall(WALL, { error: undefined }), pause]],
+  ["error only", ROT([PA, PB], "acc_alpha"), [wall(WALL, {}, {}), pause]],
+  ["an empty error and a real model", ROT([PA, PB], "acc_alpha"), [wall(WALL, { error: "" }, { model: "claude-opus-4-8" }), pause]],
   ["store malformed", "{", [wall(), pause]],
   ["store missing", null, [wall(), pause]],
   [
@@ -573,7 +594,7 @@ rmSync(PROFILES_DIR, { recursive: true, force: true });
 
 // -------------------------------- rateLimit --------------------------------
 
-const asst = (content, o = {}) => ({ type: "assistant", message: { content }, ...o });
+const asst = (content, o = {}) => ({ type: "assistant", message: { ...SYNTHETIC, content }, ...o });
 const txt = (text) => [{ type: "text", text }];
 const MESSAGES = [
   ...USAGE_LIMIT_ERROR_PREFIXES.map((p) => asst(txt(`${p} and more`))),
@@ -653,6 +674,31 @@ const MESSAGES = [
   5,
   [asst(txt("You've hit your"))],
   true,
+  // CC 2.1.332 (`isSyntheticApiMessage`, rate-limit-prefixes.ts:107): prose
+  // only counts on the engine's synthetic API-error message.
+  { type: "assistant", message: { content: txt(WALL) } },
+  { type: "assistant", message: { model: "claude-opus-4-8", content: txt(WALL) } },
+  { type: "assistant", message: { model: "claude-opus-4-8", content: txt("Fable 5.2 requires usage credits.") } },
+  { type: "assistant", error: "rate_limit", message: { content: txt(WALL) } },
+  { type: "assistant", error: "rate_limit", message: { model: "claude-opus-4-8", content: txt(WALL) } },
+  { type: "assistant", error: "x", message: { content: txt(WALL) } },
+  { type: "assistant", error: " ", message: { content: txt(WALL) } },
+  { type: "assistant", error: "", message: { content: txt(WALL) } },
+  { type: "assistant", error: "", message: { model: "<synthetic>", content: txt(WALL) } },
+  { type: "assistant", error: 1, message: { content: txt(WALL) } },
+  { type: "assistant", error: true, message: { content: txt(WALL) } },
+  { type: "assistant", error: {}, message: { content: txt(WALL) } },
+  { type: "assistant", error: ["rate_limit"], message: { content: txt(WALL) } },
+  { type: "assistant", error: null, message: { content: txt(WALL) } },
+  { type: "assistant", error: "rate_limit", message: null },
+  { type: "assistant", error: "rate_limit", message: { model: "<synthetic>", content: txt("Something went wrong") } },
+  { type: "assistant", error: "rate_limit", message: { model: "<synthetic>", content: txt(WALL) }, parent_tool_use_id: "toolu_1" },
+  { type: "assistant", message: { model: "<SYNTHETIC>", content: txt(WALL) } },
+  { type: "assistant", message: { model: " <synthetic>", content: txt(WALL) } },
+  { type: "assistant", message: { model: "<synthetic> ", content: txt(WALL) } },
+  { type: "assistant", message: { model: ["<synthetic>"], content: txt(WALL) } },
+  { type: "assistant", message: { model: null, content: txt(WALL) } },
+  { type: "assistant", model: "<synthetic>", message: { content: txt(WALL) } },
 ];
 const rateLimit = {
   prefixes: [...USAGE_LIMIT_ERROR_PREFIXES],

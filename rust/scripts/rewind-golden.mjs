@@ -20,9 +20,12 @@
 //   `rewind_files` control requests the SDK wrote (`wire`: the raw stdin
 //   lines, the request id written `$ID`). `query: "none"` has no query;
 //   `"ended"` aborts it, as `Session.end()` does, and waits for the CLI to go.
-// - `route`: the real `POST /api/sessions/:id/rewind` handler
-//   (`sessionManager.get` stubbed to return such a bare session), in order on
-//   one session per group. Each case: the request body (`request`, and its
+// - `route`: the real `POST /api/sessions/:id/rewind` handler, with such a
+//   bare session bound in the real `sessionManager`'s map (the route's
+//   `restartIfDead` reads the map, not `get`; CC 2.1.331), in order on one
+//   session per group. A bare session has no `done`, so it never reads as
+//   dead and `restartIfDead` hands it back as it is, the exited one too.
+//   Each case: the request body (`request`, and its
 //   bytes as `requestHex`; both null for a request without a body), the
 //   response's `status` and `body` as sent, and the `wire`. Groups:
 //   validation on the fake's canned reply, CLI replies scripted per group, a
@@ -449,13 +452,14 @@ async function routeGroup(name, script, bodies) {
     host.query = q.q;
     if (script === EXIT_SCRIPT) await q.drained;
   }
-  sessionManager.get = (id) => (id === host.id ? host : undefined);
+  sessionManager.sessions.set(host.id, host);
   const cases = [];
   if (name === "validation") {
     cases.push(await routeCall(host, null, "missing", '{"userMessageId":"u1"}'));
     cases.push(await routeCall(host, null, "missing", "{"));
   }
   for (const body of bodies) cases.push(await routeCall(host, q?.log, host.id, body));
+  sessionManager.sessions.delete(host.id);
   if (q) await q.close();
   return {
     name,

@@ -20,9 +20,6 @@ const KNOWN: &[(&str, &str)] = &[
     // `commandNamesFromChanged` maps a non-array `commands` and throws; the
     // CLI always sends an array.
     ("commands not an array", "step 1 threw"),
-    // `cwd_changed` now carries `source: "worktree"` (CC 2.1.337, R14z2k);
-    // drop once R14z2h re-records `session_stream_golden.json` from merged TS.
-    ("worktree", "step 0 live"),
     // PORT_PLAN gaps, Subagent (Task) persistence: the capture keeps only
     // the SDK's own types (a numeric `description`, a string flag, a
     // numeric `parent_tool_use_id`).

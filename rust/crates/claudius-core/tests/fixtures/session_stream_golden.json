@@ -8288,8 +8288,6 @@
      "state": {
       "prompt": null,
       "todos": [
-       null,
-       5,
        {
         "id": 3
        }
@@ -8383,8 +8381,6 @@
      "state": {
       "prompt": null,
       "todos": [
-       null,
-       5,
        {
         "id": 3
        }
@@ -23582,7 +23578,8 @@
      "live": [
       {
        "type": "cwd_changed",
-       "cwd": "/r/.claude/worktrees/one"
+       "cwd": "/r/.claude/worktrees/one",
+       "source": "worktree"
       },
       {
        "type": "sdk",
@@ -23716,7 +23713,8 @@
      "live": [
       {
        "type": "cwd_changed",
-       "cwd": "/r/.claude/worktrees/two"
+       "cwd": "/r/.claude/worktrees/two",
+       "source": "worktree"
       },
       {
        "type": "sdk",
@@ -23786,7 +23784,8 @@
      "live": [
       {
        "type": "cwd_changed",
-       "cwd": "/r/.claude/worktrees/three"
+       "cwd": "/r/.claude/worktrees/three",
+       "source": "worktree"
       },
       {
        "type": "sdk",
@@ -24065,7 +24064,8 @@
      "live": [
       {
        "type": "cwd_changed",
-       "cwd": "/a/.claude/worktrees/five\nx"
+       "cwd": "/a/.claude/worktrees/five\nx",
+       "source": "worktree"
       },
       {
        "type": "sdk",
@@ -24134,7 +24134,8 @@
      "live": [
       {
        "type": "cwd_changed",
-       "cwd": "/r/.claude/worktrees/one"
+       "cwd": "/r/.claude/worktrees/one",
+       "source": "worktree"
       },
       {
        "type": "sdk",
@@ -24440,7 +24441,8 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/r/.claude/worktrees/one"
+     "cwd": "/r/.claude/worktrees/one",
+     "source": "worktree"
     },
     {
      "type": "sdk",
@@ -24484,7 +24486,8 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/r/.claude/worktrees/two"
+     "cwd": "/r/.claude/worktrees/two",
+     "source": "worktree"
     },
     {
      "type": "sdk",
@@ -24509,7 +24512,8 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/r/.claude/worktrees/three"
+     "cwd": "/r/.claude/worktrees/three",
+     "source": "worktree"
     },
     {
      "type": "sdk",
@@ -24600,7 +24604,8 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/a/.claude/worktrees/five\nx"
+     "cwd": "/a/.claude/worktrees/five\nx",
+     "source": "worktree"
     },
     {
      "type": "sdk",
@@ -24624,7 +24629,8 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/r/.claude/worktrees/one"
+     "cwd": "/r/.claude/worktrees/one",
+     "source": "worktree"
     },
     {
      "type": "sdk",

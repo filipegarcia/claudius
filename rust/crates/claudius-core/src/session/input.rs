@@ -8,8 +8,10 @@
 //!   === 0` is the text branch, so `[]`, `""`, `0` and `{length: 0}` send
 //!   text), the `[Image #n]` tokens (ASCII digits read with `Number`, so
 //!   `#03` is image 3 and a fraction never matches) each inlining its image
-//!   once, the images with no numeric `ordinal` appended (one per code point
-//!   of a string `images`), and the TypeErrors V8 throws for a `null`
+//!   once, then the images whose token isn't in the text, in ordinal order
+//!   (CC 2.1.341, `user-image-content.ts`: appended, no longer dropped),
+//!   then the images with no numeric `ordinal` (one per code point of a
+//!   string `images`), and the TypeErrors V8 throws for a `null`
 //!   element or an `images` that isn't iterable, which TS throws after the
 //!   turn was marked running;
 //! * a `text` that isn't a string (posted beside images), which throws at
@@ -105,7 +107,8 @@ fn image_block(media_type: Option<&Value>, data: Option<&Value>) -> Value {
     json!({"type": "image", "source": source})
 }
 
-/// The image branch's content blocks, or `None` for the text branch. `Err`
+/// The image branch's content blocks (`buildUserImageContent`,
+/// `lib/shared/user-image-content.ts`), or `None` for the text branch. `Err`
 /// is the TypeError V8 throws.
 pub(super) fn image_content(
     text: &str,
@@ -150,6 +153,17 @@ pub(super) fn image_content(
     }
     if cursor < text.len() {
         content.push(json!({"type": "text", "text": &text[cursor..]}));
+    }
+    // CC 2.1.341: an image whose token isn't in the text (dictation rewrote
+    // the draft, the token was deleted by hand, a stale ordinal) is appended,
+    // in ordinal order (`a[0] - b[0]`; the keys are distinct, -0 read as 0).
+    let mut leftovers: Vec<_> = by_ordinal
+        .into_iter()
+        .map(|(bits, img)| (f64::from_bits(bits), img))
+        .collect();
+    leftovers.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, (media_type, data)) in leftovers {
+        content.push(image_block(media_type, data));
     }
     for img in elements.iter().filter(|i| ordinal(i).is_none()) {
         content.push(image_block(prop(img, "mediaType"), prop(img, "data")));
@@ -232,8 +246,61 @@ mod tests {
                 {"type": "text", "text": " [Image #1] "},
                 {"type": "image", "source": {"type": "base64", "media_type": "image/gif", "data": "B"}},
                 {"type": "text", "text": " [Image #1.5]"},
+                // CC 2.1.341: 1.5 has no token (a fraction never matches),
+                // so it's appended before the images without an ordinal.
+                {"type": "image", "source": {"type": "base64", "media_type": "image/gif", "data": "C"}},
                 {"type": "image", "source": {"type": "base64", "media_type": "image/gif", "data": "D"}},
             ])
+        );
+    }
+
+    /// CC 2.1.341 (`tests/unit/cc-parity-2.1.341-image-content.test.ts`): an
+    /// image whose token is gone is appended in ordinal order, not dropped.
+    #[test]
+    fn untokened_images_are_appended_in_ordinal_order() {
+        let kinds = |text: &str, imgs: Value| -> Vec<String> {
+            image_content(text, Some(&imgs))
+                .unwrap()
+                .unwrap()
+                .iter()
+                .map(|b| match b["type"].as_str() {
+                    Some("text") => format!("t:{}", b["text"].as_str().unwrap()),
+                    _ => format!("i:{}", b["source"]["data"].as_str().unwrap()),
+                })
+                .collect()
+        };
+        let img = |ordinal: Value, data: &str| json!({"data": data, "mediaType": "image/png", "ordinal": ordinal});
+        assert_eq!(
+            kinds("hello world", json!([img(json!(1), "d1")])),
+            ["t:hello world", "i:d1"]
+        );
+        assert_eq!(
+            kinds(
+                "see [Image #2]",
+                json!([
+                    img(json!(3), "d3"),
+                    img(json!(1), "d1"),
+                    img(json!(2), "d2")
+                ])
+            ),
+            ["t:see ", "i:d2", "i:d1", "i:d3"]
+        );
+        // Numeric order, not insertion or string order; a repeated ordinal
+        // keeps its last image (a Map `set`); legacy images come last.
+        assert_eq!(
+            kinds(
+                "",
+                json!([
+                    img(json!(10), "d10"),
+                    img(json!(2), "d2"),
+                    {"data": "legacy", "mediaType": "image/png"},
+                    img(json!(-1), "dm1"),
+                    img(json!(0.5), "dhalf"),
+                    img(json!(2), "d2b"),
+                    img(json!(-0.0), "d0"),
+                ])
+            ),
+            ["i:dm1", "i:d0", "i:dhalf", "i:d2b", "i:d10", "i:legacy"]
         );
     }
 

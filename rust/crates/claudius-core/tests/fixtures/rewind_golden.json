@@ -509,8 +509,8 @@
      "id": "missing",
      "request": "{",
      "requestHex": "7b",
-     "status": 404,
-     "body": "{\"error\":\"session not found\"}",
+     "status": 503,
+     "body": "{\"error\":\"Expected property name or '}' in JSON at position 1 (line 1 column 2)\"}",
      "wire": []
     },
     {

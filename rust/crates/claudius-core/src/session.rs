@@ -806,6 +806,9 @@ impl State {
                 if let Some(list) = input.and_then(|i| i.get("todos")).and_then(Value::as_array)
                     && at >= self.latest_todos_at
                 {
+                    // CC 2.1.336 (`objectTodoItems`): non-object items
+                    // (`todos: [null, …]`) are dropped.
+                    let list: Vec<Value> = list.iter().filter(|t| t.is_object()).cloned().collect();
                     self.latest_todos = Some(list.clone());
                     self.latest_todos_at = at;
                     // The model asserted these ids afresh: its word wins. (TS
@@ -6509,6 +6512,56 @@ mod tests {
         assert_eq!(
             cwds,
             vec!["/r/.claude/worktrees/x", "/r/.claude/worktrees/z"]
+        );
+    }
+
+    /// CC 2.1.337 (`ee127e27`): each `cwd_changed` says what moved the cwd.
+    /// A `cd` goes out even to the folder the edit heuristic (or an earlier
+    /// `cd`) already reported; the other sources stay deduped. A new
+    /// subscriber gets the current value as `resync`.
+    #[tokio::test]
+    async fn cwd_changes_carry_their_source() {
+        test_config_dir();
+        let cwd = tempfile::tempdir().unwrap();
+        let s = Session::new(SessionOptions {
+            cwd: Some(cwd.path().display().to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+        let wt = "/r/.claude/worktrees/x";
+        s.broadcast_cwd(wt, "worktree");
+        s.broadcast_cwd(wt, "worktree");
+        s.broadcast_cwd(wt, "subagent");
+        s.broadcast_cwd(wt, "cd");
+        s.broadcast_cwd(wt, "cd");
+        s.broadcast_cwd("/r/sub", "subagent");
+        s.broadcast_cwd("", "cd");
+        let events: Vec<Value> = s.with(|st| {
+            st.buffer
+                .iter()
+                .filter(|e| e["type"] == "cwd_changed")
+                .cloned()
+                .collect()
+        });
+        assert_eq!(
+            events,
+            vec![
+                json!({"type": "cwd_changed", "cwd": wt, "source": "worktree"}),
+                json!({"type": "cwd_changed", "cwd": wt, "source": "cd"}),
+                json!({"type": "cwd_changed", "cwd": wt, "source": "cd"}),
+                json!({"type": "cwd_changed", "cwd": "/r/sub", "source": "subagent"}),
+            ]
+        );
+        let mut sub = s.subscribe(None, None);
+        let mut resync = Vec::new();
+        while let Ok(ev) = sub.rx.try_recv() {
+            if ev["type"] == "cwd_changed" && ev["source"] == "resync" {
+                resync.push(ev);
+            }
+        }
+        assert_eq!(
+            resync,
+            vec![json!({"type": "cwd_changed", "cwd": "/r/sub", "source": "resync"})]
         );
     }
 

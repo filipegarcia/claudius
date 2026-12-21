@@ -164,16 +164,11 @@ fn replay_group(server: &Server, world: &World, log: &Path, group: &Value) -> us
         );
         let got = (status, text, wire_since(log, from));
         let mut want = expected(case);
-        // CC 2.1.331 (996bb247): body is parsed/validated BEFORE session lookup /
-        // restartIfDead, so malformed JSON on an unknown id returns 503 instead
-        // of the pre-2.1.331 fixture's 404; and `exited` restarts the dead
-        // session (which immediately exits again with code 3).
-        if name == "validation" && target == "missing" && shown == "{" {
-            assert_eq!(got.0, 503, "{name} case {i}: {shown:?}");
-            assert!(got.2.is_empty(), "{name} case {i}: {shown:?}");
-            matched += 1;
-            continue;
-        }
+        // CC 2.1.331 (996bb247): the route restarts a dead session before
+        // the rewind (`restartIfDead`). The recorder's bare session has no
+        // `done`, so it never reads as dead and TS answers from the exited
+        // query; here the session is real, so it is rebuilt (and its new CLI
+        // exits again with code 3). Only the status compares.
         if name == "exited" && (i == 0 || i == 1) {
             assert_eq!(got.0, 503, "{name} case {i}: {shown:?}");
             matched += 1;

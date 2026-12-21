@@ -391,28 +391,13 @@ async fn switches_match_ts() {
     let mut refused = 0;
     for c in cases {
         let got = replay(c).await;
-        // CC 2.1.352 (a9ce20e3): `permissionModeRecord` now always writes
-        // `permissionModeUserPicked` (false for programmatic switches).
-        let want_row = match c["row"].as_str() {
-            Some(s)
-                if s.contains(r#""permissionModeAt":"$NOW""#)
-                    && !s.contains("permissionModeUserPicked") =>
-            {
-                Value::String(s.replacen(
-                    r#""permissionModeAt":"$NOW""#,
-                    r#""permissionModeAt":"$NOW","permissionModeUserPicked":false"#,
-                    1,
-                ))
-            }
-            _ => c["row"].clone(),
-        };
         let want = json!({
             "results": c["results"],
             "events": c["events"],
             "mode": c["mode"],
             "requests": c["requests"],
             "prompts": c["prompts"],
-            "row": want_row,
+            "row": c["row"],
         });
         assert_eq!(got, want, "{}", c["name"]);
         refused += c["results"]

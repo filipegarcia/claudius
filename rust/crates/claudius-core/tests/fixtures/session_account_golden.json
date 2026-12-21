@@ -1080,8 +1080,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1127,8 +1129,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1143,8 +1147,10 @@
      },
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1193,8 +1199,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1235,8 +1243,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1277,8 +1287,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1324,8 +1336,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1371,8 +1385,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1387,8 +1403,10 @@
      },
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1432,8 +1450,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1474,8 +1494,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1516,8 +1538,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1563,8 +1587,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1608,8 +1634,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1655,8 +1683,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1707,7 +1737,19 @@
       "$delay_ms": 300
      },
      {
-      "$text": "You've hit your session limit · resets 5pm"
+      "type": "assistant",
+      "error": "rate_limit",
+      "message": {
+       "role": "assistant",
+       "model": "<synthetic>",
+       "content": [
+        {
+         "type": "text",
+         "text": "You've hit your session limit · resets 5pm"
+        }
+       ]
+      },
+      "parent_tool_use_id": null
      },
      {
       "$delay_ms": 300
@@ -1742,14 +1784,197 @@
    }
   },
   {
-   "name": "store malformed",
-   "store": "{",
+   "name": "a model reply opening with the wall",
+   "store": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_alpha\",\n      \"label\": \"Alpha\",\n      \"kind\": \"api-key\",\n      \"secret\": \"sk-ant-api03-FAKE-s30r-alpha\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\"\n    },\n    {\n      \"id\": \"acc_bravo\",\n      \"label\": \"Bravo\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-s30r-bravo\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"bravo@example.com\",\n      \"organizationUuid\": \"66666666-7777-4888-9999-000000000000\"\n    }\n  ],\n  \"activeProfileId\": \"acc_alpha\",\n  \"autoRotateOnRateLimit\": true\n}",
+   "script": {
+    "on_init": [
+     {
+      "$text": "You've hit your session limit · resets 5pm"
+     },
+     {
+      "$delay_ms": 300
+     },
+     {
+      "$text": "You’ve hit your limit on retries"
+     },
+     {
+      "$delay_ms": 300
+     },
+     {
+      "$text": "s30-done"
+     }
+    ]
+   },
+   "gates": [],
+   "seq": [
+    {
+     "text": "You've hit your session limit · resets 5pm"
+    },
+    {
+     "text": "You’ve hit your limit on retries"
+    },
+    {
+     "text": "s30-done"
+    }
+   ],
+   "storeAfter": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_alpha\",\n      \"label\": \"Alpha\",\n      \"kind\": \"api-key\",\n      \"secret\": \"sk-ant-api03-FAKE-s30r-alpha\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\"\n    },\n    {\n      \"id\": \"acc_bravo\",\n      \"label\": \"Bravo\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-s30r-bravo\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"bravo@example.com\",\n      \"organizationUuid\": \"66666666-7777-4888-9999-000000000000\"\n    }\n  ],\n  \"activeProfileId\": \"acc_alpha\",\n  \"autoRotateOnRateLimit\": true\n}",
+   "pin": {
+    "id": "acc_alpha",
+    "label": "Alpha",
+    "drift": null
+   }
+  },
+  {
+   "name": "synthetic model only",
+   "store": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_alpha\",\n      \"label\": \"Alpha\",\n      \"kind\": \"api-key\",\n      \"secret\": \"sk-ant-api03-FAKE-s30r-alpha\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\"\n    },\n    {\n      \"id\": \"acc_bravo\",\n      \"label\": \"Bravo\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-s30r-bravo\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"bravo@example.com\",\n      \"organizationUuid\": \"66666666-7777-4888-9999-000000000000\"\n    }\n  ],\n  \"activeProfileId\": \"acc_alpha\",\n  \"autoRotateOnRateLimit\": true\n}",
    "script": {
     "on_init": [
      {
       "type": "assistant",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
+       "content": [
+        {
+         "type": "text",
+         "text": "You've hit your session limit · resets 5pm"
+        }
+       ]
+      },
+      "parent_tool_use_id": null
+     },
+     {
+      "$delay_ms": 300
+     },
+     {
+      "$text": "s30-done"
+     }
+    ]
+   },
+   "gates": [],
+   "seq": [
+    {
+     "text": "You've hit your session limit · resets 5pm"
+    },
+    {
+     "type": "account_auto_rotated",
+     "fromLabel": "Alpha",
+     "toLabel": "Bravo"
+    },
+    {
+     "text": "s30-done"
+    }
+   ],
+   "storeAfter": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_alpha\",\n      \"label\": \"Alpha\",\n      \"kind\": \"api-key\",\n      \"secret\": \"sk-ant-api03-FAKE-s30r-alpha\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\"\n    },\n    {\n      \"id\": \"acc_bravo\",\n      \"label\": \"Bravo\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-s30r-bravo\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"bravo@example.com\",\n      \"organizationUuid\": \"66666666-7777-4888-9999-000000000000\"\n    }\n  ],\n  \"activeProfileId\": \"acc_bravo\",\n  \"autoRotateOnRateLimit\": true\n}",
+   "pin": {
+    "id": "acc_alpha",
+    "label": "Alpha",
+    "drift": null
+   }
+  },
+  {
+   "name": "error only",
+   "store": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_alpha\",\n      \"label\": \"Alpha\",\n      \"kind\": \"api-key\",\n      \"secret\": \"sk-ant-api03-FAKE-s30r-alpha\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\"\n    },\n    {\n      \"id\": \"acc_bravo\",\n      \"label\": \"Bravo\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-s30r-bravo\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"bravo@example.com\",\n      \"organizationUuid\": \"66666666-7777-4888-9999-000000000000\"\n    }\n  ],\n  \"activeProfileId\": \"acc_alpha\",\n  \"autoRotateOnRateLimit\": true\n}",
+   "script": {
+    "on_init": [
+     {
+      "type": "assistant",
+      "error": "rate_limit",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "You've hit your session limit · resets 5pm"
+        }
+       ]
+      },
+      "parent_tool_use_id": null
+     },
+     {
+      "$delay_ms": 300
+     },
+     {
+      "$text": "s30-done"
+     }
+    ]
+   },
+   "gates": [],
+   "seq": [
+    {
+     "text": "You've hit your session limit · resets 5pm"
+    },
+    {
+     "type": "account_auto_rotated",
+     "fromLabel": "Alpha",
+     "toLabel": "Bravo"
+    },
+    {
+     "text": "s30-done"
+    }
+   ],
+   "storeAfter": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_alpha\",\n      \"label\": \"Alpha\",\n      \"kind\": \"api-key\",\n      \"secret\": \"sk-ant-api03-FAKE-s30r-alpha\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\"\n    },\n    {\n      \"id\": \"acc_bravo\",\n      \"label\": \"Bravo\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-s30r-bravo\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"bravo@example.com\",\n      \"organizationUuid\": \"66666666-7777-4888-9999-000000000000\"\n    }\n  ],\n  \"activeProfileId\": \"acc_bravo\",\n  \"autoRotateOnRateLimit\": true\n}",
+   "pin": {
+    "id": "acc_alpha",
+    "label": "Alpha",
+    "drift": null
+   }
+  },
+  {
+   "name": "an empty error and a real model",
+   "store": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_alpha\",\n      \"label\": \"Alpha\",\n      \"kind\": \"api-key\",\n      \"secret\": \"sk-ant-api03-FAKE-s30r-alpha\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\"\n    },\n    {\n      \"id\": \"acc_bravo\",\n      \"label\": \"Bravo\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-s30r-bravo\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"bravo@example.com\",\n      \"organizationUuid\": \"66666666-7777-4888-9999-000000000000\"\n    }\n  ],\n  \"activeProfileId\": \"acc_alpha\",\n  \"autoRotateOnRateLimit\": true\n}",
+   "script": {
+    "on_init": [
+     {
+      "type": "assistant",
+      "error": "",
+      "message": {
+       "role": "assistant",
+       "model": "claude-opus-4-8",
+       "content": [
+        {
+         "type": "text",
+         "text": "You've hit your session limit · resets 5pm"
+        }
+       ]
+      },
+      "parent_tool_use_id": null
+     },
+     {
+      "$delay_ms": 300
+     },
+     {
+      "$text": "s30-done"
+     }
+    ]
+   },
+   "gates": [],
+   "seq": [
+    {
+     "text": "You've hit your session limit · resets 5pm"
+    },
+    {
+     "text": "s30-done"
+    }
+   ],
+   "storeAfter": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_alpha\",\n      \"label\": \"Alpha\",\n      \"kind\": \"api-key\",\n      \"secret\": \"sk-ant-api03-FAKE-s30r-alpha\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\"\n    },\n    {\n      \"id\": \"acc_bravo\",\n      \"label\": \"Bravo\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-s30r-bravo\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"bravo@example.com\",\n      \"organizationUuid\": \"66666666-7777-4888-9999-000000000000\"\n    }\n  ],\n  \"activeProfileId\": \"acc_alpha\",\n  \"autoRotateOnRateLimit\": true\n}",
+   "pin": {
+    "id": "acc_alpha",
+    "label": "Alpha",
+    "drift": null
+   }
+  },
+  {
+   "name": "store malformed",
+   "store": "{",
+   "script": {
+    "on_init": [
+     {
+      "type": "assistant",
+      "error": "rate_limit",
+      "message": {
+       "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1790,8 +2015,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1832,8 +2059,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1851,8 +2080,10 @@
      },
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1867,8 +2098,10 @@
      },
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1925,8 +2158,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1944,8 +2179,10 @@
      },
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -1999,8 +2236,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -2046,8 +2285,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -2093,8 +2334,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -2140,8 +2383,10 @@
     "on_init": [
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -2156,8 +2401,10 @@
      },
      {
       "type": "assistant",
+      "error": "rate_limit",
       "message": {
        "role": "assistant",
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -2215,6 +2462,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2229,6 +2477,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2243,6 +2492,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2257,6 +2507,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2271,6 +2522,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2285,6 +2537,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2299,6 +2552,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2313,6 +2567,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2327,6 +2582,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2341,6 +2597,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2355,6 +2612,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2369,6 +2627,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2383,6 +2642,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2397,6 +2657,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2411,6 +2672,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2425,6 +2687,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2439,6 +2702,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2453,6 +2717,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2467,6 +2732,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2481,6 +2747,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2495,6 +2762,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2509,6 +2777,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2523,6 +2792,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2537,6 +2807,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2551,6 +2822,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2565,6 +2837,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2579,6 +2852,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2593,6 +2867,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2607,6 +2882,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2621,6 +2897,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2635,6 +2912,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2649,6 +2927,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2663,6 +2942,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2677,6 +2957,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2691,6 +2972,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2705,6 +2987,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2719,6 +3002,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2733,6 +3017,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2747,6 +3032,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2761,6 +3047,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2775,6 +3062,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2789,6 +3077,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2803,6 +3092,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2817,6 +3107,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2831,6 +3122,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2845,6 +3137,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2859,6 +3152,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2873,6 +3167,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2887,6 +3182,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2901,6 +3197,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2915,6 +3212,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2929,6 +3227,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2943,6 +3242,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2957,6 +3257,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2971,6 +3272,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2985,6 +3287,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -2999,6 +3302,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3013,6 +3317,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3027,6 +3332,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3041,6 +3347,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3055,6 +3362,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3070,6 +3378,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3087,6 +3396,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3101,6 +3411,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text"
@@ -3114,6 +3425,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3128,6 +3440,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3144,6 +3457,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": []
      }
     },
@@ -3153,6 +3467,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": "You've hit your limit"
      }
     },
@@ -3162,6 +3477,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": null
      }
     },
@@ -3171,6 +3487,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": {
        "0": {
         "type": "text",
@@ -3206,6 +3523,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        null
       ]
@@ -3217,6 +3535,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        "You've hit your"
       ]
@@ -3228,6 +3547,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "TEXT",
@@ -3242,6 +3562,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "text": "You've hit your"
@@ -3255,6 +3576,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3270,6 +3592,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3288,6 +3611,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3306,6 +3630,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3324,6 +3649,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3339,6 +3665,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3354,6 +3681,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3369,6 +3697,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3384,6 +3713,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3399,6 +3729,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3414,6 +3745,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3429,6 +3761,7 @@
     "message": {
      "type": "assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3444,6 +3777,7 @@
     "message": {
      "type": "user",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3458,6 +3792,7 @@
     "message": {
      "type": "Assistant",
      "message": {
+      "model": "<synthetic>",
       "content": [
        {
         "type": "text",
@@ -3506,6 +3841,7 @@
      {
       "type": "assistant",
       "message": {
+       "model": "<synthetic>",
        "content": [
         {
          "type": "text",
@@ -3519,6 +3855,352 @@
    },
    {
     "message": true,
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "model": "claude-opus-4-8",
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "model": "claude-opus-4-8",
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable 5.2 requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": "rate_limit",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": "rate_limit",
+     "message": {
+      "model": "claude-opus-4-8",
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": "x",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": " ",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": "",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": "",
+     "message": {
+      "model": "<synthetic>",
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": 1,
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": true,
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": {},
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": [
+      "rate_limit"
+     ],
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": null,
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": "rate_limit",
+     "message": null
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": "rate_limit",
+     "message": {
+      "model": "<synthetic>",
+      "content": [
+       {
+        "type": "text",
+        "text": "Something went wrong"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "error": "rate_limit",
+     "message": {
+      "model": "<synthetic>",
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     },
+     "parent_tool_use_id": "toolu_1"
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "model": "<SYNTHETIC>",
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "model": " <synthetic>",
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "model": "<synthetic> ",
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "model": [
+       "<synthetic>"
+      ],
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "model": null,
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "model": "<synthetic>",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "You've hit your session limit · resets 5pm"
+       }
+      ]
+     }
+    },
     "hit": false
    }
   ]

@@ -1208,7 +1208,8 @@
      "promptSuggestions": true,
      "agentProgressSummaries": true,
      "forwardSubagentText": true,
-     "perTaskStopAffordance": true
+     "perTaskStopAffordance": true,
+     "askWhenAutoModeCannotCheck": true
     },
     {
      "subtype": "mcp_status"
