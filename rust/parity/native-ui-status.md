@@ -650,6 +650,6 @@ U22k2d1m5 (2026-12-20) adds two field-wrapper regressions and flags the Files an
 | `customize-chat-route` |  | `web-only` | L | [-] U17 |
 | `notifications-multi-tab` | `claudius-notifications/tests/view.rs` | `web-only` | L | browser-only multi-tab |
 | `site-marketing` |  | `web-only` | L | (marketing site) |
-| `site-screenshots` |  | `web-only` | L | (marketing screenshots); native: claudius-app/examples/*_shots.rs (U36) |
+| `site-screenshots` |  | `web-only` | L | (marketing screenshots); native: claudius-app/examples/site_shots.rs draws the page shots (T07b1, tests/site_shots.rs), the other *_shots.rs (U36) |
 | `tool-call-answer-pill` | `claudius-chat/tests/cards.rs`; `claudius-app/tests/cards_host.rs` | `web-only` | L | dev harness |
 | `api-reset-retries` |  | `web-only` | L | the Playwright request fixture's retry on a connection reset, against the spec's own socket server; no app UI |
