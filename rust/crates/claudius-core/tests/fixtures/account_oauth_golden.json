@@ -7808,7 +7808,7 @@
      "got": {
       "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"token exchange failed (400): {\\\"error\\\":\\\"invalid_grant\\\",\\\"error_description\\\":\\\"account_on_hold\\\"}\"}"
+      "body": "{\"error\":\"Your account is on hold and can't sign in to Claude Code. View details or appeal: https://claude.ai/restricted\",\"appealUrl\":\"https://claude.ai/restricted\"}"
      },
      "fetches": [
       {

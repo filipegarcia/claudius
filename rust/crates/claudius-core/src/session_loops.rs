@@ -164,6 +164,27 @@ pub fn read_cancelled_loop_wakeups(receipt: Option<&Value>) -> u64 {
         .map_or(0, |n| n.floor() as u64)
 }
 
+/// `readCronRecurring` (`lib/shared/session-loops.ts`): whether a `CronCreate`
+/// job repeats, from `tool_use_result.recurring` first, then the result text
+/// ("Scheduled recurring job" / "Scheduled one-shot task").
+pub fn read_cron_recurring(tool_use_result: Option<&Value>, text: &str) -> Option<bool> {
+    if let Some(v) = tool_use_result
+        .and_then(Value::as_object)
+        .and_then(|o| o.get("recurring"))
+        .and_then(Value::as_bool)
+    {
+        return Some(v);
+    }
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("scheduled recurring job") {
+        return Some(true);
+    }
+    if lower.contains("scheduled one-shot task") {
+        return Some(false);
+    }
+    None
+}
+
 /// `WAKEUP_STALE_GRACE_MS`: how long past its fire moment a wake-up still
 /// shows.
 pub const WAKEUP_STALE_GRACE_MS: f64 = 60_000.0;
@@ -351,7 +372,8 @@ impl LoopTracker {
                                     delay_seconds: None,
                                     prompt: str_prop("prompt").unwrap_or("").to_owned(),
                                     reason: None,
-                                    recurring: prop("recurring") == Some(&Value::Bool(true)),
+                                    // CronCreateInput.recurring: "true (default)" — omitted means recurring.
+                                    recurring: prop("recurring") != Some(&Value::Bool(false)),
                                     durable: false,
                                     started_at: observed_at,
                                     next_fire_at: None,
@@ -478,12 +500,15 @@ impl LoopTracker {
                     let human_schedule = caps.as_ref().map(|c| c[2].to_owned());
                     let durable = !says_session_only(&text);
                     let next_fire_at = read_cron_next_fire_at(tool_use_result);
+                    let recurring =
+                        read_cron_recurring(tool_use_result, &text).unwrap_or(pending.recurring);
                     self.loops.insert(
                         cron_id.clone(),
                         SessionLoop {
                             id: cron_id,
                             human_schedule,
                             durable,
+                            recurring,
                             next_fire_at: next_fire_at.or(pending.next_fire_at),
                             ..pending
                         },

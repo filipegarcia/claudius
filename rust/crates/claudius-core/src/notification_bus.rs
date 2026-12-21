@@ -353,19 +353,24 @@ pub fn map_event_to_kind(
         payload,
         request_id,
     };
+    // CC 2.1.332 — blocked-on-you titles name the session when one is set.
+    let waiting_in = |title: &str| match ctx.session_title.as_deref().filter(|s| !s.is_empty()) {
+        Some(st) => format!("{title} \u{2014} {st}"),
+        None => title.to_owned(),
+    };
     Ok(Some(match ty {
         Some("permission_request") => {
             // CC 2.1.347 — a non-blocking ask (an action auto mode blocked,
             // offered after Claude finished without it): Claude doesn't need
             // anything to carry on, so don't say it does.
-            let title = if field("nonBlocking").is_some_and(js::truthy) {
+            let title = waiting_in(if field("nonBlocking").is_some_and(js::truthy) {
                 "Auto mode blocked an action"
             } else {
                 "Claude needs permission"
-            };
+            });
             mapped(
                 "permission_request",
-                title,
+                &title,
                 match nullish(field("title")) {
                     Some(t) => Some(t.clone()),
                     None => field("toolName").cloned(),
@@ -376,11 +381,11 @@ pub fn map_event_to_kind(
         }
         Some("mcp_elicitation_request") => {
             let server = js::to_string(field("serverName"));
-            let title = if string_is(field("mode"), "url") {
+            let title = waiting_in(&if string_is(field("mode"), "url") {
                 format!("{server} needs you to sign in")
             } else {
                 format!("{server} needs your input")
-            };
+            });
             let body = first_line(field("message"))?.map(Value::String);
             mapped(
                 "permission_request",
@@ -401,21 +406,25 @@ pub fn map_event_to_kind(
             if let Some(h) = first.and_then(|f| get(f, "header")) {
                 payload.insert("header".into(), h.clone());
             }
+            let title = waiting_in("Claude is asking a question");
             mapped(
                 "ask_user_question",
-                "Claude is asking a question",
+                &title,
                 nullish(first.and_then(|f| get(f, "question"))).cloned(),
                 Some(payload),
                 request_id(),
             )
         }
-        Some("plan_approval_request") => mapped(
-            "plan_approval_request",
-            "Claude has a plan to review",
-            first_line(field("plan"))?.map(Value::String),
-            Some(pick(&["toolUseId"])),
-            request_id(),
-        ),
+        Some("plan_approval_request") => {
+            let title = waiting_in("Claude has a plan to review");
+            mapped(
+                "plan_approval_request",
+                &title,
+                first_line(field("plan"))?.map(Value::String),
+                Some(pick(&["toolUseId"])),
+                request_id(),
+            )
+        }
         Some("error") => {
             let scheduled = truthy_str(&ctx.run_id);
             if !scheduled && is_abort_sentinel(field("message"))? {

@@ -394,7 +394,7 @@ for (const s of SESSIONS) {
 }
 
 const { sessionManager } = await import(join(repo, "lib/server/session-manager.ts"));
-sessionManager.get = (id) => (id === LIVE ? { id: LIVE, cwd: projects.$B } : undefined);
+sessionManager.get = (id) => (id === LIVE ? { id: LIVE, cwd: projects.$B, resumeGapNotice: () => undefined } : undefined);
 const routes = {
   transcript: (await import(join(repo, "app/api/sessions/[id]/transcript/route.ts"))).GET,
   search: (await import(join(repo, "app/api/sessions/[id]/search/route.ts"))).GET,

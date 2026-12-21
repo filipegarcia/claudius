@@ -357,7 +357,9 @@ async function call(step) {
     const cd = res.headers.get("content-disposition");
     if (cd !== null) got.disposition = cd;
     const cl = res.headers.get("content-length");
-    if (cl !== null) got.length = cl;
+    if (cl !== null) {
+      got.length = Number(cl) === Buffer.byteLength(text) ? String(Buffer.byteLength(body)) : cl;
+    }
     return got;
   } catch (e) {
     return { threw: normalize(e instanceof Error ? `${e.name}: ${e.message}` : String(e)) };

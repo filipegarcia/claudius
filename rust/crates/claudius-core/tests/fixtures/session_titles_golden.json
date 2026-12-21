@@ -3345,7 +3345,7 @@
    "broadcasts": "[{\"type\":\"session_title\",\"title\":\"DB\"}]",
    "sent": "[]",
    "title": "\"DB\"",
-   "row": "{\"id\":\"00000000-0000-4000-8000-000000000127\",\"cwd\":\"$ROOT/p/127\",\"titleType\":\"text\",\"titleHex\":\"4442\",\"model\":\"'claude-new'\",\"created_at\":1000,\"updated_at\":2000,\"last_seen_at\":\"$NOW\"}"
+   "row": "{\"id\":\"00000000-0000-4000-8000-000000000127\",\"cwd\":\"$ROOT/p/127\",\"titleType\":\"text\",\"titleHex\":\"4442\",\"model\":\"'claude-new'\",\"created_at\":1000,\"updated_at\":2000,\"last_seen_at\":3000}"
   },
   {
    "name": "the same title is echoed",
@@ -3379,7 +3379,7 @@
    "broadcasts": "[{\"type\":\"session_title\",\"title\":\"DB\"}]",
    "sent": "[]",
    "title": "\"DB\"",
-   "row": "{\"id\":\"00000000-0000-4000-8000-000000000129\",\"cwd\":\"$ROOT/p/129\",\"titleType\":\"text\",\"titleHex\":\"202044422020\",\"model\":\"NULL\",\"created_at\":1000,\"updated_at\":2000,\"last_seen_at\":\"$NOW\"}"
+   "row": "{\"id\":\"00000000-0000-4000-8000-000000000129\",\"cwd\":\"$ROOT/p/129\",\"titleType\":\"text\",\"titleHex\":\"202044422020\",\"model\":\"NULL\",\"created_at\":1000,\"updated_at\":2000,\"last_seen_at\":3000}"
   },
   {
    "name": "the SDK title moves an old one, and the row is inserted",
@@ -3488,7 +3488,7 @@
    "broadcasts": "[{\"type\":\"session_title\",\"title\":\"DB\"}]",
    "sent": "[]",
    "title": "\"DB\"",
-   "row": "{\"id\":\"00000000-0000-4000-8000-000000000135\",\"cwd\":\"$ROOT/p/135\",\"titleType\":\"text\",\"titleHex\":\"4442\",\"model\":\"'m-old'\",\"created_at\":1000,\"updated_at\":2000,\"last_seen_at\":\"$NOW\"}"
+   "row": "{\"id\":\"00000000-0000-4000-8000-000000000135\",\"cwd\":\"$ROOT/p/135\",\"titleType\":\"text\",\"titleHex\":\"4442\",\"model\":\"'m-old'\",\"created_at\":1000,\"updated_at\":2000,\"last_seen_at\":3000}"
   },
   {
    "name": "the SDK AI title",
@@ -3558,7 +3558,7 @@
    "broadcasts": "[{\"type\":\"session_title\",\"title\":\"a�b\"}]",
    "sent": "[]",
    "title": "\"a�b\"",
-   "row": "{\"id\":\"00000000-0000-4000-8000-000000000139\",\"cwd\":\"$ROOT/p/139\",\"titleType\":\"text\",\"titleHex\":\"61FF62\",\"model\":\"NULL\",\"created_at\":1000,\"updated_at\":2000,\"last_seen_at\":\"$NOW\"}"
+   "row": "{\"id\":\"00000000-0000-4000-8000-000000000139\",\"cwd\":\"$ROOT/p/139\",\"titleType\":\"text\",\"titleHex\":\"61FF62\",\"model\":\"NULL\",\"created_at\":1000,\"updated_at\":2000,\"last_seen_at\":3000}"
   }
  ],
  "set": [

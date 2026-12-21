@@ -5170,64 +5170,64 @@
   null,
   {},
   {
-   "input_cost_per_token": 1e-07,
-   "output_cost_per_token": 5e-07,
-   "cache_read_input_token_cost": 1e-08,
-   "cache_creation_input_token_cost": 1.25e-07,
-   "input_cost_per_token_above_100k_tokens": 5e-07,
-   "output_cost_per_token_above_100k_tokens": 2.5e-06,
-   "cache_read_input_token_cost_above_100k_tokens": 5e-08,
-   "cache_creation_input_token_cost_above_100k_tokens": 6.25e-07
+   "input_cost_per_token": 1e-7,
+   "output_cost_per_token": 5e-7,
+   "cache_read_input_token_cost": 1e-8,
+   "cache_creation_input_token_cost": 1.25e-7,
+   "input_cost_per_token_above_100k_tokens": 5e-7,
+   "output_cost_per_token_above_100k_tokens": 0.0000025,
+   "cache_read_input_token_cost_above_100k_tokens": 5e-8,
+   "cache_creation_input_token_cost_above_100k_tokens": 6.25e-7
   },
   {
-   "input_cost_per_token": 3e-06,
-   "output_cost_per_token": 1.5e-05,
-   "input_cost_per_token_above_200k_tokens": 6e-06,
-   "output_cost_per_token_above_200k_tokens": 2.25e-05
+   "input_cost_per_token": 0.000003,
+   "output_cost_per_token": 0.000015,
+   "input_cost_per_token_above_200k_tokens": 0.000006,
+   "output_cost_per_token_above_200k_tokens": 0.0000225
   },
   {
-   "input_cost_per_token": 5e-06,
-   "output_cost_per_token": 2.5e-05,
-   "cache_creation_input_token_cost": 6.25e-06,
-   "cache_read_input_token_cost": 5e-07
+   "input_cost_per_token": 0.000005,
+   "output_cost_per_token": 0.000025,
+   "cache_creation_input_token_cost": 0.00000625,
+   "cache_read_input_token_cost": 5e-7
   },
   {
-   "input_cost_per_token": 3e-06,
-   "output_cost_per_token": 1.5e-05,
-   "cache_creation_input_token_cost": 3.75e-06,
-   "cache_read_input_token_cost": 3e-07,
-   "input_cost_per_token_above_200k_tokens": 6e-06,
-   "output_cost_per_token_above_200k_tokens": 2.25e-05,
-   "cache_creation_input_token_cost_above_200k_tokens": 7.5e-06,
-   "cache_read_input_token_cost_above_200k_tokens": 6e-07
+   "input_cost_per_token": 0.000003,
+   "output_cost_per_token": 0.000015,
+   "cache_creation_input_token_cost": 0.00000375,
+   "cache_read_input_token_cost": 3e-7,
+   "input_cost_per_token_above_200k_tokens": 0.000006,
+   "output_cost_per_token_above_200k_tokens": 0.0000225,
+   "cache_creation_input_token_cost_above_200k_tokens": 0.0000075,
+   "cache_read_input_token_cost_above_200k_tokens": 6e-7
   },
   null,
   {
-   "cache_read_input_token_cost_above_200k_tokens": 1.1e-07,
-   "cache_creation_input_token_cost_above_200k_tokens": 2.2e-07,
-   "output_cost_per_token_above_200k_tokens": 3.3e-07,
-   "input_cost_per_token_above_200k_tokens": 4.4e-07,
-   "cache_read_input_token_cost_above_100k_tokens": 5.5e-07,
-   "cache_creation_input_token_cost_above_100k_tokens": 6.6e-07,
-   "output_cost_per_token_above_100k_tokens": 7.7e-07,
-   "input_cost_per_token_above_100k_tokens": 8.8e-07,
-   "cache_read_input_token_cost": 9.9e-07,
-   "cache_creation_input_token_cost": 1.1e-06,
-   "output_cost_per_token": 1.21e-06,
-   "input_cost_per_token": 1.32e-06
+   "cache_read_input_token_cost_above_200k_tokens": 1.1e-7,
+   "cache_creation_input_token_cost_above_200k_tokens": 2.2e-7,
+   "output_cost_per_token_above_200k_tokens": 3.3e-7,
+   "input_cost_per_token_above_200k_tokens": 4.4e-7,
+   "cache_read_input_token_cost_above_100k_tokens": 5.5e-7,
+   "cache_creation_input_token_cost_above_100k_tokens": 6.6e-7,
+   "output_cost_per_token_above_100k_tokens": 7.7e-7,
+   "input_cost_per_token_above_100k_tokens": 8.8e-7,
+   "cache_read_input_token_cost": 9.9e-7,
+   "cache_creation_input_token_cost": 0.0000011,
+   "output_cost_per_token": 0.00000121,
+   "input_cost_per_token": 0.00000132
   },
   {
    "input_cost_per_token": "Infinity",
-   "output_cost_per_token": 1e-06
+   "output_cost_per_token": 0.000001
   },
   {
-   "input_cost_per_token": 1e-06,
+   "input_cost_per_token": 0.000001,
    "cache_creation_input_token_cost": 0,
    "cache_read_input_token_cost": "-0"
   },
   {
-   "cache_read_input_token_cost_above_200k_tokens": 1e-06,
-   "input_cost_per_token_above_100k_tokens": 2e-06
+   "cache_read_input_token_cost_above_200k_tokens": 0.000001,
+   "input_cost_per_token_above_100k_tokens": 0.000002
   }
  ],
  "usages": [
@@ -12327,7 +12327,7 @@
     "model": "m",
     "t": 0,
     "got": {
-     "rates": "{\"m\":{\"input\":3,\"output\":15,\"cacheRead\":0.3,\"cacheWrite5m\":3.75}}",
+     "rates": "{\"m\":{\"input\":3,\"output\":15,\"cacheRead\":0.3,\"cacheWrite5m\":3.75,\"cacheWrite1h\":3.75}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -12344,7 +12344,7 @@
     "model": "m",
     "t": 1,
     "got": {
-     "rates": "{\"m\":{\"input\":3,\"output\":15,\"cacheRead\":0.3,\"cacheWrite5m\":3.75}}",
+     "rates": "{\"m\":{\"input\":3,\"output\":15,\"cacheRead\":0.3,\"cacheWrite5m\":3.75,\"cacheWrite1h\":3.75}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -12361,7 +12361,7 @@
     "model": "m",
     "t": 2,
     "got": {
-     "rates": "{\"m\":{\"input\":3,\"output\":15,\"cacheRead\":0.3,\"cacheWrite5m\":3.75}}",
+     "rates": "{\"m\":{\"input\":3,\"output\":15,\"cacheRead\":0.3,\"cacheWrite5m\":3.75,\"cacheWrite1h\":3.75}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -12378,7 +12378,7 @@
     "model": "m",
     "t": 3,
     "got": {
-     "rates": "{\"m\":{\"input\":3,\"output\":15,\"cacheRead\":0.3,\"cacheWrite5m\":3.75}}",
+     "rates": "{\"m\":{\"input\":3,\"output\":15,\"cacheRead\":0.3,\"cacheWrite5m\":3.75,\"cacheWrite1h\":3.75}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -12395,7 +12395,7 @@
     "model": "m",
     "t": 4,
     "got": {
-     "rates": "{\"m\":{\"input\":3,\"output\":15,\"cacheRead\":0.3,\"cacheWrite5m\":3.75}}",
+     "rates": "{\"m\":{\"input\":3,\"output\":15,\"cacheRead\":0.3,\"cacheWrite5m\":3.75,\"cacheWrite1h\":3.75}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -12412,7 +12412,7 @@
     "model": "m",
     "t": 5,
     "got": {
-     "rates": "{\"m\":{\"input\":3,\"output\":15,\"cacheRead\":0.3,\"cacheWrite5m\":3.75}}",
+     "rates": "{\"m\":{\"input\":3,\"output\":15,\"cacheRead\":0.3,\"cacheWrite5m\":3.75,\"cacheWrite1h\":3.75}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -12429,7 +12429,7 @@
     "model": "m",
     "t": 0,
     "got": {
-     "rates": "{\"m\":{\"input\":1,\"output\":1,\"cacheRead\":1,\"cacheWrite5m\":4}}",
+     "rates": "{\"m\":{\"input\":1,\"output\":1,\"cacheRead\":1,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -12446,7 +12446,7 @@
     "model": "m",
     "t": 1,
     "got": {
-     "rates": "{\"m\":{\"input\":1,\"output\":1,\"cacheRead\":1,\"cacheWrite5m\":4}}",
+     "rates": "{\"m\":{\"input\":1,\"output\":1,\"cacheRead\":1,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -12463,7 +12463,7 @@
     "model": "m",
     "t": 2,
     "got": {
-     "rates": "{\"m\":{\"input\":1,\"output\":1,\"cacheRead\":1,\"cacheWrite5m\":4}}",
+     "rates": "{\"m\":{\"input\":1,\"output\":1,\"cacheRead\":1,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -12480,7 +12480,7 @@
     "model": "m",
     "t": 3,
     "got": {
-     "rates": "{\"m\":{\"input\":1,\"output\":1,\"cacheRead\":1,\"cacheWrite5m\":4}}",
+     "rates": "{\"m\":{\"input\":1,\"output\":1,\"cacheRead\":1,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -12497,7 +12497,7 @@
     "model": "m",
     "t": 4,
     "got": {
-     "rates": "{\"m\":{\"input\":1,\"output\":1,\"cacheRead\":1,\"cacheWrite5m\":4}}",
+     "rates": "{\"m\":{\"input\":1,\"output\":1,\"cacheRead\":1,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -12514,7 +12514,7 @@
     "model": "m",
     "t": 5,
     "got": {
-     "rates": "{\"m\":{\"input\":1,\"output\":1,\"cacheRead\":1,\"cacheWrite5m\":4}}",
+     "rates": "{\"m\":{\"input\":1,\"output\":1,\"cacheRead\":1,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13035,7 +13035,7 @@
     "model": "0",
     "t": 0,
     "got": {
-     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4}}",
+     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13052,7 +13052,7 @@
     "model": "0",
     "t": 1,
     "got": {
-     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4}}",
+     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13069,7 +13069,7 @@
     "model": "0",
     "t": 2,
     "got": {
-     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4}}",
+     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13086,7 +13086,7 @@
     "model": "0",
     "t": 3,
     "got": {
-     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4}}",
+     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13103,7 +13103,7 @@
     "model": "0",
     "t": 4,
     "got": {
-     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4}}",
+     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13120,7 +13120,7 @@
     "model": "0",
     "t": 5,
     "got": {
-     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4}}",
+     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13137,7 +13137,7 @@
     "model": "m",
     "t": 0,
     "got": {
-     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4}}",
+     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13153,7 +13153,7 @@
     "model": "m",
     "t": 1,
     "got": {
-     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4}}",
+     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13169,7 +13169,7 @@
     "model": "m",
     "t": 2,
     "got": {
-     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4}}",
+     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13185,7 +13185,7 @@
     "model": "m",
     "t": 3,
     "got": {
-     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4}}",
+     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13201,7 +13201,7 @@
     "model": "m",
     "t": 4,
     "got": {
-     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4}}",
+     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13217,7 +13217,7 @@
     "model": "m",
     "t": 5,
     "got": {
-     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4}}",
+     "rates": "{\"0\":{\"input\":2,\"cacheWrite5m\":4,\"cacheWrite1h\":4}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13455,7 +13455,7 @@
     "model": "m",
     "t": 0,
     "got": {
-     "rates": "{\"m\":{\"cacheWrite5m\":4}}",
+     "rates": "{\"m\":{\"cacheWrite5m\":4,\"cacheWrite1h\":99}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13472,15 +13472,15 @@
     "model": "m",
     "t": 1,
     "got": {
-     "rates": "{\"m\":{\"cacheWrite5m\":4}}",
+     "rates": "{\"m\":{\"cacheWrite5m\":4,\"cacheWrite1h\":99}}",
      "mult": {
       "type": "undefined",
       "text": null
      },
      "match": "m",
      "truthy": true,
-     "cost": "4",
-     "apply": "4",
+     "cost": "42",
+     "apply": "42",
      "has": true
     }
    },
@@ -13489,15 +13489,15 @@
     "model": "m",
     "t": 2,
     "got": {
-     "rates": "{\"m\":{\"cacheWrite5m\":4}}",
+     "rates": "{\"m\":{\"cacheWrite5m\":4,\"cacheWrite1h\":99}}",
      "mult": {
       "type": "undefined",
       "text": null
      },
      "match": "m",
      "truthy": true,
-     "cost": "4",
-     "apply": "4",
+     "cost": "99",
+     "apply": "99",
      "has": true
     }
    },
@@ -13506,15 +13506,15 @@
     "model": "m",
     "t": 3,
     "got": {
-     "rates": "{\"m\":{\"cacheWrite5m\":4}}",
+     "rates": "{\"m\":{\"cacheWrite5m\":4,\"cacheWrite1h\":99}}",
      "mult": {
       "type": "undefined",
       "text": null
      },
      "match": "m",
      "truthy": true,
-     "cost": "0.0012",
-     "apply": "0.0012",
+     "cost": "0.000725",
+     "apply": "0.000725",
      "has": true
     }
    },
@@ -13523,7 +13523,7 @@
     "model": "m",
     "t": 4,
     "got": {
-     "rates": "{\"m\":{\"cacheWrite5m\":4}}",
+     "rates": "{\"m\":{\"cacheWrite5m\":4,\"cacheWrite1h\":99}}",
      "mult": {
       "type": "undefined",
       "text": null
@@ -13540,7 +13540,7 @@
     "model": "m",
     "t": 5,
     "got": {
-     "rates": "{\"m\":{\"cacheWrite5m\":4}}",
+     "rates": "{\"m\":{\"cacheWrite5m\":4,\"cacheWrite1h\":99}}",
      "mult": {
       "type": "undefined",
       "text": null

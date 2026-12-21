@@ -162,8 +162,14 @@ const tryBlock = (first, what) => {
   if (c < 0 || b < 0) throw new Error(`${what}: no catch after it: update the recorder`);
   return { at: a, text: src.slice(a, b + "\n      }\n".length) };
 };
-const resumeTry = tryBlock("        const local = await getSessionTitle(this.cwd, this.resumeFrom);\n", "start()'s resume title");
-const freshTry = tryBlock("        const local = await getSessionTitle(this.cwd, this.id);\n", "start()'s fresh title");
+const resumeTry = tryBlock(
+  "        const seq = this.titleSeq;\n        const local = await getSessionTitle(this.cwd, this.resumeFrom);\n",
+  "start()'s resume title",
+);
+const freshTry = tryBlock(
+  "        const seq = this.titleSeq;\n        const local = await getSessionTitle(this.cwd, this.id);\n",
+  "start()'s fresh title",
+);
 // The resume statement ends the `if (this.resumeFrom)` branch whose `else`
 // holds only the fresh one (and comments).
 const between = src.slice(resumeTry.at + resumeTry.text.length, freshTry.at);

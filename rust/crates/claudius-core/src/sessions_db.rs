@@ -42,13 +42,15 @@ pub struct SessionRow {
 }
 
 /// `upsertSession`'s statement.
+///
+/// CC 2.1.337 parity ("Fixed sessions jumping to the top of the session list
+/// when you click them"): an existing row keeps its `last_seen_at`.
 const UPSERT_SESSION: &str =
     "INSERT INTO sessions(id, cwd, title, model, created_at, updated_at, last_seen_at)
              VALUES (?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET
                cwd          = excluded.cwd,
-               model        = COALESCE(excluded.model, sessions.model),
-               last_seen_at = excluded.last_seen_at";
+               model        = COALESCE(excluded.model, sessions.model)";
 
 /// `upsertSession` — title is only written on INSERT; model is COALESCEd.
 pub fn upsert_session(

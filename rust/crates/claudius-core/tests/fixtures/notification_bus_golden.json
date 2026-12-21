@@ -35633,7 +35633,7 @@
    ],
    "got": {
     "kind": "permission_request",
-    "title": "Claude needs permission",
+    "title": "Claude needs permission — Title",
     "body": "Run r1",
     "payload": {
      "toolName": "Bash",
@@ -35895,7 +35895,7 @@
    ],
    "got": {
     "kind": "permission_request",
-    "title": "Claude needs permission",
+    "title": "Claude needs permission — Title",
     "body": "Bash",
     "payload": {
      "toolName": "Bash",
@@ -36148,7 +36148,7 @@
    ],
    "got": {
     "kind": "permission_request",
-    "title": "Srv needs you to sign in",
+    "title": "Srv needs you to sign in — Title",
     "body": "line1",
     "payload": {
      "serverName": "Srv",
@@ -36399,7 +36399,7 @@
    ],
    "got": {
     "kind": "ask_user_question",
-    "title": "Claude is asking a question",
+    "title": "Claude is asking a question — Title",
     "body": "Q",
     "payload": {
      "toolUseId": "t",
@@ -36659,7 +36659,7 @@
    ],
    "got": {
     "kind": "plan_approval_request",
-    "title": "Claude has a plan to review",
+    "title": "Claude has a plan to review — Title",
     "body": "plan",
     "payload": {
      "toolUseId": "t"
@@ -38426,7 +38426,7 @@
    ],
    "got": {
     "kind": "ask_user_question",
-    "title": "Claude is asking a question",
+    "title": "Claude is asking a question — Title",
     "payload": {
      "header": null
     },

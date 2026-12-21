@@ -5545,7 +5545,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p2\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"workspace\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/p3\",\"source\":\"settings\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p2\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"workspace\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/p2/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/p3\",\"source\":\"settings\"}]}"
    },
    "baks": 10
   },
@@ -5797,7 +5797,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p2\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"workspace\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/project/\\ud800x\",\"source\":\"settings\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p2\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"workspace\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/p2/\\ud800x\",\"source\":\"settings\"}]}"
    },
    "baks": 10
   },
@@ -5815,7 +5815,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p2\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"workspace\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p2\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"workspace\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
    },
    "baks": 10
   },
@@ -5930,7 +5930,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d\",\"source\":\"settings\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/project/d\",\"source\":\"settings\"}]}"
    },
    "baks": 10
   },

@@ -464,7 +464,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000001000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "674"
+      "length": "584"
      },
      "changes": []
     },
@@ -488,7 +488,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000002000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "803"
+      "length": "713"
      },
      "changes": []
     },
@@ -512,7 +512,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000003000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    },\n    \"keybindings\": {\n      \"bindings\": [\n        {\n          \"key\": \"ctrl+s\",\n          \"command\": \"save\"\n        }\n      ],\n      \"schema\": 1\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "953"
+      "length": "863"
      },
      "changes": []
     },
@@ -536,7 +536,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000004000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "803"
+      "length": "713"
      },
      "changes": []
     },
@@ -560,7 +560,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000005000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "803"
+      "length": "713"
      },
      "changes": []
     },
@@ -584,7 +584,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000006000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    },\n    \"keybindings\": [\n      1,\n      2\n    ]\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "848"
+      "length": "758"
      },
      "changes": []
     },
@@ -637,7 +637,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000008000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "803"
+      "length": "713"
      },
      "changes": []
     },
@@ -661,7 +661,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000009000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"customizeSettings\": {\n      \"autoFixPrompt\": \"fix it\"\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "869"
+      "length": "779"
      },
      "changes": []
     },
@@ -685,7 +685,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000010000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "803"
+      "length": "713"
      },
      "changes": []
     },
@@ -709,7 +709,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000011000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"customizeSettings\": {\n      \"autoFixPrompt\": \"fix\"\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "866"
+      "length": "776"
      },
      "changes": []
     },
@@ -782,7 +782,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000014000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"updaterSettings\": {\n      \"mode\": \"ff-only\",\n      \"remote\": \"up\",\n      \"branch\": \"dev\",\n      \"intervalHours\": 6\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "796"
+      "length": "706"
      },
      "changes": []
     },
@@ -806,7 +806,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000015000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "803"
+      "length": "713"
      },
      "changes": []
     },
@@ -830,7 +830,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000016000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "803"
+      "length": "713"
      },
      "changes": []
     },
@@ -869,7 +869,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000017000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      },\n      \"projectSettings\": {\n        \"env\": {\n          \"A\": \"1\"\n        },\n        \"model\": \"sonnet\"\n      },\n      \"localSettings\": {\n        \"permissions\": {\n          \"deny\": [\n            \"Read\"\n          ]\n        }\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa2\",\n        \"name\": \"Two\",\n        \"rootPath\": \"$ROOT/ws2\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"T\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12,\n        \"kind\": \"worktree\",\n        \"navOrder\": [\n          \"a\",\n          \"b\"\n        ],\n        \"commitPrefix\": {\n          \"mode\": \"off\"\n        }\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa4\",\n        \"name\": \"Gone\",\n        \"rootPath\": \"$ROOT/missing\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"G\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa5\",\n        \"name\": \"File\",\n        \"rootPath\": \"$ROOT/afile\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"F\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "2295"
+      "length": "1959"
      },
      "changes": []
     },
@@ -898,7 +898,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000018000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      },\n      \"projectSettings\": {\n        \"env\": {\n          \"A\": \"1\"\n        },\n        \"model\": \"sonnet\"\n      },\n      \"localSettings\": {\n        \"permissions\": {\n          \"deny\": [\n            \"Read\"\n          ]\n        }\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa2\",\n        \"name\": \"Two\",\n        \"rootPath\": \"$ROOT/ws2\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"T\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12,\n        \"kind\": \"worktree\",\n        \"navOrder\": [\n          \"a\",\n          \"b\"\n        ],\n        \"commitPrefix\": {\n          \"mode\": \"off\"\n        }\n      },\n      \"localSettings\": \"ab\"\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa4\",\n        \"name\": \"Gone\",\n        \"rootPath\": \"$ROOT/missing\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"G\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa5\",\n        \"name\": \"File\",\n        \"rootPath\": \"$ROOT/afile\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"F\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "2324"
+      "length": "1988"
      },
      "changes": []
     },
@@ -976,7 +976,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000021000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\",\n      \"permissions\": {\n        \"allow\": [\n          \"Bash\"\n        ]\n      }\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      },\n      \"projectSettings\": {\n        \"env\": {\n          \"A\": \"1\"\n        },\n        \"model\": \"sonnet\"\n      },\n      \"localSettings\": {\n        \"permissions\": {\n          \"deny\": [\n            \"Read\"\n          ]\n        }\n      },\n      \"iconBytes\": {\n        \"ext\": \"png\",\n        \"base64\": \"UE5HQllURVM=\"\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa2\",\n        \"name\": \"Two\",\n        \"rootPath\": \"$ROOT/ws2\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"T\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12,\n        \"kind\": \"worktree\",\n        \"navOrder\": [\n          \"a\",\n          \"b\"\n        ],\n        \"commitPrefix\": {\n          \"mode\": \"off\"\n        }\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa4\",\n        \"name\": \"Gone\",\n        \"rootPath\": \"$ROOT/missing\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"G\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa5\",\n        \"name\": \"File\",\n        \"rootPath\": \"$ROOT/afile\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"F\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "2380"
+      "length": "2044"
      },
      "changes": []
     },
@@ -1020,7 +1020,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000023000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      },\n      \"projectSettings\": {\n        \"env\": {\n          \"A\": \"1\"\n        },\n        \"model\": \"sonnet\"\n      },\n      \"localSettings\": {\n        \"permissions\": {\n          \"deny\": [\n            \"Read\"\n          ]\n        }\n      },\n      \"iconBytes\": {\n        \"ext\": \"png\",\n        \"base64\": \"UE5HQllURVM=\"\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa2\",\n        \"name\": \"Two\",\n        \"rootPath\": \"$ROOT/ws2\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"T\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12,\n        \"kind\": \"worktree\",\n        \"navOrder\": [\n          \"a\",\n          \"b\"\n        ],\n        \"commitPrefix\": {\n          \"mode\": \"off\"\n        }\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa4\",\n        \"name\": \"Gone\",\n        \"rootPath\": \"$ROOT/missing\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"G\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa5\",\n        \"name\": \"File\",\n        \"rootPath\": \"$ROOT/afile\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"F\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "2251"
+      "length": "1915"
      },
      "changes": []
     },
@@ -1044,7 +1044,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000024000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": \"ab\",\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"name\": \"One\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"O\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      },\n      \"projectSettings\": {\n        \"env\": {\n          \"A\": \"1\"\n        },\n        \"model\": \"sonnet\"\n      },\n      \"localSettings\": {\n        \"permissions\": {\n          \"deny\": [\n            \"Read\"\n          ]\n        }\n      },\n      \"iconBytes\": {\n        \"ext\": \"png\",\n        \"base64\": \"UE5HQllURVM=\"\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa2\",\n        \"name\": \"Two\",\n        \"rootPath\": \"$ROOT/ws2\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"T\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12,\n        \"kind\": \"worktree\",\n        \"navOrder\": [\n          \"a\",\n          \"b\"\n        ],\n        \"commitPrefix\": {\n          \"mode\": \"off\"\n        }\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa4\",\n        \"name\": \"Gone\",\n        \"rootPath\": \"$ROOT/missing\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"G\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    },\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa5\",\n        \"name\": \"File\",\n        \"rootPath\": \"$ROOT/afile\",\n        \"icon\": {\n          \"kind\": \"letter\",\n          \"letter\": \"F\",\n          \"color\": \"$COLOR\"\n        },\n        \"createdAt\": 11,\n        \"updatedAt\": 12\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "2277"
+      "length": "1941"
      },
      "changes": []
     },
@@ -1158,7 +1158,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000029000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\"\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"zz\": [\n          1,\n          {\n            \"b\": 2\n          }\n        ],\n        \"defaults\": {\n          \"permissionMode\": \"auto\"\n        }\n      },\n      \"projectSettings\": {\n        \"env\": {\n          \"A\": \"1\"\n        },\n        \"model\": \"sonnet\"\n      },\n      \"localSettings\": {\n        \"permissions\": {\n          \"deny\": [\n            \"Read\"\n          ]\n        }\n      },\n      \"iconBytes\": {\n        \"ext\": \"png\",\n        \"base64\": \"UE5HQllURVM=\"\n      }\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "1006"
+      "length": "917"
      },
      "changes": []
     },
@@ -1192,7 +1192,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000030000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\"\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"zz\": [\n          1,\n          {\n            \"b\": 2\n          }\n        ],\n        \"defaults\": {\n          \"permissionMode\": \"auto\"\n        }\n      },\n      \"projectSettings\": {\n        \"env\": {\n          \"A\": \"1\"\n        },\n        \"model\": \"sonnet\"\n      },\n      \"localSettings\": {\n        \"permissions\": {\n          \"deny\": [\n            \"Read\"\n          ]\n        }\n      },\n      \"iconBytes\": {\n        \"ext\": \"png\",\n        \"base64\": \"UE5HQllURVM=\"\n      }\n    }\n  ],\n  \"customizations\": [\n    {\n      \"meta\": {\n        \"id\": \"cust_aaaaaaaaaaaa\",\n        \"name\": \"A\",\n        \"createdAt\": 1\n      },\n      \"publishedFiles\": [\n        {\n          \"path\": \"a.ts\",\n          \"content\": \"export const a = 1;\\n\"\n        },\n        {\n          \"path\": \"sub/b.ts\",\n          \"content\": \"export const b = 2;\\n\"\n        }\n      ]\n    },\n    {\n      \"meta\": {\n        \"id\": \"cust_bbbbbbbbbbbb\",\n        \"name\": \"B\",\n        \"createdAt\": 2\n      },\n      \"publishedFiles\": []\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "1514"
+      "length": "1425"
      },
      "changes": []
     },
@@ -1231,7 +1231,7 @@
       "type": "application/json; charset=utf-8",
       "body": "{\n  \"version\": 1,\n  \"exportedAt\": 1700000031000,\n  \"exportedFrom\": {\n    \"hostname\": \"$HOST\",\n    \"platform\": \"darwin\"\n  },\n  \"system\": {\n    \"userSettings\": {\n      \"model\": \"opus\"\n    },\n    \"updaterSettings\": {\n      \"mode\": \"cc-merge\",\n      \"remote\": \"origin\",\n      \"branch\": \"main\",\n      \"intervalHours\": 24\n    }\n  },\n  \"workspaces\": [\n    {\n      \"meta\": {\n        \"id\": \"wks_seedaaaaaaa1\",\n        \"rootPath\": \"$ROOT/ws1\",\n        \"zz\": [\n          1,\n          {\n            \"b\": 2\n          }\n        ],\n        \"defaults\": {\n          \"permissionMode\": \"auto\"\n        }\n      },\n      \"projectSettings\": {\n        \"env\": {\n          \"A\": \"1\"\n        },\n        \"model\": \"sonnet\"\n      },\n      \"localSettings\": {\n        \"permissions\": {\n          \"deny\": [\n            \"Read\"\n          ]\n        }\n      },\n      \"iconBytes\": {\n        \"ext\": \"png\",\n        \"base64\": \"UE5HQllURVM=\"\n      }\n    }\n  ],\n  \"customizations\": [\n    {\n      \"meta\": {\n        \"id\": \"cust_aaaaaaaaaaaa\",\n        \"name\": \"A\",\n        \"createdAt\": 1\n      },\n      \"publishedFiles\": [\n        {\n          \"path\": \"/a.ts\",\n          \"content\": \"export const a = 1;\\n\"\n        },\n        {\n          \"path\": \"sub/../a.ts\",\n          \"content\": \"export const a = 1;\\n\"\n        },\n        {\n          \"path\": \"bin.ts\",\n          \"content\": \"﻿a�b��\\n\"\n        },\n        {\n          \"path\": \"a.ts\",\n          \"content\": \"export const a = 1;\\n\"\n        }\n      ]\n    }\n  ]\n}",
       "disposition": "attachment; filename=\"claudius-backup-2023-11-14.json\"",
-      "length": "1555"
+      "length": "1466"
      },
      "changes": []
     },

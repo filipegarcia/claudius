@@ -71,6 +71,7 @@ fn plan_json(plan: Option<RecoveryPlan>) -> String {
     if let Some(u) = p.replay_prompt_uuid {
         o.insert("replayPromptUuid".into(), u);
     }
+    o.insert("droppedToolUses".into(), json!(p.dropped_tool_uses));
     js::stringify(&Value::Object(o))
 }
 

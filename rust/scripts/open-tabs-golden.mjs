@@ -253,7 +253,7 @@ function request(s) {
 async function call(s) {
   const req = request(s);
   try {
-    const res = await inRequest(req, () => (s.op === "get" ? route.GET() : route.PUT(req)));
+    const res = await inRequest(req, () => (s.op === "get" ? route.GET(req) : route.PUT(req)));
     return { status: res.status, type: res.headers.get("content-type"), body: sym(await res.text()) };
   } catch (e) {
     return { threw: msg(e) };

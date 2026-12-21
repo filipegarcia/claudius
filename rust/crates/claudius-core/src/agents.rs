@@ -326,8 +326,13 @@ pub fn parse_frontmatter(raw: &str) -> Parsed {
     if b.get(body_start) == Some(&b'\n') {
         body_start += 1;
     }
+    let fm = &rest[..end];
+    let frontmatter = match yaml::check_yaml(fm) {
+        yaml::YamlCheck::Error(_) => yaml::frontmatter(&rescue_frontmatter_yaml(fm)),
+        _ => yaml::frontmatter(fm),
+    };
     Parsed {
-        frontmatter: yaml::frontmatter(&rest[..end]),
+        frontmatter,
         body: rest[body_start..].to_owned(),
     }
 }

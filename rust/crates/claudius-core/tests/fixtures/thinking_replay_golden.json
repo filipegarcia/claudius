@@ -448,7 +448,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"all 14, in batches\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"all 14, in batches\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "skips tool_result-only user records",
@@ -512,7 +512,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"real prompt\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"real prompt\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "rewinds past the poison after a fresh prompt",
@@ -591,7 +591,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"all 14, in batches\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"all 14, in batches\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "fresh prompt answered by a later non-thinking turn",
@@ -669,7 +669,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"go\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"go\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "the poisoned turn was the first",
@@ -840,7 +840,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a1\",\"replayPrompt\":\"p2\",\"replayPromptUuid\":\"u2\"}"
+   "plan": "{\"resumeAt\":\"a1\",\"replayPrompt\":\"p2\",\"replayPromptUuid\":\"u2\",\"droppedToolUses\":[]}"
   },
   {
    "name": "the latest thinking turn anchors",
@@ -950,7 +950,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a1\",\"replayPrompt\":\"p2\",\"replayPromptUuid\":\"u2\"}"
+   "plan": "{\"resumeAt\":\"a1\",\"replayPrompt\":\"p2\",\"replayPromptUuid\":\"u2\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "redacted thinking counts",
@@ -1021,7 +1021,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p1\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p1\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[]}"
   },
   {
    "name": "thinking in a user record doesn't anchor",
@@ -1101,7 +1101,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a1\",\"replayPrompt\":\"p2\",\"replayPromptUuid\":\"u2\"}"
+   "plan": "{\"resumeAt\":\"a1\",\"replayPrompt\":\"p2\",\"replayPromptUuid\":\"u2\",\"droppedToolUses\":[]}"
   },
   {
    "name": "string-content assistants never have thinking",
@@ -1157,7 +1157,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a1\",\"replayPrompt\":\"p2\",\"replayPromptUuid\":\"u2\"}"
+   "plan": "{\"resumeAt\":\"a1\",\"replayPrompt\":\"p2\",\"replayPromptUuid\":\"u2\",\"droppedToolUses\":[]}"
   },
   {
    "name": "thinking type is exact",
@@ -1230,7 +1230,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a1\",\"replayPrompt\":\"p2\",\"replayPromptUuid\":\"u2\"}"
+   "plan": "{\"resumeAt\":\"a1\",\"replayPrompt\":\"p2\",\"replayPromptUuid\":\"u2\",\"droppedToolUses\":[]}"
   },
   {
    "name": "odd blocks around a thinking block",
@@ -1303,7 +1303,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p1\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p1\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[]}"
   },
   {
    "name": "text-block prompts",
@@ -1365,7 +1365,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"part one, part two\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"part one, part two\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "a task notification is not a prompt",
@@ -1443,7 +1443,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"real\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"real\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "a compact summary is not a prompt",
@@ -1521,7 +1521,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"real\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"real\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "leading system reminders are stripped",
@@ -1574,7 +1574,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"the ask\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"the ask\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "a reminder-only prompt is skipped",
@@ -1652,7 +1652,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"earlier\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"earlier\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "an image-only prompt is skipped",
@@ -1739,7 +1739,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"earlier\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"earlier\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "an empty prompt is skipped",
@@ -1817,7 +1817,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"earlier\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"earlier\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "an assistant without a uuid is passed over",
@@ -1881,7 +1881,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "an empty uuid is passed over",
@@ -1949,7 +1949,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "a null uuid is passed over",
@@ -2017,7 +2017,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "no boundary with a uuid",
@@ -2115,7 +2115,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "system and progress records between",
@@ -2182,7 +2182,7 @@
      "subtype": "compact_boundary"
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "a record without a message",
@@ -2221,7 +2221,7 @@
      "uuid": "a1"
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[]}"
   },
   {
    "name": "records with a null message",
@@ -2262,7 +2262,7 @@
      "message": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\",\"replayPromptUuid\":\"u2\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"p\",\"replayPromptUuid\":\"u2\",\"droppedToolUses\":[]}"
   },
   {
    "name": "the prompt right after the boundary's tool results",
@@ -2379,7 +2379,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0b\",\"replayPrompt\":\"next\",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0b\",\"replayPrompt\":\"next\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
    "name": "unicode prompt",
@@ -2432,7 +2432,7 @@
      "parent_tool_use_id": null
     }
    ],
-   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"  café 😀 K  \",\"replayPromptUuid\":\"u1\"}"
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"  café 😀 K  \",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   }
  ]
 }
