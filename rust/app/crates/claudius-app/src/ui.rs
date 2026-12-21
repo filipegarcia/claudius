@@ -199,8 +199,13 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         // ---- z-40 (DOM order: ChatSurface before PaneLabelsHost) ----
         // Resurrected ask modal (`AskUserQuestionPrompt.tsx:332`, `z-40`),
         // mounted in ChatSurface before `PaneLabelsHost` (`app/layout.tsx:149`,
-        // U21c2x).
-        .children(crate::screens::prompt_ask_layer(this))
+        // U21c2x). When split view is open, each pane contains its own
+        // overlays; when closed, root mounts them (`f903bc06`).
+        .children(
+            (!this.split_open())
+                .then(|| crate::screens::prompt_ask_layer(this))
+                .flatten(),
+        )
         // Pane-name overlay (`PaneLabelsOverlay.tsx:127`, `z-40`), mounted
         // last in `app/layout.tsx:149`: over the body and resurrected ask,
         // under every `z-50`+ layer (U32, U21c2x).
@@ -220,11 +225,20 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         // `ChatSurface.tsx:2996`).
         .children(crate::rail_links::element(this))
         // ChatSurface overlays (`ChatSurface.tsx:3004-3089`, `Overlay` `z-50`).
-        .children(crate::overlays::chat_element(this, cx))
+        // Contained per pane while split view is open; root-level when closed.
+        .children(
+            (!this.split_open())
+                .then(|| crate::overlays::chat_element(this, cx))
+                .flatten(),
+        )
         // Chat prompt modals (`ChatSurface.tsx:3091-3180`, `z-50`: expanded
         // plan, permission, elicitation, chat toast). The minimized plan pill
         // portals itself to `z-[70]` (`deferred(70)`, `PlanOverlay.tsx:44`).
-        .children(crate::screens::prompt_modal_layer(this))
+        .children(
+            (!this.split_open())
+                .then(|| crate::screens::prompt_modal_layer(this))
+                .flatten(),
+        )
         // Layout overlays: Command palette & Cheatsheet (`app/layout.tsx:136`,
         // `Overlay` `z-50`).
         .children(crate::overlays::layout_element(this, cx))
@@ -1514,6 +1528,42 @@ fn tab_strip(
                 d.child(overflow_menu(&views, &hidden, len, first, &unread, c, cx))
             })
     });
+    let split_open = this.split_open();
+    let split_label = if split_open {
+        "Close split view"
+    } else {
+        "Open split view"
+    };
+    let split_key = chord("view.splitChat", cx);
+    let split_tip = match &split_key {
+        Some(k) => format!("{split_label} ({k})"),
+        None => split_label.to_owned(),
+    };
+    let split_toggle = (len > 0).then(|| {
+        div()
+            .id("tabs-split-toggle")
+            .debug_selector(|| "tabs-split-toggle".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .w(px(32.))
+            .when(!vertical, |d| d.border_l_1().border_color(c.border))
+            .when(split_open, |d| d.bg(c.alpha(c.panel_2, 80.)))
+            .hover(|d| d.bg(c.alpha(c.panel_2, 60.)))
+            .child(icon(
+                IconName::Columns2,
+                14.,
+                if split_open { c.accent } else { c.muted },
+            ))
+            .tooltip(tooltip(split_tip))
+            .pressable(Role::Button, split_label, c.accent)
+            .toggle(split_open)
+            .when_some(split_key, |d, k| d.aria_keyshortcuts(k))
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_split(cx)))
+            .map(|d| press_keeps_focus(d, cx))
+            .a11y()
+    });
     let close_all = (len > 0).then(|| {
         div()
             .id("tabs-close-all")
@@ -1555,7 +1605,7 @@ fn tab_strip(
         // docked right), as wide as the labels plus their chrome: the
         // scroller, `+`, a footer with "Close all", and one resize handle
         // on the edge facing the chat.
-        let footer = close_all.map(|b| {
+        let footer = (split_toggle.is_some() || close_all.is_some()).then(|| {
             div()
                 .flex()
                 .flex_none()
@@ -1563,7 +1613,8 @@ fn tab_strip(
                 .h(px(32.))
                 .border_t_1()
                 .border_color(c.border)
-                .child(b)
+                .children(split_toggle)
+                .children(close_all)
         });
         let handle = div()
             .id("tabs-column-resize")
@@ -1680,6 +1731,7 @@ fn tab_strip(
         .bg(c.panel)
         .on_mouse_down(MouseButton::Right, on_context)
         .child(horiz_strip)
+        .children(split_toggle)
         .children(overflow)
         .children(close_all)
         .into_any_element()
@@ -1733,7 +1785,31 @@ fn tab_menu(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> Option<AnyElem
         .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_tab_menu(cx)));
     if let Some(t) = on_tab {
         let pin_label = if t.pinned { "Unpin tab" } else { "Pin tab" };
-        let (pin_id, close_id) = (t.id.clone(), t.id.clone());
+        let (split_id, pin_id, close_id) = (t.id.clone(), t.id.clone(), t.id.clone());
+        if !t.split {
+            el = el
+                .child(
+                    div()
+                        .id("tab-menu-split")
+                        .debug_selector(|| "tab-menu-split".into())
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .px(px(12.))
+                        .py(px(4.))
+                        .hover(|d| d.bg(c.panel_2))
+                        .child(icon(IconName::Columns2, 13., c.muted))
+                        .child(div().flex_1().child("Open in split view"))
+                        .pressable(Role::MenuItem, "Open in split view", c.accent)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.close_tab_menu(cx);
+                            let id = split_id.clone();
+                            this.open_in_split(&id, cx);
+                        }))
+                        .a11y(),
+                )
+                .child(div().my(px(4.)).border_t_1().border_color(c.border));
+        }
         el = el
             .child(
                 row("tab-menu-pin", pin_label)
@@ -1751,7 +1827,7 @@ fn tab_menu(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> Option<AnyElem
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.close_tab_menu(cx);
                         let id = close_id.clone();
-                        this.update_state(cx, |s| s.close_tab(&id));
+                        this.close_tab_routed(&id, cx);
                     }))
                     .a11y(),
             )
@@ -1883,6 +1959,14 @@ fn tab(
         })
         .when(!compact, |d| {
             d.child(status_dot(t.status, format!("tab-dot-{idx}"), c))
+                .when(t.split, |d| {
+                    d.child(
+                        div()
+                            .debug_selector(move || format!("tab-split-indicator-{idx}"))
+                            .flex_none()
+                            .child(icon(IconName::Columns2, 12., c.accent)),
+                    )
+                })
                 .children(number())
                 .child(
                     div()
@@ -1892,7 +1976,7 @@ fn tab(
                         .when(!vertical, |d| d.max_w(px(label_w)))
                         .truncate()
                         .font_family(fonts::MONO)
-                        .when(t.active, |d| d.font_weight(FontWeight::MEDIUM))
+                        .when(t.active || t.split, |d| d.font_weight(FontWeight::MEDIUM))
                         .child(t.label.clone()),
                 )
         })
@@ -1945,7 +2029,7 @@ fn tab(
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             let id = close_id.clone();
-            this.update_state(cx, |s| s.close_tab(&id));
+            this.close_tab_routed(&id, cx);
         }))
         .a11y()
     });
@@ -2017,7 +2101,18 @@ fn tab(
             };
             d.bg(c.panel_2).text_color(c.foreground).child(edge)
         })
-        .when(!t.active, |d| {
+        .when(!t.active && t.split, |d| {
+            // Split pane's tab: raised like the active one, with a half-strength
+            // accent edge (SessionTabs.tsx).
+            let edge = div().absolute().bg(c.alpha(c.accent, 45.));
+            let edge = match placement {
+                TabPlacement::Top => edge.top_0().left_0().right_0().h(px(2.)),
+                TabPlacement::Left => edge.top_0().bottom_0().left_0().w(px(2.)),
+                TabPlacement::Right => edge.top_0().bottom_0().right_0().w(px(2.)),
+            };
+            d.bg(c.panel_2).text_color(c.foreground).child(edge)
+        })
+        .when(!t.active && !t.split, |d| {
             d.bg(c.alpha(c.panel, 40.))
                 .text_color(c.muted)
                 .hover(|d| d.bg(c.alpha(c.panel_2, 60.)))
@@ -2037,7 +2132,7 @@ fn tab(
             let id = t.id.clone();
             cx.listener(move |this, _, _, cx| {
                 let id = id.clone();
-                this.update_state(cx, |s| s.close_tab(&id));
+                this.close_tab_routed(&id, cx);
             })
         })
         .on_mouse_down(
@@ -2067,13 +2162,7 @@ fn tab(
                 return;
             }
             let id = id.clone();
-            // `onSelect` (ChatSurface.tsx:2366-2373): a click on the tab
-            // already on screen still marks it read (U15a3).
-            let reclick = this.is_active_tab(&id);
-            this.update_state(cx, |s| s.select_tab(&id));
-            if reclick {
-                this.mark_tab_read(&id, cx);
-            }
+            this.select_tab_routed(&id, cx);
         }))
         .map(|d| press_keeps_focus(d, cx))
         .a11y();
@@ -2226,7 +2315,7 @@ fn overflow_menu(
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         let id = close_id.clone();
-                        this.update_state(cx, |s| s.close_tab(&id));
+                        this.close_tab_routed(&id, cx);
                         this.overflow_open = true;
                     }))
                     .map(|d| press_keeps_focus(d, cx))
@@ -2241,7 +2330,7 @@ fn overflow_menu(
             .when_some(first, |d, f| d.track_focus(&f))
             .on_click(cx.listener(move |this, _, _, cx| {
                 let id = id.clone();
-                this.update_state(cx, |s| s.select_tab(&id));
+                this.select_tab_routed(&id, cx);
             }))
             .map(|d| press_keeps_focus(d, cx))
             .a11y()

@@ -95,6 +95,7 @@ gpui_kit::actions!(
         ToggleCheatsheet,
         OpenWorkspace,
         ToggleSidebar,
+        ToggleSplitChat,
     ]
 );
 
@@ -345,6 +346,12 @@ pub fn shortcuts() -> Vec<Shortcut> {
         shortcut!("tab.go6", "Go to tab 6", b(t, f, f, "Digit6"), GoTab6),
         shortcut!("tab.go7", "Go to tab 7", b(t, f, f, "Digit7"), GoTab7),
         shortcut!("tab.go8", "Go to tab 8", b(t, f, f, "Digit8"), GoTab8),
+        shortcut!(
+            "view.splitChat",
+            "Toggle split view",
+            b(t, f, f, "Backslash"),
+            ToggleSplitChat
+        ),
         shortcut!(
             "view.focusMode",
             "Cycle focus mode",
@@ -1466,8 +1473,7 @@ pub const REGISTRY: [RegistryAction; 62] = [
         false,
         false,
     ),
-    // The split view's toggle (VS Code's split-editor chord). Listed, not
-    // bound: the native app has no split view yet (U40).
+    // The split view's toggle (VS Code's split-editor chord, U40).
     reg(
         "view.splitChat",
         "Toggle split view",

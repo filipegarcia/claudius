@@ -27,6 +27,8 @@ use crate::route::{Route, WorkspacePage};
 pub const FOCUS_KEY: &str = "claudius.focusMode";
 pub const LAST_PATH_KEY: &str = "claudius.workspace.lastPath";
 pub const TAB_PLACEMENT_KEY: &str = "claudius.tabPlacement";
+pub const SPLIT_SESSION_KEY_PREFIX: &str = crate::split_view::SPLIT_SESSION_KEY_PREFIX;
+pub const SPLIT_RATIO_KEY: &str = crate::split_view::SPLIT_RATIO_KEY;
 pub const ACTIVITY_PANEL_COLLAPSED_KEY: &str = claudius_panels::rail::ACTIVITY_PANEL_COLLAPSED_KEY;
 pub const WHATS_NEW_LAST_SEEN_KEY: &str = claudius_release_notes::LAST_SEEN_KEY;
 pub const WHATS_NEW_PREVIOUS_SEEN_KEY: &str = claudius_release_notes::PREVIOUS_SEEN_KEY;
@@ -165,6 +167,50 @@ impl LocalStore {
         } else {
             self.remove(ACTIVITY_PANEL_COLLAPSED_KEY);
         }
+    }
+
+    // ---- split view (U40) -------------------------------------------------
+
+    /// `readSplitSession(contextId)` (`lib/client/split-view.ts`).
+    pub fn split_session(&self, context_id: &str) -> Option<String> {
+        if context_id.is_empty() {
+            return None;
+        }
+        let key = crate::split_view::split_session_key(context_id);
+        self.get(&key)
+            .filter(|v| !v.trim().is_empty())
+            .map(str::to_owned)
+    }
+
+    /// `setSplitId(id)` (`lib/client/split-view.ts`): `None` removes the key.
+    pub fn set_split_session(&mut self, context_id: &str, session_id: Option<&str>) {
+        if context_id.is_empty() {
+            return;
+        }
+        let key = crate::split_view::split_session_key(context_id);
+        match session_id {
+            Some(id) if !id.trim().is_empty() => self.set(&key, id),
+            _ => self.remove(&key),
+        }
+    }
+
+    /// `readRatio()` (`lib/client/split-view.ts`): clamped into `[0.2, 0.8]`,
+    /// defaulting to `0.5`.
+    pub fn split_ratio(&self) -> f64 {
+        match self.get(SPLIT_RATIO_KEY) {
+            None => crate::split_view::SPLIT_RATIO_DEFAULT,
+            Some(raw) => raw
+                .trim()
+                .parse::<f64>()
+                .map(crate::split_view::clamp_split_ratio)
+                .unwrap_or(crate::split_view::SPLIT_RATIO_DEFAULT),
+        }
+    }
+
+    /// `setRatio(next)` (`lib/client/split-view.ts`): clamped and stored.
+    pub fn set_split_ratio(&mut self, ratio: f64) {
+        let clamped = crate::split_view::clamp_split_ratio(ratio);
+        self.set(SPLIT_RATIO_KEY, &clamped.to_string());
     }
 
     // ---- what's new last-seen version -------------------------------------

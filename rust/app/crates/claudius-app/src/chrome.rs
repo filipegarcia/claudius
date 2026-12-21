@@ -175,14 +175,24 @@ impl Shell {
 
     /// The `session.focusTitle` listener (ChatSurface.tsx:999-1009): on the
     /// chat page, while a session is bound (`session.sessionId`), bumps the
-    /// nonce; whether it did (the TS's `preventDefault`).
+    /// active pane's nonce; whether it did (the TS's `preventDefault`).
     fn focus_title(&mut self, cx: &mut Context<Self>) -> bool {
-        let bound = self.state.on_chat()
-            && self
-                .state
-                .chat_workspace()
-                .and_then(|ws| self.state.strip(&ws.id))
-                .is_some_and(|s| s.bound().is_some());
+        if !self.state.on_chat() {
+            return false;
+        }
+        if self.focused_pane() == crate::split_view::SplitPaneId::Split {
+            if self.split_chat_tab().is_some() {
+                self.split.title_edit += 1;
+                cx.notify();
+                return true;
+            }
+            return false;
+        }
+        let bound = self
+            .state
+            .chat_workspace()
+            .and_then(|ws| self.state.strip(&ws.id))
+            .is_some_and(|s| s.bound().is_some());
         if bound {
             self.chrome.title_edit += 1;
             cx.notify();
@@ -469,6 +479,9 @@ impl Shell {
     }
 
     pub(crate) fn pointer_moved(&mut self, pos: Pt, cx: &mut Context<Self>) {
+        if self.drag_split_divider(pos.0, cx) {
+            return;
+        }
         let tabs = self.strip_ids();
         let mut changed = self.chrome.pointer.moved(pos, &tabs);
         // Drag-to-edge auto-scroll on the horizontal strip: when dragging a tab
@@ -592,6 +605,9 @@ impl Shell {
     /// The button came up (anywhere): a drag ends in `onReorder`, a resize
     /// in `onLabelWidthChange`.
     pub(crate) fn pointer_released(&mut self, cx: &mut Context<Self>) {
+        if self.end_split_divider_drag(cx) {
+            return;
+        }
         if !self.chrome.pointer.pressed() {
             return;
         }
@@ -659,7 +675,8 @@ pub(crate) fn on_key(
             cx.stop_propagation();
             return;
         }
-        if shell.transcript_search_open() {
+        if shell.transcript_search_open() && shell.transcript_search_pane() == shell.focused_pane()
+        {
             if e.keystroke.key == "escape" && !m.platform && !m.control && !m.alt {
                 shell.close_transcript_search(window, cx);
                 cx.stop_propagation();

@@ -58,6 +58,7 @@ pub mod shell;
 pub mod shortcuts;
 pub mod single_instance;
 mod skills;
+pub mod split_view;
 pub mod state;
 pub mod status;
 pub mod store;

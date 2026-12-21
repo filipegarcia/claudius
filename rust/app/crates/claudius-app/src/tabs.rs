@@ -119,10 +119,27 @@ impl TabStrip {
         }
     }
 
+    /// Adds `id` to the strip without changing the primary bound session
+    /// (used when the split pane boots a fresh session, U40).
+    pub fn add_tab(&mut self, id: &str) {
+        if !self.tabs.iter().any(|t| t == id) {
+            self.tabs.push(id.to_owned());
+            self.normalize();
+        }
+    }
+
     /// `closeTab`: drops the pin, removes the tab and remembers where it
     /// was; closing the bound tab binds its left neighbour (else the new
     /// first tab). The last tab leaves the bound id as it was.
     pub fn close(&mut self, id: &str) {
+        self.close_skipping(id, None);
+    }
+
+    /// Like [`Self::close`], but when choosing a neighbor after closing the
+    /// bound tab, prefers tabs other than `skip` (the split pane's session,
+    /// so closing the main tab doesn't needlessly collapse the split; if only
+    /// `skip` remains, it moves to the main pane).
+    pub fn close_skipping(&mut self, id: &str, skip: Option<&str>) {
         self.pinned.retain(|p| p != id);
         let Some(idx) = self.tabs.iter().position(|t| t == id) else {
             return;
@@ -133,12 +150,15 @@ impl TabStrip {
             self.closed.remove(0);
         }
         if self.bound.as_deref() == Some(id) {
-            let target = self
-                .tabs
-                .get(idx.saturating_sub(1))
-                .or_else(|| self.tabs.first())
-                .cloned();
-            if let Some(t) = target {
+            let left = self.tabs[..idx.min(self.tabs.len())]
+                .iter()
+                .rev()
+                .find(|x| skip != Some(x.as_str()));
+            let right = self.tabs[idx.min(self.tabs.len())..]
+                .iter()
+                .find(|x| skip != Some(x.as_str()));
+            let fallback = skip.and_then(|s| self.tabs.iter().find(|x| x.as_str() == s));
+            if let Some(t) = left.or(right).or(fallback).cloned() {
                 self.bind(&t);
             }
         }
@@ -357,6 +377,7 @@ impl TabStrip {
             status,
             pinned: self.is_pinned(id),
             active: self.active() == Some(id),
+            split: false,
         }
     }
 }
@@ -369,12 +390,14 @@ pub struct TabView {
     pub status: TabStatus,
     pub pinned: bool,
     pub active: bool,
+    /// Shown in the split view's right-hand pane (`Tab.split`, U40).
+    pub split: bool,
 }
 
 impl TabView {
-    /// A pinned tab that isn't active draws as its pin and number only.
+    /// A pinned tab that isn't active or shown in split draws as its pin and number only.
     pub fn compact(&self) -> bool {
-        self.pinned && !self.active
+        self.pinned && !self.active && !self.split
     }
 }
 

@@ -1017,6 +1017,35 @@ impl ShellState {
         self.on_strip(|s| s.close(id))
     }
 
+    /// Close `id`, skipping `skip` (the split pane's tab) when choosing a
+    /// neighbor for the primary pane (U40).
+    pub fn close_tab_skipping(&mut self, id: &str, skip: Option<&str>) -> Vec<Effect> {
+        self.on_strip(|s| s.close_skipping(id, skip))
+    }
+
+    /// Add a session created in the split pane to the workspace's strip
+    /// without changing the primary pane's bound session (U40).
+    pub fn add_split_tab(&mut self, workspace: &str, id: &str) -> Vec<Effect> {
+        let Some(ws) = self.data.get_mut(workspace) else {
+            return Vec::new();
+        };
+        ws.strip.add_tab(id);
+        let root = self
+            .workspaces
+            .iter()
+            .find(|w| w.id == workspace)
+            .map(|w| w.root_path.clone())
+            .unwrap_or_default();
+        let mut effects = Vec::new();
+        if let Some(put) = self.data[workspace]
+            .strip
+            .persist(&root, &self.data[workspace].sessions)
+        {
+            effects.push(Effect::PersistTabs(workspace.to_owned(), put));
+        }
+        effects
+    }
+
     /// The header Clear's tab filter ([`TabStrip::drop_tab`]).
     pub fn drop_tab(&mut self, id: &str) -> Vec<Effect> {
         self.on_strip(|s| s.drop_tab(id))

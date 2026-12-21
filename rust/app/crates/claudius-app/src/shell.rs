@@ -88,8 +88,8 @@ pub const CHAT_COL_FULL_REM: f64 = 10_000.0;
 pub(crate) struct ChatSlot {
     pub(crate) workspace: String,
     pub(crate) chat: LiveChat,
-    sync: ChatSync,
-    _task: Task<()>,
+    pub(crate) sync: ChatSync,
+    pub(crate) _task: Task<()>,
 }
 
 /// A workspace's uploaded icon: which upload, and its image once read.
@@ -215,7 +215,7 @@ pub struct Shell {
     pub(crate) composer_target: Option<Arc<dyn ComposerTarget>>,
     composer: Option<Entity<ComposerView>>,
     /// The chats' prompt cards (U08a), when a source is set.
-    prompt_source: Option<Arc<dyn PromptSource>>,
+    pub(crate) prompt_source: Option<Arc<dyn PromptSource>>,
     prompts: Vec<(String, ChatPrompts)>,
     pub(crate) focus: FocusHandle,
     pub(crate) appearance: Appearance,
@@ -318,6 +318,8 @@ pub struct Shell {
     /// `CLAUDIUS_A11Y_DUMP=<path>` post-frame tree dumper (U22n).
     pub(crate) a11y_dump: crate::a11y_dump::A11yDumpSlot,
     pub(crate) chat: Option<ChatSlot>,
+    /// Split-view secondary pane state (U40).
+    pub(crate) split: crate::split_view::SplitPaneState,
     /// The window's `sessionStorage` and page loads, which its chats
     /// share (U04f).
     tab: WindowTab,
@@ -477,6 +479,19 @@ impl Shell {
         let live_prompts = live_transcripts
             .clone()
             .map(|l| Arc::new(LivePromptSource::new(l)) as Arc<dyn PromptSource>);
+        let split_live_transcripts = data.has_live_chat().then(LiveTranscripts::new);
+        let split_live_composer = split_live_transcripts
+            .clone()
+            .map(|l| Arc::new(LiveComposer::new(l)));
+        let split_live_prompts = split_live_transcripts
+            .clone()
+            .map(|l| Arc::new(LivePromptSource::new(l)) as Arc<dyn PromptSource>);
+        let split = crate::split_view::SplitPaneState {
+            live_transcripts: split_live_transcripts,
+            live_composer: split_live_composer,
+            prompt_source: split_live_prompts,
+            ..Default::default()
+        };
         state.set_focus(store.focus());
         for (id, page) in store.remembered_pages() {
             state.remember_page(&id, page);
@@ -558,6 +573,7 @@ impl Shell {
             pills: Default::default(),
             a11y_dump: crate::a11y_dump::A11yDumpSlot::from_env(),
             chat: None,
+            split,
             tab: WindowTab::new(),
             icons: HashMap::new(),
             store,
@@ -623,6 +639,7 @@ impl Shell {
     pub fn set_prompt_source(&mut self, source: Arc<dyn PromptSource>, cx: &mut Context<Self>) {
         self.prompt_source = Some(source);
         self.prompts.clear();
+        self.split.prompts.clear();
         cx.notify();
     }
 
@@ -691,7 +708,14 @@ impl Shell {
             cx.stop_propagation();
             return;
         }
-        let prompts = self.chat_tab().and_then(|t| self.chat_prompts(&t));
+        let prompts = match self.focused_pane() {
+            crate::split_view::SplitPaneId::Primary => {
+                self.chat_tab().and_then(|t| self.chat_prompts(&t))
+            }
+            crate::split_view::SplitPaneId::Split => self
+                .split_chat_tab()
+                .and_then(|t| self.split_chat_prompts(&t)),
+        };
         if prompts.is_some_and(|p| p.key_down(e, window, cx)) {
             cx.stop_propagation();
         }
@@ -929,6 +953,8 @@ impl Shell {
         self.composer_target = Some(target);
         self.composer = None;
         self.slash.sub = None;
+        self.split.composer = None;
+        self.split.composer_sub = None;
         cx.notify();
     }
 
@@ -1121,11 +1147,18 @@ impl Shell {
             return Vec::new();
         };
         let live = self.live_title(&ws.id);
-        self.state.tab_views_titled(
+        let split_id = self.split_session_id();
+        let mut views = self.state.tab_views_titled(
             self.bound_state(&ws.id),
             live.as_ref().map(|(id, t)| (id.as_str(), t.as_str())),
             self.now_year,
-        )
+        );
+        if let Some(sid) = split_id.as_deref() {
+            for t in &mut views {
+                t.split = t.id == sid;
+            }
+        }
+        views
     }
 
     /// The state, for tests and the screens.
@@ -1180,6 +1213,7 @@ impl Shell {
     /// Back/Forward traverses across documents, U21p6i7).
     fn apply_document_load(&mut self, cx: &mut Context<Self>) {
         self.chat = None;
+        self.split.teardown_chat();
         self.page_gone();
         self.tab.reload();
         crate::workspace_page::document_loaded(self, cx);
@@ -1450,6 +1484,7 @@ impl Shell {
         self.sync_git(cx);
         self.sync_settings(cx);
         self.sync_chat(cx);
+        self.sync_split_chat(cx);
         self.persist_ui();
         cx.notify();
     }
@@ -2012,6 +2047,10 @@ impl Shell {
             slot.chat
                 .observe(move |s, env| s.visibility_changed(hidden, env));
         }
+        if let Some(slot) = &self.split.chat {
+            slot.chat
+                .observe(move |s, env| s.visibility_changed(hidden, env));
+        }
         cx.notify();
     }
 
@@ -2192,8 +2231,7 @@ pub(crate) fn on_actions(
     let el = on!(el, NextTab, |this, cx| this.act(cx, |s| s.cycle_tab(true)));
     let el = on!(el, PrevTab, |this, cx| this.act(cx, |s| s.cycle_tab(false)));
     let el = on!(el, NewTab, |this, cx| this.act(cx, ShellState::new_tab));
-    let el = on!(el, CloseTab, |this, cx| this
-        .act(cx, ShellState::close_active_tab));
+    let el = on!(el, CloseTab, |this, cx| this.close_focused_tab(cx));
     let el = on!(el, ReopenTab, |this, cx| this
         .act(cx, ShellState::reopen_tab));
     let el = on!(el, LastTab, |this, cx| this.act(cx, ShellState::last_tab));
@@ -2281,6 +2319,7 @@ pub(crate) fn on_actions(
         .act(cx, |s| s.navigate(Route::Settings)));
     let el = on!(el, GoBack, |this, cx| this.go_back(cx));
     let el = on!(el, GoForward, |this, cx| this.act(cx, ShellState::forward));
+    let el = on!(el, ToggleSplitChat, |this, cx| this.toggle_split(cx));
     let el = on!(el, CycleFocus, |this, cx| {
         this.state.cycle_focus();
         this.persist_ui();
@@ -2357,6 +2396,7 @@ impl Render for Shell {
         crate::overlays::sync(self, window, cx);
         crate::rail_links::sync(self, cx);
         self.sync_chat_prompts(cx);
+        self.sync_split_views(window, cx);
         crate::chrome::sync(self, window, cx);
         crate::close_all::sync(self, window, cx);
         crate::a11y_dump::sync(self, window, cx);

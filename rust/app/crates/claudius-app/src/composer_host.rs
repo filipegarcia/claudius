@@ -224,13 +224,22 @@ pub(crate) fn sync_composer_host(
 /// session's card, ChatSurface.tsx:3091: here the shown tab's prompt
 /// overlays), and does a window overlay (U10a) hold the keys.
 pub(crate) fn focus_probe(cx: &mut Context<Shell>) -> FocusProbe {
+    focus_probe_for_pane(crate::split_view::SplitPaneId::Primary, cx)
+}
+
+/// Active-pane-gated focus probe (U40): suppresses composer auto-focus when
+/// another pane holds focus or an overlay/permission card is up in this pane.
+pub(crate) fn focus_probe_for_pane(
+    pane: crate::split_view::SplitPaneId,
+    cx: &mut Context<Shell>,
+) -> FocusProbe {
     let shell = cx.entity().downgrade();
     Rc::new(move |_, cx| {
         shell.upgrade().map_or_else(HostFocus::default, |s| {
             let s = s.read(cx);
             HostFocus {
-                permission_up: s.permission_up(cx),
-                overlay_open: s.overlay_kind().is_some(),
+                permission_up: s.permission_up_for_pane(pane, cx),
+                overlay_open: s.overlay_kind().is_some() || !s.is_pane_active(pane),
             }
         })
     })
@@ -378,9 +387,25 @@ impl Shell {
 
     /// Whether the shown chat has a permission card up.
     pub fn permission_up(&self, cx: &gpui_kit::App) -> bool {
-        self.chat_tab()
-            .and_then(|t| self.chat_prompts(&t))
-            .is_some_and(|p| p.overlays.read(cx).permission().is_some())
+        self.permission_up_for_pane(crate::split_view::SplitPaneId::Primary, cx)
+    }
+
+    /// Whether `pane`'s shown chat has a permission card up (U40).
+    pub fn permission_up_for_pane(
+        &self,
+        pane: crate::split_view::SplitPaneId,
+        cx: &gpui_kit::App,
+    ) -> bool {
+        match pane {
+            crate::split_view::SplitPaneId::Primary => self
+                .chat_tab()
+                .and_then(|t| self.chat_prompts(&t))
+                .is_some_and(|p| p.overlays.read(cx).permission().is_some()),
+            crate::split_view::SplitPaneId::Split => self
+                .split_chat_tab()
+                .and_then(|t| self.split_chat_prompts(&t))
+                .is_some_and(|p| p.overlays.read(cx).permission().is_some()),
+        }
     }
 
     /// The seams the composer's slash commands reached, oldest first.

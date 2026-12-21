@@ -10,9 +10,9 @@ use claudius_a11y::{A11yExt as _, FocusScroll as _, PaneExt as _, Pressable as _
 use claudius_gpui_theme::fonts;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, Window, div, px,
+    AnyElement, App, Context, CursorStyle, Div, FontWeight, InteractiveElement as _, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, px,
 };
 
 use gpui_kit::assets::IconName;
@@ -21,6 +21,7 @@ use serde_json::Value;
 use crate::nav::FocusLevel;
 use crate::route::{Route, WorkspacePage};
 use crate::shell::{Shell, focus_label};
+use crate::split_view::{SPLIT_RATIO_STEP, SplitPaneId};
 use crate::tabs::TabView;
 use crate::ui::{Colors, icon};
 
@@ -63,7 +64,11 @@ pub(crate) fn screen(
             page: WorkspacePage::Chat { .. },
             ..
         } => {
-            let chat = with_status_line(this, chat(this, c, window, cx));
+            let chat = if this.split_open() {
+                split_view(this, c, window, cx)
+            } else {
+                with_status_line(this, chat(this, c, window, cx))
+            };
             with_rail(this, chat, cx)
         }
         Route::Workspace {
@@ -621,6 +626,331 @@ pub(crate) fn prompt_ask_layer(this: &Shell) -> Option<AnyElement> {
 /// pill portals itself to `z-[70]` (`deferred(70)`, `PlanOverlay.tsx:44`).
 pub(crate) fn prompt_modal_layer(this: &Shell) -> Option<AnyElement> {
     Some(active_prompts(this)?.overlays.into_any_element())
+}
+
+/// Split-view pane prompts (U40): contained inside the pane.
+fn split_prompts_for_pane(
+    this: &Shell,
+    pane: SplitPaneId,
+) -> Option<claudius_prompts::ChatPrompts> {
+    match pane {
+        SplitPaneId::Primary => active_prompts(this),
+        SplitPaneId::Split => {
+            let tab = this.split_chat_tab()?;
+            if this.state.is_live_chat() && !this.has_split_transcript(&tab) {
+                return None;
+            }
+            this.split_chat_prompts(&tab)
+        }
+    }
+}
+
+/// `ChatPaneHeader.tsx`: slim 28px title bar shown above each chat pane in
+/// split view, carrying the accent top edge when active and the close-split
+/// button on the right pane.
+fn chat_pane_header(
+    pane: SplitPaneId,
+    title: String,
+    active: bool,
+    c: &Colors,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let header_sel = format!("chat-pane-header-{}", pane.as_str());
+    let title_sel = format!("chat-pane-title-{}", pane.as_str());
+    let active_sel = format!("chat-pane-active-{}", pane.as_str());
+    let close_btn = (pane == SplitPaneId::Split).then(|| {
+        div()
+            .id("chat-pane-close")
+            .debug_selector(|| "chat-pane-close".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(20.))
+            .rounded(px(4.))
+            .text_color(c.muted)
+            .hover(|d| d.bg(c.panel_2).text_color(c.foreground))
+            .child(icon(IconName::X, 13., c.muted))
+            .pressable(Role::Button, "Close split view", c.accent)
+            .on_click(cx.listener(|this, _, _, cx| this.close_split(cx)))
+            .a11y()
+    });
+    div()
+        .id(gpui_kit::ElementId::Name(header_sel.clone().into()))
+        .debug_selector(move || header_sel.clone())
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(8.))
+        .h(px(28.))
+        .px(px(12.))
+        .border_b_1()
+        .border_color(c.border)
+        .bg(c.panel)
+        .text_size(px(11.))
+        .when(active, |d| {
+            d.child(
+                div()
+                    .debug_selector(move || active_sel.clone())
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(2.))
+                    .bg(c.accent),
+            )
+        })
+        .child(
+            div()
+                .debug_selector(move || title_sel.clone())
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_family(fonts::MONO)
+                .text_color(if active { c.foreground } else { c.muted })
+                .child(title),
+        )
+        .children(close_btn)
+        .into_any_element()
+}
+
+/// `SplitDivider.tsx`: draggable vertical divider between the two split panes.
+/// Dragging resizes the ratio (clamped `[0.2, 0.8]`), double-click resets to
+/// 0.5, and Left/Right arrow keys nudge by 5% while focused.
+fn split_divider(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
+    let focus = this.split_divider_focus();
+    div()
+        .id("split-divider")
+        .debug_selector(|| "split-divider".into())
+        .role(Role::Splitter)
+        .aria_label("Resize split view")
+        .when_some(focus, |d, f| d.track_focus(&f))
+        .relative()
+        .flex()
+        .flex_none()
+        .items_stretch()
+        .justify_center()
+        .w(px(5.))
+        .h_full()
+        .cursor(CursorStyle::ResizeLeftRight)
+        .hover(|d| d.bg(c.alpha(c.accent, 25.)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                if let Some(f) = this.split_divider_focus() {
+                    window.focus(&f, cx);
+                }
+                if e.click_count >= 2 {
+                    this.reset_split_ratio(cx);
+                } else {
+                    this.start_split_divider_drag(cx);
+                }
+            }),
+        )
+        .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+            let m = e.keystroke.modifiers;
+            if m.platform || m.control || m.alt || m.shift {
+                return;
+            }
+            match e.keystroke.key.as_str() {
+                "left" => {
+                    this.nudge_split_ratio(-SPLIT_RATIO_STEP, cx);
+                    cx.stop_propagation();
+                }
+                "right" => {
+                    this.nudge_split_ratio(SPLIT_RATIO_STEP, cx);
+                    cx.stop_propagation();
+                }
+                _ => {}
+            }
+        }))
+        .child(div().w(px(1.)).h_full().bg(c.border))
+        .a11y()
+        .into_any_element()
+}
+
+/// Title displayed in `ChatPaneHeader` for a session id.
+fn pane_title(this: &Shell, session_id: Option<&str>) -> String {
+    let Some(id) = session_id else {
+        return "New session".into();
+    };
+    if let Some(t) = this.tab_views().into_iter().find(|t| t.id == id) {
+        return t.a11y_name();
+    }
+    crate::tabs::short_id(id)
+}
+
+/// The secondary (right-hand) split pane's chat body: its own transcript,
+/// search bar, inline prompts, and composer.
+fn split_chat(
+    this: &Shell,
+    c: &Colors,
+    _window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let Some(tab_id) = this.split_chat_tab() else {
+        return centered()
+            .child(
+                div()
+                    .debug_selector(|| "split-chat-loading".into())
+                    .text_size(px(13.))
+                    .text_color(c.muted)
+                    .child("Loading session…"),
+            )
+            .into_any_element();
+    };
+    let draws = !this.state.is_live_chat() || this.has_split_transcript(&tab_id);
+    if draws {
+        let transcript = this.split_chat_view(&tab_id);
+        let prompts = this.split_chat_prompts(&tab_id);
+        let composer = this.split_composer().map(|comp| {
+            div()
+                .debug_selector(|| "split-composer-host".into())
+                .child(comp)
+        });
+        return div()
+            .debug_selector(|| "split-chat-session".into())
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .children(prompts.as_ref().map(|p| p.banner.clone()))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .children(crate::overlays::transcript_search_element_for_pane(
+                        this,
+                        SplitPaneId::Split,
+                        cx,
+                    ))
+                    .children(transcript),
+            )
+            .children(prompts.as_ref().map(|p| p.inline.clone()))
+            .children(composer)
+            .into_any_element();
+    }
+    centered()
+        .child(
+            div()
+                .debug_selector(|| "split-chat-booting".into())
+                .text_size(px(13.))
+                .text_color(c.muted)
+                .child("Loading session…"),
+        )
+        .into_any_element()
+}
+
+/// Side-by-side split view container (`ChatSurface.tsx` split layout): primary
+/// pane on the left, draggable `SplitDivider`, and secondary pane on the right.
+/// Each pane has `.relative().overflow_hidden()` to contain its own modals and
+/// toasts.
+fn split_view(
+    this: &Shell,
+    c: &Colors,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let ratio = this.split_ratio() as f32;
+    let focused = this.focused_pane();
+    let primary_active = focused == SplitPaneId::Primary;
+    let split_active = focused == SplitPaneId::Split;
+    let primary_title = pane_title(this, this.chat_tab().as_deref());
+    let split_title = pane_title(this, this.split_chat_tab().as_deref());
+
+    let primary_prompts = split_prompts_for_pane(this, SplitPaneId::Primary);
+    let split_prompts = split_prompts_for_pane(this, SplitPaneId::Split);
+
+    let primary_pane = div()
+        .id("chat-pane-primary")
+        .debug_selector(|| "chat-pane-primary".into())
+        .relative()
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w(gpui_kit::relative(ratio))
+        .min_w_0()
+        .h_full()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| this.focus_pane(SplitPaneId::Primary, cx)),
+        )
+        .child(chat_pane_header(
+            SplitPaneId::Primary,
+            primary_title,
+            primary_active,
+            c,
+            cx,
+        ))
+        .child(with_status_line(this, chat(this, c, window, cx)))
+        .children(primary_prompts.as_ref().map(|p| p.ask_overlay.clone()))
+        .children(
+            primary_active
+                .then(|| crate::overlays::chat_element(this, cx))
+                .flatten(),
+        )
+        .children(primary_prompts.as_ref().map(|p| p.overlays.clone()));
+
+    let secondary_pane = div()
+        .id("split-pane")
+        .debug_selector(|| "split-pane".into())
+        .relative()
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| this.focus_pane(SplitPaneId::Split, cx)),
+        )
+        .child(chat_pane_header(
+            SplitPaneId::Split,
+            split_title,
+            split_active,
+            c,
+            cx,
+        ))
+        .child(split_chat(this, c, window, cx))
+        .children(split_prompts.as_ref().map(|p| p.ask_overlay.clone()))
+        .children(
+            split_active
+                .then(|| crate::overlays::chat_element(this, cx))
+                .flatten(),
+        )
+        .children(split_prompts.as_ref().map(|p| p.overlays.clone()));
+
+    let entity = cx.entity().downgrade();
+    div()
+        .on_children_prepainted(move |bounds, _, cx| {
+            if let (Some(first), Some(last)) = (bounds.first(), bounds.last()) {
+                let left = f32::from(first.origin.x);
+                let right = f32::from(last.origin.x + last.size.width);
+                let width = (right - left).max(0.0);
+                entity
+                    .update(cx, |this, _| this.set_split_area_bounds(left, width))
+                    .ok();
+            }
+        })
+        .id("split-view-area")
+        .debug_selector(|| "split-view-area".into())
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .size_full()
+        .child(primary_pane)
+        .child(split_divider(this, c, cx))
+        .child(secondary_pane)
+        .into_any_element()
 }
 
 fn yes_no(b: bool) -> &'static str {
