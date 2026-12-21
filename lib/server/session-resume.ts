@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import type { PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import { projectRoot } from "./db";
-import { getSessionState, mergeSessionState } from "./sessions-db";
+import { getSessionGoal, getSessionState, mergeSessionState, setSessionGoal } from "./sessions-db";
 import {
   permissionModeRecord,
   pickRecordedPermissionMode,
@@ -318,6 +318,30 @@ export async function carryRewindPermissionMode(sourceId: string, forkId: string
     await mergeSessionState(forkCwd, forkId, permissionModeRecord(mode, at, mode === "default"));
   } catch {
     // The fork exists either way; it just resumes in the workspace default.
+  }
+}
+
+/**
+ * CC 2.1.354 — "[VSCode] Fixed … rewind or fork just after /compact losing
+ * skills and /goal". The engine's `forkSession` restores the skills; Claudius's
+ * native `/goal` is a row in its own DB keyed by session id, so every
+ * `/fork` and rewind dropped it. Copy a still-active goal (set, not ended)
+ * into the fork, under the cwd its resume reads (`Session.start` loads the
+ * goal with `getSessionGoal(this.cwd, id)`). An ended goal isn't carried —
+ * the fork starts without one, as after the banner's ×. Best-effort.
+ */
+export async function carryForkGoal(sourceId: string, forkId: string): Promise<void> {
+  try {
+    const live = sessionManager.get(sourceId);
+    const sourceCwd = live?.cwd ?? (await permissionModeStateCwd(sourceId));
+    if (!sourceCwd) return;
+    const goal = await getSessionGoal(sourceCwd, sourceId);
+    if (!goal.goal || goal.achieved) return;
+    const forkCwd = await permissionModeStateCwd(forkId);
+    if (!forkCwd) return;
+    await setSessionGoal(forkCwd, forkId, goal.goal);
+  } catch {
+    // The fork exists either way; it just starts without the goal.
   }
 }
 

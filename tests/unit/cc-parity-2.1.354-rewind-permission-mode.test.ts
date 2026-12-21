@@ -29,7 +29,7 @@ vi.mock("@/lib/server/session-manager", () => ({
 
 const { openDb } = await import("@/lib/server/db");
 const { encodeProjectDir } = await import("@/lib/server/auto-memory");
-const { getSessionState, mergeSessionState } = await import("@/lib/server/sessions-db");
+const { getSessionGoal, getSessionState, mergeSessionState, setGoalAchieved, setSessionGoal } = await import("@/lib/server/sessions-db");
 const { lastRecordedPermissionModeAt, resumePermissionMode } = await import("@/lib/server/session-resume");
 const { createForkWorktree, forkWorktreeCwd } = await import("@/lib/server/fork-worktrees");
 const { permissionModeRecord } = await import("@/lib/shared/permission-mode-record");
@@ -232,11 +232,37 @@ describe("CC 2.1.354 — rewind keeps the current permission mode", () => {
     expect(await resumePermissionMode(forkId, CWD, "auto")).toBe("auto");
   });
 
-  test("a /fork without upToMessageId writes no mode record", async () => {
+  // CC 2.1.354 — "[VSCode] Fixed plan mode being lost on a rewind or fork":
+  // a plain `/fork` (no upToMessageId) carries the mode too.
+  test("a /fork of a source now in plan keeps plan", async () => {
     writeTranscript(SRC);
     live.set(SRC, { cwd: CWD, getPermissionMode: () => "plan" });
     const forkId = await fork({ sessionId: SRC, dir: CWD });
+    expect(await resumePermissionMode(forkId, CWD, "auto")).toBe("plan");
+  });
+
+  test("a /fork of a source in auto writes no mode record", async () => {
+    writeTranscript(SRC);
+    live.set(SRC, { cwd: CWD, getPermissionMode: () => "auto" });
+    const forkId = await fork({ sessionId: SRC, dir: CWD });
     expect(await getSessionState(CWD, forkId)).not.toHaveProperty("permissionMode");
+  });
+
+  // CC 2.1.354 — "[VSCode] Fixed … rewind or fork just after /compact losing
+  // skills and /goal": Claudius's native goal lives in its own DB row.
+  test("a rewind or /fork carries a still-active goal, not an ended one", async () => {
+    writeTranscript(SRC);
+    live.set(SRC, { cwd: CWD, getPermissionMode: () => "auto" });
+    await setSessionGoal(CWD, SRC, "Ship the billing refactor");
+    const rewound = await fork({ sessionId: SRC, upToMessageId: U1, dir: CWD });
+    expect((await getSessionGoal(CWD, rewound)).goal).toBe("Ship the billing refactor");
+    const forked = await fork({ sessionId: SRC, dir: CWD });
+    expect((await getSessionGoal(CWD, forked)).achieved).toBe(false);
+    expect((await getSessionGoal(CWD, forked)).goal).toBe("Ship the billing refactor");
+
+    await setGoalAchieved(CWD, SRC, "done");
+    const afterEnd = await fork({ sessionId: SRC, dir: CWD });
+    expect((await getSessionGoal(CWD, afterEnd)).goal).toBeNull();
   });
 
   test("a source with no readable mode (mock without getPermissionMode) still forks", async () => {
