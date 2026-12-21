@@ -1014,30 +1014,34 @@ impl Render for SessionsScreen {
             .size_full()
             .overflow_hidden()
             .text_color(c.foreground)
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
-                if let Some(l) = this.list_mut() {
-                    l.move_selection(true);
-                    cx.notify();
-                }
-            }))
-            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| {
-                if let Some(l) = this.list_mut() {
-                    l.move_selection(false);
-                    cx.notify();
-                }
-            }))
-            .on_action(cx.listener(|this, _: &SelectFirst, _, cx| {
-                if let Some(l) = this.list_mut() {
-                    l.select_edge(false);
-                    cx.notify();
-                }
-            }))
-            .on_action(cx.listener(|this, _: &SelectLast, _, cx| {
-                if let Some(l) = this.list_mut() {
-                    l.select_edge(true);
-                    cx.notify();
-                }
-            }))
+            // List navigation would consume arrows and Home/End before
+            // the detail page's focused scroller sees the key event.
+            .when(matches!(self.page, Page::List(_)), |page| {
+                page.on_action(cx.listener(|this, _: &SelectNext, _, cx| {
+                    if let Some(l) = this.list_mut() {
+                        l.move_selection(true);
+                        cx.notify();
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &SelectPrev, _, cx| {
+                    if let Some(l) = this.list_mut() {
+                        l.move_selection(false);
+                        cx.notify();
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &SelectFirst, _, cx| {
+                    if let Some(l) = this.list_mut() {
+                        l.select_edge(false);
+                        cx.notify();
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &SelectLast, _, cx| {
+                    if let Some(l) = this.list_mut() {
+                        l.select_edge(true);
+                        cx.notify();
+                    }
+                }))
+            })
             .on_action(cx.listener(|this, _: &OpenSelected, _, cx| this.on_enter(cx)))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.on_dismiss(window, cx)))
             .on_action(
@@ -2011,7 +2015,9 @@ impl SessionsScreen {
                     .flex_1()
                     .min_h_0()
                     .when(raw, |d| d.overflow_y_scroll())
-                    .child(body),
+                    .child(body)
+                    .a11y()
+                    .keyboard_scroll(c.accent),
             )
             .into_any_element()
     }
@@ -2521,6 +2527,8 @@ impl SessionsScreen {
                     .bg(c.panel_2)
                     .font_family(fonts::MONO)
                     .child(input.clone())
+                    .a11y()
+                    .keyboard_scroll(c.accent)
                     .into_any_element(),
                 40.,
             ),

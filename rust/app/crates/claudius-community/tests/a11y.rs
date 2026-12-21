@@ -1398,6 +1398,49 @@ fn tab_scrolls_the_focused_member_into_the_members_list() {
     assert_eq!(ui.peer().as_deref(), Some("member-39"));
 }
 
+#[test]
+fn only_overflowing_dm_threads_without_controls_take_tab_and_scroll() {
+    for (count, body, stop) in [
+        (1, "hi", false),
+        (20, "https://example.org", false),
+        (20, "hi", true),
+    ] {
+        let app = &mut app();
+        let data = FixtureCommunityData::demo_at(NOW);
+        data.set_dms(
+            (0..count)
+                .map(|i| {
+                    claudius_community::fixture::dm(
+                        &format!("x{i}"),
+                        "grace",
+                        "linus",
+                        body,
+                        NOW - 100_000. + i as f64,
+                    )
+                })
+                .collect(),
+        );
+        let mut ui = open(app, data, local(Some(Consent::Yes), Some("linus")));
+        ui.cx.simulate_resize(size(px(1100.), px(400.)));
+        ui.click("community-dm-conv-grace");
+        assert_eq!(
+            ui.find("community-dm-messages").focusable(),
+            stop,
+            "{count} {body}"
+        );
+        if stop {
+            ui.click("community-dm-composer");
+            ui.press("shift-tab");
+            let last = |ui: &mut Ui| ui.cx.debug_bounds("community-dm-x19").unwrap().top();
+            let start = last(&mut ui);
+            ui.press("up");
+            assert_eq!(last(&mut ui), start + px(40.));
+            ui.press("down");
+            assert_eq!(last(&mut ui), start);
+        }
+    }
+}
+
 /// The DM thread (DMThread.tsx:105), which follows its bottom as the
 /// channel's list does: "Load older" at its top comes into view when
 /// Shift-Tab reaches it, and the thread doesn't pull it back out.
@@ -1421,6 +1464,7 @@ fn tab_scrolls_the_focused_control_into_the_dm_thread() {
     ui.cx.simulate_resize(size(px(1100.), px(400.)));
     ui.click("community-dm-conv-grace");
     let area = ui.find("community-dm-messages").bounds.unwrap();
+    assert!(!ui.find("community-dm-messages").focusable());
     let older = ui.find("community-dm-load-older").bounds.unwrap();
     assert!(
         older.bottom() < area.top(),

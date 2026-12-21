@@ -327,7 +327,8 @@ impl CommunityScreen {
             // As the channel's list (U22k2, U22k2a): a control Tab focuses
             // is scrolled into view, a `scroll` event the stick reads too.
             .scroll_focus_into_view(&self.dm_scroll)
-            .child(self.dm_stick.content(content));
+            .child(self.dm_stick.content(content))
+            .keyboard_scroll(self.theme);
         self.dm_stick.list(&self.dm_scroll, list)
     }
 

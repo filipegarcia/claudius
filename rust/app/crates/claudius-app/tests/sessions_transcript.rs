@@ -256,6 +256,7 @@ fn the_markdown_style_is_the_chats() {
 mod screen {
     use std::sync::Arc;
 
+    use claudius_a11y::{Role, probe};
     use claudius_app::data::ShellData;
     use claudius_app::fixture::FixtureShellData;
     use claudius_app::route::{Route, WorkspacePage};
@@ -657,6 +658,7 @@ mod screen {
     /// input stops at 240 px and scrolls in its box.
     #[test]
     fn a_long_tool_input_scrolls_in_its_box() {
+        probe::enable();
         let mut app = app(ThemeName::Dark);
         let input: serde_json::Map<String, Value> = (0..60)
             .map(|i| (format!("key_{i:02}"), json!(format!("value {i}"))))
@@ -669,6 +671,12 @@ mod screen {
         ui.click("transcript-details-0-0");
         let b = ui.bounds("transcript-tool-input-0-0");
         assert_eq!(b.size.height, px(240.));
+        let input = ui
+            .cx
+            .update(|window, _| probe::find(window, "tool-input-a-0-0"))
+            .unwrap();
+        assert_eq!(input.role(), Some(Role::Group));
+        assert!(input.focusable());
     }
 
     /// `SystemPill.tsx:386-452`: the divider's summary opens with the
@@ -699,6 +707,43 @@ mod screen {
                 "message": {"role": "assistant", "content": [{"type": "text", "text": reply(i)}]}}));
         }
         json!({ "messages": messages })
+    }
+
+    #[test]
+    fn only_overflowing_raw_transcripts_take_tab_and_scroll_by_arrow() {
+        probe::enable();
+        let mut app = app(ThemeName::Dark);
+        let mut ui = open(
+            &mut app,
+            ThemeName::Dark,
+            data_with(turns(12, |_| "OK".into())),
+        );
+        let body = |ui: &mut Ui| {
+            ui.cx
+                .update(|window, _| probe::find(window, "session-body"))
+                .unwrap()
+        };
+        ui.click("session-raw");
+        assert!(!body(&mut ui).focusable());
+        ui.cx.simulate_resize(size(px(1440.), px(350.)));
+        ui.settle();
+        assert!(body(&mut ui).focusable());
+        let before = ui.bounds("session-raw-text").top();
+        // Walk backwards through the shell's Tab order until ArrowDown
+        // moves the transcript itself, independent of the shell controls.
+        ui.cx.update(|window, cx| window.blur(cx));
+        for _ in 0..20 {
+            ui.cx.update(|window, cx| window.focus_prev(cx));
+            ui.settle();
+            ui.cx.simulate_keystrokes("down");
+            ui.settle();
+            if ui.bounds("session-raw-text").top() != before {
+                break;
+            }
+        }
+        assert_eq!(ui.bounds("session-raw-text").top(), before - px(40.));
+        ui.click("session-raw");
+        assert!(!body(&mut ui).focusable());
     }
 
     /// The chat's fold (U00a, native): a reply past 4 KB shows its head and
