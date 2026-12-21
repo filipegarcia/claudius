@@ -38,6 +38,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { projectRoot } from "./db";
+import { findTranscriptDirProblem, transcriptDirProblemNotice } from "./transcript-dir-check";
 import { encodeProjectDir } from "./auto-memory";
 import { AsyncQueue } from "./async-queue";
 import { notificationBus } from "./notification-bus";
@@ -3844,6 +3845,7 @@ export class Session {
     // --resume <id>`) trigger a resync that broadcasts new turns to all
     // open browser tabs without a manual refresh.
     this.startJsonlWatcher();
+    this.warnIfTranscriptDirBroken();
     // Auto-drain any items that were sitting in the queue when the server
     // came back up (or when this session was reaped while idle and is now
     // being revived). The whole point of moving the queue server-side: even
@@ -3866,6 +3868,34 @@ export class Session {
    */
   private drainQueueOnStart(): Promise<void> {
     return this.flushQueueIfIdle({ unlessHeld: true });
+  }
+
+  /**
+   * CC 2.1.354 parity — a broken link or a file where this project's
+   * transcript folder should be (under ~/.claude/projects) stops every save
+   * silently; the SDK only reports full-disk failures, at exit, without a
+   * path. Check once per Session and warn, naming the entry.
+   */
+  private transcriptDirChecked = false;
+  private warnIfTranscriptDirBroken(): void {
+    if (this.transcriptDirChecked) return;
+    this.transcriptDirChecked = true;
+    void findTranscriptDirProblem(projectRoot(this.cwd), pathJoin(homedir(), ".claude"))
+      .then((problem) => {
+        if (!problem) return;
+        this.broadcast({
+          type: "sdk",
+          message: {
+            type: "system",
+            subtype: "informational",
+            level: "warning",
+            content: transcriptDirProblemNotice(problem),
+            uuid: `transcript-dir-${this.id}`,
+            session_id: this.id,
+          } as unknown as SDKMessage,
+        });
+      })
+      .catch(() => {});
   }
 
   private startJsonlWatcher(): void {
