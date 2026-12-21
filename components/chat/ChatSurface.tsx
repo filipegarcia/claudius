@@ -30,6 +30,8 @@ import { ModelChatCommandNoticePanel } from "@/components/chat/ModelChatCommandN
 import { AdvisorDisabledNoticePanel } from "@/components/chat/AdvisorDisabledNoticePanel";
 import { ClearedFromBanner } from "@/components/chat/ClearedFromBanner";
 import { SkippedSessionNotice } from "@/components/chat/SkippedSessionNotice";
+import { OpenElsewhereNotice } from "@/components/chat/OpenElsewhereNotice";
+import { MemoryIndexLimitNotice } from "@/components/chat/MemoryIndexLimitNotice";
 import { PromptInput } from "@/components/chat/PromptInput";
 import { PermissionPrompt } from "@/components/chat/PermissionPrompt";
 import { McpElicitationPrompt } from "@/components/chat/McpElicitationPrompt";
@@ -3584,6 +3586,8 @@ export default function ChatSurface({
           onOpenAnyway={session.openSkippedBootSession}
           onDismiss={session.dismissSkippedBootSession}
         />
+        <OpenElsewhereNotice info={session.openElsewhereNotice} onDismiss={session.dismissOpenElsewhere} />
+        <MemoryIndexLimitNotice workspaceId={activeWorkspaceId} sessionId={session.sessionId} />
         {/* CC 2.1.191: "/rewind after /clear" — shows only in a fresh session
             that was created by /clear or the header Clear button. The user
             can click Rewind to navigate back, or × to stay in the new

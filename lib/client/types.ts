@@ -25,6 +25,7 @@ import type { SearchFound } from "@/lib/shared/search-found";
 import type { SpinnerVerbs } from "@/lib/shared/spinner-verbs";
 import type { CwdMarker } from "@/lib/client/link-cwd";
 import type { ApiRetryState } from "@/lib/client/api-retry";
+import type { OpenElsewhereInfo } from "@/lib/shared/open-elsewhere";
 
 /**
  * Connection health of the per-session SSE stream, as seen by one tab.
@@ -968,6 +969,12 @@ export type ChatState = {
    * previous load that resumed it never finished (crash or freeze loop).
    */
   skippedBootSession: string | null;
+  /**
+   * CC 2.1.354 — the bound session was resumed while still open in another
+   * process (from the resume POST's `openElsewhere`). Null otherwise.
+   */
+  openElsewhereNotice: OpenElsewhereInfo | null;
+  dismissOpenElsewhere: () => void;
   /**
    * Account-switcher profile this session is actually running under, from the
    * `ready` event. Null when no account profile is configured.
