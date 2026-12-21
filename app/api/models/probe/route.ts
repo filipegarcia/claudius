@@ -60,6 +60,16 @@ export const PROBE_CANDIDATES: ProbeCandidate[] = [
       "Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.",
   },
   {
+    // Claude Code 2.1.354 — Opus 5.6 is the new default Opus on Google Cloud's
+    // Agent Platform (Vertex), which is where `fastMode` now runs fast on it.
+    // Pinned so `/model claude-opus-5-6` has a row; probing just reports
+    // unavailable on accounts without access. Deliberately no price or
+    // context-window claim: the SDK publishes neither.
+    value: "claude-opus-5-6",
+    displayName: "Opus 5.6",
+    description: "Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks.",
+  },
+  {
     // Claude Code 2.1.280 made Opus 5.5 the new default Opus model
     // (1M context, $4/$20 per Mtok). Same treatment as the 2.1.257 Fable
     // 5.1 pin: probing just reports unavailable on accounts without access.

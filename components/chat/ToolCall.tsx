@@ -18,7 +18,7 @@ import { splitPathForTruncation } from "@/lib/shared/truncate-path";
 import { toolInputMatches, toolInputTextFields, toolInputTextKeys } from "@/lib/shared/tool-input-search";
 import type { TaskResourceLink } from "@/lib/shared/events";
 import { webFetchOutcome, type WebFetchStatus } from "@/lib/shared/web-fetch-outcome";
-import { SEARCH_FOUND_PREVIEW, searchFoundLabel, type SearchFound } from "@/lib/shared/search-found";
+import { SEARCH_FOUND_PREVIEW, searchFoundLabel, searchStoppedNote, type SearchFound } from "@/lib/shared/search-found";
 import { useChatPane } from "@/lib/client/chat-pane";
 import { isSkillBackgroundAck } from "@/lib/client/task-status";
 import { stripAnsi } from "@/lib/shared/hook-ask";
@@ -241,6 +241,8 @@ export function ToolCall({
   // structured output, so it never depends on the result text's layout.
   const found = (name === "Grep" || name === "Glob") && status === "ok" ? result?.found : undefined;
   const foundLabel = found ? searchFoundLabel(name, found) : null;
+  // SDK 0.3.354 — a new message cut the search short (`stoppedByMessage`).
+  const foundStoppedNote = found ? searchStoppedNote(found) : null;
   const [showAllFound, setShowAllFound] = useState(false);
   const fileTarget = pathFromToolInput(input);
   // When the tool operates on a file inside the active workspace, link its
@@ -458,6 +460,15 @@ export function ToolCall({
               title={name === "Glob" ? "Files matching the pattern" : "What this search found"}
             >
               {foundLabel}
+            </span>
+          )}
+          {foundStoppedNote && (
+            <span
+              data-testid="tool-call-found-stopped"
+              className="text-[10px] text-amber-400"
+              title="A new message stopped this search early, so more matches may exist"
+            >
+              {foundStoppedNote}
             </span>
           )}
           {status === "ok" && !fetchOutcome && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />}
