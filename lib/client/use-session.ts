@@ -5759,6 +5759,7 @@ export function useSession(opts?: {
       // user sees the same brief "Starting" state they'd see during boot
       // refresh — strictly an improvement over the broken empty-until-
       // reload behaviour.
+      let elsewhere: OpenElsewhereInfo | null = null;
       try {
         const res = await fetch("/api/sessions", {
           method: "POST",
@@ -5774,11 +5775,11 @@ export function useSession(opts?: {
           });
         }
         // The id is already known; the reply is read only for CC 2.1.354's
-        // `openElsewhere` (the conversation is still open in another process).
+        // `openElsewhere` (the conversation is still open in another process),
+        // applied below once this switch is known to still be current.
         if (res.ok) {
           const reply = (await res.json().catch(() => null)) as { openElsewhere?: unknown } | null;
-          const info = parseOpenElsewhere(reply?.openElsewhere);
-          setOpenElsewhere(info ? { sessionId: id, info } : null);
+          elsewhere = parseOpenElsewhere(reply?.openElsewhere);
         }
       } catch (err) {
         if (process.env.NEXT_PUBLIC_CLAUDIUS_DEBUG_SESSIONS) {
@@ -5796,6 +5797,7 @@ export function useSession(opts?: {
       // and will run its own bindToSession when its await resolves.
       // Continuing here would clobber it.
       if (switchGenRef.current !== gen) return;
+      setOpenElsewhere(elsewhere ? { sessionId: id, info: elsewhere } : null);
       bindToSession(id);
       void refreshSessions();
     },

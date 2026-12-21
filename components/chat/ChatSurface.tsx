@@ -3136,6 +3136,7 @@ export default function ChatSurface({
         <StatusOverlay
           sessionId={session.sessionId}
           cwd={session.cwd}
+          workspaceId={activeWorkspaceId}
           model={session.model}
           permissionMode={session.permissionMode}
           ready={session.ready}

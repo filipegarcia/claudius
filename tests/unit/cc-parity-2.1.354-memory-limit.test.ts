@@ -189,6 +189,13 @@ describe("memory problem in the config-file list (CC 2.1.354)", () => {
     expect(await isAutoMemoryEnabledFor(project, env)).toBe(true);
   });
 
+  test("skipped when autoMemoryDirectory moves memory elsewhere (the default MEMORY.md isn't loaded)", async () => {
+    mkdirSync(join(project, ".claude"), { recursive: true });
+    writeFileSync(join(project, ".claude", "settings.local.json"), JSON.stringify({ autoMemoryDirectory: "/tmp/elsewhere" }));
+    expect(await isAutoMemoryEnabledFor(project, env)).toBe(true);
+    expect(await memoryIndexProblem(ws(), env)).toBeNull();
+  });
+
   test("skipped when CLAUDE_CODE_DISABLE_AUTO_MEMORY is set", async () => {
     const off = { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
     expect(await isAutoMemoryEnabledFor(project, off)).toBe(false);

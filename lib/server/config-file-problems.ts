@@ -4,7 +4,7 @@ import { keybindingsPath, readKeybindings } from "./keybindings";
 import { engineEnv } from "./engine-env";
 import { otelEndpointNotices } from "@/lib/shared/telemetry-env";
 import { memoryIndexLimitReason, memoryIndexLoadStatus } from "./auto-memory";
-import { isAutoMemoryEnabledFor } from "./auto-memory-enabled";
+import { autoMemoryChecksApply } from "./auto-memory-enabled";
 
 /**
  * CC 2.1.327 parity — "Added a list in /status of broken agent, skill,
@@ -68,7 +68,7 @@ export async function memoryIndexProblem(
 ): Promise<ConfigFileProblem | null> {
   if ((ws.kind ?? "project") !== "project") return null;
   try {
-    if (!(await isAutoMemoryEnabledFor(ws.rootPath, env))) return null;
+    if (!(await autoMemoryChecksApply(ws.rootPath, env))) return null;
     const status = await memoryIndexLoadStatus(ws.rootPath);
     const reason = memoryIndexLimitReason(status);
     if (!status || !reason) return null;

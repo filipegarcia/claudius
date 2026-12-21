@@ -41,7 +41,7 @@ export function openElsewhereWhere(entrypoint: string | null): string {
 export function openElsewhereNotice(info: OpenElsewhereInfo): string {
   return (
     `This conversation is still open in ${openElsewhereWhere(info.entrypoint)} (pid ${info.pid}). ` +
-    "The two can't see each other's work — close one before continuing, or replies may interleave."
+    "Claude in each copy won't see the other's turns — close one before continuing, or replies may interleave."
   );
 }
 

@@ -6,7 +6,7 @@ import { listSkills } from "./skills";
 import { listDbAgents } from "./db-agents";
 import { assertWithin, PathInjectionError } from "./safe-path";
 import { listAutoMemory, readMemoryFile } from "./auto-memory";
-import { isAutoMemoryEnabledFor } from "./auto-memory-enabled";
+import { autoMemoryChecksApply } from "./auto-memory-enabled";
 import { findSlashCommand } from "@/lib/shared/slash-commands";
 import {
   findStalePromptPatterns,
@@ -125,7 +125,7 @@ async function commandBasenames(dir: string): Promise<string[]> {
  */
 async function listMemorySources(cwd: string): Promise<{ name: string; body: string }[]> {
   try {
-    if (!(await isAutoMemoryEnabledFor(cwd))) return [];
+    if (!(await autoMemoryChecksApply(cwd))) return [];
     const out: { name: string; body: string }[] = [];
     for (const f of await listAutoMemory(cwd)) {
       try {

@@ -142,6 +142,9 @@ export function usePermissions(cwd: string | null) {
    */
   const updateRules = useCallback(
     async (scope: Scope, kind: RuleKind, next: string[], delta?: { add?: string[]; remove?: string[] }) => {
+      // Still loading the workspace: a save now would go to the server's
+      // own folder (the CC 2.1.354 bug), so drop it.
+      if (cwd == null) return;
       // Optimistic local update. We patch onto the latest `rules` via the
       // functional setter so the closure doesn't capture a stale snapshot
       // when called twice in rapid succession.
@@ -163,7 +166,7 @@ export function usePermissions(cwd: string | null) {
         setRules((prev) => ({ ...prev, [scope]: { ...prev[scope], [kind]: merged } }));
       }
     },
-    [settle, cwdBody],
+    [settle, cwd, cwdBody],
   );
 
   // CC 2.1.257 parity — same optimistic-update / rollback-on-failure shape
@@ -171,6 +174,9 @@ export function usePermissions(cwd: string | null) {
   // boolean rather than a rule-kind array.
   const updateBlockReadsOutsideWorkingDirectories = useCallback(
     async (scope: Scope, next: boolean) => {
+      // Still loading the workspace: a save now would go to the server's
+      // own folder (the CC 2.1.354 bug), so drop it.
+      if (cwd == null) return;
       setRules((prev) => ({ ...prev, [scope]: { ...prev[scope], blockReadsOutsideWorkingDirectories: next } }));
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
@@ -179,12 +185,15 @@ export function usePermissions(cwd: string | null) {
       });
       await settle(res);
     },
-    [settle, cwdBody],
+    [settle, cwd, cwdBody],
   );
 
   // SDK 0.3.314 — write-side twin of the reads toggle above.
   const updateBlockWritesOutsideWorkingDirectories = useCallback(
     async (scope: Scope, next: boolean) => {
+      // Still loading the workspace: a save now would go to the server's
+      // own folder (the CC 2.1.354 bug), so drop it.
+      if (cwd == null) return;
       setRules((prev) => ({ ...prev, [scope]: { ...prev[scope], blockWritesOutsideWorkingDirectories: next } }));
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
@@ -193,7 +202,7 @@ export function usePermissions(cwd: string | null) {
       });
       await settle(res);
     },
-    [settle, cwdBody],
+    [settle, cwd, cwdBody],
   );
 
   // CC 2.1.319 — `permissions.denyInsteadOfPrompting`. Scope hardcoded to
@@ -201,6 +210,9 @@ export function usePermissions(cwd: string | null) {
   // `updateAutoMode` is user-only).
   const updateDenyInsteadOfPrompting = useCallback(
     async (next: boolean) => {
+      // Still loading the workspace: a save now would go to the server's
+      // own folder (the CC 2.1.354 bug), so drop it.
+      if (cwd == null) return;
       setRules((prev) => ({ ...prev, user: { ...prev.user, denyInsteadOfPrompting: next } }));
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
@@ -209,7 +221,7 @@ export function usePermissions(cwd: string | null) {
       });
       await settle(res);
     },
-    [settle, cwdBody],
+    [settle, cwd, cwdBody],
   );
 
   return {
