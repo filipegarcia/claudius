@@ -28,7 +28,7 @@ import {
   isCustomAdvisor,
   prettyModelName,
 } from "@/lib/shared/advisor";
-import { findModelEntry } from "@/lib/shared/model-id";
+import { findModelEntry, isRepickOfCurrentModel } from "@/lib/shared/model-id";
 import { filterModels, needsModelSearch } from "@/lib/shared/model-picker-filter";
 import { OPUS48_FAST_MIGRATE_HINT, fastModeLabel, opus48FastDeprecationText } from "@/lib/shared/fast-mode";
 
@@ -491,7 +491,11 @@ export function ModelPicker({
                   // a tagged or pinned spelling of the current model (an
                   // `opus[1m]` session checks the `opus` row), so re-picking
                   // it would overwrite that saved value. Just close instead.
-                  onClick={() => (isCurrent ? onClose() : onPickModel(m.value))}
+                  onClick={() =>
+                    isCurrent && isRepickOfCurrentModel(m.value, currentModel)
+                      ? onClose()
+                      : onPickModel(m.value)
+                  }
                   className={cn(
                     "flex w-full items-start gap-2 px-3 py-2 text-left transition",
                     // CSS-only hover style — JS-managed "focused" state used
