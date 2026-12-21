@@ -53,11 +53,22 @@ describe("pinned Sonnet 5.6 probe row", () => {
 });
 
 describe("advisor pairing with 5.6 ids", () => {
-  test("a 5.6 advisor is not flagged as refused for a known executor", () => {
-    for (const exec of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "claude-opus-4-8", "claude-fable-5-2"]) {
+  test("a 5.6 advisor is accepted wherever its 5.5 predecessor is", () => {
+    for (const exec of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "claude-opus-4-8", "claude-fable-5"]) {
       expect(advisorPairingRejected(exec, "claude-opus-5-6")).toBe(false);
+    }
+    for (const exec of ["claude-sonnet-5-5", "claude-haiku-4-5", "claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-6"]) {
       expect(advisorPairingRejected(exec, "claude-sonnet-5-6")).toBe(false);
     }
+  });
+
+  test("the Fable/Mythos 5.1+ executors still refuse them (they accept only each other)", () => {
+    for (const exec of ["claude-fable-5-2", "claude-fable-5-1", "claude-mythos-5-2"]) {
+      expect(advisorPairingRejected(exec, "claude-opus-5-6")).toBe(true);
+      expect(advisorPairingRejected(exec, "claude-sonnet-5-6")).toBe(true);
+    }
+    // Sonnet 5.6 never advises an Opus 5.5 session, like Sonnet 5.5.
+    expect(advisorPairingRejected("claude-opus-5-5", "claude-sonnet-5-6")).toBe(true);
   });
 
   test("a 5.6 executor flags nothing (its pairings aren't published)", () => {
@@ -65,9 +76,10 @@ describe("advisor pairing with 5.6 ids", () => {
     expect(advisorPairingRejected("claude-sonnet-5-6", "claude-opus-4-8")).toBe(false);
   });
 
-  test("known refusals still apply, including older ids left out of a row", () => {
+  test("known refusals still apply, including older ids outside the table", () => {
     expect(advisorPairingRejected("claude-opus-5-5", "claude-opus-4-8")).toBe(true);
     expect(advisorPairingRejected("claude-opus-4-7", "claude-opus-4-6")).toBe(true);
+    expect(advisorPairingRejected("claude-opus-5-5", "claude-opus-4-5-20251101")).toBe(true);
     expect(advisorPairingRejected("claude-fable-5-2", "claude-opus-5-5")).toBe(true);
   });
 });

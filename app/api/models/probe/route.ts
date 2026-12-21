@@ -70,13 +70,13 @@ export const PROBE_CANDIDATES: ProbeCandidate[] = [
     description: "Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks; 1M context.",
   },
   {
-    // Claude Code 2.1.280 made Opus 5.5 the new default Opus model
-    // (1M context, $4/$20 per Mtok). Same treatment as the 2.1.257 Fable
-    // 5.1 pin: probing just reports unavailable on accounts without access.
+    // Claude Code 2.1.280 made Opus 5.5 the default Opus model (1M context,
+    // $4/$20 per Mtok); prior generation since 2.1.354 (Opus 5.6). Probing
+    // just reports unavailable on accounts without access.
     value: "claude-opus-5-5",
     displayName: "Opus 5.5",
     description:
-      "Pinned to Opus 5.5. Deepest reasoning on complex, long-horizon tasks; 1M context.",
+      "Pinned to Opus 5.5 (prior generation). Deepest reasoning on complex, long-horizon tasks; 1M context.",
   },
   {
     // Claude Code 2.1.219 — Opus 5 (prior generation to 5.5). Pinned so users
@@ -110,11 +110,12 @@ export const PROBE_CANDIDATES: ProbeCandidate[] = [
     description: "Pinned to Sonnet 5.6. Balanced speed and quality; 1M context.",
   },
   {
-    // Claude Code 2.1.284 made Sonnet 5.5 the default Sonnet ($2/$10 per Mtok).
+    // Claude Code 2.1.284 made Sonnet 5.5 the default Sonnet ($2/$10 per
+    // Mtok); prior generation since 2.1.354 (Sonnet 5.6).
     value: "claude-sonnet-5-5",
     displayName: "Sonnet 5.5",
     description:
-      "Pinned to Sonnet 5.5. Balanced speed and quality; supports adaptive thinking + xhigh effort.",
+      "Pinned to Sonnet 5.5 (prior generation). Balanced speed and quality; supports adaptive thinking + xhigh effort.",
   },
   {
     value: "claude-sonnet-5",
