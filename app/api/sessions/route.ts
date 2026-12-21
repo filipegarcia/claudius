@@ -185,14 +185,6 @@ export async function POST(req: Request) {
       ? await resumeAgent(body.resume, body.agent, agent)
       : agent;
 
-  // Surface the underlying error to the renderer. Without this, an
-  // unhandled throw in Session construction / start (DB, SDK spawn,
-  // account-profile provisioning, …) bubbles to Next as a bare 500 with
-  // no body — the toast shows "create session failed: 500" and the
-  // packaged build's child-process stderr goes to /dev/null when launched
-  // from Finder. Returning `{ error, name }` makes the cause visible
-  // in-app and to anyone curling the endpoint directly.
-  let session;
   // CC 2.1.354 — notice when the conversation is still open in another
   // process (a terminal `claude`, the desktop app, another Claudius). Asked
   // before spawning, and only when this server isn't already hosting it, or
@@ -202,6 +194,14 @@ export async function POST(req: Request) {
       ? await findSessionOpenElsewhere(body.resume).catch(() => null)
       : null;
 
+  // Surface the underlying error to the renderer. Without this, an
+  // unhandled throw in Session construction / start (DB, SDK spawn,
+  // account-profile provisioning, …) bubbles to Next as a bare 500 with
+  // no body — the toast shows "create session failed: 500" and the
+  // packaged build's child-process stderr goes to /dev/null when launched
+  // from Finder. Returning `{ error, name }` makes the cause visible
+  // in-app and to anyone curling the endpoint directly.
+  let session;
   try {
     session = await sessionManager.create({
       cwd,

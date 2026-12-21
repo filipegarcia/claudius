@@ -125,6 +125,10 @@ function doctorReport() {
 
 test.beforeEach(async ({ page }) => {
   await activateClaudiusWorkspace(page);
+  // /status picks the session's own MEMORY.md problem by workspace id, so
+  // "this project's" problem carries the active workspace's real id.
+  const { activeId } = (await page.request.get("/api/workspaces").then((r) => r.json())) as { activeId: string | null };
+  if (activeId) PROBLEMS[0].workspace.id = activeId;
 });
 
 test("/status shows this project's MEMORY.md load-limit line", async ({ page }) => {

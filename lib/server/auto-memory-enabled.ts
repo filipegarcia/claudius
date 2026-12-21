@@ -35,3 +35,30 @@ export async function isAutoMemoryEnabledFor(
   const local = scopes.find((s) => s.scope === "local")?.settings as Record<string, unknown> | undefined;
   return effectiveAutoMemory("local", scopes, local?.autoMemoryEnabled);
 }
+
+/**
+ * Whether the CC 2.1.354 memory checks (the MEMORY.md load-limit problem and
+ * the prompt audit's `memory` source) should read this project's memories:
+ * auto memory is on AND no settings scope moves it with
+ * `autoMemoryDirectory`. Claudius reads memories from the default
+ * `~/.claude/projects/<cwd>/memory` (`autoMemoryDir`); with a custom
+ * directory the engine loads a different MEMORY.md, so a warning about the
+ * default one would be about a file that isn't loaded. Skipped rather than
+ * guessed.
+ */
+export async function autoMemoryChecksApply(
+  projectCwd: string,
+  env?: Record<string, string | undefined>,
+): Promise<boolean> {
+  if (!(await isAutoMemoryEnabledFor(projectCwd, env))) return false;
+  for (const scope of ["user", "project", "local"] as const) {
+    let dir: unknown;
+    try {
+      dir = ((await readSettings(scope, projectCwd)) as Record<string, unknown>).autoMemoryDirectory;
+    } catch {
+      continue;
+    }
+    if (typeof dir === "string" && dir.trim()) return false;
+  }
+  return true;
+}

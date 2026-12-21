@@ -5050,8 +5050,9 @@ export class Session {
           "Report that the user's stated session goal has ended. Call it with " +
             "outcome \"achieved\" when the goal is genuinely complete — never for partial " +
             "progress or intermediate steps. If the user wrote a limit into the goal " +
-            "itself (e.g. \"… or stop after 20 turns\", \"… within 30 minutes\") and only " +
-            "that limit ended it without the objective being met, call it with outcome " +
+            "itself (e.g. \"… or stop after 20 turns\") and only that limit ended it " +
+            "without the objective being met — and you can tell from the conversation " +
+            "that it has passed — call it with outcome " +
             "\"limit_reached\" instead. Don't use limit_reached for being blocked or " +
             "giving up — only for a limit the user wrote. Calling it closes the goal in the UI.",
           {
