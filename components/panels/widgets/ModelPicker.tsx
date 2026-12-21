@@ -485,7 +485,13 @@ export function ModelPicker({
                   aria-selected={isCurrent}
                   data-testid="model-picker-option"
                   data-model={m.value}
-                  onClick={() => onPickModel(m.value)}
+                  // CC 2.1.354 — "Fixed /model replacing a saved alias such as
+                  // `sonnet` or `opus[1m]` with a fixed model ID when you
+                  // pressed Enter on its row". The checked row can stand for
+                  // a tagged or pinned spelling of the current model (an
+                  // `opus[1m]` session checks the `opus` row), so re-picking
+                  // it would overwrite that saved value. Just close instead.
+                  onClick={() => (isCurrent ? onClose() : onPickModel(m.value))}
                   className={cn(
                     "flex w-full items-start gap-2 px-3 py-2 text-left transition",
                     // CSS-only hover style — JS-managed "focused" state used
