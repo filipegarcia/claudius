@@ -276,7 +276,7 @@ function topLevel(file) {
     if (tsc.isFunctionDeclaration(st) && st.name) {
       add(st.name.text, { kind: "fn", node: st, pos: st.pos, text: st.getText(file) });
     } else if (tsc.isClassDeclaration(st) && st.name) {
-      add(st.name.text, { kind: "class", node: st, pos: st.pos });
+      add(st.name.text, { kind: "class", node: st, pos: st.pos, text: st.getText(file) });
     } else if (tsc.isImportDeclaration(st)) {
       const from = JSON.stringify(st.moduleSpecifier.text);
       const clause = st.importClause;
@@ -347,14 +347,14 @@ function closure(decls, entries) {
     if (needed.has(name) || !decls.has(name)) continue;
     needed.add(name);
     for (const it of decls.get(name)) {
-      if (it.kind === "init" || it.kind === "class") throw new Error(`the predicates reach ${name}, a ${it.kind}, in sdk.mjs ${sdkVersion}`);
+      if (it.kind === "init") throw new Error(`the predicates reach ${name}, a ${it.kind}, in sdk.mjs ${sdkVersion}`);
       if (it.node) for (const r of refs(it.node)) if (decls.has(r) && !needed.has(r)) queue.push(r);
     }
   }
   for (const e of entries) if (!needed.has(e)) throw new Error(`predicate ${e} is not a top-level declaration`);
   const items = [...needed].flatMap((name) => decls.get(name).map((it) => ({ name, ...it })));
   items.sort((a, b) => a.pos - b.pos);
-  const values = [...needed].filter((n) => decls.get(n).some((it) => it.kind !== "fn"));
+  const values = [...needed].filter((n) => decls.get(n).some((it) => it.kind !== "fn" && it.kind !== "class"));
   const seen = new Set();
   const out = values.length > 0 ? [`var ${values.join(", ")};`] : [];
   for (const it of items) {

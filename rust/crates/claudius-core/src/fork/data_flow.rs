@@ -202,10 +202,67 @@ fn known_server(v: &Value) -> Option<Value> {
             if let Some(h) = hash {
                 out.insert("plugin_id_hash".into(), json!(h));
             }
+            if let Some(dir) = e
+                .get("directory_id")
+                .and_then(Value::as_str)
+                .filter(|s| is_nonzero_uuid(s))
+            {
+                out.insert("directory_id".into(), json!(dir));
+            }
+            if let Some(pid) = e
+                .get("plugin_id")
+                .and_then(Value::as_str)
+                .filter(|s| is_plugin_id(s))
+            {
+                out.insert("plugin_id".into(), json!(pid));
+            } else if hash.is_some() || e.contains_key("plugin_id") {
+                out.insert("plugin_id".into(), json!("unknown"));
+            }
         }
         _ => return None,
     }
     Some(Value::Object(out))
+}
+
+/// `uY` (0.3.352): lowercase hex UUID with at least one non-zero digit.
+fn is_nonzero_uuid(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 36 {
+        return false;
+    }
+    let mut nonzero = false;
+    for (i, &c) in b.iter().enumerate() {
+        if matches!(i, 8 | 13 | 18 | 23) {
+            if c != b'-' {
+                return false;
+            }
+        } else if matches!(c, b'0'..=b'9' | b'a'..=b'f') {
+            if c != b'0' {
+                nonzero = true;
+            }
+        } else {
+            return false;
+        }
+    }
+    nonzero
+}
+
+/// `Xv` (0.3.352): known `plugin_id` sentinel or `name@marketplace`.
+fn is_plugin_id(s: &str) -> bool {
+    if matches!(s, "third_party" | "local" | "unknown") {
+        return true;
+    }
+    let Some((left, right)) = s.split_once('@') else {
+        return false;
+    };
+    let ok = |part: &str, max: usize| {
+        !part.is_empty()
+            && part.len() <= max
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+    };
+    ok(left, 128) && ok(right, 64)
 }
 
 /// `FUe(v)`: a record read, or `None` when it is invalid. A response record
@@ -337,11 +394,46 @@ fn response_id(c: &Obj) -> Option<&str> {
     c.get("response_id").and_then(Value::as_str)
 }
 
+/// `qU` / `ku` / `Ah` (0.3.352) — `data-flow-incomplete` reason codes.
+const CODE_UNCOVERED_TURN: u8 = 11;
+const CODE_MALFORMED: u8 = 12;
+const CODE_BOUNDARY_UNCOVERED: u8 = 13;
+
+/// `ZU(codes)` (0.3.352) — sanitize a `data-flow-incomplete` line's `codes`.
+fn parse_codes(v: Option<&Value>) -> Vec<u8> {
+    let mut out = Vec::new();
+    if let Some(Value::Array(arr)) = v {
+        for item in arr {
+            let code = item
+                .as_f64()
+                .filter(|n| n.is_finite() && n.fract() == 0.0 && *n >= 1.0 && *n <= 255.0)
+                .map_or(1u8, |n| n as u8);
+            if !out.contains(&code) {
+                out.push(code);
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push(1);
+    }
+    out
+}
+
 /// A session's data-flow state (`{records, incomplete}`).
 #[derive(Debug, Default, Clone)]
 pub struct DataFlow {
     pub records: Vec<Obj>,
-    pub incomplete: bool,
+    pub incomplete: Vec<u8>,
+}
+
+impl DataFlow {
+    fn mark_incomplete(&mut self, codes: &[u8]) {
+        for &c in codes {
+            if !self.incomplete.contains(&c) {
+                self.incomplete.push(c);
+            }
+        }
+    }
 }
 
 /// `lv(e, flows[at], sweep ? flows : [])`: merge a data-flow line into a
@@ -349,23 +441,24 @@ pub struct DataFlow {
 fn merge(e: &Obj, flows: &mut [DataFlow], at: usize, sweep: bool) {
     match e.get("type").and_then(Value::as_str) {
         Some("data-flow-incomplete") => {
-            flows[at].incomplete = true;
+            let codes = parse_codes(e.get("codes"));
+            flows[at].mark_incomplete(&codes);
             return;
         }
         Some("data-flow-records") => {}
         _ => return,
     }
     if e.get("v").and_then(Value::as_f64) != Some(VERSION) {
-        flows[at].incomplete = true;
+        flows[at].mark_incomplete(&[CODE_MALFORMED]);
         return;
     }
     let Some(Value::Array(raw)) = e.get("records") else {
-        flows[at].incomplete = true;
+        flows[at].mark_incomplete(&[CODE_MALFORMED]);
         return;
     };
     let read: Vec<Obj> = raw.iter().filter_map(read_record).collect();
     if read.len() < raw.len() {
-        flows[at].incomplete = true;
+        flows[at].mark_incomplete(&[CODE_MALFORMED]);
     }
     let snapshot = e.get("snapshot") == Some(&Value::Bool(true));
     let t = &mut flows[at];
@@ -547,7 +640,7 @@ impl Reader {
         let sidechain = e.get("isSidechain").is_some_and(claudius_agent::js::truthy);
         if e.get("dataFlowOn") != Some(&Value::Bool(true)) && !sidechain {
             for f in &mut self.flows {
-                f.incomplete = true;
+                f.mark_incomplete(&[CODE_UNCOVERED_TURN]);
             }
         }
     }
@@ -579,7 +672,7 @@ impl Reader {
                 });
                 if lost {
                     let at = self.state(session_id);
-                    self.flows[at].incomplete = true;
+                    self.flows[at].mark_incomplete(&[CODE_MALFORMED]);
                 }
                 true
             }
@@ -605,10 +698,11 @@ impl Reader {
         let mut merged = vec![DataFlow::default()];
         merge(&line, &mut merged, 0, false);
         let mut out = merged.pop().unwrap_or_default();
-        if self.flows.iter().any(|f| f.incomplete)
-            || self.sessions.keys().any(|s| self.uncovered.contains(s))
-        {
-            out.incomplete = true;
+        for f in &self.flows {
+            out.mark_incomplete(&f.incomplete);
+        }
+        if self.sessions.keys().any(|s| self.uncovered.contains(s)) {
+            out.mark_incomplete(&[CODE_BOUNDARY_UNCOVERED]);
         }
         (Some(out), self.derived_from)
     }
@@ -629,8 +723,8 @@ pub fn trailers(
 ) -> Vec<Value> {
     let mut out = Vec::new();
     if let Some(df) = data_flow {
-        if df.incomplete {
-            out.push(json!({"type": "data-flow-incomplete", "v": 1, "sessionId": fork_id}));
+        if !df.incomplete.is_empty() {
+            out.push(json!({"type": "data-flow-incomplete", "v": 1, "sessionId": fork_id, "codes": df.incomplete}));
         }
         let records: Vec<Value> = df.records.iter().cloned().map(Value::Object).collect();
         out.push(

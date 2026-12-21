@@ -35,7 +35,7 @@ static RUN_ID_RE: LazyLock<Regex> =
 pub(crate) const INTERRUPT_PREFIXES: &[&str] = &[
     "[Request interrupted by user]",
     "[Request interrupted: the session ended before this agent finished. Nobody asked it to stop.]",
-    "[Request interrupted: the system running this conversation stopped before this turn finished. Nobody asked to stop this turn.]",
+    "[This turn ended before it finished.]",
     "[Agent call interrupted: the process running this conversation stopped before this agent finished, so it returned no result. Nobody asked it to stop.]",
     "[Request interrupted by user for tool use]",
     "[Tool call did not complete: the turn was ended to deliver the message that follows. Nothing refused it; re-run it if still needed.]",
@@ -1169,12 +1169,53 @@ const NON_EXECUTION_KINDS: &[&str] = &[
     "cancelled",
 ];
 
-/// `WT`'s `tool_result_meta` (0.3.327): `[{id, non_execution_kind}]` for an
-/// entry whose `toolDenialKind` is one of [`NON_EXECUTION_KINDS`] and whose
-/// `message.content` holds exactly one `tool_result`, with a string
-/// `tool_use_id`.
+/// `VK` (0.3.352) — the auto-mode `toolDenialKind`s.
+fn is_automode_denial(kind: &str) -> bool {
+    matches!(
+        kind,
+        "automode-blocked" | "automode-unavailable" | "automode-parsing-error"
+    )
+}
+
+/// `YK` (0.3.352) — who refused a tool call (`refused_by` in `tool_result_meta`).
+fn refused_by(x: &Obj, kind: Option<&str>) -> Option<&'static str> {
+    if truthy(x, "toolDenialFromHost") {
+        return None;
+    }
+    if kind.is_some_and(is_automode_denial) {
+        return Some("auto_mode");
+    }
+    let pd = x.get("permissionDecision").and_then(Value::as_object)?;
+    if s(pd, "decision") != Some("reject") {
+        return None;
+    }
+    let r = s(pd, "reasonType");
+    if r == Some("hook") || s(pd, "source") == Some("hook") {
+        return Some("hook");
+    }
+    if truthy(x, "toolDenialAfterRun") {
+        return None;
+    }
+    if r == Some("mode") && s(pd, "reasonCode") == Some("mode:dontAsk") {
+        return Some("dont_ask");
+    }
+    if (r == Some("rule") || (r == Some("subcommandResults") && s(pd, "ruleSource").is_some()))
+        && !truthy(pd, "notByDenyRule")
+    {
+        return Some("rule");
+    }
+    None
+}
+
+/// `lE`'s `tool_result_meta` (0.3.352): `[{id, non_execution_kind?, refused_by?}]`
+/// for an entry whose `message.content` holds exactly one `tool_result`, with a
+/// string `tool_use_id`.
 fn tool_result_meta(x: &Obj) -> Option<Value> {
-    let kind = s(x, "toolDenialKind").filter(|k| NON_EXECUTION_KINDS.contains(k))?;
+    let kind = s(x, "toolDenialKind").filter(|k| NON_EXECUTION_KINDS.contains(k));
+    let refused = refused_by(x, kind);
+    if kind.is_none() && refused.is_none() {
+        return None;
+    }
     let content = x.get("message")?.as_object()?.get("content")?.as_array()?;
     let results: Vec<Option<&Value>> = content
         .iter()
@@ -1183,7 +1224,17 @@ fn tool_result_meta(x: &Obj) -> Option<Value> {
         .map(|b| b.get("tool_use_id"))
         .collect();
     match results.as_slice() {
-        [Some(Value::String(id))] => Some(json!([{"id": id, "non_execution_kind": kind}])),
+        [Some(Value::String(id))] => {
+            let mut item = Obj::new();
+            item.insert("id".into(), Value::String(id.clone()));
+            if let Some(k) = kind {
+                item.insert("non_execution_kind".into(), json!(k));
+            }
+            if let Some(r) = refused {
+                item.insert("refused_by".into(), json!(r));
+            }
+            Some(Value::Array(vec![Value::Object(item)]))
+        }
         _ => None,
     }
 }

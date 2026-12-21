@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.327",
+  "sdkVersion": "0.3.352",
   "regCalls": [
     [
       "query",
@@ -9016,15 +9016,13 @@
           "managed": null,
           "origin": null,
           "machinePolicy": {
-            "didNotLoad": [
-              "registry"
-            ]
+            "didNotLoad": false
           },
-          "regReads": 1,
+          "regReads": 0,
           "state": {
             "unansweredReadsInARow": 0,
             "answered": true,
-            "lastReadAt": 1800000,
+            "lastReadAt": 0,
             "lossSeen": ""
           },
           "inForce": {
@@ -9038,15 +9036,13 @@
           "managed": null,
           "origin": null,
           "machinePolicy": {
-            "didNotLoad": [
-              "registry"
-            ]
+            "didNotLoad": false
           },
           "regReads": 0,
           "state": {
             "unansweredReadsInARow": 0,
             "answered": true,
-            "lastReadAt": 1800000,
+            "lastReadAt": 0,
             "lossSeen": ""
           },
           "inForce": {

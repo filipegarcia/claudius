@@ -833,6 +833,8 @@ pub struct RegOutcome {
     pub answered: bool,
     /// `qy`: the read may have missed a value ([`RegRead::Unanswered`]).
     pub unread: bool,
+    /// `status === "exited" && exitCode === 1` (`Hoe` in 0.3.352).
+    pub exited_1: bool,
 }
 
 impl RegRead {
@@ -841,6 +843,7 @@ impl RegRead {
         RegOutcome {
             answered: matches!(self, Self::Ok(_) | Self::NotFound),
             unread: *self == Self::Unanswered,
+            exited_1: matches!(self, Self::NotFound),
         }
     }
 }
@@ -1262,8 +1265,11 @@ fn read_os_policy() -> OsPolicy {
     }
 }
 
-/// `Wnt`: the steady re-read interval (30 min).
+/// `Wnt` (0.3.352 `Rct`): the steady re-read interval (30 min).
 pub const REREAD_EVERY_MS: i64 = 30 * 60 * 1000;
+/// `Oct` (0.3.352): steady re-read interval when both HKLM and HKCU exited 1
+/// off WSL on both the reading in force and the last read (6 h).
+pub const REREAD_ABSENT_MS: i64 = 6 * 60 * 60 * 1000;
 /// `CY`: the interval while 2 to 4 reads in a row went unanswered (60 s).
 pub const REREAD_UNANSWERED_MS: i64 = 60 * 1000;
 /// `qnt`: the interval while a loss is pending (30 s).
@@ -1310,9 +1316,17 @@ pub struct OsPolicyState {
     /// `ru()`: under WSL, a reading that didn't load cleanly isn't taken
     /// even when nothing is in force.
     wsl: bool,
+    /// `Hoe(sdkReread.lastOutcomes)` (0.3.352).
+    last_outcomes_absent: bool,
 }
 
 impl OsPolicyState {
+    /// `Hoe(outcomes)` (0.3.352): both HKLM and HKCU exited 1, and not on WSL.
+    fn both_exited_1(reading: &OsPolicy, wsl: bool) -> bool {
+        !wsl && reading.hklm_read.is_some_and(|o| o.exited_1)
+            && reading.hkcu_read.is_some_and(|o| o.exited_1)
+    }
+
     /// The first reading (`startLoad`), made at `now`.
     pub fn loaded(reading: OsPolicy, now: i64, wsl: bool) -> Self {
         let mut state = Self {
@@ -1323,6 +1337,7 @@ impl OsPolicyState {
             loss_seen: String::new(),
             in_flight: false,
             wsl,
+            last_outcomes_absent: false,
         };
         state.replace(reading, now);
         state
@@ -1363,7 +1378,11 @@ impl OsPolicyState {
         if !self.loss_seen.is_empty() {
             REREAD_LOSS_MS
         } else if !Self::in_burst(self.unanswered) {
-            REREAD_EVERY_MS
+            if self.last_outcomes_absent && Self::both_exited_1(&self.in_force, self.wsl) {
+                REREAD_ABSENT_MS
+            } else {
+                REREAD_EVERY_MS
+            }
         } else if self.unanswered == 1 {
             0
         } else {
@@ -1388,6 +1407,9 @@ impl OsPolicyState {
 
     /// The end of a re-read, at `now`: `reading` is `None` when it failed.
     pub fn finish(&mut self, started: Reread, reading: Option<OsPolicy>, now: i64) {
+        self.last_outcomes_absent = reading
+            .as_ref()
+            .is_some_and(|r| Self::both_exited_1(r, self.wsl));
         let mut pending = String::new();
         let settled = match reading {
             Some(reading) if self.acceptable(&reading) => {
@@ -1433,6 +1455,7 @@ impl OsPolicyState {
     /// `replace`: put `reading` in force at `now`.
     fn replace(&mut self, reading: OsPolicy, now: i64) {
         let answered = reading.hklm_read.is_none_or(|o| o.answered) && !reading.mdm.no_answer;
+        self.last_outcomes_absent = Self::both_exited_1(&reading, self.wsl);
         self.in_force = Arc::new(reading);
         self.loss_seen.clear();
         self.last_read_at = now;
@@ -2266,13 +2289,17 @@ mod tests {
         ] {
             assert_eq!(reg_read_of(run), RegRead::Unanswered);
         }
-        let outcome = |answered, unread| RegOutcome { answered, unread };
+        let outcome = |answered, unread, exited_1| RegOutcome {
+            answered,
+            unread,
+            exited_1,
+        };
         for (read, want) in [
-            (RegRead::Ok(String::new()), outcome(true, false)),
-            (RegRead::NotFound, outcome(true, false)),
-            (RegRead::Overflow, outcome(false, false)),
-            (RegRead::Failed, outcome(false, false)),
-            (RegRead::Unanswered, outcome(false, true)),
+            (RegRead::Ok(String::new()), outcome(true, false, false)),
+            (RegRead::NotFound, outcome(true, false, true)),
+            (RegRead::Overflow, outcome(false, false, false)),
+            (RegRead::Failed, outcome(false, false, false)),
+            (RegRead::Unanswered, outcome(false, true, false)),
         ] {
             assert_eq!(read.outcome(), want, "{read:?}");
         }
@@ -2311,6 +2338,7 @@ mod tests {
             hklm_read: unread.map(|unread| RegOutcome {
                 answered: false,
                 unread,
+                exited_1: false,
             }),
             ..OsPolicy::default()
         };
@@ -2342,16 +2370,19 @@ mod tests {
     const OK: RegOutcome = RegOutcome {
         answered: true,
         unread: false,
+        exited_1: false,
     };
     /// Exit 1 without the message, or a missing `reg.exe`.
     const FAILED: RegOutcome = RegOutcome {
         answered: false,
         unread: false,
+        exited_1: false,
     };
     /// A timeout, a signal, an exit code other than 1.
     const UNREAD: RegOutcome = RegOutcome {
         answered: false,
         unread: true,
+        exited_1: false,
     };
 
     /// A registry reading: HKLM denies `hklm` (when given), HKCU holds

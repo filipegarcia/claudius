@@ -61,7 +61,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO || resolve(rustDir, "..");
 const out = process.env.SAG_OUT || join(rustDir, "crates/claudius-server/tests/fixtures/sessions_all_golden.json");
 const sdkPath = join(repo, "node_modules/@anthropic-ai/claude-agent-sdk");
 const ROOT_LEN = 100;
@@ -83,6 +83,7 @@ if (!process.env.SAG_CHILD) {
             TZ: "UTC",
             UV_THREADPOOL_SIZE: "1",
             SAG_CHILD: join(tmp, "out.json"),
+            ...(process.env.CLAUDIUS_REPO ? { CLAUDIUS_REPO: process.env.CLAUDIUS_REPO } : {}),
           },
         },
       );
@@ -493,8 +494,14 @@ function treeOf(root, path) {
   };
   walk(base, "");
   // Sorted once the names are unrooted: a hashed name's place depends on its hash.
+  // SDK 0.3.352 writes deleted-transcript tombstones named by sha256 of the
+  // project-dir + filename (which includes the random temp root); collapse them.
   return outList
-    .map((e) => e.map((x, i) => (i === 0 ? unroot(root, x) : x)))
+    .map((e) =>
+      e.map((x, i) =>
+        i === 0 ? unroot(root, x).replace(/^(state\/deleted-transcripts\/)[0-9a-f]{64}$/, "$1$HASH") : x,
+      ),
+    )
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
 

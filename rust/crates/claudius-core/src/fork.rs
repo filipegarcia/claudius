@@ -42,6 +42,41 @@ const RESET_KEYS: [&str; 9] = [
     "turnAttributionKey",
 ];
 
+/// `wc` (0.3.352) — known `api-request-route` providers.
+const KNOWN_PROVIDERS: [&str; 8] = [
+    "anthropic",
+    "customEndpoint",
+    "bedrock",
+    "vertex",
+    "foundry",
+    "anthropicAws",
+    "mantle",
+    "gateway",
+];
+
+/// `J2e` (0.3.352) — known `api-request-route` credentials.
+const KNOWN_CREDENTIALS: [&str; 6] = ["login", "key", "token", "cloud", "gateway", "none"];
+
+/// `yY` (0.3.352) — normalized `(provider, credential)` from an `api-request-route` line.
+fn read_request_route(e: &Obj) -> Option<(&'static str, &'static str)> {
+    let provider = str_field(e, "provider")?;
+    let credential = str_field(e, "credential")?;
+    if provider == "unrecorded" && credential == "unrecorded" {
+        return Some(("unrecorded", "unrecorded"));
+    }
+    let p = KNOWN_PROVIDERS
+        .iter()
+        .copied()
+        .find(|&k| k == provider)
+        .unwrap_or("other");
+    let c = KNOWN_CREDENTIALS
+        .iter()
+        .copied()
+        .find(|&k| k == credential)
+        .unwrap_or("other");
+    Some((p, c))
+}
+
 /// What `jUe` (0.3.312's `Awe`) pulls out of a source transcript.
 #[derive(Debug, Default)]
 pub struct Loaded {
@@ -60,6 +95,9 @@ pub struct Loaded {
     /// `derivedFrom`: the forked session's `derived-from` sessions, when a
     /// line named them.
     pub derived_from: Option<Vec<Value>>,
+    /// `requestRoutes` (0.3.352): deduplicated `(provider, credential)` pairs
+    /// from `api-request-route` lines, in first-seen order.
+    pub request_routes: Vec<(&'static str, &'static str)>,
 }
 
 fn str_field<'a>(o: &'a Obj, k: &str) -> Option<&'a str> {
@@ -117,18 +155,24 @@ pub fn load(buf: &[u8], session_id: &str) -> Loaded {
                     out.atis_latch = Some(a.to_owned());
                 }
             }
-            // The last `tools-used` trailer for this session wins, like each
-            // assignment in the SDK's reducer.
+            // SDK 0.3.352 `RY`: union new non-empty tools in front of previous
+            // ones, deduplicated in first-seen order.
             Some("tools-used") if same_session => {
                 if let Some(Value::Array(tools)) = e.get("tools") {
-                    out.tools_used = Some(
-                        tools
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .filter(|t| !t.is_empty())
-                            .map(str::to_owned)
-                            .collect(),
-                    );
+                    let prev = out.tools_used.take().unwrap_or_default();
+                    let mut merged = Vec::new();
+                    for t in tools
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .filter(|t| !t.is_empty())
+                        .map(str::to_owned)
+                        .chain(prev)
+                    {
+                        if !merged.contains(&t) {
+                            merged.push(t);
+                        }
+                    }
+                    out.tools_used = Some(merged);
                 }
             }
             // 0.3.327 keeps only the object replacements (`filter(B)`).
@@ -136,6 +180,13 @@ pub fn load(buf: &[u8], session_id: &str) -> Loaded {
                 if let Some(Value::Array(r)) = e.get("replacements") {
                     out.content_replacements
                         .extend(r.iter().filter(|v| v.is_object()).cloned());
+                }
+            }
+            Some("api-request-route") => {
+                if let Some(route) = read_request_route(&e)
+                    && !out.request_routes.contains(&route)
+                {
+                    out.request_routes.push(route);
                 }
             }
             Some("relocated") if same_session => {
@@ -611,6 +662,13 @@ pub fn build(
     let mut out: Vec<Value> = Vec::new();
     if loaded.history_suppressed {
         out.push(json!({"type": "history-suppression", "sessionId": fork_id, "cause": "fork_inherit", "ts": now}));
+    }
+    if loaded.request_routes.is_empty() {
+        out.push(json!({"type": "api-request-route", "provider": "unrecorded", "credential": "unrecorded", "sessionId": fork_id}));
+    } else {
+        for &(provider, credential) in &loaded.request_routes {
+            out.push(json!({"type": "api-request-route", "provider": provider, "credential": credential, "sessionId": fork_id}));
+        }
     }
     for (n, e) in kept.iter().enumerate() {
         // Nearest non-progress ancestor; a progress-only cycle maps to the

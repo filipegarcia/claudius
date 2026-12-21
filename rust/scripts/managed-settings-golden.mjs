@@ -457,26 +457,56 @@ for (const h of plistHeads) edits.push(splice(h, "`${process.env.CLAUDIUS_GOLDEN
 // reader on the fake reg.exe for registry cases.
 const wslRegExe = idName(topVarOf("/mnt/c/Windows/System32/reg.exe", "the WSL reg.exe path").name);
 const wslReturn = one(
-  nodes.filter((n) => ts.isReturnStatement(n) && n.expression && ts.isCallExpression(n.expression) && idName(n.expression.arguments[0]) === wslRegExe),
+  nodes.filter(
+    (n) =>
+      ts.isReturnStatement(n) &&
+      ts.isIfStatement(n.parent) &&
+      call0(n.parent.expression) &&
+      n.expression &&
+      ts.isCallExpression(n.expression) &&
+      within(n.expression).some((c) => idName(c) === wslRegExe),
+  ),
   "the MDM WSL branch",
 );
 if (!ts.isIfStatement(wslReturn.parent) || !call0(wslReturn.parent.expression)) throw new Error(`the MDM WSL branch is no longer if(check())return in sdk.mjs ${sdkVersion}`);
 const wslCheck = wslReturn.parent.expression.expression.text;
 const regQuery = wslReturn.expression.expression.text;
-const regQueryRest = wslReturn.expression.arguments.slice(1).map((a) => `,${src(a)}`).join("");
-edits.push(splice(wslReturn.expression.arguments[0], `(process.env.CLAUDIUS_GOLDEN_REG??${wslRegExe})`, "the MDM WSL branch"));
+const wslRegExeNode = one(
+  within(wslReturn.expression).filter((c) => idName(c) === wslRegExe),
+  "the MDM WSL reg.exe argument",
+);
+edits.push(splice(wslRegExeNode, `(process.env.CLAUDIUS_GOLDEN_REG??${wslRegExe})`, "the MDM WSL branch"));
 const loader = up(wslReturn, isFn);
 const darwinIf = one(within(loader).filter((n) => ts.isIfStatement(n) && platformIs(n.expression, "darwin")), "the MDM darwin branch");
-edits.push(insertBefore(darwinIf, `if(process.env.CLAUDIUS_GOLDEN_REG&&!process.env.CLAUDIUS_GOLDEN_LINUX)return ${regQuery}(process.env.CLAUDIUS_GOLDEN_REG${regQueryRest});`, "the MDM darwin branch"));
+const darwinRegCall = applyEdits(
+  src(wslReturn.expression),
+  [splice(wslRegExeNode, "process.env.CLAUDIUS_GOLDEN_REG", "the MDM darwin branch reg.exe")],
+  wslReturn.expression.getStart(sf),
+);
+edits.push(insertBefore(darwinIf, `if(process.env.CLAUDIUS_GOLDEN_REG&&!process.env.CLAUDIUS_GOLDEN_LINUX)return ${darwinRegCall};`, "the MDM darwin branch"));
 edits.push(splice(darwinIf.expression.left, linuxPlatform, "the MDM darwin branch's platform"));
 // The registry reader, named by its `reg query <key> /v <value>` argv.
 const queryArgv = one(nodes.filter((n) => ts.isArrayLiteralExpression(n) && isStr(n.elements[0], "query") && isStr(n.elements[2], "/v")), "the reg query argv");
 if (up(queryArgv, ts.isFunctionDeclaration)?.name?.text !== regQuery) throw new Error(`the MDM WSL branch no longer calls the registry reader in sdk.mjs ${sdkVersion}`);
 // The win32 branch: reg.exe under the SYSTEMROOT it validates. The validator
 // is recorded on its own (`systemRoot` below).
-const win32If = one(within(loader).filter((n) => ts.isIfStatement(n) && platformIs(n.expression, "win32")), "the MDM win32 branch");
+const win32If = one(
+  within(loader).filter(
+    (n) =>
+      ts.isIfStatement(n) &&
+      platformIs(n.expression, "win32") &&
+      within(n).some((c) => isProcess(c, "env", "SYSTEMROOT")),
+  ),
+  "the MDM win32 branch",
+);
 const rootCall = one(
-  within(win32If).filter((n) => ts.isCallExpression(n) && n.arguments.length === 1 && isProcess(n.arguments[0], "env", "SYSTEMROOT")),
+  within(win32If).filter(
+    (n) =>
+      ts.isCallExpression(n) &&
+      n.arguments.length === 1 &&
+      (isProcess(n.arguments[0], "env", "SYSTEMROOT") ||
+        within(n.arguments[0]).some((c) => isProcess(c, "env", "SYSTEMROOT"))),
+  ),
   "the SYSTEMROOT check",
 );
 const rootFn = topFn(idName(rootCall.expression));
@@ -564,7 +594,9 @@ const rereadState = one(
   ),
   "the re-read state",
 );
-const rereadStateName = idName(rereadState.declarationList.declarations[0].name);
+const rereadStateName =
+  idName(rereadState.declarationList.declarations[0].name) ??
+  idName(rereadState.declarationList.declarations[0].initializer);
 if (!rereadStateName || bundle[rereadState.end - 1] !== ";") throw new Error(`the re-read state changed shape in sdk.mjs ${sdkVersion}`);
 edits.push({ start: rereadState.end, end: rereadState.end, text: `globalThis.__claudiusGoldenOsState=${rereadStateName};`, what: "the re-read state" });
 

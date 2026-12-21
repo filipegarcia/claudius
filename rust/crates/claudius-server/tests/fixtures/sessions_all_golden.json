@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.327",
+ "sdkVersion": "0.3.352",
  "rootLen": 100,
  "groups": [
   {
@@ -1695,6 +1695,34 @@
        "projects/$EROOT-odd/notes.txt",
        "file",
        2
+      ],
+      [
+       "state",
+       "dir"
+      ],
+      [
+       "state/deleted-transcripts",
+       "dir"
+      ],
+      [
+       "state/deleted-transcripts/$HASH",
+       "file",
+       0
+      ],
+      [
+       "state/deleted-transcripts/$HASH",
+       "file",
+       0
+      ],
+      [
+       "state/deleted-transcripts/$HASH",
+       "file",
+       0
+      ],
+      [
+       "state/deleted-transcripts/$HASH",
+       "file",
+       0
       ]
      ]
     },
@@ -1748,7 +1776,7 @@
      },
      "parts": [
       {
-       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/fk\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"fork me\"},\"uuid\":\"ffffffff-0000-4000-8000-000000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"forkedFrom\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"messageUuid\":\"00000000-0000-4000-8000-a00000000001\"}}\n{\"parentUuid\":\"ffffffff-0000-4000-8000-000000000001\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/fk\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"message\":{\"id\":\"msg_2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-haiku-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"reply 0\"}],\"stop_reason\":\"end_turn\"},\"type\":\"assistant\",\"uuid\":\"ffffffff-0000-4000-8000-000000000002\",\"timestamp\":\"2026-01-01T00:00:02.000Z\",\"requestSessionId\":\"00000000-0000-4000-8000-000000000001\",\"forkedFrom\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"messageUuid\":\"00000000-0000-4000-8000-a00000000002\"}}\n{\"parentUuid\":\"ffffffff-0000-4000-8000-000000000002\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/fk\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"second turn\"},\"uuid\":\"ffffffff-0000-4000-8000-000000000003\",\"timestamp\":\"2026-01-01T00:00:03.000Z\",\"forkedFrom\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"messageUuid\":\"00000000-0000-4000-8000-a00000000003\"}}\n{\"parentUuid\":\"ffffffff-0000-4000-8000-000000000003\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/fk\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"message\":{\"id\":\"msg_4\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-haiku-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"reply 1\"}],\"stop_reason\":\"end_turn\"},\"type\":\"assistant\",\"uuid\":\"ffffffff-0000-4000-8000-000000000004\",\"timestamp\":\"2026-06-01T00:00:00.000Z\",\"requestSessionId\":\"00000000-0000-4000-8000-000000000001\",\"forkedFrom\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"messageUuid\":\"00000000-0000-4000-8000-a00000000004\"}}\n{\"type\":\"custom-title\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"customTitle\":\"fork me (fork)\",\"uuid\":\"ffffffff-0000-4000-8000-000000000005\",\"timestamp\":\"2026-06-01T00:00:00.000Z\"}\n"
+       "text": "{\"type\":\"api-request-route\",\"provider\":\"unrecorded\",\"credential\":\"unrecorded\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\"}\n{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/fk\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"fork me\"},\"uuid\":\"ffffffff-0000-4000-8000-000000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"forkedFrom\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"messageUuid\":\"00000000-0000-4000-8000-a00000000001\"}}\n{\"parentUuid\":\"ffffffff-0000-4000-8000-000000000001\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/fk\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"message\":{\"id\":\"msg_2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-haiku-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"reply 0\"}],\"stop_reason\":\"end_turn\"},\"type\":\"assistant\",\"uuid\":\"ffffffff-0000-4000-8000-000000000002\",\"timestamp\":\"2026-01-01T00:00:02.000Z\",\"requestSessionId\":\"00000000-0000-4000-8000-000000000001\",\"forkedFrom\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"messageUuid\":\"00000000-0000-4000-8000-a00000000002\"}}\n{\"parentUuid\":\"ffffffff-0000-4000-8000-000000000002\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/fk\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"second turn\"},\"uuid\":\"ffffffff-0000-4000-8000-000000000003\",\"timestamp\":\"2026-01-01T00:00:03.000Z\",\"forkedFrom\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"messageUuid\":\"00000000-0000-4000-8000-a00000000003\"}}\n{\"parentUuid\":\"ffffffff-0000-4000-8000-000000000003\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/fk\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"message\":{\"id\":\"msg_4\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-haiku-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"reply 1\"}],\"stop_reason\":\"end_turn\"},\"type\":\"assistant\",\"uuid\":\"ffffffff-0000-4000-8000-000000000004\",\"timestamp\":\"2026-06-01T00:00:00.000Z\",\"requestSessionId\":\"00000000-0000-4000-8000-000000000001\",\"forkedFrom\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"messageUuid\":\"00000000-0000-4000-8000-a00000000004\"}}\n{\"type\":\"custom-title\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"customTitle\":\"fork me (fork)\",\"uuid\":\"ffffffff-0000-4000-8000-000000000005\",\"timestamp\":\"2026-06-01T00:00:00.000Z\"}\n"
       }
      ],
      "mtime": "1767225602000000000"
@@ -1761,7 +1789,7 @@
      },
      "parts": [
       {
-       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/fk\",\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"fork me\"},\"uuid\":\"ffffffff-0000-4000-8000-000000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"forkedFrom\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"messageUuid\":\"00000000-0000-4000-8000-a00000000001\"}}\n{\"parentUuid\":\"ffffffff-0000-4000-8000-000000000001\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/fk\",\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"message\":{\"id\":\"msg_2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-haiku-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"reply 0\"}],\"stop_reason\":\"end_turn\"},\"type\":\"assistant\",\"uuid\":\"ffffffff-0000-4000-8000-000000000002\",\"timestamp\":\"2026-06-01T00:00:00.000Z\",\"requestSessionId\":\"00000000-0000-4000-8000-000000000001\",\"forkedFrom\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"messageUuid\":\"00000000-0000-4000-8000-a00000000002\"}}\n{\"type\":\"custom-title\",\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"customTitle\":\"Forked title\",\"uuid\":\"ffffffff-0000-4000-8000-000000000003\",\"timestamp\":\"2026-06-01T00:00:00.000Z\"}\n"
+       "text": "{\"type\":\"api-request-route\",\"provider\":\"unrecorded\",\"credential\":\"unrecorded\",\"sessionId\":\"00000000-0000-4000-8000-000000000003\"}\n{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/fk\",\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"fork me\"},\"uuid\":\"ffffffff-0000-4000-8000-000000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"forkedFrom\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"messageUuid\":\"00000000-0000-4000-8000-a00000000001\"}}\n{\"parentUuid\":\"ffffffff-0000-4000-8000-000000000001\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/fk\",\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"message\":{\"id\":\"msg_2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-haiku-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"reply 0\"}],\"stop_reason\":\"end_turn\"},\"type\":\"assistant\",\"uuid\":\"ffffffff-0000-4000-8000-000000000002\",\"timestamp\":\"2026-06-01T00:00:00.000Z\",\"requestSessionId\":\"00000000-0000-4000-8000-000000000001\",\"forkedFrom\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"messageUuid\":\"00000000-0000-4000-8000-a00000000002\"}}\n{\"type\":\"custom-title\",\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"customTitle\":\"Forked title\",\"uuid\":\"ffffffff-0000-4000-8000-000000000003\",\"timestamp\":\"2026-06-01T00:00:00.000Z\"}\n"
       }
      ],
      "mtime": "1767225603000000000"
@@ -1815,7 +1843,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"sessions\":[{\"sessionId\":\"00000000-0000-4000-8000-000000000005\",\"summary\":\"the continuation\",\"lastModified\":1767225605000,\"fileSize\":978,\"firstPrompt\":\"the continuation\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"summary\":\"Forked title\",\"lastModified\":1767225603000,\"fileSize\":1454,\"customTitle\":\"Forked title\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000,\"claudiusTitle\":\"DB fork title\",\"accountId\":\"p1\",\"accountLabel\":\"Only\"},{\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"summary\":\"fork me (fork)\",\"lastModified\":1767225602000,\"fileSize\":2759,\"customTitle\":\"fork me (fork)\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"summary\":\"fork me\",\"lastModified\":1767225601000,\"fileSize\":1976,\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000004\",\"summary\":\"Continued one\",\"lastModified\":7,\"cwd\":\"$ROOT/fk\",\"claudiusTitle\":\"Continued one\"}],\"accountsConfigured\":1}"
+      "body": "{\"sessions\":[{\"sessionId\":\"00000000-0000-4000-8000-000000000005\",\"summary\":\"the continuation\",\"lastModified\":1767225605000,\"fileSize\":978,\"firstPrompt\":\"the continuation\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"summary\":\"Forked title\",\"lastModified\":1767225603000,\"fileSize\":1584,\"customTitle\":\"Forked title\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000,\"claudiusTitle\":\"DB fork title\",\"accountId\":\"p1\",\"accountLabel\":\"Only\"},{\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"summary\":\"fork me (fork)\",\"lastModified\":1767225602000,\"fileSize\":2889,\"customTitle\":\"fork me (fork)\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"summary\":\"fork me\",\"lastModified\":1767225601000,\"fileSize\":1976,\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000004\",\"summary\":\"Continued one\",\"lastModified\":7,\"cwd\":\"$ROOT/fk\",\"claudiusTitle\":\"Continued one\"}],\"accountsConfigured\":1}"
      }
     },
     {
@@ -1826,7 +1854,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"sessions\":[{\"sessionId\":\"00000000-0000-4000-8000-000000000005\",\"summary\":\"the continuation\",\"lastModified\":1767225605000,\"fileSize\":978,\"firstPrompt\":\"the continuation\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"summary\":\"Forked title\",\"lastModified\":1767225603000,\"fileSize\":1454,\"customTitle\":\"Forked title\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000,\"claudiusTitle\":\"DB fork title\",\"accountId\":\"p1\",\"accountLabel\":\"Only\"},{\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"summary\":\"fork me (fork)\",\"lastModified\":1767225602000,\"fileSize\":2759,\"customTitle\":\"fork me (fork)\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"summary\":\"fork me\",\"lastModified\":1767225601000,\"fileSize\":1976,\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000004\",\"summary\":\"Continued one\",\"lastModified\":7,\"cwd\":\"$ROOT/fk\",\"claudiusTitle\":\"Continued one\"}],\"accountsConfigured\":1}"
+      "body": "{\"sessions\":[{\"sessionId\":\"00000000-0000-4000-8000-000000000005\",\"summary\":\"the continuation\",\"lastModified\":1767225605000,\"fileSize\":978,\"firstPrompt\":\"the continuation\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"summary\":\"Forked title\",\"lastModified\":1767225603000,\"fileSize\":1584,\"customTitle\":\"Forked title\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000,\"claudiusTitle\":\"DB fork title\",\"accountId\":\"p1\",\"accountLabel\":\"Only\"},{\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"summary\":\"fork me (fork)\",\"lastModified\":1767225602000,\"fileSize\":2889,\"customTitle\":\"fork me (fork)\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"summary\":\"fork me\",\"lastModified\":1767225601000,\"fileSize\":1976,\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000004\",\"summary\":\"Continued one\",\"lastModified\":7,\"cwd\":\"$ROOT/fk\",\"claudiusTitle\":\"Continued one\"}],\"accountsConfigured\":1}"
      }
     },
     {
@@ -1837,7 +1865,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"summary\":\"fork me (fork)\",\"lastModified\":1767225602000,\"fileSize\":2759,\"customTitle\":\"fork me (fork)\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000}"
+      "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"summary\":\"fork me (fork)\",\"lastModified\":1767225602000,\"fileSize\":2889,\"customTitle\":\"fork me (fork)\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000}"
      }
     },
     {
@@ -1848,7 +1876,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"summary\":\"Forked title\",\"lastModified\":1767225603000,\"fileSize\":1454,\"customTitle\":\"Forked title\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000,\"claudiusTitle\":\"DB fork title\"}"
+      "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"summary\":\"Forked title\",\"lastModified\":1767225603000,\"fileSize\":1584,\"customTitle\":\"Forked title\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000,\"claudiusTitle\":\"DB fork title\"}"
      }
     },
     {
@@ -1914,7 +1942,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"sessions\":[{\"sessionId\":\"00000000-0000-4000-8000-000000000005\",\"summary\":\"the continuation\",\"lastModified\":1767225605000,\"fileSize\":978,\"firstPrompt\":\"the continuation\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"summary\":\"Forked title\",\"lastModified\":1767225603000,\"fileSize\":1454,\"customTitle\":\"Forked title\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000,\"claudiusTitle\":\"DB fork title\",\"accountId\":\"p1\",\"accountLabel\":\"Only\"},{\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"summary\":\"fork me (fork)\",\"lastModified\":1767225602000,\"fileSize\":2759,\"customTitle\":\"fork me (fork)\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"summary\":\"fork me\",\"lastModified\":1767225601000,\"fileSize\":1976,\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000}],\"accountsConfigured\":1}"
+      "body": "{\"sessions\":[{\"sessionId\":\"00000000-0000-4000-8000-000000000005\",\"summary\":\"the continuation\",\"lastModified\":1767225605000,\"fileSize\":978,\"firstPrompt\":\"the continuation\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"summary\":\"Forked title\",\"lastModified\":1767225603000,\"fileSize\":1584,\"customTitle\":\"Forked title\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000,\"claudiusTitle\":\"DB fork title\",\"accountId\":\"p1\",\"accountLabel\":\"Only\"},{\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"summary\":\"fork me (fork)\",\"lastModified\":1767225602000,\"fileSize\":2889,\"customTitle\":\"fork me (fork)\",\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"summary\":\"fork me\",\"lastModified\":1767225601000,\"fileSize\":1976,\"firstPrompt\":\"fork me\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/fk\",\"createdAt\":1767225601000}],\"accountsConfigured\":1}"
      }
     }
    ]
@@ -3972,9 +4000,9 @@
      "id": "00000000-0000-4000-8000-000000000009",
      "query": "dir=$ROOT/a",
      "got": {
-      "status": 200,
+      "status": 500,
       "type": "application/json",
-      "body": "{\"ok\":true}"
+      "body": "{\"error\":\"EACCES: permission denied, unlink '$ROOT/config/projects/$EROOT-a/00000000-0000-4000-8000-000000000009/stuck/inner.txt'\"}"
      }
     },
     {

@@ -333,7 +333,14 @@ impl Root {
         let mut out = vec![];
         walk(self, &self.path(spec), "", &mut out);
         for e in &mut out {
-            e[0] = json!(self.unroot(e[0].as_str().unwrap()));
+            let mut name = self.unroot(e[0].as_str().unwrap());
+            if let Some(rest) = name.strip_prefix("state/deleted-transcripts/")
+                && rest.len() == 64
+                && rest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            {
+                name = "state/deleted-transcripts/$HASH".to_owned();
+            }
+            e[0] = json!(name);
         }
         out.sort_by(|a, b| {
             let (a, b) = (a[0].as_str().unwrap(), b[0].as_str().unwrap());

@@ -89,16 +89,7 @@ fn snapshot_is_on_sdk_version() {
 /// re-recording them on this SDK would bake in TS drift another task is
 /// porting. A fixture that is no longer stale fails too, so the list can't
 /// rot.
-const PENDING_RERECORD: &[(&str, &str)] = &[
-    // SDK 0.3.352 (R14z2): `claudius-core`'s, waiting on R14z2b2 / recorder updates.
-    ("fork_golden.json", "R14z2c"),
-    ("list_sessions_golden.json", "R14z2c"),
-    ("managed_settings_golden.json", "R14z2c"),
-    ("session_messages_golden.json", "R14z2c"),
-    ("worktrees_fork_golden.json", "R14z2c"),
-    // SDK 0.3.352 (R14z2): `claudius-server`'s, waiting on R14z2b2 / recorder updates.
-    ("sessions_all_golden.json", "R14z2c"),
-];
+const PENDING_RERECORD: &[(&str, &str)] = &[];
 
 /// Fixtures whose committed bytes are behind the TS on purpose, with the task
 /// that ports the change (T05b). A PR changed TS a recorder reads (a cc-parity
@@ -151,9 +142,8 @@ fn the_sdk_a_fixture_names() {
 /// surrogate escape in test data hides it from this check:
 /// `scheduler_golden.json` (`\ud800`) and R04's `session_callbacks_golden.json`
 /// (`\ud800`, and a hook-ask reason capped through an astral pair) are
-/// invisible here. `session_callbacks_golden.json` is on 0.3.352 (re-recorded
-/// by R14z2c); `scheduler_golden.json` is still on 0.3.327 (blocked on
-/// `scheduler-golden.mjs` rewrite count against `lib/server/scheduler.ts`).
+/// invisible here. Both `session_callbacks_golden.json` and
+/// `scheduler_golden.json` are on 0.3.352 (re-recorded by R14z2c).
 #[test]
 fn recorded_fixtures_are_on_sdk_version() {
     let mut stale = Vec::new();

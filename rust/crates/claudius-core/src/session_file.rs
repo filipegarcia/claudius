@@ -125,7 +125,8 @@ pub fn delete(session_id: &str, dir: Option<&str>, env: &ListEnv) -> Result<(), 
     }
     let base = projects_base(env);
     let file_name = format!("{session_id}.jsonl");
-    for d in delete_dirs(dir, env) {
+    let dirs = delete_dirs(dir, env);
+    for d in &dirs {
         let d = d.to_string_lossy();
         let file = node_path::resolve(&[&d, &file_name]);
         if !file.starts_with(&base) {
@@ -139,6 +140,7 @@ pub fn delete(session_id: &str, dir: Option<&str>, env: &ListEnv) -> Result<(), 
             Ok(m) if m.len() == 0 => continue,
             Ok(_) => {}
         }
+        record_deleted_transcript(&file, env);
         node_fs::rm_force(&file).map_err(|e| e.message)?;
         let sidecar = node_path::resolve(&[&d, session_id]);
         if sidecar.starts_with(&base) {
@@ -146,8 +148,89 @@ pub fn delete(session_id: &str, dir: Option<&str>, env: &ListEnv) -> Result<(), 
         }
         return Ok(());
     }
+    // SDK 0.3.352: if `.jsonl` is already gone but its tombstone exists (`Hie`),
+    // retry removing any leftover sidecar directory.
+    let mut removed_sidecar = false;
+    for d in &dirs {
+        let d = d.to_string_lossy();
+        let file = node_path::resolve(&[&d, &file_name]);
+        if !file.starts_with(&base) || !has_deleted_tombstone(&file, env) {
+            continue;
+        }
+        let sidecar = node_path::resolve(&[&d, session_id]);
+        if sidecar.starts_with(&base)
+            && std::fs::symlink_metadata(&sidecar).is_ok_and(|m| m.file_type().is_dir())
+        {
+            node_fs::rm_recursive(&sidecar, true).map_err(|e| e.message)?;
+            removed_sidecar = true;
+        }
+    }
+    if removed_sidecar {
+        return Ok(());
+    }
     Err(match dir {
         Some(d) => format!("Session {session_id} not found in project directory for {d}"),
         None => format!("Session {session_id} not found in any project directory"),
     })
+}
+
+fn tombstone_hash(key: &str) -> String {
+    use sha2::{Digest, Sha256};
+
+    let mut h = Sha256::new();
+    h.update(key.to_lowercase().as_bytes());
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// SDK 0.3.352 `Uie(file)`: `<config_dir>/state/deleted-transcripts/<sha256(proj/file)>`.
+fn scoped_tombstone_path(file: &str, env: &ListEnv) -> Option<PathBuf> {
+    let config_dir = env.projects.parent()?;
+    let path = std::path::Path::new(file);
+    let base = path.file_name()?.to_str()?;
+    let proj = path.parent()?.file_name()?.to_str()?;
+    Some(
+        config_dir
+            .join("state")
+            .join("deleted-transcripts")
+            .join(tombstone_hash(&format!("{proj}/{base}"))),
+    )
+}
+
+/// SDK 0.3.352 `Hie(file)`: whether the scoped tombstone exists.
+fn has_deleted_tombstone(file: &str, env: &ListEnv) -> bool {
+    scoped_tombstone_path(file, env).is_some_and(|p| std::fs::metadata(p).is_ok())
+}
+
+/// SDK 0.3.352 `Qie(file)` / `Fie([file])`: best-effort 0-byte tombstone files
+/// under `<config_dir>/state/deleted-transcripts/` for both `<proj>/<file>` and
+/// `<file>`, hashed with lowercase SHA-256.
+fn record_deleted_transcript(file: &str, env: &ListEnv) {
+    let Some(config_dir) = env.projects.parent() else {
+        return;
+    };
+    let dir = config_dir.join("state").join("deleted-transcripts");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = std::path::Path::new(file);
+    let Some(base) = path.file_name().and_then(|s| s.to_str()) else {
+        return;
+    };
+    let mut keys = Vec::with_capacity(3);
+    if let Some(parent) = path.parent() {
+        if let Some(proj) = parent.file_name().and_then(|s| s.to_str()) {
+            keys.push(format!("{proj}/{base}"));
+            if let Ok(real_parent) = std::fs::canonicalize(parent)
+                && let Some(real_proj) = real_parent.file_name().and_then(|s| s.to_str())
+                && real_proj != proj
+            {
+                keys.push(format!("{real_proj}/{base}"));
+            }
+        }
+    }
+    keys.push(base.to_owned());
+    for key in keys {
+        let _ = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(dir.join(tombstone_hash(&key)));
+    }
 }

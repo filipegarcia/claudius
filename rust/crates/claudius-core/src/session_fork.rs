@@ -31,11 +31,25 @@ use crate::{js_string, sessions_store};
 /// `ToPrimitive`'s `TypeError` for an object whose `toString` isn't callable.
 const NO_PRIMITIVE: &str = "Cannot convert object to primitive value";
 
-/// What a truthy non-string `dir` throws (see the module doc).
-#[cfg(target_os = "macos")]
-const DIR_NOT_A_STRING: &str = "e.normalize is not a function";
-#[cfg(not(target_os = "macos"))]
-const DIR_NOT_A_STRING: &str = "e.replace is not a function";
+/// What a truthy non-string `dir` throws (SDK 0.3.352 `Buffer.byteLength` / `ERR_INVALID_ARG_TYPE`).
+fn dir_not_a_string(v: &Value) -> String {
+    const PREFIX: &str = "The \"string\" argument must be of type string or an instance of Buffer or ArrayBuffer. Received ";
+    match v {
+        Value::Bool(b) => format!("{PREFIX}type boolean ({b})"),
+        Value::Number(_) => {
+            let s = js_string::to_js_string(v).unwrap_or_default();
+            format!("{PREFIX}type number ({s})")
+        }
+        Value::Array(a) if matches!(a.as_slice(), [Value::String(s)] if s == "Infinity" || s == "-Infinity") =>
+        {
+            format!("{PREFIX}type number ({})", a[0].as_str().unwrap())
+        }
+        Value::Array(_) => format!("{PREFIX}an instance of Array"),
+        Value::Object(_) => format!("{PREFIX}an instance of Object"),
+        Value::Null => format!("{PREFIX}null"),
+        Value::String(_) => unreachable!(),
+    }
+}
 
 /// What a `title` that is neither a string nor nullish throws.
 const TITLE_NOT_A_STRING: &str = "n.title?.trim is not a function";
@@ -62,7 +76,7 @@ pub fn fork_js(
     };
     let dir = match dir {
         Some(Value::String(d)) if !d.is_empty() => Some(d.as_str()),
-        Some(v) if js::truthy(v) => return Err(DIR_NOT_A_STRING.into()),
+        Some(v) if js::truthy(v) => return Err(dir_not_a_string(v)),
         _ => None,
     };
     let file = sessions_store::fork_source(sid, dir).map_err(|e| e.to_string())?;
@@ -116,7 +130,7 @@ mod tests {
                 None,
                 Some(&bad_dir)
             ),
-            Err(DIR_NOT_A_STRING.into())
+            Err(dir_not_a_string(&bad_dir))
         );
     }
 }

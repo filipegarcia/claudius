@@ -779,11 +779,23 @@ pub fn fork_text(
         crate::fork::build(&loaded, &req, || fork_title(&buf, sidecar), &mut || {
             uuid::Uuid::new_v4().to_string()
         })?;
-    // A title from a JS caller can hold a lone surrogate (a [`js_string`]
-    // stand-in), which `JSON.stringify` writes as its escape.
+    // SDK 0.3.352 `vp(JSON.stringify(i), i)` replaces lone surrogates with
+    // U+FFFD when writing the forked JSONL.
+    fn well_formed(v: &Value) -> Value {
+        match v {
+            Value::String(s) => Value::String(crate::js_string::lossy(s).into_owned()),
+            Value::Array(a) => Value::Array(a.iter().map(well_formed).collect()),
+            Value::Object(m) => Value::Object(
+                m.iter()
+                    .map(|(k, val)| (crate::js_string::lossy(k).into_owned(), well_formed(val)))
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
     let mut text = String::new();
     for e in &entries {
-        text.push_str(&crate::js_string::stringify(e));
+        text.push_str(&crate::js_string::stringify(&well_formed(e)));
         text.push('\n');
     }
     Ok((text, fork_id))

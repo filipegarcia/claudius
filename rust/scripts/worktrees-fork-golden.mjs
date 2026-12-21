@@ -58,7 +58,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO || resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-core/tests/fixtures/worktrees_fork_golden.json");
 
 /** The pinned environment; `$ROOT` is the temp root. Mirrored by the replay. */
@@ -82,7 +82,11 @@ const ENV = {
 if (!process.env.WTF_GOLDEN_CHILD) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "wtfork-golden-")));
   try {
-    const env = { PATH: process.env.PATH, WTF_GOLDEN_CHILD: root };
+    const env = {
+      PATH: process.env.PATH,
+      WTF_GOLDEN_CHILD: root,
+      ...(process.env.CLAUDIUS_REPO ? { CLAUDIUS_REPO: process.env.CLAUDIUS_REPO } : {}),
+    };
     for (const [k, v] of Object.entries(ENV)) env[k] = v.replaceAll("$ROOT", root);
     const r = spawnSync(
       process.execPath,
