@@ -12142,10 +12142,12 @@
      },
      "name": "a byte-order mark",
      "before": 0,
-     "events": [],
+     "events": [
+      "{\"type\":\"feedback_survey\",\"sessionId\":\"sess-a\",\"surface\":\"claudius\"}"
+     ],
      "draws": 1,
      "nowCalls": 1,
-     "lastShownAt": 0
+     "lastShownAt": 1800000000000
     },
     {
      "id": "sess-a",
@@ -12164,10 +12166,12 @@
      },
      "name": "a byte-order mark",
      "before": 0,
-     "events": [],
+     "events": [
+      "{\"type\":\"feedback_survey\",\"sessionId\":\"sess-a\",\"surface\":\"claudius\"}"
+     ],
      "draws": 1,
      "nowCalls": 1,
-     "lastShownAt": 0
+     "lastShownAt": 1800000000000
     },
     {
      "id": "sess-a",

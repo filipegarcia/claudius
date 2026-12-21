@@ -11,6 +11,7 @@
 use std::io;
 use std::sync::LazyLock;
 
+use claudius_agent::js;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
@@ -368,8 +369,47 @@ fn split_frontmatter(raw: &str) -> Option<(&str, &str)> {
     Some((&rest[..end], &rest[body_start..]))
 }
 
-static KV_LINE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^([a-zA-Z_-]+):\s+(\S.*)$").expect("kv line regex"));
+/// JS `LineTerminator`s: where `.` stops and where `/^/m` starts a line.
+fn is_js_line_terminator(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
+}
+
+/// `/^([a-zA-Z_-]+):\s+(\S.*)$/.exec(line)`, read the way V8 does: `\s` is
+/// JS whitespace ([`js::is_whitespace`]: U+FEFF and the line terminators,
+/// not U+0085) and `.` stops at a line terminator, so a value holding a CR
+/// (a CRLF file's line), U+2028 or U+2029 doesn't match. `(key, value)`.
+fn kv_line(line: &str) -> Option<(&str, &str)> {
+    let key_len = line
+        .bytes()
+        .take_while(|b| b.is_ascii_alphabetic() || matches!(b, b'_' | b'-'))
+        .count();
+    if key_len == 0 {
+        return None;
+    }
+    let rest = line[key_len..].strip_prefix(':')?;
+    // `\s+` gives nothing back: `\S` is its complement.
+    let value = rest.trim_start_matches(js::is_whitespace);
+    if value.len() == rest.len() || value.is_empty() || value.contains(is_js_line_terminator) {
+        return None;
+    }
+    Some((&line[..key_len], value))
+}
+
+/// `.replace(/^\t+/gm, (tabs) => "  ".repeat(tabs.length))`: a line starts
+/// the text and follows each JS line terminator.
+fn expand_leading_tabs(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut line_start = true;
+    for c in text.chars() {
+        if line_start && c == '\t' {
+            out.push_str("  ");
+            continue;
+        }
+        out.push(c);
+        line_start = is_js_line_terminator(c);
+    }
+    out
+}
 
 fn has_yaml_special_value(value: &str) -> bool {
     value.contains(": ")
@@ -393,37 +433,30 @@ fn has_yaml_special_value(value: &str) -> bool {
 }
 
 /// Engine's rescue step for `parseFrontmatterYaml`: quote-wrap top-level
-/// `key: value` lines whose value holds YAML indicator chars or `: `, then
-/// turn leading tabs into two spaces each.
+/// `key: value` lines ([`kv_line`]) whose value holds YAML indicator chars
+/// or `: `, then turn leading tabs into two spaces each
+/// ([`expand_leading_tabs`]).
 fn rescue_frontmatter_yaml(text: &str) -> String {
-    text.split('\n')
+    let quoted = text
+        .split('\n')
         .map(|line| {
-            let quoted = if let Some(caps) = KV_LINE_RE.captures(line) {
-                let key = &caps[1];
-                let value = &caps[2];
-                let already_quoted =
-                    (value.len() >= 2 && value.starts_with('"') && value.ends_with('"'))
-                        || (value.len() >= 2 && value.starts_with('\'') && value.ends_with('\''));
-                let valid_flow_list =
-                    value.starts_with('[') && value.ends_with(']') && yaml::is_array(value);
-                if already_quoted || valid_flow_list || !has_yaml_special_value(value) {
-                    line.to_owned()
-                } else {
-                    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
-                    format!("{key}: \"{escaped}\"")
-                }
-            } else {
-                line.to_owned()
+            let Some((key, value)) = kv_line(line) else {
+                return line.to_owned();
             };
-            let tabs = quoted.bytes().take_while(|&b| b == b'\t').count();
-            if tabs > 0 {
-                format!("{}{}", "  ".repeat(tabs), &quoted[tabs..])
+            let already_quoted = (value.starts_with('"') && value.ends_with('"'))
+                || (value.starts_with('\'') && value.ends_with('\''));
+            let valid_flow_list =
+                value.starts_with('[') && value.ends_with(']') && yaml::is_array(value);
+            if already_quoted || valid_flow_list || !has_yaml_special_value(value) {
+                line.to_owned()
             } else {
-                quoted
+                let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+                format!("{key}: \"{escaped}\"")
             }
         })
         .collect::<Vec<_>>()
-        .join("\n")
+        .join("\n");
+    expand_leading_tabs(&quoted)
 }
 
 /// CC 2.1.340 parity — `frontmatterTooLarge(raw)`.

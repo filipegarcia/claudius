@@ -947,6 +947,13 @@ const FRONTMATTER = [
   "---\nname: 'it''s'\nmodel: opus\nmaxTurns: 1.0\neffort: 1e3\n---\nprompt", "---\nname: a\nname: b\n---\n",
   "---\n? [a, b]\n: c\n---\n", "---\n{a: 1}\n---\n", "---\n!!set {a}\n---\n", "---\n!!omap [a: 1]\n---\n",
   "---\nname: ~\n---\n", "---\n\tname: a\n---\n", "---\nname: a # c\n---\n#body", "---\n---\n---\n",
+  // The engine's rescue (`parseFrontmatterYaml`) with JS regex semantics: its
+  // `key: value` line's `\s` is JS whitespace (U+FEFF, not U+0085) and its
+  // `.` stops at a CR, U+2028 or U+2029; `/^\t+/gm` starts a line after
+  // each of those too.
+  "---\r\na: b: c\r\nd: e\r\n---\r\nbody", "---\na: b\nkey:\ufeff{x\n---\n", "---\na: b\nkey:\u0085{x\n---\n",
+  "---\na: b\nkey: {x\u2028y\n---\n", "---\na: b\nkey: {x\u2029y\n---\n", "---\na:\r\tb: c\n---\n",
+  "---\nx: [\n\u2028\tname: a\n---\n", "---\na: [\n\tb: c\n---\n",
 ];
 const frontmatter = FRONTMATTER.map((raw) => {
   const p = agents.parseFrontmatter(raw);

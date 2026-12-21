@@ -373,7 +373,12 @@ async fn front_door_end_to_end() {
         None,
     )
     .await;
-    assert_eq!(r, json!({"ok": true, "stillQueued": []}));
+    // The route always sends the count (CC 2.1.346), 0 when the CLI ended no
+    // wake-up: `app/api/sessions/[id]/interrupt/route.ts:13`.
+    assert_eq!(
+        r,
+        json!({"ok": true, "stillQueued": [], "cancelledLoopWakeups": 0})
+    );
     let (_, r) = call(
         &c,
         "PATCH",

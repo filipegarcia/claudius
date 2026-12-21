@@ -542,8 +542,10 @@ async fn resume_replays_transcript_from_disk() {
 /// stored (untrimmed) and migrates it into the row at start; the first
 /// subscriber's fresh-title check trims it, adopts and broadcasts it. A title
 /// another writer put in the row moves the session on the next subscribe:
-/// broadcast to every open stream and `upsert_session` (only `last_seen_at`
-/// shows it; the row's title stays). An unchanged title is echoed to the
+/// broadcast to every open stream and `upsert_session`. On an existing row
+/// that upsert only rewrites `cwd` and COALESCEs the model; the row's title
+/// and, since CC 2.1.337, its `last_seen_at` stay (`lib/server/sessions-db.ts:73-75`),
+/// so the test moves the row's `cwd` to see the upsert land. An unchanged title is echoed to the
 /// new subscriber after its replay. A resumed session's legacy title beats
 /// the transcript's custom title, and is trimmed at start (a fresh one is
 /// not). Nothing writes the legacy file.
@@ -594,13 +596,21 @@ async fn legacy_and_foreign_titles_reach_live_sessions() {
     assert_eq!(s.title().as_deref(), Some("Legacy fresh"));
     assert_eq!(row(fresh_id).0.as_deref(), Some("  Legacy fresh  "));
 
-    // Another writer renames it in the row.
+    // Another writer renames it in the row (and moves the row's `cwd`, which
+    // the session's upsert writes back).
     sessions_db::set_session_title(&cwd, fresh_id, "Renamed elsewhere").unwrap();
+    let row_cwd = |id: &str| -> String {
+        open_db(&cwd, Mode::ReadWrite)
+            .unwrap()
+            .with(|c| c.query_row("SELECT cwd FROM sessions WHERE id = ?", [id], |r| r.get(0)))
+            .unwrap()
+    };
+    let session_cwd = row_cwd(fresh_id);
     open_db(&cwd, Mode::ReadWrite)
         .unwrap()
         .with(|c| {
             c.execute(
-                "UPDATE sessions SET last_seen_at = 0 WHERE id = ?",
+                "UPDATE sessions SET last_seen_at = 0, cwd = '/elsewhere' WHERE id = ?",
                 [fresh_id],
             )
         })
@@ -609,14 +619,15 @@ async fn legacy_and_foreign_titles_reach_live_sessions() {
     until(&mut first, title_is("Renamed elsewhere")).await;
     assert_eq!(s.title().as_deref(), Some("Renamed elsewhere"));
     let upserted = async {
-        while row(fresh_id).1 == 0 {
+        while row_cwd(fresh_id) != session_cwd {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     };
     tokio::time::timeout(EVENT_DEADLINE, upserted)
         .await
         .expect("the moved title is upserted");
-    assert_eq!(row(fresh_id).0.as_deref(), Some("Renamed elsewhere"));
+    // CC 2.1.337: the upsert leaves an existing row's recency alone.
+    assert_eq!(row(fresh_id), (Some("Renamed elsewhere".to_owned()), 0));
 
     let mut third = s.subscribe(None, None);
     until(&mut third, is("replay_done")).await;
@@ -2572,7 +2583,10 @@ async fn the_live_stream_arms_and_cancels_loops() {
 /// A session rebuilt from its transcript re-learns the loops on disk,
 /// anchored to when they were armed (the JSONL timestamps), not to the
 /// replay. The replayed records carry no `tool_use_result`, so the cron
-/// has no `nextFireAt` (TS reads them through the same SDK reader).
+/// has no `nextFireAt` (TS reads them through the same SDK reader). Nor does
+/// its result text say whether it repeats, so `recurring` is the input's,
+/// where an omitted `recurring` means true (`lib/server/session.ts:6139`,
+/// `inp.recurring !== false`; `readCronRecurring` is undefined).
 #[tokio::test]
 async fn resumed_loops_keep_their_arming_time() {
     let f = fixture();
@@ -2643,7 +2657,7 @@ async fn resumed_loops_keep_their_arming_time() {
         json!([
             {"kind": "cron", "id": "sd9", "toolUseId": "toolu_c", "cron": "0 9 * * *",
              "humanSchedule": "At 09:00", "delaySeconds": null, "prompt": "standup",
-             "recurring": false, "durable": true, "startedAt": t0 + 10, "cancelled": false},
+             "recurring": true, "durable": true, "startedAt": t0 + 10, "cancelled": false},
             {"kind": "wakeup", "id": "toolu_w", "toolUseId": "toolu_w", "cron": null,
              "humanSchedule": null, "delaySeconds": 600, "prompt": "/loop again",
              "recurring": false, "durable": false, "startedAt": t0 + 30, "cancelled": false},

@@ -180,7 +180,9 @@ const REWRITES = {
     // A run's pid would otherwise differ between the two recordings.
     ["process.pid", "777001", 2],
     ["setTimeout(", "globalThis.__g.setTimeout(", 2],
-    ["clearTimeout(", "globalThis.__g.clearTimeout(", 1],
+    // The second is `pickScheduler`'s clear of a stale instance's timers
+    // (CC 2.1.341), which never runs here: nothing is cached at load.
+    ["clearTimeout(", "globalThis.__g.clearTimeout(", 2],
     ["randomUUID()", UUID, 1],
   ],
   "/lib/server/scheduler-store.ts": [["Date.now()", NOW, 1]],
