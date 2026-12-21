@@ -31,6 +31,8 @@
  * e2e specs in tests/e2e/chat-scroll-pin.spec.ts cover the integration.
  */
 
+import { parseUserTextWithBashIO } from "@/lib/shared/bash-io";
+
 /** Distance from the bottom, in px, still considered "at the bottom". */
 export const NEAR_BOTTOM_PX = 80;
 
@@ -67,4 +69,55 @@ export function nextPinGate(input: ScrollGateInput): boolean | null {
   // Far from the bottom but stationary (or moving down): not a scroll-up.
   if (scrollTop >= prevScrollTop - SCROLL_UP_EPS_PX) return null;
   return false;
+}
+
+/**
+ * CC 2.1.354 parity — "Fixed … the new look scrolling away from what you read
+ * when a command finished".
+ *
+ * A `!` shell command (or a code block's Run button) only reaches the chat when
+ * the command FINISHES: `Session.runBashCommand` broadcasts a user-role message
+ * whose whole body is a `<bash-input>/<bash-stdout>/<bash-stderr>` block. That
+ * makes it the newest user message, and `MessageList`'s activation anchor —
+ * meant for "the user just typed a prompt" — jumped to the bottom and re-armed
+ * following, yanking a reader who had scrolled up away from what they were
+ * reading.
+ *
+ * True when `text` is nothing but bash-IO blocks (whitespace between blocks is
+ * tolerated). A real prompt — including one that merely QUOTES a block next to
+ * text the user typed — is false.
+ */
+export function isBashIOOnlyText(text: string): boolean {
+  const segs = parseUserTextWithBashIO(text);
+  let sawBash = false;
+  for (const s of segs) {
+    if (s.kind === "bash") sawBash = true;
+    else if (s.text.trim().length > 0) return false;
+  }
+  return sawBash;
+}
+
+export type AnchorInput = {
+  /** The new latest user message is command output, not a typed prompt. */
+  bashIOOnly: boolean;
+  /** The pin gate (`isNearBottomRef`) at the moment the message arrived. */
+  nearBottom: boolean;
+  /**
+   * An earlier user message was already anchored in this transcript. False on
+   * the first anchor after mount / session reset, which must always land the
+   * reader at the bottom regardless of a stale gate from the previous session.
+   */
+  previouslyAnchored: boolean;
+};
+
+/**
+ * Whether a change of the latest user message should jump the chat to the
+ * bottom and re-arm following. A typed prompt always does (the user just
+ * acted). Command output only does when the reader is already at the bottom —
+ * a reader scrolled up into history is left where they are.
+ */
+export function shouldAnchorToLatestUser(input: AnchorInput): boolean {
+  if (!input.bashIOOnly) return true;
+  if (!input.previouslyAnchored) return true;
+  return input.nearBottom;
 }
