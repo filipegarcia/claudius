@@ -1793,13 +1793,15 @@ impl ScheduleScreen {
                     .overflow_hidden()
                     .child(runs)
                     .child(
-                        div()
+                        tagged("schedule-run-pane")
                             .id("schedule-run-pane")
                             .flex_1()
                             .min_w_0()
                             .h_full()
                             .overflow_y_scroll()
-                            .child(pane),
+                            .child(pane)
+                            .a11y()
+                            .keyboard_scroll(self.theme),
                     ),
             )
     }

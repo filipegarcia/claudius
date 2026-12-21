@@ -799,3 +799,31 @@ fn tab_scrolls_the_cron_and_prompt_fields_into_the_form() {
         );
     }
 }
+
+#[test]
+fn the_run_pane_takes_tab_and_scrolls_only_when_it_overflows() {
+    let mut app = app();
+    let mut ui = demo(&mut app);
+    ui.data.set_runs(vec![json!({
+        "id": "run-long", "jobId": "job-digest", "startedAt": DEMO_NOW - 60_000.0,
+        "endedAt": DEMO_NOW, "status": "success",
+        "transcript": vec![json!({"type": "text", "text": "line"}); 30]
+    })]);
+    ui.select("job-deps");
+    ui.select("job-digest");
+    ui.act(|p| p.select_run("run-long"));
+    assert!(!ui.find("schedule-run-pane").focusable());
+
+    ui.cx.simulate_resize(size(px(1400.), px(400.)));
+    ui.settle();
+    let pane = ui.find("schedule-run-pane");
+    assert_eq!(pane.role(), Some(Role::Group));
+    assert!(pane.focusable());
+
+    // The pane follows the only run button.
+    ui.tab(18);
+    let top = |ui: &mut Ui| ui.cx.debug_bounds("schedule-transcript-pre").unwrap().top();
+    let before = top(&mut ui);
+    ui.press("down");
+    assert!(top(&mut ui) < before);
+}

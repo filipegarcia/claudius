@@ -3865,6 +3865,8 @@ fn diff_rows(lines: &[Line], c: &Colors) -> AnyElement {
         .font_family(fonts::MONO)
         .map(text_px(12., 20.))
         .children(rows)
+        .a11y()
+        .keyboard_scroll(c.accent)
         .into_any_element()
 }
 
@@ -5701,10 +5703,11 @@ impl GitScreen {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .track_scroll(&self.console_scroll)
                     .font_family(fonts::MONO)
                     .map(text_px(11., 15.))
-                    .child(body),
+                    .child(body)
+                    .scroll_focus_into_view(&self.console_scroll)
+                    .keyboard_scroll(c.accent),
             )
             .child(prompt_row)
             .into_any_element()

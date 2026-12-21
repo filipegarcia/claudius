@@ -332,3 +332,24 @@ fn tab_scrolls_the_focused_control_into_the_page() {
         vec![DoctorEvent::Navigate(format!("/{DEMO_WS}/memory"))]
     );
 }
+
+#[test]
+fn only_overflowing_reports_without_actions_take_tab_and_scroll_by_arrow() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureDoctorData::new(fixture::all_green()));
+    assert!(!ui.find("doctor-scroll").focusable());
+
+    ui.cx.simulate_resize(size(px(1200.), px(250.)));
+    ui.settle();
+    assert!(ui.find("doctor-scroll").focusable());
+    let top = |ui: &mut Ui| ui.find("doctor-checks-heading").bounds.unwrap().top();
+    let start = top(&mut ui);
+    ui.tab(3); // Chat, Re-run, report
+    ui.press("down");
+    assert_eq!(top(&mut ui), start - px(40.));
+
+    ui.data.set_report(Answer::Ready(Ok(fixture::warnings())));
+    ui.press("shift-tab"); // Re-run
+    ui.press("enter");
+    assert!(!ui.find("doctor-scroll").focusable());
+}

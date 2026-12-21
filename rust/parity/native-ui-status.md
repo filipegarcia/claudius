@@ -1,5 +1,7 @@
 # Native UI parity: the Playwright specs against the native app
 
+U22k2d1g–i (2026-12-21) add keyboard scrolling to Git diff rows and console output, Schedule run details and Doctor reports. Native accessibility tests exercise overflow, keyboard movement and nested controls. All ten Rust Chromium checks passed in `git-file-window`, `cc-parity-2.1.302-schedule-runs` and `cc-parity-2.1.352-doctor-warnings`. Those specs cover the corresponding pages. The native tests check keyboard scrolling.
+
 U21c2z1b/c (2026-12-21) cover two-axis thumb dragging in `thin_scroll_both`, the Bash output track end in `bash_thumb_corners` and an outer scroller cutting a thumb in `thin_scroll_clip`. The two Rust Chromium tests in `cc-parity-2.1.337-bash-ansi` passed. They check output text. The native tests check pointer movement and pixels.
 
 U22k2d1d–f (2026-12-21) cover keyboard scrolling in prompt previews, docked commands, Bash output, the tools list and shared overlay bodies. The native tests check overflow, nested Tab stops, the Help filter and ArrowDown movement. The scoped Rust Chromium run passed all seven tests in `ask-rail-preview`, `cc-parity-2.1.300-plan-chat-size`, `cc-parity-2.1.347-nonblocking-permission`, `sdk-update-0.3.210-bash-timeout-background` and `cc-parity-2.1.251-cost-overlay-cache-spend`.

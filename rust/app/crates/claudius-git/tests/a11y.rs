@@ -1654,3 +1654,50 @@ fn shift_f10_and_show_context_menu_open_a_change_row_s_menu() {
         "Shift-F10 opens the selected change's context menu"
     );
 }
+
+#[test]
+fn read_only_diff_and_console_take_tab_only_on_overflow() {
+    use claudius_git::console::ConsoleStatus;
+    let mut app = app();
+    let data = FixtureGitData::demo();
+    let path = "docs/old-notes.md";
+    data.put_diff(
+        path,
+        DiffMode::Worktree,
+        &format!("@@ -1,100 +0,0 @@\n{}", "-old\n".repeat(100)),
+    );
+    let mut ui = open_with(&mut app, data);
+    ui.click(&row("worktree", path));
+    let diff = ui.find("diff-rows");
+    assert_eq!(diff.role(), Some(Role::Group));
+    assert!(diff.focusable());
+
+    ui.click("git-console-toggle");
+    assert!(!ui.find("git-console-body").focusable());
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.act(
+                |p| {
+                    for i in 0..30 {
+                        p.console
+                            .push(format!("git log -{i}"), ConsoleStatus::Ok, "ok");
+                    }
+                    vec![]
+                },
+                cx,
+            )
+        })
+    });
+    ui.settle();
+    assert!(ui.find("git-console-body").focusable());
+    let offset = |ui: &mut Ui| ui.cx.read(|cx| screen.read(cx).console_scroll().offset().y);
+    let bottom = offset(&mut ui);
+    assert!(bottom < px(0.));
+    ui.click("git-console-body");
+    // Plain arrows navigate the selected files (ChangesList.tsx).
+    ui.keys("home");
+    assert_eq!(offset(&mut ui), px(0.));
+    ui.click("git-console-clear");
+    assert!(!ui.find("git-console-body").focusable());
+}

@@ -739,6 +739,7 @@ impl Render for DoctorScreen {
         for section in self.body(&page, wide, &c, cx) {
             body = body.child(section.max_w(px(768. - 48.)));
         }
-        root.child(self.header(&page, &c, cx)).child(body)
+        root.child(self.header(&page, &c, cx))
+            .child(body.keyboard_scroll(c.accent))
     }
 }
