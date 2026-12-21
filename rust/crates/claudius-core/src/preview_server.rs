@@ -11,11 +11,12 @@
 //! `bun install` when it is missing ([`ensure_mirror_deps`]), whatever still
 //! holds the old port is reaped ([`kill_squatters`]), the first free port of
 //! the range is taken ([`pick_free_port`]: `no free port in S-E`) and reaped
-//! too, and `<src>/node_modules/.bin/next dev -p <port>` is spawned with the
-//! scrubbed env of [`build_preview_env`]. The answer is the state right
-//! after the spawn: `starting`, the pid (`null` when the spawn failed with
-//! an errno Node reports after the fact; the `error` lands right after), the
-//! `[deps]` line if any. Other spawn errors (`spawn ENOTDIR`) are thrown.
+//! too, and `<src>/node_modules/.bin/next dev -p <port> --hostname 127.0.0.1`
+//! is spawned with the scrubbed env of [`build_preview_env`]. The answer is
+//! the state right after the spawn: `starting`, the pid (`null` when the spawn
+//! failed with an errno Node reports after the fact; the `error` lands right
+//! after), the `[deps]` line if any. Other spawn errors (`spawn ENOTDIR`) are
+//! thrown.
 //!
 //! Like Node's `data` handlers, each 64 KiB read of stdout / stderr is
 //! decoded on its own (lossy UTF-8) and split on `\r?\n`, empty lines
@@ -470,23 +471,37 @@ pub fn resolve_bun_in(
 }
 
 /// `buildPreviewEnv(port)`: this process's env without `__NEXT_PRIVATE_*`,
-/// `TURBOPACK`, `CLAUDIUS_PACKAGED`, `CLAUDIUS_ELECTRON` and
-/// `NEXT_DEPLOYMENT_ID`, with `NODE_ENV=development`,
-/// `NEXT_TELEMETRY_DISABLED=1`, `PORT=<port>`, and a `node` dir first on
-/// `PATH`.
+/// `TURBOPACK`, `CLAUDIUS_PACKAGED`, `CLAUDIUS_ELECTRON`,
+/// `NEXT_DEPLOYMENT_ID` and `CLAUDIUS_ACCESS_TOKEN`, with
+/// `NODE_ENV=development`, `NEXT_TELEMETRY_DISABLED=1`, `PORT=<port>`,
+/// `CLAUDIUS_SCHEDULER_DISABLED=1`, and a `node` dir first on `PATH`.
 pub fn build_preview_env(port: u16) -> Vec<(OsString, OsString)> {
-    const DROPPED: [&str; 4] = [
+    build_preview_env_from(std::env::vars_os(), port, resolve_node_dir())
+}
+
+fn build_preview_env_from(
+    vars: impl IntoIterator<Item = (OsString, OsString)>,
+    port: u16,
+    node_dir: Option<String>,
+) -> Vec<(OsString, OsString)> {
+    const DROPPED: [&str; 5] = [
         "TURBOPACK",
         "CLAUDIUS_PACKAGED",
         "CLAUDIUS_ELECTRON",
         "NEXT_DEPLOYMENT_ID",
+        "CLAUDIUS_ACCESS_TOKEN",
     ];
-    let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
+    let mut env: Vec<(OsString, OsString)> = vars
+        .into_iter()
         .filter(|(k, _)| {
             let k = k.to_string_lossy();
             !k.starts_with("__NEXT_PRIVATE_") && !DROPPED.contains(&k.as_ref())
         })
         .collect();
+    let path = env
+        .iter()
+        .find(|(k, _)| k == "PATH")
+        .map(|(_, v)| v.to_string_lossy().into_owned());
     let mut set = |key: &str, value: String| match env.iter().position(|(k, _)| k == key) {
         Some(i) => env[i].1 = value.into(),
         None => env.push((key.into(), value.into())),
@@ -494,8 +509,8 @@ pub fn build_preview_env(port: u16) -> Vec<(OsString, OsString)> {
     set("NODE_ENV", "development".into());
     set("NEXT_TELEMETRY_DISABLED", "1".into());
     set("PORT", port.to_string());
-    if let Some(dir) = resolve_node_dir() {
-        let path = std::env::var_os("PATH").map(|v| v.to_string_lossy().into_owned());
+    set("CLAUDIUS_SCHEDULER_DISABLED", "1".into());
+    if let Some(dir) = node_dir {
         set(
             "PATH",
             match path.as_deref() {
@@ -749,7 +764,9 @@ async fn start_locked(store: &Store, live: &str, customization_id: &str) -> anyh
         bail!("path outside allowed root");
     }
     let mut cmd = tokio::process::Command::new(&next_bin);
-    cmd.args(["dev", "-p", &port.to_string()])
+    // Loopback only: a preview is a full Claudius (filesystem + shell access) and
+    // its link is `http://localhost:<port>`, which never needs another interface.
+    cmd.args(["dev", "-p", &port.to_string(), "--hostname", "127.0.0.1"])
         .current_dir(&src)
         .env_clear()
         .envs(build_preview_env(port))
@@ -1104,5 +1121,60 @@ mod tests {
         assert!(!kill_pid(2_147_483_648.0, 0));
         assert!(!kill_pid(4_294_967_296.0 + me, 0));
         assert!(!kill_pid(2_147_483_647.0, 0));
+    }
+
+    #[test]
+    fn build_preview_env_scrubs_and_pins_expected_vars() {
+        let input = [
+            ("__NEXT_PRIVATE_STANDALONE_CONFIG", "{}"),
+            ("TURBOPACK", "1"),
+            ("CLAUDIUS_PACKAGED", "1"),
+            ("CLAUDIUS_ELECTRON", "1"),
+            ("NEXT_DEPLOYMENT_ID", "dep"),
+            ("CLAUDIUS_ACCESS_TOKEN", "secret-token"),
+            ("CLAUDIUS_OTHER", "kept"),
+            ("NODE_ENV", "production"),
+            ("PORT", "9999"),
+            ("NEXT_TELEMETRY_DISABLED", "0"),
+            ("CLAUDIUS_SCHEDULER_DISABLED", "0"),
+            ("PATH", "/usr/bin"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)));
+        let got: HashMap<String, String> =
+            build_preview_env_from(input, 3105, Some("/opt/node".into()))
+                .into_iter()
+                .map(|(k, v)| {
+                    (
+                        k.to_string_lossy().into_owned(),
+                        v.to_string_lossy().into_owned(),
+                    )
+                })
+                .collect();
+        for dropped in [
+            "__NEXT_PRIVATE_STANDALONE_CONFIG",
+            "TURBOPACK",
+            "CLAUDIUS_PACKAGED",
+            "CLAUDIUS_ELECTRON",
+            "NEXT_DEPLOYMENT_ID",
+            "CLAUDIUS_ACCESS_TOKEN",
+        ] {
+            assert!(!got.contains_key(dropped), "{dropped} should be dropped");
+        }
+        assert_eq!(got.get("CLAUDIUS_OTHER").map(String::as_str), Some("kept"));
+        assert_eq!(got.get("NODE_ENV").map(String::as_str), Some("development"));
+        assert_eq!(
+            got.get("NEXT_TELEMETRY_DISABLED").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(got.get("PORT").map(String::as_str), Some("3105"));
+        assert_eq!(
+            got.get("CLAUDIUS_SCHEDULER_DISABLED").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            got.get("PATH").map(String::as_str),
+            Some("/opt/node:/usr/bin")
+        );
     }
 }

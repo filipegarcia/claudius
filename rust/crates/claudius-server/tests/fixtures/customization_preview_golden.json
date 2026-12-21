@@ -404,13 +404,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P0"
+        "$P0",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c1/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -548,13 +551,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P1"
+        "$P1",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c2/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -714,13 +720,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P2"
+        "$P2",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c3/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -808,13 +817,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P0"
+        "$P0",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c1/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -873,13 +885,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P1"
+        "$P1",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c2/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -975,13 +990,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P2"
+        "$P2",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c3/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -1060,13 +1078,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P2"
+        "$P2",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c3/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -1287,13 +1308,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P1"
+        "$P1",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c4/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -1534,13 +1558,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P1"
+        "$P1",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c5/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -1813,13 +1840,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P1"
+        "$P1",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c6/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -2121,13 +2151,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P1"
+        "$P1",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c7/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -2475,13 +2508,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P1"
+        "$P1",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c8/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -2573,13 +2609,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P1"
+        "$P1",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c8/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -2949,13 +2988,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P1"
+        "$P1",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/cw/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -3004,13 +3046,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P1"
+        "$P1",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/cw/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -3412,13 +3457,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P1"
+        "$P1",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/cg/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -3483,13 +3531,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P1"
+        "$P1",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/cg/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -3924,13 +3975,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P1"
+        "$P1",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c9/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -4507,13 +4561,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P0"
+        "$P0",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/cs/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -4725,13 +4782,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P0"
+        "$P0",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/ce/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -4888,13 +4948,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P0"
+        "$P0",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/cb1/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -6084,13 +6147,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P0"
+        "$P0",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/cb3/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -8584,13 +8650,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P0"
+        "$P0",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/cd/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -9839,13 +9908,16 @@
        "argv": [
         "dev",
         "-p",
-        "$P0"
+        "$P0",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c ü/y/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_OTHER": "kept",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -9968,12 +10040,15 @@
        "argv": [
         "dev",
         "-p",
-        "$P0"
+        "$P0",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c1/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "NEXT_TELEMETRY_DISABLED": "1",
@@ -10271,12 +10346,15 @@
        "argv": [
         "dev",
         "-p",
-        "$P0"
+        "$P0",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c1/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "LEAK_KEEP": "kept",
@@ -10414,12 +10492,15 @@
        "argv": [
         "dev",
         "-p",
-        "$P0"
+        "$P0",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c1/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "NEXT_TELEMETRY_DISABLED": "1",
@@ -10535,12 +10616,15 @@
        "argv": [
         "dev",
         "-p",
-        "$P2"
+        "$P2",
+        "--hostname",
+        "127.0.0.1"
        ],
        "cwd": "$ROOT/home/.claude/.claudius/customizations/c2/src",
        "env": {
         "CLAUDIUS_LIVE_SOURCE": "$ROOT/live",
         "CLAUDIUS_PREVIEW_PORTS": "$P0-$P7",
+        "CLAUDIUS_SCHEDULER_DISABLED": "1",
         "CLAUDIUS_STATE_HOME": "$ROOT/home",
         "HOME": "$ROOT/home",
         "NEXT_TELEMETRY_DISABLED": "1",
