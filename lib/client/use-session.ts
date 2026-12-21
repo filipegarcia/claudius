@@ -5,6 +5,7 @@ import type { WebFetchStatus } from "@/lib/shared/web-fetch-outcome";
 import { evictSupersededFromRecord, evictSupersededMessages, supersededUuidsOf } from "@/lib/client/evict-superseded";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sessionStartConnectionLost, sessionStartHttpError } from "@/lib/shared/session-start-error";
+import { parseOpenElsewhere, type OpenElsewhereInfo } from "@/lib/shared/open-elsewhere";
 import {
   BOOT_FORCE_KEY,
   clearBootAttemptFor,
@@ -1463,6 +1464,8 @@ export function useSession(opts?: {
   // session it opened instead. Drives the "didn't open last time" notice,
   // scoped to that fresh session — see `scopeSkippedBoot`.
   const [skippedBoot, setSkippedBoot] = useState<SkippedBoot | null>(null);
+  // CC 2.1.354 — see `openElsewhereNotice` below.
+  const [openElsewhere, setOpenElsewhere] = useState<{ sessionId: string; info: OpenElsewhereInfo } | null>(null);
   /**
    * Health of THIS tab's SSE socket to the session stream.
    *
@@ -5770,8 +5773,13 @@ export function useSession(opts?: {
             ok: res.ok,
           });
         }
-        // Body intentionally not parsed — we already have the id, and the
-        // server's reply just confirms which one it bound (idempotent).
+        // The id is already known; the reply is read only for CC 2.1.354's
+        // `openElsewhere` (the conversation is still open in another process).
+        if (res.ok) {
+          const reply = (await res.json().catch(() => null)) as { openElsewhere?: unknown } | null;
+          const info = parseOpenElsewhere(reply?.openElsewhere);
+          setOpenElsewhere(info ? { sessionId: id, info } : null);
+        }
       } catch (err) {
         if (process.env.NEXT_PUBLIC_CLAUDIUS_DEBUG_SESSIONS) {
            
@@ -5848,9 +5856,15 @@ export function useSession(opts?: {
           // CC 2.1.302 — a 5xx reads "server error", distinct from a 4xx.
           throw new Error(sessionStartHttpError(res.status, detail));
         }
-        const { id, cwd: createdCwd } = (await res.json()) as { id: string; cwd?: string };
+        const { id, cwd: createdCwd, openElsewhere: openElsewhereRaw } = (await res.json()) as {
+          id: string;
+          cwd?: string;
+          openElsewhere?: unknown;
+        };
         // A newer transition superseded this one — don't bind.
         if (switchGenRef.current !== gen) return null;
+        const elsewhere = parseOpenElsewhere(openElsewhereRaw);
+        setOpenElsewhere(elsewhere ? { sessionId: id, info: elsewhere } : null);
         bindToSession(id);
         // Apply the server's authoritative cwd immediately. Without this,
         // `cwd` stays null until the SDK's `init` system message arrives via
@@ -5956,6 +5970,13 @@ export function useSession(opts?: {
     window.location.assign(url.toString());
   }, [skippedBootSession]);
   const dismissSkippedBootSession = useCallback(() => setSkippedBoot(null), []);
+
+  // CC 2.1.354 — the resumed conversation is still open in another process
+  // (a terminal, the desktop app, another Claudius). Shown only above the
+  // session it was reported for.
+  const openElsewhereNotice =
+    openElsewhere && openElsewhere.sessionId === sessionId ? openElsewhere.info : null;
+  const dismissOpenElsewhere = useCallback(() => setOpenElsewhere(null), []);
 
   // Boot on mount; honor URL ?session=, ?at=, and ?prompt= (seed initial input).
   useEffect(() => {
@@ -7389,6 +7410,8 @@ export function useSession(opts?: {
     account,
     transcriptPath,
     skippedBootSession,
+    openElsewhereNotice,
+    dismissOpenElsewhere,
     openSkippedBootSession,
     dismissSkippedBootSession,
     accountsConfigured,
