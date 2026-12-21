@@ -23,9 +23,15 @@
  * "let's think this through carefully") and pre-reasoning-model persona
  * boilerplate ("you are a helpful AI assistant", "as an AI language model")
  * get flagged, plus references to retired Claude generations.
+ *
+ * CC 2.1.354 — "Improved /doctor prompt-audit to check saved memories and
+ * find writing-style rules, such as 'sacrifice grammar', that make Claude's
+ * writing worse". `writing-style` is anchored on that one rule family
+ * ("sacrifice grammar", "sacrificing proper grammar", …), and skips it when
+ * negated ("don't / never / without sacrificing grammar" is good advice).
  */
 
-export type PromptAuditPattern = "cot-scaffolding" | "legacy-persona" | "deprecated-model-ref";
+export type PromptAuditPattern = "cot-scaffolding" | "legacy-persona" | "deprecated-model-ref" | "writing-style";
 
 export type PromptAuditMatch = {
   pattern: PromptAuditPattern;
@@ -58,6 +64,14 @@ const PATTERNS: { pattern: PromptAuditPattern; re: RegExp; note: string }[] = [
     pattern: "deprecated-model-ref",
     re: /\bclaude[- ](?:1|2|instant|3-(?:opus|sonnet|haiku))\b/gi,
     note: "reference to a retired Claude generation",
+  },
+  {
+    // CC 2.1.354. The lookbehind drops the negated forms — "don't/never/
+    // without/no/avoid (sacrificing) grammar", "shouldn't …", "must not …" —
+    // which ask for the opposite. Straight and curly apostrophes.
+    pattern: "writing-style",
+    re: /\b(?<!\b(?:not|never|without|no|avoid|\w+n['\u2019]t)\s+)sacrific(?:e|es|ing)\s+(?:(?:proper|correct|good)\s+)?grammar\b/gi,
+    note: "writing-style rule that makes Claude's writing worse",
   },
 ];
 

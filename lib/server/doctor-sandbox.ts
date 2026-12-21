@@ -30,9 +30,13 @@ export type OwnSettingsFile = { file: string; settings: Record<string, unknown> 
 /** `C:\…`, `C:/…` or a UNC `\\server\share` path. */
 const WINDOWS_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/;
 
-/** Path-list keys of `sandbox.filesystem` (legacy string lists and rule lists). */
+/**
+ * Path-list keys of `sandbox.filesystem` (legacy string lists and rule lists).
+ * CC 2.1.354 — "Added `sandbox.filesystem.ask`": a third rule list, same
+ * entry shapes as `allow` / `deny`.
+ */
 const FS_STRING_LISTS = ["allowWrite", "denyWrite", "allowRead", "denyRead"] as const;
-const FS_RULE_LISTS = ["allow", "deny"] as const;
+const FS_RULE_LISTS = ["allow", "ask", "deny"] as const;
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;

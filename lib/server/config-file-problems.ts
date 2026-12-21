@@ -3,6 +3,8 @@ import { listSkills } from "./skills";
 import { keybindingsPath, readKeybindings } from "./keybindings";
 import { engineEnv } from "./engine-env";
 import { otelEndpointNotices } from "@/lib/shared/telemetry-env";
+import { memoryIndexLimitReason, memoryIndexLoadStatus } from "./auto-memory";
+import { isAutoMemoryEnabledFor } from "./auto-memory-enabled";
 
 /**
  * CC 2.1.327 parity — "Added a list in /status of broken agent, skill,
@@ -20,26 +22,69 @@ import { otelEndpointNotices } from "@/lib/shared/telemetry-env";
  * (`kind: "telemetry"`, see `otelEndpointNotices`), so /status counts it
  * and /doctor lists it in the same section.
  *
+ * CC 2.1.354 adds `kind: "memory"` — a project's auto-memory MEMORY.md over
+ * the engine's 200-line / 25KB load limit (see `memoryIndexLoadStatus`), one
+ * per project workspace with auto memory on. /status shows its text when it's
+ * the overlay's own project; the chat's start-up notice fetches it per
+ * workspace (`?workspaceId=…&kind=memory`).
+ *
  * Shared by `GET /api/doctor` (the "Config files" section) and the light
  * `GET /api/doctor/files` the /status overlay polls, so the two never
  * disagree about what counts as a problem.
  */
 
-export type ConfigFileKind = "agent" | "skill" | "keybindings" | "telemetry";
+export type ConfigFileKind = "agent" | "skill" | "keybindings" | "telemetry" | "memory";
 
 export type ConfigFileProblem = {
   kind: ConfigFileKind;
   scope: "user" | "project";
-  /** Agent/skill name, "keybindings.json", or "OpenTelemetry". */
+  /** Agent/skill name, "keybindings.json", "OpenTelemetry", or "MEMORY.md". */
   name: string;
   /** The file, or for `telemetry` the dedupe key `env:OpenTelemetry`. */
   path: string;
   reason: string;
   /** Set for project-scope files: the workspace whose `.claude/` holds it. */
   workspace?: { id: string; name: string };
+  /** `memory` only: the project root the MEMORY.md belongs to, so /status can match its own cwd. */
+  projectRoot?: string;
 };
 
-export type ConfigFileWorkspace = { id: string; name: string; rootPath: string };
+export type ConfigFileWorkspace = {
+  id: string;
+  name: string;
+  rootPath: string;
+  /** Absent ⇒ "project" (the workspace store's default). */
+  kind?: string;
+};
+
+/**
+ * CC 2.1.354 — the over-limit MEMORY.md problem for one project workspace, or
+ * null when it's within both limits, absent, unreadable, or auto memory is
+ * off there (nothing is loaded, so nothing to warn about).
+ */
+export async function memoryIndexProblem(
+  ws: ConfigFileWorkspace,
+  env?: Record<string, string | undefined>,
+): Promise<ConfigFileProblem | null> {
+  if ((ws.kind ?? "project") !== "project") return null;
+  try {
+    if (!(await isAutoMemoryEnabledFor(ws.rootPath, env))) return null;
+    const status = await memoryIndexLoadStatus(ws.rootPath);
+    const reason = memoryIndexLimitReason(status);
+    if (!status || !reason) return null;
+    return {
+      kind: "memory",
+      scope: "project",
+      name: "MEMORY.md",
+      path: status.path,
+      reason,
+      workspace: { id: ws.id, name: ws.name },
+      projectRoot: ws.rootPath,
+    };
+  } catch {
+    return null;
+  }
+}
 
 /** Agent and skill files in one scope whose frontmatter won't parse. */
 export async function scopeFileProblems(
@@ -103,9 +148,16 @@ export function telemetryEnv(): Promise<Record<string, string | undefined>> {
  */
 export async function listConfigFileProblems(
   workspaces: ConfigFileWorkspace[],
-  opts: { env?: Record<string, string | undefined> } = {},
+  opts: { env?: Record<string, string | undefined>; only?: "memory" } = {},
 ): Promise<ConfigFileProblem[]> {
   const all: ConfigFileProblem[] = [];
+  if (opts.only === "memory") {
+    for (const ws of workspaces) {
+      const p = await memoryIndexProblem(ws, opts.env);
+      if (p) all.push(p);
+    }
+    return all;
+  }
   if (opts.env) {
     for (const reason of otelEndpointNotices(opts.env)) {
       all.push({ kind: "telemetry", scope: "user", name: "OpenTelemetry", path: "env:OpenTelemetry", reason });
@@ -117,6 +169,8 @@ export async function listConfigFileProblems(
   if (kb) all.push(kb);
   for (const ws of workspaces) {
     all.push(...(await scopeFileProblems("project", ws.rootPath, { id: ws.id, name: ws.name })));
+    const memory = await memoryIndexProblem(ws, opts.env);
+    if (memory) all.push(memory);
   }
   const seen = new Set<string>();
   return all.filter((p) => (seen.has(p.path) ? false : (seen.add(p.path), true)));
@@ -134,6 +188,9 @@ export type ConfigFileCheck = {
 function problemLink(p: ConfigFileProblem): { href: string; label: string } {
   if (p.kind === "keybindings") return { href: "/keybindings", label: "Open Keybindings" };
   if (p.kind === "telemetry") return { href: "/settings", label: "Open Settings → Environment" };
+  if (p.kind === "memory") {
+    return { href: p.workspace ? `/${p.workspace.id}/memory` : "/memory", label: "Open Memory" };
+  }
   const page = p.kind === "agent" ? "agents" : "skills";
   const label = p.kind === "agent" ? "Open Agents" : "Open Skills";
   return { href: p.workspace ? `/${p.workspace.id}/${page}` : `/${page}`, label };
@@ -153,6 +210,17 @@ export function configFileChecks(problems: ConfigFileProblem[]): ConfigFileCheck
         label: "OpenTelemetry exporter has no endpoint",
         status: "warn",
         detail: p.reason,
+        link: problemLink(p),
+        category: "config-files",
+      };
+    }
+    if (p.kind === "memory") {
+      // CC 2.1.354 — MEMORY.md over the engine's load limit.
+      return {
+        id: `config-file:memory:${p.workspace?.id ?? "user"}`,
+        label: `MEMORY.md over its load limit — ${p.workspace?.name ?? "user"}`,
+        status: "warn",
+        detail: `${p.path} — ${p.reason}`,
         link: problemLink(p),
         category: "config-files",
       };
