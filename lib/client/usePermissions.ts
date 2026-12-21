@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export type RuleKind = "allow" | "ask" | "deny";
 export type Scope = "user" | "project" | "local";
@@ -48,6 +48,11 @@ export function usePermissions(cwd: string | null) {
   // Sent in every POST body; an empty / unknown cwd is left out so the route
   // keeps its own fallback.
   const cwdBody = cwd || undefined;
+  // The workspace currently shown, for responses that land after a switch.
+  const cwdRef = useRef(cwd);
+  useEffect(() => {
+    cwdRef.current = cwd;
+  }, [cwd]);
 
   useEffect(() => {
     if (cwd == null) return;
@@ -162,6 +167,9 @@ export function usePermissions(cwd: string | null) {
         settings?: { permissions?: Partial<Record<RuleKind, unknown>> };
       } | null;
       const merged = body?.settings?.permissions?.[kind];
+      // The user switched workspace while this save was in flight: its list
+      // belongs to the previous workspace (the file write already went there).
+      if (cwdRef.current !== cwd) return;
       if (Array.isArray(merged) && merged.every((r) => typeof r === "string")) {
         setRules((prev) => ({ ...prev, [scope]: { ...prev[scope], [kind]: merged } }));
       }
