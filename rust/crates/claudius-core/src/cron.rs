@@ -38,7 +38,8 @@ pub enum Zone {
     Local,
     /// A fixed offset east of UTC, in seconds (luxon's `FixedOffsetZone`).
     Fixed(i64),
-    /// An IANA zone from the system tzdb (interned: see [`iana_zone`]).
+    /// An IANA zone from the system tzdb, or the bundled one for a name the
+    /// system lacks (interned: see [`iana_zone`]).
     Tz(&'static jiff::tz::TimeZone),
 }
 
@@ -55,7 +56,7 @@ fn iana_zone(name: &str) -> Option<&'static jiff::tz::TimeZone> {
     if let Some(tz) = zones.get(&key) {
         return Some(tz);
     }
-    let tz: &'static jiff::tz::TimeZone = Box::leak(Box::new(jiff::tz::TimeZone::get(name).ok()?));
+    let tz: &'static jiff::tz::TimeZone = Box::leak(Box::new(crate::iana_tz::get(name)?));
     zones.insert(key, tz);
     Some(tz)
 }

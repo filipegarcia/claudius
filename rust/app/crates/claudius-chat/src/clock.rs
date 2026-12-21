@@ -77,7 +77,8 @@ fn offset_zone(tz: &str) -> Option<i32> {
 }
 
 /// The zone `Intl.DateTimeFormat` resolves `tz` to: an offset, an IANA
-/// zone or link (ASCII case-insensitive, from the system's tz database),
+/// zone or link (ASCII case-insensitive, from the system's tz database or,
+/// for a link it lacks, the bundled one: `claudius_core::iana_tz`),
 /// or one of ICU's legacy ids. `Factory` and `Etc/Unknown` aren't zones.
 pub fn time_zone(tz: &str) -> Option<jiff::tz::TimeZone> {
     if let Some(secs) = offset_zone(tz) {
@@ -90,9 +91,9 @@ pub fn time_zone(tz: &str) -> Option<jiff::tz::TimeZone> {
         return None;
     }
     if let Some((_, iana)) = ICU_LEGACY_IDS.iter().find(|(id, _)| *id == tz) {
-        return jiff::tz::TimeZone::get(iana).ok();
+        return claudius_core::iana_tz::get(iana);
     }
-    jiff::tz::TimeZone::get(tz).ok()
+    claudius_core::iana_tz::get(tz)
 }
 
 /// `isValidTimeZone(tz)` (time-format.ts:31).

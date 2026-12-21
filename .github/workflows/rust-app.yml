@@ -89,4 +89,6 @@ jobs:
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: test
-        run: cargo test --workspace
+        # --no-fail-fast: report every failing test binary in one run, not
+        # just the first.
+        run: cargo test --workspace --no-fail-fast

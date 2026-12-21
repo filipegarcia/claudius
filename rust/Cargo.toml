@@ -22,7 +22,9 @@ bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # IANA zones for cron's explicit `tz`, from the system tzdb like Node's
 # local zone (chrono-tz stops applying DST rules after 2099; ICU doesn't).
-jiff = "0.2"
+# The bundled tzdb backs names the system lacks, as ICU knows them all
+# (`claudius_core::iana_tz`).
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
 # Look-around for the fixed secret-redaction patterns ported from the SDK
 # (never compiled from input).
 fancy-regex = "0.20"
