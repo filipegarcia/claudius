@@ -1235,7 +1235,13 @@ mod tests {
         assert!(!ancestry_reaches_network(&format!(
             "{r}/real/missing/deeper"
         )));
-        assert!(ancestry_reaches_network("/Network/x"));
+        // A bare `/Network` path is a share on macOS only; the automount
+        // `/Network/Servers/<host>` one is everywhere.
+        assert_eq!(
+            ancestry_reaches_network("/Network/x"),
+            cfg!(target_os = "macos")
+        );
+        assert!(ancestry_reaches_network("/Network/Servers/host/x"));
         assert!(!ancestry_reaches_network("/net/host/x"));
     }
 

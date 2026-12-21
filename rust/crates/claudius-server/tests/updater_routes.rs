@@ -311,12 +311,6 @@ impl Replay {
             return;
         }
         let want_status = want["status"].as_u64().unwrap() as u16;
-        let quotes_git = |v: &Value| {
-            let t = js_string::stringify(v);
-            ["fatal:", "error:", "Command failed", "warning:"]
-                .iter()
-                .any(|m| t.contains(m))
-        };
         if *status != want_status {
             self.fail(
                 label,
@@ -365,13 +359,92 @@ impl Replay {
             Value::String(s) => Value::String(want_fixture(s)),
             v => v.clone(),
         };
-        if !self.same_git && js_string::stringify(&want).contains("fatal:") {
-            return;
-        }
+        // On another git, git's own message text (its usage lines differ
+        // by version) is masked; the rest of the file still compares.
+        let (got, want) = if !self.same_git && quotes_git(&want) {
+            (without_git_text(&got), without_git_text(&want))
+        } else {
+            (got, want)
+        };
         if got != want {
             self.fail(label, format!("updater.json\n got: {got}\nwant: {want}"));
         }
     }
+}
+
+/// Where git's own error text starts: a recorded answer quoting it compares
+/// its status only on a git other than the recorder's.
+const GIT_TEXT: [&str; 4] = ["fatal:", "error:", "Command failed", "warning:"];
+
+fn quotes_git(v: &Value) -> bool {
+    let t = js_string::stringify(v);
+    GIT_TEXT.iter().any(|m| t.contains(m))
+}
+
+/// `v` with each run of git's own text, from a [`GIT_TEXT`] marker to the
+/// end of the JSON string it sits in (an unescaped `"`), as `$GIT`.
+fn without_git_text(v: &Value) -> Value {
+    match v {
+        Value::String(s) => Value::String(mask_git_text(s)),
+        Value::Array(a) => Value::Array(a.iter().map(without_git_text).collect()),
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .map(|(k, v)| (k.clone(), without_git_text(v)))
+                .collect(),
+        ),
+        v => v.clone(),
+    }
+}
+
+fn mask_git_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(at) = GIT_TEXT.iter().filter_map(|m| rest.find(m)).min() {
+        out.push_str(&rest[..at]);
+        out.push_str("$GIT");
+        let tail = &rest[at..];
+        let mut end = tail.len();
+        let mut escaped = false;
+        for (i, ch) in tail.char_indices() {
+            match ch {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => {
+                    end = i;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[test]
+fn git_text_masks_only_gits_own_words() {
+    // The `-x` remote's step on git 2.54 (the recorder's) and on CI's 2.56,
+    // whose `git fetch` usage spaces its alternatives.
+    let file = |usage: &str| {
+        format!(
+            "{{\n  \"remote\": \"-x\",\n  \"state\": {{\n    \"lastError\": \"fetch failed: error: unknown switch `x'\\nusage: {usage}\\n\",\n    \"ok\": false\n  }}\n}}"
+        )
+    };
+    let old = Value::String(file("git fetch --multiple [(<repository>|<group>)...]"));
+    let new = Value::String(file("git fetch --multiple [(<repository> | <group>)...]"));
+    assert_ne!(old, new);
+    assert_eq!(without_git_text(&old), without_git_text(&new));
+    assert_eq!(
+        without_git_text(&old),
+        Value::String(
+            "{\n  \"remote\": \"-x\",\n  \"state\": {\n    \"lastError\": \"fetch failed: $GIT\",\n    \"ok\": false\n  }\n}"
+                .into()
+        )
+    );
+    // The rest of the file still differs where it differs.
+    let other = Value::String(file("x").replace("\"ok\": false", "\"ok\": true"));
+    assert_ne!(without_git_text(&old), without_git_text(&other));
 }
 
 /// The fixture's text with its `$T<n>` clock tokens as `$T`.
