@@ -189,7 +189,7 @@ pub struct Shell {
     pub(crate) transcripts: Arc<dyn TranscriptSource>,
     /// Over a live chat, the mounted chat's transcripts (U04h); then
     /// `transcripts` is this.
-    live_transcripts: Option<LiveTranscripts>,
+    pub(crate) live_transcripts: Option<LiveTranscripts>,
     /// Over a live chat, the composer's target (U07e): the mounted chat.
     live_composer: Option<Arc<LiveComposer>>,
     /// One view per recently shown tab, most recent last.
@@ -320,6 +320,10 @@ pub struct Shell {
     pub(crate) chat: Option<ChatSlot>,
     /// Split-view secondary pane state (U40).
     pub(crate) split: crate::split_view::SplitPaneState,
+    /// Handle to the main window (for focusing on dock-back, U41).
+    pub(crate) main_window: gpui_kit::AnyWindowHandle,
+    /// Detached / pop-out chat windows keyed by session id (U41).
+    pub(crate) detached_chats: crate::chat_window::DetachedChatRegistry,
     /// The window's `sessionStorage` and page loads, which its chats
     /// share (U04f).
     tab: WindowTab,
@@ -453,6 +457,14 @@ impl Shell {
             cx.observe_window_visibility(window, |this: &mut Shell, v, _window, cx| {
                 this.set_window_hidden(v == WindowVisibility::Hidden, cx);
             });
+        let detached_closed = cx.on_window_closed({
+            let shell = cx.entity().downgrade();
+            move |cx, window_id| {
+                let _ = shell.update(cx, |this, cx| {
+                    this.on_detached_window_closed(window_id, cx);
+                });
+            }
+        });
         let theme = appearance.theme(window.appearance());
         claudius_gpui_theme::apply(theme, cx);
         crate::link_target::set(
@@ -574,6 +586,8 @@ impl Shell {
             a11y_dump: crate::a11y_dump::A11yDumpSlot::from_env(),
             chat: None,
             split,
+            main_window: window.window_handle(),
+            detached_chats: Default::default(),
             tab: WindowTab::new(),
             icons: HashMap::new(),
             store,
@@ -583,6 +597,7 @@ impl Shell {
                 observe,
                 activation,
                 visibility,
+                detached_closed,
                 // Shift+Tab cycles the permission mode (U09d).
                 shortcuts::intercept_shift_tab(cx),
                 // ⌘. and Esc for the pane-name overlay (U32).
@@ -2072,6 +2087,7 @@ impl Shell {
         if theme != self.theme {
             self.theme = theme;
             claudius_gpui_theme::apply(theme, cx);
+            self.sync_detached_themes(cx);
         }
         cx.notify();
     }

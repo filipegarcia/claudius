@@ -1,0 +1,963 @@
+//! Detached / pop-out chat windows (U41; `electron/ipc/chat-window.ts`,
+//! `lib/client/chat-window.ts`, `lib/shared/chat-window-path.ts`,
+//! `app/[workspaceId]/chat/page.tsx`).
+//!
+//! Double-clicking a session tab or choosing "Open in new window" from the tab
+//! context menu (or a split pane header) moves that session out of the main
+//! window's tab strip into a standalone native GPUI window:
+//! - Frameless app chrome matching [`crate::shell::main_window_options`]
+//!   (min 480×420, default 820×900).
+//! - Single chat pane: no workspace rail, nav rail, or session tab strip.
+//! - Independent [`LiveChat`] (or fixture source), [`TranscriptView`],
+//!   [`ComposerView`], and [`ChatPrompts`], claiming the session's write lock.
+//! - Inherits global outbound link routing ([`crate::link_target::open`]) and
+//!   context menus ([`claudius_context_menu`]).
+//! - Re-popping an already detached session focuses its existing window instead
+//!   of opening a duplicate.
+//! - "Move to main window" (`chat-window-dock`) hands the session back to the
+//!   main window's tab strip, focuses the main window, and closes the child
+//!   window. Closing the child window directly cleans up its registry entry.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_chat::view::{PillAction, RowAction};
+use claudius_chat::{TranscriptSource, TranscriptView};
+use claudius_client::effect::Effect as ChatEffect;
+use claudius_composer::dispatch::Host as ComposerHost;
+use claudius_composer::resize::{STORAGE_KEY as COMPOSER_HEIGHT_KEY, Store as ComposerResizeStore};
+use claudius_composer::{ComposerEvent, ComposerTarget, ComposerView};
+use claudius_context_menu::MenuKeys as _;
+use claudius_gpui_theme::{ThemeName, fonts};
+use claudius_prompts::{ChatPrompts, PromptSource};
+use claudius_theme::chat::ChatSize;
+use futures::StreamExt as _;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::input;
+use gpui_kit::{
+    AnyElement, AnyWindowHandle, AppContext as _, Bounds, Context, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TitlebarOptions, WeakEntity,
+    Window, WindowBounds, WindowControlArea, WindowId, WindowOptions, div, point, px, size,
+};
+
+use crate::chat::{ChatPage, ChatSync, LiveChat};
+use crate::data::ShellData;
+use crate::menu_bar::{
+    CloseWindow, DeleteSelection, Minimize, PasteAndMatchStyle, ToggleFullscreen, ZoomWindow,
+};
+use crate::route::{Route, WorkspacePage};
+use crate::shell::{ChatSlot, PAGE_ORIGIN, Shell};
+use crate::shortcuts::CloseTab;
+use crate::split_view::SplitPaneId;
+use crate::store::LocalStore;
+use crate::tab_store::{TabPage, TabStore};
+use crate::targets::{LiveComposer, LivePromptSource};
+use crate::transcripts::LiveTranscripts;
+use crate::ui::{Colors, TITLE_BAR_PX};
+
+/// Default size of a detached chat window (`CHAT_WINDOW_SIZE` in
+/// `electron/ipc/chat-window.ts`).
+pub const CHAT_WINDOW_WIDTH: f32 = 820.0;
+pub const CHAT_WINDOW_HEIGHT: f32 = 900.0;
+
+/// Minimum size of a detached chat window (`chatWindowOptions` in
+/// `electron/ipc/chat-window.ts`).
+pub const CHAT_WINDOW_MIN_WIDTH: f32 = 480.0;
+pub const CHAT_WINDOW_MIN_HEIGHT: f32 = 420.0;
+
+/// Path (no query) of the detached chat window for a workspace
+/// (`chatWindowPath("workspace", workspaceId)`).
+pub fn chat_window_path(workspace_id: &str) -> String {
+    format!("/{workspace_id}/chat")
+}
+
+/// Full relative URL of the detached chat window bound to `session_id`
+/// (`chatWindowUrl("workspace", workspaceId, sessionId)`).
+pub fn chat_window_url(workspace_id: &str, session_id: &str) -> String {
+    format!("/{workspace_id}/chat?session={session_id}")
+}
+
+/// True when `pathname` is a workspace detached-chat-window path
+/// (`^/wks_[a-f0-9]+/chat/?$`). Customization chat windows are skipped while
+/// U17 is unported.
+pub fn is_chat_window_path(pathname: &str) -> bool {
+    let trimmed = pathname.strip_suffix('/').unwrap_or(pathname);
+    let Some(rest) = trimmed.strip_prefix("/wks_") else {
+        return false;
+    };
+    let Some(hex) = rest.strip_suffix("/chat") else {
+        return false;
+    };
+    !hex.is_empty() && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Window options for a detached chat window, matching `electron/ipc/chat-window.ts`'s
+/// frameless chrome (`minWidth: 480, minHeight: 420`, transparent macOS titlebar).
+pub fn chat_window_options(
+    title: Option<String>,
+    window_bounds: Option<WindowBounds>,
+) -> WindowOptions {
+    WindowOptions {
+        window_bounds,
+        window_min_size: Some(size(px(CHAT_WINDOW_MIN_WIDTH), px(CHAT_WINDOW_MIN_HEIGHT))),
+        titlebar: Some(TitlebarOptions {
+            title: Some(title.unwrap_or_else(|| "Claudius".into()).into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(12.), px(10.))),
+        }),
+        ..Default::default()
+    }
+}
+
+/// A live detached chat window tracked by [`Shell`].
+#[derive(Clone)]
+pub struct DetachedChatEntry {
+    pub workspace_id: String,
+    pub session_id: String,
+    pub window: AnyWindowHandle,
+    pub view: Entity<DetachedChatWindow>,
+}
+
+/// Registry of currently open detached chat windows, keyed by `session_id`.
+#[derive(Default)]
+pub struct DetachedChatRegistry {
+    entries: HashMap<String, DetachedChatEntry>,
+}
+
+impl DetachedChatRegistry {
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn contains(&self, session_id: &str) -> bool {
+        self.entries.contains_key(session_id)
+    }
+
+    pub fn get(&self, session_id: &str) -> Option<&DetachedChatEntry> {
+        self.entries.get(session_id)
+    }
+
+    pub fn session_ids(&self) -> Vec<String> {
+        self.entries.keys().cloned().collect()
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &DetachedChatEntry> {
+        self.entries.values()
+    }
+
+    pub(crate) fn insert(&mut self, entry: DetachedChatEntry) {
+        self.entries.insert(entry.session_id.clone(), entry);
+    }
+
+    pub(crate) fn remove(&mut self, session_id: &str) -> Option<DetachedChatEntry> {
+        self.entries.remove(session_id)
+    }
+
+    pub(crate) fn remove_by_window_id(&mut self, window_id: WindowId) -> Option<DetachedChatEntry> {
+        let key = self
+            .entries
+            .iter()
+            .find(|(_, e)| e.window.window_id() == window_id)
+            .map(|(k, _)| k.clone())?;
+        self.entries.remove(&key)
+    }
+}
+
+/// Initialization parameters handed from [`Shell`] to [`DetachedChatWindow`].
+pub(crate) struct DetachedChatInit {
+    pub workspace_id: String,
+    pub session_id: String,
+    pub title: String,
+    pub theme: ThemeName,
+    pub chat_size: ChatSize,
+    pub live_chat: bool,
+    pub data: Arc<dyn ShellData>,
+    pub transcripts: Arc<dyn TranscriptSource>,
+    pub composer_target: Option<Arc<dyn ComposerTarget>>,
+    pub prompt_source: Option<Arc<dyn PromptSource>>,
+    pub store: LocalStore,
+    pub main_shell: WeakEntity<Shell>,
+    pub main_window: AnyWindowHandle,
+}
+
+/// Standalone native GPUI window hosting a single detached chat session.
+pub struct DetachedChatWindow {
+    workspace_id: String,
+    session_id: String,
+    title: String,
+    theme: ThemeName,
+    chat_size: ChatSize,
+    live_chat: bool,
+    claim_requested: bool,
+    focus: FocusHandle,
+    main_shell: WeakEntity<Shell>,
+    main_window: AnyWindowHandle,
+    data: Arc<dyn ShellData>,
+    transcripts: Arc<dyn TranscriptSource>,
+    live_transcripts: Option<LiveTranscripts>,
+    live_composer: Option<Arc<LiveComposer>>,
+    composer_target: Option<Arc<dyn ComposerTarget>>,
+    composer: Option<Entity<ComposerView>>,
+    _composer_sub: Option<Subscription>,
+    prompt_source: Option<Arc<dyn PromptSource>>,
+    prompts: Option<ChatPrompts>,
+    transcript: Option<Entity<TranscriptView>>,
+    chat: Option<ChatSlot>,
+    tab_store: TabStore,
+    store: LocalStore,
+}
+
+impl DetachedChatWindow {
+    pub(crate) fn new(init: DetachedChatInit, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let live_transcripts = init.live_chat.then(LiveTranscripts::new);
+        let live_composer = live_transcripts
+            .as_ref()
+            .map(|t| Arc::new(LiveComposer::new(t.clone())));
+        let live_prompts: Option<Arc<dyn PromptSource>> = live_transcripts
+            .as_ref()
+            .map(|t| Arc::new(LivePromptSource::new(t.clone())) as Arc<dyn PromptSource>);
+
+        let mut view = Self {
+            workspace_id: init.workspace_id,
+            session_id: init.session_id,
+            title: init.title,
+            theme: init.theme,
+            chat_size: init.chat_size,
+            live_chat: init.live_chat,
+            claim_requested: false,
+            focus: cx.focus_handle(),
+            main_shell: init.main_shell,
+            main_window: init.main_window,
+            data: init.data,
+            transcripts: init.transcripts,
+            live_transcripts,
+            live_composer,
+            composer_target: init.composer_target,
+            composer: None,
+            _composer_sub: None,
+            prompt_source: live_prompts.or(init.prompt_source),
+            prompts: None,
+            transcript: None,
+            chat: None,
+            tab_store: TabStore::default(),
+            store: init.store,
+        };
+        if view.live_chat {
+            view.mount_live_chat(cx);
+        }
+        view.ensure_views(window, cx);
+        view
+    }
+
+    pub fn workspace_id(&self) -> &str {
+        &self.workspace_id
+    }
+
+    pub fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn theme(&self) -> ThemeName {
+        self.theme
+    }
+
+    pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
+        if self.theme != theme {
+            self.theme = theme;
+            if let Some(t) = &self.transcript {
+                t.update(cx, |v, cx| v.set_theme(theme, cx));
+            }
+            if let Some(comp) = &self.composer {
+                comp.update(cx, |v, cx| v.set_theme(theme, cx));
+            }
+            if let Some(p) = &self.prompts {
+                p.set_theme(theme, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    pub fn live_chat(&self) -> Option<&LiveChat> {
+        self.chat.as_ref().map(|c| &c.chat)
+    }
+
+    pub fn composer(&self) -> Option<Entity<ComposerView>> {
+        self.composer.clone()
+    }
+
+    pub fn transcript(&self) -> Option<Entity<TranscriptView>> {
+        self.transcript.clone()
+    }
+
+    /// Whether this detached window currently holds the session's write lock
+    /// (true when over fixtures or when live chat is not read-only).
+    pub fn holds_write_lock(&self) -> bool {
+        match &self.chat {
+            Some(slot) => !slot.chat.state().read_only(),
+            None => true,
+        }
+    }
+
+    /// Route an outbound link through the app's shared link-target policy
+    /// (inheriting `External` / `InApp` / `InternalAllow`).
+    pub fn open_link(&self, url: &str, cx: &mut Context<Self>) {
+        crate::link_target::open(url, cx);
+    }
+
+    /// "Move to main window": release this window's live chat stream & write
+    /// lock, hand the session back to the main window's tab strip, focus the
+    /// main window, and close this window.
+    pub fn dock_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.teardown_chat();
+        let ws = self.workspace_id.clone();
+        let sid = self.session_id.clone();
+        let main_window = self.main_window;
+        let _ = self
+            .main_shell
+            .update(cx, |shell, cx| shell.dock_session(&ws, &sid, cx));
+        let _ = main_window.update(cx, |_, w, _| w.activate_window());
+        window.remove_window();
+    }
+
+    fn teardown_chat(&mut self) {
+        self.chat = None;
+        if let Some(l) = &self.live_transcripts {
+            l.set_chat(None);
+        }
+    }
+
+    fn mount_live_chat(&mut self, cx: &mut Context<Self>) {
+        let pathname = chat_window_path(&self.workspace_id);
+        let href = format!("{PAGE_ORIGIN}{pathname}?session={}", self.session_id);
+        let page = TabPage::new();
+        let Some(ChatPage { chat, mut ui }) =
+            self.data
+                .open_chat_on(&self.workspace_id, &href, &pathname, page)
+        else {
+            return;
+        };
+        let mut changes = chat.changes();
+        let task = cx.spawn(async move |this, cx| {
+            loop {
+                let next = {
+                    let changed = Box::pin(changes.changed());
+                    match futures::future::select(changed, ui.next()).await {
+                        futures::future::Either::Left((Ok(()), _)) => None,
+                        futures::future::Either::Right((Some(e), _)) => Some(e),
+                        _ => break,
+                    }
+                };
+                if this
+                    .update(cx, |this, cx| this.on_live_chat(next, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        if let Some(l) = &self.live_transcripts {
+            l.set_chat(Some(chat.clone()));
+        }
+        self.chat = Some(ChatSlot {
+            workspace: self.workspace_id.clone(),
+            chat,
+            sync: ChatSync::new(Some(self.session_id.clone())),
+            _task: task,
+        });
+    }
+
+    fn on_live_chat(&mut self, effect: Option<ChatEffect>, cx: &mut Context<Self>) {
+        let Some(slot) = self.chat.as_mut() else {
+            return;
+        };
+        match effect {
+            None => {
+                let snap = slot.chat.snapshot();
+                if let Some(bound_id) = snap.state.session_id.as_deref() {
+                    if let Some(t) = snap.state.session_title.as_str() {
+                        let trimmed = t.trim();
+                        if !trimmed.is_empty() && trimmed != self.title {
+                            self.title = trimmed.to_owned();
+                        }
+                    }
+                    // Claim the write lock if the session opened read-only while
+                    // the main window was still releasing its SSE stream.
+                    if bound_id == self.session_id
+                        && snap.state.read_only()
+                        && !self.claim_requested
+                    {
+                        self.claim_requested = true;
+                        slot.chat.act(|s, env| s.take_over(env));
+                    }
+                }
+                if let Some(l) = &self.live_transcripts {
+                    l.changed();
+                }
+                cx.notify();
+            }
+            Some(e @ ChatEffect::ActionResolved { .. }) => {
+                let _ = self.live_composer.as_ref().map(|c| c.resolve(&e));
+            }
+            Some(ChatEffect::ConsoleWarn { text }) => eprintln!("[chat-window] {text}"),
+            Some(ChatEffect::BadPayload { error }) => {
+                eprintln!(
+                    "[chat-window] bad SSE payload: {}: {}",
+                    error.name, error.message
+                )
+            }
+            Some(ChatEffect::UnhandledRejection { error }) => {
+                eprintln!("[chat-window] unhandled rejection: {error}")
+            }
+            Some(_) => {}
+        }
+    }
+
+    fn ensure_views(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let theme = self.theme;
+        let tab = self.session_id.clone();
+
+        if self.transcript.is_none() {
+            let source: Arc<dyn TranscriptSource> = match &self.live_transcripts {
+                Some(l) => Arc::new(l.clone()),
+                None => self.transcripts.clone(),
+            };
+            let view = cx.new(|cx| {
+                let mut v = TranscriptView::new(source, tab.clone(), theme, cx);
+                v.set_on_row_action(Box::new(|action, _window, cx| {
+                    if let RowAction::OpenUrl(url) = action {
+                        crate::link_target::open(url, cx);
+                    }
+                }));
+                v.set_on_pill_action(Box::new(|action, _window, cx| {
+                    if let PillAction::OpenUrl(url) = action {
+                        crate::link_target::open(url, cx);
+                    }
+                }));
+                v
+            });
+            self.transcript = Some(view);
+        }
+
+        if self.composer.is_none() {
+            let target: Option<Arc<dyn ComposerTarget>> = self
+                .live_composer
+                .clone()
+                .map(|c| c as Arc<dyn ComposerTarget>)
+                .or_else(|| self.composer_target.clone());
+            if let Some(target) = target {
+                let view = cx.new(|cx| ComposerView::new(target, theme, window, cx));
+                let storage = Arc::new(self.tab_store.clone());
+                let max_height = self
+                    .store
+                    .get(claudius_composer::resize::STORAGE_KEY)
+                    .map(str::to_owned);
+                let page = format!("/{}", self.workspace_id);
+                let chat_size = self.chat_size;
+                view.update(cx, |v, cx| {
+                    v.set_session_storage(storage);
+                    v.set_stored_max_height(max_height.as_deref(), cx);
+                    v.set_chat_size(chat_size, cx);
+                    v.set_page(Some(&page), window, cx);
+                    v.set_session(Some(&tab), window, cx);
+                });
+                self._composer_sub = Some(cx.subscribe_in(
+                    &view,
+                    window,
+                    |this: &mut DetachedChatWindow, _, ev: &ComposerEvent, _window, cx| match ev {
+                        ComposerEvent::Host(ComposerHost::External(url)) => {
+                            crate::link_target::open(url, cx);
+                        }
+                        ComposerEvent::Store(write) => match write {
+                            ComposerResizeStore::Set(value) => {
+                                this.store.set(COMPOSER_HEIGHT_KEY, value);
+                            }
+                            ComposerResizeStore::Remove => {
+                                this.store.remove(COMPOSER_HEIGHT_KEY);
+                            }
+                        },
+                        _ => {}
+                    },
+                ));
+                self.composer = Some(view);
+            }
+        }
+
+        if self.prompts.is_none()
+            && let Some(source) = &self.prompt_source
+            && let Some(target) = source.target(&tab)
+        {
+            let prompts = ChatPrompts::new(target, theme, cx);
+            prompts.set_chat_size(self.chat_size, cx);
+            self.prompts = Some(prompts);
+        }
+    }
+
+    fn has_transcript(&self) -> bool {
+        if let Some(live) = &self.live_transcripts {
+            live.read(&self.session_id, &mut |_| {})
+        } else {
+            self.transcripts.read(&self.session_id, &mut |_| {})
+        }
+    }
+
+    fn append_to_composer(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(composer) = self.composer.clone() {
+            composer.update(cx, |c, cx| c.append(text, window, cx));
+        }
+    }
+
+    fn take_over(&mut self, cx: &mut Context<Self>) {
+        if let Some(slot) = &self.chat {
+            slot.chat.act(|s, env| s.take_over(env));
+            cx.notify();
+        }
+    }
+}
+
+impl Render for DetachedChatWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_views(window, cx);
+        let c = Colors::of(self.theme);
+        let draws = !self.live_chat || self.has_transcript();
+        let read_only = self
+            .chat
+            .as_ref()
+            .is_some_and(|slot| slot.chat.state().read_only());
+
+        let titlebar = div()
+            .id("chat-window-titlebar")
+            .debug_selector(|| "chat-window-titlebar".into())
+            .window_control_area(WindowControlArea::Drag)
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, window, _| {
+                if ev.click_count == 2 {
+                    window.titlebar_double_click();
+                }
+            })
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(TITLE_BAR_PX))
+            .pl(px(78.))
+            .pr(px(12.))
+            .border_b_1()
+            .border_color(c.border)
+            .bg(c.panel_2)
+            .text_size(px(11.))
+            .text_color(c.muted)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(self.title.clone()),
+            );
+
+        let dock_btn = div()
+            .id("chat-window-dock")
+            .debug_selector(|| "chat-window-dock".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .px(px(6.))
+            .py(px(2.))
+            .rounded(px(4.))
+            .text_color(c.muted)
+            .hover(|d| d.bg(c.panel_2).text_color(c.foreground))
+            .cursor_pointer()
+            .child(icon(IconName::PanelLeftClose, 13., c.muted))
+            .child("Move to main window")
+            .pressable(Role::Button, "Move to main window", c.accent)
+            .on_click(cx.listener(|this, _, window, cx| this.dock_back(window, cx)))
+            .a11y();
+
+        let pane_header = div()
+            .id("chat-pane-header-window")
+            .debug_selector(|| "chat-pane-header-window".into())
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .h(px(28.))
+            .px(px(12.))
+            .border_b_1()
+            .border_color(c.border)
+            .bg(c.panel)
+            .text_size(px(11.))
+            .child(
+                div()
+                    .debug_selector(|| "chat-pane-title-window".into())
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(fonts::MONO)
+                    .text_color(c.foreground)
+                    .child(self.title.clone()),
+            )
+            .child(dock_btn);
+
+        let tab_claim_banner = read_only.then(|| {
+            div()
+                .id("tab-claim-banner")
+                .debug_selector(|| "tab-claim-banner".into())
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px(px(16.))
+                .py(px(8.))
+                .border_t_1()
+                .border_b_1()
+                .border_color(c.border)
+                .bg(c.panel)
+                .text_size(px(12.))
+                .text_color(c.foreground)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child("Active in another tab \u{2014} this view is read-only."),
+                )
+                .child(
+                    div()
+                        .id("tab-claim-take-over")
+                        .debug_selector(|| "tab-claim-take-over".into())
+                        .px(px(8.))
+                        .py(px(2.))
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(c.border)
+                        .bg(c.panel_2)
+                        .text_size(px(11.))
+                        .cursor_pointer()
+                        .child("Take over")
+                        .pressable(Role::Button, "Take over", c.accent)
+                        .on_click(cx.listener(|this, _, _, cx| this.take_over(cx)))
+                        .a11y(),
+                )
+        });
+
+        let body: AnyElement = if draws {
+            let prompts = self.prompts.as_ref();
+            let composer = self.composer.clone().map(|comp| {
+                div()
+                    .debug_selector(|| "chat-window-composer".into())
+                    .child(comp)
+            });
+            div()
+                .debug_selector(|| "chat-window-body".into())
+                .relative()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .size_full()
+                .children(prompts.map(|p| p.banner.clone()))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .children(self.transcript.clone()),
+                )
+                .children(prompts.map(|p| p.inline.clone()))
+                .children(tab_claim_banner)
+                .children(composer)
+                .children(prompts.map(|p| p.ask_overlay.clone()))
+                .children(prompts.map(|p| p.overlays.clone()))
+                .into_any_element()
+        } else {
+            div()
+                .debug_selector(|| "chat-window-loading".into())
+                .flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .text_size(px(13.))
+                .text_color(c.muted)
+                .child("Loading session\u{2026}")
+                .into_any_element()
+        };
+
+        div()
+            .id("claudius-chat-window")
+            .debug_selector(|| "claudius-chat-window".into())
+            .track_focus(&self.focus)
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(c.background)
+            .text_color(c.foreground)
+            .on_show_menu(|at, window, cx| {
+                claudius_context_menu::show_input_menu(at, window, cx);
+            })
+            .on_action(cx.listener(|_: &mut Self, _: &CloseTab, window, _| {
+                window.remove_window();
+            }))
+            .on_action(cx.listener(|_: &mut Self, _: &CloseWindow, window, _| {
+                window.remove_window();
+            }))
+            .on_action(cx.listener(|_: &mut Self, _: &Minimize, window, _| {
+                window.minimize_window();
+            }))
+            .on_action(cx.listener(|_: &mut Self, _: &ZoomWindow, window, _| {
+                window.zoom_window();
+            }))
+            .on_action(
+                cx.listener(|_: &mut Self, _: &ToggleFullscreen, window, _| {
+                    window.toggle_fullscreen();
+                }),
+            )
+            .on_action(
+                cx.listener(|_: &mut Self, _: &PasteAndMatchStyle, window, cx| {
+                    window.dispatch_action(Box::new(input::Paste), cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|_: &mut Self, _: &DeleteSelection, window, cx| {
+                    window.dispatch_action(Box::new(input::Delete), cx);
+                }),
+            )
+            .on_action(cx.listener(
+                |this: &mut Self,
+                 a: &claudius_context_menu::native::AppendToComposer,
+                 window,
+                 cx| {
+                    this.append_to_composer(&a.text, window, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this: &mut Self,
+                 a: &claudius_context_menu::native::StartNewChatWithText,
+                 _,
+                 cx| {
+                    let main_window = this.main_window;
+                    let text = a.text.clone();
+                    let _ = this
+                        .main_shell
+                        .update(cx, |shell, cx| shell.start_new_chat_with_text(&text, cx));
+                    let _ = main_window.update(cx, |_, w, _| w.activate_window());
+                },
+            ))
+            .child(titlebar)
+            .child(pane_header)
+            .child(body)
+    }
+}
+
+fn icon(name: IconName, sz: f32, color: gpui_kit::Hsla) -> gpui_kit::Svg {
+    gpui_kit::svg()
+        .path(name.path())
+        .size(px(sz))
+        .flex_none()
+        .text_color(color)
+}
+
+impl Shell {
+    /// Open detached chat windows tracked by this shell.
+    pub fn detached_windows(&self) -> &DetachedChatRegistry {
+        &self.detached_chats
+    }
+
+    /// Look up an open detached chat window by `session_id`.
+    pub fn detached_window(&self, session_id: &str) -> Option<&DetachedChatEntry> {
+        self.detached_chats.get(session_id)
+    }
+
+    /// Move `id` out of the main window's tab strip (or split pane) into a
+    /// standalone native GPUI window. If `id` is already open in a detached
+    /// window, activates/focuses that window instead of opening a duplicate.
+    ///
+    /// Returns `true` when the detached window is open/focused.
+    pub fn pop_out_session(
+        &mut self,
+        id: &str,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // Deduplicate: focus the existing detached window if still alive.
+        if let Some(existing) = self.detached_chats.get(id).cloned() {
+            if existing
+                .window
+                .update(cx, |_, w, _| w.activate_window())
+                .is_ok()
+            {
+                return true;
+            }
+            self.detached_chats.remove(id);
+        }
+
+        let Some(ws) = self.state.chat_workspace().map(|w| w.id.clone()) else {
+            return false;
+        };
+        let title = crate::screens::pane_title(self, Some(id));
+
+        // Move, not copy: remove from the main strip (and close split if it
+        // was the split pane's session) so the main window releases its write
+        // lock on this session.
+        self.close_tab_routed(id, cx);
+        if self.state.is_live_chat()
+            && self.state.strip(&ws).is_some_and(|s| s.tabs().is_empty())
+            && self
+                .chat
+                .as_ref()
+                .is_some_and(|c| c.chat.session_id().as_deref() == Some(id))
+        {
+            self.chat = None;
+            if let Some(l) = &self.live_transcripts {
+                l.set_chat(None);
+            }
+        }
+
+        let init = DetachedChatInit {
+            workspace_id: ws.clone(),
+            session_id: id.to_owned(),
+            title: title.clone(),
+            theme: self.theme,
+            chat_size: self.chat_size(),
+            live_chat: self.state.is_live_chat(),
+            data: self.data.clone(),
+            transcripts: self.transcripts.clone(),
+            composer_target: self.composer_target.clone(),
+            prompt_source: self.prompt_source.clone(),
+            store: self.store.clone(),
+            main_shell: cx.entity().downgrade(),
+            main_window: self.main_window,
+        };
+
+        let bounds = Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(CHAT_WINDOW_WIDTH), px(CHAT_WINDOW_HEIGHT)),
+            cx,
+        )));
+        let options = chat_window_options(Some(title), bounds);
+        let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| DetachedChatWindow::new(init, window, cx))
+        });
+
+        match opened {
+            Ok((handle, view)) => {
+                let _ = handle.update(cx, |_, w, _| w.activate_window());
+                self.detached_chats.insert(DetachedChatEntry {
+                    workspace_id: ws,
+                    session_id: id.to_owned(),
+                    window: handle,
+                    view,
+                });
+                cx.notify();
+                true
+            }
+            Err(e) => {
+                eprintln!("[chat-window] failed to open detached window: {e:#}");
+                false
+            }
+        }
+    }
+
+    /// Adopt `session_id` back into the main window's tab strip ("Move to main
+    /// window" from a detached chat window).
+    pub fn dock_session(&mut self, workspace_id: &str, session_id: &str, cx: &mut Context<Self>) {
+        self.detached_chats.remove(session_id);
+        let on_target_chat = matches!(
+            self.state.route(),
+            Route::Workspace {
+                id,
+                page: WorkspacePage::Chat { .. },
+            } if id == workspace_id
+        );
+        if !on_target_chat {
+            let target = Route::Workspace {
+                id: workspace_id.to_owned(),
+                page: WorkspacePage::Chat {
+                    session: Some(session_id.to_owned()),
+                },
+            };
+            self.update_state(cx, |s| s.navigate(target));
+        } else if self.split_session_id().as_deref() == Some(session_id) {
+            self.focus_pane(SplitPaneId::Split, cx);
+        } else {
+            self.update_state(cx, |s| s.select_tab(session_id));
+            self.focus_pane(SplitPaneId::Primary, cx);
+        }
+        // If the primary live chat is mounted on this session and read-only,
+        // claim the write lock now that the detached window is closing.
+        if let Some(slot) = &self.chat
+            && slot.workspace == workspace_id
+            && slot.chat.session_id().as_deref() == Some(session_id)
+            && slot.chat.state().read_only()
+        {
+            slot.chat.act(|s, env| s.take_over(env));
+        }
+        let _ = self.main_window.update(cx, |_, w, _| w.activate_window());
+        cx.notify();
+    }
+
+    /// Clean up registry state when a detached chat window is closed directly.
+    pub(crate) fn on_detached_window_closed(
+        &mut self,
+        window_id: WindowId,
+        cx: &mut Context<Self>,
+    ) {
+        if self.detached_chats.remove_by_window_id(window_id).is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Propagate theme updates from the main shell to any open detached windows.
+    pub(crate) fn sync_detached_themes(&self, cx: &mut Context<Self>) {
+        let theme = self.theme;
+        for entry in self.detached_chats.values() {
+            entry.view.update(cx, |v, cx| v.set_theme(theme, cx));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_window_paths_and_urls() {
+        assert_eq!(
+            chat_window_path("wks_3f2a9c81d0e4"),
+            "/wks_3f2a9c81d0e4/chat"
+        );
+        assert_eq!(
+            chat_window_url("wks_3f2a9c81d0e4", "sess-1"),
+            "/wks_3f2a9c81d0e4/chat?session=sess-1"
+        );
+        assert!(is_chat_window_path("/wks_3f2a9c81d0e4/chat"));
+        assert!(is_chat_window_path("/wks_3f2a9c81d0e4/chat/"));
+        assert!(!is_chat_window_path("/wks_3f2a9c81d0e4"));
+        assert!(!is_chat_window_path("/wks_3f2a9c81d0e4/git"));
+        assert!(!is_chat_window_path("/wks_/chat"));
+        assert!(!is_chat_window_path("/wks_ZZZZ/chat"));
+        assert!(!is_chat_window_path("/customize/cust_abc123/chat/window"));
+    }
+
+    #[test]
+    fn chat_window_options_uses_frameless_chrome_and_min_size() {
+        let opts = chat_window_options(Some("My Session".into()), None);
+        assert_eq!(
+            opts.window_min_size,
+            Some(size(px(CHAT_WINDOW_MIN_WIDTH), px(CHAT_WINDOW_MIN_HEIGHT)))
+        );
+        let tb = opts.titlebar.expect("detached window has titlebar options");
+        assert_eq!(tb.title.as_deref(), Some("My Session"));
+        assert!(tb.appears_transparent);
+        assert_eq!(tb.traffic_light_position, Some(point(px(12.), px(10.))));
+    }
+}

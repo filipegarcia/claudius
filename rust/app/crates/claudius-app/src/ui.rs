@@ -35,7 +35,7 @@ use crate::tabs::{
 pub const VERSION_DISPLAY: &str = "v0.3.352.0";
 
 /// The title bar's height (`--titlebar-height`, 32 px in the desktop app).
-const TITLE_BAR_PX: f32 = 32.;
+pub(crate) const TITLE_BAR_PX: f32 = 32.;
 
 /// The palette's colors and the Tailwind steps the shell uses.
 #[derive(Clone, Copy)]
@@ -1785,31 +1785,52 @@ fn tab_menu(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> Option<AnyElem
         .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_tab_menu(cx)));
     if let Some(t) = on_tab {
         let pin_label = if t.pinned { "Unpin tab" } else { "Pin tab" };
-        let (split_id, pin_id, close_id) = (t.id.clone(), t.id.clone(), t.id.clone());
+        let (split_id, popout_id, pin_id, close_id) =
+            (t.id.clone(), t.id.clone(), t.id.clone(), t.id.clone());
         if !t.split {
-            el = el
-                .child(
-                    div()
-                        .id("tab-menu-split")
-                        .debug_selector(|| "tab-menu-split".into())
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .px(px(12.))
-                        .py(px(4.))
-                        .hover(|d| d.bg(c.panel_2))
-                        .child(icon(IconName::Columns2, 13., c.muted))
-                        .child(div().flex_1().child("Open in split view"))
-                        .pressable(Role::MenuItem, "Open in split view", c.accent)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.close_tab_menu(cx);
-                            let id = split_id.clone();
-                            this.open_in_split(&id, cx);
-                        }))
-                        .a11y(),
-                )
-                .child(div().my(px(4.)).border_t_1().border_color(c.border));
+            el = el.child(
+                div()
+                    .id("tab-menu-split")
+                    .debug_selector(|| "tab-menu-split".into())
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .py(px(4.))
+                    .hover(|d| d.bg(c.panel_2))
+                    .child(icon(IconName::Columns2, 13., c.muted))
+                    .child(div().flex_1().child("Open in split view"))
+                    .pressable(Role::MenuItem, "Open in split view", c.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.close_tab_menu(cx);
+                        let id = split_id.clone();
+                        this.open_in_split(&id, cx);
+                    }))
+                    .a11y(),
+            );
         }
+        el = el
+            .child(
+                div()
+                    .id("tab-menu-popout")
+                    .debug_selector(|| "tab-menu-popout".into())
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .py(px(4.))
+                    .hover(|d| d.bg(c.panel_2))
+                    .child(icon(IconName::AppWindow, 13., c.muted))
+                    .child(div().flex_1().child("Open in new window"))
+                    .pressable(Role::MenuItem, "Open in new window", c.accent)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.close_tab_menu(cx);
+                        let id = popout_id.clone();
+                        this.pop_out_session(&id, window, cx);
+                    }))
+                    .a11y(),
+            )
+            .child(div().my(px(4.)).border_t_1().border_color(c.border));
         el = el
             .child(
                 row("tab-menu-pin", pin_label)
@@ -2156,13 +2177,17 @@ fn tab(
                 );
             }),
         )
-        .on_click(cx.listener(move |this, _, _, cx| {
+        .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
             // A drag's release isn't a select.
             if this.tab_click_suppressed() {
                 return;
             }
             let id = id.clone();
-            this.select_tab_routed(&id, cx);
+            if ev.click_count() >= 2 {
+                this.pop_out_session(&id, window, cx);
+            } else {
+                this.select_tab_routed(&id, cx);
+            }
         }))
         .map(|d| press_keeps_focus(d, cx))
         .a11y();

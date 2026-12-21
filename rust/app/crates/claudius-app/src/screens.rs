@@ -646,11 +646,12 @@ fn split_prompts_for_pane(
 }
 
 /// `ChatPaneHeader.tsx`: slim 28px title bar shown above each chat pane in
-/// split view, carrying the accent top edge when active and the close-split
-/// button on the right pane.
+/// split view, carrying the accent top edge when active, an "Open in new
+/// window" button, and the close-split button on the right pane.
 fn chat_pane_header(
     pane: SplitPaneId,
     title: String,
+    session_id: Option<String>,
     active: bool,
     c: &Colors,
     cx: &mut Context<Shell>,
@@ -658,6 +659,26 @@ fn chat_pane_header(
     let header_sel = format!("chat-pane-header-{}", pane.as_str());
     let title_sel = format!("chat-pane-title-{}", pane.as_str());
     let active_sel = format!("chat-pane-active-{}", pane.as_str());
+    let popout_sel = format!("chat-pane-popout-{}", pane.as_str());
+    let popout_btn = session_id.map(|sid| {
+        div()
+            .id(gpui_kit::ElementId::Name(popout_sel.clone().into()))
+            .debug_selector(move || popout_sel.clone())
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(20.))
+            .rounded(px(4.))
+            .text_color(c.muted)
+            .hover(|d| d.bg(c.panel_2).text_color(c.foreground))
+            .child(icon(IconName::AppWindow, 13., c.muted))
+            .pressable(Role::Button, "Open in new window", c.accent)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.pop_out_session(&sid, window, cx);
+            }))
+            .a11y()
+    });
     let close_btn = (pane == SplitPaneId::Split).then(|| {
         div()
             .id("chat-pane-close")
@@ -711,6 +732,7 @@ fn chat_pane_header(
                 .text_color(if active { c.foreground } else { c.muted })
                 .child(title),
         )
+        .children(popout_btn)
         .children(close_btn)
         .into_any_element()
 }
@@ -772,7 +794,7 @@ fn split_divider(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElemen
 }
 
 /// Title displayed in `ChatPaneHeader` for a session id.
-fn pane_title(this: &Shell, session_id: Option<&str>) -> String {
+pub(crate) fn pane_title(this: &Shell, session_id: Option<&str>) -> String {
     let Some(id) = session_id else {
         return "New session".into();
     };
@@ -885,6 +907,7 @@ fn split_view(
         .child(chat_pane_header(
             SplitPaneId::Primary,
             primary_title,
+            this.chat_tab(),
             primary_active,
             c,
             cx,
@@ -915,6 +938,7 @@ fn split_view(
         .child(chat_pane_header(
             SplitPaneId::Split,
             split_title,
+            this.split_chat_tab(),
             split_active,
             c,
             cx,

@@ -1,0 +1,455 @@
+//! Detached / pop-out chat windows (U41; `tests/e2e/split-view.spec.ts`,
+//! `electron/ipc/chat-window.ts`, `lib/client/chat-window.ts`):
+//! - Double-click a session tab or right-click → "Open in new window"
+//!   (`tab-menu-popout`) detaches the session into a standalone frameless
+//!   native GPUI window (no sidebar or tab strip, live chat + composer +
+//!   write lock).
+//! - Detaching a tab currently shown in split view closes the split pane
+//!   cleanly; split pane headers also expose "Open in new window".
+//! - Duplicate pop-out of an already detached session focuses the existing
+//!   child window instead of opening a second window.
+//! - "Move to main window" (`chat-window-dock`) docks the tab back into the
+//!   main strip, selects it, focuses the main window, and closes the child
+//!   window.
+//! - Closing the child window directly (`remove_window` or `Cmd+W` `CloseTab`)
+//!   cleans up its registry entry so the session can be popped out again.
+//! - Child windows inherit global outbound link routing (`link_target`) and
+//!   context menus (`AppendToComposer` / `StartNewChatWithText`).
+//!
+//! macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+
+use claudius_app::chat_window::{
+    CHAT_WINDOW_MIN_HEIGHT, CHAT_WINDOW_MIN_WIDTH, chat_window_options, chat_window_path,
+    chat_window_url, is_chat_window_path,
+};
+use claudius_app::data::ShellData;
+use claudius_app::fixture::FixtureShellData;
+use claudius_app::link_target::{self, LinkTarget};
+use claudius_app::shell::{Appearance, Shell};
+use claudius_app::shortcuts::CloseTab;
+use claudius_app::store::LocalStore;
+use claudius_chat::TranscriptSource;
+use claudius_chat::fixture::FixtureTranscripts;
+use claudius_composer::fixture::FixtureComposer;
+use claudius_context_menu::native::AppendToComposer;
+use claudius_gpui_theme::ThemeName;
+use claudius_ui_driver::Drive as _;
+use gpui::{
+    AnyWindowHandle, AppContext as _, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
+    TestAppContext, VisualTestContext, point, px, size,
+};
+
+const WIDTH: f32 = 1440.;
+
+fn app() -> TestAppContext {
+    let cx = claudius_ui_driver::app();
+    cx.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    cx
+}
+
+fn open(app: &mut TestAppContext) -> (Entity<Shell>, AnyWindowHandle, VisualTestContext) {
+    let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+    let src = FixtureTranscripts::builtin();
+    let fx = FixtureComposer::builtin(src.clone(), None);
+    let transcripts: Arc<dyn TranscriptSource> = src;
+    let store = LocalStore::in_memory();
+    let (handle, shell) = app
+        .update(|cx| {
+            gpui_kit::open_window(gpui::WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| {
+                    Shell::with_parts(
+                        data,
+                        transcripts,
+                        Appearance::Fixed(ThemeName::Dark),
+                        store,
+                        window,
+                        cx,
+                    )
+                })
+            })
+        })
+        .expect("open main shell window");
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(WIDTH), px(900.)));
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.set_composer_target(fx, cx)));
+    cx.settle();
+    (shell, handle, cx)
+}
+
+fn tabs(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
+    cx.read(|cx| {
+        let s = shell.read(cx).state();
+        let ws = s.active_workspace().unwrap().id.clone();
+        s.strip(&ws).unwrap().tabs().to_vec()
+    })
+}
+
+fn primary_tab(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.read(|cx| shell.read(cx).chat_tab())
+}
+
+fn double_click(cx: &mut VisualTestContext, selector: &str) {
+    let b = cx.bounds(selector);
+    let p = point(
+        b.origin.x + b.size.width / 2.,
+        b.origin.y + b.size.height / 2.,
+    );
+    for count in [1usize, 2usize] {
+        cx.simulate_event(MouseDownEvent {
+            position: p,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: count,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            position: p,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: count,
+        });
+    }
+    cx.settle();
+}
+
+#[test]
+fn double_click_tab_detaches_into_standalone_frameless_window_and_docks_back() {
+    let mut app = app();
+    let (shell, _main_handle, mut main_cx) = open(&mut app);
+    let initial_tabs = tabs(&shell, &mut main_cx);
+    assert!(initial_tabs.len() >= 3, "fixture has >= 3 tabs");
+    let primary_id = primary_tab(&shell, &mut main_cx).expect("primary bound");
+    let target_idx = initial_tabs
+        .iter()
+        .position(|id| id != &primary_id)
+        .unwrap();
+    let target_id = initial_tabs[target_idx].clone();
+
+    // Double-click the tab to pop it out.
+    double_click(&mut main_cx, &format!("tab-{target_idx}"));
+
+    // Moved, not copied: removed from main strip and tracked in detached_windows.
+    assert!(
+        !tabs(&shell, &mut main_cx).contains(&target_id),
+        "detached session left main strip"
+    );
+    let entry = main_cx
+        .read(|cx| shell.read(cx).detached_window(&target_id).cloned())
+        .expect("detached window tracked in registry");
+    assert_eq!(entry.session_id, target_id);
+    assert_eq!(
+        main_cx.read(|cx| shell.read(cx).detached_windows().len()),
+        1
+    );
+
+    // Inspect the standalone child window.
+    let mut child_cx = VisualTestContext::from_window(entry.window, &app);
+    child_cx.simulate_resize(size(px(820.), px(900.)));
+    child_cx.settle();
+
+    // Frameless chrome + single chat pane + dock button; NO sidebar or tab strip.
+    assert!(child_cx.drawn("claudius-chat-window"));
+    assert!(child_cx.drawn("chat-window-titlebar"));
+    assert!(child_cx.drawn("chat-pane-header-window"));
+    assert!(child_cx.drawn("chat-pane-title-window"));
+    assert!(child_cx.drawn("chat-window-dock"));
+    assert!(child_cx.drawn("chat-window-body"));
+    assert!(child_cx.drawn("chat-window-composer"));
+    assert!(!child_cx.drawn("workspace-rail"));
+    assert!(!child_cx.drawn("nav-rail"));
+    assert!(!child_cx.drawn("session-tabs"));
+    assert!(!child_cx.drawn("tab-claim-banner"));
+
+    // Holds write lock and has its own independent ComposerView.
+    let child_composer = child_cx
+        .read(|cx| {
+            let v = entry.view.read(cx);
+            assert!(v.holds_write_lock());
+            v.composer()
+        })
+        .expect("child composer mounted");
+    let main_composer = main_cx
+        .read(|cx| shell.read(cx).composer())
+        .expect("main composer mounted");
+    assert_ne!(child_composer.entity_id(), main_composer.entity_id());
+
+    // Click "Move to main window" to dock back (the click closes the child
+    // window, so dispatch mouse down/up directly and settle the main window).
+    {
+        let b = child_cx.bounds("chat-window-dock");
+        let p = point(
+            b.origin.x + b.size.width / 2.,
+            b.origin.y + b.size.height / 2.,
+        );
+        child_cx.simulate_event(MouseDownEvent {
+            position: p,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: 1,
+            first_mouse: false,
+        });
+        child_cx.simulate_event(MouseUpEvent {
+            position: p,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: 1,
+        });
+    }
+    main_cx.settle();
+
+    // Child window closed, registry cleared, tab restored & selected in main window.
+    assert!(
+        main_cx.read(|cx| shell.read(cx).detached_windows().is_empty()),
+        "registry cleaned up after dock-back"
+    );
+    assert!(
+        tabs(&shell, &mut main_cx).contains(&target_id),
+        "docked session returned to main strip"
+    );
+    assert_eq!(
+        primary_tab(&shell, &mut main_cx).as_deref(),
+        Some(target_id.as_str()),
+        "docked session is active in main window"
+    );
+    assert_eq!(
+        app.update(|cx| cx.windows().len()),
+        1,
+        "child window closed on dock-back"
+    );
+}
+
+#[test]
+fn context_menu_open_in_new_window_and_split_pane_popout() {
+    let mut app = app();
+    let (shell, _main_handle, mut main_cx) = open(&mut app);
+    let ids = tabs(&shell, &mut main_cx);
+    let primary_id = primary_tab(&shell, &mut main_cx).unwrap();
+    let split_idx = ids.iter().position(|id| id != &primary_id).unwrap();
+    let split_id = ids[split_idx].clone();
+
+    // Open split_id in split view first.
+    main_cx.right_click(&format!("tab-{split_idx}"));
+    assert!(main_cx.drawn("tab-menu"));
+    assert!(main_cx.drawn("tab-menu-split"));
+    assert!(main_cx.drawn("tab-menu-popout"));
+    main_cx.click("tab-menu-split");
+    assert!(main_cx.read(|cx| shell.read(cx).split_open()));
+    assert!(main_cx.drawn("chat-pane-popout-primary"));
+    assert!(main_cx.drawn("chat-pane-popout-split"));
+
+    // Right-click the split tab → "Open in new window": closes split & detaches it.
+    let split_idx_now = tabs(&shell, &mut main_cx)
+        .iter()
+        .position(|id| id == &split_id)
+        .unwrap();
+    main_cx.right_click(&format!("tab-{split_idx_now}"));
+    assert!(main_cx.drawn("tab-menu-popout"));
+    main_cx.click("tab-menu-popout");
+
+    assert!(
+        !main_cx.read(|cx| shell.read(cx).split_open()),
+        "detaching split tab closes split view"
+    );
+    assert!(!tabs(&shell, &mut main_cx).contains(&split_id));
+    assert!(main_cx.read(|cx| shell.read(cx).detached_windows().contains(&split_id)));
+    assert_eq!(app.update(|cx| cx.windows().len()), 2);
+}
+
+#[test]
+fn duplicate_popout_focuses_existing_window_instead_of_spawning_second() {
+    let mut app = app();
+    let (shell, _main_handle, mut main_cx) = open(&mut app);
+    let ids = tabs(&shell, &mut main_cx);
+    let target_id = ids[1].clone();
+
+    // First pop-out opens a child window.
+    let opened = main_cx
+        .update(|window, cx| shell.update(cx, |s, cx| s.pop_out_session(&target_id, window, cx)));
+    assert!(opened);
+    main_cx.settle();
+
+    let first_entry = main_cx
+        .read(|cx| shell.read(cx).detached_window(&target_id).cloned())
+        .expect("first child entry");
+    assert_eq!(app.update(|cx| cx.windows().len()), 2);
+
+    // Second pop-out of the same session focuses the existing window without
+    // spawning a duplicate.
+    let reopened = main_cx
+        .update(|window, cx| shell.update(cx, |s, cx| s.pop_out_session(&target_id, window, cx)));
+    assert!(reopened);
+    main_cx.settle();
+
+    let second_entry = main_cx
+        .read(|cx| shell.read(cx).detached_window(&target_id).cloned())
+        .expect("still one child entry");
+    assert_eq!(
+        first_entry.window.window_id(),
+        second_entry.window.window_id()
+    );
+    assert_eq!(first_entry.view.entity_id(), second_entry.view.entity_id());
+    assert_eq!(
+        main_cx.read(|cx| shell.read(cx).detached_windows().len()),
+        1
+    );
+    assert_eq!(
+        app.update(|cx| cx.windows().len()),
+        2,
+        "no duplicate window spawned"
+    );
+}
+
+#[test]
+fn closing_child_window_directly_cleans_up_registry_state() {
+    let mut app = app();
+    let (shell, _main_handle, mut main_cx) = open(&mut app);
+    let ids = tabs(&shell, &mut main_cx);
+    let first_id = ids[1].clone();
+    let second_id = ids[2].clone();
+
+    // Pop out first_id, then close it via CloseTab (Cmd+W).
+    main_cx.update(|window, cx| shell.update(cx, |s, cx| s.pop_out_session(&first_id, window, cx)));
+    main_cx.settle();
+    let entry1 = main_cx
+        .read(|cx| shell.read(cx).detached_window(&first_id).cloned())
+        .unwrap();
+    {
+        let mut child_cx = VisualTestContext::from_window(entry1.window, &app);
+        child_cx.settle();
+        child_cx.update(|window, cx| window.dispatch_action(Box::new(CloseTab), cx));
+        child_cx.run_until_parked();
+    }
+    main_cx.settle();
+    assert!(
+        !main_cx.read(|cx| shell.read(cx).detached_windows().contains(&first_id)),
+        "Cmd+W cleaned up registry entry"
+    );
+    assert_eq!(app.update(|cx| cx.windows().len()), 1);
+
+    // Pop out second_id, then close it directly via window.remove_window().
+    main_cx
+        .update(|window, cx| shell.update(cx, |s, cx| s.pop_out_session(&second_id, window, cx)));
+    main_cx.settle();
+    let entry2 = main_cx
+        .read(|cx| shell.read(cx).detached_window(&second_id).cloned())
+        .unwrap();
+    entry2
+        .window
+        .update(&mut app, |_, w, _| w.remove_window())
+        .expect("remove child window");
+    main_cx.settle();
+    assert!(
+        main_cx.read(|cx| shell.read(cx).detached_windows().is_empty()),
+        "direct window close cleaned up registry entry"
+    );
+    assert_eq!(app.update(|cx| cx.windows().len()), 1);
+}
+
+#[test]
+fn child_window_inherits_link_routing_and_context_menus() {
+    let mut app = app();
+    let (shell, _main_handle, mut main_cx) = open(&mut app);
+    let target_id = tabs(&shell, &mut main_cx)[1].clone();
+
+    // Configure global in-app link routing before opening the child window.
+    let routed: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    {
+        let routed = routed.clone();
+        app.update(|cx| {
+            link_target::set(LinkTarget::InApp, cx);
+            link_target::set_in_app_handler(
+                Some(Arc::new(move |url, _| {
+                    routed.lock().unwrap().push(url.to_owned());
+                })),
+                cx,
+            );
+        });
+    }
+
+    main_cx
+        .update(|window, cx| shell.update(cx, |s, cx| s.pop_out_session(&target_id, window, cx)));
+    main_cx.settle();
+
+    let entry = main_cx
+        .read(|cx| shell.read(cx).detached_window(&target_id).cloned())
+        .unwrap();
+    let mut child_cx = VisualTestContext::from_window(entry.window, &app);
+    child_cx.simulate_resize(size(px(820.), px(900.)));
+    child_cx.settle();
+
+    // Link routing in the child window inherits the global InApp handler.
+    child_cx.update(|_, cx| {
+        entry
+            .view
+            .update(cx, |v, cx| v.open_link("https://example.com/docs", cx));
+    });
+    assert_eq!(
+        routed.lock().unwrap().as_slice(),
+        &["https://example.com/docs".to_owned()]
+    );
+
+    // Context menu action AppendToComposer targets the child window's composer,
+    // leaving the main window's composer untouched.
+    child_cx.update(|window, cx| {
+        window.dispatch_action(
+            Box::new(AppendToComposer {
+                text: "snippet from child".into(),
+            }),
+            cx,
+        );
+    });
+    child_cx.settle();
+
+    let child_text = child_cx.read(|cx| {
+        entry
+            .view
+            .read(cx)
+            .composer()
+            .unwrap()
+            .read(cx)
+            .editor()
+            .read(cx)
+            .value()
+            .to_string()
+    });
+    let main_text = main_cx.read(|cx| {
+        shell
+            .read(cx)
+            .composer()
+            .unwrap()
+            .read(cx)
+            .editor()
+            .read(cx)
+            .value()
+            .to_string()
+    });
+    assert_eq!(child_text, "snippet from child");
+    assert_eq!(main_text, "");
+}
+
+#[test]
+fn chat_window_helpers_and_frameless_options_match_spec() {
+    assert_eq!(
+        chat_window_path("wks_3f2a9c81d0e4"),
+        "/wks_3f2a9c81d0e4/chat"
+    );
+    assert_eq!(
+        chat_window_url("wks_3f2a9c81d0e4", "abc-123"),
+        "/wks_3f2a9c81d0e4/chat?session=abc-123"
+    );
+    assert!(is_chat_window_path("/wks_3f2a9c81d0e4/chat"));
+    assert!(!is_chat_window_path("/customize/cust_123/chat/window"));
+
+    let opts = chat_window_options(Some("Detached".into()), None);
+    assert_eq!(
+        opts.window_min_size,
+        Some(size(px(CHAT_WINDOW_MIN_WIDTH), px(CHAT_WINDOW_MIN_HEIGHT)))
+    );
+    let tb = opts.titlebar.expect("frameless titlebar options");
+    assert!(tb.appears_transparent);
+    assert_eq!(tb.title.as_deref(), Some("Detached"));
+}
