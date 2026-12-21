@@ -1,30 +1,15 @@
-//! The pickers (U07b): `SlashCommandPicker`, `AtMentionPicker` and
-//! `EmojiShortcodePicker` as the composer mounts them over the box, with
-//! their own state (the highlight, the `@` picker's file search and agent
-//! list) and their window-capture `keydown` listeners, plus the two
-//! requests around them that live higher up in the TS (`useSdkCommands`'
-//! command list in PromptInput, `useEmojiCompletionEnabled`'s setting in
-//! ChatSurface).
-//!
-//! **Mounting.** React mounts a picker while its condition holds
-//! (PromptInput.tsx:2329): the `@` picker while there's an `@` token, the
-//! emoji one while there's a `:` token and no `@` one, the slash one while
-//! `pickerOpen` and neither. Its state starts over on each mount (the
-//! highlight at the top, a fresh file search and agent fetch) and is gone
-//! when it unmounts (its requests aborted). [`Composer::sync_menus`] is
-//! that render: it runs after every change the pickers read, resets the
-//! highlight when the visible list's length changes (the TS's
-//! store-previous-props pattern), and re-runs the `@` picker's effects
-//! whose deps changed.
-//!
-//! **Keys.** A mounted picker with rows sees a key before PromptInput's
-//! `onKeyDown` ([`Composer::menu_key`]); with no rows it lets every key
-//! through. Cmd/Ctrl + ↑ / ↓ always pass (the history chord).
+//! The pickers (U07b, U42): `SlashCommandPicker`, `SlashArgPicker`,
+//! `AtMentionPicker` and `EmojiShortcodePicker` as the composer mounts them
+//! over the box, with their own state (the highlight, the `@` picker's file
+//! search and agent list, the slash-arg picker's model catalog) and their
+//! window-capture `keydown` listeners.
 
 use super::*;
 use crate::emoji;
-use crate::mention::{self, Agent, FsEntry, PickerItem};
+use crate::mention::{self, Agent, AtMenuKeyAction, FsEntry, HeldEnterOutcome, PickerItem};
+use crate::rules::{PickerShape, is_held_repeat, should_reset_highlight};
 use crate::slash::{self, SlashSuggestion};
+use crate::slash_args::{self, SlashArgCommand, SlashArgContext, SlashArgOption};
 
 /// A list picker's own state (the slash and emoji pickers).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -32,6 +17,20 @@ pub(super) struct ListMenu {
     hi: usize,
     /// `lastVisibleLen`.
     last_len: usize,
+    /// CC 2.1.331: reset highlight to row 0 whenever filter or count changes.
+    last_filter: String,
+}
+
+/// `SlashArgPicker`'s state while it is mounted (CC 2.1.335).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct SlashArgMenuState {
+    /// `None` until the user arrows to a row (Enter runs what you typed unless
+    /// you arrowed to a row).
+    hi: Option<usize>,
+    last_len: usize,
+    last_filter: String,
+    models_deps: Option<(Option<String>, bool)>,
+    models_fetch: Option<FetchId>,
 }
 
 /// `AtMentionPicker`'s state while it is mounted.
@@ -40,8 +39,13 @@ pub(super) struct AtMenu {
     entries: Vec<FsEntry>,
     file_loading: bool,
     file_error: Option<String>,
+    /// CC 2.1.331: the server's walk stopped before covering the whole workspace.
+    truncated: bool,
     hi: usize,
     last_len: usize,
+    last_filter: String,
+    /// CC 2.1.331: plain Enter held while the search for this token ran.
+    held_enter_for: Option<String>,
     /// `agentState`: the session the list was fetched for, and the list.
     agents_for: Option<String>,
     agents: Option<Vec<Agent>>,
@@ -60,6 +64,7 @@ pub(super) struct AtMenu {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
     Slash(SlashMenu),
+    SlashArg(SlashArgMenu),
     At(AtMenuView),
     Emoji(EmojiMenu),
 }
@@ -69,7 +74,16 @@ pub enum Menu {
 pub struct SlashMenu {
     pub rows: Vec<SlashRow>,
     pub hi: usize,
-    /// The lowercased token the rows matched.
+    /// The folded token the rows matched.
+    pub filter: String,
+}
+
+/// `SlashArgPicker`'s panel (CC 2.1.335).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlashArgMenu {
+    pub command: SlashArgCommand,
+    pub rows: Vec<SlashArgOption>,
+    pub hi: Option<usize>,
     pub filter: String,
 }
 
@@ -89,6 +103,8 @@ pub struct AtMenuView {
     pub count: String,
     /// The failed search's row.
     pub error: Option<String>,
+    /// CC 2.1.331: show partial-search note when nothing matched.
+    pub truncated: bool,
     pub rows: Vec<PickerItem>,
     pub hi: usize,
 }
@@ -102,20 +118,28 @@ pub struct EmojiMenu {
     pub count: String,
 }
 
-/// Mounts or re-renders a list picker showing `len` rows.
-fn list_render(slot: &mut Option<ListMenu>, len: usize) {
+/// Mounts or re-renders a list picker showing `len` rows for `filter`.
+fn list_render(slot: &mut Option<ListMenu>, filter: &str, len: usize) {
     match slot {
         None => {
             *slot = Some(ListMenu {
                 hi: 0,
                 last_len: len,
+                last_filter: filter.to_owned(),
             })
         }
-        Some(m) if m.last_len != len => {
-            m.last_len = len;
-            m.hi = 0;
+        Some(m) => {
+            let prev = PickerShape {
+                filter: &m.last_filter,
+                count: m.last_len,
+            };
+            let next = PickerShape { filter, count: len };
+            if should_reset_highlight(prev, next) {
+                m.last_len = len;
+                m.last_filter = filter.to_owned();
+                m.hi = 0;
+            }
         }
-        Some(_) => {}
     }
 }
 
@@ -146,6 +170,13 @@ impl Composer {
             .and_then(|(_, l)| l.as_deref())
     }
 
+    /// Supply or update the slash-argument completion context (models,
+    /// current model/effort/advisor/color, maxEffortLevel).
+    pub fn set_slash_arg_context(&mut self, ctx: SlashArgContext) {
+        self.slash_arg_ctx = ctx;
+        self.sync_menus();
+    }
+
     /// The slash picker's whole list (`mergeSuggestions`).
     pub fn slash_suggestions(&self) -> Vec<SlashSuggestion> {
         slash::merge_suggestions(&self.slash_commands, &self.skills, self.sdk_commands())
@@ -160,6 +191,30 @@ impl Composer {
             .cloned()
             .collect();
         (rows, filter)
+    }
+
+    fn effective_slash_arg_ctx(&self) -> SlashArgContext {
+        let mut ctx = self.slash_arg_ctx.clone();
+        if ctx.models.is_none()
+            && let Some((for_id, models)) = &self.models
+            && Some(for_id.as_str()) == self.session_id.as_deref()
+        {
+            ctx.models = Some(models.clone());
+        }
+        if ctx.current_color.is_none() {
+            ctx.current_color = Some(self.prompt_color().map(|c| c.name().to_owned()));
+        }
+        if ctx.current_effort.is_none() {
+            ctx.current_effort = self.facts.effort.clone();
+        }
+        ctx
+    }
+
+    fn slash_arg_visible(&self) -> Option<(SlashArgCommand, String, Vec<SlashArgOption>)> {
+        let tok = self.picker.arg_token.as_ref()?;
+        let ctx = self.effective_slash_arg_ctx();
+        let rows = slash_args::slash_arg_options(tok.command, &tok.partial, &ctx);
+        Some((tok.command, tok.partial.clone(), rows))
     }
 
     fn emoji_visible(&self) -> Vec<(&'static str, &'static str)> {
@@ -213,12 +268,15 @@ impl Composer {
             let error = (!agent_mode && !loading)
                 .then(|| m.file_error.clone())
                 .flatten();
-            if rows.is_empty() && !loading && error.is_none() {
+            let show_truncated =
+                !agent_mode && !loading && error.is_none() && m.truncated && rows.is_empty();
+            if rows.is_empty() && !loading && error.is_none() && !show_truncated {
                 return None;
             }
             return Some(Menu::At(AtMenuView {
                 count: mention::count_label(loading, agent_mode, rows.len()),
                 error,
+                truncated: show_truncated,
                 rows,
                 hi: m.hi,
             }));
@@ -232,6 +290,18 @@ impl Composer {
                 count: emoji::count_label(rows.len()),
                 rows,
                 hi: m.hi,
+            }));
+        }
+        if let Some(m) = &self.slash_arg_menu {
+            let (command, filter, rows) = self.slash_arg_visible()?;
+            if rows.is_empty() {
+                return None;
+            }
+            return Some(Menu::SlashArg(SlashArgMenu {
+                command,
+                rows,
+                hi: m.hi,
+                filter,
             }));
         }
         let m = self.slash_menu.as_ref()?;
@@ -261,22 +331,28 @@ impl Composer {
     // ---------------------------------------------------------- render
 
     /// The pickers' render: mounts and unmounts them from the picker
-    /// state, resets a highlight whose list changed length, and runs the
-    /// `@` picker's effects whose deps changed (their requests go out with
-    /// the entry point's next [`Composer::commit`]).
+    /// state, resets a highlight whose filter or list length changed, and
+    /// runs the `@` / slash-arg pickers' effects whose deps changed.
     pub(super) fn sync_menus(&mut self) {
         let at_on = self.picker.at_query.is_some();
         let emoji_on = !at_on && self.picker.emoji_query.is_some();
-        let slash_on = self.picker.open && !at_on && self.picker.emoji_query.is_none();
+        let arg_on = !at_on && !emoji_on && self.picker.arg_token.is_some();
+        let slash_on = self.picker.open && !at_on && !emoji_on && !arg_on;
         if slash_on {
-            let len = self.slash_visible().0.len();
-            list_render(&mut self.slash_menu, len);
+            let (visible, filter) = self.slash_visible();
+            list_render(&mut self.slash_menu, &filter, visible.len());
         } else {
             self.slash_menu = None;
         }
+        if arg_on {
+            self.sync_slash_arg();
+        } else if let Some(m) = self.slash_arg_menu.take() {
+            self.abort(m.models_fetch);
+        }
         if emoji_on {
+            let filter = self.picker.emoji_query.clone().unwrap_or_default();
             let len = self.emoji_visible().len();
-            list_render(&mut self.emoji_menu, len);
+            list_render(&mut self.emoji_menu, &filter, len);
         } else {
             self.emoji_menu = None;
         }
@@ -286,7 +362,50 @@ impl Composer {
             // Unmount: both effects' cleanups abort.
             self.abort(m.fs_fetch);
             self.abort(m.agents_fetch);
+            self.at_no_rows_for = None;
         }
+    }
+
+    fn sync_slash_arg(&mut self) {
+        let Some(tok) = self.picker.arg_token.clone() else {
+            return;
+        };
+        let needs_models = slash_args::slash_arg_needs_models(tok.command);
+        let mut m = self.slash_arg_menu.take().unwrap_or_default();
+        let deps = (self.session_id.clone(), needs_models);
+        if m.models_deps.as_ref() != Some(&deps) {
+            self.abort(m.models_fetch.take());
+            m.models_deps = Some(deps);
+            let already_loaded = self
+                .models
+                .as_ref()
+                .is_some_and(|(f, _)| Some(f.as_str()) == self.session_id.as_deref())
+                || self.slash_arg_ctx.models.is_some();
+            if needs_models
+                && !already_loaded
+                && let Some(sid) = self.session_id.clone()
+            {
+                let url = format!("/api/sessions/{}/model", encode_uri_component(&sid));
+                m.models_fetch = Some(self.menu_fetch(url, Req::Models(sid)));
+            }
+        }
+        let len = self
+            .slash_arg_visible()
+            .map_or(0, |(_, _, rows)| rows.len());
+        let prev = PickerShape {
+            filter: &m.last_filter,
+            count: m.last_len,
+        };
+        let next = PickerShape {
+            filter: &tok.partial,
+            count: len,
+        };
+        if should_reset_highlight(prev, next) {
+            m.last_filter = tok.partial;
+            m.last_len = len;
+            m.hi = None;
+        }
+        self.slash_arg_menu = Some(m);
     }
 
     fn abort(&mut self, id: Option<FetchId>) {
@@ -314,12 +433,17 @@ impl Composer {
         let mut m = self.at_menu.take().unwrap_or_else(|| AtMenu {
             file_loading: true,
             last_inputs: (query.clone(), cwd.clone()),
+            last_filter: query.clone(),
             ..AtMenu::default()
         });
         // Render: a new query or cwd shows "loading…" until its search lands.
         if m.last_inputs != (query.clone(), cwd.clone()) {
             m.last_inputs = (query.clone(), cwd.clone());
             m.file_loading = true;
+            m.truncated = false;
+            if m.held_enter_for.as_deref() != Some(query.as_str()) {
+                m.held_enter_for = None;
+            }
         }
         // The file search (`[query, cwd, agentMode]`); agent mode fires none.
         let deps = (query.clone(), cwd.clone(), agent_mode);
@@ -341,16 +465,40 @@ impl Composer {
                 m.agents_fetch = Some(self.menu_fetch(url, Req::Agents(s)));
             }
         }
-        let len = self.at_visible(&m).len();
-        if len != m.last_len {
-            m.last_len = len;
+        let rows = self.at_visible(&m);
+        let loading = self.at_loading(&m);
+        if !loading {
+            if rows.is_empty() {
+                self.at_no_rows_for = Some(query.clone());
+            } else if self.at_no_rows_for.as_deref() == Some(query.as_str()) {
+                self.at_no_rows_for = None;
+            }
+        } else if self.at_no_rows_for.as_deref() == Some(query.as_str()) {
+            self.at_no_rows_for = None;
+        }
+        let prev = PickerShape {
+            filter: &m.last_filter,
+            count: m.last_len,
+        };
+        let next = PickerShape {
+            filter: &query,
+            count: rows.len(),
+        };
+        if should_reset_highlight(prev, next) {
+            m.last_len = rows.len();
+            m.last_filter = query;
             m.hi = 0;
         }
         self.at_menu = Some(m);
     }
 
     /// The `@` picker's file search settled.
-    pub(super) fn fs_list_settled(&mut self, id: FetchId, outcome: &FetchOutcome) {
+    pub(super) fn fs_list_settled(
+        &mut self,
+        id: FetchId,
+        outcome: &FetchOutcome,
+        out: &mut Vec<Out>,
+    ) {
         let Some(m) = self.at_menu.as_mut() else {
             return;
         };
@@ -363,6 +511,7 @@ impl Composer {
             FetchOutcome::Failed(_) => {
                 m.entries.clear();
                 m.file_error = None;
+                m.truncated = false;
             }
             FetchOutcome::Response { status, body } => {
                 let d = json_or_empty(body);
@@ -370,21 +519,31 @@ impl Composer {
                     // `d.entries` throws: the `.catch` path.
                     m.entries.clear();
                     m.file_error = None;
+                    m.truncated = false;
                 } else if (200..300).contains(status) {
                     m.entries = mention::fs_entries_of(&d);
                     m.file_error = None;
+                    m.truncated = mention::fs_truncated_of(&d);
                 } else {
                     m.entries.clear();
                     m.file_error = mention::fs_list_error_text(*status, &d);
+                    m.truncated = false;
                 }
             }
         }
         m.file_loading = false;
         self.sync_menus();
+        self.resolve_held_at_enter(out);
     }
 
     /// The `@` picker's agent list settled.
-    pub(super) fn agents_settled(&mut self, id: FetchId, for_id: String, outcome: &FetchOutcome) {
+    pub(super) fn agents_settled(
+        &mut self,
+        id: FetchId,
+        for_id: String,
+        outcome: &FetchOutcome,
+        out: &mut Vec<Out>,
+    ) {
         let Some(m) = self.at_menu.as_mut() else {
             return;
         };
@@ -399,6 +558,37 @@ impl Composer {
         m.agents_for = Some(for_id);
         m.agents = Some(agents);
         self.sync_menus();
+        self.resolve_held_at_enter(out);
+    }
+
+    /// CC 2.1.331: if a plain Enter was held while the `@` search ran and it
+    /// just settled with 0 rows for the same token, send the prompt now.
+    fn resolve_held_at_enter(&mut self, out: &mut Vec<Out>) {
+        let Some(m) = self.at_menu.as_ref() else {
+            return;
+        };
+        let Some(held_for) = m.held_enter_for.clone() else {
+            return;
+        };
+        let query = self.picker.at_query.clone().unwrap_or_default();
+        let loading = self.at_loading(m);
+        let rows = self.at_visible(m).len();
+        match mention::held_enter_outcome(&held_for, &query, loading, rows) {
+            HeldEnterOutcome::Wait => {}
+            HeldEnterOutcome::Drop => {
+                if let Some(m) = self.at_menu.as_mut() {
+                    m.held_enter_for = None;
+                }
+            }
+            HeldEnterOutcome::Send => {
+                if let Some(m) = self.at_menu.as_mut() {
+                    m.held_enter_for = None;
+                }
+                let view = self.last_view.clone().unwrap_or_default();
+                let mut sent = self.submit(&view);
+                out.append(&mut sent);
+            }
+        }
     }
 
     /// `useSdkCommands`' fetch settled.
@@ -408,6 +598,27 @@ impl Composer {
             Ok(None) | Err(()) => None,
         };
         self.sdk_commands = Some((for_id, list));
+        self.sync_menus();
+    }
+
+    /// `GET /api/sessions/:id/model` settled (for `SlashArgPicker`).
+    pub(super) fn models_settled(&mut self, id: FetchId, for_id: String, outcome: &FetchOutcome) {
+        if let Some(m) = self.slash_arg_menu.as_mut()
+            && m.models_fetch == Some(id)
+        {
+            m.models_fetch = None;
+        }
+        if let Ok(Some(d)) = ok_json(outcome)
+            && let Some(models) = slash_args::models_of(Some(&d))
+        {
+            self.models = Some((for_id, models));
+            if let Some(cur) = d.get("currentModel").and_then(Value::as_str) {
+                self.slash_arg_ctx.current_model = Some(cur.to_owned());
+            }
+            if let Some(cap) = d.get("maxEffortLevel").and_then(Value::as_str) {
+                self.slash_arg_ctx.max_effort_level = Some(cap.to_owned());
+            }
+        }
         self.sync_menus();
     }
 
@@ -437,6 +648,7 @@ impl Composer {
     /// `@` search's, and ChatSurface's `useEmojiCompletionEnabled(cwd)`),
     /// the init's command and skill names (the slash list).
     pub fn observe(&mut self, view: &SessionView) -> Vec<Out> {
+        self.last_view = Some(view.clone());
         let changed = self.cwd != view.cwd
             || self.slash_commands != view.slash_commands
             || self.skills != view.skills;
@@ -465,16 +677,19 @@ impl Composer {
 
     // ------------------------------------------------------------ keys
 
-    /// Whether the mounted picker has rows, so its window `keydown`
-    /// listener acts on its keys (each returns at once on
-    /// `visible.length === 0`; the `@`, emoji and slash precedence of
-    /// [`Self::menu_key`]).
+    /// Whether the mounted picker has rows (or is loading for `@`), so its
+    /// window `keydown` listener acts on its keys.
     pub fn picker_has_rows(&self) -> bool {
         if let Some(m) = &self.at_menu {
-            return !self.at_visible(m).is_empty();
+            return self.at_loading(m) || !self.at_visible(m).is_empty();
         }
         if self.emoji_menu.is_some() {
             return !self.emoji_visible().is_empty();
+        }
+        if self.slash_arg_menu.is_some() {
+            return self
+                .slash_arg_visible()
+                .is_some_and(|(_, _, r)| !r.is_empty());
         }
         self.slash_menu.is_some() && !self.slash_visible().0.is_empty()
     }
@@ -493,19 +708,51 @@ impl Composer {
         };
         if let Some(m) = &self.at_menu {
             let rows = self.at_visible(m);
-            if rows.is_empty() {
+            let loading = self.at_loading(m);
+            let action = mention::at_menu_key_action(loading, rows.len());
+            if !loading && rows.is_empty() {
+                // Only Escape closes a truncated/error empty panel; Tab/Enter pass.
+                if k.key == "Escape" {
+                    self.picker.at_query = None;
+                    self.picker.at_open_start = None;
+                    self.sync_menus();
+                    self.commit_into(&mut o.out);
+                    return Some(o);
+                }
                 return None;
             }
-            let hi = m.hi.min(rows.len() - 1);
+            if is_held_repeat(k.repeat, &k.key) {
+                return Some(o);
+            }
+            let hi = if rows.is_empty() {
+                0
+            } else {
+                m.hi.min(rows.len() - 1)
+            };
             match k.key.as_str() {
-                "ArrowUp" | "ArrowDown" => {
+                "ArrowUp" | "ArrowDown" if !rows.is_empty() => {
                     if let Some(m) = self.at_menu.as_mut() {
                         m.hi = step(hi, rows.len(), down);
                     }
                 }
-                "Tab" | "Enter" => self.pick_at(&mention::item_token(&rows[hi]), sel.start),
+                "Tab" | "Enter" => match action {
+                    AtMenuKeyAction::Hold => {
+                        // CC 2.1.331: remember plain Enter pressed during search.
+                        if k.key == "Enter" && !k.shift && !k.ctrl && !k.meta && !k.alt {
+                            let q = self.picker.at_query.clone();
+                            if let Some(m) = self.at_menu.as_mut() {
+                                m.held_enter_for = q;
+                            }
+                        }
+                    }
+                    AtMenuKeyAction::Pass => return None,
+                    AtMenuKeyAction::Pick => {
+                        self.pick_at(&mention::item_token(&rows[hi]), sel.start);
+                    }
+                },
                 "Escape" => {
                     self.picker.at_query = None;
+                    self.picker.at_open_start = None;
                     self.sync_menus();
                 }
                 _ => return None,
@@ -514,6 +761,9 @@ impl Composer {
             let rows = self.emoji_visible();
             if rows.is_empty() {
                 return None;
+            }
+            if is_held_repeat(k.repeat, &k.key) {
+                return Some(o);
             }
             let hi = m.hi.min(rows.len() - 1);
             match k.key.as_str() {
@@ -529,10 +779,54 @@ impl Composer {
                 }
                 _ => return None,
             }
+        } else if let Some(m) = &self.slash_arg_menu {
+            let (_, _, rows) = self.slash_arg_visible()?;
+            if rows.is_empty() {
+                return None;
+            }
+            if is_held_repeat(k.repeat, &k.key) {
+                return Some(o);
+            }
+            let hi = m.hi.map(|h| h.min(rows.len() - 1));
+            match k.key.as_str() {
+                "ArrowUp" | "ArrowDown" => {
+                    if let Some(m) = self.slash_arg_menu.as_mut() {
+                        m.hi = Some(match hi {
+                            Some(h) => step(h, rows.len(), down),
+                            None => {
+                                if down {
+                                    0
+                                } else {
+                                    rows.len() - 1
+                                }
+                            }
+                        });
+                    }
+                }
+                "Tab" => {
+                    let pick = hi.unwrap_or(0);
+                    let val = rows[pick].value.clone();
+                    self.pick_slash_arg(&val);
+                }
+                // CC 2.1.335: Enter runs what you typed unless you arrowed to a row.
+                "Enter" => {
+                    let pick = hi?;
+                    let val = rows[pick].value.clone();
+                    self.pick_slash_arg(&val);
+                }
+                "Escape" => {
+                    self.picker.arg_token = None;
+                    self.sync_menus();
+                }
+                _ => return None,
+            }
         } else if let Some(m) = &self.slash_menu {
             let (rows, filter) = self.slash_visible();
             if rows.is_empty() {
                 return None;
+            }
+            if is_held_repeat(k.repeat, &k.key) {
+                return Some(o);
             }
             let hi = m.hi.min(rows.len() - 1);
             let capture = self.picker.slash_at_start;
@@ -551,15 +845,10 @@ impl Composer {
                         self.pick_slash(&c.name.clone(), sel.start);
                     }
                 }
-                // `stopPropagation()` without `preventDefault()`: the
-                // textarea's default (nothing, for Escape) still runs, but
-                // no listener after the window's capture phase does:
-                // neither `onKeyDown` nor the permission card's window
-                // Escape (PermissionPrompt.tsx:113). The editor's own
-                // Escape binding is a listener here, so the key stops.
                 "Escape" => {
                     self.picker.open = false;
                     self.picker.slash_query = None;
+                    self.picker.slash_open_start = None;
                     self.picker.slash_at_start = false;
                     self.sync_menus();
                 }
@@ -585,17 +874,32 @@ impl Composer {
             .as_deref()
             .and_then(|q| slash::insert_slash_command(&self.value, caret, q, cmd));
         let picked = spliced.is_some();
-        if let Some((next, at)) = spliced {
-            self.set_value(next, at);
-        }
         self.picker.slash_query = None;
+        self.picker.slash_open_start = None;
         self.picker.slash_at_start = false;
         self.picker.open = false;
+        if let Some((next, at)) = spliced {
+            self.set_value(next.clone(), at);
+            // If the picked command has an argument menu (e.g. `/model `),
+            // open it right away!
+            self.picker.arg_token = slash_args::slash_arg_token_before_caret(&next, at);
+        }
         self.sync_menus();
         // PromptInput.tsx:1974.
         if picked {
             self.focus_request = true;
         }
+    }
+
+    /// Pick a row in `SlashArgPicker` (CC 2.1.335).
+    fn pick_slash_arg(&mut self, value: &str) {
+        if let Some(tok) = self.picker.arg_token.take() {
+            let next = slash_args::apply_slash_arg(&self.value, &tok, value);
+            let at = next.len();
+            self.set_value(next, at);
+        }
+        self.sync_menus();
+        self.focus_request = true;
     }
 
     /// `insertAtMention(rel)`, guarded the same way (CC 2.1.347).
@@ -610,6 +914,7 @@ impl Composer {
             self.set_value(next, at);
         }
         self.picker.at_query = None;
+        self.picker.at_open_start = None;
         self.sync_menus();
         // PromptInput.tsx:1945.
         if picked {
@@ -625,7 +930,6 @@ impl Composer {
         self.set_value(next, at);
         self.picker.emoji_query = None;
         self.sync_menus();
-        // PromptInput.tsx:1648.
         self.focus_request = true;
     }
 
@@ -635,6 +939,8 @@ impl Composer {
             m.hi = index;
         } else if let Some(m) = self.emoji_menu.as_mut() {
             m.hi = index;
+        } else if let Some(m) = self.slash_arg_menu.as_mut() {
+            m.hi = Some(index);
         } else if let Some(m) = self.slash_menu.as_mut() {
             m.hi = index;
         }
@@ -653,6 +959,11 @@ impl Composer {
             Some(Menu::Emoji(m)) => {
                 if let Some((name, _)) = m.rows.get(index) {
                     self.pick_emoji(name, caret);
+                }
+            }
+            Some(Menu::SlashArg(m)) => {
+                if let Some(opt) = m.rows.get(index) {
+                    self.pick_slash_arg(&opt.value);
                 }
             }
             Some(Menu::Slash(m)) => {

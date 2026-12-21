@@ -17,6 +17,7 @@ fn sent(text: &str, at: Option<f64>) -> SentPrompt {
     SentPrompt {
         text: text.into(),
         at,
+        images: Vec::new(),
     }
 }
 

@@ -339,6 +339,7 @@ impl Win<'_> {
     fn hi(&mut self) -> usize {
         match self.menu() {
             Some(Menu::Slash(m)) => m.hi,
+            Some(Menu::SlashArg(m)) => m.hi.unwrap_or(usize::MAX),
             Some(Menu::At(m)) => m.hi,
             Some(Menu::Emoji(m)) => m.hi,
             None => usize::MAX,

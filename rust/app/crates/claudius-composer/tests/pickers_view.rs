@@ -126,6 +126,10 @@ fn rows(view: &Entity<ComposerView>, cx: &mut VisualTestContext) -> (Vec<String>
             m.rows.iter().map(|r| r.suggestion.name.clone()).collect(),
             m.hi,
         ),
+        Some(Menu::SlashArg(m)) => (
+            m.rows.iter().map(|r| r.value.clone()).collect(),
+            m.hi.unwrap_or(0),
+        ),
         Some(Menu::At(m)) => (m.rows.iter().map(|r| r.label().to_owned()).collect(), m.hi),
         Some(Menu::Emoji(m)) => (m.rows.iter().map(|r| r.0.to_owned()).collect(), m.hi),
         None => (Vec::new(), 0),
@@ -471,7 +475,10 @@ fn edit_and_retry_on_a_refused_prompt_restores_it_with_no_menu_open() {
         v.inject_recalled(MENTION_PROMPT, window, cx)
     });
     settle(cx);
-    assert_eq!(editor_text(&view, cx), MENTION_PROMPT);
+    // CC 2.1.334: Edit & retry keeps a non-empty draft and appends the recalled
+    // prompt below it, with no menu open over it.
+    let expected = format!("half a thought\n{MENTION_PROMPT}");
+    assert_eq!(editor_text(&view, cx), expected);
     assert!(editor_focused(&view, cx));
     // :210-211: a search would have landed by now; no file menu opened.
     wait(cx, 400);
@@ -480,7 +487,7 @@ fn edit_and_retry_on_a_refused_prompt_restores_it_with_no_menu_open() {
     // :213-217: End, Enter: sent as written.
     keys(cx, "end");
     keys(cx, "enter");
-    assert_eq!(sends(&fx), [MENTION_PROMPT]);
+    assert_eq!(sends(&fx), [expected]);
     assert_eq!(editor_text(&view, cx), "");
     // The control: the same text injected unrecalled (a prefill) opens
     // the menu over `@lib/foo.ts`.

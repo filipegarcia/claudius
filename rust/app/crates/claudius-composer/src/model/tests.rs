@@ -304,10 +304,12 @@ fn enter_on_an_empty_box_sends_the_first_queued_message_now() {
         QueuedRow {
             id: "q1".into(),
             text: "first".into(),
+            held_by_stop: false,
         },
         QueuedRow {
             id: "q2".into(),
             text: "second".into(),
+            held_by_stop: false,
         },
     ];
     let o = press(&mut c, enter(), &v);
@@ -539,6 +541,7 @@ fn history_view(prompts: &[&str]) -> SessionView {
             .map(|t| SentPrompt {
                 text: (*t).into(),
                 at: None,
+                images: Vec::new(),
             })
             .collect(),
         ..view(false)
@@ -590,14 +593,22 @@ fn history_with_nothing_sent_lets_the_key_through() {
 }
 
 #[test]
-fn typing_ends_a_history_walk() {
+fn typing_preserves_history_walk_and_unsent_draft() {
+    // CC 2.1.332: editing a recalled prompt no longer loses the unsent draft
+    // or drops out of history browsing.
     let mut c = seeded();
     let v = history_view(&["a", "b"]);
-    press(&mut c, with("ArrowUp", |k| k.meta = true), &v);
-    typed(&mut c, "b!");
-    // A fresh walk starts from the newest again.
+    typed(&mut c, "my draft");
     press(&mut c, with("ArrowUp", |k| k.meta = true), &v);
     assert_eq!(c.value(), "b");
+    typed(&mut c, "b!");
+    // Walking older goes to "a", and walking back down sees the edit "b!", then "my draft".
+    press(&mut c, with("ArrowUp", |k| k.meta = true), &v);
+    assert_eq!(c.value(), "a");
+    press(&mut c, with("ArrowDown", |k| k.meta = true), &v);
+    assert_eq!(c.value(), "b!");
+    press(&mut c, with("ArrowDown", |k| k.meta = true), &v);
+    assert_eq!(c.value(), "my draft");
 }
 
 #[test]
@@ -978,7 +989,8 @@ fn session_view_reads_the_chat_state() {
         v.queue,
         vec![QueuedRow {
             id: "q".into(),
-            text: "later".into()
+            text: "later".into(),
+            held_by_stop: false,
         }]
     );
     assert_eq!(v.sdk_queued_turns, 2.0);
@@ -1039,6 +1051,7 @@ fn big_paste() -> String {
 
 fn image(data: &str) -> Incoming {
     Incoming::Image {
+        path: None,
         name: "shot.png".into(),
         media_type: "image/png".into(),
         size: data.len() as u64,
@@ -1190,6 +1203,7 @@ fn attached_images_get_tokens_at_the_caret_in_order() {
 fn an_oversized_image_is_named_and_not_attached() {
     let mut c = seeded();
     let big = Incoming::Image {
+        path: None,
         name: "huge.png".into(),
         media_type: "image/png".into(),
         size: intake::MAX_IMAGE_BYTES + 1,
@@ -1210,6 +1224,7 @@ fn an_oversized_image_is_named_and_not_attached() {
 fn an_unreadable_image_is_skipped_quietly() {
     let mut c = seeded();
     let empty = Incoming::Image {
+        path: None,
         name: "empty.png".into(),
         media_type: "image/png".into(),
         size: 0,
@@ -1360,6 +1375,7 @@ fn the_mic_opens_the_stream_then_asks_for_the_microphone() {
         ]
     );
     assert!(c.voice().listening());
+    c.voice_capture_started("v1");
     // The second click stops: the mic and a close POST, the stream kept
     // for the final transcript; the button stays "listening" until the
     // upstream's close tears down (useVoice.ts:454).
@@ -1429,27 +1445,38 @@ fn dictation_counts_as_typing_so_a_late_seed_does_not_overwrite_it() {
 }
 
 #[test]
-fn a_send_stops_dictation_and_drops_what_still_arrives() {
-    // stopDictationForSend (PromptInput.tsx:830, :1136; CC 2.1.311): the
-    // close POST and the teardown with the send, the base emptied, and the
-    // transcript still in flight belongs to the message that left.
+fn a_send_stops_dictation_and_keeps_trailing_words() {
+    // CC 2.1.335: Send while dictating holds the send, stops the mic keeping
+    // the stream open for trailing words, and dispatches once the stream closes.
     let mut c = seeded();
     dictating(&mut c);
+    c.voice_capture_started("v1");
     c.voice_stream("v1", said("TranscriptText", "hello"));
     let outs = c.submit(&view(false));
-    assert_eq!(sent_text(&outs).as_deref(), Some("hello"));
+    assert!(sent_text(&outs).is_none(), "held while waiting for tail");
+    assert!(c.voice_send_held());
     assert_eq!(
         voice_outs(&outs),
         vec![
+            &voice::VoiceOut::StopCapture,
             &voice::VoiceOut::PostClose {
                 session_id: "v1".into(),
                 url: "/api/voice/close?id=v1".into(),
             },
-            &voice::VoiceOut::ReleaseCapture,
-            &voice::VoiceOut::CloseStream,
         ]
     );
+    // Final trailing word arrives before close.
+    c.voice_stream("v1", said("TranscriptText", "world"));
+    let close_outs = c.voice_stream(
+        "v1",
+        voice::StreamEvent::Message {
+            event_type: "close".into(),
+            data: r#"{"code":1000}"#.into(),
+        },
+    );
+    assert_eq!(sent_text(&close_outs).as_deref(), Some("hello world"));
     assert!(!c.voice().listening());
+    assert!(!c.voice_send_held());
     assert_eq!(c.dictation_base(), "");
     c.voice_stream("v1", said("TranscriptText", "late"));
     assert_eq!(c.value(), "");
@@ -1457,16 +1484,16 @@ fn a_send_stops_dictation_and_drops_what_still_arrives() {
 
 #[test]
 fn a_send_that_bounces_keeps_dictating() {
-    // :822: called from the post-dispatch reset, not the top of submit(), so
-    // a send held for review (hidden characters, :1068) keeps the mic live.
+    // PromptInput.tsx:1408: a send held for invisible-character review keeps
+    // dictating (delivered via transcript since manual typing stops dictation).
     let mut c = seeded();
     dictating(&mut c);
-    typed(&mut c, "a\u{200B}\u{202E}b");
+    c.voice_stream("v1", said("TranscriptText", "a\u{200B}\u{202E}b"));
     let outs = c.submit(&view(false));
     assert!(sent_text(&outs).is_none());
     assert!(voice_outs(&outs).is_empty(), "{outs:?}");
     assert!(c.voice().listening());
-    // A disabled send changes nothing either (:1030).
+    // A disabled send changes nothing either (:1345).
     let disabled = SessionView {
         send_disabled: true,
         ..view(false)
@@ -1477,20 +1504,35 @@ fn a_send_that_bounces_keeps_dictating() {
 
 #[test]
 fn a_bash_command_stops_dictation_and_so_does_the_sudo_card() {
-    // runBashCommand (:946) and the sudo branch (:932): the command is
-    // committed, dictation must not keep appending behind it.
+    // CC 2.1.335: submitting `!` while dictating holds until stream close, then runs bash/sudo.
     let mut c = seeded();
     dictating(&mut c);
     c.voice_stream("v1", said("TranscriptText", "!ls"));
     let outs = c.submit(&view(false));
-    assert!(voice_outs(&outs).contains(&&voice::VoiceOut::CloseStream));
+    assert!(c.voice_send_held());
+    assert!(voice_outs(&outs).contains(&&voice::VoiceOut::StopCapture));
+    let close_outs = c.voice_stream(
+        "v1",
+        voice::StreamEvent::Message {
+            event_type: "close".into(),
+            data: r#"{"code":1000}"#.into(),
+        },
+    );
+    assert!(voice_outs(&close_outs).contains(&&voice::VoiceOut::CloseStream));
     assert!(!c.voice().listening());
     let mut c = seeded();
     dictating(&mut c);
     c.voice_stream("v1", said("TranscriptText", "!sudo ls"));
-    let outs = c.submit(&view(false));
+    c.submit(&view(false));
+    let close_outs = c.voice_stream(
+        "v1",
+        voice::StreamEvent::Message {
+            event_type: "close".into(),
+            data: r#"{"code":1000}"#.into(),
+        },
+    );
     assert!(c.sudo_prompt().is_some());
-    assert!(voice_outs(&outs).contains(&&voice::VoiceOut::CloseStream));
+    assert!(voice_outs(&close_outs).contains(&&voice::VoiceOut::CloseStream));
     assert_eq!(c.dictation_base(), "");
 }
 
@@ -1549,6 +1591,7 @@ fn unmount_tears_dictation_down() {
 fn an_image_at_exactly_the_limit_is_attached() {
     let mut c = seeded();
     let at_limit = Incoming::Image {
+        path: None,
         name: "edge.png".into(),
         media_type: "image/png".into(),
         size: intake::MAX_IMAGE_BYTES,

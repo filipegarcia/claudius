@@ -34,8 +34,15 @@ pub const TARGET_CHUNK_SAMPLES: usize = 800;
 pub const UPLOAD_BATCH_BYTES: usize = 6_400;
 /// `VOICE_TEXT_KEPT` (voice-stop-notice.ts:26).
 pub const VOICE_TEXT_KEPT: &str = "The text so far is kept.";
-/// `VOICE_IDLE_TIMEOUT_REASON` (voice-stop-notice.ts:32).
+/// `VOICE_IDLE_TIMEOUT_REASON` (voice-stop-notice.ts:53).
 pub const VOICE_IDLE_TIMEOUT_REASON: &str = "idle-timeout";
+/// `VOICE_HIDDEN_STOP_MS` (voice-stop-notice.ts:44, CC 2.1.332): how long
+/// Claudius may stay hidden before dictation stops.
+pub const VOICE_HIDDEN_STOP_MS: f64 = 30_000.0;
+/// `VOICE_SEND_TAIL_TIMEOUT_MS` (voice-send-tail.ts:17, CC 2.1.335).
+pub const VOICE_SEND_TAIL_TIMEOUT_MS: f64 = 2_500.0;
+/// `VOICE_CLOSE_DRAIN_TIMEOUT_MS` (voice-send-tail.ts:24, CC 2.1.335).
+pub const VOICE_CLOSE_DRAIN_TIMEOUT_MS: f64 = 1_500.0;
 /// `MAX_REASON_CHARS` (voice-stop-notice.ts:29), UTF-16 units.
 const MAX_REASON_CHARS: usize = 120;
 /// The capture's `NotAllowedError` message (useVoice.ts:439).
@@ -105,6 +112,12 @@ pub enum SelfStop {
     },
     /// A chunk got `410 Gone`.
     Gone,
+    /// CC 2.1.332: the user edited the message while dictating.
+    Edited,
+    /// CC 2.1.332: the microphone track ended.
+    MicEnded,
+    /// CC 2.1.332: Claudius stayed hidden for [`VOICE_HIDDEN_STOP_MS`].
+    Hidden,
 }
 
 /// `cleanReason` (voice-stop-notice.ts:34): each run of control
@@ -141,12 +154,26 @@ fn clean_reason(reason: Option<&str>) -> Option<String> {
     Some(flat.to_owned())
 }
 
-/// `describeVoiceSelfStop` (voice-stop-notice.ts:47).
+/// `describeVoiceSelfStop` (voice-stop-notice.ts:68).
 pub fn describe_self_stop(stop: &SelfStop) -> String {
     let (code, reason) = match stop {
         SelfStop::Gone => {
             return format!(
                 "Dictation stopped \u{2014} the transcription session ended. {VOICE_TEXT_KEPT}"
+            );
+        }
+        SelfStop::Edited => {
+            return format!("Dictation stopped because you edited the message. {VOICE_TEXT_KEPT}");
+        }
+        SelfStop::MicEnded => {
+            return format!(
+                "Dictation stopped \u{2014} the microphone stopped sending audio. {VOICE_TEXT_KEPT}"
+            );
+        }
+        SelfStop::Hidden => {
+            return format!(
+                "Dictation stopped \u{2014} Claudius was hidden for {} seconds. {VOICE_TEXT_KEPT}",
+                (VOICE_HIDDEN_STOP_MS / 1000.0) as u64
             );
         }
         SelfStop::Close { code, reason } => (*code, clean_reason(reason.as_deref())),
@@ -194,6 +221,78 @@ pub fn parse_close_frame(data: Option<&str>) -> (Option<f64>, Option<String>) {
         .and_then(Value::as_str)
         .map(str::to_owned);
     (code, reason)
+}
+
+/// `micToggleAction` result (voice-stop-notice.ts:120, CC 2.1.347).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MicToggleAction {
+    Start,
+    Stop,
+    Cancel,
+}
+
+/// `micToggleAction` (voice-stop-notice.ts:120, CC 2.1.347): clicking the
+/// mic while still starting (`listening && !recording`) cancels at once.
+pub fn mic_toggle_action(listening: bool, recording: bool) -> MicToggleAction {
+    if !listening {
+        MicToggleAction::Start
+    } else if recording {
+        MicToggleAction::Stop
+    } else {
+        MicToggleAction::Cancel
+    }
+}
+
+/// A Send held until dictation ends, pinned to the session it was pressed in
+/// (`PendingVoiceSend`, voice-send-tail.ts:27, CC 2.1.335).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingVoiceSend {
+    pub session_id: Option<String>,
+}
+
+/// `voiceSendAction` result (voice-send-tail.ts:35, CC 2.1.335).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VoiceSendAction {
+    Ignore,
+    Defer,
+    Send,
+}
+
+/// `voiceSendAction` (voice-send-tail.ts:35, CC 2.1.335).
+pub fn voice_send_action(listening: bool, pending: Option<&PendingVoiceSend>) -> VoiceSendAction {
+    if pending.is_some() {
+        VoiceSendAction::Ignore
+    } else if listening {
+        VoiceSendAction::Defer
+    } else {
+        VoiceSendAction::Send
+    }
+}
+
+/// `heldVoiceSendStep` result (voice-send-tail.ts:51, CC 2.1.335).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldVoiceSendStep {
+    Wait,
+    Drop,
+    Dispatch,
+}
+
+/// `heldVoiceSendStep` (voice-send-tail.ts:51, CC 2.1.335).
+pub fn held_voice_send_step(
+    pending: Option<&PendingVoiceSend>,
+    listening: bool,
+    session_id: Option<&str>,
+) -> HeldVoiceSendStep {
+    let Some(pending) = pending else {
+        return HeldVoiceSendStep::Wait;
+    };
+    if pending.session_id.as_deref() != session_id {
+        return HeldVoiceSendStep::Drop;
+    }
+    if listening {
+        return HeldVoiceSendStep::Wait;
+    }
+    HeldVoiceSendStep::Dispatch
 }
 
 // ------------------------------------------------------------ the worklet
@@ -373,6 +472,8 @@ pub struct Voice {
     user_stopped: bool,
     discard_transcript: bool,
     listening: bool,
+    /// CC 2.1.347: true once the microphone capture is live and wired.
+    recording: bool,
     error: Option<JsText>,
     notice: Option<String>,
 }
@@ -383,6 +484,16 @@ impl Voice {
     /// From `start()` until the session ends.
     pub fn listening(&self) -> bool {
         self.listening
+    }
+
+    /// CC 2.1.347: true once the microphone is actively recording.
+    pub fn recording(&self) -> bool {
+        self.recording
+    }
+
+    /// True once the user requested stop (still waiting for final transcript).
+    pub fn user_stopped(&self) -> bool {
+        self.user_stopped
     }
 
     /// The last error (the mic's `Voice: …` title), until the next start.
@@ -423,10 +534,12 @@ impl Voice {
 
     // ------------------------------------------------------------ the mic
 
-    /// The mic button's colour (PromptInput.tsx:2273).
+    /// The mic button's colour (PromptInput.tsx:2618, CC 2.1.347).
     pub fn mic_tone(&self) -> MicTone {
-        if self.listening {
+        if self.recording {
             MicTone::Listening
+        } else if self.listening {
+            MicTone::Starting
         } else if self.error.as_ref().is_some_and(|e| e.truthy) || self.notice.is_some() {
             MicTone::Warn
         } else {
@@ -434,11 +547,12 @@ impl Voice {
         }
     }
 
-    /// The mic button's `title` (PromptInput.tsx:2258).
+    /// The mic button's `title` (PromptInput.tsx:2631, CC 2.1.347).
     pub fn mic_title(&self) -> String {
         match (&self.error, &self.notice) {
             (Some(e), _) if e.truthy => format!("Voice: {}", e.text),
-            _ if self.listening => "Stop dictation".into(),
+            _ if self.recording => "Stop dictation".into(),
+            _ if self.listening => "Starting microphone\u{2026} Click to cancel.".into(),
             (_, Some(n)) => format!("{n} Click to dictate again."),
             _ => "Voice dictation".into(),
         }
@@ -466,6 +580,7 @@ impl Voice {
         self.discard_transcript = false;
         self.session_id = Some(session_id.clone());
         self.listening = true;
+        self.recording = false;
         vec![
             VoiceOut::OpenStream {
                 url: stream_url(&session_id, lang),
@@ -473,6 +588,30 @@ impl Voice {
             },
             VoiceOut::StartCapture { session_id },
         ]
+    }
+
+    /// CC 2.1.347: the microphone capture is now live for `session_id`.
+    pub fn capture_started(&mut self, session_id: &str) {
+        if self.session_id.as_deref() == Some(session_id) && self.listening && !self.user_stopped {
+            self.recording = true;
+        }
+    }
+
+    /// CC 2.1.332: stop dictation on an external/self-stop condition
+    /// (`Edited`, `MicEnded`, `Hidden`), closing the upstream and surfacing
+    /// the self-stop notice.
+    pub fn stop_with_notice(&mut self, stop: &SelfStop) -> Vec<VoiceOut> {
+        let Some(sid) = self.session_id.clone() else {
+            return Vec::new();
+        };
+        self.discard_transcript = true;
+        self.notice = Some(describe_self_stop(stop));
+        let mut out = vec![VoiceOut::PostClose {
+            url: close_url(&sid),
+            session_id: sid,
+        }];
+        self.cleanup(&mut out);
+        out
     }
 
     /// `stop(opts)` (useVoice.ts:454). With `discard` (a send took the
@@ -647,6 +786,9 @@ impl Voice {
         let Some(sid) = self.session_id.clone() else {
             return out;
         };
+        if !self.user_stopped {
+            self.recording = true;
+        }
         if !self.upstream_ready {
             self.pending.push(chunk.to_vec());
             return out;
@@ -704,14 +846,17 @@ impl Voice {
         self.upstream_ready = false;
         self.pending.clear();
         self.listening = false;
+        self.recording = false;
     }
 }
 
-/// The mic button's colour (PromptInput.tsx:2273).
+/// The mic button's colour (PromptInput.tsx:2618, CC 2.1.347).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MicTone {
-    /// `bg-red-500/90 text-white animate-pulse`.
+    /// `bg-red-500/90 text-white animate-pulse` (actively recording).
     Listening,
+    /// CC 2.1.347: `text-[var(--foreground)] bg-[var(--panel)]` (acquiring mic).
+    Starting,
     /// An error or a notice: `text-amber-500`.
     Warn,
     /// `text-[var(--muted)]`.
@@ -742,6 +887,19 @@ impl Dictation {
 
     pub fn base(&self) -> &str {
         &self.base
+    }
+
+    /// CC 2.1.340: append pasted `[Image #N]` tokens onto `baseRef` while
+    /// dictating so the next transcript does not overwrite them.
+    pub fn append_tokens(&mut self, tokens: &str) {
+        let t = tokens.trim_end();
+        if t.is_empty() {
+            return;
+        }
+        if !self.base.is_empty() {
+            self.base.push(' ');
+        }
+        self.base.push_str(t);
     }
 
     /// The box's text for a transcript (the hook's callback, :796): a

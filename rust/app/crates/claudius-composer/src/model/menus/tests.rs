@@ -474,10 +474,10 @@ fn a_network_failure_closes_the_at_picker_quietly() {
     );
     assert!(c.menu().is_none());
     assert!(c.picker().at_query.is_some());
-    // Enter with nothing to pick breaks the line (the browser default).
+    // CC 2.1.331: Enter on an unmatched `@word` sends instead of breaking the line.
     let o = press(&mut c, "Enter");
-    assert!(sends(&o.out).is_empty());
-    assert_eq!(c.value(), "@s\n");
+    assert_eq!(sends(&o.out), vec!["@s"]);
+    assert_eq!(c.value(), "");
 }
 
 // ---------------------------------------------------------------- emoji

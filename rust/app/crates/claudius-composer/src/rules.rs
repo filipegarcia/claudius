@@ -22,6 +22,8 @@
 //! Strings are Rust strings; the one JS length the composer shows (the
 //! footer's `N chars`) is [`utf16_len`].
 
+use std::collections::HashMap;
+
 use claudius_agent::js::{number_to_string, trim};
 use claudius_client::AttachedImage;
 use serde_json::{Map, Value, json};
@@ -105,10 +107,20 @@ fn strip_image_tokens(text: &str) -> String {
 }
 
 /// A prompt the user sent (`SentPromptEntry`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SentPrompt {
     pub text: String,
     pub at: Option<f64>,
+    /// CC 2.1.348 — the images sent with the prompt, matched to its
+    /// `[Image #N]` tokens by `ordinal`. Recall brings them back.
+    pub images: Vec<AttachedImage>,
+}
+
+/// One recall entry (`PromptHistoryEntry`, CC 2.1.348).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PromptHistoryEntry {
+    pub text: String,
+    pub images: Vec<AttachedImage>,
 }
 
 /// A queued message pulled back into the composer (`LiftedPromptEntry`).
@@ -118,10 +130,75 @@ pub struct LiftedPrompt {
     pub at: f64,
 }
 
-/// `buildPromptHistory` (prompt-history.ts:49): oldest → newest; each lift
-/// slotted in before the first dated sent prompt observed after it;
-/// empties dropped, consecutive duplicates collapsed.
-pub fn build_prompt_history(sent: &[SentPrompt], lifted: &[LiftedPrompt]) -> Vec<String> {
+fn same_history_images(a: &[AttachedImage], b: &[AttachedImage]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.data == y.data)
+}
+
+/// Collapse runs of two or more ASCII spaces into one and JS-trim.
+fn collapse_spaces_and_trim(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut run = 0usize;
+    for c in s.chars() {
+        if c == ' ' {
+            run += 1;
+            continue;
+        }
+        if run > 0 {
+            out.push(' ');
+            run = 0;
+        }
+        out.push(c);
+    }
+    if run > 0 {
+        out.push(' ');
+    }
+    trim(&out).to_owned()
+}
+
+/// `historyEntryFor` (prompt-history.ts:71, CC 2.1.348): keep `[Image #N]`
+/// tokens whose ordinal is carried by `images`; strip dangling tokens.
+fn history_entry_for(raw: &str, images: &[AttachedImage]) -> PromptHistoryEntry {
+    if images.is_empty() {
+        return PromptHistoryEntry {
+            text: normalize_history_text(raw),
+            images: Vec::new(),
+        };
+    }
+    let has_ord = |n: f64| images.iter().any(|im| im.ordinal == n);
+    let mut kept_text = String::with_capacity(raw.len());
+    let mut last = 0;
+    for (range, digits) in image_tokens(raw) {
+        kept_text.push_str(&raw[last..range.start]);
+        if has_ord(digits_number(digits)) {
+            kept_text.push_str(&raw[range.clone()]);
+        }
+        last = range.end;
+    }
+    kept_text.push_str(&raw[last..]);
+    let text = collapse_spaces_and_trim(&kept_text);
+    let kept: Vec<AttachedImage> = images
+        .iter()
+        .filter(|im| text.contains(&format!("[Image #{}]", num_text(im.ordinal))))
+        .cloned()
+        .collect();
+    let final_text = if kept.is_empty() {
+        normalize_history_text(&text)
+    } else {
+        text
+    };
+    PromptHistoryEntry {
+        text: final_text,
+        images: kept,
+    }
+}
+
+/// `buildPromptHistoryEntries` (prompt-history.ts:91, CC 2.1.348): oldest →
+/// newest; entries keep the images they were sent with; consecutive
+/// duplicates collapse unless the same words carry different screenshots.
+pub fn build_prompt_history_entries(
+    sent: &[SentPrompt],
+    lifted: &[LiftedPrompt],
+) -> Vec<PromptHistoryEntry> {
     let mut pending: Vec<&LiftedPrompt> = lifted.iter().collect();
     // `[...lifted].sort((a, b) => a.at - b.at)`: a stable sort, a NaN
     // difference reading as equal.
@@ -136,38 +213,229 @@ pub fn build_prompt_history(sent: &[SentPrompt], lifted: &[LiftedPrompt]) -> Vec
         }
     });
     let mut li = 0;
-    let mut out: Vec<String> = Vec::new();
-    let push = |raw: &str, out: &mut Vec<String>| {
-        let text = normalize_history_text(raw);
-        if text.is_empty() || out.last() == Some(&text) {
+    let mut out: Vec<PromptHistoryEntry> = Vec::new();
+    let push = |entry: PromptHistoryEntry, out: &mut Vec<PromptHistoryEntry>| {
+        if entry.text.is_empty() && entry.images.is_empty() {
             return;
         }
-        out.push(text);
+        if let Some(prev) = out.last()
+            && normalize_history_text(&prev.text) == normalize_history_text(&entry.text)
+        {
+            if entry.images.is_empty() {
+                return;
+            }
+            if prev.images.is_empty() || same_history_images(&prev.images, &entry.images) {
+                *out.last_mut().unwrap() = entry;
+                return;
+            }
+        }
+        out.push(entry);
     };
     for s in sent {
         if let Some(at) = s.at {
             while li < pending.len() && pending[li].at < at {
-                push(&pending[li].text, &mut out);
+                push(history_entry_for(&pending[li].text, &[]), &mut out);
                 li += 1;
             }
         }
-        push(&s.text, &mut out);
+        push(history_entry_for(&s.text, &s.images), &mut out);
     }
     while li < pending.len() {
-        push(&pending[li].text, &mut out);
+        push(history_entry_for(&pending[li].text, &[]), &mut out);
         li += 1;
     }
     out
 }
 
-/// `historyEntryIndex` (prompt-history.ts:79): the newest entry, or the
-/// one before it when the draft already holds the newest.
+/// `buildPromptHistory` (prompt-history.ts:126): texts only.
+pub fn build_prompt_history(sent: &[SentPrompt], lifted: &[LiftedPrompt]) -> Vec<String> {
+    build_prompt_history_entries(sent, lifted)
+        .into_iter()
+        .map(|e| e.text)
+        .collect()
+}
+
+/// `historyEntryIndex` (prompt-history.ts:140): the newest entry, or the
+/// one before it when the draft already holds the newest (like-for-like
+/// with image tokens stripped).
 pub fn history_entry_index(history: &[String], draft: &str) -> Option<usize> {
     let last = history.len().checked_sub(1)?;
-    if history[last] == normalize_history_text(draft) && last > 0 {
+    if normalize_history_text(&history[last]) == normalize_history_text(draft) && last > 0 {
         return Some(last - 1);
     }
     Some(last)
+}
+
+/// `isHistoryRecallKey` (prompt-history.ts:158, CC 2.1.331): whether
+/// Cmd/Ctrl+↑/↓ walks prompt history. With Shift held, or a selection
+/// already in progress, the editor keeps the key.
+pub fn is_history_recall_key(
+    key: &str,
+    meta: bool,
+    ctrl: bool,
+    shift: bool,
+    selecting: bool,
+) -> bool {
+    if !(meta || ctrl) {
+        return false;
+    }
+    if key != "ArrowUp" && key != "ArrowDown" {
+        return false;
+    }
+    !shift && !selecting
+}
+
+/// `HistoryCursor` (prompt-history.ts:184, CC 2.1.332): browsing survives
+/// edits, preserving the unsent draft in `stash` and per-entry edits in
+/// `edits`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HistoryCursor {
+    pub idx: Option<usize>,
+    pub stash: String,
+    pub edits: HashMap<usize, String>,
+}
+
+/// `HistoryStep` (prompt-history.ts:192, CC 2.1.332).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HistoryStep {
+    /// Not a history move: leave the key to the caret.
+    Pass,
+    /// Handled, nothing new to show (already at the oldest entry).
+    Stay { cursor: HistoryCursor },
+    /// Show `text`: a history entry, or the restored draft when `draft`.
+    Show {
+        cursor: HistoryCursor,
+        text: String,
+        draft: bool,
+    },
+}
+
+/// `stepPromptHistory` (prompt-history.ts:205, CC 2.1.332): `dir` is `-1`
+/// for older (↑) or `1` for newer (↓).
+pub fn step_prompt_history(
+    history: &[String],
+    cursor: &HistoryCursor,
+    value: &str,
+    dir: i8,
+) -> HistoryStep {
+    let mut idx = cursor.idx;
+    let mut stash = cursor.stash.clone();
+    let mut edits = cursor.edits.clone();
+    let back_to_draft = |stash: String, edits: HashMap<usize, String>| HistoryStep::Show {
+        cursor: HistoryCursor {
+            idx: None,
+            stash: String::new(),
+            edits,
+        },
+        text: stash,
+        draft: true,
+    };
+    if history.is_empty() {
+        return if idx.is_some() && dir == 1 {
+            back_to_draft(stash, edits)
+        } else {
+            HistoryStep::Pass
+        };
+    }
+    if let Some(i) = idx
+        && i > history.len() - 1
+    {
+        idx = Some(history.len() - 1);
+    }
+    if let Some(i) = idx {
+        if value == history[i] {
+            edits.remove(&i);
+        } else {
+            edits.insert(i, value.to_owned());
+        }
+    }
+    if dir == -1 {
+        if idx.is_none() {
+            stash = value.to_owned();
+            idx = Some(history_entry_index(history, value).unwrap_or(history.len() - 1));
+        } else if let Some(i) = idx
+            && i > 0
+        {
+            idx = Some(i - 1);
+        } else {
+            return HistoryStep::Stay {
+                cursor: HistoryCursor { idx, stash, edits },
+            };
+        }
+    } else {
+        let Some(i) = idx else {
+            return HistoryStep::Pass;
+        };
+        if i >= history.len() - 1 {
+            return back_to_draft(stash, edits);
+        }
+        idx = Some(i + 1);
+    }
+    let i = idx.expect("idx set");
+    let text = edits.get(&i).cloned().unwrap_or_else(|| history[i].clone());
+    HistoryStep::Show {
+        cursor: HistoryCursor { idx, stash, edits },
+        text,
+        draft: false,
+    }
+}
+
+// ------------------------------------------------------------------------
+// outgoing-prompt-text.ts (CC 2.1.347, CC 2.1.348)
+
+/// `outgoingPromptText` (outgoing-prompt-text.ts:31): keep first-line
+/// indentation for code/prose (dropping only leading blank lines and
+/// trailing whitespace), trim fully for slash command heads (`/^\/[^\s/*]/`)
+/// and `!` commands, and drop stray horizontal spaces after `[Image #N]`
+/// before a line break.
+pub fn outgoing_prompt_text(text: &str) -> String {
+    let trimmed = trim(text);
+    if trimmed.starts_with('!') {
+        return trimmed.to_owned();
+    }
+    if let Some(rest) = trimmed.strip_prefix('/')
+        && let Some(first) = rest.chars().next()
+        && !is_js_space(first)
+        && first != '/'
+        && first != '*'
+    {
+        return trimmed.to_owned();
+    }
+    // `text.replace(/(\[Image #\d+\])[ \t]+(?=\r?\n)/g, "$1")`
+    let mut cleaned = String::with_capacity(text.len());
+    let mut last = 0;
+    for (range, _) in image_tokens(text) {
+        cleaned.push_str(&text[last..range.end]);
+        let after = &text[range.end..];
+        let spaces = after
+            .bytes()
+            .take_while(|&b| b == b' ' || b == b'\t')
+            .count();
+        if spaces > 0 && (after[spaces..].starts_with('\n') || after[spaces..].starts_with("\r\n"))
+        {
+            last = range.end + spaces;
+        } else {
+            last = range.end;
+        }
+    }
+    cleaned.push_str(&text[last..]);
+    // `.replace(/^(?:[ \t]*\r?\n)+/, "")`
+    let mut rest = cleaned.as_str();
+    loop {
+        let ws = rest
+            .bytes()
+            .take_while(|&b| b == b' ' || b == b'\t')
+            .count();
+        if let Some(after) = rest[ws..].strip_prefix("\r\n") {
+            rest = after;
+        } else if let Some(after) = rest[ws..].strip_prefix('\n') {
+            rest = after;
+        } else {
+            break;
+        }
+    }
+    // `.trimEnd()` (JS whitespace)
+    rest.trim_end_matches(is_js_space).to_owned()
 }
 
 // ------------------------------------------------------------------------
@@ -217,6 +485,119 @@ pub fn can_restore_cleared_draft(s: &RestoreGate<'_>) -> bool {
 /// `ordinalFloorAfterRestore` (cleared-draft.ts:68).
 pub fn ordinal_floor_after_restore(counter: f64, images: &[AttachedImage]) -> f64 {
     images.iter().fold(counter, |m, im| js_max(m, im.ordinal))
+}
+
+/// `appendToDraft` (cleared-draft.ts:83, CC 2.1.334).
+pub fn append_to_draft(draft: &str, text: &str) -> String {
+    if draft.is_empty() {
+        return text.to_owned();
+    }
+    let sep = if draft.ends_with('\n') { "" } else { "\n" };
+    format!("{draft}{sep}{text}")
+}
+
+/// `InjectionMerge` (cleared-draft.ts:89, CC 2.1.334).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InjectionMerge {
+    Replace,
+    Append,
+    Keep,
+}
+
+/// `resolveInjectionMerge` (cleared-draft.ts:104, CC 2.1.334).
+pub fn resolve_injection_merge(
+    text: &str,
+    mode_append: bool,
+    keep_draft: bool,
+    value: &str,
+    image_count: usize,
+) -> InjectionMerge {
+    if mode_append {
+        return InjectionMerge::Append;
+    }
+    if !keep_draft {
+        return InjectionMerge::Replace;
+    }
+    if trim(value).is_empty() && image_count == 0 {
+        return InjectionMerge::Replace;
+    }
+    if !text.is_empty() && (value == text || value.ends_with(&format!("\n{text}"))) {
+        return InjectionMerge::Keep;
+    }
+    InjectionMerge::Append
+}
+
+// ------------------------------------------------------------------------
+// bash-mode-paths.ts (CC 2.1.328)
+
+/// `shellQuotePath` (bash-mode-paths.ts:19): quote one path as a single
+/// POSIX shell word.
+pub fn shell_quote_path(path: &str) -> String {
+    let safe = !path.is_empty()
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(&b));
+    if safe {
+        return path.to_owned();
+    }
+    format!("'{}'", path.replace('\'', "'\\''"))
+}
+
+/// `bashModeFileInsert` (bash-mode-paths.ts:27): quoted paths,
+/// space-separated.
+pub fn bash_mode_file_insert(paths: &[String]) -> String {
+    paths
+        .iter()
+        .filter(|p| !p.is_empty())
+        .map(|p| shell_quote_path(p))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+// ------------------------------------------------------------------------
+// composer-keys.ts (CC 2.1.330)
+
+/// `isHeldRepeat` (composer-keys.ts:18): true for a keyboard auto-repeat
+/// of Enter or Tab.
+pub fn is_held_repeat(repeat: bool, key: &str) -> bool {
+    repeat && (key == "Enter" || key == "Tab")
+}
+
+/// `isFindChord` (composer-keys.ts:32): whether a keydown opens the
+/// transcript find bar. On macOS while typing, Ctrl+F moves the caret and
+/// only Cmd+F opens find.
+pub fn is_find_chord(
+    key: &str,
+    code: &str,
+    meta: bool,
+    ctrl: bool,
+    alt: bool,
+    mac: bool,
+    typing: bool,
+) -> bool {
+    if !(meta || ctrl) || !is_letter_key(key, code, alt, 'f') {
+        return false;
+    }
+    if mac && typing && !meta {
+        return false;
+    }
+    true
+}
+
+// ------------------------------------------------------------------------
+// picker-highlight.ts (CC 2.1.331)
+
+/// `PickerShape` (picker-highlight.ts:16).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PickerShape<'a> {
+    pub filter: &'a str,
+    pub count: usize,
+}
+
+/// `shouldResetHighlight` (picker-highlight.ts:18): reset to row 0 whenever
+/// the filter text or visible row count changes.
+pub fn should_reset_highlight(prev: PickerShape<'_>, next: PickerShape<'_>) -> bool {
+    prev.filter != next.filter || prev.count != next.count
 }
 
 /// `Math.max(a, b)`: NaN wins.
@@ -830,8 +1211,11 @@ pub fn placeholder(ready: bool, pending: bool) -> &'static str {
 /// The footer's Send-now link (PromptInput.tsx:2464).
 pub const SEND_NOW_HINT: &str = "\u{b7} Ctrl+Enter to send now";
 
-/// The queue strip's header (QueueIndicator.tsx:72), shown uppercase.
+/// The queue strip's header (QueueIndicator.tsx:77), shown uppercase.
 pub const QUEUE_HEADER: &str = "Queued \u{b7} sends after current response";
+
+/// The queue strip's header when rows are held after Stop (QueueIndicator.tsx:75, CC 2.1.352).
+pub const QUEUE_HELD_HEADER: &str = "Held after Stop \u{b7} sends after your next message";
 
 /// The queue strip's "Send all now" (QueueIndicator.tsx:81).
 pub const SEND_ALL_NOW: &str = "Send all now";

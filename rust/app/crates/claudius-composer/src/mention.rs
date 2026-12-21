@@ -23,6 +23,9 @@ pub const FS_LIST_LIMIT: &str = "50";
 pub const HEADER: &str = "@-mention \u{b7} Tab to insert";
 /// The count while a list loads (AtMentionPicker.tsx:194).
 pub const LOADING: &str = "loading\u{2026}";
+/// Note shown when a file search was partial and matched nothing (AtMentionPicker.tsx:336, CC 2.1.331).
+pub const TRUNCATED_NOTE: &str =
+    "This workspace is too large to search every file \u{2014} some matches may be missing.";
 
 /// An SDK-loaded agent (`Agent`, from `/api/sessions/<id>/agents`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +100,18 @@ pub fn caret_token(value: &str, caret: usize, sigil: char) -> Option<(&str, usiz
     }?;
     // The sigil is one ASCII byte.
     Some((query, caret - query.len() - 1))
+}
+
+/// `followCaretToken(value, caret, sigil, openStart)` (at-mention.ts:211, CC 2.1.347).
+pub fn follow_caret_token(
+    value: &str,
+    caret: usize,
+    sigil: char,
+    open_start: Option<usize>,
+) -> Option<String> {
+    let open_start = open_start?;
+    let (query, start) = caret_token(value, caret, sigil)?;
+    (start == open_start).then(|| query.to_owned())
 }
 
 /// `spliceCaretToken(value, caret, sigil, query, insert)` (at-mention.ts:229,
@@ -192,6 +207,61 @@ pub fn at_mention_token(path: &str) -> String {
     format!("@{}", at_mention_body(path))
 }
 
+/// `atMenuKeyAction` result (at-mention.ts:125, CC 2.1.331).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AtMenuKeyAction {
+    Hold,
+    Pass,
+    Pick,
+}
+
+/// `atMenuKeyAction` (at-mention.ts:125, CC 2.1.331).
+pub fn at_menu_key_action(loading: bool, rows: usize) -> AtMenuKeyAction {
+    if loading {
+        AtMenuKeyAction::Hold
+    } else if rows == 0 {
+        AtMenuKeyAction::Pass
+    } else {
+        AtMenuKeyAction::Pick
+    }
+}
+
+/// `atTokenBlocksEnter` (at-mention.ts:137, CC 2.1.331).
+pub fn at_token_blocks_enter(at_query: Option<&str>, no_rows_for: Option<&str>) -> bool {
+    match at_query {
+        Some(q) => no_rows_for != Some(q),
+        None => false,
+    }
+}
+
+/// `heldEnterOutcome` result (at-mention.ts:152, CC 2.1.331).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldEnterOutcome {
+    Wait,
+    Drop,
+    Send,
+}
+
+/// `heldEnterOutcome` (at-mention.ts:152, CC 2.1.331).
+pub fn held_enter_outcome(
+    held_for: &str,
+    query: &str,
+    loading: bool,
+    rows: usize,
+) -> HeldEnterOutcome {
+    if query != held_for {
+        return HeldEnterOutcome::Drop;
+    }
+    if loading {
+        return HeldEnterOutcome::Wait;
+    }
+    if rows == 0 {
+        HeldEnterOutcome::Send
+    } else {
+        HeldEnterOutcome::Drop
+    }
+}
+
 /// `filterAgents(agents, filter)` (at-mention.ts:62): a case-insensitive
 /// substring of the name or description, by `localeCompare` of the names
 /// (stable), at most [`PICKER_LIMIT`].
@@ -282,6 +352,13 @@ pub fn fs_entries_of(body: &Value) -> Vec<FsEntry> {
             dir: e.get("type").and_then(Value::as_str) == Some("dir"),
         })
         .collect()
+}
+
+/// Whether `/api/fs/list` reported `truncated: true` (AtMentionPicker.tsx:118, CC 2.1.331).
+pub fn fs_truncated_of(body: &Value) -> bool {
+    body.get("truncated")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
 /// The agents answer: `d && Array.isArray(d.agents) ? d.agents : []`.

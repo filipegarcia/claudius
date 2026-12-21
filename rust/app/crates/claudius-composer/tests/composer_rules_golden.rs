@@ -108,6 +108,7 @@ fn prompt_history_replays_the_ts() {
                     None | Some(Value::Null) => None,
                     Some(v) => Some(num(v)),
                 },
+                images: Vec::new(),
             })
             .collect();
         let lifted: Vec<LiftedPrompt> = a[1]

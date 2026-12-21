@@ -56,6 +56,7 @@ pub mod model;
 pub mod resize;
 pub mod rules;
 pub mod slash;
+pub mod slash_args;
 pub mod target;
 pub mod view;
 pub mod voice;

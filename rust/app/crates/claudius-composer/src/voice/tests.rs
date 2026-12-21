@@ -287,6 +287,7 @@ fn a_transcript_error_sets_the_error() {
             truthy: false
         })
     );
+    v.capture_started(SID);
     assert_eq!(v.mic_title(), "Stop dictation");
 }
 
@@ -639,6 +640,13 @@ fn the_mic_buttons_title_and_tone_follow_error_listening_and_notice() {
     assert_eq!(v.mic_title(), "Voice dictation");
     assert_eq!(v.mic_tone(), MicTone::Idle);
     v.start(SID.into(), "en");
+    // CC 2.1.347: starting until capture is granted and wired.
+    assert_eq!(
+        v.mic_title(),
+        "Starting microphone\u{2026} Click to cancel."
+    );
+    assert_eq!(v.mic_tone(), MicTone::Starting);
+    v.capture_started(SID);
     assert_eq!(v.mic_title(), "Stop dictation");
     assert_eq!(v.mic_tone(), MicTone::Listening);
     // An error wins the title, even while listening (the tone stays red).

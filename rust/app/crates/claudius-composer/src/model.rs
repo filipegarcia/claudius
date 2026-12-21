@@ -76,13 +76,13 @@ use crate::rules::{
     self, FailedSendPlacement, LiftedPrompt, NoticePlacement, PendingDraft, encode_uri_component,
 };
 use crate::target::SessionCall;
-use crate::voice::{self, Dictation, Voice};
-use crate::{emoji, mention, slash};
+use crate::voice::{self, Dictation, PendingVoiceSend, Voice};
+use crate::{emoji, mention, slash, slash_args};
 
 mod dictation;
 mod menus;
 
-pub use menus::{AtMenuView, EmojiMenu, Menu, SlashMenu, SlashRow};
+pub use menus::{AtMenuView, EmojiMenu, Menu, SlashArgMenu, SlashMenu, SlashRow};
 
 /// The debounced draft save's delay (PromptInput.tsx:775).
 pub const DRAFT_SAVE_MS: f64 = 500.0;
@@ -162,10 +162,12 @@ pub struct SessionView {
 }
 
 /// A row of the queue strip (`QueuedMessage`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct QueuedRow {
     pub id: String,
     pub text: String,
+    /// CC 2.1.352: held by a Stop, sent after the user's next turn.
+    pub held_by_stop: bool,
 }
 
 impl SessionView {
@@ -181,6 +183,10 @@ impl SessionView {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned(),
+                held_by_stop: q
+                    .get("heldByStop")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             })
             .collect();
         let sent = state
@@ -197,6 +203,7 @@ impl SessionView {
                     })
                     .collect(),
                 at: m.created_at,
+                images: m.images.clone().unwrap_or_default(),
             })
             .collect();
         SessionView {
@@ -215,15 +222,21 @@ impl SessionView {
     }
 }
 
-/// The slash / `@` / `:emoji` menus (U07b): which is open, and the token
-/// under the caret.
+/// The slash / slash-arg / `@` / `:emoji` menus (U07b, U42): which is open,
+/// and the token under the caret.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PickerState {
     pub open: bool,
     pub slash_query: Option<String>,
     pub slash_at_start: bool,
+    /// CC 2.1.347: byte offset of the `/` sigil that opened the slash menu.
+    pub slash_open_start: Option<usize>,
     pub at_query: Option<String>,
+    /// CC 2.1.347: byte offset of the `@` sigil that opened the `@` menu.
+    pub at_open_start: Option<usize>,
     pub emoji_query: Option<String>,
+    /// CC 2.1.335: active argument token for `/model`, `/effort`, `/advisor`, `/color`.
+    pub arg_token: Option<slash_args::SlashArgToken>,
 }
 
 /// A key press, as `KeyboardEvent` names it.
@@ -237,6 +250,8 @@ pub struct Key {
     pub meta: bool,
     pub alt: bool,
     pub shift: bool,
+    /// `e.repeat`: keyboard auto-repeat (CC 2.1.330).
+    pub repeat: bool,
 }
 
 impl Key {
@@ -282,6 +297,8 @@ pub enum Incoming {
     /// (`None` when the read failed or gave nothing, as `readAsDataURL`'s
     /// `^data:([^;]+);base64,(.+)$` match fails for an empty file).
     Image {
+        /// OS path when dropped/pasted from disk (CC 2.1.328: used in `!` bash mode).
+        path: Option<String>,
         name: String,
         media_type: String,
         size: u64,
@@ -321,6 +338,8 @@ enum Req {
     SaveToOrigin { origin: String, sent: Stash },
     /// `useSdkCommands`' list, for this session.
     Commands(String),
+    /// `GET /api/sessions/:id/model` for `SlashArgPicker` (CC 2.1.335).
+    Models(String),
     /// The `@` picker's file search.
     FsList,
     /// The `@` picker's agent list, for this session.
@@ -365,9 +384,12 @@ pub struct Composer {
     /// typed edit; `None` (the end) after a model write, where the browser
     /// moved it to the end setting the value.
     effect_caret: Option<usize>,
-    // ---- history (PromptInput.tsx:383) ----
-    hist_idx: Option<usize>,
-    stashed_draft: String,
+    // ---- history (PromptInput.tsx:383, CC 2.1.332, CC 2.1.348) ----
+    hist: rules::HistoryCursor,
+    hist_images_stash: Vec<AttachedImage>,
+    /// The exact untouched text of the recalled entry currently on screen,
+    /// or `None` once edited or on the live draft (CC 2.1.348).
+    hist_shown: Option<String>,
     cleared_draft: Option<Stash>,
     failed_send: Option<FailedSend>,
     send_failed: Option<(Option<String>, String)>,
@@ -397,10 +419,18 @@ pub struct Composer {
     prompt_color: PromptColorState,
     // ---- the pickers (menus.rs) ----
     slash_menu: Option<menus::ListMenu>,
+    slash_arg_menu: Option<menus::SlashArgMenuState>,
     at_menu: Option<menus::AtMenu>,
     emoji_menu: Option<menus::ListMenu>,
+    /// CC 2.1.331: the `@` query that last settled with 0 rows.
+    at_no_rows_for: Option<String>,
     /// `useSdkCommands`' state: the session it loaded for, and its list.
     sdk_commands: Option<(String, Option<Vec<slash::SdkCommand>>)>,
+    /// `GET /api/sessions/:id/model` catalog for `SlashArgPicker`.
+    models: Option<(String, Vec<slash_args::SlashArgModel>)>,
+    slash_arg_ctx: slash_args::SlashArgContext,
+    /// Last observed `SessionView` (for deferred sends like held `@` Enter).
+    last_view: Option<SessionView>,
     /// `emojiCompletionEnabled` (on until the setting says otherwise).
     emoji_enabled: bool,
     /// The setting effect's dep (`[cwd]`) when it last ran, and its request.
@@ -422,11 +452,15 @@ pub struct Composer {
     announce_timer: Option<TimerId>,
     /// The pickers' requests, out with the entry point's effects.
     menu_out: Vec<Out>,
-    // ---- voice dictation (U07c3)
+    // ---- voice dictation (U07c3, CC 2.1.332, CC 2.1.335)
     /// `useVoice`'s state.
     voice: Voice,
     /// `baseRef` (PromptInput.tsx:795).
     dictation: Dictation,
+    pending_voice_send: Option<PendingVoiceSend>,
+    held_voice_view: Option<SessionView>,
+    voice_send_timer: Option<TimerId>,
+    voice_hidden_timer: Option<TimerId>,
     // ---- bookkeeping ----
     /// The effect deps changed since the last commit.
     dirty: bool,
@@ -444,6 +478,10 @@ enum Timer {
     Announce,
     /// Its second: empty the region again.
     Unannounce,
+    /// CC 2.1.335: held voice Send fallback timeout.
+    VoiceSendTail,
+    /// CC 2.1.332: hidden window dictation stop timeout.
+    VoiceHidden,
 }
 
 impl Default for Composer {
@@ -568,8 +606,9 @@ impl Composer {
             pending_paste: None,
             prev_value: String::new(),
             effect_caret: None,
-            hist_idx: None,
-            stashed_draft: String::new(),
+            hist: rules::HistoryCursor::default(),
+            hist_images_stash: Vec::new(),
+            hist_shown: None,
             cleared_draft: None,
             failed_send: None,
             send_failed: None,
@@ -590,9 +629,14 @@ impl Composer {
             ordinal_counter: 0.0,
             prompt_color: PromptColorState::default(),
             slash_menu: None,
+            slash_arg_menu: None,
             at_menu: None,
             emoji_menu: None,
+            at_no_rows_for: None,
             sdk_commands: None,
+            models: None,
+            slash_arg_ctx: slash_args::SlashArgContext::default(),
+            last_view: None,
             emoji_enabled: true,
             emoji_dep: None,
             emoji_fetch: None,
@@ -607,6 +651,10 @@ impl Composer {
             menu_out: Vec::new(),
             voice: Voice::default(),
             dictation: Dictation::default(),
+            pending_voice_send: None,
+            held_voice_view: None,
+            voice_send_timer: None,
+            voice_hidden_timer: None,
             dirty: false,
             next_id: 0,
             fetches: HashMap::new(),
@@ -761,7 +809,7 @@ impl Composer {
     }
 
     /// `promptHistory` (ChatSurface.tsx:2108): the sent prompts with this
-    /// session's lifted ones merged in.
+    /// session's lifted ones merged in, texts only.
     pub fn history(&self, view: &SessionView) -> Vec<String> {
         let lifted = self
             .session_id
@@ -769,6 +817,22 @@ impl Composer {
             .and_then(|id| self.lifted.get(id))
             .map_or(&[][..], Vec::as_slice);
         rules::build_prompt_history(&view.sent, lifted)
+    }
+
+    /// `promptHistory` entries with their attached images (CC 2.1.348).
+    pub fn history_entries(&self, view: &SessionView) -> Vec<rules::PromptHistoryEntry> {
+        let lifted = self
+            .session_id
+            .as_ref()
+            .and_then(|id| self.lifted.get(id))
+            .map_or(&[][..], Vec::as_slice);
+        rules::build_prompt_history_entries(&view.sent, lifted)
+    }
+
+    fn reset_history(&mut self) {
+        self.hist = rules::HistoryCursor::default();
+        self.hist_images_stash.clear();
+        self.hist_shown = None;
     }
 
     /// Whether a draft PUT is waiting on the debounce.
@@ -861,23 +925,70 @@ impl Composer {
 
     /// `refreshPickerState(value, caret)` (PromptInput.tsx:1257): the slash
     /// token under the caret (`slashTokenBeforeCaret`, and whether the
-    /// whole input is that one `/word`), the `@` token, and the `:emoji`
-    /// token when emoji completion is on. Every write calls it.
+    /// whole input is that one `/word`), the slash-arg token (CC 2.1.335),
+    /// the `@` token, and the `:emoji` token when emoji completion is on.
     pub fn refresh_picker_state(&mut self, value: &str, caret: usize) {
-        let before = &value[..slash::floor_boundary(value, caret)];
-        let slash_tok = slash::slash_token_before_caret(before);
+        let caret_b = slash::floor_boundary(value, caret);
+        let before = &value[..caret_b];
+        let slash_tok = mention::caret_token(value, caret_b, '/');
+        let at_tok = mention::caret_token(value, caret_b, '@');
+        let arg_token = if at_tok.is_none() {
+            slash_args::slash_arg_token_before_caret(value, caret_b)
+        } else {
+            None
+        };
         self.picker = PickerState {
             open: slash_tok.is_some(),
-            slash_query: slash_tok.map(str::to_owned),
+            slash_query: slash_tok.map(|(q, _)| q.to_owned()),
             slash_at_start: slash_tok.is_some() && slash::slash_at_start(value),
-            at_query: mention::at_token_before_caret(before).map(str::to_owned),
+            slash_open_start: slash_tok.map(|(_, s)| s),
+            at_query: at_tok.map(|(q, _)| q.to_owned()),
+            at_open_start: at_tok.map(|(_, s)| s),
             emoji_query: if self.emoji_enabled {
                 emoji::parse_emoji_trigger(before).map(str::to_owned)
             } else {
                 None
             },
+            arg_token,
         };
         self.sync_menus();
+    }
+
+    /// CC 2.1.347: caret moved without editing (click, arrow keys). Open `@`
+    /// and `/` menus follow only the token whose sigil sits at `open_start`,
+    /// closing if the caret moved to another token or off every token.
+    pub fn caret_moved(&mut self, caret: usize) -> Vec<Out> {
+        let mut out = Vec::new();
+        let caret_b = slash::floor_boundary(&self.value, caret);
+        self.caret = caret_b;
+        if self.picker.at_query.is_some() {
+            let next =
+                mention::follow_caret_token(&self.value, caret_b, '@', self.picker.at_open_start);
+            if next.is_none() {
+                self.picker.at_open_start = None;
+            }
+            self.picker.at_query = next;
+        }
+        if self.picker.open {
+            let next = mention::follow_caret_token(
+                &self.value,
+                caret_b,
+                '/',
+                self.picker.slash_open_start,
+            );
+            if next.is_none() {
+                self.picker.open = false;
+                self.picker.slash_open_start = None;
+                self.picker.slash_at_start = false;
+            }
+            self.picker.slash_query = next;
+        }
+        if self.picker.arg_token.is_some() {
+            self.picker.arg_token = slash_args::slash_arg_token_before_caret(&self.value, caret_b);
+        }
+        self.sync_menus();
+        self.commit_into(&mut out);
+        out
     }
 
     /// `closePickers` (PromptInput.tsx:1291).
@@ -925,10 +1036,19 @@ impl Composer {
         if !self.user_typed && self.value.is_empty() && self.images.is_empty() {
             return;
         }
+        // CC 2.1.348 — mid Cmd/Ctrl+↑ browse with an untouched recalled prompt,
+        // persist the user's stashed draft instead of overwriting it with the
+        // recalled prompt. Once edited, the edit is their work and saves as-is.
+        let browsing = self.hist.idx.is_some() && self.hist_shown.as_deref() == Some(&self.value);
+        let (draft_text, draft_images) = if browsing {
+            (self.hist.stash.clone(), self.hist_images_stash.clone())
+        } else {
+            (self.value.clone(), self.images.clone())
+        };
         self.pending_draft = Some(PendingDraft {
             session_id: id,
-            text: self.value.clone(),
-            images: self.images.clone(),
+            text: draft_text,
+            images: draft_images,
         });
         self.save_timer = Some(self.set_timer(out, Timer::Save, DRAFT_SAVE_MS));
     }
@@ -959,8 +1079,9 @@ impl Composer {
         self.session_id = next.clone();
         self.last_seen_session = next.clone();
         self.user_typed = false;
-        self.hist_idx = None;
+        self.reset_history();
         self.cleared_draft = None;
+        self.check_held_voice_send(&mut out);
         // The commit: the cleanups of the effects keyed on `sessionId`, in
         // declaration order (the seed's `cancelled`, the debounce's
         // `clearTimeout`, the pending draft's flush), ...
@@ -1051,7 +1172,11 @@ impl Composer {
         let mut out = Vec::new();
         self.user_typed = true;
         self.send_failed = None;
-        self.hist_idx = None;
+        // CC 2.1.332: editing while dictating stops dictation and explains why.
+        if next != self.value {
+            self.stop_dictation_on_edit(&mut out);
+        }
+        // CC 2.1.332: history browsing survives edits (do not reset `self.hist`).
         if !composing {
             let before = extract_ordinals(&self.value);
             let after = extract_ordinals(next);
@@ -1149,7 +1274,7 @@ impl Composer {
         self.set_images(Vec::new());
         self.close_pickers();
         self.ordinal_counter = 0.0;
-        self.hist_idx = None;
+        self.reset_history();
     }
 
     /// `applyRecalledText` (PromptInput.tsx:1349).
@@ -1163,41 +1288,60 @@ impl Composer {
         }
     }
 
-    /// `recallHistory(dir)` (PromptInput.tsx:1369): whether it took the key.
-    fn recall_history(&mut self, up: bool, history: &[String]) -> bool {
-        if history.is_empty() {
-            return false;
-        }
-        let mut idx = self.hist_idx;
-        if let Some(i) = idx
-            && i > history.len() - 1
-        {
-            idx = Some(history.len() - 1);
-        }
-        let idx = if up {
-            match idx {
-                None => {
-                    self.stashed_draft = self.value.clone();
-                    rules::history_entry_index(history, &self.value).unwrap_or(history.len() - 1)
-                }
-                Some(i) if i > 0 => i - 1,
-                Some(_) => return true,
+    /// `recallHistory(dir)` (PromptInput.tsx:1710, CC 2.1.332, CC 2.1.348):
+    /// steps through history entries (preserving unsent draft + images in
+    /// stash, and per-entry edits in `hist.edits`).
+    fn recall_history(&mut self, up: bool, entries: &[rules::PromptHistoryEntry]) -> bool {
+        let texts: Vec<String> = entries.iter().map(|e| e.text.clone()).collect();
+        let entering = self.hist.idx.is_none();
+        let dir = if up { -1 } else { 1 };
+        match rules::step_prompt_history(&texts, &self.hist, &self.value, dir) {
+            rules::HistoryStep::Pass => false,
+            rules::HistoryStep::Stay { cursor } => {
+                self.hist = cursor;
+                true
             }
-        } else {
-            match idx {
-                None => return false,
-                Some(i) if i < history.len() - 1 => i + 1,
-                Some(_) => {
-                    self.hist_idx = None;
-                    let draft = self.stashed_draft.clone();
-                    self.apply_recalled(draft, false);
-                    return true;
+            rules::HistoryStep::Show {
+                cursor,
+                text,
+                draft,
+            } => {
+                if entering && !draft {
+                    self.hist_images_stash = self.images.clone();
                 }
+                let shown_images = if draft {
+                    std::mem::take(&mut self.hist_images_stash)
+                } else {
+                    let entry_images = cursor
+                        .idx
+                        .and_then(|i| entries.get(i))
+                        .map_or(&[][..], |e| e.images.as_slice());
+                    entry_images
+                        .iter()
+                        .filter(|im| {
+                            text.contains(&format!("[Image #{}]", rules::num_text(im.ordinal)))
+                        })
+                        .cloned()
+                        .collect()
+                };
+                self.hist_shown = if !draft
+                    && cursor
+                        .idx
+                        .and_then(|i| entries.get(i))
+                        .is_some_and(|e| e.text == text)
+                {
+                    Some(text.clone())
+                } else {
+                    None
+                };
+                self.hist = cursor;
+                self.ordinal_counter =
+                    rules::ordinal_floor_after_restore(self.ordinal_counter, &shown_images);
+                self.set_images(shown_images);
+                self.apply_recalled(text, !draft);
+                true
             }
-        };
-        self.hist_idx = Some(idx);
-        self.apply_recalled(history[idx].clone(), true);
-        true
+        }
     }
 
     fn failed_send_here(&self) -> Option<&FailedSend> {
@@ -1243,6 +1387,11 @@ impl Composer {
         if composing {
             return o;
         }
+        // CC 2.1.330: held auto-repeat of Enter or Tab never picks, sends, or runs.
+        if rules::is_held_repeat(k.repeat, &k.key) {
+            o.handled = true;
+            return o;
+        }
         // An open picker's listener runs first (window, capture phase).
         if let Some(taken) = self.menu_key(k, sel) {
             return taken;
@@ -1270,8 +1419,14 @@ impl Composer {
             });
             return o;
         }
-        // Double Escape (:1446).
+        // Escape: cancel a held voice Send first (CC 2.1.335), else double Escape (:1446).
         if k.key == "Escape" {
+            if self.pending_voice_send.is_some() {
+                o.handled = true;
+                o.out = self.cancel_held_voice_send();
+                self.commit_into(&mut o.out);
+                return o;
+            }
             let gap = now_ms - self.last_escape;
             self.last_escape = now_ms;
             if gap < DOUBLE_ESCAPE_MS {
@@ -1284,10 +1439,11 @@ impl Composer {
             }
             return o;
         }
-        // Cmd/Ctrl + ↑ / ↓ (:1465): shell-style history.
-        if (k.meta || k.ctrl) && (k.key == "ArrowUp" || k.key == "ArrowDown") {
-            let history = self.history(view);
-            o.handled = self.recall_history(k.key == "ArrowUp", &history);
+        // Cmd/Ctrl + ↑ / ↓ (:1465, CC 2.1.331): shell-style history (not when
+        // Shift is held or a selection is active).
+        if rules::is_history_recall_key(&k.key, k.meta, k.ctrl, k.shift, sel.start != sel.end) {
+            let entries = self.history_entries(view);
+            o.handled = self.recall_history(k.key == "ArrowUp", &entries);
             self.commit_into(&mut o.out);
             return o;
         }
@@ -1303,7 +1459,7 @@ impl Composer {
                 picker_open: self.picker.open,
                 at_active: self.picker.at_query.is_some(),
                 emoji_active: self.picker.emoji_query.is_some(),
-                browsing_history: self.hist_idx.is_some(),
+                browsing_history: self.hist.idx.is_some(),
                 has_stash: self.failed_send_here().is_some() || self.cleared_draft.is_some(),
             })
         {
@@ -1329,7 +1485,11 @@ impl Composer {
             self.commit_into(&mut o.out);
             return o;
         }
-        let pickers_quiet = self.picker.at_query.is_none() && self.picker.emoji_query.is_none();
+        let at_blocks = mention::at_token_blocks_enter(
+            self.picker.at_query.as_deref(),
+            self.at_no_rows_for.as_deref(),
+        );
+        let pickers_quiet = !at_blocks && self.picker.emoji_query.is_none();
         // Enter (:1529): list continuation, else send (or the first queued
         // message, on an empty box).
         if k.key == "Enter" && (!self.picker.open || !self.picker.slash_at_start) && pickers_quiet {
@@ -1429,17 +1589,40 @@ impl Composer {
 
     // ------------------------------------------------------------ send
 
-    /// `submit()` (PromptInput.tsx:1029): Enter, the Send / Queue button.
+    /// `submit()` (PromptInput.tsx:1344, CC 2.1.335): Enter, the Send / Queue
+    /// button. While dictating, holds the send until the final transcript
+    /// arrives (or the fallback timer fires) — checked after bounces so a
+    /// bounced send keeps dictating.
     pub fn submit(&mut self, view: &SessionView) -> Vec<Out> {
+        self.submit_inner(view, true)
+    }
+
+    pub(super) fn submit_now(&mut self, view: &SessionView) -> Vec<Out> {
+        self.submit_inner(view, false)
+    }
+
+    fn submit_inner(&mut self, view: &SessionView, allow_defer: bool) -> Vec<Out> {
         let mut out = Vec::new();
         if view.send_disabled {
+            return out;
+        }
+        let voice_action = if allow_defer {
+            voice::voice_send_action(self.voice.listening(), self.pending_voice_send.as_ref())
+        } else {
+            voice::VoiceSendAction::Send
+        };
+        if voice_action == voice::VoiceSendAction::Ignore {
             return out;
         }
         // The dictation self-stop notice is about the draft being sent now.
         self.voice.dismiss_notice();
         if self.value.starts_with('!') {
-            self.submit_bash(&mut out);
-            self.commit_into(&mut out);
+            if voice_action == voice::VoiceSendAction::Defer {
+                self.hold_send_for_dictation(view, &mut out);
+            } else {
+                self.submit_bash(&mut out);
+                self.commit_into(&mut out);
+            }
             return out;
         }
         let strip = rules::strip_invisible_unicode(&self.value);
@@ -1465,7 +1648,11 @@ impl Composer {
         if claudius_agent::js::trim(&strip.cleaned).is_empty() && self.images.is_empty() {
             return out;
         }
-        // :1407, CC 2.1.347: the first line keeps its indent.
+        if voice_action == voice::VoiceSendAction::Defer {
+            self.hold_send_for_dictation(view, &mut out);
+            return out;
+        }
+        // :1407, CC 2.1.347 / CC 2.1.348: the first line keeps its indent.
         let wire = intake::send_wire(&strip.cleaned);
         // CC 2.1.280 / 2.1.292 / 2.1.316: the large pastes still in the
         // outgoing text, as merged spans over the cleaned text.
@@ -1510,7 +1697,7 @@ impl Composer {
         self.set_images(Vec::new());
         self.close_pickers();
         self.ordinal_counter = 0.0;
-        self.hist_idx = None;
+        self.reset_history();
         self.user_typed = false;
         self.pending_draft = None;
         self.delete_draft(&mut out);
@@ -1568,7 +1755,7 @@ impl Composer {
         self.set_images(Vec::new());
         self.close_pickers();
         self.ordinal_counter = 0.0;
-        self.hist_idx = None;
+        self.reset_history();
         self.user_typed = false;
         self.pending_draft = None;
         self.delete_draft(out);
@@ -1900,18 +2087,95 @@ impl Composer {
     }
 
     /// A replace-mode `draftInjection` (PromptInput.tsx:563): a lifted
-    /// queued message, Edit & retry. `recalled` keeps the menus closed.
+    /// queued message. `recalled` keeps the menus closed.
     pub fn inject(&mut self, text: &str, images: Vec<AttachedImage>, recalled: bool) -> Vec<Out> {
+        self.inject_with_options(text, images, recalled, false, false)
+    }
+
+    /// CC 2.1.334: a `keepDraft` injection (Edit & retry on a refused prompt)
+    /// that appends below an existing non-empty draft instead of overwriting
+    /// it, and avoids duplicating when the draft already ends with `text`.
+    pub fn inject_keep_draft(
+        &mut self,
+        text: &str,
+        images: Vec<AttachedImage>,
+        recalled: bool,
+    ) -> Vec<Out> {
+        self.inject_with_options(text, images, recalled, false, true)
+    }
+
+    /// Full `draftInjection` handler (PromptInput.tsx:690, CC 2.1.334, CC 2.1.348).
+    pub fn inject_with_options(
+        &mut self,
+        text: &str,
+        images: Vec<AttachedImage>,
+        recalled: bool,
+        mode_append: bool,
+        keep_draft: bool,
+    ) -> Vec<Out> {
         let mut out = Vec::new();
         self.injection_applied = true;
         self.sync_paste_ranges();
-        if rules::should_stash_cleared_draft(&self.value, self.images.len()) && self.value != text {
+        let browsing = self.hist.idx.is_some() && self.hist_shown.as_deref() == Some(&self.value);
+        let own_text = if browsing {
+            self.hist.stash.clone()
+        } else {
+            self.value.clone()
+        };
+        let own_images = if browsing {
+            self.hist_images_stash.clone()
+        } else {
+            self.images.clone()
+        };
+        match rules::resolve_injection_merge(
+            text,
+            mode_append,
+            keep_draft,
+            &own_text,
+            own_images.len(),
+        ) {
+            rules::InjectionMerge::Keep => {
+                self.reset_history();
+                self.focus_request = true;
+                self.commit_into(&mut out);
+                return out;
+            }
+            rules::InjectionMerge::Append => {
+                let next = rules::append_to_draft(&own_text, text);
+                self.reset_history();
+                let caret = next.len();
+                self.set_value(next.clone(), caret);
+                if recalled {
+                    self.close_pickers();
+                } else {
+                    self.refresh_picker_state(&next, caret);
+                }
+                if !images.is_empty() {
+                    let mut merged = own_images;
+                    merged.extend(images);
+                    self.ordinal_counter = js_max(self.ordinal_counter, max_ordinal(&merged));
+                    self.set_images(merged);
+                } else if browsing {
+                    self.set_images(own_images);
+                }
+                self.focus_request = true;
+                self.commit_into(&mut out);
+                return out;
+            }
+            rules::InjectionMerge::Replace => {}
+        }
+        if rules::should_stash_cleared_draft(&own_text, own_images.len()) && own_text != text {
             self.cleared_draft = Some(Stash {
-                text: self.value.clone(),
-                images: self.images.clone(),
-                paste_ranges: self.paste_ranges.clone(),
+                text: own_text,
+                images: own_images,
+                paste_ranges: if browsing {
+                    Vec::new()
+                } else {
+                    self.paste_ranges.clone()
+                },
             });
         }
+        self.reset_history();
         self.set_value(text.to_owned(), text.len());
         if recalled {
             self.close_pickers();
@@ -1997,6 +2261,35 @@ impl Composer {
     ) -> Vec<Out> {
         let mut out = Vec::new();
         self.user_typed = true;
+        // CC 2.1.328: in `!` bash mode, any pasted or dropped file (including
+        // an image) goes in as its shell-quoted path — never as an `[Image #N]`
+        // attachment or `@path` mention.
+        if self.is_bash_mode() {
+            let paths: Vec<String> = files
+                .into_iter()
+                .map(|f| match f {
+                    Incoming::Image { path, name, .. } | Incoming::File { path, name } => {
+                        intake::resolve_dropped_path(path.as_deref(), &name, self.cwd.as_deref())
+                    }
+                })
+                .collect();
+            let inserted = rules::bash_mode_file_insert(&paths);
+            if !inserted.is_empty() {
+                let caret = slash::floor_boundary(&self.value, caret.min(self.value.len()));
+                let before = &self.value[..caret];
+                let after = &self.value[caret..];
+                let sep = if !before.is_empty() && !before.ends_with(' ') {
+                    " "
+                } else {
+                    ""
+                };
+                let next = format!("{before}{sep}{inserted} {after}");
+                let at = before.len() + sep.len() + inserted.len() + 1;
+                self.set_value(next, at);
+            }
+            self.commit_into(&mut out);
+            return out;
+        }
         let mut dropped: Vec<String> = Vec::new();
         let mut blobs: Vec<(String, String)> = Vec::new();
         let mut oversized: Vec<String> = Vec::new();
@@ -2007,6 +2300,7 @@ impl Composer {
                     media_type,
                     size,
                     data,
+                    ..
                 } => {
                     if size > intake::MAX_IMAGE_BYTES {
                         oversized.push(name);
@@ -2048,6 +2342,11 @@ impl Composer {
             self.set_images(images);
             let caret = slash::floor_boundary(&self.value, caret.min(self.value.len()));
             let tokens = intake::image_tokens(&ordinals);
+            // CC 2.1.340: keep pasted image tokens in `dictation.base` while
+            // dictating so the next transcript does not overwrite them.
+            if self.voice.listening() {
+                self.dictation.append_tokens(&tokens);
+            }
             next = format!("{}{tokens}{}", &self.value[..caret], &self.value[caret..]);
             at = Some(caret + tokens.len());
         }
@@ -2173,10 +2472,21 @@ impl Composer {
                     return out;
                 }
                 match ok_json(outcome) {
-                    Err(()) => self.seeded_for = Some(for_id),
+                    Err(()) => {
+                        self.seeded_for = Some(for_id);
+                        // CC 2.1.348: re-arm the debounced save if the user
+                        // already typed before the seed failed.
+                        if self.user_typed {
+                            self.dirty = true;
+                        }
+                    }
                     Ok(data) => {
                         self.seeded_for = Some(for_id);
                         if self.user_typed {
+                            // CC 2.1.348: user beat the seed GET — don't
+                            // clobber, but DO save what they typed.
+                            self.dirty = true;
+                            self.commit_into(&mut out);
                             return out;
                         }
                         let text = data
@@ -2236,8 +2546,9 @@ impl Composer {
                 }
             }
             Req::Commands(for_id) => self.commands_settled(for_id, outcome),
-            Req::FsList => self.fs_list_settled(id, outcome),
-            Req::Agents(for_id) => self.agents_settled(id, for_id, outcome),
+            Req::Models(for_id) => self.models_settled(id, for_id, outcome),
+            Req::FsList => self.fs_list_settled(id, outcome, &mut out),
+            Req::Agents(for_id) => self.agents_settled(id, for_id, outcome, &mut out),
             Req::EmojiSetting => self.emoji_setting_settled(id, outcome),
             Req::Native(then) => {
                 let actions = dispatch::settle(&then, Settled::Fetch(outcome));
@@ -2283,6 +2594,18 @@ impl Composer {
                     self.announce_timer = None;
                 }
                 self.announcement.clear();
+            }
+            Some(Timer::VoiceSendTail) => {
+                if self.voice_send_timer == Some(id) {
+                    self.voice_send_timer = None;
+                }
+                self.voice_send_tail_timeout(&mut out);
+            }
+            Some(Timer::VoiceHidden) => {
+                if self.voice_hidden_timer == Some(id) {
+                    self.voice_hidden_timer = None;
+                }
+                self.voice_hidden_timeout(&mut out);
             }
             None => {}
         }

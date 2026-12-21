@@ -223,6 +223,7 @@ fn title(view: &Entity<ComposerView>, cx: &mut VisualTestContext) -> String {
 fn tone(cx: &mut VisualTestContext) -> &'static str {
     let tones = [
         ("composer-mic-idle", "idle"),
+        ("composer-mic-starting", "starting"),
         ("composer-mic-listening", "listening"),
         ("composer-mic-warn", "warn"),
     ];
@@ -410,7 +411,8 @@ fn a_second_click_stops_the_mic_and_waits_for_the_final_transcript() {
 
 #[test]
 fn enter_stops_dictation_before_the_text_leaves_and_drops_the_rest() {
-    // stopDictationForSend (PromptInput.tsx:830, :1136; CC 2.1.311).
+    // CC 2.1.335: Send while dictating holds until dictation finishes, keeping
+    // trailing words, then dispatches on close.
     let mut app = app();
     let (view, cx, rig) = open(&mut app, FakeAudio::new(), true);
     dictating(cx, &rig);
@@ -418,8 +420,13 @@ fn enter_stops_dictation_before_the_text_leaves_and_drops_the_rest() {
     emit(cx, &rig, said("TranscriptText", "ship it"));
     cx.simulate_keystrokes("enter");
     settle(cx);
-    assert_eq!(sends(&rig), vec!["ship it".to_owned()]);
+    assert!(sends(&rig).is_empty(), "held while waiting for tail");
+    assert!(drawn(cx, "composer-voice-send-held"));
     assert_eq!(rig.link.urls(), vec![format!("/api/voice/close?id={sid}")]);
+    // Trailing word lands before close.
+    emit(cx, &rig, said("TranscriptText", "now"));
+    emit(cx, &rig, frame("close", r#"{"code":1000}"#));
+    assert_eq!(sends(&rig), vec!["ship it now".to_owned()]);
     assert!(rig.link.closed(), "the stream closes with the send");
     assert!(!rig.audio.live(), "the mic is released with the send");
     assert!(!cx.update(|_, cx| view.read(cx).voice_stream_open()));

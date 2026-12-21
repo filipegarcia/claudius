@@ -104,7 +104,7 @@ use crate::dispatch::{Host, PickerClaim, SendFacts};
 use crate::focus::{FocusAt, HostFocus, KeyPath, Pending, ReadyDeps};
 use crate::intake;
 use crate::model::{
-    AtMenuView, Composer, EmojiMenu, Incoming, Key, Menu, Out, SessionView, SlashMenu,
+    AtMenuView, Composer, EmojiMenu, Incoming, Key, Menu, Out, SessionView, SlashArgMenu, SlashMenu,
 };
 use crate::resize;
 use crate::rules::{self, HintState};
@@ -331,6 +331,7 @@ pub fn read_attach(a: Attach) -> Incoming {
         Attach::Clipboard(image) => {
             let size = image.bytes.len() as u64;
             Incoming::Image {
+                path: None,
                 // A pasted image is the browser's `image.png` (`.jpg`, ...).
                 name: format!("image.{}", image.format.extension()),
                 media_type: image.format.mime_type().to_owned(),
@@ -344,9 +345,11 @@ pub fn read_attach(a: Attach) -> Incoming {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
+            let path_str = path.to_string_lossy().into_owned();
             let is_file = std::fs::metadata(&path).map(|m| (m.is_file(), m.len()));
             match (intake::image_media_type(&name), is_file) {
                 (Some(media_type), Ok((true, size))) => Incoming::Image {
+                    path: Some(path_str),
                     name,
                     media_type: media_type.to_owned(),
                     size,
@@ -356,13 +359,14 @@ pub fn read_attach(a: Attach) -> Incoming {
                         .map(|b| intake::base64_encode(&b)),
                 },
                 (Some(media_type), Err(_)) => Incoming::Image {
+                    path: Some(path_str),
                     name,
                     media_type: media_type.to_owned(),
                     size: 0,
                     data: None,
                 },
                 _ => Incoming::File {
-                    path: Some(path.to_string_lossy().into_owned()),
+                    path: Some(path_str),
                     name,
                 },
             }
@@ -542,10 +546,12 @@ impl ComposerView {
             }
             let mounted = view.read(cx).mounted_in(window, cx);
             let handled = match crate::focus::key_path(focus.is_focused(window), mounted) {
-                KeyPath::Box => view.update(cx, |v, cx| v.on_keystroke(&ev.keystroke, window, cx)),
-                KeyPath::Picker => {
-                    view.update(cx, |v, cx| v.on_picker_keystroke(&ev.keystroke, window, cx))
+                KeyPath::Box => {
+                    view.update(cx, |v, cx| v.on_keystroke(&ev.keystroke, false, window, cx))
                 }
+                KeyPath::Picker => view.update(cx, |v, cx| {
+                    v.on_picker_keystroke(&ev.keystroke, false, window, cx)
+                }),
                 KeyPath::None => false,
             };
             if handled {
@@ -882,11 +888,11 @@ impl ComposerView {
     }
 
     /// [`Self::inject`] as a recalled prompt (`draftInjection`'s
-    /// `recalled: true`, PromptInput.tsx:597): a refusal's "Edit & retry"
-    /// (ChatSurface.tsx:2796-2818). No menu opens over it until the next
-    /// edit (CC 2.1.300), so Enter sends it as written.
+    /// `recalled: true, keepDraft: true`, PromptInput.tsx:597, CC 2.1.334):
+    /// a refusal's "Edit & retry" keeps any existing non-empty draft and
+    /// appends the recalled prompt below it.
     pub fn inject_recalled(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let outs = self.model.inject(text, Vec::new(), true);
+        let outs = self.model.inject_keep_draft(text, Vec::new(), true);
         self.run(outs, window, cx);
     }
 
@@ -1544,7 +1550,7 @@ impl ComposerView {
 
     /// The keystroke as the TS's `KeyboardEvent` reads it, for the keys a
     /// composer rule looks at.
-    fn key_of(ks: &Keystroke) -> Option<Key> {
+    fn key_of(ks: &Keystroke, repeat: bool) -> Option<Key> {
         let m = &ks.modifiers;
         let key = match ks.key.as_str() {
             "enter" => "Enter",
@@ -1566,6 +1572,7 @@ impl ComposerView {
             meta: m.platform,
             alt: m.alt,
             shift: m.shift,
+            repeat,
         })
     }
 
@@ -1575,10 +1582,11 @@ impl ComposerView {
     fn on_picker_keystroke(
         &mut self,
         ks: &Keystroke,
+        repeat: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(k) = Self::key_of(ks) else {
+        let Some(k) = Self::key_of(ks, repeat) else {
             return false;
         };
         let sel = self.editor.update(cx, |s, _| s.selected_range());
@@ -1596,10 +1604,11 @@ impl ComposerView {
     fn on_keystroke(
         &mut self,
         ks: &Keystroke,
+        repeat: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(k) = Self::key_of(ks) else {
+        let Some(k) = Self::key_of(ks, repeat) else {
             return false;
         };
         let key = k.key.as_str();
@@ -1876,6 +1885,12 @@ impl ComposerView {
             return None;
         }
         let n = queue.len();
+        let held = queue.iter().any(|q| q.held_by_stop);
+        let header_text = if held {
+            rules::QUEUE_HELD_HEADER
+        } else {
+            rules::QUEUE_HEADER
+        };
         let header = (!queue.is_empty()).then(|| {
             div()
                 .flex()
@@ -1884,7 +1899,11 @@ impl ComposerView {
                 .text_size(px(10.))
                 .text_color(h(c.muted))
                 .children(icon("Hourglass", 12., h(c.muted)))
-                .child(rules::QUEUE_HEADER.to_uppercase())
+                .child(
+                    div()
+                        .when(held, |d| d.debug_selector(|| "queue-held".into()))
+                        .child(header_text.to_uppercase()),
+                )
                 .when(n > 1, |d| {
                     d.child(
                         div()
@@ -2082,7 +2101,9 @@ impl ComposerView {
     fn footer(&self, c: &Colors, text: f32, cx: &mut Context<Self>) -> Div {
         let muted70 = a(c.muted, 70.);
         let amber = h(step("amber-400"));
-        let left: AnyElement = if let Some(n) = self.model.send_failed_notice() {
+        let left: AnyElement = if self.model.voice_send_held() {
+            self.voice_send_held_notice(text, cx)
+        } else if let Some(n) = self.model.send_failed_notice() {
             // `role="status"` (PromptInput.tsx:2375).
             div()
                 .id("composer-send-failed-notice")
@@ -2633,6 +2654,7 @@ impl ComposerView {
         // `scrollIntoView({ block: "nearest" })` when the highlight moves.
         let (kind, hi, child) = match &menu {
             Menu::Slash(m) => ("slash", m.hi, m.hi + 1),
+            Menu::SlashArg(m) => ("slash-arg", m.hi.unwrap_or(0), m.hi.unwrap_or(0) + 1),
             Menu::At(m) => ("at", m.hi, m.hi + 1 + usize::from(m.error.is_some())),
             Menu::Emoji(m) => ("emoji", m.hi, m.hi + 1),
         };
@@ -2647,6 +2669,12 @@ impl ComposerView {
                 crate::slash::HEADER,
                 384.,
                 self.slash_menu(m, c, cx),
+            ),
+            Menu::SlashArg(m) => (
+                "composer-slash-arg-picker",
+                "Arguments \u{b7} Tab to complete",
+                288.,
+                self.slash_arg_menu(m, c, cx),
             ),
             Menu::At(m) => (
                 "composer-at-picker",
@@ -2940,7 +2968,84 @@ impl ComposerView {
                 .a11y()
                 .into_any_element()
         });
-        std::iter::once(header).chain(error).chain(rows).collect()
+        let truncated = m.truncated.then(|| {
+            div()
+                .id("composer-at-search-truncated")
+                .debug_selector(|| "composer-at-search-truncated".into())
+                .px(px(8.))
+                .py(px(4.))
+                .text_size(px(11.))
+                .text_color(h(c.muted))
+                .child(crate::mention::TRUNCATED_NOTE)
+                .into_any_element()
+        });
+        std::iter::once(header)
+            .chain(error)
+            .chain(rows)
+            .chain(truncated)
+            .collect()
+    }
+
+    fn slash_arg_menu(
+        &self,
+        m: SlashArgMenu,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let header = div()
+            .px(px(8.))
+            .py(px(4.))
+            .text_size(px(10.))
+            .text_color(h(c.muted))
+            .child(format!("/{} \u{b7} TAB TO COMPLETE", m.command.name()).to_uppercase())
+            .into_any_element();
+        let count = m.rows.len();
+        let rows = m.rows.into_iter().enumerate().map(|(i, opt)| {
+            let selected = m.hi == Some(i);
+            self.menu_row(
+                ("slash-arg-row", i),
+                i,
+                count,
+                opt.label.clone(),
+                selected,
+                c,
+                cx,
+            )
+            .when_some(opt.description.clone(), |d, desc| d.aria_description(desc))
+            .debug_selector(move || format!("composer-slash-arg-row-{i}"))
+            .items_center()
+            .py(px(4.))
+            .text_size(px(12.))
+            .child(Self::pointer(selected, c))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(fonts::MONO)
+                    .child(opt.label),
+            )
+            .when(opt.current, |d| {
+                d.child(
+                    div()
+                        .text_size(px(10.))
+                        .text_color(h(c.accent))
+                        .child("\u{2713}"),
+                )
+            })
+            .children(opt.description.map(|desc| {
+                div()
+                    .ml_auto()
+                    .min_w_0()
+                    .truncate()
+                    .pl(px(8.))
+                    .text_size(px(10.))
+                    .text_color(h(c.muted))
+                    .child(desc)
+            }))
+            .a11y()
+            .into_any_element()
+        });
+        std::iter::once(header).chain(rows).collect()
     }
 
     fn emoji_menu(&self, m: EmojiMenu, c: &Colors, cx: &mut Context<Self>) -> Vec<AnyElement> {
