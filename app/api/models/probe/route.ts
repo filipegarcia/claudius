@@ -60,14 +60,14 @@ export const PROBE_CANDIDATES: ProbeCandidate[] = [
       "Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.",
   },
   {
-    // Claude Code 2.1.354 — Opus 5.6 is the new default Opus on Google Cloud's
-    // Agent Platform (Vertex), which is where `fastMode` now runs fast on it.
-    // Pinned so `/model claude-opus-5-6` has a row; probing just reports
-    // unavailable on accounts without access. Deliberately no price or
-    // context-window claim: the SDK publishes neither.
+    // Claude Code 2.1.354 — Opus 5.6 is the new default Opus on most plans and
+    // providers (1M context, $4/$20 per Mtok), including Google Cloud's Agent
+    // Platform, where `fastMode` now runs fast on it. Pinned so
+    // `/model claude-opus-5-6` has a row; probing just reports unavailable on
+    // accounts without access (Enterprise until an admin turns it on).
     value: "claude-opus-5-6",
     displayName: "Opus 5.6",
-    description: "Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks.",
+    description: "Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks; 1M context.",
   },
   {
     // Claude Code 2.1.280 made Opus 5.5 the new default Opus model
@@ -101,6 +101,13 @@ export const PROBE_CANDIDATES: ProbeCandidate[] = [
     value: "claude-opus-4-6",
     displayName: "Opus 4.6",
     description: "Pinned to Opus 4.6.",
+  },
+  {
+    // Claude Code 2.1.354 made Sonnet 5.6 the default Sonnet on most plans and
+    // providers (1M context, $2/$10 per Mtok). Same treatment as Opus 5.6.
+    value: "claude-sonnet-5-6",
+    displayName: "Sonnet 5.6",
+    description: "Pinned to Sonnet 5.6. Balanced speed and quality; 1M context.",
   },
   {
     // Claude Code 2.1.284 made Sonnet 5.5 the default Sonnet ($2/$10 per Mtok).

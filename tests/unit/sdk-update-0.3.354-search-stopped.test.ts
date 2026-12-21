@@ -52,6 +52,8 @@ describe("stoppedByMessage", () => {
  * claude-opus-5-6` resolves.
  */
 describe("pinned Opus 5.6", () => {
+  // CC 2.1.354 published Opus 5.6's 1M context (the SDK alone didn't), so the
+  // row now states it like the Opus 5.5 row; it still makes no price claim.
   test("is in the probe candidates, next to Opus 5.5, with no price claim", async () => {
     const { PROBE_CANDIDATES } = await import("@/app/api/models/probe/route");
     const ids = PROBE_CANDIDATES.map((c) => c.value);
@@ -59,6 +61,7 @@ describe("pinned Opus 5.6", () => {
     expect(ids.indexOf("claude-opus-5-6")).toBeLessThan(ids.indexOf("claude-opus-5-5"));
     const row = PROBE_CANDIDATES.find((c) => c.value === "claude-opus-5-6")!;
     expect(row.displayName).toBe("Opus 5.6");
-    expect(row.description).not.toMatch(/\$|1M/);
+    expect(row.description).not.toMatch(/\$/);
+    expect(row.description).toMatch(/1M context/);
   });
 });
