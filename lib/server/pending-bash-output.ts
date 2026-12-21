@@ -98,7 +98,19 @@ export function formatBashIOBlock(
   // the model-facing copy stay byte-identical (see `Session.runBash`).
   return (
     `<bash-input>${command}</bash-input>\n` +
-    `<bash-stdout>${stripAnsi(result.stdout)}</bash-stdout>` +
-    `<bash-stderr>${stripAnsi(result.stderr)}</bash-stderr>`
+    `<bash-stdout>${cleanBashOutput(result.stdout)}</bash-stdout>` +
+    `<bash-stderr>${cleanBashOutput(result.stderr)}</bash-stderr>`
   );
+}
+
+/**
+ * Command output as the chat and the model see it: ANSI escapes stripped
+ * (CC 2.1.337) and NUL bytes turned into newlines (CC 2.1.354 — "Fixed every
+ * later message failing behind some gateways after a command printed NUL
+ * bytes, as `find -print0` does"). The `!` output block is prepended to the
+ * next prompt and stays in the transcript, so a NUL in it rode along on every
+ * later request. A newline, not deletion, keeps `-print0` paths apart.
+ */
+export function cleanBashOutput(text: string): string {
+  return stripAnsi(text).replace(/\u0000/g, "\n");
 }
