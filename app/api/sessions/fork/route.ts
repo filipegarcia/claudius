@@ -4,7 +4,11 @@ import { createForkWorktree, inheritForkWorktree } from "@/lib/server/fork-workt
 import { resolveTrustedCwd } from "@/lib/server/trusted-cwd";
 import { sessionManager } from "@/lib/server/session-manager";
 import { mergeSessionState } from "@/lib/server/sessions-db";
-import { forkAgentStateCwd, persistedForkAgent } from "@/lib/server/session-resume";
+import {
+  carryRewindPermissionMode,
+  forkAgentStateCwd,
+  persistedForkAgent,
+} from "@/lib/server/session-resume";
 import { forkAgentRecord } from "@/lib/shared/fork-agent";
 
 export const runtime = "nodejs";
@@ -74,6 +78,11 @@ export async function POST(req: Request) {
         );
       }
     }
+    // CC 2.1.354 — a rewind keeps the source's current permission mode
+    // (plan, or a Manual the user picked); a plan-stamped chosen prompt
+    // still turns plan on. After `inheritForkWorktree`, so the record lands
+    // under the worktree cwd the resume reads. Best-effort.
+    if (body.upToMessageId) await carryRewindPermissionMode(body.sessionId, result.sessionId);
     return NextResponse.json({ ...result, worktree, ...(worktreeError ? { worktreeError } : {}) });
   } catch (err) {
     return NextResponse.json(
