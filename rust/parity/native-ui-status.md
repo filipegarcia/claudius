@@ -17,6 +17,11 @@ On 2026-12-18 U12g1 passed all four Chromium tests in `git-file-window` and
 because the Open button names the same file. At 320 px, `claudius-git/tests/u12g_view.rs` checks the
 94 px footer and its wrapped buttons. `u12g_pixels.rs` checks the two strips, seam and Refresh cycle.
 
+On 2026-12-21 U21c2t1 checked the edit textarea separately from the plan preview.
+`node --test rust/scripts/plan-editor-clip.test.mjs` compiled the PlanOverlay classes and sampled
+41 positions per Chromium launch. The first and last glyphs left 20 and 22 CSS px at rest.
+During scrolling, ink reached the top and bottom edges. Native parity is pending under U21c2t.
+
 Statuses:
 - `ported`: a native flow test (`rust/app/crates/*/tests/flow_*.rs`, on the U21b driver) runs the spec's steps and checks its assertions.
 - `covered`: native view, model or golden tests check the spec's assertions. There is no flow test.
