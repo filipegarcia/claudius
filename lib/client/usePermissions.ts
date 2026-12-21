@@ -27,8 +27,16 @@ const EMPTY: ScopedRules = {
 /**
  * Load the per-scope permission rules. Pattern matches `useCost`
  * (refetchTrigger + AbortController + setState-in-callback).
+ *
+ * CC 2.1.354 — "Fixed /permissions sometimes showing none of a project's
+ * saved rules in an open session". `cwd` is the active workspace's root
+ * (`useActiveCwd()`); `null` means "still loading, don't fetch yet". Every
+ * request carries it. Before, none did, so the route resolved the Project
+ * and Local scopes against the server's `process.cwd()` — the app folder in
+ * the packaged build — and showed (and wrote) that folder's rules instead
+ * of the workspace's.
  */
-export function usePermissions() {
+export function usePermissions(cwd: string | null) {
   const [rules, setRules] = useState<ScopedRules>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -37,11 +45,16 @@ export function usePermissions() {
   // clears it. Without this the rule vanished and so did the warning.
   const [saveError, setSaveError] = useState<string | null>(null);
   const [refetchTrigger, setRefetchTrigger] = useState(0);
+  // Sent in every POST body; an empty / unknown cwd is left out so the route
+  // keeps its own fallback.
+  const cwdBody = cwd || undefined;
 
   useEffect(() => {
+    if (cwd == null) return;
     const controller = new AbortController();
 
-    fetch("/api/settings/permissions", { signal: controller.signal })
+    const qs = cwd ? `?cwd=${encodeURIComponent(cwd)}` : "";
+    fetch(`/api/settings/permissions${qs}`, { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return (await res.json()) as Record<
@@ -95,7 +108,7 @@ export function usePermissions() {
       });
 
     return () => controller.abort();
-  }, [refetchTrigger]);
+  }, [refetchTrigger, cwd]);
 
   const refresh = useCallback(() => {
     setLoading(true);
@@ -136,7 +149,7 @@ export function usePermissions() {
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(delta ? { scope, ruleDelta: { kind, ...delta } } : { scope, patch: { [kind]: next } }),
+        body: JSON.stringify(delta ? { scope, cwd: cwdBody, ruleDelta: { kind, ...delta } } : { scope, cwd: cwdBody, patch: { [kind]: next } }),
       });
       if (!(await settle(res))) return;
       if (!delta) return;
@@ -150,7 +163,7 @@ export function usePermissions() {
         setRules((prev) => ({ ...prev, [scope]: { ...prev[scope], [kind]: merged } }));
       }
     },
-    [settle],
+    [settle, cwdBody],
   );
 
   // CC 2.1.257 parity — same optimistic-update / rollback-on-failure shape
@@ -162,11 +175,11 @@ export function usePermissions() {
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope, patch: { blockReadsOutsideWorkingDirectories: next } }),
+        body: JSON.stringify({ scope, cwd: cwdBody, patch: { blockReadsOutsideWorkingDirectories: next } }),
       });
       await settle(res);
     },
-    [settle],
+    [settle, cwdBody],
   );
 
   // SDK 0.3.314 — write-side twin of the reads toggle above.
@@ -176,11 +189,11 @@ export function usePermissions() {
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope, patch: { blockWritesOutsideWorkingDirectories: next } }),
+        body: JSON.stringify({ scope, cwd: cwdBody, patch: { blockWritesOutsideWorkingDirectories: next } }),
       });
       await settle(res);
     },
-    [settle],
+    [settle, cwdBody],
   );
 
   // CC 2.1.319 — `permissions.denyInsteadOfPrompting`. Scope hardcoded to
@@ -192,11 +205,11 @@ export function usePermissions() {
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope: "user", patch: { denyInsteadOfPrompting: next } }),
+        body: JSON.stringify({ scope: "user", cwd: cwdBody, patch: { denyInsteadOfPrompting: next } }),
       });
       await settle(res);
     },
-    [settle],
+    [settle, cwdBody],
   );
 
   return {
