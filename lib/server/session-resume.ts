@@ -5,6 +5,7 @@ import type { PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import { projectRoot } from "./db";
 import { getSessionState, mergeSessionState } from "./sessions-db";
 import {
+  permissionModeRecord,
   pickRecordedPermissionMode,
   readPermissionModeRecord,
 } from "@/lib/shared/permission-mode-record";
@@ -263,6 +264,61 @@ export async function resumePermissionMode(
   const userPickedManual = was === "default" && persisted?.mode === "default" && persisted.userPicked === true;
   if (userPickedManual && fallback !== "plan" && fallback !== "dontAsk") return "default";
   return fallback;
+}
+
+/**
+ * The cwd `POST /api/sessions` resumes a session under when the request
+ * names none — its registered `/fork` worktree, else the cwd its transcript
+ * records — and so the key `resumePermissionMode` reads the mode record with
+ * (and a resumed `Session` writes it under). Unlike `forkAgentStateCwd`, a
+ * worktree session is keyed by the worktree, not the source repo.
+ */
+async function permissionModeStateCwd(id: string): Promise<string | null> {
+  const wt = await forkWorktreeCwd(id).catch(() => null);
+  if (wt) return wt.cwd;
+  const info = await sessionFileInfo(id).catch(() => undefined);
+  return info?.cwd ?? null;
+}
+
+/**
+ * CC 2.1.354 — "Changed /rewind to keep the current permission mode when you
+ * pick a prompt from before a resume or /branch; a plan mode prompt still
+ * turns plan mode on". A rewind is a fork (`POST /api/sessions/fork` with
+ * `upToMessageId`) opened by a resume, and the fresh fork id has no live
+ * session or mode record, so `resumePermissionMode` only saw the truncated
+ * transcript: a user-picked Manual source reopened in the workspace default
+ * (e.g. auto), and a source in plan rewound to a pre-plan prompt left plan.
+ *
+ * Resolved once, at fork time, into the fork's mode record:
+ * - the chosen prompt is stamped plan → plan;
+ * - else the source's current mode, limited to what a resume carries
+ *   (`resumePermissionMode` with no fallback: plan, or a user-picked
+ *   Manual) — acceptEdits / auto / bypass still yield to the default;
+ * - else nothing is written.
+ * The record is stamped strictly newer than the fork's last transcript stamp,
+ * so `pickRecordedPermissionMode` prefers it there, and a prompt or switch
+ * made in the fork afterwards supersedes it as usual. Best-effort.
+ */
+export async function carryRewindPermissionMode(sourceId: string, forkId: string): Promise<void> {
+  try {
+    const live = sessionManager.get(sourceId);
+    const sourceCwd = live?.cwd ?? (await permissionModeStateCwd(sourceId));
+    const carried = sourceCwd ? await resumePermissionMode(sourceId, sourceCwd, undefined) : undefined;
+    const forkCwd = await permissionModeStateCwd(forkId);
+    if (!forkCwd) return;
+    // A worktree fork's JSONL may sit under the source repo's project dir.
+    let stamp = await lastRecordedPermissionModeAt(forkId, forkCwd);
+    if (!stamp) {
+      const info = await sessionFileInfo(forkId).catch(() => undefined);
+      if (info?.cwd && info.cwd !== forkCwd) stamp = await lastRecordedPermissionModeAt(forkId, info.cwd);
+    }
+    const mode = stamp?.mode === "plan" ? "plan" : carried;
+    if (mode !== "plan" && mode !== "default") return;
+    const at = Math.max(Date.now(), (stamp?.at ?? 0) + 1);
+    await mergeSessionState(forkCwd, forkId, permissionModeRecord(mode, at, mode === "default"));
+  } catch {
+    // The fork exists either way; it just resumes in the workspace default.
+  }
 }
 
 /**
