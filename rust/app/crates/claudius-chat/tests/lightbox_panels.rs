@@ -378,7 +378,7 @@ fn the_panel_alone_keeps_the_tick_going() {
     s.ready().replay_done();
     s.user("Keep going.");
     s.rate_limit(json!({"status": "rejected", "rateLimitType": "five_hour", "resetsAt": reset}));
-    s.text(
+    s.limit_text(
         "msg_1",
         "You've hit your session limit \u{b7} resets 11:14am (Europe/Lisbon)",
     );
@@ -537,7 +537,7 @@ fn a_credits_only_model_gets_its_own_panel() {
     let mut s = Script::new("s", DEMO_START_MS);
     s.ready().replay_done();
     s.user("Use Opus.");
-    s.text("msg_1", "Opus 4.5 requires usage credits.");
+    s.limit_text("msg_1", "Opus 4.5 requires usage credits.");
     let (view, cx) = open(&mut app, &source(&s.lines()), 800.);
     assert!(drawn(cx, "model-needs-credits-title"));
     assert!(drawn(cx, "model-needs-credits-options"));
@@ -564,7 +564,7 @@ fn a_per_model_limit_names_the_model_it_fell_back_to() {
         s.user("Keep going on Opus.");
         s.rate_limit(json!({"status": "rejected", "rateLimitType": kind,
                             "resetsAt": DEMO_START_MS / 1000.0 + 7200.0}));
-        s.text(
+        s.limit_text(
             "msg_1",
             "You've hit your Opus limit \u{b7} resets 11:14am (Europe/Lisbon)",
         );

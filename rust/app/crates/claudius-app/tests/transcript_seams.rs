@@ -500,7 +500,7 @@ mod gpui_tests {
             "rateLimitType": "five_hour",
             "resetsAt": future_reset_sec(),
         }));
-        s.text(
+        s.limit_text(
             "msg_hit",
             "You've hit your session limit \u{b7} resets 11:14am (Europe/Lisbon)",
         );

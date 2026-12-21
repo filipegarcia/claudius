@@ -117,7 +117,10 @@ fn cancel_turns_auto_continue_off_in_the_user_settings() {
     let script = json!({"steps": [
         {"type": "rate_limit_event",
          "rate_limit_info": {"status": "rejected", "rateLimitType": "five_hour", "resetsAt": reset}},
-        {"$text": "You've hit your session limit \u{b7} resets 11:14am (Europe/Lisbon)"},
+        claudius_chat::script::rate_limit_error(
+            "a-hit", "msg_hit",
+            "You've hit your session limit \u{b7} resets 11:14am (Europe/Lisbon)",
+        ),
     ]});
     w.input(&ws.id, &s1, &format!("script:{script}"));
     wait(cx, "the auto-continue notice", |cx| {

@@ -615,6 +615,8 @@ mod tests {
             noop: None,
             noop_streak: None,
             next_fire_at: None,
+            max_age_ms: None,
+            inherited: None,
             cancelled: None,
         }
     }

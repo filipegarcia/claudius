@@ -898,10 +898,13 @@ fn the_runs_and_loops_answers() {
     assert_eq!(data::read_loops(&res(502, "")), Err("HTTP 502".into()));
     let loops = data::read_loops(&res(
         200,
-        r#"{"loops":[{"kind":"wakeup","id":"w","sessionId":"s","sessionTitle":"T","delaySeconds":5}]}"#,
+        r#"{"loops":[{"kind":"wakeup","id":"w","sessionId":"s","sessionTitle":"T","delaySeconds":5},
+                  {"kind":"cron","id":"c","sessionId":"fork","inherited":true}]}"#,
     ))
     .unwrap();
     assert!(loops[0].is_wakeup());
+    assert!(!loops[0].inner.inherited);
+    assert!(loops[1].inner.inherited);
     assert_eq!(loops[0].session_title.as_deref(), Some("T"));
 }
 

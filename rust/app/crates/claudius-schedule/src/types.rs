@@ -349,6 +349,7 @@ impl LoopItem {
                 noop: v.get("noop").is_some_and(js::truthy),
                 noop_streak: num_of(v, "noopStreak").unwrap_or(0.0).max(0.0) as u64,
                 cancelled: v.get("cancelled").is_some_and(js::truthy),
+                inherited: v.get("inherited").is_some_and(js::truthy),
             },
             session_id: str_of(v, "sessionId").unwrap_or_default(),
             session_title: str_of(v, "sessionTitle"),

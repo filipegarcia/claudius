@@ -229,23 +229,34 @@ fn tab_enters_the_schedule_form_page_at_its_chat_link_and_leaves_it_after_cancel
     keys(cx, "shift-tab");
     assert_eq!(region(cx), "side-nav");
     keys(cx, "tab");
-    // Each session loop now has a link to its owner as well as Cancel.
-    let loop_links = cx.update(|window, _| {
-        probe::all(window)
-            .into_iter()
-            .filter(|s| {
-                s.focusable()
-                    && s.role() == Some(gpui_kit::Role::Link)
-                    && s.path
-                        .last()
-                        .is_some_and(|id| id.starts_with("schedule-loop-"))
-            })
-            .count()
+    // page.tsx gives each active loop a Cancel button and an owner link.
+    // Check the pairs by loop key so a duplicate can't hide a missing stop.
+    let (mut links, mut cancels) = cx.update(|window, _| {
+        let mut links = Vec::new();
+        let mut cancels = Vec::new();
+        for stop in probe::all(window).into_iter().filter(|s| s.focusable()) {
+            let Some(id) = stop.path.last() else {
+                continue;
+            };
+            if let Some(key) = id.strip_prefix("schedule-loop-cancel-") {
+                assert_eq!(stop.role(), Some(gpui_kit::Role::Button));
+                cancels.push(key.to_owned());
+            } else if let Some(key) = id.strip_prefix("schedule-loop-") {
+                assert_eq!(stop.role(), Some(gpui_kit::Role::Link));
+                links.push(key.to_owned());
+            }
+        }
+        (links, cancels)
     });
-    assert_eq!(loop_links, 3);
-    // Header (3), loop cancellation (3), jobs (3), form (13 including
-    // text fields, Save disabled), plus the three session links.
-    assert_eq!(tab_from(cx, "page", 80), 22 + loop_links);
+    links.sort();
+    cancels.sort();
+    assert_eq!(links, cancels);
+    assert_eq!(links.len(), 3);
+    links.dedup();
+    assert_eq!(links.len(), 3, "three distinct session loops");
+    // Header (3), loops (3 × 2), jobs (3), form (13 including text
+    // fields and Cancel, with Save disabled).
+    assert_eq!(tab_from(cx, "page", 80), 25);
     assert_eq!(region(cx), "other");
     // Shift-Tab from the title bar is back on the page's last stop,
     // page.tsx:533's Cancel: Enter closes the form, and nothing else.

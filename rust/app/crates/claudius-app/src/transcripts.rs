@@ -417,6 +417,7 @@ mod tests {
             tool_name: "Bash".into(),
             elapsed_seconds: Some(1.0),
             parent_tool_use_id: None,
+            description: None,
             subagent_type: None,
             subagent_retry: None,
         };
