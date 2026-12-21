@@ -48,6 +48,8 @@ use markdown::mdast::Node as Md;
 /// raw HTML, no front matter.
 pub fn parse_options() -> ParseOptions {
     let mut o = ParseOptions::gfm();
+    // CC 2.1.329 — single tilde (`3~5 days … 7~10 days`) is not strikethrough.
+    o.gfm_strikethrough_single_tilde = false;
     o.constructs.math_text = true;
     o.constructs.math_flow = true;
     o.constructs.html_flow = false;

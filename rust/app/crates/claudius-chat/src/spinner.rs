@@ -9,9 +9,11 @@
 //! ([`crate::tips::next_tip_index_with_dismissals`]) and the × button's.
 //! The view owns the timer and draws [`line`].
 
-use claudius_client::api_retry::ApiRetryState;
+use claudius_client::api_retry::{ApiRetryState, ApiRetryUsageLimit};
 use indexmap::IndexSet;
+use serde_json::Value;
 
+use crate::rate_limit;
 use crate::tips::{Tip, next_tip_index_with_dismissals};
 
 /// `ANTHROPIC_STATUS_URL`: the overload line's link.
@@ -53,10 +55,105 @@ pub struct ApiRetryDescription {
     pub show_status_link: bool,
 }
 
-/// `describeApiRetry`: the overload (any attempt, with the status link),
-/// then a retry for no response headers, then the reason from the second
-/// attempt, else a plain "Retrying the request…".
-pub fn describe_api_retry(retry: &ApiRetryState) -> ApiRetryDescription {
+/// `SpinnerVerbs` (`lib/shared/spinner-verbs.ts`, CC 2.1.332): resolved
+/// `spinnerVerbs` setting from user/project/local/managed settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpinnerVerbs {
+    /// Configured verbs, trimmed, empties dropped. Never empty.
+    pub verbs: Vec<String>,
+    /// `"append"` keeps the default "Claude is working…" line in the pool;
+    /// `"replace"` leaves it out.
+    pub include_default: bool,
+}
+
+/// `normalizeSpinnerVerbs(setting)` (`lib/shared/spinner-verbs.ts`, CC 2.1.332).
+pub fn normalize_spinner_verbs(setting: &Value) -> Option<SpinnerVerbs> {
+    let obj = setting.as_object()?;
+    let mode = obj.get("mode").and_then(Value::as_str)?;
+    if mode != "append" && mode != "replace" {
+        return None;
+    }
+    let arr = obj.get("verbs").and_then(Value::as_array)?;
+    let verbs: Vec<String> = arr
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|s| crate::text::js_trim(s).to_owned())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if verbs.is_empty() {
+        return None;
+    }
+    Some(SpinnerVerbs {
+        verbs,
+        include_default: mode == "append",
+    })
+}
+
+/// `pickSpinnerVerb(spinnerVerbs, roll)` (`lib/shared/spinner-verbs.ts`,
+/// CC 2.1.332): pick a verb for `roll` in `[0, 1)`, or `None` for the default
+/// `"Claude is working…"` line.
+pub fn pick_spinner_verb(sv: Option<&SpinnerVerbs>, roll: f64) -> Option<&str> {
+    let sv = sv?;
+    if sv.verbs.is_empty() {
+        return None;
+    }
+    let pool = sv.verbs.len() + usize::from(sv.include_default);
+    let idx = ((roll * pool as f64).floor().max(0.0) as usize).min(pool - 1);
+    sv.verbs.get(idx).map(String::as_str)
+}
+
+fn usage_limit_label(rate_limit_type: Option<&str>) -> &'static str {
+    match rate_limit_type {
+        Some("five_hour") => "5-hour usage limit",
+        Some("seven_day" | "seven_day_overage_included") => "weekly usage limit",
+        Some("seven_day_opus") => "weekly Opus usage limit",
+        Some("seven_day_sonnet") => "weekly Sonnet usage limit",
+        Some("overage") => "extra-usage limit",
+        _ => "usage limit",
+    }
+}
+
+/// `describeUsageLimitWait(usageLimit, now)` (`lib/client/api-retry.ts`,
+/// SDK 0.3.348) with an injectable clock and time zone.
+pub fn describe_usage_limit_wait_in<Tz: chrono::TimeZone>(
+    ul: &ApiRetryUsageLimit,
+    now_ms: f64,
+    tz: &Tz,
+) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let label = usage_limit_label(ul.rate_limit_type.as_deref());
+    let reset_ms = ul.resets_at * 1000.0;
+    if !reset_ms.is_finite() {
+        return format!("Waiting for your {label} to reset…");
+    }
+    let when = rate_limit::format_reset_clock_in(ul.resets_at, tz)
+        .unwrap_or_else(|| "Invalid Date".into());
+    let mins = ((reset_ms - now_ms) / 60_000.0).round().max(0.0) as u64;
+    let rel = if mins >= 60 {
+        format!("{}h {}m", mins / 60, mins % 60)
+    } else if mins == 0 {
+        "moments".to_owned()
+    } else {
+        format!("{mins}m")
+    };
+    format!("Waiting for your {label} to reset (~{rel}, {when}) — Claude will retry automatically.")
+}
+
+/// `describeUsageLimitWait(usageLimit, now)` in local time.
+pub fn describe_usage_limit_wait(ul: &ApiRetryUsageLimit, now_ms: f64) -> String {
+    describe_usage_limit_wait_in(ul, now_ms, &chrono::Local)
+}
+
+/// `describeApiRetry` with an injectable clock (`now_ms`, epoch ms).
+pub fn describe_api_retry_at(retry: &ApiRetryState, now_ms: f64) -> ApiRetryDescription {
+    if let Some(ul) = &retry.usage_limit {
+        return ApiRetryDescription {
+            message: describe_usage_limit_wait(ul, now_ms),
+            show_status_link: false,
+        };
+    }
     let (message, show_status_link) = if retry.error == "overloaded" {
         (
             "Anthropic's API is overloaded right now — Claude will keep retrying.".to_owned(),
@@ -85,6 +182,16 @@ pub fn describe_api_retry(retry: &ApiRetryState) -> ApiRetryDescription {
         message,
         show_status_link,
     }
+}
+
+/// `describeApiRetry`: the usage-limit wait (SDK 0.3.348), the overload (any
+/// attempt, with the status link), then a retry for no response headers, then
+/// the reason from the second attempt, else a plain "Retrying the request…".
+pub fn describe_api_retry(retry: &ApiRetryState) -> ApiRetryDescription {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+    describe_api_retry_at(retry, now_ms)
 }
 
 /// `SpinnerTip`'s `index` state.
@@ -165,10 +272,15 @@ pub enum Line {
     },
 }
 
-/// `SpinnerTip`'s render: the retry preempts the tip; no tips, no line.
-pub fn line(retry: Option<&ApiRetryState>, list: &[Tip], spinner: &SpinnerTip) -> Option<Line> {
+/// `SpinnerTip`'s render at `now_ms`: the retry preempts the tip; no tips, no line.
+pub fn line_at(
+    retry: Option<&ApiRetryState>,
+    list: &[Tip],
+    spinner: &SpinnerTip,
+    now_ms: f64,
+) -> Option<Line> {
     if let Some(r) = retry {
-        return Some(Line::Retry(describe_api_retry(r)));
+        return Some(Line::Retry(describe_api_retry_at(r, now_ms)));
     }
     let tip = spinner.shown(list)?;
     Some(Line::Tip {
@@ -177,6 +289,14 @@ pub fn line(retry: Option<&ApiRetryState>, list: &[Tip], spinner: &SpinnerTip) -
         text: tip.text.clone(),
         command: tip.run_command(),
     })
+}
+
+/// `SpinnerTip`'s render: the retry preempts the tip; no tips, no line.
+pub fn line(retry: Option<&ApiRetryState>, list: &[Tip], spinner: &SpinnerTip) -> Option<Line> {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+    line_at(retry, list, spinner, now_ms)
 }
 
 #[cfg(test)]

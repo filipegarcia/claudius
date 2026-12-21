@@ -41,13 +41,22 @@ pub const EXTRA_USAGE_ON_COPY: &str =
 /// `EXTRA_USAGE_OFF_COPY` (`SystemPill.tsx:526`).
 pub const EXTRA_USAGE_OFF_COPY: &str =
     "Extra usage is off — you'll be paused when this limit is reached.";
+/// `EXTRA_USAGE_USED_UP_COPY` (`SystemPill.tsx`, CC 2.1.329).
+pub const EXTRA_USAGE_USED_UP_COPY: &str =
+    "Usage credits are used up — you'll be paused when this limit is reached.";
+/// `ON_USAGE_CREDITS_COPY` (`SystemPill.tsx`, CC 2.1.329).
+pub const ON_USAGE_CREDITS_COPY: &str = "You're now using usage credits.";
 
 /// `OVERAGE_DISABLED_COPY[reason]` (`SystemPill.tsx:505-519`).
 pub fn overage_disabled_copy(reason: &str) -> Option<&'static str> {
     Some(match reason {
         "out_of_credits" => "Out of credits — add funds to keep going.",
         "org_level_disabled" => "Your org has disabled extra usage.",
-        "org_level_disabled_until" => "Your org has disabled extra usage for this window.",
+        // CC 2.1.329 — the engine treats this as the org's monthly limit being
+        // reached, not as credits disabled.
+        "org_level_disabled_until" => {
+            "Your org's monthly usage-credit limit is reached for this period."
+        }
         "seat_tier_level_disabled" => "Your seat tier doesn't allow extra usage.",
         "member_level_disabled" => "Extra usage isn't enabled for your account.",
         "seat_tier_zero_credit_limit" => "Your seat tier has a $0 extra-usage cap.",
@@ -62,11 +71,15 @@ pub fn overage_disabled_copy(reason: &str) -> Option<&'static str> {
     })
 }
 
-/// `ExtraUsageState`.
+/// `ExtraUsageState` (`lib/shared/rate-limit-extra-usage.ts`, CC 2.1.329).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExtraUsage {
     On,
     Off,
+    /// Credits are turned on but spent (`out_of_credits`,
+    /// `org_level_disabled_until`, or `overageEnabled` with a rejected
+    /// overage bucket).
+    UsedUp,
 }
 
 impl ExtraUsage {
@@ -75,12 +88,13 @@ impl ExtraUsage {
         match self {
             ExtraUsage::On => "on",
             ExtraUsage::Off => "off",
+            ExtraUsage::UsedUp => "used_up",
         }
     }
 }
 
-/// `extraUsageState(info)` (`lib/shared/rate-limit-extra-usage.ts`): whether
-/// the account goes on in extra usage past this limit; `None` when the
+/// `extraUsageState(info)` (`lib/shared/rate-limit-extra-usage.ts`, CC 2.1.329):
+/// whether the account goes on in extra usage past this limit; `None` when the
 /// event doesn't say (or is about the overage bucket itself).
 pub fn extra_usage_state(info: &RateLimitInfo) -> Option<ExtraUsage> {
     if info.rate_limit_type.as_deref() == Some("overage") {
@@ -92,10 +106,19 @@ pub fn extra_usage_state(info: &RateLimitInfo) -> Option<ExtraUsage> {
         && reason != "fetch_error"
         && reason != "unknown"
     {
+        if matches!(reason, "out_of_credits" | "org_level_disabled_until") {
+            return Some(ExtraUsage::UsedUp);
+        }
         return Some(ExtraUsage::Off);
     }
     let overage = info.overage_status.as_deref();
-    if overage == Some("rejected") || info.overage_enabled == Some(false) {
+    if overage == Some("rejected") {
+        if info.overage_enabled == Some(true) {
+            return Some(ExtraUsage::UsedUp);
+        }
+        return Some(ExtraUsage::Off);
+    }
+    if info.overage_enabled == Some(false) {
         return Some(ExtraUsage::Off);
     }
     let on = info.overage_enabled == Some(true)
@@ -123,6 +146,9 @@ pub fn offers_get_more_usage(subscription_type: Option<&str>) -> bool {
 /// (`SystemPill.tsx:685-702`); its parts show in this order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OverageLine {
+    /// CC 2.1.329 — "You're now using usage credits." when the base limit is
+    /// rejected but the session keeps going on usage credits.
+    pub on_usage_credits: bool,
     /// "Need to keep going? Switch this session to pay-as-you-go billing
     /// in your cost settings." (`canSwitchToOverage`).
     pub switch_to_payg: bool,
@@ -209,12 +235,20 @@ pub fn details(
     let extra_copy = extra.map(|e| match e {
         ExtraUsage::On => EXTRA_USAGE_ON_COPY,
         ExtraUsage::Off => blocked.unwrap_or(EXTRA_USAGE_OFF_COPY),
+        ExtraUsage::UsedUp => blocked.unwrap_or(EXTRA_USAGE_USED_UP_COPY),
     });
-    let overage = (can_switch || blocked.is_some() || extra_copy.is_some()).then(|| OverageLine {
-        switch_to_payg: can_switch,
-        blocked: blocked.filter(|_| extra_copy.is_none()),
-        extra_usage: extra.zip(extra_copy),
-    });
+    // CC 2.1.329 — base limit rejected, session keeps going on usage credits.
+    let on_usage_credits = rejected
+        && !rejected_and_reset
+        && info.is_using_overage == Some(true)
+        && info.overage_status.as_deref() != Some("rejected");
+    let overage = (can_switch || blocked.is_some() || extra_copy.is_some() || on_usage_credits)
+        .then(|| OverageLine {
+            on_usage_credits,
+            switch_to_payg: can_switch,
+            blocked: blocked.filter(|_| extra_copy.is_none()),
+            extra_usage: extra.zip(extra_copy),
+        });
     let sonnet = warning
         && levers
             .model
@@ -227,7 +261,9 @@ pub fn details(
         threshold: true,
     });
     let credits = rejected && info.error_code.as_deref() == Some("credits_required");
-    let next_steps = if rejected_and_reset {
+    let next_steps = if on_usage_credits {
+        None
+    } else if rejected_and_reset {
         Some(NextSteps::ResetNotice)
     } else if credits && info.can_user_purchase_credits != Some(false) {
         Some(NextSteps::BuyCredits {
@@ -460,6 +496,8 @@ pub fn is_top_plan(subscription_type: Option<&str>) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CtaKind {
     ModelNeedsCredits,
+    /// CC 2.1.328 — "You're out of usage credits" stop (not a plan window).
+    CreditsExhausted,
     BuyCredits,
     ContactAdminCredits,
     ContactAdminPool,
@@ -476,6 +514,12 @@ fn nonempty(s: &Option<String>) -> Option<&str> {
 pub fn cta_kind(hit: &RateLimitHit) -> CtaKind {
     if nonempty(&hit.model_needs_credits).is_some() {
         CtaKind::ModelNeedsCredits
+    } else if hit.credits_exhausted == Some(true) {
+        if hit.can_user_purchase_credits == Some(false) {
+            CtaKind::ContactAdminCredits
+        } else {
+            CtaKind::CreditsExhausted
+        }
     } else if hit.error_code.as_deref() == Some("credits_required") {
         if hit.can_user_purchase_credits != Some(false) {
             CtaKind::BuyCredits
@@ -530,6 +574,9 @@ pub enum HitTitle {
     /// CC 2.1.323: "<model> needs usage credits" (`model-needs-credits-title`),
     /// no tier or reset.
     NeedsCredits(String),
+    /// CC 2.1.328: "Out of usage credits" (`credits-exhausted-title`),
+    /// no tier or reset.
+    CreditsExhausted,
     /// "You've hit your <tier>" and "· resets <clock>".
     Limit {
         text: String,
@@ -592,9 +639,10 @@ pub fn hit_panel(
         has_reset,
     } = reset_countdown(hit.resets_at, now_ms);
     let cta = cta_kind(hit);
-    // CC 2.1.326: a hit past its reset is history; a credits-only model
-    // isn't a plan window, so its options stay.
-    let limit_reset = has_reset && cta != CtaKind::ModelNeedsCredits;
+    // CC 2.1.326 / 2.1.328: a hit past its reset is history; a credits-only
+    // model or credits-exhausted stop isn't a plan window, so its options stay.
+    let limit_reset =
+        has_reset && cta != CtaKind::ModelNeedsCredits && hit.credits_exhausted != Some(true);
     let reset_clock = reset_clock(hit.resets_at, clock);
     let auto_continue = if limit_reset {
         None
@@ -605,6 +653,7 @@ pub fn hit_panel(
         Some(model) if cta == CtaKind::ModelNeedsCredits => {
             HitTitle::NeedsCredits(format!("{model} needs usage credits"))
         }
+        _ if hit.credits_exhausted == Some(true) => HitTitle::CreditsExhausted,
         _ => HitTitle::Limit {
             text: format!(
                 "You've hit your {}",
@@ -659,6 +708,15 @@ pub fn hit_panel(
                 ));
                 v
             }
+            CtaKind::CreditsExhausted => vec![
+                muted("To keep going:", None),
+                Part::Link {
+                    text: "Buy more usage credits",
+                    url: PURCHASE_CREDITS_URL,
+                    testid: Some("credits-exhausted-buy-link"),
+                },
+                muted("or switch models with /model", None),
+            ],
             CtaKind::BuyCredits => vec![
                 muted("Credits required to continue:", None),
                 Part::Link {
@@ -756,13 +814,13 @@ mod tests {
         i.overage_disabled_reason = Some("fetch_error".into());
         assert_eq!(extra_usage_state(&i), Some(ExtraUsage::On), "unreadable");
         i.overage_disabled_reason = Some("out_of_credits".into());
-        assert_eq!(extra_usage_state(&i), Some(ExtraUsage::Off));
+        assert_eq!(extra_usage_state(&i), Some(ExtraUsage::UsedUp));
         i.rate_limit_type = Some("overage".into());
         assert_eq!(extra_usage_state(&i), None);
         let mut j = info("allowed_warning");
         j.overage_status = Some("rejected".into());
         j.overage_enabled = Some(true);
-        assert_eq!(extra_usage_state(&j), Some(ExtraUsage::Off));
+        assert_eq!(extra_usage_state(&j), Some(ExtraUsage::UsedUp));
         let mut k = info("allowed_warning");
         k.overage_in_use = Some(true);
         assert_eq!(extra_usage_state(&k), Some(ExtraUsage::On));
@@ -838,6 +896,7 @@ mod tests {
         assert_eq!(
             d.overage,
             Some(OverageLine {
+                on_usage_credits: false,
                 switch_to_payg: false,
                 blocked: None,
                 extra_usage: Some((ExtraUsage::On, EXTRA_USAGE_ON_COPY)),
@@ -849,6 +908,7 @@ mod tests {
         assert_eq!(
             d.overage,
             Some(OverageLine {
+                on_usage_credits: false,
                 switch_to_payg: false,
                 blocked: None,
                 extra_usage: Some((ExtraUsage::Off, "Your org has disabled extra usage.")),
@@ -875,16 +935,26 @@ mod tests {
         assert_eq!(
             d.overage,
             Some(OverageLine {
+                on_usage_credits: false,
                 switch_to_payg: true,
                 blocked: None,
                 extra_usage: None
             })
         );
+        // CC 2.1.329 — rejected base limit carrying on with usage credits
+        // says "You're now using usage credits." and drops hard-stop next steps.
         i.is_using_overage = Some(true);
+        let on_credits = details(&i, Some(LATER), NOW, &Levers::default());
         assert_eq!(
-            details(&i, Some(LATER), NOW, &Levers::default()).overage,
-            None
+            on_credits.overage,
+            Some(OverageLine {
+                on_usage_credits: true,
+                switch_to_payg: false,
+                blocked: None,
+                extra_usage: None,
+            })
         );
+        assert_eq!(on_credits.next_steps, None);
         // A blocked reason shows next to it on a rejection.
         let mut b = info("rejected");
         b.overage_status = Some("allowed".into());
@@ -892,6 +962,7 @@ mod tests {
         assert_eq!(
             details(&b, Some(LATER), NOW, &Levers::default()).overage,
             Some(OverageLine {
+                on_usage_credits: false,
                 switch_to_payg: true,
                 blocked: Some("Out of credits — add funds to keep going."),
                 extra_usage: None

@@ -335,6 +335,7 @@ impl TranscriptView {
             )
             .children(countdown);
         if let Some(OverageLine {
+            on_usage_credits,
             switch_to_payg,
             blocked,
             extra_usage,
@@ -346,6 +347,13 @@ impl TranscriptView {
                 .flex()
                 .flex_wrap()
                 .gap_x(px(4.));
+            if on_usage_credits {
+                let t = rate_limit::ON_USAGE_CREDITS_COPY;
+                let el = div()
+                    .debug_selector(|| "rate-limit-on-usage-credits".into())
+                    .child(t);
+                line = line.child(self.text_a11y(&pk("on-usage-credits"), t, TextShape::Text, el));
+            }
             if switch_to_payg {
                 // `<span>` lead, `<Link>`, ".": a text each side.
                 let lead = self.text_a11y(&pk("payg"), PAYG_LEAD, TextShape::Text, PAYG_LEAD);

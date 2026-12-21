@@ -607,6 +607,7 @@ fn disable_auto_mode_disables_auto_and_max_effort_caps() {
             auto_mode_disabled: true,
             max_effort_level: Some("high".into()),
             clock: Default::default(),
+            prompt_cache_ttl: None,
         }
     );
     assert_eq!(s.disabled_modes(), strings(&["auto"]));
@@ -661,4 +662,213 @@ fn the_context_reply_reads_percentage_or_zero_and_keeps_the_last_on_failure() {
         picker::context_from(&FetchOutcome::Failed("x".into())),
         None
     );
+}
+
+// ------------------------------------------------------------ U45 parity
+
+#[test]
+fn prompt_cache_countdown_resolves_observed_over_setting_and_shows_only_when_idle() {
+    use claudius_client::prompt_cache::PromptCacheTtl;
+
+    // Settings parsing for promptCacheTtl.
+    assert_eq!(
+        picker::settings_from(&ok(json!({ "settings": { "promptCacheTtl": "1h" } })))
+            .prompt_cache_ttl,
+        Some(PromptCacheTtl::OneHour)
+    );
+    assert_eq!(
+        picker::settings_from(&ok(json!({ "settings": { "promptCacheTtl": "5m" } })))
+            .prompt_cache_ttl,
+        Some(PromptCacheTtl::FiveMinutes)
+    );
+    assert_eq!(
+        picker::settings_from(&ok(json!({ "settings": { "promptCacheTtl": "auto" } })))
+            .prompt_cache_ttl,
+        None
+    );
+
+    // Observed bucket wins over user-scope setting (fb0e2da2).
+    assert_eq!(
+        line::resolve_prompt_cache_ttl(
+            Some(PromptCacheTtl::OneHour),
+            Some(PromptCacheTtl::FiveMinutes)
+        ),
+        Some(PromptCacheTtl::FiveMinutes)
+    );
+    assert_eq!(
+        line::resolve_prompt_cache_ttl(Some(PromptCacheTtl::OneHour), None),
+        Some(PromptCacheTtl::OneHour)
+    );
+    assert_eq!(line::resolve_prompt_cache_ttl(None, None), None);
+
+    // Minutes left: rounded up, clamped to TTL, hidden once expired.
+    let ttl_5m = line::prompt_cache_ttl_ms(PromptCacheTtl::FiveMinutes);
+    assert_eq!(
+        line::prompt_cache_minutes_left(Some(100_000.0), Some(ttl_5m), 90_000.0),
+        Some(5)
+    );
+    assert_eq!(
+        line::prompt_cache_minutes_left(Some(100_000.0), Some(ttl_5m), 100_000.0),
+        Some(5)
+    );
+    assert_eq!(
+        line::prompt_cache_minutes_left(Some(100_000.0), Some(ttl_5m), 160_001.0),
+        Some(4)
+    );
+    assert_eq!(
+        line::prompt_cache_minutes_left(Some(100_000.0), Some(ttl_5m), 400_000.0),
+        None
+    );
+
+    // StatusLineModel: shows while idle or background, hidden while working or starting.
+    let mut p = props(|s| {
+        s.ready = true;
+        s.prompt_cache_touched_at = Some(100_000.0);
+        s.observed_prompt_cache_ttl = Some(PromptCacheTtl::FiveMinutes);
+    });
+    let m = line::status_line(&p, 160_001.0, &chrono::Utc);
+    let chip = m.prompt_cache.expect("idle chip");
+    assert_eq!(chip.text, "cache 4m");
+    assert!(chip.title.contains("about 4 min"));
+    assert!(chip.title.contains("rebuilds the cache"));
+
+    // Idle with background tasks still shows the chip.
+    p.background_tasks = json!(1);
+    assert!(
+        line::status_line(&p, 160_001.0, &chrono::Utc)
+            .prompt_cache
+            .is_some()
+    );
+
+    // Working hides it.
+    p.pending = true;
+    assert!(
+        line::status_line(&p, 160_001.0, &chrono::Utc)
+            .prompt_cache
+            .is_none()
+    );
+
+    // Starting hides it.
+    p.pending = false;
+    p.ready = false;
+    assert!(
+        line::status_line(&p, 160_001.0, &chrono::Utc)
+            .prompt_cache
+            .is_none()
+    );
+}
+
+#[test]
+fn model_picker_search_box_activates_above_25_and_keeps_active_model_rows() {
+    let make = |n: usize| -> Vec<ModelInfo> {
+        let mut out = vec![ModelInfo::parse(&opus()).unwrap()];
+        for i in 1..n {
+            out.push(
+                ModelInfo::parse(&json!({
+                    "value": format!("gateway/model-{i}"),
+                    "displayName": format!("Gateway Model {i}"),
+                    "description": "Custom",
+                }))
+                .unwrap(),
+            );
+        }
+        out
+    };
+
+    // At 25: no search box, query ignored.
+    let at_25 = make(25);
+    let mut i = inputs("opus");
+    i.query = "model-24".into();
+    let pm = picker::picker(&at_25, &i);
+    assert!(!pm.show_search);
+    assert_eq!(pm.rows.len(), 25);
+
+    // At 26: search box activates, filters by displayName / value / resolvedModel,
+    // and keeps Effort / Ultracode / Fast rows for the unfiltered active model.
+    let at_26 = make(26);
+    let pm = picker::picker(&at_26, &i);
+    assert!(pm.show_search);
+    assert_eq!(pm.rows.len(), 1);
+    assert_eq!(pm.rows[0].value, "gateway/model-24");
+    assert!(pm.effort.is_some());
+    assert!(pm.ultracode.is_some());
+    assert!(pm.fast.is_some());
+
+    // Matches resolvedModel (e.g. "claude-opus-4-5") case-insensitively.
+    i.query = "CLAUDE-OPUS-4-5".into();
+    let pm = picker::picker(&at_26, &i);
+    assert_eq!(pm.rows.len(), 1);
+    assert_eq!(pm.rows[0].value, "opus");
+    assert!(pm.rows[0].current);
+
+    // Literal substring match (regex metacharacters don't throw or match wildly).
+    i.query = "(a+)+$".into();
+    assert!(picker::picker(&at_26, &i).rows.is_empty());
+}
+
+#[test]
+fn context_warning_reading_counts_toward_auto_compact_when_enabled() {
+    use picker::{ContextWarningBasis, context_summary_from, context_warning_reading};
+
+    // 1M model with 360K tokens and 400K auto-compact threshold: 36% of window,
+    // but 90% toward auto-compact -> nudges at 90% threshold with 10% left.
+    let summary = context_summary_from(
+        &ok(json!({
+            "percentage": 36.0,
+            "totalTokens": 360_000,
+            "autoCompactThreshold": 400_000,
+            "isAutoCompactEnabled": true,
+        })),
+        1000.0,
+    )
+    .unwrap();
+    let r = context_warning_reading(Some(&summary)).unwrap();
+    assert_eq!(r.basis, ContextWarningBasis::AutoCompact);
+    assert!((r.nudge_pct - 90.0).abs() < 1e-9);
+    assert_eq!(r.window_pct, 36.0);
+    assert_eq!(picker::percent_left_until_auto_compact(r.nudge_pct), 10);
+    assert!(picker::should_show_context_warning_reading(Some(&r), 90.0));
+    assert!(!picker::should_show_context_warning_reading(
+        Some(&r),
+        100.0
+    ));
+
+    // Past auto-compact threshold (105% nudge) but below window (42%):
+    // threshold 100 ("Never") still silences it because window isn't exceeded.
+    let past_ac = context_summary_from(
+        &ok(json!({
+            "percentage": 42.0,
+            "totalTokens": 420_000,
+            "autoCompactThreshold": 400_000,
+            "isAutoCompactEnabled": true,
+        })),
+        1000.0,
+    )
+    .unwrap();
+    let r_past = context_warning_reading(Some(&past_ac)).unwrap();
+    assert_eq!(picker::percent_left_until_auto_compact(r_past.nudge_pct), 0);
+    assert!(!picker::should_show_context_warning_reading(
+        Some(&r_past),
+        100.0
+    ));
+
+    // Auto-compact disabled: measures against the full window.
+    let disabled = context_summary_from(
+        &ok(json!({
+            "percentage": 36.0,
+            "totalTokens": 360_000,
+            "autoCompactThreshold": 400_000,
+            "isAutoCompactEnabled": false,
+        })),
+        1000.0,
+    )
+    .unwrap();
+    let r_off = context_warning_reading(Some(&disabled)).unwrap();
+    assert_eq!(r_off.basis, ContextWarningBasis::Window);
+    assert_eq!(r_off.nudge_pct, 36.0);
+    assert_eq!(r_off.auto_compact_enabled, Some(false));
+    assert!(!picker::should_show_context_warning_reading(
+        Some(&r_off),
+        90.0
+    ));
 }

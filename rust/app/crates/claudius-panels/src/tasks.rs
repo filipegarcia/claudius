@@ -27,6 +27,53 @@ pub fn is_finished_subagent(t: &TaskInfo) -> bool {
     t.task_type.as_deref() == Some("local_agent") && is_terminal_status(&t.status)
 }
 
+/// `MessageTaskMode` (`lib/client/open-task.ts`, CC 2.1.345 / CC 2.1.34x):
+/// whether a task row gets a Message action and what its tooltip says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageTaskMode {
+    /// Backgrounded running/pending `local_agent`: delivered at its next step.
+    Running,
+    /// Foreground running/pending `local_agent`: Claude is waiting on it.
+    Foreground,
+    /// Finished `local_agent` ("Earlier in this session"): resumes it.
+    Finished,
+}
+
+/// `messageTaskMode(t)` (`lib/client/open-task.ts`, CC 2.1.345): only
+/// non-housekeeping `local_agent` rows take `SendMessage`.
+pub fn message_task_mode(t: &TaskInfo) -> Option<MessageTaskMode> {
+    if t.task_type.as_deref() != Some("local_agent") || t.skip_transcript == Some(true) {
+        return None;
+    }
+    if matches!(t.status.as_str(), "running" | "pending") {
+        return Some(if t.is_backgrounded == Some(true) {
+            MessageTaskMode::Running
+        } else {
+            MessageTaskMode::Foreground
+        });
+    }
+    if is_terminal_status(&t.status) {
+        return Some(MessageTaskMode::Finished);
+    }
+    None
+}
+
+/// `messageTaskTitle(mode)` (`lib/client/open-task.ts`, CC 2.1.345 / CC 2.1.34x):
+/// honest tooltip saying when the message lands.
+pub fn message_task_title(mode: MessageTaskMode) -> &'static str {
+    match mode {
+        MessageTaskMode::Running => {
+            "Ask Claude to message this background subagent \u{2014} delivered at its next step"
+        }
+        MessageTaskMode::Foreground => {
+            "Ask Claude to message this subagent. Claude is waiting on it, so a normal send arrives after it finishes \u{2014} press Enter to queue, then Send now (Ctrl+Enter) to deliver it while the subagent works"
+        }
+        MessageTaskMode::Finished => {
+            "Ask Claude to message this subagent \u{2014} it continues from where it stopped"
+        }
+    }
+}
+
 /// `isSystemTask(t)` (task-status.ts:36): Claude Code's own housekeeping
 /// (`skipTranscript === true`).
 pub fn is_system_task(t: &TaskInfo) -> bool {

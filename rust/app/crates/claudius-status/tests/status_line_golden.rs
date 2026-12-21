@@ -63,6 +63,8 @@ fn status_parts(p: &Value) -> Value {
         tool_active: b("toolActive"),
         resuming_thought: b("resumingThought"),
         last_turn_completed_at: None,
+        prompt_cache_last_activity_at: None,
+        prompt_cache_ttl_ms: None,
         permission_mode: "default".into(),
         model: None,
         main_agent: None,

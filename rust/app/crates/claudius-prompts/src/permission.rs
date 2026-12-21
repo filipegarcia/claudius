@@ -56,6 +56,20 @@ impl SymlinkRow {
             format!("Symlink target: {}", self.target)
         }
     }
+
+    /// The docked non-blocking card's compact row text (PermissionPrompt.tsx:311):
+    /// `Will {operation} {target} (outside working directory) via a symlink`, or
+    /// `Symlink target: {target}`.
+    pub fn docked_text(&self) -> String {
+        if self.outside_working_dirs {
+            format!(
+                "Will {} {} (outside working directory) via a symlink",
+                self.operation, self.target
+            )
+        } else {
+            format!("Symlink target: {}", self.target)
+        }
+    }
 }
 
 /// What an "Always" click saves (PermissionPrompt.tsx:280, CC 2.1.235).
@@ -88,6 +102,9 @@ impl AlwaysRule {
 pub struct PermissionCard {
     pub request_id: String,
     pub tool_name: String,
+    /// `nonBlocking` (CC 2.1.347): an action auto mode blocked, docked above
+    /// the composer instead of the modal.
+    pub non_blocking: bool,
     /// The title, or `Claude wants to use {displayName ?? toolName}`,
     /// visualized (CC 2.1.211).
     pub summary: String,
@@ -99,18 +116,41 @@ pub struct PermissionCard {
     /// `Subagent · {agentId}`.
     pub agent_badge: Option<String>,
     pub mcp_badge: Option<McpBadge>,
+    /// Visualized MCP server name for the docked card's `(MCP · {name})` suffix.
+    pub mcp_short_name: Option<String>,
     /// The hook row (CC 2.1.301): `Some(None)` for a hook ask without a
     /// reason, `Some(Some(reason))` with one (visualized).
     pub hook: Option<Option<String>>,
+    /// `autoModeUnchecked` (SDK 0.3.339): auto mode's safety check didn't run.
+    pub auto_mode_unchecked: bool,
+    /// `managedRulesOnly` (CC 2.1.331): managed settings allow only managed
+    /// permission rules, so standing-grant buttons are hidden.
+    pub managed_rules_only: bool,
+    /// `safetyReason` (CC 2.1.329): why a safety check asks (visualized;
+    /// omitted when it only repeats `description`).
+    pub safety_reason: Option<String>,
+    /// `worktreeRemoval` (CC 2.1.336): `Some(None)` for the generic warning,
+    /// `Some(Some(reason))` with the engine's reason (visualized; omitted when
+    /// it only repeats `description`).
+    pub worktree_removal: Option<Option<String>>,
     pub symlink: Option<SymlinkRow>,
+    /// `request.input.command` when a string, visualized (for the docked card).
+    pub command: Option<String>,
+    /// Whether the docked card shows the collapsible "Tool input" disclosure
+    /// (`!command || inputHiddenCount > commandHiddenCount`, CC 2.1.347).
+    pub show_input_disclosure: bool,
     /// The tool input as `JSON.stringify(input, null, 2)`, visualized.
     pub input_text: String,
     /// Hidden characters across every untrusted text the card shows.
     pub hidden_char_count: usize,
     /// `defaultToNo` (SDK 0.3.268): opens on the decline panel.
     pub default_to_no: bool,
-    /// `suppressAlwaysAllowRule`: no standing-grant buttons.
+    /// `suppressAlwaysAllowRule || managedRulesOnly || autoModeUnchecked`:
+    /// no standing-grant buttons.
     pub hide_always_buttons: bool,
+    /// The narrow rule labels from `suggestedRules`, even when `always_rule`
+    /// is hidden (used by the docked card's "Allow for this session" button).
+    pub always_rule_labels: Vec<String>,
     /// The rule preview; `None` when the always buttons are hidden.
     pub always_rule: Option<AlwaysRule>,
     /// The auto-mode tip (CC 2.1.247) shows.
@@ -118,7 +158,7 @@ pub struct PermissionCard {
 }
 
 /// `Contains {n} hidden/bidi character(s), shown below as ‹U+…› — read the
-/// command carefully.` (PermissionPrompt.tsx:250).
+/// command carefully.` (PermissionPrompt.tsx:565).
 pub fn hidden_chars_text(n: usize) -> String {
     format!(
         "Contains {n} hidden/bidi character{}, shown below as \u{2039}U+\u{2026}\u{203A} \u{2014} read the command carefully.",
@@ -126,13 +166,27 @@ pub fn hidden_chars_text(n: usize) -> String {
     )
 }
 
+/// The docked non-blocking card's hidden-character warning
+/// (PermissionPrompt.tsx:352).
+pub fn docked_hidden_chars_text(n: usize) -> String {
+    format!(
+        "Contains {n} hidden/bidi character{}, shown as \u{2039}U+\u{2026}\u{203A} \u{2014} read it carefully.",
+        if n == 1 { "" } else { "s" }
+    )
+}
+
+/// `autoModeUnchecked` banner text (PermissionPrompt.tsx:485).
+pub const AUTO_MODE_UNCHECKED_TEXT: &str =
+    "Auto mode's safety check didn't run. Allowing covers this call only.";
+
 impl PermissionCard {
     /// The card for `request` (the queue's head). `queue_total` is
-    /// `pendingPermissionCount`; `auto_mode_available` is
-    /// `!autoModeDisabled && permissionMode !== "auto"` (ChatSurface.tsx:3124),
+    /// `pendingBlockingPermissionCount`; `auto_mode_available` is
+    /// `!autoModeDisabled && permissionMode !== "auto"` (ChatSurface.tsx),
     /// and the switch callback is always wired there.
     pub fn new(request: &Value, queue_total: Option<usize>, auto_mode_available: bool) -> Self {
         let tool_name = js::to_string(request.get("toolName"));
+        let non_blocking = truthy(request.get("nonBlocking"));
         // `request.title ?? \`Claude wants to use ${displayName ?? toolName}\``.
         let title = match str_field(request, "title") {
             Some(t) => t.to_owned(),
@@ -145,13 +199,21 @@ impl PermissionCard {
             }
         };
         let (summary, summary_n) = visualize_invisible_unicode(&title);
-        let description = str_field(request, "description")
-            .filter(|d| !d.is_empty())
-            .map(visualize_invisible_unicode);
+        let raw_description = str_field(request, "description").filter(|d| !d.is_empty());
+        let description_trimmed = raw_description.map(js::trim);
+        let description = raw_description.map(visualize_invisible_unicode);
         let hook_ask = request.get("hookAsk").filter(|h| js::truthy(h));
         let hook_reason = hook_ask
             .and_then(|h| str_field(h, "reason"))
             .filter(|r| !r.is_empty())
+            .map(visualize_invisible_unicode);
+        let safety_reason = str_field(request, "safetyReason")
+            .filter(|r| !r.is_empty() && Some(js::trim(r)) != description_trimmed)
+            .map(visualize_invisible_unicode);
+        let worktree_removal = request.get("worktreeRemoval").filter(|w| js::truthy(w));
+        let worktree_reason = worktree_removal
+            .and_then(|w| str_field(w, "reason"))
+            .filter(|r| !r.is_empty() && Some(js::trim(r)) != description_trimmed)
             .map(visualize_invisible_unicode);
         let symlink = request
             .get("symlink")
@@ -167,14 +229,29 @@ impl PermissionCard {
         let input = request.get("input").cloned().unwrap_or(Value::Null);
         let (input_text, input_n) =
             visualize_invisible_unicode(&js_string::stringify_pretty(&input));
+        let command_vis = input
+            .get("command")
+            .and_then(Value::as_str)
+            .filter(|c| !c.is_empty())
+            .map(visualize_invisible_unicode);
+        let show_input_disclosure = match &command_vis {
+            None => true,
+            Some((_, cmd_n)) => input_n > *cmd_n,
+        };
         let hidden_char_count = summary_n
             + description.as_ref().map_or(0, |d| d.1)
             + input_n
             + hook_reason.as_ref().map_or(0, |r| r.1)
+            + safety_reason.as_ref().map_or(0, |r| r.1)
+            + worktree_reason.as_ref().map_or(0, |r| r.1)
             + symlink.as_ref().map_or(0, |(_, t)| t.1)
             + mcp_name.as_ref().map_or(0, |n| n.1);
         let default_to_no = truthy(request.get("defaultToNo"));
-        let hide_always_buttons = truthy(request.get("suppressAlwaysAllowRule"));
+        let auto_mode_unchecked = truthy(request.get("autoModeUnchecked"));
+        let managed_rules_only = truthy(request.get("managedRulesOnly"));
+        let hide_always_buttons = truthy(request.get("suppressAlwaysAllowRule"))
+            || managed_rules_only
+            || auto_mode_unchecked;
         let hide_auto_mode_tip = hide_always_buttons || default_to_no;
         let labels: Vec<String> = request
             .get("suggestedRules")
@@ -197,12 +274,18 @@ impl PermissionCard {
             if labels.is_empty() {
                 AlwaysRule::WholeTool(tool_name.clone())
             } else {
-                AlwaysRule::Narrow(labels)
+                AlwaysRule::Narrow(labels.clone())
             }
         });
         let queue = queue_total.filter(|n| *n > 1);
+        let mcp_short_name = mcp.map(|m| {
+            mcp_name
+                .as_ref()
+                .map_or_else(|| js::to_string(m.get("name")), |n| n.0.clone())
+        });
         PermissionCard {
             request_id: js::to_string(request.get("requestId")),
+            non_blocking,
             summary,
             description: description.map(|d| d.0),
             queue_label: queue.map(|n| format!("1 of {n}")),
@@ -214,23 +297,29 @@ impl PermissionCard {
             mcp_badge: mcp.map(|m| McpBadge {
                 text: format!(
                     "MCP \u{00B7} {} ({})",
-                    mcp_name
-                        .as_ref()
-                        .map_or_else(|| js::to_string(m.get("name")), |n| n.0.clone()),
+                    mcp_short_name.as_deref().unwrap_or_default(),
                     js::to_string(m.get("source"))
                 ),
                 sdk: m.get("source").and_then(Value::as_str) == Some("sdk"),
             }),
+            mcp_short_name,
             hook: hook_ask.map(|_| hook_reason.map(|r| r.0)),
+            auto_mode_unchecked,
+            managed_rules_only,
+            safety_reason: safety_reason.map(|r| r.0),
+            worktree_removal: worktree_removal.map(|_| worktree_reason.map(|r| r.0)),
             symlink: symlink.map(|(s, t)| SymlinkRow {
                 target: t.0,
                 outside_working_dirs: truthy(s.get("outsideWorkingDirs")),
                 operation: js::to_string(s.get("operation")),
             }),
+            command: command_vis.map(|(c, _)| c),
+            show_input_disclosure,
             input_text,
             hidden_char_count,
             default_to_no,
             hide_always_buttons,
+            always_rule_labels: labels,
             always_rule,
             auto_mode_tip: tool_name == "Bash" && auto_mode_available && !hide_auto_mode_tip,
             tool_name,
@@ -246,6 +335,26 @@ impl PermissionCard {
         })
     }
 
+    /// The safety-reason row's text (`PermissionPrompt.tsx:498` for modal,
+    /// `:284` for docked).
+    pub fn safety_reason_text(&self) -> Option<String> {
+        self.safety_reason.as_ref().map(|r| {
+            if self.non_blocking {
+                format!("Why: {r}")
+            } else {
+                format!("Why Claude Code is asking: {r}")
+            }
+        })
+    }
+
+    /// The worktree-removal row's text (`PermissionPrompt.tsx:515` / `:294`).
+    pub fn worktree_removal_text(&self) -> Option<String> {
+        self.worktree_removal.as_ref().map(|r| match r {
+            Some(reason) => format!("Remove this worktree? {reason}"),
+            None => "Removing this worktree may discard any work in it.".to_owned(),
+        })
+    }
+
     /// The tool-input toggle's label: `Tool input — {toolName}`.
     pub fn input_toggle_label(&self) -> String {
         format!("Tool input \u{2014} {}", self.tool_name)
@@ -254,6 +363,14 @@ impl PermissionCard {
     /// The buttons the footer offers, in order (the deny panel's two are
     /// [`PermissionForm::show_deny`]'s).
     pub fn buttons(&self, form: &PermissionForm) -> Vec<&'static str> {
+        if self.non_blocking {
+            let mut out = vec!["Allow once"];
+            if !self.hide_always_buttons {
+                out.push("Allow for this session");
+            }
+            out.push("Dismiss");
+            return out;
+        }
         let mut out = vec!["Allow once"];
         if !self.hide_always_buttons {
             out.extend(["Always (session)", "Always (project)", "Always (user)"]);
@@ -352,18 +469,29 @@ pub enum PermissionAction {
     SwitchToAutoAndAllow,
 }
 
-/// The card's Escape (PermissionPrompt.tsx:113): denies, unless it's an
-/// auto-repeat (a held Escape would deny every queued request) or came
-/// within the arm window.
+/// The card's Escape (PermissionPrompt.tsx:165, CC 2.1.327): denies, unless
+/// it's an auto-repeat or came within the arm grace window after recent typing
+/// in a text field.
+pub fn escape_denies_with_typing(
+    repeat: bool,
+    event_ms: f64,
+    armed_at: Option<f64>,
+    last_field_key_at: Option<f64>,
+) -> bool {
+    !repeat && !crate::arm::is_escape_meant_for_field(event_ms, armed_at, last_field_key_at)
+}
+
+/// The card's Escape (CC 2.1.318 form): denies, unless it's an auto-repeat or
+/// came within the arm window.
 pub fn escape_denies(repeat: bool, event_ms: f64, armed_at: Option<f64>) -> bool {
     !repeat && !crate::arm::is_before_prompt_armed(event_ms, armed_at)
 }
 
 /// `defaultToNo` puts focus on "Deny without feedback" when the prompt
-/// appears (PermissionPrompt.tsx:138), unless the user is typing in a
-/// field (CC 2.1.299).
+/// appears (PermissionPrompt.tsx:184), unless the card is docked
+/// (`nonBlocking`, CC 2.1.347) or the user is typing in a field (CC 2.1.299).
 pub fn focuses_decline(card: &PermissionCard, typing_in_field: bool) -> bool {
-    card.default_to_no && !typing_in_field
+    card.default_to_no && !card.non_blocking && !typing_in_field
 }
 
 #[cfg(test)]
@@ -574,5 +702,108 @@ mod tests {
         assert!(!escape_denies(true, 1_000.0, Some(0.0)));
         assert!(!escape_denies(false, 100.0, Some(0.0)));
         assert!(!escape_denies(false, 100.0, None));
+        // CC 2.1.327: deliberate Esc on newly appeared prompt denies without recent typing.
+        assert!(escape_denies_with_typing(false, 100.0, Some(0.0), None));
+        assert!(!escape_denies_with_typing(
+            false,
+            100.0,
+            Some(1_000.0),
+            Some(900.0)
+        ));
+    }
+
+    #[test]
+    fn safety_reason_worktree_removal_auto_mode_unchecked_and_managed_rules_only() {
+        // safetyReason deduped against description, visualized, counted in hidden_char_count.
+        let c = PermissionCard::new(
+            &bash(json!({
+                "description": "Dangerous rm",
+                "safetyReason": "  Dangerous rm  ",
+            })),
+            None,
+            true,
+        );
+        assert_eq!(c.safety_reason, None);
+
+        let c = PermissionCard::new(
+            &bash(json!({
+                "safetyReason": "Writes to /etc\u{200B}/hosts",
+                "worktreeRemoval": { "reason": "2 uncommitted\u{200B} files" },
+                "autoModeUnchecked": true,
+            })),
+            None,
+            true,
+        );
+        assert_eq!(
+            c.safety_reason_text().as_deref(),
+            Some("Why Claude Code is asking: Writes to /etc\u{2039}U+200B\u{203A}/hosts")
+        );
+        assert_eq!(
+            c.worktree_removal_text().as_deref(),
+            Some("Remove this worktree? 2 uncommitted\u{2039}U+200B\u{203A} files")
+        );
+        assert_eq!(c.hidden_char_count, 2);
+        assert!(c.auto_mode_unchecked);
+        assert!(c.hide_always_buttons);
+        assert_eq!(c.always_rule, None);
+        assert!(!c.auto_mode_tip);
+
+        // managedRulesOnly hides Always buttons and auto-mode tip.
+        let c = PermissionCard::new(&bash(json!({ "managedRulesOnly": true })), None, true);
+        assert!(c.managed_rules_only);
+        assert!(c.hide_always_buttons);
+        assert_eq!(c.always_rule, None);
+        assert!(!c.auto_mode_tip);
+        let form = PermissionForm::new(&c);
+        assert_eq!(c.buttons(&form), ["Allow once", "Deny\u{2026}"]);
+    }
+
+    #[test]
+    fn non_blocking_docked_card_properties() {
+        let c = PermissionCard::new(
+            &bash(json!({
+                "nonBlocking": true,
+                "defaultToNo": true,
+                "safetyReason": "Needs review",
+                "input": { "command": "rm -rf tmp", "extra": "ok" },
+            })),
+            None,
+            true,
+        );
+        assert!(c.non_blocking);
+        assert!(!focuses_decline(&c, false));
+        assert_eq!(c.command.as_deref(), Some("rm -rf tmp"));
+        assert!(!c.show_input_disclosure);
+        assert_eq!(c.safety_reason_text().as_deref(), Some("Why: Needs review"));
+        let form = PermissionForm::new(&c);
+        assert_eq!(
+            c.buttons(&form),
+            ["Allow once", "Allow for this session", "Dismiss"]
+        );
+
+        // Hidden char outside command shows input disclosure.
+        let c2 = PermissionCard::new(
+            &bash(json!({
+                "nonBlocking": true,
+                "input": { "command": "echo hi", "cwd": "/tmp\u{200B}" },
+            })),
+            None,
+            false,
+        );
+        assert!(c2.show_input_disclosure);
+        assert_eq!(c2.hidden_char_count, 1);
+
+        // No command -> shows input disclosure.
+        let c3 = PermissionCard::new(
+            &bash(json!({
+                "nonBlocking": true,
+                "toolName": "Edit",
+                "input": { "file_path": "/a.rs" },
+            })),
+            None,
+            false,
+        );
+        assert_eq!(c3.command, None);
+        assert!(c3.show_input_disclosure);
     }
 }

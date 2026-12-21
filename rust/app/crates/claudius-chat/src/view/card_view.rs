@@ -710,7 +710,7 @@ impl TranscriptView {
                 pill_el.into_any_element()
             }
         });
-        let status = self.call_status(t, c);
+        let status = self.call_status(t, c, cx);
         let header = text_px(div(), 12., 16.)
             .flex()
             .w_full()
@@ -751,7 +751,7 @@ impl TranscriptView {
     /// The header's right-hand cluster: badges, then the status. Each
     /// text is static text (ToolCall.tsx:302-380, U22f4), described by its
     /// badge's `title` (U22f4c), which is its tooltip too.
-    fn call_status(&mut self, t: &CallCard, c: &Colors) -> Div {
+    fn call_status(&mut self, t: &CallCard, c: &Colors, cx: &mut Context<Self>) -> Div {
         let muted = h(c.muted);
         let mut d = div().flex().items_center().gap(px(4.)).text_color(muted);
         let k = |part: &str| format!("{}/status:{part}", t.key);
@@ -780,7 +780,10 @@ impl TranscriptView {
                     .tooltip(tip(STAGED_TITLE.into())),
             );
         }
-        if t.detached {
+        let moved_to_bg = t.tool_use_id.as_deref().is_some_and(|id| {
+            self.skill_bg_phase(id) == crate::message_actions::SkillBgPhase::Moved
+        });
+        if t.detached || (moved_to_bg && !matches!(t.status, CallStatus::Running { .. })) {
             d = d.child(
                 badge("sky-500", "sky-300")
                     .id("tool-call-detached-badge")
@@ -797,6 +800,93 @@ impl TranscriptView {
         }
         match t.status {
             CallStatus::Running { since, .. } => {
+                if let Some(desc) = &t.progress_description {
+                    let desc_text = desc.clone();
+                    d = d.child(
+                        text_px(div(), 10., 14.)
+                            .debug_selector(|| "tool-call-progress-description".into())
+                            .max_w(px(220.))
+                            .truncate()
+                            .text_color(muted)
+                            .child(desc_text),
+                    );
+                }
+                if t.can_run_in_background
+                    && self.acts.session.is_some()
+                    && let Some(tool_use_id) = t.tool_use_id.clone()
+                {
+                    use crate::message_actions::SkillBgPhase;
+                    let phase = self.skill_bg_phase(&tool_use_id);
+                    match phase {
+                        SkillBgPhase::Moved => {
+                            d = d.child(
+                                text_px(div(), 10., 14.)
+                                    .debug_selector(|| "tool-call-run-in-background-moved".into())
+                                    .text_color(h(step("sky-300")))
+                                    .child("Moving to background…"),
+                            );
+                        }
+                        SkillBgPhase::Refused | SkillBgPhase::Failed => {
+                            let (label, title) = if phase == SkillBgPhase::Refused {
+                                (
+                                    "Can't run this skill in the background",
+                                    "Claude Code keeps this skill in the conversation (its provider or the skill's `background: false` setting doesn't allow it)",
+                                )
+                            } else {
+                                (
+                                    "Couldn't move to background",
+                                    "The session didn't answer — try again",
+                                )
+                            };
+                            d = d.child(
+                                text_px(div(), 10., 14.)
+                                    .id(sid(format!("bg-refused-{tool_use_id}")))
+                                    .debug_selector(|| "tool-call-run-in-background-refused".into())
+                                    .text_color(h(step("amber-400")))
+                                    .child(label)
+                                    .tooltip(tip(title.into())),
+                            );
+                        }
+                        SkillBgPhase::Idle | SkillBgPhase::Moving => {
+                            let moving = phase == SkillBgPhase::Moving;
+                            let id_click = tool_use_id.clone();
+                            d = d.child(
+                                text_px(div(), 10., 14.)
+                                    .id(sid(format!("bg-btn-{tool_use_id}")))
+                                    .debug_selector(|| "tool-call-run-in-background".into())
+                                    .pressable(AxRole::Button, "Run in background", c.accent)
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(h(c.border))
+                                    .bg(h(c.panel_2))
+                                    .px(px(8.))
+                                    .py(px(2.))
+                                    .text_color(muted)
+                                    .cursor_pointer()
+                                    .when(moving, |el| el.opacity(0.6))
+                                    .hover(|s| s.bg(h(c.panel)).text_color(h(c.foreground)))
+                                    .children(icon(
+                                        if moving { "Loader2" } else { "MoveDownRight" },
+                                        12.,
+                                        muted,
+                                    ))
+                                    .child("Run in background")
+                                    .tooltip(tip(
+                                        "Let this skill keep running in the background while Claude carries on"
+                                            .into(),
+                                    ))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.run_skill_in_background(id_click.clone(), cx);
+                                    }))
+                                    .a11y(),
+                            );
+                        }
+                    }
+                }
                 if let Some(label) = self.elapsed_label(since) {
                     let sel = label.clone();
                     let text =
@@ -828,11 +918,41 @@ impl TranscriptView {
                 });
             }
             CallStatus::Ok => {
-                d = d.child(
-                    div()
-                        .debug_selector(|| "tool-call-ok".into())
-                        .children(icon("CheckCircle2", 14., h(step("emerald-500")))),
-                );
+                if let Some(outcome) = &t.fetch_outcome {
+                    use claudius_client::shared::WebFetchOutcomeKind;
+                    let (color, title) = match outcome.kind {
+                        WebFetchOutcomeKind::Redirect => (
+                            h(step("amber-400")),
+                            "The site answered with a redirect that wasn't followed — the page wasn't fetched",
+                        ),
+                        WebFetchOutcomeKind::HttpError => (
+                            h(step("red-400")),
+                            "The site answered with an HTTP error — the page wasn't fetched",
+                        ),
+                        WebFetchOutcomeKind::NotFetched => {
+                            (h(step("amber-400")), "The page wasn't fetched")
+                        }
+                    };
+                    let label = outcome.label.clone();
+                    d = d.child(
+                        text_px(div(), 10., 14.)
+                            .id(sid(format!("fetch-outcome-{}", t.key)))
+                            .debug_selector(|| "tool-call-fetch-outcome".into())
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .text_color(color)
+                            .children(icon("AlertCircle", 14., color))
+                            .child(self.titled_a11y(&k("fetch"), &label, title, label.clone()))
+                            .tooltip(tip(title.into())),
+                    );
+                } else {
+                    d = d.child(
+                        div()
+                            .debug_selector(|| "tool-call-ok".into())
+                            .children(icon("CheckCircle2", 14., h(step("emerald-500")))),
+                    );
+                }
             }
             CallStatus::Error => {
                 d = d.child(
@@ -975,7 +1095,12 @@ impl TranscriptView {
                             .child("."),
                     ),
                 ),
-            CallMain::Input { editor, json } => {
+            CallMain::Input {
+                editor,
+                text_fields,
+                has_rest_json,
+                json,
+            } => {
                 let head = text_px(div(), 10., 14.)
                     .mb(px(4.))
                     .flex()
@@ -1020,17 +1145,60 @@ impl TranscriptView {
                                 .a11y(),
                         )
                     });
-                section().child(head).child(self.pre(
-                    json,
-                    PreBox::CALL_INPUT,
-                    12.,
-                    h(c.foreground),
-                    "tool-call-input",
-                    row_uuid,
-                    row_occ,
-                    c,
-                    cx,
-                ))
+                let mut sec = section().child(head);
+                for (idx, field) in text_fields.iter().enumerate() {
+                    let scroll_key = format!("{key}/text:{idx}");
+                    let handle = self
+                        .nested_scrolls
+                        .entry(scroll_key.clone())
+                        .or_default()
+                        .clone();
+                    let styled = self.find_styled_text(row_uuid, &field.text, row_occ);
+                    let box_el = thin_scroll_y(
+                        sid(format!("call-text-{scroll_key}")),
+                        div()
+                            .max_h(px(240.))
+                            .p(px(8.))
+                            .rounded(px(4.))
+                            .bg(h(c.panel_2))
+                            .font_family(fonts::MONO)
+                            .text_size(px(12.))
+                            .line_height(px(16.))
+                            .text_color(h(c.foreground))
+                            .whitespace_normal()
+                            .child(styled),
+                    )
+                    .handle(handle);
+                    sec = sec.child(
+                        div()
+                            .debug_selector(|| "tool-call-input-text".into())
+                            .mb(px(8.))
+                            .flex()
+                            .flex_col()
+                            .child(
+                                text_px(div(), 10., 14.)
+                                    .mb(px(4.))
+                                    .font_family(fonts::MONO)
+                                    .text_color(h(c.muted))
+                                    .child(field.label.clone()),
+                            )
+                            .child(box_el),
+                    );
+                }
+                if *has_rest_json {
+                    sec = sec.child(self.pre(
+                        json,
+                        PreBox::CALL_INPUT,
+                        12.,
+                        h(c.foreground),
+                        "tool-call-input",
+                        row_uuid,
+                        row_occ,
+                        c,
+                        cx,
+                    ));
+                }
+                sec
             }
         });
         if let Some(r) = &body.result {
@@ -1492,6 +1660,8 @@ impl TranscriptView {
             .bg(a(c.accent, 5.))
             .flex()
             .flex_col()
+            .min_w_0()
+            .overflow_x_hidden()
             .child(header)
             .children(body)
             .a11y()
@@ -1638,14 +1808,14 @@ impl TranscriptView {
             &w.name,
             row_occ,
         );
-        let header = text_px(div(), 12., 16.)
+        let toggle = text_px(div(), 12., 16.)
             .id(sid(format!("workflow-{}", w.key)))
             .debug_selector(|| "workflow-toggle".into())
             .pressable(AxRole::Button, header_name, c.accent)
             .disclosure(w.open)
             .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
             .flex()
-            .w_full()
+            .flex_1()
             .min_w_0()
             .items_center()
             .gap(px(8.))
@@ -1689,6 +1859,49 @@ impl TranscriptView {
                     }),
             )
             .a11y();
+        let resume_btn = w.resume_draft.as_ref().map(|draft| {
+            let draft_click = draft.clone();
+            let aria = match &w.run_id {
+                Some(id) => format!("Resume workflow run {id}"),
+                None => "Resume workflow".into(),
+            };
+            let accent = h(c.accent);
+            text_px(div(), 10., 14.)
+                .id(sid(format!("workflow-resume-{}", w.key)))
+                .debug_selector(|| "workflow-resume".into())
+                .pressable(AxRole::Button, aria, c.accent)
+                .mr(px(8.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(a(c.accent, 40.))
+                .bg(a(c.accent, 10.))
+                .px(px(6.))
+                .py(px(2.))
+                .text_color(accent)
+                .cursor_pointer()
+                .hover(|s| s.bg(a(c.accent, 20.)))
+                .children(icon("RotateCcw", 12., accent))
+                .child("Resume")
+                .tooltip(tip(
+                    "Ask Claude to resume this run — agents that already finished replay from cache"
+                        .into(),
+                ))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.inject_draft(draft_click.clone(), window, cx);
+                }))
+                .a11y()
+        });
+        let header = div()
+            .flex()
+            .min_w_0()
+            .items_center()
+            .child(toggle)
+            .children(resume_btn);
         // WorkflowBlock.tsx:189-298: the body's texts (U22f4).
         let k = |part: &str| format!("{}/{part}", w.key);
         let body = w.body.as_ref().map(|b| {
@@ -1947,6 +2160,8 @@ impl TranscriptView {
             .bg(a(c.accent, 5.))
             .flex()
             .flex_col()
+            .min_w_0()
+            .overflow_x_hidden()
             .child(header)
             .children(body)
             .a11y()

@@ -62,6 +62,11 @@ pub(super) struct Spin {
     /// `session.tips` as last read.
     raw: Option<Value>,
     session_tips: Vec<Tip>,
+    /// `session.spinnerVerbs` as last read (CC 2.1.332).
+    raw_verbs: Value,
+    pub(super) spinner_verbs: Option<spinner::SpinnerVerbs>,
+    /// Roll in `[0, 1)` for picking the working row's verb (one per turn).
+    verb_roll: f64,
     pub(super) api_retry: Option<ApiRetryState>,
     /// What the spinner rotates through ([`tips::rotation`]).
     pub(super) list: Vec<Tip>,
@@ -82,6 +87,9 @@ impl Default for Spin {
             ctx: TipContext::default(),
             raw: None,
             session_tips: Vec::new(),
+            raw_verbs: Value::Null,
+            spinner_verbs: None,
+            verb_roll: 0.0,
             api_retry: None,
             list: tips::rotation(&[], &TipContext::default()),
             tip: None,
@@ -103,6 +111,11 @@ impl Spin {
             self.session_tips = tips::tips_from_json(self.raw.as_ref());
             changed = true;
         }
+        if self.raw_verbs != state.spinner_verbs {
+            self.raw_verbs = state.spinner_verbs.clone();
+            self.spinner_verbs = spinner::normalize_spinner_verbs(&self.raw_verbs);
+            changed = true;
+        }
         if self.api_retry != state.api_retry {
             self.api_retry = state.api_retry.clone();
             changed = true;
@@ -115,9 +128,17 @@ impl Spin {
     }
 
     /// The line to draw now.
-    pub(super) fn line(&self) -> Option<Line> {
+    pub(super) fn line(&self, now_ms: f64) -> Option<Line> {
         let tip = self.tip.as_ref()?;
-        spinner::line(self.api_retry.as_ref(), &self.list, tip)
+        spinner::line_at(self.api_retry.as_ref(), &self.list, tip, now_ms)
+    }
+
+    /// The working row's label while connected (CC 2.1.332 `spinnerVerbs`).
+    pub(super) fn working_label(&self) -> String {
+        match spinner::pick_spinner_verb(self.spinner_verbs.as_ref(), self.verb_roll) {
+            Some(verb) => format!("{verb}…"),
+            None => "Claude is working…".to_owned(),
+        }
     }
 }
 
@@ -142,6 +163,7 @@ impl TranscriptView {
         self.spin.rng = rng;
         if self.spin.tip.is_some() {
             let roll = (self.spin.rng)();
+            self.spin.verb_roll = roll;
             self.spin.tip = Some(SpinnerTip::new(self.spin.list.len(), roll));
         }
     }
@@ -157,7 +179,12 @@ impl TranscriptView {
 
     /// The working row's tip line, while it shows.
     pub fn tip_line(&self) -> Option<Line> {
-        self.spin.line()
+        self.spin.line(self.clock_ms())
+    }
+
+    /// The working row's label while connected (CC 2.1.332 `spinnerVerbs`).
+    pub fn working_label(&self) -> String {
+        self.spin.working_label()
     }
 
     /// Whether the rotation's timer runs.
@@ -182,6 +209,7 @@ impl TranscriptView {
         match (working, self.spin.tip.is_some()) {
             (true, false) => {
                 let roll = (self.spin.rng)();
+                self.spin.verb_roll = roll;
                 self.spin.tip = Some(SpinnerTip::new(self.spin.list.len(), roll));
             }
             (false, true) => self.spin.tip = None,
@@ -256,7 +284,7 @@ impl TranscriptView {
     pub fn run_tip_command(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
         if let Some(Line::Tip {
             command: Some(c), ..
-        }) = self.spin.line()
+        }) = self.spin.line(self.clock_ms())
         {
             self.row_action(RowAction::RunCommand(c), window, cx);
         }
@@ -312,7 +340,7 @@ impl TranscriptView {
         let (lead, label) = if disconnected {
             (
                 icon("WifiOff", 14., h(step("amber-300"))).map(IntoElement::into_any_element),
-                "Disconnected — reconnecting…",
+                "Disconnected — reconnecting…".to_owned(),
             )
         } else {
             (
@@ -324,18 +352,18 @@ impl TranscriptView {
                     "working-row-spinner",
                     &self.frames,
                 )),
-                "Claude is working…",
+                self.spin.working_label(),
             )
         };
         // The `<span>`'s text (U22f4a).
         let label = self.text_a11y(
             "working/label",
-            label,
+            &label,
             TextShape::Text,
             div()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(a(c.foreground, 80.))
-                .child(label),
+                .child(label.clone()),
         );
         let head = div()
             .debug_selector(move || {
@@ -357,7 +385,11 @@ impl TranscriptView {
             .gap(px(4.))
             .text_color(h(c.muted))
             .child(head)
-            .children(self.spin.line().map(|l| self.tip_line_el(l, c, cx)))
+            .children(
+                self.spin
+                    .line(self.clock_ms())
+                    .map(|l| self.tip_line_el(l, c, cx)),
+            )
     }
 
     /// `SpinnerTip`'s line (`flex min-w-0 items-center gap-1.5

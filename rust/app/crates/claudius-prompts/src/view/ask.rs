@@ -6,9 +6,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, BoxShadow, ClipboardEntry, ClipboardItem, Context, Div,
     Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, Modifiers, MouseMoveEvent,
-    ParentElement as _, Render, ScrollEvent, ScrollHandle, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, hsla, point, px,
+    InteractiveElement as _, IntoElement, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent,
+    MouseMoveEvent, ParentElement as _, Render, ScrollEvent, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, hsla, point, px,
 };
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
@@ -19,9 +19,10 @@ use claudius_theme::chat::ChatSize;
 
 use super::preview::HtmlPreview;
 use super::style::{Colors, Look, a, button, caps, clickable, h, icon, step, tint, white};
+use crate::arm::should_dismiss_on_backdrop_click;
 use crate::ask::{
-    AskAnswer, AskForm, AskKey, AskMode, AskQuestion, AskStep, DroppedFile, PreviewContent,
-    RightPane, session_chip,
+    ArrowOut, AskAnswer, AskForm, AskKey, AskMode, AskQuestion, AskStep, DroppedFile,
+    PreviewContent, RightPane, arrow_out_of_other, is_rtl_text, session_chip, type_on_option_char,
 };
 
 /// The preview pane's padding (`p-4`).
@@ -39,6 +40,13 @@ pub enum AskEvent {
     Dismiss,
 }
 
+/// Which row a pointer last pressed (CC 2.1.339 `pointerRowRef`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OptionRow {
+    Option(usize),
+    Other,
+}
+
 pub struct AskView {
     pub(crate) form: AskForm,
     mode: AskMode,
@@ -53,6 +61,18 @@ pub struct AskView {
     other_for: Option<usize>,
     /// The `focus_other` bump last acted on.
     focused_gen: u64,
+    /// Per-option tab-stop focus handles (for arrow-key focus sync & typing-on-option).
+    option_handles: Vec<FocusHandle>,
+    /// Tab-stop focus handle for the "Other" row button.
+    other_button: FocusHandle,
+    /// CC 2.1.337 — inline Escape from Other leaves the field for the Other row;
+    /// the next activation of Other resumes the field instead of toggling it off.
+    resume_other: bool,
+    /// CC 2.1.339 — row last pressed by a pointer (so typing meant for the
+    /// composer after clicking an inline option doesn't hijack it).
+    pointer_row: Option<OptionRow>,
+    /// CC 2.1.330 — whether the current pointer press started on the modal backdrop.
+    backdrop_press: bool,
     /// The focused option's HTML preview, parsed (U08b); kept while another
     /// kind of preview shows.
     html_preview: Option<HtmlPreview>,
@@ -91,6 +111,10 @@ impl AskView {
         colors: Colors,
         cx: &mut Context<Self>,
     ) -> Self {
+        let opt_count = questions.first().map_or(0, |q| q.options.len());
+        let option_handles = (0..opt_count)
+            .map(|_| cx.focus_handle().tab_stop(true))
+            .collect();
         AskView {
             form: AskForm::new(request_id, questions),
             mode,
@@ -103,6 +127,11 @@ impl AskView {
             other: None,
             other_for: None,
             focused_gen: 0,
+            option_handles,
+            other_button: cx.focus_handle().tab_stop(true),
+            resume_other: false,
+            pointer_row: None,
+            backdrop_press: false,
             html_preview: None,
             preview_scroll: ScrollHandle::new(),
             preview_text_scroll: ScrollHandle::new(),
@@ -163,6 +192,29 @@ impl AskView {
             .is_some_and(|o| o.focus_handle(cx).is_focused(window))
     }
 
+    /// The "Other" row button's focus handle.
+    pub fn other_button_handle(&self) -> &FocusHandle {
+        &self.other_button
+    }
+
+    /// An option row's focus handle (if created).
+    pub fn option_handle(&self, i: usize) -> Option<&FocusHandle> {
+        self.option_handles.get(i)
+    }
+
+    fn sync_option_handles(&mut self, cx: &mut Context<Self>) {
+        let need = self.form.question().map_or(0, |q| q.options.len());
+        while self.option_handles.len() < need {
+            self.option_handles.push(cx.focus_handle().tab_stop(true));
+        }
+    }
+
+    fn focus_highlighted_option(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(h) = self.option_handles.get(self.form.focused_option) {
+            window.focus(h, cx);
+        }
+    }
+
     fn step(&mut self, step: AskStep, cx: &mut Context<Self>) {
         match step {
             AskStep::Stay => {}
@@ -184,6 +236,103 @@ impl AskView {
         handled
     }
 
+    /// Window-aware modal keyboard handler (CC 2.1.330): moves real focus with
+    /// the highlight, lets ArrowUp/ArrowDown leave the "Other" textarea at its
+    /// edges, steps Up from the Other row to the last option, and preserves
+    /// Enter's button meaning when focus is on a non-option control.
+    pub fn key_in_window(
+        &mut self,
+        key: AskKey,
+        in_field: bool,
+        modified_for_arrow: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.mode != AskMode::Modal {
+            return false;
+        }
+        self.sync_option_handles(cx);
+        if key == AskKey::Escape {
+            self.step(AskStep::Dismiss, cx);
+            return true;
+        }
+        if in_field {
+            // CC 2.1.330 — ArrowUp/ArrowDown from the edge of Other's textarea
+            // returns to the option list.
+            if let Some(other) = &self.other
+                && other.focus_handle(cx).is_focused(window)
+            {
+                let arrow_key = match key {
+                    AskKey::Up => Some("up"),
+                    AskKey::Down => Some("down"),
+                    _ => None,
+                };
+                if let Some(ak) = arrow_key {
+                    let state = other.read(cx);
+                    let value = state.value();
+                    let range = state.selected_range();
+                    if let Some(out) = arrow_out_of_other(
+                        ak,
+                        modified_for_arrow,
+                        value.as_ref(),
+                        Some(range.start),
+                        Some(range.end),
+                    ) {
+                        let n = self.form.question().map_or(0, |q| q.options.len());
+                        if n > 0 {
+                            self.pointer_row = None;
+                            self.form.focused_option = match out {
+                                ArrowOut::Up => n - 1,
+                                ArrowOut::Down => 0,
+                            };
+                            self.focus_highlighted_option(window, cx);
+                            cx.notify();
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+        let n = self.form.question().map_or(0, |q| q.options.len());
+        match key {
+            AskKey::Up | AskKey::Down => {
+                self.pointer_row = None;
+                let from = if self.other_button.is_focused(window) {
+                    n
+                } else {
+                    self.form.focused_option
+                };
+                let next = if key == AskKey::Down {
+                    (from + 1).min(n.saturating_sub(1))
+                } else {
+                    from.saturating_sub(1)
+                };
+                self.form.focused_option = next;
+                self.focus_highlighted_option(window, cx);
+                cx.notify();
+                true
+            }
+            AskKey::Digit(_) => {
+                let step = self.form.key(key, false);
+                self.focus_highlighted_option(window, cx);
+                self.step(step, cx);
+                true
+            }
+            AskKey::Enter => {
+                let on_other_control = self.other_button.is_focused(window);
+                let step = self.form.key_with_control(key, false, on_other_control);
+                self.step(step, cx);
+                true
+            }
+            _ => {
+                let step = self.form.key(key, false);
+                self.step(step, cx);
+                true
+            }
+        }
+    }
+
     pub fn pick(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(label) = self
             .form
@@ -201,6 +350,23 @@ impl AskView {
     pub fn pick_other(&mut self, cx: &mut Context<Self>) {
         self.form.pick_other();
         cx.notify();
+    }
+
+    fn pick_other_in_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // CC 2.1.337 — back into the field after an Escape, not a toggle-off
+        // that would throw the typed answer away.
+        if self.resume_other {
+            self.resume_other = false;
+            if self.form.working().show_other
+                && let Some(other) = &self.other
+            {
+                let handle = other.focus_handle(cx);
+                window.focus(&handle, cx);
+                cx.notify();
+                return;
+            }
+        }
+        self.pick_other(cx);
     }
 
     pub fn set_active(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -285,13 +451,56 @@ impl AskView {
     /// inside it (the "Other" box) takes its `Paste` binding first. The
     /// key goes on to the window's listeners: the browser's paste is an
     /// event of its own, and the keydown still bubbles.
-    fn on_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &e.keystroke;
         if ks.key == "v"
             && ks.modifiers == Modifiers::secondary_key(cx)
             && let Some(item) = cx.read_from_clipboard()
         {
             self.paste_item(&item, cx);
+            return;
+        }
+        // CC 2.1.337 — inline Escape inside the Other textarea leaves the field
+        // for the Other row, keeping what was typed.
+        if self.mode == AskMode::Inline && ks.key == "escape" && self.other_focused(window, cx) {
+            self.resume_other = true;
+            window.focus(&self.other_button, cx);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        // CC 2.1.339 — moving with Tab or Arrow clears pointerRowRef.
+        if ks.key == "tab" || matches!(ks.key.as_str(), "up" | "down" | "left" | "right") {
+            self.pointer_row = None;
+            return;
+        }
+        // CC 2.1.339 — typing a printable non-space, non-digit key on a
+        // keyboard-focused option row (or the Other row) starts answering in
+        // Other.
+        if self.other_focused(window, cx) {
+            return;
+        }
+        let focused_row = if self.other_button.is_focused(window) {
+            Some(OptionRow::Other)
+        } else {
+            self.option_handles
+                .iter()
+                .position(|h| h.is_focused(window))
+                .map(OptionRow::Option)
+        };
+        let Some(row) = focused_row else {
+            return;
+        };
+        if self.pointer_row == Some(row) {
+            return;
+        }
+        let m = ks.modifiers;
+        let modified = m.control || m.alt || m.platform || m.function;
+        let key_str = ks.key_char.as_deref().unwrap_or(ks.key.as_str());
+        if let Some(ch) = type_on_option_char(key_str, modified) {
+            self.resume_other = false;
+            self.append_to_other(ch, cx);
+            cx.stop_propagation();
         }
     }
 
@@ -310,6 +519,9 @@ impl AskView {
                         .placeholder("Type your answer\u{2026}")
                 });
                 let sub = cx.subscribe(&o, |this: &mut Self, o, e: &InputEvent, cx| match e {
+                    InputEvent::Focus => {
+                        this.resume_other = false;
+                    }
                     InputEvent::Change => {
                         let v = o.read(cx).value().to_string();
                         if this.form.working().custom != v {
@@ -540,6 +752,7 @@ impl AskView {
                     .line_height(px(15.))
                     .font_weight(FontWeight::MEDIUM)
                     .mb(px(4.))
+                    .when(is_rtl_text(&q.header), |d| d.text_right())
                     .debug_selector(|| "ask-question-header".into()),
             );
         }
@@ -549,6 +762,7 @@ impl AskView {
                 .text_size(px(14.))
                 .line_height(px(19.25))
                 .font_weight(FontWeight::MEDIUM)
+                .when(is_rtl_text(&q.question), |d| d.text_right())
                 .child(q.question.clone()),
         );
         if let Some((hint, count)) = self.form.multi_hint() {
@@ -584,6 +798,7 @@ impl AskView {
             } else {
                 Role::RadioButton
             };
+            let opt_handle = self.option_handles.get(i).cloned();
             list = list.child(
                 clickable(format!("ask-option-{i}"))
                     .mb(px(4.))
@@ -607,6 +822,7 @@ impl AskView {
                                     .text_size(px(14.))
                                     .line_height(px(20.))
                                     .truncate()
+                                    .when(is_rtl_text(&opt.label), |d| d.text_right())
                                     .child(opt.label.clone()),
                             )
                             .when(!opt.description.is_empty(), |d| {
@@ -619,6 +835,7 @@ impl AskView {
                                         .text_size(px(11.))
                                         .line_height(px(15.125))
                                         .text_color(h(c.muted))
+                                        .when(is_rtl_text(&opt.description), |d| d.text_right())
                                         .child(opt.description.clone()),
                                 )
                             }),
@@ -651,7 +868,14 @@ impl AskView {
                             cx.notify();
                         }
                     }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, _| {
+                            this.pointer_row = Some(OptionRow::Option(i));
+                        }),
+                    )
                     .pressable(role, opt.label.clone(), c.accent)
+                    .when_some(opt_handle, |d, fh| d.track_focus(&fh))
                     .toggle(selected)
                     .on_click(cx.listener(move |this, _, _, cx| this.pick(i, cx)))
                     .a11y(),
@@ -701,9 +925,16 @@ impl AskView {
                                 .child("Provide your own answer"),
                         ),
                 )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, _| {
+                        this.pointer_row = Some(OptionRow::Other);
+                    }),
+                )
                 .pressable(other_role, "Other", c.accent)
+                .track_focus(&self.other_button)
                 .toggle(w.show_other)
-                .on_click(cx.listener(|this, _, _, cx| this.pick_other(cx)))
+                .on_click(cx.listener(|this, _, window, cx| this.pick_other_in_window(window, cx)))
                 .a11y(),
         );
         // The field under "Other" when the right pane holds a preview.
@@ -949,6 +1180,7 @@ impl Render for AskView {
         let Some(q) = self.form.question().cloned() else {
             return div().into_any_element();
         };
+        self.sync_option_handles(cx);
         self.sync_other(window, cx);
         self.sync_preview(window, cx);
         let c = self.colors;
@@ -1048,7 +1280,12 @@ impl Render for AskView {
                 .child(div().mx_auto().w_full().max_w(col).child(card))
                 .into_any_element();
         }
-        // The modal: a click on the dimmed area dismisses.
+        // The modal: a click on the dimmed area dismisses ONLY when the press
+        // also started on the backdrop itself (CC 2.1.330 — dragging a text
+        // selection out of the panel onto the backdrop must not close it).
+        // Capture-phase listeners run top-down (`ask-backdrop` -> `ask-modal`),
+        // so a press inside `ask-modal` resets `backdrop_press` to `false`
+        // without stopping propagation to text selection or inputs inside it.
         div()
             .id("ask-backdrop")
             .debug_selector(|| "ask-backdrop".into())
@@ -1062,7 +1299,15 @@ impl Render for AskView {
             .p(px(16.))
             .bg(gpui_kit::black().opacity(0.6))
             .occlude()
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(AskEvent::Dismiss)))
+            .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, _| {
+                this.backdrop_press = true;
+            }))
+            .on_click(cx.listener(|this, _, _, cx| {
+                let started = std::mem::take(&mut this.backdrop_press);
+                if should_dismiss_on_backdrop_click(started, true) {
+                    cx.emit(AskEvent::Dismiss);
+                }
+            }))
             // `onDrop` on the modal's root, the dimmed area included
             // (AskUserQuestionPrompt.tsx:325): the backdrop sits over the
             // chat, so a drop here never reaches the chat's drop zone.
@@ -1075,7 +1320,9 @@ impl Render for AskView {
                     .w_full()
                     .flex()
                     .justify_center()
-                    // Clicks on the card stay on the card.
+                    .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, _| {
+                        this.backdrop_press = false;
+                    }))
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(card),
             )

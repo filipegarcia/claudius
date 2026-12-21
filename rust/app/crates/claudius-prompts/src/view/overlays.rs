@@ -13,7 +13,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use claudius_gpui_theme::ThemeName;
+use claudius_a11y::{Announcer, Politeness};
+use claudius_gpui_theme::{ThemeName, density};
 use futures::StreamExt as _;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::{
@@ -28,14 +29,14 @@ use super::elicitation::{ElicitationEvent, ElicitationView};
 use super::permission::{PermissionEvent, PermissionView};
 use super::plan::{PlanEvent, PlanView};
 use super::style::{Colors, h};
+use crate::announce::WaitingPromptTracker;
+use crate::arm::PromptArmTracker;
 use crate::ask::{
-    AskKey, AskMode, Reopen, ResurrectedAsk, answers_json, format_ask_as_prompt, questions_of,
-    reopen_ask,
+    AskKey, AskMode, Reopen, ResurrectedAsk, answer_digit_index, answers_json,
+    format_ask_as_prompt, questions_of, reopen_ask,
 };
-use crate::elicitation::{ElicitationCard, ElicitationDecision, elicitation_shows, escape_cancels};
-use crate::permission::{
-    Decision, PermissionAction, PermissionCard, escape_denies, focuses_decline,
-};
+use crate::elicitation::{ElicitationCard, ElicitationDecision, elicitation_shows};
+use crate::permission::{Decision, PermissionAction, PermissionCard, focuses_decline};
 use crate::plan::PendingPlan;
 use crate::target::{PromptState, PromptTarget};
 use claudius_theme::chat::ChatSize;
@@ -97,6 +98,13 @@ pub struct PromptOverlays {
     toast_task: Option<Task<()>>,
     /// When each shown request armed (ms on the executor's clock).
     armed: Vec<(String, f64)>,
+    /// CC 2.1.327 — tracks recent field keystrokes so deliberate Esc denies
+    /// a newly appeared prompt while mid-typing Esc is still held back.
+    arm_tracker: PromptArmTracker,
+    /// CC 2.1.337 — screen-reader live region announcing waiting prompts on
+    /// arrival and on return to the session.
+    waiting_tracker: WaitingPromptTracker,
+    announcer: Entity<Announcer>,
     epoch: Instant,
     /// A `defaultToNo` permission card waiting to take focus.
     focus_decline: bool,
@@ -128,6 +136,7 @@ pub struct PromptOverlays {
 impl PromptOverlays {
     pub fn new(target: Arc<dyn PromptTarget>, theme: ThemeName, cx: &mut Context<Self>) -> Self {
         let listen = listen(&target, cx, Self::sync);
+        let announcer = cx.new(|_| Announcer::new("prompt-waiting-announcer", Politeness::Polite));
         let mut this = PromptOverlays {
             target,
             colors: Colors::of(theme),
@@ -141,6 +150,9 @@ impl PromptOverlays {
             toast: None,
             toast_task: None,
             armed: Vec::new(),
+            arm_tracker: PromptArmTracker::new(),
+            waiting_tracker: WaitingPromptTracker::new(),
+            announcer,
             epoch: cx.background_executor().now(),
             focus_decline: false,
             focus_ask: false,
@@ -233,6 +245,7 @@ impl PromptOverlays {
                 )
             })
             .or_else(|| area(self.plan.as_ref()?.read(cx).editor(), window, cx))
+            .or_else(|| area(self.plan.as_ref()?.read(cx).feedback_input(), window, cx))
             .or_else(|| {
                 area(
                     self.permission.as_ref()?.read(cx).feedback_input(),
@@ -278,6 +291,28 @@ impl PromptOverlays {
     /// The links opened so far.
     pub fn opened(&self) -> &[String] {
         &self.opened
+    }
+
+    /// The polite live-region announcer for waiting prompts (CC 2.1.337).
+    pub fn announcer(&self) -> &Entity<Announcer> {
+        &self.announcer
+    }
+
+    /// Re-announces the session's waiting prompt when returning to the session
+    /// or window (`ChatSurface.tsx:2449-2475`, CC 2.1.337).
+    pub fn announce_waiting_on_return(&mut self, cx: &mut Context<Self>) {
+        self.waiting_tracker.reset();
+        if let Some(ann) = self.waiting_tracker.check(&self.state) {
+            self.announcer
+                .update(cx, |a, cx| a.announce(ann.message, cx));
+        }
+    }
+
+    /// Records a pointer press while a prompt is open (`notePointerdown`,
+    /// CC 2.1.327), clearing earlier typing evidence.
+    pub fn note_pointer_down(&mut self) {
+        let open = usize::from(self.permission.is_some()) + usize::from(self.elicitation.is_some());
+        self.arm_tracker.note_pointer_down(open);
     }
 
     fn now_ms(&self, cx: &App) -> f64 {
@@ -383,14 +418,19 @@ impl PromptOverlays {
         }
 
         // The plan overlay, unkeyed while a plan is pending.
+        let auto_mode_available = !self.target.auto_mode_disabled();
         match PendingPlan::from_state(&state.plan) {
             Some(plan) => match &self.plan {
-                Some(v) => v.update(cx, |v, cx| v.refresh(plan, cx)),
+                Some(v) => v.update(cx, |v, cx| {
+                    v.set_auto_mode_available(auto_mode_available, cx);
+                    v.refresh(plan, cx);
+                }),
                 None => {
                     let size = self.chat_size;
                     let v = cx.new(|cx| {
                         let mut v = PlanView::new(plan, colors);
                         v.set_chat_size(size, cx);
+                        v.set_auto_mode_available(auto_mode_available, cx);
                         v
                     });
                     let sub = cx.subscribe(&v, |this: &mut Self, _, e: &PlanEvent, cx| {
@@ -420,6 +460,12 @@ impl PromptOverlays {
             live.push(format!("elicitation:{}", v.read(cx).card.request_id));
         }
         self.armed.retain(|(id, _)| live.contains(id));
+
+        // CC 2.1.337 — announce a waiting prompt on arrival or session change.
+        if let Some(ann) = self.waiting_tracker.check(&state) {
+            self.announcer
+                .update(cx, |a, cx| a.announce(ann.message, cx));
+        }
 
         self.state = state;
         self.sync_resurrected(cx);
@@ -550,6 +596,13 @@ impl PromptOverlays {
         let m = ks.modifiers;
         let plain = !(m.control || m.alt || m.platform || m.function);
         let now = self.now_ms(cx);
+        let in_field = self.focused_field(window, cx).is_some();
+        let open_prompts =
+            usize::from(self.permission.is_some()) + usize::from(self.elicitation.is_some());
+        // CC 2.1.327 — record typing in a text field (ignoring modifiers and
+        // Escape while a prompt is open) so only a post-typing Esc is held back.
+        self.arm_tracker
+            .note_field_keydown(&ks.key, in_field, open_prompts, now);
         let mut handled = false;
         if ks.key == "escape" {
             if let Some(v) = self.plan.clone() {
@@ -557,40 +610,42 @@ impl PromptOverlays {
             }
             if let Some(v) = self.permission.clone() {
                 let id = v.read(cx).card.request_id.clone();
-                if escape_denies(event.is_held, now, self.armed_at(&id)) {
+                if !event.is_held
+                    && !self
+                        .arm_tracker
+                        .should_ignore_escape(now, self.armed_at(&id))
+                {
                     v.update(cx, |v, cx| v.resolve(Decision::Deny(None), cx));
                     handled = true;
                 }
             }
             if let Some(v) = self.elicitation.clone() {
                 let id = v.read(cx).card.request_id.clone();
-                if escape_cancels(
-                    event.is_held,
-                    now,
-                    self.armed_at(&format!("elicitation:{id}")),
-                ) {
+                let armed_at = self.armed_at(&format!("elicitation:{id}"));
+                if !event.is_held && !self.arm_tracker.should_ignore_escape(now, armed_at) {
                     v.update(cx, |v, cx| v.resolve(ElicitationDecision::Cancel, cx));
                     handled = true;
                 }
             }
         }
         if let Some(v) = self.resurrected_view.clone() {
+            let opt_count = v.read(cx).form().question().map_or(0, |q| q.options.len());
+            let digit_key = ks.key_char.as_deref().unwrap_or(ks.key.as_str());
+            let digit_modified = m.control || m.alt || m.platform;
+            let arrow_modified = m.shift || m.alt || m.control || m.platform;
             let key = match ks.key.as_str() {
                 "escape" => Some(AskKey::Escape),
-                "down" if plain => Some(AskKey::Down),
-                "up" if plain => Some(AskKey::Up),
+                "down" if plain || in_field => Some(AskKey::Down),
+                "up" if plain || in_field => Some(AskKey::Up),
                 "enter" if plain && !m.shift => Some(AskKey::Enter),
                 "tab" if plain && !m.shift => Some(AskKey::Tab),
-                k if plain && k.len() == 1 && k.as_bytes()[0].is_ascii_digit() && k != "0" => {
-                    Some(AskKey::Digit(k.as_bytes()[0] - b'0'))
-                }
-                _ => None,
+                _ => answer_digit_index(digit_key, digit_modified, opt_count)
+                    .map(|idx| AskKey::Digit((idx + 1) as u8)),
             };
             if let Some(key) = key {
-                // `inField` (AskUserQuestionPrompt.tsx:268): any text
-                // field, its own "Other" or another.
-                let in_field = self.focused_field(window, cx).is_some();
-                let taken = v.update(cx, |v, cx| v.key(key, in_field, cx));
+                let taken = v.update(cx, |v, cx| {
+                    v.key_in_window(key, in_field, arrow_modified, window, cx)
+                });
                 self.enter_taken = taken && key == AskKey::Enter;
                 handled |= taken;
             }
@@ -640,7 +695,9 @@ impl Render for PromptOverlays {
             window.focus(&self.focus, cx);
         }
         let c = self.colors;
-        let mut root = div().debug_selector(|| "prompt-overlays".into());
+        let mut root = div()
+            .debug_selector(|| "prompt-overlays".into())
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.note_pointer_down()));
         if !self.split_ask {
             // Before the focused option's own release listener: see
             // `enter_taken`.
@@ -657,6 +714,7 @@ impl Render for PromptOverlays {
             .top_0()
             .left_0()
             .size_full()
+            .child(self.announcer.clone())
             .children(self.plan.clone())
             .children(self.permission.clone())
             .children(self.elicitation.clone())
@@ -853,5 +911,107 @@ impl InlineAsk {
 impl Render for InlineAsk {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div().w_full().children(self.view.clone())
+    }
+}
+
+/// The docked non-blocking auto-mode permission card above the composer
+/// (`pendingNonBlockingPermission`, CC 2.1.347): never takes focus, never
+/// binds Escape, and never blocks modal elicitation or message dispatch.
+pub struct DockedPermission {
+    target: Arc<dyn PromptTarget>,
+    colors: Colors,
+    chat_size: ChatSize,
+    view: Option<Entity<PermissionView>>,
+    _sub: Option<Subscription>,
+    _listen: Task<()>,
+}
+
+impl DockedPermission {
+    pub fn new(target: Arc<dyn PromptTarget>, theme: ThemeName, cx: &mut Context<Self>) -> Self {
+        let listen = listen(&target, cx, Self::sync);
+        let mut this = DockedPermission {
+            target,
+            colors: Colors::of(theme),
+            chat_size: ChatSize::default(),
+            view: None,
+            _sub: None,
+            _listen: listen,
+        };
+        this.sync(cx);
+        this
+    }
+
+    pub fn view(&self) -> Option<&Entity<PermissionView>> {
+        self.view.as_ref()
+    }
+
+    pub fn set_chat_size(&mut self, size: ChatSize, cx: &mut Context<Self>) {
+        if self.chat_size != size {
+            self.chat_size = size;
+            cx.notify();
+        }
+    }
+
+    pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
+        self.colors = Colors::of(theme);
+        let colors = self.colors;
+        if let Some(v) = &self.view {
+            v.update(cx, |v, _| v.set_colors(colors));
+        }
+        cx.notify();
+    }
+
+    fn sync(&mut self, cx: &mut Context<Self>) {
+        let state = PromptState::read(&*self.target);
+        let Some(ref req) = state.non_blocking_permission else {
+            self.view = None;
+            self._sub = None;
+            cx.notify();
+            return;
+        };
+        let card = PermissionCard::new(
+            req,
+            None,
+            state.auto_mode_available(self.target.auto_mode_disabled()),
+        );
+        let same = self
+            .view
+            .as_ref()
+            .is_some_and(|v| v.read(cx).card.request_id == card.request_id);
+        if same {
+            let v = self.view.clone().expect("checked");
+            v.update(cx, |v, cx| v.refresh(card, cx));
+            return;
+        }
+        let colors = self.colors;
+        let v = cx.new(|cx| PermissionView::new(card, colors, cx));
+        let sub = cx.subscribe(&v, |this: &mut Self, v, e: &PermissionEvent, cx| {
+            let id = v.read(cx).card.request_id.clone();
+            let PermissionEvent::Act(PermissionAction::Resolve(d)) = e.clone() else {
+                return;
+            };
+            let decision = d.to_json();
+            this.target.act(Box::new(move |s, env| {
+                s.resolve_permission(&id, &decision, env)
+            }));
+        });
+        self.view = Some(v);
+        self._sub = Some(sub);
+        cx.notify();
+    }
+}
+
+impl Render for DockedPermission {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let Some(view) = self.view.clone() else {
+            return div();
+        };
+        let (col, _) = density::chat_column(window.viewport_size().width, self.chat_size);
+        div()
+            .debug_selector(|| "permission-nonblocking-dock".into())
+            .w_full()
+            .px(px(16.))
+            .mb(px(8.))
+            .child(div().mx_auto().w_full().max_w(col).child(view))
     }
 }

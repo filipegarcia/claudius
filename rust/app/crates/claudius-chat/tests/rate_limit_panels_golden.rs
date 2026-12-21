@@ -83,6 +83,9 @@ fn the_hit_panel_shows_the_ts_lines() {
         let p = rate_limit::hit_panel(&hit, a[1].as_f64().unwrap(), a[2].as_bool().unwrap(), utc);
         let title = match &p.title {
             HitTitle::NeedsCredits(t) => json!({"needsCredits": true, "text": t, "resets": null}),
+            HitTitle::CreditsExhausted => {
+                json!({"needsCredits": false, "text": "Out of usage credits", "resets": null})
+            }
             HitTitle::Limit { text, reset_clock } => json!({
                 "needsCredits": false,
                 "text": text,

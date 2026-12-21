@@ -295,6 +295,17 @@ pub struct CallCard {
     pub answer: Option<AnswerPill>,
     /// The paperclip badge (an `mcp_task`'s returned files).
     pub resource_count: Option<usize>,
+    /// The tool_use id for top-level calls (CC 2.1.337: "Run in background"
+    /// targets this call).
+    pub tool_use_id: Option<String>,
+    /// CC 2.1.337 — running top-level Skill row while session is busy and
+    /// connected offers "Run in background".
+    pub can_run_in_background: bool,
+    /// SDK 0.3.333 — live `tool_progress` description while running.
+    pub progress_description: Option<String>,
+    /// CC 2.1.332 — WebFetch redirect / HTTP error / not-fetched outcome
+    /// (shown instead of the green check on non-error WebFetch results).
+    pub fetch_outcome: Option<claudius_client::shared::WebFetchOutcome>,
     pub staged: bool,
     pub detached: bool,
     pub status: CallStatus,
@@ -466,8 +477,13 @@ pub enum CallMain {
     /// "drafted report", with the `/feedback` note.
     Feedback(MdText),
     /// "input": `JSON.stringify(input, null, 2)`, and "Open" for a file.
+    /// CC 2.1.327: Edit / MultiEdit / Write / NotebookEdit extract their file
+    /// text into `text_fields` (plain text, searchable by transcript find)
+    /// and leave only remaining keys in `json` (shown when `has_rest_json`).
     Input {
         editor: Option<EditorLink>,
+        text_fields: Vec<tool_text::ToolInputTextField>,
+        has_rest_json: bool,
         json: PreText,
     },
 }
@@ -621,6 +637,11 @@ pub struct WorkflowCard {
     pub status: String,
     pub chip: Chip,
     pub stats: Option<String>,
+    /// CC 2.1.345 — local run id parsed from JSON or text launch ack.
+    pub run_id: Option<String>,
+    /// CC 2.1.345 — composer draft prefilled by the Resume button on
+    /// failed/stopped/killed local runs.
+    pub resume_draft: Option<String>,
     pub body: Option<WorkflowBody>,
 }
 
@@ -849,6 +870,8 @@ pub(crate) fn card(
             // `isMcpTask`: only an `mcp_task` joins its status and files.
             let mcp = task.filter(|t| t.task_type.as_deref() == Some("mcp_task"));
             let call = Call {
+                id,
+                top_level: true,
                 name,
                 input,
                 result,
@@ -990,6 +1013,8 @@ fn fold_tokens(
 
 /// The inputs of one `ToolCall` (its props).
 pub(crate) struct Call<'a> {
+    pub id: &'a str,
+    pub top_level: bool,
     pub name: &'a str,
     pub input: &'a Value,
     pub result: Option<&'a ToolResult>,
@@ -1006,7 +1031,15 @@ pub(crate) struct Call<'a> {
 /// `ToolCall`'s render, as data.
 pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) -> CallCard {
     let opts = ctx.opts;
-    let open = c.default_open != toggled(opts, &key);
+    let search_hit = opts
+        .find_query
+        .as_ref()
+        .is_some_and(|(q, mc)| tool_text::tool_input_matches(c.name, c.input, q, *mc));
+    let open = if toggled(opts, &key) {
+        !c.default_open
+    } else {
+        c.default_open || search_hit
+    };
     let is_error = c.result.is_some_and(|r| r.is_error == Some(true));
     // CC 2.1.323: `result?.rejected` ("Not run · rejected"); it only shows on
     // a not-run call, as `notrun` needs `isError` and `notRun` first.
@@ -1028,19 +1061,74 @@ pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) ->
         },
     };
     let staged = !is_error && c.result.is_some_and(|r| r.staged == Some(true));
-    let detached = !is_error && c.result.is_some_and(|r| r.detached == Some(true));
+    let skill_backgrounded = c.name == "Skill"
+        && !is_error
+        && c.result.is_some_and(|r| {
+            claudius_client::task_status::is_skill_background_ack(Some(&r.content))
+        });
+    let detached =
+        (!is_error && c.result.is_some_and(|r| r.detached == Some(true))) || skill_backgrounded;
+    // CC 2.1.332 — WebFetch redirect / HTTP error / not-fetched outcome.
+    let fetch_outcome = if c.name == "WebFetch" && !is_error && !detached {
+        c.result.and_then(|r| {
+            claudius_client::shared::web_fetch_outcome(r.fetch_status.as_ref(), &r.content)
+        })
+    } else {
+        None
+    };
+    let can_run_in_background = c.name == "Skill"
+        && c.top_level
+        && matches!(
+            status,
+            CallStatus::Running {
+                disconnected: false,
+                ..
+            }
+        )
+        && ctx.state.pending;
+    let progress_description = if matches!(status, CallStatus::Running { .. }) {
+        ctx.state
+            .tool_progress
+            .get(c.id)
+            .and_then(|tp| tp.description.as_deref())
+            .filter(|d| !d.is_empty())
+            .map(str::to_owned)
+    } else {
+        None
+    };
     let target = tool_text::path_from_tool_input(c.input);
     // Only a call with a path reads the link (U05y).
     let link = target.as_ref().and_then(|_| ctx.file_link());
+    let agent_cwd = ctx
+        .state
+        .agent_cwd
+        .as_ref()
+        .and_then(Value::as_str)
+        .or_else(|| {
+            ctx.state
+                .cwd_markers
+                .last()
+                .and_then(|m| m.cwd.as_ref())
+                .and_then(Value::as_str)
+        });
     let rel = match (&target, link) {
-        (Some(t), Some(l)) => tool_text::to_workspace_relative(&t.path, &l.cwd),
+        (Some(t), Some(l)) => tool_text::to_workspace_relative_in(&t.path, &l.cwd, agent_cwd),
         _ => None,
+    };
+    // CC 2.1.335 — carry the tool's line only for Read and LSP (Grep's
+    // `offset` skips result entries, not file lines).
+    let link_line = if matches!(c.name, "Read" | "LSP") {
+        target.as_ref().and_then(|t| t.line).and_then(|l| {
+            (l.fract() == 0.0 && l >= 1.0 && l <= tool_text::MAX_LINE as f64).then_some(l as u32)
+        })
+    } else {
+        None
     };
     let files = match (&rel, link) {
         (Some(rel), Some(l)) => Some(FilesLink {
             workspace_id: l.workspace_id.clone(),
             rel_path: rel.clone(),
-            href: tool_text::files_href(&l.workspace_id, rel),
+            href: tool_text::files_href_at(&l.workspace_id, rel, link_line),
         }),
         _ => None,
     };
@@ -1109,6 +1197,10 @@ pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) ->
         answer: (c.name == "AskUserQuestion" && c.reopen)
             .then_some(AnswerPill { live: c.live_ask }),
         resource_count: c.resource_links.map(<[_]>::len).filter(|n| *n > 0),
+        tool_use_id: c.top_level.then(|| c.id.to_owned()),
+        can_run_in_background,
+        progress_description,
+        fetch_outcome,
         staged,
         detached,
         status,
@@ -1135,8 +1227,25 @@ fn call_body(
     } else if let Some(text) = feedback {
         CallMain::Feedback(md_text(opts, b, format!("{key}/feedback"), &text, false))
     } else {
+        let text_fields = tool_text::tool_input_text_fields(c.name, c.input);
+        let (has_rest_json, json_val) = if text_fields.is_empty() {
+            (true, c.input.clone())
+        } else {
+            let skip = tool_text::tool_input_text_keys(c.name);
+            let rest: serde_json::Map<String, Value> = c
+                .input
+                .as_object()
+                .map(|m| {
+                    m.iter()
+                        .filter(|(k, _)| !skip.contains(&k.as_str()))
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            (!rest.is_empty(), Value::Object(rest))
+        };
         // `safePrettyJson(restInput)` (CC 2.1.334).
-        let json = tool_text::safe_pretty_json(c.input);
+        let json = tool_text::safe_pretty_json(&json_val);
         CallMain::Input {
             editor: target.as_ref().map(|t| {
                 let editor = ctx.editor();
@@ -1147,6 +1256,8 @@ fn call_body(
                     url: tool_text::build_editor_url(&t.path, t.line, editor),
                 }
             }),
+            text_fields,
+            has_rest_json,
             json: pre_text(opts, b, format!("{key}/input"), &json),
         }
     };
@@ -1418,13 +1529,15 @@ fn sub_message(
                     }
                 }
                 DisplayBlock::ToolUse {
+                    id,
                     name,
                     input,
                     result,
                     started_at,
-                    ..
                 } => {
                     let call = Call {
+                        id,
+                        top_level: false,
                         name,
                         input,
                         result: result.as_ref(),
@@ -1521,6 +1634,18 @@ fn workflow_card(
         label: capitalize(if streaming { "preparing" } else { &status }),
         dim: false,
     };
+    let launch = tool_text::parse_workflow_launch(result.map(|r| r.content.as_str()));
+    let resume_draft = tool_text::can_resume_workflow(
+        &status,
+        launch.run_id.as_deref(),
+        task.and_then(|t| t.task_type.as_deref()),
+    )
+    .then(|| {
+        tool_text::resume_workflow_draft(
+            launch.run_id.as_deref().unwrap_or_default(),
+            launch.script_path.as_deref(),
+        )
+    });
     let body = open.then(|| {
         let data = safe_json_object(result.map(|r| r.content.as_str()));
         let field = |k: &str| str_value(data.as_ref().and_then(|d| d.get(k)));
@@ -1589,8 +1714,8 @@ fn workflow_card(
                 .collect(),
             result: summary.filter(|s| !s.is_empty() && error.is_none() && terminal),
             error,
-            run_id: field("runId"),
-            transcript_dir: field("transcriptDir"),
+            run_id: launch.run_id.clone(),
+            transcript_dir: launch.transcript_dir.clone(),
             args,
             raw,
             script: script_details,
@@ -1606,6 +1731,8 @@ fn workflow_card(
         status,
         chip,
         stats: (!stats.is_empty()).then(|| stats.join(" · ")),
+        run_id: launch.run_id,
+        resume_draft,
         body,
         key,
     }

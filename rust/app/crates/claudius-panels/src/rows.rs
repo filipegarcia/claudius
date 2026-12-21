@@ -17,7 +17,10 @@ use claudius_core::js_string::{from_units, units};
 
 use crate::format::{compact_arg, fmt_elapsed, fmt_elapsed_sec, locale_number, to_fixed};
 use crate::look::{Ink, Look, Paint, task_tone, task_tone_or_running};
-use crate::tasks::{task_elapsed_seconds, task_icon, task_status_label, task_status_title};
+use crate::tasks::{
+    MessageTaskMode, message_task_mode, task_elapsed_seconds, task_icon, task_status_label,
+    task_status_title,
+};
 
 /// A row's status text and its tooltip.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,6 +46,8 @@ pub struct TaskRow {
     /// The `L<depth>` badge from depth 2 on, with its tooltip.
     pub nesting: Option<(String, String)>,
     pub status: StatusText,
+    /// Message action mode for running/pending `local_agent` rows (CC 2.1.345).
+    pub message: Option<MessageTaskMode>,
     /// A Stop button (there's a session).
     pub stoppable: bool,
     pub look: Look,
@@ -82,6 +87,8 @@ pub fn task_row(t: &TaskInfo, has_session: bool, now: f64) -> TaskRow {
             )
         }),
         status: status_text(t),
+        message: message_task_mode(t)
+            .filter(|m| matches!(m, MessageTaskMode::Running | MessageTaskMode::Foreground)),
         stoppable: has_session,
         look: task_tone_or_running(&t.status),
         description: Some(t.description.clone()).filter(|d| !d.is_empty()),
@@ -456,12 +463,16 @@ pub struct LoopRow {
     pub durable: bool,
     /// `quiet hold` (`×N` for a streak).
     pub noop: Option<String>,
+    /// Copied from the source session of a fork (`inherited`, CC 2.1.330).
+    pub inherited: bool,
     /// The X, with its aria label and tooltip.
     pub cancel: Option<(&'static str, &'static str)>,
     /// `cancelled` / `cancelling…`.
     pub state: Option<&'static str>,
     pub prompt_preview: Option<String>,
     pub armed: String,
+    /// `("ends Dec 27", "Ends 12/27/2026, ...")` for recurring crons (CC 2.1.330).
+    pub ends: Option<(String, String)>,
     pub cron: Option<String>,
     pub reason: Option<String>,
     pub look: Look,
@@ -483,6 +494,21 @@ where
     }
 }
 
+/// `new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" })`
+/// in en-US: `Dec 27`.
+pub fn short_month_day<Tz: chrono::TimeZone>(ms: f64, tz: &Tz) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    if !ms.is_finite() {
+        return "Invalid Date".into();
+    }
+    match tz.timestamp_millis_opt(ms as i64).single() {
+        Some(at) => at.format("%b %-d").to_string(),
+        None => "Invalid Date".into(),
+    }
+}
+
 pub fn loop_row<Tz: chrono::TimeZone>(
     l: &ScheduledLoop,
     can_cancel: bool,
@@ -497,7 +523,10 @@ where
     let wakeup = l.kind == ScheduledLoopKind::Wakeup;
     let cancelled = l.cancelled == Some(true);
     let is_cancelling = cancelling.contains(&l.id);
-    let muted = cancelled || is_cancelling;
+    let ends_at = claudius_client::loops::loop_ends_at(l);
+    let ended = ends_at.is_some_and(|at| now >= at);
+    let inherited = l.inherited == Some(true);
+    let muted = cancelled || is_cancelling || ended || inherited;
     let look = if muted {
         Look::quiet(40.)
     } else if wakeup {
@@ -508,6 +537,8 @@ where
     let cadence = if wakeup {
         if cancelled {
             "stopped".into()
+        } else if inherited {
+            "scheduled".into()
         } else {
             match l.delay_seconds {
                 None => "scheduled".into(),
@@ -540,17 +571,18 @@ where
         Some(n) if n > 1.0 => format!("quiet hold \u{d7}{}", crate::format::number_to_string(n)),
         _ => "quiet hold".into(),
     });
-    let cancel = (can_cancel && !cancelled && !is_cancelling).then_some(if wakeup {
-        (
-            "Ask the agent to stop this self-paced loop",
-            "Ask the agent to stop the loop (sends a ScheduleWakeup stop request)",
-        )
-    } else {
-        (
-            "Ask the agent to cancel this loop",
-            "Ask the agent to cancel (sends a CronDelete request)",
-        )
-    });
+    let cancel =
+        (can_cancel && !cancelled && !is_cancelling && !ended && !inherited).then_some(if wakeup {
+            (
+                "Ask the agent to stop this self-paced loop",
+                "Ask the agent to stop the loop (sends a ScheduleWakeup stop request)",
+            )
+        } else {
+            (
+                "Ask the agent to cancel this loop",
+                "Ask the agent to cancel (sends a CronDelete request)",
+            )
+        });
     let state = if cancelled {
         Some("cancelled")
     } else if is_cancelling {
@@ -558,6 +590,20 @@ where
     } else {
         None
     };
+    let ends = ends_at.filter(|_| !cancelled && !inherited).map(|at| {
+        (
+            format!(
+                "{} {}",
+                if ended { "ended" } else { "ends" },
+                short_month_day(at, tz)
+            ),
+            format!(
+                "{} {}",
+                if ended { "Ended" } else { "Ends" },
+                locale_date_time(at, tz)
+            ),
+        )
+    });
     let preview = js::trim(&l.prompt).split('\n').next().unwrap_or_default();
     LoopRow {
         id: l.id.clone(),
@@ -568,10 +614,12 @@ where
         next_fire,
         durable: l.durable,
         noop,
+        inherited,
         cancel,
         state,
         prompt_preview: Some(preview.to_owned()).filter(|p| !p.is_empty()),
         armed: format!("armed {} ago", fmt_elapsed_sec(elapsed)),
+        ends,
         cron: (!wakeup && l.human_schedule.as_deref().is_some_and(|h| !h.is_empty()))
             .then(|| l.cron.clone().filter(|c| !c.is_empty()))
             .flatten(),

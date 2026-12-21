@@ -12,6 +12,7 @@
 
 use claudius_agent::js;
 use claudius_client::effect::FetchOutcome;
+use claudius_client::prompt_cache::PromptCacheTtl;
 use claudius_client::shared::{
     canonical_model_id, opus48_fast_deprecation_text, pretty_model_name,
 };
@@ -295,6 +296,36 @@ pub fn models_from(outcome: &FetchOutcome) -> ModelList {
     ModelList::Loaded(rows)
 }
 
+/// `MODEL_SEARCH_THRESHOLD` (`lib/shared/model-picker-filter.ts`, CC 2.1.334):
+/// above this many rows the model picker shows a search box.
+pub const MODEL_SEARCH_THRESHOLD: usize = 25;
+
+/// `needsModelSearch(count)` (`lib/shared/model-picker-filter.ts`, CC 2.1.334):
+/// strictly more than 25 models.
+pub fn needs_model_search(count: usize) -> bool {
+    count > MODEL_SEARCH_THRESHOLD
+}
+
+/// `filterModels(models, query)` (`lib/shared/model-picker-filter.ts`, CC 2.1.334):
+/// case-insensitive literal substring match on `displayName`, `value`, or
+/// `resolvedModel`. An empty / whitespace-only query returns all models.
+pub fn filter_models<'a>(models: &'a [ModelInfo], query: &str) -> Vec<&'a ModelInfo> {
+    let q = claudius_core::js_string::to_lower(js::trim(query));
+    if q.is_empty() {
+        return models.iter().collect();
+    }
+    models
+        .iter()
+        .filter(|m| {
+            claudius_core::js_string::to_lower(&m.display_name).contains(&q)
+                || claudius_core::js_string::to_lower(&m.value).contains(&q)
+                || m.resolved_model
+                    .as_deref()
+                    .is_some_and(|r| claudius_core::js_string::to_lower(r).contains(&q))
+        })
+        .collect()
+}
+
 /// What the picker's host passes it (SessionCard.tsx:308).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PickerInputs {
@@ -309,11 +340,16 @@ pub struct PickerInputs {
     pub fast_mode_active: bool,
     /// `Date.now()` (the Opus 4.8 deprecation's removal check).
     pub now_ms: f64,
+    /// CC 2.1.334 — the model picker's search query (only filters when
+    /// `models.len() > MODEL_SEARCH_THRESHOLD`).
+    pub query: String,
 }
 
 /// The open picker's sections below the header, for a loaded list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PickerModel {
+    /// Whether the search box shows (`models.len() > 25`, CC 2.1.334).
+    pub show_search: bool,
     pub rows: Vec<ModelRow>,
     /// The effort section's header names the active row
     /// (`displayName || value`); no section without effort levels.
@@ -324,9 +360,17 @@ pub struct PickerModel {
 
 /// The loaded picker (ModelPicker.tsx:104 on).
 pub fn picker(models: &[ModelInfo], i: &PickerInputs) -> PickerModel {
+    // CC 2.1.334 — resolved against the UNFILTERED list on purpose: searching
+    // narrows the visible rows without dropping Effort / Ultracode / Fast.
     let active = find_model_entry(models, i.current_model.as_deref());
-    let rows = models
-        .iter()
+    let show_search = needs_model_search(models.len());
+    let visible = if show_search {
+        filter_models(models, &i.query)
+    } else {
+        models.iter().collect()
+    };
+    let rows = visible
+        .into_iter()
         .map(|m| ModelRow {
             value: m.value.clone(),
             label: m.label().to_owned(),
@@ -387,6 +431,7 @@ pub fn picker(models: &[ModelInfo], i: &PickerInputs) -> PickerModel {
         }
     });
     PickerModel {
+        show_search,
         rows,
         effort,
         ultracode,
@@ -417,6 +462,9 @@ pub struct StatusSettings {
     /// `useClockOptions(cwd)` (U09c): `resolveClockOptions(timeFormat,
     /// timeZone)`.
     pub clock: crate::seams::ClockOptions,
+    /// `usePromptCacheTtl(cwd)` (CC 2.1.347): explicit `"5m"` / `"1h"`
+    /// user-scope `promptCacheTtl`, or `None` when unset / `"auto"`.
+    pub prompt_cache_ttl: Option<PromptCacheTtl>,
 }
 
 impl StatusSettings {
@@ -453,6 +501,11 @@ pub fn settings_from(outcome: &FetchOutcome) -> StatusSettings {
             js::prop(settings, "timeFormat"),
             js::prop(settings, "timeZone"),
         ),
+        prompt_cache_ttl: match js::prop(settings, "promptCacheTtl").and_then(Value::as_str) {
+            Some("5m") => Some(PromptCacheTtl::FiveMinutes),
+            Some("1h") => Some(PromptCacheTtl::OneHour),
+            _ => None,
+        },
     }
 }
 
@@ -474,12 +527,17 @@ pub fn context_url(session_id: &str) -> String {
 
 /// A context reading as the poll keeps it (`ContextSummary`,
 /// useContextWatcher.ts:5): `percentage ?? 0` and `totalTokens ?? 0`
-/// (:57–59), each `None` when it isn't a number, and `readAt`, when it
-/// landed (epoch ms, the view's clock). `maxTokens` has no reader here.
+/// (:57–59), each `None` when it isn't a number, `autoCompactThreshold`
+/// and `isAutoCompactEnabled` (CC 2.1.334), and `readAt`, when it landed
+/// (epoch ms, the view's clock). `maxTokens` has no reader here.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ContextSummary {
     pub percentage: Option<f64>,
     pub total_tokens: Option<f64>,
+    /// Token count at which auto-compact fires (CC 2.1.334), or `None`.
+    pub auto_compact_threshold: Option<f64>,
+    /// Whether auto-compact is enabled (CC 2.1.334), or `None`.
+    pub is_auto_compact_enabled: Option<bool>,
     pub read_at: f64,
 }
 
@@ -510,6 +568,9 @@ pub fn context_summary_from(outcome: &FetchOutcome, read_at: f64) -> Option<Cont
     Some(ContextSummary {
         percentage: number_or_zero(&d, "percentage"),
         total_tokens: number_or_zero(&d, "totalTokens"),
+        auto_compact_threshold: js::prop(Some(&d), "autoCompactThreshold").and_then(Value::as_f64),
+        is_auto_compact_enabled: js::prop(Some(&d), "isAutoCompactEnabled")
+            .and_then(Value::as_bool),
         read_at,
     })
 }
@@ -519,4 +580,85 @@ pub fn context_summary_from(outcome: &FetchOutcome, read_at: f64) -> Option<Cont
 /// chip: `typeof contextPercent === "number"` fails).
 pub fn context_from(outcome: &FetchOutcome) -> Option<Option<f64>> {
     context_summary_from(outcome, 0.0).map(|c| c.percentage)
+}
+
+// ------------------------------------------- context warning reading (CC 2.1.334)
+
+/// `ContextWarningBasis` (`lib/shared/context-warning-reading.ts`, CC 2.1.334).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContextWarningBasis {
+    AutoCompact,
+    Window,
+}
+
+/// `ContextWarningReading` (`lib/shared/context-warning-reading.ts`, CC 2.1.334):
+/// measures usage against `autoCompactThreshold` when auto-compact is on, and
+/// against the full window otherwise. `"exceeded"` always reads `window_pct`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ContextWarningReading {
+    /// How far toward `basis`, as a 0–100+ percentage. The soft nudge gates on it.
+    pub nudge_pct: f64,
+    /// The engine's percentage of the full context window. The "exceeded" state reads it.
+    pub window_pct: f64,
+    /// What `nudge_pct` measures against.
+    pub basis: ContextWarningBasis,
+    /// The engine's `isAutoCompactEnabled` (`None` when the engine didn't report it).
+    pub auto_compact_enabled: Option<bool>,
+}
+
+/// `contextWarningReading(u)` (`lib/shared/context-warning-reading.ts`, CC 2.1.334).
+pub fn context_warning_reading(summary: Option<&ContextSummary>) -> Option<ContextWarningReading> {
+    let s = summary?;
+    let window_pct = s.percentage.filter(|p| p.is_finite())?;
+    let auto_compact_enabled = s.is_auto_compact_enabled;
+    if auto_compact_enabled == Some(true)
+        && let Some(threshold) = s
+            .auto_compact_threshold
+            .filter(|t| t.is_finite() && *t > 0.0)
+        && let Some(total) = s.total_tokens.filter(|t| t.is_finite())
+    {
+        return Some(ContextWarningReading {
+            nudge_pct: (total / threshold) * 100.0,
+            window_pct,
+            basis: ContextWarningBasis::AutoCompact,
+            auto_compact_enabled,
+        });
+    }
+    Some(ContextWarningReading {
+        nudge_pct: window_pct,
+        window_pct,
+        basis: ContextWarningBasis::Window,
+        auto_compact_enabled,
+    })
+}
+
+/// `percentLeftUntilAutoCompact(nudgePct)` (`lib/shared/context-warning-reading.ts`):
+/// whole percent left before auto-compact, clamped to 0..=100.
+pub fn percent_left_until_auto_compact(nudge_pct: f64) -> i64 {
+    if !nudge_pct.is_finite() {
+        return 0;
+    }
+    (claudius_core::image_size::js_round(100.0 - nudge_pct) as i64).clamp(0, 100)
+}
+
+/// `shouldShowContextWarning(reading, thresholdPct)` (`useContextWarning.ts`,
+/// CC 2.1.334): exceeded (`window_pct > 100`) always shows; threshold >= 100
+/// silences the soft nudge; else `nudge_pct >= threshold`.
+pub fn should_show_context_warning_reading(
+    reading: Option<&ContextWarningReading>,
+    threshold: f64,
+) -> bool {
+    let Some(r) = reading else {
+        return false;
+    };
+    if r.window_pct.is_finite() && r.window_pct > 100.0 {
+        return true;
+    }
+    if !r.nudge_pct.is_finite() {
+        return false;
+    }
+    if threshold >= 100.0 {
+        return false;
+    }
+    r.nudge_pct >= threshold
 }

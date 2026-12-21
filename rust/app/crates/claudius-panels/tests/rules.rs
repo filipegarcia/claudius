@@ -902,3 +902,123 @@ fn the_card_reads_the_seeded_effort_the_assistant_turns_and_the_first_permission
     ];
     assert_eq!(rail_of(&s).permission.as_deref(), Some("Bash"));
 }
+
+/// CC 2.1.345 / CC 2.1.34x: running subagent Message action + honest foreground tooltip.
+#[test]
+fn message_task_mode_and_titles_distinguish_background_foreground_and_finished() {
+    use claudius_panels::tasks::{MessageTaskMode, message_task_mode, message_task_title};
+
+    let bg = task(json!({
+        "taskId": "a1",
+        "taskType": "local_agent",
+        "status": "running",
+        "isBackgrounded": true
+    }));
+    assert_eq!(message_task_mode(&bg), Some(MessageTaskMode::Running));
+    assert_eq!(
+        rows::task_row(&bg, true, 0.0).message,
+        Some(MessageTaskMode::Running)
+    );
+    assert!(message_task_title(MessageTaskMode::Running).contains("background subagent"));
+
+    let fg = task(json!({
+        "taskId": "a2",
+        "taskType": "local_agent",
+        "status": "running",
+        "isBackgrounded": false
+    }));
+    assert_eq!(message_task_mode(&fg), Some(MessageTaskMode::Foreground));
+    assert_eq!(
+        rows::task_row(&fg, true, 0.0).message,
+        Some(MessageTaskMode::Foreground)
+    );
+    assert!(message_task_title(MessageTaskMode::Foreground).contains("Send now (Ctrl+Enter)"));
+
+    let done = task(json!({
+        "taskId": "a3",
+        "taskType": "local_agent",
+        "status": "completed"
+    }));
+    assert_eq!(message_task_mode(&done), Some(MessageTaskMode::Finished));
+    assert!(
+        message_task_title(MessageTaskMode::Finished).contains("continues from where it stopped")
+    );
+
+    // Non-local_agent, housekeeping (skipTranscript), and paused tasks are not messageable.
+    assert_eq!(
+        message_task_mode(&task(
+            json!({ "taskType": "local_bash", "status": "running" })
+        )),
+        None
+    );
+    assert_eq!(
+        message_task_mode(&task(
+            json!({ "taskType": "local_agent", "status": "running", "skipTranscript": true })
+        )),
+        None
+    );
+    assert_eq!(
+        message_task_mode(&task(
+            json!({ "taskType": "local_agent", "status": "paused" })
+        )),
+        None
+    );
+}
+
+/// CC 2.1.330 / SDK 0.3.332: recurring loops show 30-day end time, and
+/// inherited loops from a forked session show "original session" muted with no X.
+#[test]
+fn recurring_loop_ends_and_inherited_fork_loop_rows() {
+    // 2026-11-26T00:00:00Z = 1_795_651_200_000 ms; + 30 days = 2026-12-26T00:00:00Z
+    let start = 1_795_651_200_000.0;
+    let thirty_days = 30.0 * 24.0 * 60.0 * 60.0 * 1000.0;
+    let r = loop_row(
+        json!({
+            "kind": "cron",
+            "recurring": true,
+            "startedAt": start,
+            "maxAgeMs": thirty_days,
+        }),
+        &[],
+        start + 60_000.0,
+    );
+    assert_eq!(
+        r.ends.as_ref().map(|(t, _)| t.as_str()),
+        Some("ends Dec 26")
+    );
+    assert!(r.cancel.is_some());
+    assert!(!r.inherited);
+
+    // Once past endsAt: muted, no X, "ended Dec 26".
+    let ended = loop_row(
+        json!({
+            "kind": "cron",
+            "recurring": true,
+            "startedAt": start,
+            "maxAgeMs": thirty_days,
+        }),
+        &[],
+        start + thirty_days + 1000.0,
+    );
+    assert_eq!(
+        ended.ends.as_ref().map(|(t, _)| t.as_str()),
+        Some("ended Dec 26")
+    );
+    assert!(ended.cancel.is_none());
+
+    // Inherited from a fork: muted, no X, no ends chip, wakeup cadence is "scheduled".
+    let inh = loop_row(
+        json!({
+            "kind": "wakeup",
+            "delaySeconds": 60,
+            "startedAt": start,
+            "inherited": true,
+        }),
+        &[],
+        start + 10_000.0,
+    );
+    assert!(inh.inherited);
+    assert_eq!(inh.cadence, "scheduled");
+    assert!(inh.cancel.is_none());
+    assert!(inh.ends.is_none());
+}

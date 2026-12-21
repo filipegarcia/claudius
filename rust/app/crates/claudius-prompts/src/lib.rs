@@ -19,6 +19,7 @@
 //! - [`target`]: [`target::PromptTarget`], what the cards read and call.
 //!
 //! The modules above are pure (no GPUI); [`view`] puts them on screen.
+pub mod announce;
 pub mod arm;
 pub mod ask;
 pub mod elicitation;

@@ -207,7 +207,7 @@ impl TranscriptView {
     }
 
     /// A request over the source (a fixture's fails as an offline fetch).
-    fn post(
+    pub(super) fn post(
         &self,
         req: FetchRequest,
         cx: &mut Context<Self>,
@@ -219,6 +219,40 @@ impl TranscriptView {
                 Some(rx) => rx
                     .await
                     .unwrap_or_else(|_| FetchOutcome::Failed(NO_TRANSPORT.into())),
+                None => FetchOutcome::Failed(NO_TRANSPORT.into()),
+            };
+            let _ = this.update(cx, |v, cx| then(v, outcome, cx));
+        })
+        .detach();
+    }
+
+    /// Like [`Self::post`], racing the fetch against a client-side backstop
+    /// timeout (CC 2.1.332: stops spinning if Claude's process never answers).
+    fn post_with_timeout(
+        &self,
+        req: FetchRequest,
+        timeout_ms: u64,
+        timeout_message: &'static str,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, FetchOutcome, &mut Context<Self>) + 'static,
+    ) {
+        let rx = self.source.fetch(req);
+        cx.spawn(async move |this, cx| {
+            let outcome = match rx {
+                Some(rx) => {
+                    let timer = cx
+                        .background_executor()
+                        .timer(Duration::from_millis(timeout_ms));
+                    futures::pin_mut!(rx, timer);
+                    match futures::future::select(rx, timer).await {
+                        futures::future::Either::Left((res, _)) => {
+                            res.unwrap_or_else(|_| FetchOutcome::Failed(NO_TRANSPORT.into()))
+                        }
+                        futures::future::Either::Right((_, _)) => {
+                            FetchOutcome::Failed(timeout_message.into())
+                        }
+                    }
+                }
                 None => FetchOutcome::Failed(NO_TRANSPORT.into()),
             };
             let _ = this.update(cx, |v, cx| then(v, outcome, cx));
@@ -277,9 +311,15 @@ impl TranscriptView {
         });
         cx.notify();
         let req = acts::rewind_request(&session, &target, true);
-        self.post(req, cx, move |v, outcome, cx| {
-            v.rewind_settled(seq, acts::preview_phase(acts::rewind_reply(&outcome)), cx)
-        });
+        self.post_with_timeout(
+            req,
+            acts::REWIND_CLIENT_TIMEOUT_MS,
+            acts::rewind_timeout_message(true),
+            cx,
+            move |v, outcome, cx| {
+                v.rewind_settled(seq, acts::preview_phase(acts::rewind_reply(&outcome)), cx)
+            },
+        );
     }
 
     /// The preview's "Restore files" (`confirm`).
@@ -297,9 +337,15 @@ impl TranscriptView {
         r.phase = RewindPhase::Loading;
         let req = acts::rewind_request(&session, &r.target, false);
         cx.notify();
-        self.post(req, cx, move |v, outcome, cx| {
-            v.rewind_settled(seq, acts::done_phase(acts::rewind_reply(&outcome)), cx)
-        });
+        self.post_with_timeout(
+            req,
+            acts::REWIND_CLIENT_TIMEOUT_MS,
+            acts::rewind_timeout_message(false),
+            cx,
+            move |v, outcome, cx| {
+                v.rewind_settled(seq, acts::done_phase(acts::rewind_reply(&outcome)), cx)
+            },
+        );
     }
 
     fn rewind_settled(&mut self, seq: u64, phase: RewindPhase, cx: &mut Context<Self>) {
@@ -464,11 +510,31 @@ impl TranscriptView {
         let close: Rc<dyn Fn(&mut App)> = Rc::new(move |cx: &mut App| {
             let _ = this.update(cx, |v, cx| v.close_restore(cx));
         });
+        let amber_warning = |sel: &'static str, text: String| {
+            div()
+                .debug_selector(move || sel.into())
+                .mb(px(12.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(a(step("amber-500"), 30.))
+                .bg(a(step("amber-500"), 10.))
+                .px(px(8.))
+                .py(px(6.))
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(h(step("amber-300")))
+                .child(text.clone())
+                .test_text(text)
+        };
         let body = match phase {
             RewindPhase::Preview(r) if r.files_changed.is_empty() => div()
                 .debug_selector(|| "restore-files-unknown".into())
                 .child(title("Code changes unknown", h(c.foreground)))
                 .child(note(UNKNOWN_NOTE, &c))
+                .children(
+                    acts::failed_backup_preview_note(&r)
+                        .map(|w| amber_warning("rewind-failed-backup-preview", w)),
+                )
                 .child(div().flex().justify_end().child(plain_button(
                     "restore-close",
                     "Close",
@@ -486,6 +552,10 @@ impl TranscriptView {
                             .debug_selector(|| "restore-files-preview-note".into()),
                     )
                     .child(file_stat(&r, &c))
+                    .children(
+                        acts::failed_backup_preview_note(&r)
+                            .map(|w| amber_warning("rewind-failed-backup-preview", w)),
+                    )
                     .child(
                         div()
                             .flex()
@@ -513,21 +583,14 @@ impl TranscriptView {
                 .debug_selector(|| "restore-files-done".into())
                 .child(title(acts::done_title(&r), h(c.foreground)))
                 .children(acts::done_note(&r).map(|n| note(n, &c)))
-                .children(acts::skipped_warning(&r).map(|w| {
-                    div()
-                        .debug_selector(|| "rewind-skipped-links-warning".into())
-                        .mb(px(12.))
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(a(step("amber-500"), 30.))
-                        .bg(a(step("amber-500"), 10.))
-                        .px(px(8.))
-                        .py(px(6.))
-                        .text_size(px(12.))
-                        .line_height(px(16.))
-                        .text_color(h(step("amber-300")))
-                        .child(w)
-                }))
+                .children(
+                    acts::failed_backup_done_warning(&r)
+                        .map(|w| amber_warning("rewind-failed-backup-warning", w)),
+                )
+                .children(
+                    acts::skipped_warning(&r)
+                        .map(|w| amber_warning("rewind-skipped-links-warning", w)),
+                )
                 .child(div().flex().justify_end().child(accent_button(
                     "restore-done",
                     "Done",

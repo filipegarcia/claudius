@@ -10,8 +10,8 @@ use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, DragMoveEvent, Entity, EventEmitter, FocusHandle, Font,
-    FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement as _, Render, Role, ScrollHandle, SharedString,
+    FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, ParentElement as _, Render, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, TextLayout, TextRun,
     Window, deferred, div, font, point, px, relative,
 };
@@ -28,7 +28,9 @@ use claudius_gpui_theme::{ThemeName, density, fonts};
 use claudius_theme::chat::ChatSize;
 use gpui_kit::Task;
 
-use crate::plan::{PLAN_EXIT_MODE, PendingPlan, PlanForm, PlanResolution};
+use crate::plan::{
+    PLAN_EXIT_MODE, PendingPlan, PlanForm, PlanResolution, route_typing_to_feedback,
+};
 use crate::target::{PromptState, PromptTarget};
 
 /// What the overlay asks for.
@@ -43,9 +45,13 @@ pub struct PlanView {
     pub(crate) plan: PendingPlan,
     pub(crate) form: PlanForm,
     colors: Colors,
+    /// CC 2.1.328 — offer "Accept & use auto mode" unless `disableAutoMode`.
+    auto_mode_available: bool,
     /// Settings → Chat size: the preview's text is `--chat-text`.
     chat_size: ChatSize,
     editor: Option<Entity<TextareaState>>,
+    /// CC 2.1.341 — inline feedback textarea (`Tell Claude what to change`).
+    feedback: Option<Entity<TextareaState>>,
     /// Focus stop for the markdown preview region (Shift-F10 / VO-Shift-M, U22h2).
     preview_focus: Option<FocusHandle>,
     /// The editor's `resize-y` height: the inline `height` the browser's
@@ -135,8 +141,10 @@ impl PlanView {
             form: PlanForm::new(&plan),
             plan,
             colors,
+            auto_mode_available: false,
             chat_size: ChatSize::default(),
             editor: None,
+            feedback: None,
             preview_focus: None,
             editor_height: None,
             editor_press: None,
@@ -157,6 +165,22 @@ impl PlanView {
     /// The editor (made on the first "Edit").
     pub fn editor(&self) -> Option<Entity<TextareaState>> {
         self.editor.clone()
+    }
+
+    /// The inline feedback box (made when not editing).
+    pub fn feedback_input(&self) -> Option<Entity<TextareaState>> {
+        self.feedback.clone()
+    }
+
+    pub fn set_auto_mode_available(&mut self, available: bool, cx: &mut Context<Self>) {
+        if self.auto_mode_available != available {
+            self.auto_mode_available = available;
+            cx.notify();
+        }
+    }
+
+    pub fn auto_mode_available(&self) -> bool {
+        self.auto_mode_available
     }
 
     /// The markdown preview's focus handle (created on first render).
@@ -230,13 +254,89 @@ impl PlanView {
         self.emit(r, cx);
     }
 
-    pub fn reject(&mut self, cx: &mut Context<Self>) {
-        self.emit(PlanForm::reject(), cx);
+    pub fn accept_auto(&mut self, cx: &mut Context<Self>) {
+        let r = self.form.accept_auto(&self.plan.plan);
+        self.emit(r, cx);
     }
 
-    /// The header's X (`onClose`): a soft reject.
+    pub fn reject(&mut self, cx: &mut Context<Self>) {
+        let r = self.form.reject_with_feedback();
+        self.emit(r, cx);
+    }
+
+    /// The header's X (`onClose`): a soft reject that preserves typed feedback.
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
-        self.emit(PlanForm::dismiss(), cx);
+        let r = self.form.dismiss_with_feedback();
+        self.emit(r, cx);
+    }
+
+    fn ensure_feedback(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TextareaState> {
+        if let Some(f) = &self.feedback {
+            return f.clone();
+        }
+        let initial = self.form.feedback.clone();
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(2)
+                .placeholder(
+                    "e.g. Keep the old API as a deprecated alias \u{2014} sent to Claude, which keeps planning",
+                )
+                .default_value(initial)
+        });
+        let sub = cx.subscribe(
+            &input,
+            |this: &mut Self, input, ev: &InputEvent, cx| match ev {
+                InputEvent::Change => {
+                    let v = input.read(cx).value().to_string();
+                    if this.form.feedback != v {
+                        this.form.feedback = v;
+                        cx.notify();
+                    }
+                }
+                InputEvent::PressEnter {
+                    secondary: true, ..
+                } if this.form.trimmed_feedback().is_some() => {
+                    this.reject(cx);
+                }
+                _ => {}
+            },
+        );
+        self._subs.push(sub);
+        self.feedback = Some(input.clone());
+        input
+    }
+
+    /// CC 2.1.341 — a printable non-space key pressed while a footer button has
+    /// focus routes into the feedback box instead of being lost.
+    fn route_key_to_feedback(
+        &mut self,
+        e: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ks = &e.keystroke;
+        let m = ks.modifiers;
+        let modified = m.control || m.alt || m.platform || m.function;
+        let key_str = ks.key_char.as_deref().unwrap_or(ks.key.as_str());
+        let Some(ch) = route_typing_to_feedback(self.form.editing, true, key_str, modified) else {
+            return;
+        };
+        let next = format!("{}{ch}", self.form.feedback);
+        self.form.feedback = next.clone();
+        let input = self.ensure_feedback(window, cx);
+        let end = next.len();
+        input.update(cx, |i, cx| {
+            i.set_value(next, window, cx);
+            i.set_selected_range(end..end, cx);
+        });
+        let handle = input.focus_handle(cx);
+        window.focus(&handle, cx);
+        cx.stop_propagation();
+        cx.notify();
     }
 
     pub fn set_minimized(&mut self, minimized: bool, cx: &mut Context<Self>) {
@@ -422,11 +522,11 @@ impl Render for PlanView {
                     .a11y(),
             );
 
-        // PlanOverlay.tsx:65-73: one run of inline text (the icon, the
+        // PlanOverlay.tsx:109-124: one run of inline text (the icon, the
         // sentence, its `<code>`, the editing span), so it wraps word by
         // word as the browser's does.
         let editing_fg = a(step(if c.dark { "violet-100" } else { "violet-700" }), 80.);
-        let note_text = note_text(editing, violet_fg, editing_fg);
+        let note_text = note_text(editing, self.auto_mode_available, violet_fg, editing_fg);
         self.note_layout = Some(note_text.layout().clone());
         let note = div()
             .debug_selector(|| "plan-overlay-note".into())
@@ -554,20 +654,69 @@ impl Render for PlanView {
             }
         };
 
+        let has_feedback = self.form.trimmed_feedback().is_some();
+        let feedback_row = (!editing).then(|| {
+            let input = self.ensure_feedback(window, cx);
+            div()
+                .debug_selector(|| "plan-feedback-row".into())
+                .relative()
+                .border_t_1()
+                .border_color(gpui_kit::transparent_black())
+                .px(px(16.))
+                .pt(px(12.))
+                .pb(px(8.))
+                .child(clipped_fill(a(c.panel, 60.), PANEL_RADIUS))
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(-1.))
+                        .left_0()
+                        .right_0()
+                        .h(px(1.))
+                        .child(clipped_fill(h(c.border), PANEL_RADIUS)),
+                )
+                .child(
+                    caps("Tell Claude what to change (optional)", &c)
+                        .debug_selector(|| "plan-feedback-label".into())
+                        .text_size(px(10.))
+                        .mb(px(4.)),
+                )
+                .child(
+                    tab_leaves(div())
+                        .debug_selector(|| "plan-feedback".into())
+                        .child(Textarea::new(&input).h(px(56.))),
+                )
+                .when(has_feedback, |d| {
+                    d.child(
+                        div()
+                            .debug_selector(|| "plan-feedback-accept-hint".into())
+                            .pt(px(4.))
+                            .text_size(px(10.))
+                            .text_color(a(step(if c.dark { "amber-300" } else { "amber-700" }), 90.))
+                            .child("Accepting runs the plan as is and doesn't send this \u{2014} use Send feedback & keep planning."),
+                    )
+                })
+        });
+
         let accept_label = self.form.accept_label(&plan);
+        let accept_auto_label = self.form.accept_auto_label(&plan);
+        let reject_label = self.form.reject_label();
+        let auto_mode_available = self.auto_mode_available;
         let footer = div()
             .debug_selector(|| "plan-overlay-footer".into())
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(8.))
-            // `border-t border-[var(--border)]` (PlanOverlay.tsx:104): the
+            .on_key_down(cx.listener(Self::route_key_to_feedback))
+            // `border-t border-[var(--border)]` (PlanOverlay.tsx:190): the
             // 1 px stays in the layout, and is painted below (GPUI would
             // paint it square).
             .border_t_1()
             .border_color(gpui_kit::transparent_black())
             .px(px(16.))
             .py(px(12.))
-            // `bg-[var(--panel-2)]/50` (PlanOverlay.tsx:104), as the panel's
+            // `bg-[var(--panel-2)]/50` (PlanOverlay.tsx:190), as the panel's
             // `overflow-hidden rounded-xl` clips it: round where the
             // panel's bottom cuts it, whether the footer ends there or the
             // body is scrolled short of it (U21c2y).
@@ -586,12 +735,28 @@ impl Render for PlanView {
                     .h(px(1.))
                     .child(clipped_fill(h(c.border), PANEL_RADIUS)),
             )
+            .when(auto_mode_available, |f| {
+                f.child(
+                    icon_button(
+                        "plan-overlay-accept-auto",
+                        "Zap",
+                        accept_auto_label,
+                        Look::Primary,
+                        &c,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.accept_auto(cx))),
+                )
+            })
             .child(
                 icon_button(
                     "plan-overlay-accept",
                     "Check",
                     accept_label,
-                    Look::Primary,
+                    if auto_mode_available {
+                        Look::AccentSoft
+                    } else {
+                        Look::Primary
+                    },
                     &c,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.accept(cx))),
@@ -618,11 +783,16 @@ impl Render for PlanView {
             .child(
                 icon_button(
                     "plan-overlay-reject",
-                    "X",
-                    "Reject & iterate",
+                    if has_feedback { "MessageSquare" } else { "X" },
+                    reject_label,
                     Look::Secondary,
                     &c,
                 )
+                .when(has_feedback, |b| {
+                    b.border_color(a(step("violet-500"), 50.))
+                        .bg(a(step("violet-500"), 15.))
+                        .text_color(tint(&c, "violet-100", "violet-700"))
+                })
                 .on_click(cx.listener(|this, _, _, cx| this.reject(cx))),
             )
             .child(
@@ -677,6 +847,7 @@ impl Render for PlanView {
                                 .debug_selector(|| "plan-overlay-body".into())
                                 .child(note)
                                 .child(body)
+                                .children(feedback_row)
                                 .child(footer),
                         )
                         .frame(|f| f.flex().flex_col().flex_1().min_h_0())
@@ -700,15 +871,18 @@ const NOTE_ICON_TOP: f32 = 10.08;
 /// The no-break space, whose advance is the indents' unit.
 const NBSP: &str = "\u{00A0}";
 
-/// The note's sentence (PlanOverlay.tsx:67) around its `<code>`.
+/// The note's sentence (PlanOverlay.tsx:111) around its `<code>`.
 const NOTE_HEAD: &str = "Claude has produced a plan. Accepting will switch this session to ";
 const NOTE_CODE: &str = "acceptEdits";
+const NOTE_AUTO_HEAD: &str = " (or ";
+const NOTE_AUTO_CODE: &str = "auto";
+const NOTE_AUTO_TAIL: &str = ", with Accept & use auto mode)";
 const NOTE_TAIL: &str = " so the agent can execute it.";
-/// The editing span (PlanOverlay.tsx:70): `&apos;` is an apostrophe.
+/// The editing span (PlanOverlay.tsx:120): `&apos;` is an apostrophe.
 const NOTE_EDITING: &str =
     "\u{00B7} Editing \u{2014} your changes ship to the SDK as the tool's effective input.";
 
-/// The note as one run of text that wraps by word (PlanOverlay.tsx:65-73).
+/// The note as one run of text that wraps by word (PlanOverlay.tsx:109-124).
 ///
 /// GPUI's text has no inline boxes, so the two gaps the TS's inline
 /// elements leave are no-break spaces of Geist at the note's 11 px (no
@@ -718,7 +892,7 @@ const NOTE_EDITING: &str =
 /// icon drawn over them, and the editing span's `ml-2`, 8 px, two Regular
 /// and one Bold (2.75 and 2.508 px: 8.008 px). Then the sentence, its
 /// `<code className="font-mono">`, and the span in `text-violet-100/80`.
-fn note_text(editing: bool, fg: Hsla, editing_fg: Hsla) -> StyledText {
+fn note_text(editing: bool, auto_mode_available: bool, fg: Hsla, editing_fg: Hsla) -> StyledText {
     let sans = font(fonts::SANS);
     let weighted = |weight| Font {
         weight,
@@ -729,8 +903,13 @@ fn note_text(editing: bool, fg: Hsla, editing_fg: Hsla) -> StyledText {
         (NBSP.repeat(2), weighted(FontWeight::BOLD), fg),
         (NOTE_HEAD.into(), sans.clone(), fg),
         (NOTE_CODE.into(), font(fonts::MONO), fg),
-        (NOTE_TAIL.into(), sans.clone(), fg),
     ];
+    if auto_mode_available {
+        parts.push((NOTE_AUTO_HEAD.into(), sans.clone(), fg));
+        parts.push((NOTE_AUTO_CODE.into(), font(fonts::MONO), fg));
+        parts.push((NOTE_AUTO_TAIL.into(), sans.clone(), fg));
+    }
+    parts.push((NOTE_TAIL.into(), sans.clone(), fg));
     if editing {
         parts.push((NBSP.repeat(2), sans.clone(), editing_fg));
         parts.push((NBSP.into(), weighted(FontWeight::BOLD), editing_fg));

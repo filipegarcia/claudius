@@ -17,7 +17,8 @@ use super::style::{
     inner_radius, panel, pill, step, tint,
 };
 use crate::permission::{
-    AlwaysRule, Decision, PermissionAction, PermissionCard, PermissionForm, hidden_chars_text,
+    AUTO_MODE_UNCHECKED_TEXT, AlwaysRule, Decision, PermissionAction, PermissionCard,
+    PermissionForm, docked_hidden_chars_text, hidden_chars_text,
 };
 
 /// What the user chose.
@@ -124,10 +125,304 @@ impl PermissionView {
         }
         cx.notify();
     }
+
+    /// CC 2.1.347 — docked non-blocking card above the composer
+    /// (`PermissionPrompt.tsx:199-396`).
+    fn render_docked(&mut self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let c = self.colors;
+        let card = self.card.clone();
+        let amber_fg = tint(&c, "amber-200", "amber-700");
+        let amber_icon = tint(&c, "amber-300", "amber-700");
+        let row = |sel: &'static str, icon_name: &str, fg, border, bg, body: SharedString| {
+            div()
+                .debug_selector(move || sel.into())
+                .mt(px(4.))
+                .flex()
+                .items_start()
+                .gap(px(6.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(border)
+                .bg(bg)
+                .px(px(6.))
+                .py(px(2.))
+                .text_size(px(11.))
+                .line_height(px(15.))
+                .text_color(fg)
+                .children(icon(icon_name, 12., fg))
+                .child(div().min_w_0().flex_1().child(body))
+        };
+
+        let mut heading = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(11.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(amber_fg)
+            .child("Auto mode blocked this, so Claude finished without it. Allow it now?");
+        if let Some(agent) = &card.agent_badge {
+            heading = heading.child(
+                pill(
+                    agent.clone(),
+                    h(c.accent),
+                    a(c.accent, 30.),
+                    a(c.accent, 10.),
+                )
+                .debug_selector(|| "permission-nonblocking-agent-badge".into()),
+            );
+        }
+
+        let mut title = div()
+            .debug_selector(|| "permission-nonblocking-title".into())
+            .mt(px(2.))
+            .text_size(px(14.))
+            .line_height(px(TEXT_SM_LINE))
+            .child(card.summary.clone());
+        if let Some(mcp_name) = &card.mcp_short_name {
+            title = title.child(
+                div()
+                    .ml(px(6.))
+                    .font_family(claudius_gpui_theme::fonts::MONO)
+                    .text_size(px(10.))
+                    .text_color(h(c.muted))
+                    .child(format!("(MCP \u{00B7} {mcp_name})")),
+            );
+        }
+
+        let mut body = div().min_w_0().flex_1().child(heading).child(title);
+        if let Some(d) = &card.description {
+            body = body.child(
+                div()
+                    .debug_selector(|| "permission-nonblocking-description".into())
+                    .mt(px(2.))
+                    .max_h(px(64.))
+                    .overflow_hidden()
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .text_color(h(c.muted))
+                    .child(d.clone()),
+            );
+        }
+        if let Some(cmd) = &card.command {
+            body = body.child(
+                div()
+                    .id("permission-nonblocking-command")
+                    .debug_selector(|| "permission-nonblocking-command".into())
+                    .mt(px(4.))
+                    .max_h(px(96.))
+                    .overflow_y_scroll()
+                    .rounded(px(4.))
+                    .bg(h(c.panel_2))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .font_family(claudius_gpui_theme::fonts::MONO)
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .child(cmd.clone()),
+            );
+        }
+        if let Some(t) = card.hook_text() {
+            body = body.child(row(
+                "permission-nonblocking-hook-reason",
+                "Webhook",
+                tint(&c, "sky-200", "sky-700"),
+                a(step("sky-500"), 30.),
+                a(step("sky-500"), 10.),
+                t.into(),
+            ));
+        }
+        if let Some(t) = card.safety_reason_text() {
+            body = body.child(row(
+                "permission-nonblocking-safety-reason",
+                "ShieldAlert",
+                amber_fg,
+                a(step("amber-500"), 40.),
+                a(step("amber-500"), 10.),
+                t.into(),
+            ));
+        }
+        if let Some(t) = card.worktree_removal_text() {
+            body = body.child(row(
+                "permission-nonblocking-worktree-removal",
+                "GitBranch",
+                amber_fg,
+                a(step("amber-500"), 40.),
+                a(step("amber-500"), 10.),
+                t.into(),
+            ));
+        }
+        if let Some(s) = &card.symlink {
+            body = body.child(row(
+                "permission-nonblocking-symlink-target",
+                "Link2",
+                amber_fg,
+                a(step("amber-500"), 40.),
+                a(step("amber-500"), 10.),
+                s.docked_text().into(),
+            ));
+        }
+        if card.show_input_disclosure {
+            body = body.child(
+                clickable("permission-nonblocking-input-toggle")
+                    .mt(px(4.))
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .text_size(px(10.))
+                    .text_color(h(c.muted))
+                    .pressable(Role::Button, card.input_toggle_label(), c.accent)
+                    .disclosure(self.form.show_input)
+                    .children(icon(
+                        if self.form.show_input {
+                            "ChevronDown"
+                        } else {
+                            "ChevronRight"
+                        },
+                        12.,
+                        h(c.muted),
+                    ))
+                    .child(SharedString::from(card.input_toggle_label().to_uppercase()))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.form.toggle_input();
+                        cx.notify();
+                    }))
+                    .a11y(),
+            );
+            if self.form.show_input {
+                body = body.child(
+                    div()
+                        .id("permission-nonblocking-input")
+                        .debug_selector(|| "permission-nonblocking-input".into())
+                        .mt(px(4.))
+                        .max_h(px(160.))
+                        .overflow_y_scroll()
+                        .rounded(px(4.))
+                        .bg(h(c.panel_2))
+                        .px(px(8.))
+                        .py(px(4.))
+                        .font_family(claudius_gpui_theme::fonts::MONO)
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .child(card.input_text.clone()),
+                );
+            }
+        }
+        if card.hidden_char_count > 0 {
+            body = body.child(
+                div()
+                    .debug_selector(|| "permission-nonblocking-hidden-chars".into())
+                    .mt(px(4.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(11.))
+                    .text_color(amber_icon)
+                    .children(icon("Shield", 12., amber_icon))
+                    .child(docked_hidden_chars_text(card.hidden_char_count)),
+            );
+        }
+
+        let mut actions = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .border_t_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel_2, 50.))
+            .rounded_b(inner_radius(8.))
+            .px(px(12.))
+            .py(px(8.))
+            .child(
+                button(
+                    "permission-nonblocking-allow-once",
+                    "Allow once",
+                    Look::Primary,
+                    true,
+                    false,
+                    &c,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.resolve(Decision::AllowOnce, cx))),
+            );
+        if !card.hide_always_buttons {
+            let mut always_label = "Allow for this session".to_owned();
+            if !card.always_rule_labels.is_empty() {
+                always_label.push(' ');
+                always_label.push_str(&card.always_rule_labels.join(", "));
+            }
+            actions = actions.child(
+                button(
+                    "permission-nonblocking-always",
+                    always_label,
+                    Look::Secondary,
+                    true,
+                    false,
+                    &c,
+                )
+                .on_click(
+                    cx.listener(|this, _, _, cx| this.resolve(Decision::AllowAlwaysSession, cx)),
+                ),
+            );
+        }
+        actions = actions.child(
+            div().ml_auto().child(
+                button(
+                    "permission-nonblocking-dismiss",
+                    "Dismiss",
+                    Look::Secondary,
+                    true,
+                    false,
+                    &c,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.resolve(Decision::Deny(None), cx))),
+            ),
+        );
+
+        div()
+            .id("permission-nonblocking")
+            .debug_selector(|| "permission-nonblocking".into())
+            .role(Role::Region)
+            .aria_label("Action auto mode blocked")
+            .w_full()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(a(step("amber-500"), 40.))
+            .bg(h(c.panel))
+            .text_color(h(c.foreground))
+            .shadow_lg()
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(10.))
+                    .px(px(12.))
+                    .py(px(10.))
+                    .child(
+                        div()
+                            .mt(px(2.))
+                            .size(px(24.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(6.))
+                            .bg(a(step("amber-500"), 15.))
+                            .children(icon("ShieldAlert", 14., amber_icon)),
+                    )
+                    .child(body),
+            )
+            .child(actions)
+            .into_any_element()
+    }
 }
 
 impl Render for PermissionView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.card.non_blocking {
+            return self.render_docked(cx);
+        }
         let c = self.colors;
         let card = self.card.clone();
         let show_deny = self.form.show_deny;
@@ -225,6 +520,36 @@ impl Render for PermissionView {
                 t.into(),
             ));
         }
+        if card.auto_mode_unchecked {
+            head = head.child(note(
+                "permission-auto-mode-unchecked",
+                "ShieldAlert",
+                tint(&c, "amber-200", "amber-700"),
+                a(step("amber-500"), 40.),
+                a(step("amber-500"), 10.),
+                AUTO_MODE_UNCHECKED_TEXT.into(),
+            ));
+        }
+        if let Some(t) = card.safety_reason_text() {
+            head = head.child(note(
+                "permission-safety-reason",
+                "ShieldAlert",
+                tint(&c, "amber-200", "amber-700"),
+                a(step("amber-500"), 40.),
+                a(step("amber-500"), 10.),
+                t.into(),
+            ));
+        }
+        if let Some(t) = card.worktree_removal_text() {
+            head = head.child(note(
+                "permission-worktree-removal",
+                "GitBranch",
+                tint(&c, "amber-200", "amber-700"),
+                a(step("amber-500"), 40.),
+                a(step("amber-500"), 10.),
+                t.into(),
+            ));
+        }
         if let Some(s) = &card.symlink {
             head = head.child(note(
                 "permission-symlink-target",
@@ -317,13 +642,23 @@ impl Render for PermissionView {
             );
         }
 
-        let mut root = panel(&c, 620.)
-            .debug_selector(|| "permission-modal".into())
+        // CC 2.1.328 — cap the card to the window (`max-h-[calc(100dvh-2rem)]
+        // w-[min(620px,92vw)]`), keep the answer buttons and deny panel pinned
+        // at the bottom (`flex_none`), and let everything above them scroll.
+        let vp = window.viewport_size();
+        let card_w = f32::from(vp.width * 0.92).min(620.);
+        let card_max_h = (vp.height - px(32.)).max(px(0.));
+        let mut scroll_body = div()
+            .id("permission-scroll")
+            .debug_selector(|| "permission-scroll".into())
+            .min_h_0()
+            .flex_1()
+            .overflow_y_scroll()
             .child(header)
             .child(input);
 
         if card.auto_mode_tip {
-            root = root.child(
+            scroll_body = scroll_body.child(
                 div()
                     .debug_selector(|| "permission-auto-mode-tip".into())
                     .flex()
@@ -396,7 +731,7 @@ impl Render for PermissionView {
                     .child(code(tool.clone(), tint(&c, "amber-400", "amber-700")))
                     .child("tool \u{2014} every call it can make, not just this one."),
             };
-            root = root.child(
+            scroll_body = scroll_body.child(
                 div()
                     .debug_selector(|| "permission-always-rule".into())
                     .border_t_1()
@@ -409,6 +744,12 @@ impl Render for PermissionView {
                     .child(line),
             );
         }
+
+        let root = panel(&c, card_w)
+            .max_w_auto()
+            .max_h(card_max_h)
+            .debug_selector(|| "permission-modal".into())
+            .child(scroll_body);
 
         let mut buttons = div()
             .flex()
@@ -497,11 +838,11 @@ impl Render for PermissionView {
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_deny(window, cx))),
             ),
         );
-        root = root.child(buttons);
+        let mut footer = div().flex_none().child(buttons);
 
         if let Some(feedback) = feedback {
             let decline_focused = self.decline.is_focused(window);
-            root = root.child(
+            footer = footer.child(
                 div()
                     .debug_selector(|| "permission-deny-panel".into())
                     .border_t_1()
@@ -562,6 +903,10 @@ impl Render for PermissionView {
             );
         }
 
-        backdrop("permission-backdrop").child(root)
+        let root = root.child(footer);
+
+        backdrop("permission-backdrop")
+            .child(root)
+            .into_any_element()
     }
 }

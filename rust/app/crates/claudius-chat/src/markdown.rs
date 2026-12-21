@@ -19,8 +19,8 @@ use gpui_kit::component::text::{
     MarkdownExtensions, RangeHighlight, RenderedText, TextView, TextViewState, TextViewStyle,
 };
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, HighlightStyle, IntoElement as _, Styled as _,
-    px, relative,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, HighlightStyle,
+    IntoElement as _, SharedString, Styled as _, Window, px, relative,
 };
 
 use crate::find_highlight::{CompiledFind, range_highlight_bg};
@@ -32,6 +32,11 @@ use crate::view::math_view::{self, MathImages};
 /// (`Markdown.tsx:534`).
 pub const TOO_DEEP_NOTE: &str =
     "Shown as plain text: this message nests lists or quotes too deeply to format.";
+
+/// The note under a message that is too long/irregular to format quickly
+/// (`Markdown.tsx`, CC 2.1.328).
+pub const TOO_COSTLY_NOTE: &str =
+    "Shown as plain text: this message is too long and irregular to format quickly.";
 
 /// Parsed blocks kept (the U00a spike's rows-in-view at 4K, twice over).
 pub const CAPACITY: usize = 128;
@@ -410,6 +415,36 @@ impl MarkdownBlocks {
         find: Option<(&CompiledFind, &str, &mut usize)>,
         cx: &mut Context<V>,
     ) -> AnyElement {
+        self.element_with_find_and_link(
+            key,
+            text,
+            math,
+            theme,
+            text_px,
+            find,
+            claudius_context_menu::on_link_click,
+            cx,
+        )
+    }
+
+    /// Like [`Self::element_with_find`], with a custom link-click handler
+    /// (used by `TranscriptView` to route workspace file links to the Files
+    /// view at `path:line` / `#LN`, CC 2.1.332 / 2.1.335 / 2.1.337).
+    #[allow(clippy::too_many_arguments)]
+    pub fn element_with_find_and_link<V: 'static>(
+        &mut self,
+        key: &str,
+        text: &Arc<str>,
+        math: bool,
+        theme: ThemeName,
+        text_px: f32,
+        find: Option<(&CompiledFind, &str, &mut usize)>,
+        on_link_click: impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App)
+        + Send
+        + Sync
+        + 'static,
+        cx: &mut Context<V>,
+    ) -> AnyElement {
         let ext = if math && (text.contains("$$") || text.contains("math")) {
             self.math_ext(text_px)
         } else {
@@ -419,9 +454,7 @@ impl MarkdownBlocks {
         self.cache.sync_highlights(key, theme, find, cx);
         TextView::new(&state)
             .selectable(true)
-            // A right click on a link opens its menu (U18c); other clicks
-            // open it as before.
-            .on_link_click(claudius_context_menu::on_link_click)
+            .on_link_click(on_link_click)
             .style(self.style(theme, text_px))
             .markdown_extensions(ext)
             .w_full()
@@ -479,6 +512,9 @@ pub enum Shown {
     /// Plain text with the too-deep note under it
     /// (`PlainMarkdownFallback`).
     TooDeep,
+    /// Plain text with the too-costly note under it
+    /// (`PlainMarkdownFallback`, CC 2.1.328).
+    TooCostly,
     /// Text drawn without markdown, as the TS's DOM `shape` (U22f4).
     Plain(TextShape),
 }
@@ -560,6 +596,7 @@ impl A11yCache {
         let nodes = match shown {
             Shown::Markdown { math } => markdown_a11y::blocks(text, math),
             Shown::TooDeep => markdown_a11y::plain(text, Some(TOO_DEEP_NOTE)),
+            Shown::TooCostly => markdown_a11y::plain(text, Some(TOO_COSTLY_NOTE)),
             Shown::Plain(shape) => text_a11y::text_nodes(text, shape),
         };
         let plan = Arc::new(markdown_a11y::encode(&nodes));

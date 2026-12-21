@@ -2136,12 +2136,13 @@ fn stop_button(
 }
 
 fn tasks_section(
-    _this: &RailPanel,
+    this: &RailPanel,
     s: &Section<Vec<TaskRow>>,
     c: &Colors,
     cx: &mut Context<RailPanel>,
 ) -> AnyElement {
-    let rows: Vec<AnyElement> = s.body.iter().map(|t| task_row(t, c, cx)).collect();
+    let wired = this.message_wired;
+    let rows: Vec<AnyElement> = s.body.iter().map(|t| task_row(t, wired, c, cx)).collect();
     section(
         s,
         c,
@@ -2151,8 +2152,9 @@ fn tasks_section(
     )
 }
 
-fn task_row(t: &TaskRow, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement {
+fn task_row(t: &TaskRow, wired: bool, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement {
     let fg = c.ink(t.look.text);
+    let tid = t.task_id.clone();
     boxed(c, t.look)
         .debug_selector(sel(format!("task-row-{}", t.task_id)))
         .px(px(8.))
@@ -2187,6 +2189,22 @@ fn task_row(t: &TaskRow, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement 
                         .child(t.status.text.clone())
                         .when_some(t.status.title, |d, title| d.tooltip(tip(title))),
                 )
+                .children((wired).then_some(t.message).flatten().map(|mode| {
+                    let title = crate::tasks::message_task_title(mode);
+                    let tid = tid.clone();
+                    icon_button(
+                        "MessageSquare",
+                        format!("task-message-{}", t.task_id),
+                        title,
+                        c,
+                        c.fg(),
+                    )
+                    .pressable(Role::Button, "Message this agent", c.accent)
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(RailEvent::Draft(rail::message_subagent_draft(&tid)))
+                    }))
+                    .a11y()
+                }))
                 .when(t.stoppable, |d| {
                     d.child(stop_button(
                         format!("task-stop-{}", t.task_id),
@@ -2434,6 +2452,21 @@ fn loop_row(l: &LoopRow, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement 
                 }))
                 .when(l.durable, |d| d.child(chip9(c).child("DURABLE")))
                 .children(l.noop.as_ref().map(|n| chip9(c).child(upper(n))))
+                .when(l.inherited, |d| {
+                    d.child(
+                        div()
+                            .id(id(format!("loop-inherited-{}", l.id)))
+                            .debug_selector(sel(format!("loop-inherited-{}", l.id)))
+                            .ml_auto()
+                            .whitespace_nowrap()
+                            .text_size(px(9.))
+                            .opacity(0.6)
+                            .child("ORIGINAL SESSION")
+                            .tooltip(tip(
+                                "Armed in the session this one was forked from. It runs there, not in this fork.",
+                            )),
+                    )
+                })
                 .children(l.cancel.map(|(label, title)| {
                     div()
                         .id(id(format!("scheduled-loop-cancel-{}", l.id)))
@@ -2475,6 +2508,14 @@ fn loop_row(l: &LoopRow, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement 
                         .debug_selector(sel(format!("scheduled-loop-armed-{}", l.id)))
                         .child(l.armed.clone()),
                 )
+                .children(l.ends.as_ref().map(|(text, title)| {
+                    div()
+                        .id(id(format!("loop-ends-{}", l.id)))
+                        .debug_selector(sel(format!("loop-ends-{}", l.id)))
+                        .whitespace_nowrap()
+                        .child(text.clone())
+                        .tooltip(tip(title.clone()))
+                }))
                 .children(
                     l.cron
                         .as_ref()
@@ -2731,7 +2772,9 @@ fn earlier_row(t: &EarlierRow, wired: bool, c: &Colors, cx: &mut Context<RailPan
                         c,
                     )
                     .pressable(Role::Button, "Open", c.accent)
-                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(RailEvent::OpenTask(tu.clone()))))
+                    .on_click(
+                        cx.listener(move |_, _, _, cx| cx.emit(RailEvent::OpenTask(tu.clone()))),
+                    )
                     .a11y()
                 }))
                 .when(wired, |d| {
@@ -2739,7 +2782,9 @@ fn earlier_row(t: &EarlierRow, wired: bool, c: &Colors, cx: &mut Context<RailPan
                         small_button(
                             format!("earlier-subagent-message-{}", t.task_id),
                             "Message",
-                            "Ask Claude to send this subagent a message \u{2014} it continues from where it stopped",
+                            crate::tasks::message_task_title(
+                                crate::tasks::MessageTaskMode::Finished,
+                            ),
                             c,
                         )
                         .pressable(Role::Button, "Message", c.accent)

@@ -125,7 +125,9 @@ fn stage(theme: ThemeName) -> Stage {
         gpui_kit::init(cx);
         claudius_gpui_theme::init(theme, cx);
     });
-    let t = FixturePrompts::new("s1");
+    // `disableAutoMode: true` keeps the pre-CC-2.1.328 single-line note so
+    // the hardcoded editor box coordinates (`BOX`) stay exact.
+    let t = FixturePrompts::with("s1", true, None);
     t.update(|s| s.permission_mode = Some(json!("plan")));
     t.event(claudius_prompts::target::samples::plan("plan-1"));
     let target: Arc<dyn PromptTarget> = t;

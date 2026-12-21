@@ -374,7 +374,7 @@ fn the_hit_panels_cancel_is_a_button_and_its_links_are_links() {
     s.user("Port the panels.");
     s.rate_limit(json!({"status": "rejected", "rateLimitType": "five_hour",
         "resetsAt": DEMO_START_MS / 1000.0 + script::LIMIT_RESET_IN}));
-    s.limit_text(
+    s.text(
         "msg_L2",
         "You've hit your session limit \u{b7} resets 11:14am (Europe/Lisbon)",
     );

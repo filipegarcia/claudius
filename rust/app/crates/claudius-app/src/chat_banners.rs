@@ -1295,6 +1295,9 @@ pub fn compact_marquee(elapsed_ms: u64) -> String {
 pub struct BannerInputs {
     /// `ctxSummary?.percentage` (`None`: no reading for this session).
     pub percentage: Option<f64>,
+    /// CC 2.1.334 — the banner's reading (`contextWarningReading`): measures
+    /// toward `autoCompactThreshold` when auto-compact is on, else the window.
+    pub reading: Option<claudius_status::picker::ContextWarningReading>,
     /// `useContextWarningPct().value`.
     pub threshold: f64,
     /// The status line's `compacting` (U09h's latch).
@@ -1341,16 +1344,27 @@ pub struct ContextBanner {
 /// `(showContextWarning || compacting) && <ContextWarningBanner …/>`
 /// (ChatSurface.tsx:2232, :2895), and what it shows (ContextWarningBanner.tsx).
 pub fn context_banner(i: &BannerInputs) -> Option<ContextBanner> {
-    let show =
-        !i.settling && !i.resume_offer && should_show_context_warning(i.percentage, i.threshold);
+    let warns = match i.reading.as_ref() {
+        Some(r) => {
+            claudius_status::picker::should_show_context_warning_reading(Some(r), i.threshold)
+        }
+        None => should_show_context_warning(i.percentage, i.threshold),
+    };
+    let show = !i.settling && !i.resume_offer && warns;
     if !show && !i.compacting {
         return None;
     }
     // `percentage={ctxSummary?.percentage ?? 0}`.
     let percentage = i.percentage.unwrap_or(0.0);
     let pct = claudius_core::image_size::js_round(percentage) as i64;
+    let toward_compact = i
+        .reading
+        .is_some_and(|r| r.basis == claudius_status::picker::ContextWarningBasis::AutoCompact);
+    let raw_nudge = i.reading.map_or(percentage, |r| r.nudge_pct);
+    let nudge_pct = claudius_core::image_size::js_round(raw_nudge) as i64;
+    let left_until_compact = claudius_status::picker::percent_left_until_auto_compact(raw_nudge);
     let exceeded = context_window_exceeded(percentage);
-    let tone = if pct >= 95 {
+    let tone = if pct >= 95 || nudge_pct >= 95 {
         BannerTone::Red
     } else {
         BannerTone::Amber
@@ -1363,10 +1377,22 @@ pub fn context_banner(i: &BannerInputs) -> Option<ContextBanner> {
             format!("Context window exceeded \u{2014} {pct}% full"),
             Some("\u{2014} over the model's context limit; compact now to continue.".to_owned()),
         )
+    } else if toward_compact {
+        (
+            format!("Context left until auto-compact: {left_until_compact}%"),
+            Some("\u{2014} compact now to choose when it happens.".to_owned()),
+        )
     } else {
         (
             format!("Context window is {pct}% full"),
-            Some("\u{2014} compact to free up space before auto-compaction kicks in.".to_owned()),
+            Some(
+                if i.reading.and_then(|r| r.auto_compact_enabled) == Some(false) {
+                    "\u{2014} auto-compact is off; compact to free up space before the window fills."
+                } else {
+                    "\u{2014} compact to free up space before auto-compaction kicks in."
+                }
+                .to_owned(),
+            ),
         )
     };
     let elapsed_sec = i.elapsed_ms / 1000;
@@ -1413,6 +1439,7 @@ pub fn banner_inputs(this: &Shell, cx: &gpui_kit::App) -> Option<BannerInputs> {
     };
     Some(BannerInputs {
         percentage: v.context_percent(),
+        reading: claudius_status::picker::context_warning_reading(v.context_summary().as_ref()),
         threshold: context_warning_pct(this.store().get(CONTEXT_WARNING_KEY)),
         compacting: v.compacting(),
         settling: v.settling(),

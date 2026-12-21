@@ -87,9 +87,13 @@ pub trait PromptTarget: Send + Sync + 'static {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PromptState {
     pub session_id: Option<String>,
-    /// `pendingPermission` and `pendingPermissionCount`.
+    /// `pendingBlockingPermission` and `pendingBlockingPermissionCount`:
+    /// blocking permission requests Claude is waiting on (the modal's queue).
     pub permission: Option<Value>,
     pub permission_count: usize,
+    /// `pendingNonBlockingPermission` (CC 2.1.347): the oldest `nonBlocking`
+    /// request (an action auto mode blocked, docked above the composer).
+    pub non_blocking_permission: Option<Value>,
     pub elicitation: Option<Value>,
     pub elicitation_count: usize,
     /// `pendingAsk`.
@@ -105,8 +109,9 @@ impl PromptState {
     pub fn of(s: &ChatState) -> PromptState {
         PromptState {
             session_id: s.session_id.clone(),
-            permission: s.pending_permissions.first().map(|p| p.0.clone()),
-            permission_count: s.pending_permissions.len(),
+            permission: s.pending_blocking_permission().map(|p| p.0.clone()),
+            permission_count: s.pending_blocking_permission_count(),
+            non_blocking_permission: s.pending_non_blocking_permission().map(|p| p.0.clone()),
             elicitation: s.pending_elicitations.first().map(|p| p.0.clone()),
             elicitation_count: s.pending_elicitations.len(),
             ask: s.pending_asks.first().map(|p| p.0.clone()),

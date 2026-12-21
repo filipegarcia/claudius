@@ -323,10 +323,6 @@ fn escape_denies_once_armed_but_not_a_held_key() {
     let t = permission_fixture(&[samples::permission_edit("p2")]);
     let mut app = app();
     let (_, cx) = open(&mut app, t.clone());
-    // Within the arm window: meant for something else.
-    keys(cx, "escape");
-    assert!(posts(&t).is_empty());
-    arm(cx);
     // A held Escape (auto-repeat) never denies.
     cx.simulate_event(KeyDownEvent {
         keystroke: Keystroke::parse("escape").unwrap(),
@@ -335,6 +331,8 @@ fn escape_denies_once_armed_but_not_a_held_key() {
     });
     settle(cx);
     assert!(posts(&t).is_empty());
+    // CC 2.1.327: a deliberate Esc denies a newly appeared prompt immediately
+    // when the user wasn't typing in a field.
     keys(cx, "escape");
     assert_eq!(
         posts(&t),
@@ -343,9 +341,9 @@ fn escape_denies_once_armed_but_not_a_held_key() {
             json!({ "requestId": "p1", "decision": { "kind": "deny" } })
         )]
     );
-    // The next card armed anew.
+    // And a quick second Esc denies the queued next prompt too.
     keys(cx, "escape");
-    assert_eq!(posts(&t).len(), 1);
+    assert_eq!(posts(&t).len(), 2);
 }
 
 #[test]
@@ -601,9 +599,7 @@ fn declining_and_escape_answer_the_elicitation() {
         )]
     );
     t.clear_effects();
-    keys(cx, "escape");
-    assert!(posts(&t).is_empty(), "within the arm window");
-    arm(cx);
+    // CC 2.1.327: deliberate Esc on the newly appeared queued elicitation cancels immediately.
     keys(cx, "escape");
     assert_eq!(
         posts(&t),

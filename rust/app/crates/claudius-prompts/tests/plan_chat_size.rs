@@ -532,15 +532,21 @@ struct Parts {
     note: Bounds<Pixels>,
     /// The preview or the editor.
     middle: Bounds<Pixels>,
+    /// The inline feedback row (hidden while editing, CC 2.1.341).
+    feedback: Option<Bounds<Pixels>>,
     footer: Bounds<Pixels>,
     /// The body's thin scrollbar, drawn while it scrolls.
     bar: Option<Bounds<Pixels>>,
 }
 
 impl Parts {
-    /// What the body holds: the note, the preview or editor and the footer.
+    /// What the body holds: the note, the preview or editor, the feedback row
+    /// (when not editing), and the footer.
     fn content(&self) -> Pixels {
-        self.note.size.height + self.middle.size.height + self.footer.size.height
+        self.note.size.height
+            + self.middle.size.height
+            + self.feedback.map_or(px(0.), |f| f.size.height)
+            + self.footer.size.height
     }
 }
 
@@ -550,6 +556,7 @@ fn parts(cx: &mut VisualTestContext, middle: &'static str) -> Parts {
         header: bounds(cx, "plan-overlay-header"),
         note: bounds(cx, "plan-overlay-note"),
         middle: bounds(cx, middle),
+        feedback: cx.debug_bounds("plan-feedback-row"),
         footer: bounds(cx, "plan-overlay-footer"),
         bar: cx.debug_bounds("plan-overlay-body-scrollbar"),
     }
@@ -596,11 +603,13 @@ fn a_short_window_scrolls_the_overlay_s_body_under_its_header() {
     assert_eq!(p.note.size.width, inner - px(THIN_PX));
     assert_eq!(p.middle.size.width, inner - px(THIN_PX));
     assert_eq!(p.footer.size.width, inner - px(THIN_PX));
-    // The note, the preview and the footer are stacked from the header,
-    // and the footer starts out below the panel's bottom.
+    // The note, the preview, the feedback row, and the footer are stacked from
+    // the header, and the footer starts out below the panel's bottom.
     assert_eq!(p.note.top(), p.header.bottom());
     assert_eq!(p.middle.top(), p.note.bottom());
-    assert_eq!(p.footer.top(), p.middle.bottom());
+    let fb = p.feedback.expect("feedback row");
+    assert_eq!(fb.top(), p.middle.bottom());
+    assert_eq!(p.footer.top(), fb.bottom());
     assert!(p.footer.bottom() > p.panel.bottom(), "{:?}", p.footer);
     let overflow = p.content() - bar.size.height;
     assert!(overflow > px(0.));
@@ -664,8 +673,8 @@ fn the_body_scrolls_only_when_the_panel_can_t_hold_it() {
         assert_eq!(bounds(cx, "plan-overlay-footer"), p.footer, "{h}");
     }
     assert_eq!(seen, (true, true), "both sides of the threshold were tried");
-    // Where Chromium's body starts to scroll.
-    for (h, scrolls) in [(870., true), (880., false)] {
+    // Where the body starts to scroll (with the 96 px inline feedback row).
+    for (h, scrolls) in [(1400., true), (1420., false)] {
         let mut app = app();
         let (_, cx) = open_host_at(&mut app, pending(&long), h);
         assert_eq!(
@@ -805,6 +814,10 @@ fn sample_plan() -> Arc<FixturePrompts> {
 fn the_plan_editor_is_the_box_itself() {
     let mut app = app();
     let (host, cx) = open_host_at(&mut app, sample_plan(), 800.);
+    cx.update(|_, cx| {
+        plan_view(&host, cx).update(cx, |v, cx| v.set_auto_mode_available(false, cx));
+    });
+    settle(cx);
     click(cx, "plan-overlay-edit");
     let panel = bounds(cx, "plan-overlay-panel");
     let editor = bounds(cx, "plan-overlay-editor");
@@ -969,6 +982,9 @@ fn the_plan_note_wraps_word_by_word() {
         let width = panel_window - 32.;
         let mut app = app();
         let (host, cx) = open(&mut app, sample_plan(), width);
+        cx.update(|_, cx| {
+            plan_view(&host, cx).update(cx, |v, cx| v.set_auto_mode_available(false, cx));
+        });
         // Tall enough that the body doesn't scroll (its bar would narrow
         // the note).
         cx.simulate_resize(size(px(width), px(1400.)));

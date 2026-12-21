@@ -319,10 +319,194 @@ fn slice16(s: &str, n: usize) -> String {
     js_string::from_units(units.get(n..).unwrap_or_default())
 }
 
-/// `toWorkspaceRelative(raw, cwd)`: the forward-slash path under the
-/// workspace root, or `None` for anything else (outside the root, the root
-/// itself, a URL, `@scope`, `~`, a `..` climb).
-pub fn to_workspace_relative(raw: &str, cwd: &str) -> Option<String> {
+/// Largest line/column number a file link may carry (`MAX_LINE`, CC 2.1.335).
+pub const MAX_LINE: u32 = 10_000_000;
+
+/// A path with the optional 1-based line and column a reference named
+/// (`PathWithLine`, `lib/client/file-paths.ts`, CC 2.1.335).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PathWithLine {
+    pub path: String,
+    pub line: Option<u32>,
+    pub col: Option<u32>,
+}
+
+fn bounded_positive(digits: &str) -> Option<u32> {
+    if digits.is_empty() || digits.len() > 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let n: u32 = digits.parse().ok()?;
+    (1..=MAX_LINE).contains(&n).then_some(n)
+}
+
+/// `isLocalFileRef(href)` (`lib/client/file-paths.ts`): `file://` or Windows
+/// drive-letter path (`C:\…`, `C:/…`, `C:%5C…`).
+pub fn is_local_file_ref(href: &str) -> bool {
+    let p = js_trim(href);
+    (p.len() >= 7 && p[..7].eq_ignore_ascii_case("file://")) || is_drive_ref(p)
+}
+
+fn is_drive_head(seg: &str) -> bool {
+    let b = seg.as_bytes();
+    b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
+}
+
+/// `joinAbsolute(base, rel)` (`lib/client/file-paths.ts`, CC 2.1.337): join a
+/// relative path onto an absolute base and fold `.`/`..` segments.
+fn join_absolute(base: &str, rel: &str) -> Option<String> {
+    let absolute = base.starts_with('/');
+    let mut out: Vec<&str> = Vec::new();
+    for seg in base.split('/').chain(rel.split('/')) {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            if out.is_empty() || (out.len() == 1 && !absolute && is_drive_head(out[0])) {
+                return None;
+            }
+            out.pop();
+            continue;
+        }
+        out.push(seg);
+    }
+    Some(if absolute {
+        format!("/{}", out.join("/"))
+    } else {
+        out.join("/")
+    })
+}
+
+/// `parseLineSuffix(s)` (`lib/client/file-paths.ts`, CC 2.1.335): split
+/// `:N`, `:N:C`, `:N-M`, `#LN`, `#LNCM`, `#LN-LM` off the end of `s`.
+pub fn parse_line_suffix(s: &str) -> PathWithLine {
+    let b = s.as_bytes();
+    let n = b.len();
+    // Try GitHub-style `#L...` fragment first.
+    if let Some(hash) = s.rfind("#L")
+        && hash > 0
+    {
+        let tail = &s[hash + 2..];
+        let mut p = 0;
+        let tb = tail.as_bytes();
+        while p < tb.len() && tb[p].is_ascii_digit() {
+            p += 1;
+        }
+        if p > 0 {
+            let line_digits = &tail[..p];
+            let mut col_digits: Option<&str> = None;
+            let mut q = p;
+            if tb.get(q) == Some(&b'C') {
+                let cs = q + 1;
+                let mut ce = cs;
+                while ce < tb.len() && tb[ce].is_ascii_digit() {
+                    ce += 1;
+                }
+                if ce > cs {
+                    col_digits = Some(&tail[cs..ce]);
+                    q = ce;
+                }
+            }
+            if tb.get(q) == Some(&b'-') {
+                let mut r = q + 1;
+                if tb.get(r) == Some(&b'L') {
+                    r += 1;
+                }
+                let rs = r;
+                while r < tb.len() && tb[r].is_ascii_digit() {
+                    r += 1;
+                }
+                if r > rs {
+                    if tb.get(r) == Some(&b'C') {
+                        let cs2 = r + 1;
+                        let mut ce2 = cs2;
+                        while ce2 < tb.len() && tb[ce2].is_ascii_digit() {
+                            ce2 += 1;
+                        }
+                        if ce2 > cs2 {
+                            r = ce2;
+                        }
+                    }
+                    q = r;
+                }
+            }
+            if q == tb.len() {
+                let path = s[..hash].to_owned();
+                let line = bounded_positive(line_digits);
+                let col = line.and_then(|_| col_digits.and_then(bounded_positive));
+                return PathWithLine { path, line, col };
+            }
+        }
+    }
+    // Try compiler-style `:N`, `:N:C`, or `:N-M`.
+    let mut end = n;
+    let mut tail_digits_end = end;
+    while tail_digits_end > 0 && b[tail_digits_end - 1].is_ascii_digit() {
+        tail_digits_end -= 1;
+    }
+    if tail_digits_end < end && tail_digits_end > 0 {
+        let sep = b[tail_digits_end - 1];
+        if sep == b':' {
+            let first_end = tail_digits_end - 1;
+            // Check if there is an earlier `:N` before `:C`.
+            let mut prev_digits = first_end;
+            while prev_digits > 0 && b[prev_digits - 1].is_ascii_digit() {
+                prev_digits -= 1;
+            }
+            if prev_digits < first_end && prev_digits > 1 && b[prev_digits - 1] == b':' {
+                let path = s[..prev_digits - 1].to_owned();
+                let line = bounded_positive(&s[prev_digits..first_end]);
+                let col = line.and_then(|_| bounded_positive(&s[tail_digits_end..end]));
+                return PathWithLine { path, line, col };
+            }
+            if first_end > 0 {
+                let path = s[..first_end].to_owned();
+                let line = bounded_positive(&s[tail_digits_end..end]);
+                return PathWithLine {
+                    path,
+                    line,
+                    col: None,
+                };
+            }
+        } else if sep == b'-' {
+            // `:N-M`
+            end = tail_digits_end - 1;
+            let mut start_digits = end;
+            while start_digits > 0 && b[start_digits - 1].is_ascii_digit() {
+                start_digits -= 1;
+            }
+            if start_digits < end && start_digits > 1 && b[start_digits - 1] == b':' {
+                let path = s[..start_digits - 1].to_owned();
+                let line = bounded_positive(&s[start_digits..end]);
+                return PathWithLine {
+                    path,
+                    line,
+                    col: None,
+                };
+            }
+        }
+    }
+    PathWithLine {
+        path: s.to_owned(),
+        line: None,
+        col: None,
+    }
+}
+
+/// `stripLineSuffix(s)` (`lib/client/file-paths.ts`).
+pub fn strip_line_suffix(s: &str) -> String {
+    parse_line_suffix(s).path
+}
+
+/// `parseLineParam(raw)` (`lib/client/file-paths.ts`, CC 2.1.335).
+pub fn parse_line_param(raw: Option<&str>) -> Option<u32> {
+    bounded_positive(js_trim(raw?))
+}
+
+/// `toWorkspaceRelative(raw, cwd, baseDir)` (`lib/client/file-paths.ts`,
+/// CC 2.1.337): resolve `raw` to a forward-slash path under `cwd`, resolving
+/// relative paths against `base_dir` (Claude's `agentCwd`) when it differs
+/// from `cwd`.
+pub fn to_workspace_relative_in(raw: &str, cwd: &str, base_dir: Option<&str>) -> Option<String> {
     if raw.is_empty() {
         return None;
     }
@@ -351,6 +535,20 @@ pub fn to_workspace_relative(raw: &str, cwd: &str) -> Option<String> {
         if let Some(rest) = p.strip_prefix("./") {
             p = rest.trim_start_matches('/').to_owned();
         }
+        if let Some(bd) = base_dir {
+            let base_norm = normalize_local_path(bd);
+            let base = strip_trailing_slash(&base_norm);
+            let is_abs_base = base.starts_with('/') || is_drive_path(base);
+            let same_as_root = if is_drive_path(base) {
+                js_string::to_lower(base) == js_string::to_lower(root)
+            } else {
+                base == root
+            };
+            if !root.is_empty() && !base.is_empty() && is_abs_base && !same_as_root {
+                let abs = join_absolute(base, &p)?;
+                return to_workspace_relative_in(&abs, cwd, None);
+            }
+        }
     }
     let p = strip_trailing_slash(&p);
     if p.is_empty() || p.starts_with('/') || p.split('/').any(|seg| seg == "..") {
@@ -359,12 +557,89 @@ pub fn to_workspace_relative(raw: &str, cwd: &str) -> Option<String> {
     Some(p.to_owned())
 }
 
-/// `filesHref(workspaceId, relPath)`.
-pub fn files_href(workspace_id: &str, rel_path: &str) -> String {
-    format!(
+/// `toWorkspaceRelative(raw, cwd)`: the forward-slash path under the
+/// workspace root, or `None` for anything else (outside the root, the root
+/// itself, a URL, `@scope`, `~`, a `..` climb).
+pub fn to_workspace_relative(raw: &str, cwd: &str) -> Option<String> {
+    to_workspace_relative_in(raw, cwd, None)
+}
+
+/// `/^[a-z][a-z0-9+.-]*:/i`: any URL scheme (`mailto:`, `https:`, `vscode:`, …).
+fn has_any_scheme(s: &str) -> bool {
+    let b = s.as_bytes();
+    if !b.first().is_some_and(u8::is_ascii_alphabetic) {
+        return false;
+    }
+    let n = b
+        .iter()
+        .skip(1)
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'-'))
+        .count();
+    b.get(1 + n) == Some(&b':')
+}
+
+/// `linkHrefWorkspaceTarget(href, cwd, baseDir)` (`lib/client/file-paths.ts`,
+/// CC 2.1.332 / 2.1.335 / 2.1.337): resolve a markdown link's href (including
+/// extensionless files, folders, `:N`/`:N:C`/`:N-M`/`#LN`, `file://`, and
+/// Windows paths) into a workspace-relative target plus optional line/col.
+pub fn link_href_workspace_target(
+    href: &str,
+    cwd: &str,
+    base_dir: Option<&str>,
+) -> Option<PathWithLine> {
+    let raw = js_trim(href);
+    if raw.is_empty() || raw.starts_with('#') || raw.starts_with("//") {
+        return None;
+    }
+    let parsed = parse_line_suffix(raw);
+    let stripped = parsed.path.as_str();
+    if is_local_file_ref(stripped) {
+        let path = to_workspace_relative_in(stripped, cwd, base_dir)?;
+        return Some(PathWithLine {
+            path,
+            line: parsed.line,
+            col: parsed.col,
+        });
+    }
+    if has_any_scheme(stripped) || stripped.contains('?') || stripped.contains('#') {
+        return None;
+    }
+    let decoded = js_string::decode_uri_component(stripped)?;
+    if decoded
+        .bytes()
+        .any(|b| b <= 0x1f || b == 0x7f || b == b'\\')
+    {
+        return None;
+    }
+    let path = to_workspace_relative_in(&decoded, cwd, base_dir)?;
+    Some(PathWithLine {
+        path,
+        line: parsed.line,
+        col: parsed.col,
+    })
+}
+
+/// `linkHrefWorkspacePath(href, cwd, baseDir)`.
+pub fn link_href_workspace_path(href: &str, cwd: &str, base_dir: Option<&str>) -> Option<String> {
+    link_href_workspace_target(href, cwd, base_dir).map(|t| t.path)
+}
+
+/// `filesHref(workspaceId, relPath, line)` (`lib/client/file-paths.ts`,
+/// CC 2.1.335): appends `&line=N` when `line` is in `1..=MAX_LINE`.
+pub fn files_href_at(workspace_id: &str, rel_path: &str, line: Option<u32>) -> String {
+    let base = format!(
         "/{workspace_id}/files?path={}",
         js_string::encode_uri_component(rel_path).unwrap_or_default()
-    )
+    );
+    match line.filter(|&n| (1..=MAX_LINE).contains(&n)) {
+        Some(n) => format!("{base}&line={n}"),
+        None => base,
+    }
+}
+
+/// `filesHref(workspaceId, relPath)`.
+pub fn files_href(workspace_id: &str, rel_path: &str) -> String {
+    files_href_at(workspace_id, rel_path, None)
 }
 
 /// `encodeURI(s)`: `encodeURIComponent` that keeps `; , / ? : @ & = + $ #`.
@@ -891,6 +1166,168 @@ pub fn capitalize(s: &str) -> String {
         }
     }
     out
+}
+
+/// `WorkflowLaunch` (`lib/shared/workflow-launch.ts`, CC 2.1.345).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkflowLaunch {
+    pub run_id: Option<String>,
+    pub script_path: Option<String>,
+    pub transcript_dir: Option<String>,
+}
+
+fn trimmed_non_empty(v: Option<&str>) -> Option<String> {
+    let s = js_trim(v?);
+    (!s.is_empty()).then(|| s.to_owned())
+}
+
+fn launch_line(content: &str, label: &str) -> Option<String> {
+    for raw in content.split('\n') {
+        let l = js_trim(raw);
+        if let Some(rest) = l.strip_prefix(label) {
+            return trimmed_non_empty(Some(rest));
+        }
+    }
+    None
+}
+
+/// `parseWorkflowLaunch(content)` (`lib/shared/workflow-launch.ts`, CC 2.1.345):
+/// reads `runId`, `scriptPath`, and `transcriptDir` from either the structured
+/// JSON form or the text launch ack (`Run ID: …`, `Script file: …`,
+/// `Transcript dir: …`).
+pub fn parse_workflow_launch(content: Option<&str>) -> WorkflowLaunch {
+    let Some(content) = content.filter(|c| !c.is_empty()) else {
+        return WorkflowLaunch::default();
+    };
+    if let Ok(Value::Object(map)) = js_string::parse(content) {
+        return WorkflowLaunch {
+            run_id: trimmed_non_empty(map.get("runId").and_then(Value::as_str)),
+            script_path: trimmed_non_empty(map.get("scriptPath").and_then(Value::as_str)),
+            transcript_dir: trimmed_non_empty(map.get("transcriptDir").and_then(Value::as_str)),
+        };
+    }
+    let run_id = launch_line(content, "Run ID:")
+        .and_then(|s| s.split_whitespace().next().map(str::to_owned))
+        .filter(|s| !s.is_empty());
+    WorkflowLaunch {
+        run_id,
+        script_path: launch_line(content, "Script file:"),
+        transcript_dir: launch_line(content, "Transcript dir:"),
+    }
+}
+
+/// `canResumeWorkflow` (`lib/client/open-task.ts`, CC 2.1.345): true when the
+/// run ended in `failed` / `stopped` / `killed`, has a local `run_id`, and is
+/// not a `remote_agent`.
+pub fn can_resume_workflow(status: &str, run_id: Option<&str>, task_type: Option<&str>) -> bool {
+    run_id.is_some_and(|id| !id.is_empty())
+        && task_type != Some("remote_agent")
+        && matches!(status, "failed" | "stopped" | "killed")
+}
+
+/// `resumeWorkflowDraft` (`lib/client/open-task.ts`, CC 2.1.345): the composer
+/// draft prefilled by a Workflow card's Resume button.
+pub fn resume_workflow_draft(run_id: &str, script_path: Option<&str>) -> String {
+    let mut fields = vec![format!(
+        "resumeFromRunId: {}",
+        serde_json::to_string(run_id).unwrap_or_else(|_| format!("\"{run_id}\""))
+    )];
+    if let Some(sp) = script_path.filter(|s| !s.is_empty()) {
+        fields.push(format!(
+            "scriptPath: {}",
+            serde_json::to_string(sp).unwrap_or_else(|_| format!("\"{sp}\""))
+        ));
+    }
+    format!(
+        "Resume workflow run {run_id} with the Workflow tool ({}); agents that already finished replay from cache.",
+        fields.join(", ")
+    )
+}
+
+/// One searchable plain-text field extracted from an Edit / MultiEdit / Write /
+/// NotebookEdit tool input (`lib/shared/tool-input-search.ts`, CC 2.1.327).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolInputTextField {
+    pub label: String,
+    pub text: String,
+}
+
+/// `toolInputTextFields(name, input)` (`lib/shared/tool-input-search.ts`,
+/// CC 2.1.327).
+pub fn tool_input_text_fields(name: &str, input: &Value) -> Vec<ToolInputTextField> {
+    let mut out = Vec::new();
+    let push = |out: &mut Vec<ToolInputTextField>, label: String, v: Option<&Value>| {
+        if let Some(s) = v.and_then(Value::as_str) {
+            out.push(ToolInputTextField {
+                label,
+                text: s.to_owned(),
+            });
+        }
+    };
+    match name {
+        "Edit" => {
+            push(&mut out, "old_string".into(), input.get("old_string"));
+            push(&mut out, "new_string".into(), input.get("new_string"));
+        }
+        "MultiEdit" => {
+            if let Some(edits) = input.get("edits").and_then(Value::as_array) {
+                for (i, e) in edits.iter().enumerate() {
+                    if !e.is_object() {
+                        continue;
+                    }
+                    push(
+                        &mut out,
+                        format!("edit {} · old_string", i + 1),
+                        e.get("old_string"),
+                    );
+                    push(
+                        &mut out,
+                        format!("edit {} · new_string", i + 1),
+                        e.get("new_string"),
+                    );
+                }
+            }
+        }
+        "Write" => {
+            push(&mut out, "content".into(), input.get("content"));
+        }
+        "NotebookEdit" => {
+            push(&mut out, "new_source".into(), input.get("new_source"));
+        }
+        _ => {}
+    }
+    out
+}
+
+/// `toolInputTextKeys(name)` (`lib/shared/tool-input-search.ts`, CC 2.1.327).
+pub fn tool_input_text_keys(name: &str) -> &'static [&'static str] {
+    match name {
+        "Edit" => &["old_string", "new_string"],
+        "MultiEdit" => &["edits"],
+        "Write" => &["content"],
+        "NotebookEdit" => &["new_source"],
+        _ => &[],
+    }
+}
+
+/// `toolInputMatches(name, input, query, matchCase)`
+/// (`lib/shared/tool-input-search.ts`, CC 2.1.327).
+pub fn tool_input_matches(name: &str, input: &Value, query: &str, match_case: bool) -> bool {
+    if query.is_empty() {
+        return false;
+    }
+    let fields = tool_input_text_fields(name, input);
+    if fields.is_empty() {
+        return false;
+    }
+    if match_case {
+        fields.iter().any(|f| f.text.contains(query))
+    } else {
+        let needle = query.to_lowercase();
+        fields
+            .iter()
+            .any(|f| f.text.to_lowercase().contains(&needle))
+    }
 }
 
 #[cfg(test)]

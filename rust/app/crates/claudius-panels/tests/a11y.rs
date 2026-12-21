@@ -328,3 +328,34 @@ fn rail_cost_triggers_expose_roles_and_names() {
     assert!(metrics.focusable());
     assert!(metrics.clickable());
 }
+
+/// CC 2.1.335: PlanUsageCard's progress bars are decorative so screen readers
+/// announce each window's percentage once (from the visible text) rather than
+/// twice.
+#[test]
+fn plan_usage_bars_are_decorative_for_single_screen_reader_announcement() {
+    let chat = chat();
+    update(&chat, |s| {
+        s.plan_usage = json!({
+            "subscriptionType": "max",
+            "rateLimitsAvailable": true,
+            "rateLimits": {
+                "fiveHour": { "utilization": 42, "resetsAt": "2026-11-27T11:00:00.000Z" },
+                "sevenDay": { "utilization": 85, "resetsAt": "2026-11-30T09:00:00.000Z" }
+            }
+        });
+    });
+    let mut app = app();
+    let (_host, mut cx) = open(&mut app, &chat, Prefs::default());
+
+    let bars: Vec<_> = cx.update(|window, _| {
+        probe::all(window)
+            .into_iter()
+            .filter(|n| n.role() == Some(Role::ProgressIndicator))
+            .collect()
+    });
+    assert!(
+        bars.is_empty(),
+        "PlanUsageCard bars must be decorative (no duplicate ProgressIndicator announcement): {bars:?}"
+    );
+}

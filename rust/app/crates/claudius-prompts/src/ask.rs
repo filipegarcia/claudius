@@ -345,11 +345,21 @@ impl AskForm {
         self.active + 1 == self.total()
     }
 
-    /// `setActive`: a change of question puts the option focus back on the
-    /// first one ("store previous props").
+    /// `setActive`: a change of question highlights its picked option (if any),
+    /// else the first option ("answered questions reopen on your pick",
+    /// CC 2.1.330, AskUserQuestionPrompt.tsx:120-124).
     pub fn set_active(&mut self, i: usize) {
         if i != self.active {
-            self.focused_option = 0;
+            let picked = self
+                .working
+                .get(i)
+                .map(|w| w.selected_labels.as_slice())
+                .unwrap_or(&[]);
+            self.focused_option = self
+                .questions
+                .get(i)
+                .and_then(|q| q.options.iter().position(|o| picked.contains(&o.label)))
+                .unwrap_or(0);
         }
         self.active = i;
     }
@@ -558,10 +568,23 @@ impl AskForm {
         AskStep::Stay
     }
 
-    /// The modal's keyboard (AskUserQuestionPrompt.tsx:290). `in_field`:
-    /// the key went to a text field (only Escape counts then). The inline
-    /// card has none of these: it shares the window with the composer.
+    /// The modal's keyboard (AskUserQuestionPrompt.tsx:352). `in_field`:
+    /// the key went to a text field (only Escape counts here; arrow-out-of-Other
+    /// is handled by [`arrow_out_of_other`]). The inline card has none of these:
+    /// it shares the window with the composer.
     pub fn key(&mut self, key: AskKey, in_field: bool) -> AskStep {
+        self.key_with_control(key, in_field, false)
+    }
+
+    /// Like [`Self::key`], with `on_other_control` indicating focus is on a
+    /// non-option button (e.g. Back/Next/Submit/Other) so Enter keeps its
+    /// button meaning instead of picking the highlighted option (CC 2.1.330).
+    pub fn key_with_control(
+        &mut self,
+        key: AskKey,
+        in_field: bool,
+        on_other_control: bool,
+    ) -> AskStep {
         if key == AskKey::Escape {
             return AskStep::Dismiss;
         }
@@ -587,7 +610,20 @@ impl AskForm {
                 self.focused_option = self.focused_option.saturating_sub(1);
                 AskStep::Stay
             }
-            AskKey::Enter => self.advance(),
+            AskKey::Enter => {
+                if !on_other_control && let Some(q) = self.question() {
+                    let w = self.working();
+                    if let Some(label) =
+                        enter_pick_label(q, self.focused_option, &w.selected_labels, w.show_other)
+                    {
+                        self.update(|cur, _| {
+                            cur.selected_labels = vec![label];
+                            cur.show_other = false;
+                        });
+                    }
+                }
+                self.advance()
+            }
             AskKey::Tab => {
                 if self.is_ready(self.active) && self.total() > 0 {
                     let to = (self.active + 1) % self.total();
@@ -685,6 +721,147 @@ impl AskForm {
 /// The header's session chip: the label when it has non-space text.
 pub fn session_chip(label: Option<&str>) -> Option<&str> {
     label.filter(|l| !js::trim(l).is_empty())
+}
+
+/// `answerDigitIndex` (`lib/client/question-keys.ts:27`, CC 2.1.331 & CC 2.1.334):
+/// the 0-based option index a digit key picks, or `None`.
+///
+/// - Ignores any chord where Meta, Ctrl or Alt is held (`modified`).
+/// - Accepts ASCII `'1'..='9'` and full-width `'１'..='９'` (U+FF11..=U+FF19).
+/// - Returns `None` if out of range for `option_count`.
+pub fn answer_digit_index(key: &str, modified: bool, option_count: usize) -> Option<usize> {
+    if modified {
+        return None;
+    }
+    let mut chars = key.chars();
+    let c = chars.next()?;
+    if chars.next().is_some() {
+        return None;
+    }
+    let digit = match c {
+        '1'..='9' => (c as u32 - '0' as u32) as usize,
+        '\u{FF11}'..='\u{FF19}' => (c as u32 - 0xFF10) as usize,
+        _ => return None,
+    };
+    let idx = digit - 1;
+    (idx < option_count).then_some(idx)
+}
+
+/// `enterPickLabel` (`lib/client/question-keys.ts:48`, CC 2.1.330): the option
+/// label Enter should pick before advancing/submitting, or `None`.
+///
+/// Multi-select keeps Enter as the submit key only. Single-select picks the
+/// highlighted option first unless it is already the sole pick (and Other is
+/// closed).
+pub fn enter_pick_label(
+    q: &AskQuestion,
+    highlighted: usize,
+    selected_labels: &[String],
+    show_other: bool,
+) -> Option<String> {
+    if q.multi_select {
+        return None;
+    }
+    let label = q.options.get(highlighted)?.label.as_str();
+    if label.is_empty() {
+        return None;
+    }
+    if !show_other && selected_labels.len() == 1 && selected_labels[0] == label {
+        return None;
+    }
+    Some(label.to_owned())
+}
+
+/// Direction to leave the "Other" textarea back to the option list
+/// (`arrowOutOfOther`, `lib/client/question-keys.ts:73`, CC 2.1.330).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArrowOut {
+    /// ArrowUp from the start (or empty) -> last option.
+    Up,
+    /// ArrowDown from the end (or empty) -> first option.
+    Down,
+}
+
+/// `arrowOutOfOther` (`lib/client/question-keys.ts:73`, CC 2.1.330): whether
+/// an ArrowUp / ArrowDown in the "Other" textarea should leave it for the
+/// option list.
+pub fn arrow_out_of_other(
+    key: &str,
+    modified: bool,
+    value: &str,
+    sel_start: Option<usize>,
+    sel_end: Option<usize>,
+) -> Option<ArrowOut> {
+    let dir = match key {
+        "up" | "ArrowUp" => ArrowOut::Up,
+        "down" | "ArrowDown" => ArrowOut::Down,
+        _ => return None,
+    };
+    if modified {
+        return None;
+    }
+    if value.is_empty() {
+        return Some(dir);
+    }
+    let (Some(start), Some(end)) = (sel_start, sel_end) else {
+        return None;
+    };
+    if start != end {
+        return None;
+    }
+    match dir {
+        ArrowOut::Up if start == 0 => Some(ArrowOut::Up),
+        ArrowOut::Down if end == value.len() => Some(ArrowOut::Down),
+        _ => None,
+    }
+}
+
+/// `onTypeOnOption` character filter (`AskUserQuestionPrompt.tsx:180`,
+/// CC 2.1.339): a printable single-char key that is neither Space nor an ASCII
+/// digit, with no Meta/Ctrl/Alt modifier, starts answering in "Other".
+pub fn type_on_option_char(key: &str, modified: bool) -> Option<&str> {
+    if modified {
+        return None;
+    }
+    let mut chars = key.chars();
+    let c = chars.next()?;
+    if chars.next().is_some() {
+        return None;
+    }
+    if c == ' ' || c.is_ascii_digit() || c.is_control() {
+        return None;
+    }
+    Some(key)
+}
+
+/// First-strong-character RTL check (`dir="auto"`, CC 2.1.332,
+/// `AskUserQuestionPrompt.tsx:589-660`): returns `true` when the first strong
+/// directional character in `s` is right-to-left (Hebrew, Arabic, Syriac,
+/// Thaana, NKo, Samaritan, Mandaic, presentation forms, or RLM).
+pub fn is_rtl_text(s: &str) -> bool {
+    for c in s.chars() {
+        let u = c as u32;
+        // Strong RTL ranges (Unicode Bidirectional Class R / AL) + RLM.
+        let is_rtl = matches!(
+            u,
+            0x0590..=0x08FF
+                | 0x200F
+                | 0xFB1D..=0xFDFF
+                | 0xFE70..=0xFEFF
+                | 0x10800..=0x10FFF
+                | 0x1E800..=0x1EFFF
+        );
+        if is_rtl {
+            return true;
+        }
+        // Strong LTR: ASCII letters, Latin extended, Greek, Cyrillic, Armenian,
+        // CJK, Hangul, LRM, etc.
+        let is_ltr = c.is_alphabetic() || u == 0x200E;
+        if is_ltr {
+            return false;
+        }
+    }
+    false
 }
 
 /// A resurrected ask (ChatSurface.tsx:283): a historic AskUserQuestion row
@@ -1078,5 +1255,108 @@ mod tests {
         assert_eq!(AskQuestion::from_json(&v).to_json(), v);
         assert_eq!(questions_of(Some(&json!([v.clone()]))).len(), 1);
         assert!(questions_of(None).is_empty());
+    }
+
+    #[test]
+    fn answer_digit_index_ignores_chords_and_accepts_fullwidth() {
+        assert_eq!(answer_digit_index("1", false, 3), Some(0));
+        assert_eq!(answer_digit_index("3", false, 3), Some(2));
+        assert_eq!(answer_digit_index("4", false, 3), None);
+        assert_eq!(answer_digit_index("0", false, 3), None);
+        // Ctrl / Alt / Meta chords ignored (CC 2.1.331).
+        assert_eq!(answer_digit_index("1", true, 3), None);
+        // Full-width digits １–９ mapped to ASCII (CC 2.1.334).
+        assert_eq!(answer_digit_index("\u{FF12}", false, 3), Some(1));
+        assert_eq!(answer_digit_index("\u{FF12}", true, 3), None);
+        // Circled digit is NOT mapped (no NFKC).
+        assert_eq!(answer_digit_index("\u{2460}", false, 3), None);
+    }
+
+    #[test]
+    fn enter_picks_highlighted_option_and_reopens_on_pick() {
+        let q1 = q("Q1", "H1", &["A", "B", "C"], false);
+        let q2 = q("Q2", "H2", &["X", "Y"], false);
+        let mut f = AskForm::new("r1", vec![q1, q2]);
+        // Highlight option 2 ("C") without picking, then press Enter -> picks "C" and advances!
+        f.focused_option = 2;
+        assert_eq!(f.key(AskKey::Enter, false), AskStep::Stay);
+        assert_eq!(f.working[0].selected_labels, vec!["C"]);
+        assert_eq!(f.active, 1);
+        // Going back to Q1 reopens on its picked option ("C", index 2).
+        f.back();
+        assert_eq!(f.active, 0);
+        assert_eq!(f.focused_option, 2);
+        // Highlight "B" (index 1) and press Enter -> replaces "C" with "B" and advances.
+        f.focused_option = 1;
+        f.key(AskKey::Enter, false);
+        assert_eq!(f.working[0].selected_labels, vec!["B"]);
+        assert_eq!(f.active, 1);
+        // On last question, highlight "Y" and press Enter -> picks "Y" and submits!
+        f.focused_option = 1;
+        let AskStep::Submit(answers) = f.key(AskKey::Enter, false) else {
+            panic!("expected submit");
+        };
+        assert_eq!(answers[0].label, Some(Some("B".into())));
+        assert_eq!(answers[1].label, Some(Some("Y".into())));
+
+        // Multi-select: Enter does NOT pick the highlighted option.
+        let mut fm = AskForm::new("r2", vec![q("QM", "HM", &["A", "B"], true)]);
+        assert_eq!(fm.key(AskKey::Enter, false), AskStep::Stay);
+        assert!(fm.working[0].selected_labels.is_empty());
+    }
+
+    #[test]
+    fn arrow_out_of_other_leaves_only_at_edges_without_modifiers_or_selection() {
+        assert_eq!(
+            arrow_out_of_other("up", false, "", Some(0), Some(0)),
+            Some(ArrowOut::Up)
+        );
+        assert_eq!(
+            arrow_out_of_other("down", false, "", Some(0), Some(0)),
+            Some(ArrowOut::Down)
+        );
+        assert_eq!(
+            arrow_out_of_other("up", false, "hello", Some(0), Some(0)),
+            Some(ArrowOut::Up)
+        );
+        assert_eq!(
+            arrow_out_of_other("up", false, "hello", Some(2), Some(2)),
+            None
+        );
+        assert_eq!(
+            arrow_out_of_other("down", false, "hello", Some(5), Some(5)),
+            Some(ArrowOut::Down)
+        );
+        assert_eq!(
+            arrow_out_of_other("down", false, "hello", Some(3), Some(3)),
+            None
+        );
+        // Selection or modifier keeps arrow in textarea.
+        assert_eq!(
+            arrow_out_of_other("up", false, "hello", Some(0), Some(2)),
+            None
+        );
+        assert_eq!(arrow_out_of_other("up", true, "", Some(0), Some(0)), None);
+    }
+
+    #[test]
+    fn type_on_option_char_rejects_digits_space_and_modifiers() {
+        assert_eq!(type_on_option_char("a", false), Some("a"));
+        assert_eq!(type_on_option_char("א", false), Some("א"));
+        assert_eq!(type_on_option_char("1", false), None);
+        assert_eq!(type_on_option_char("0", false), None);
+        assert_eq!(type_on_option_char(" ", false), None);
+        assert_eq!(type_on_option_char("a", true), None);
+        assert_eq!(type_on_option_char("enter", false), None);
+    }
+
+    #[test]
+    fn is_rtl_text_uses_first_strong_character() {
+        assert!(is_rtl_text("שלום עולם"));
+        assert!(is_rtl_text("مرحبا بالعالم"));
+        assert!(is_rtl_text("123 ... שלום"));
+        assert!(!is_rtl_text("Hello שלום"));
+        assert!(!is_rtl_text("12345"));
+        assert!(!is_rtl_text(""));
     }
 }

@@ -59,10 +59,12 @@ pub fn bash_segments(raw: &str) -> Vec<Segment> {
         if start > cursor {
             out.push(Segment::Text(raw[cursor..start].to_owned()));
         }
+        // CC 2.1.337 — strip ANSI escapes from `!` shell output (transcripts
+        // written before server-side stripping may still carry them).
         out.push(Segment::Bash {
             command: command.to_owned(),
-            stdout: stdout.to_owned(),
-            stderr: stderr.to_owned(),
+            stdout: claudius_core::hook_ask::strip_ansi(stdout),
+            stderr: claudius_core::hook_ask::strip_ansi(stderr),
         });
         cursor = end;
         from = end;

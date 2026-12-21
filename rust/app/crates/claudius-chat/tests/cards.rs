@@ -261,14 +261,10 @@ fn a_huge_input_folds() {
     let big = "fn main() {}\n".repeat(800);
     let src = source(
         "one",
-        &single(
-            "Write",
-            json!({"file_path": "/x/main.rs", "content": big}),
-            Some(("ok", false)),
-        ),
+        &single("Bash", json!({"command": big}), Some(("ok", false))),
     );
     let (_, cx) = open(&mut app, &src, "one", 900.);
-    click(cx, "tool-toggle:Write");
+    click(cx, "tool-toggle:Bash");
     assert!(drawn(cx, "tool-call-input"));
     assert!(drawn(cx, "card-more"));
 }
@@ -439,7 +435,7 @@ fn the_links_record_their_action() {
     let [CardAction::OpenFiles(f), CardAction::OpenInEditor(e)] = actions.as_slice() else {
         panic!("{actions:?}")
     };
-    assert_eq!(f.href, "/ws1/files?path=src%2Fmain.rs");
+    assert_eq!(f.href, "/ws1/files?path=src%2Fmain.rs&line=12");
     assert_eq!(e.url, format!("vscode://file/{CARDS_ROOT}/src/main.rs:12"));
 }
 

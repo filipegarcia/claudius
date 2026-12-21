@@ -98,6 +98,10 @@ pub struct ViewOptions {
     /// `timeZone` overrides for bubble timestamps and conversation-reset
     /// dividers.
     pub clock: ClockOptions,
+    /// Active transcript find query `(query, match_case)` (CC 2.1.327):
+    /// collapsed Edit/MultiEdit/Write/NotebookEdit cards open while this
+    /// query matches their file text and close again when it clears.
+    pub find_query: Option<(String, bool)>,
 }
 
 impl Default for ViewOptions {
@@ -117,6 +121,7 @@ impl Default for ViewOptions {
             levers: Levers::default(),
             auto_continue: false,
             clock: ClockOptions::default(),
+            find_query: None,
         }
     }
 }
@@ -879,8 +884,9 @@ fn moved_options(a: &ViewOptions, b: &ViewOptions) -> Option<(Reads, bool)> {
         levers: _,
         auto_continue: _,
         clock: _,
+        find_query,
     } = a;
-    if *verbose != b.verbose || *fold_bytes != b.fold_bytes {
+    if *verbose != b.verbose || *fold_bytes != b.fold_bytes || *find_query != b.find_query {
         return None;
     }
     let reads = Reads {
@@ -2015,9 +2021,9 @@ fn user_row(
                 text: b.text(format!("u:{}:{n}", m.uuid), seg),
             };
         }
-        // `Markdown.tsx:512-523`: the depth check reads the raw text; the
-        // pre-passes run before remark (here, before `user_markdown`).
-        if prepass::is_markdown_too_deep(seg) {
+        // `Markdown.tsx:512-545`: the depth and cost checks read the raw text;
+        // the pre-passes run before remark (here, before `user_markdown`).
+        if prepass::is_markdown_too_deep(seg) || prepass::is_markdown_too_costly(seg) {
             let fold = fold(opts, &m.uuid, n, seg, (false, true), b);
             return UserSegment::Markdown {
                 text: b.text(format!("u:{}:{n}", m.uuid), seg),
@@ -2026,6 +2032,8 @@ fn user_row(
             };
         }
         let kept = prepass::preserve_lone_backslashes(&prepass::keep_literal_asterisks(seg));
+        let kept =
+            prepass::escape_single_tildes(&prepass::keep_literal_underscores(&kept, false), false);
         let md = text::user_markdown(&kept);
         let fold = fold(opts, &m.uuid, n, &md, (false, false), b);
         UserSegment::Markdown {
@@ -2131,20 +2139,24 @@ fn assistant_row(
         let block = &m.blocks[index];
         match block {
             DisplayBlock::Text { text } => {
-                // `Markdown.tsx:512-523`: past the depth cap the raw text
-                // shows plain; else the lone-backslash pass runs first.
-                let too_deep = prepass::is_markdown_too_deep(text);
-                let (shown, math) = if too_deep {
+                // `Markdown.tsx:512-545`: past the depth or cost cap the raw
+                // text shows plain; else the lone-backslash, math,
+                // literal-underscore (CC 2.1.346), and single-tilde (CC 2.1.329)
+                // passes run in order.
+                let plain_fallback =
+                    prepass::is_markdown_too_deep(text) || prepass::is_markdown_too_costly(text);
+                let (shown, math) = if plain_fallback {
                     (text.clone(), false)
                 } else {
-                    // `Markdown.tsx:515-523`: the math pass runs last.
-                    math::prepare(&prepass::preserve_lone_backslashes(text))
+                    let (prepped, math) = math::prepare(&prepass::preserve_lone_backslashes(text));
+                    let underscored = prepass::keep_literal_underscores(&prepped, math);
+                    (prepass::escape_single_tildes(&underscored, math), math)
                 };
                 blocks.push(AssistantBlock::Text {
                     index,
-                    fold: fold(opts, &m.uuid, index, &shown, (streaming, too_deep), b),
+                    fold: fold(opts, &m.uuid, index, &shown, (streaming, plain_fallback), b),
                     text: b.text(format!("t:{}:{index}", m.uuid), &shown),
-                    too_deep,
+                    too_deep: plain_fallback,
                     math,
                 })
             }

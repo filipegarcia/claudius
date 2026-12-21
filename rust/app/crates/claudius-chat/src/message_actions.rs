@@ -36,6 +36,54 @@ pub fn fork_failed_message(error: &str) -> String {
 /// How long "Copied" shows (`setTimeout(() => setCopied(false), 1500)`).
 pub const COPIED_MS: u64 = 1500;
 
+/// Client-side backstop timeout for `/api/sessions/<id>/rewind`
+/// (`REWIND_CLIENT_TIMEOUT_MS`, `lib/shared/rewind-timeout.ts`, CC 2.1.332).
+pub const REWIND_CLIENT_TIMEOUT_MS: u64 = 45_000;
+
+/// `rewindTimeoutMessage(dryRun)` (`lib/shared/rewind-timeout.ts`, CC 2.1.332).
+pub fn rewind_timeout_message(dry_run: bool) -> &'static str {
+    if dry_run {
+        "Claude's process isn't responding, so the code changes couldn't be checked. Try again once it has started."
+    } else {
+        "Claude's process isn't responding. The restore may still be applied once it answers, so check your files before trying again."
+    }
+}
+
+/// CC 2.1.337 — `POST /api/sessions/<id>/background-task` with `{ toolUseId }`.
+pub fn background_task_request(session_id: &str, tool_use_id: &str) -> FetchRequest {
+    post(
+        format!(
+            "/api/sessions/{}/background-task",
+            encode_component(session_id)
+        ),
+        json!({ "toolUseId": tool_use_id }),
+    )
+}
+
+/// Outcome of a `RunInBackgroundButton` request (CC 2.1.337).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SkillBgPhase {
+    #[default]
+    Idle,
+    Moving,
+    Moved,
+    Refused,
+    Failed,
+}
+
+/// Parse the `/api/sessions/<id>/background-task` reply (CC 2.1.337).
+pub fn background_task_reply(outcome: &FetchOutcome) -> SkillBgPhase {
+    if !outcome.ok() {
+        return SkillBgPhase::Failed;
+    }
+    let body = body_json(outcome).unwrap_or_else(|_| json!({}));
+    if body.get("backgrounded").is_some_and(js::truthy) {
+        SkillBgPhase::Moved
+    } else {
+        SkillBgPhase::Refused
+    }
+}
+
 /// `encodeURIComponent`.
 fn encode_component(s: &str) -> String {
     const KEEP: &[u8] = b"-_.!~*'()";
@@ -121,6 +169,10 @@ pub struct RewindResult {
     /// SDK 0.3.216: tracked files the safety guards refused (a real
     /// rewind's only).
     pub skipped_links: Option<f64>,
+    /// SDK 0.3.347: count of files left untouched because a backup failed
+    /// (reported on both dry-run previews and real rewinds; a real rewind also
+    /// counts them in `skipped_links`).
+    pub skipped_for_failed_backup: Option<f64>,
 }
 
 impl RewindResult {
@@ -140,6 +192,7 @@ impl RewindResult {
             insertions: n("insertions"),
             deletions: n("deletions"),
             skipped_links: n("skippedLinks"),
+            skipped_for_failed_backup: n("skippedForFailedBackup"),
         }
     }
 }
@@ -225,9 +278,14 @@ pub fn preview_phase(reply: Result<RewindResult, String>) -> RewindPhase {
     }
 }
 
-/// `confirm`'s outcome.
+/// `confirm`'s outcome (CC 2.1.327: a real rewind where every differing file
+/// fails returns `canRewind: false` with `error` — show error instead of Done).
 pub fn done_phase(reply: Result<RewindResult, String>) -> RewindPhase {
     match reply {
+        Ok(r) if !r.can_rewind => RewindPhase::Error(
+            r.error
+                .unwrap_or_else(|| "None of the files could be restored.".into()),
+        ),
         Ok(r) => RewindPhase::Done(r),
         Err(e) => RewindPhase::Error(e),
     }
@@ -257,11 +315,41 @@ pub fn done_title(r: &RewindResult) -> &'static str {
     }
 }
 
+fn failed_backup_copy(n: f64, preview: bool) -> String {
+    let count = js::number_to_string(n);
+    let files = format!("{count} file{}", plural(n));
+    let verb = if preview { "will be left" } else { "left" };
+    let pronoun = if n == 1.0 { "it is" } else { "they are" };
+    let demo = if n == 1.0 { "that file" } else { "those files" };
+    format!(
+        "{files} {verb} as {pronoun} because a backup failed — {demo}, and any created since, can't be restored safely."
+    )
+}
+
+/// SDK 0.3.347 — amber note shown in `RewindPreview` when
+/// `skippedForFailedBackup > 0`.
+pub fn failed_backup_preview_note(r: &RewindResult) -> Option<String> {
+    let n = r.skipped_for_failed_backup.filter(|s| *s > 0.0)?;
+    Some(failed_backup_copy(n, true))
+}
+
+/// SDK 0.3.347 — amber warning shown in `RewindDone` when
+/// `skippedForFailedBackup > 0`.
+pub fn failed_backup_done_warning(r: &RewindResult) -> Option<String> {
+    let n = r.skipped_for_failed_backup.filter(|s| *s > 0.0)?;
+    let them = if n == 1.0 { "it" } else { "them" };
+    Some(format!(
+        "{} Restore {them} by hand if needed.",
+        failed_backup_copy(n, false)
+    ))
+}
+
 /// `RewindDone`'s line, shown unless only files were skipped.
 pub fn done_note(r: &RewindResult) -> Option<String> {
     let n = r.files_changed.len();
-    let skipped = r.skipped_links.unwrap_or(0.0);
-    if n == 0 && skipped != 0.0 {
+    let failed_backup = r.skipped_for_failed_backup.unwrap_or(0.0).max(0.0);
+    let skipped = (r.skipped_links.unwrap_or(0.0) - failed_backup).max(0.0);
+    if n == 0 && (skipped > 0.0 || failed_backup > 0.0) {
         return None;
     }
     Some(if n > 0 {
@@ -274,9 +362,14 @@ pub fn done_note(r: &RewindResult) -> Option<String> {
     })
 }
 
-/// `RewindDone`'s skipped-files warning (`skipped > 0`).
+/// `RewindDone`'s skipped-files warning (`skipped > 0`, subtracting
+/// `skipped_for_failed_backup` per SDK 0.3.347 so they don't double-count).
 pub fn skipped_warning(r: &RewindResult) -> Option<String> {
-    let skipped = r.skipped_links.filter(|s| *s > 0.0)?;
+    let failed_backup = r.skipped_for_failed_backup.unwrap_or(0.0).max(0.0);
+    let skipped = (r.skipped_links.unwrap_or(0.0) - failed_backup).max(0.0);
+    if skipped <= 0.0 {
+        return None;
+    }
     let n = js::number_to_string(skipped);
     let them = if skipped == 1.0 { "it" } else { "them" };
     Some(format!(

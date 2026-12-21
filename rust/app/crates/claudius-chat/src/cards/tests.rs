@@ -500,7 +500,7 @@ fn an_open_file_tool_offers_its_editor_at_the_line() {
 fn an_open_call_shows_its_input_as_pretty_json() {
     let s = cards_state(false);
     let c = call(&rows(&s, &opened(&[&key("toolu_C07")])), "toolu_C07");
-    let CallMain::Input { json, editor } = c.body.unwrap().main else {
+    let CallMain::Input { json, editor, .. } = c.body.unwrap().main else {
         panic!()
     };
     assert_eq!(editor, None);
@@ -543,8 +543,8 @@ fn a_huge_input_folds_too() {
     let big = "x".repeat(10_000);
     let s = one(tool_use(
         "x",
-        "Write",
-        json!({"file_path": "/a.txt", "content": big}),
+        "Bash",
+        json!({"command": big}),
         Some(result("ok", false)),
     ));
     let k = only_call(&s, &ViewOptions::default()).key;

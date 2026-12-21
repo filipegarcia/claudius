@@ -628,6 +628,627 @@ pub fn is_markdown_too_deep(text: &str) -> bool {
     markdown_nesting_depth(text, MAX_MARKDOWN_NESTING) > MAX_MARKDOWN_NESTING
 }
 
+/// `MAX_PARAGRAPH_DELIMITERS` (`markdown-nesting.ts` 120, CC 2.1.328).
+pub const MAX_PARAGRAPH_DELIMITERS: usize = 1500;
+/// `MAX_TABLE_COLUMNS` (`markdown-nesting.ts` 121, CC 2.1.328).
+pub const MAX_TABLE_COLUMNS: usize = 256;
+/// `MAX_TABLE_CELLS` (`markdown-nesting.ts` 122, CC 2.1.328).
+pub const MAX_TABLE_CELLS: usize = 3000;
+
+/// `containerPrefix` (`markdown-nesting.ts` 128-150): byte offset where
+/// `line`'s content starts after its container prefix (indentation, `>`,
+/// list markers) and whether that prefix opened a list item.
+fn container_prefix(line: &str) -> (usize, bool) {
+    let b = line.as_bytes();
+    let n = b.len();
+    let blank = |c: Option<&u8>| matches!(c, None | Some(b' ' | b'\t'));
+    let digit = |c: Option<&u8>| c.is_some_and(u8::is_ascii_digit);
+    let mut i = 0;
+    let mut list_item = false;
+    loop {
+        while i < n && (b[i] == b' ' || b[i] == b'\t') {
+            i += 1;
+        }
+        let ch = b.get(i);
+        if ch == Some(&b'>') {
+            i += 1;
+        } else if matches!(ch, Some(b'-' | b'*' | b'+')) && i + 1 < n && blank(b.get(i + 1)) {
+            i += 1;
+            list_item = true;
+        } else if digit(ch) {
+            let mut j = i;
+            while j < n && j - i < 9 && digit(b.get(j)) {
+                j += 1;
+            }
+            if !matches!(b.get(j), Some(b'.' | b')')) || !blank(b.get(j + 1)) {
+                return (i, list_item);
+            }
+            i = j + 1;
+            list_item = true;
+        } else {
+            return (i, list_item);
+        }
+    }
+}
+
+/// `delimiterRowColumns` (`markdown-nesting.ts` 157-185): columns of a GFM
+/// table delimiter row starting at `from`, or 0 when `line` isn't one.
+fn delimiter_row_columns(line: &str, from: usize) -> usize {
+    let b = line.as_bytes();
+    let n = b.len();
+    let mut i = from;
+    let mut pipes = 0usize;
+    let mut cols = 0usize;
+    if b.get(i) == Some(&b'|') {
+        pipes += 1;
+        i += 1;
+    }
+    loop {
+        while i < n && (b[i] == b' ' || b[i] == b'\t') {
+            i += 1;
+        }
+        if i >= n {
+            break;
+        }
+        if b[i] == b':' {
+            i += 1;
+        }
+        let mut dashes = 0usize;
+        while i < n && b[i] == b'-' {
+            dashes += 1;
+            i += 1;
+        }
+        if dashes == 0 {
+            return 0;
+        }
+        if b.get(i) == Some(&b':') {
+            i += 1;
+        }
+        while i < n && (b[i] == b' ' || b[i] == b'\t') {
+            i += 1;
+        }
+        cols += 1;
+        if i >= n {
+            break;
+        }
+        if b[i] != b'|' {
+            return 0;
+        }
+        pipes += 1;
+        i += 1;
+    }
+    if pipes > 0 { cols } else { 0 }
+}
+
+/// `emphasisDelimiters` (`markdown-nesting.ts` 193-237): `*`, `_` and `~` in
+/// `line` from `from`, outside inline code spans.
+fn emphasis_delimiters(line: &str, from: usize) -> usize {
+    let b = line.as_bytes();
+    let mut count = 0usize;
+    let mut count_range = |a: usize, end: usize| {
+        for &c in &b[a..end] {
+            if c == b'*' || c == b'_' || c == b'~' {
+                count += 1;
+            }
+        }
+    };
+    if !b[from..].contains(&b'`') {
+        count_range(from, b.len());
+        return count;
+    }
+    let mut starts: Vec<usize> = Vec::new();
+    let mut lens: Vec<usize> = Vec::new();
+    let mut i = from;
+    while i < b.len() {
+        if b[i] != b'`' {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < b.len() && b[j] == b'`' {
+            j += 1;
+        }
+        starts.push(i);
+        lens.push(j - i);
+        i = j;
+    }
+    let mut next: Vec<Option<usize>> = vec![None; starts.len()];
+    let mut latest: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    for k in (0..starts.len()).rev() {
+        next[k] = latest.get(&lens[k]).copied();
+        latest.insert(lens[k], k);
+    }
+    let mut pos = from;
+    let mut k = 0;
+    while k < starts.len() {
+        let Some(close) = next[k] else {
+            k += 1;
+            continue;
+        };
+        count_range(pos, starts[k]);
+        pos = starts[close] + lens[close];
+        k = close + 1;
+    }
+    count_range(pos, b.len());
+    count
+}
+
+/// `isMarkdownTooCostly` (`markdown-nesting.ts` 249-299, CC 2.1.328): true
+/// when `text` has a paragraph with more than [`MAX_PARAGRAPH_DELIMITERS`]
+/// emphasis delimiters, a table delimiter row wider than
+/// [`MAX_TABLE_COLUMNS`], or more than [`MAX_TABLE_CELLS`] table cells.
+pub fn is_markdown_too_costly(text: &str) -> bool {
+    let mut fence: Option<(u8, usize)> = None;
+    let mut delimiters = 0usize;
+    let mut table_cols = 0usize;
+    let mut cells = 0usize;
+    for line in text.split('\n') {
+        let (i, list_item) = container_prefix(line);
+        let b = line.as_bytes();
+        if let Some(&ch) = b.get(i)
+            && (ch == b'`' || ch == b'~')
+        {
+            let run = b[i..].iter().take_while(|&&c| c == ch).count();
+            if run >= 3 {
+                match fence {
+                    None => fence = Some((ch, run)),
+                    Some((c, len)) if ch == c && run >= len => fence = None,
+                    Some(_) => {}
+                }
+                delimiters = 0;
+                table_cols = 0;
+                continue;
+            }
+        }
+        if fence.is_some() {
+            continue;
+        }
+        if i >= line.trim_end_matches(is_js_space).len() {
+            delimiters = 0;
+            table_cols = 0;
+            continue;
+        }
+        if table_cols > 0 {
+            cells += table_cols;
+            if cells > MAX_TABLE_CELLS {
+                return true;
+            }
+            continue;
+        }
+        let cols = delimiter_row_columns(line, i);
+        if cols > 0 {
+            if cols > MAX_TABLE_COLUMNS {
+                return true;
+            }
+            table_cols = cols;
+            cells += cols * 2;
+            if cells > MAX_TABLE_CELLS {
+                return true;
+            }
+            continue;
+        }
+        if list_item || b.get(i) == Some(&b'#') {
+            delimiters = 0;
+        }
+        delimiters += emphasis_delimiters(line, i);
+        if delimiters > MAX_PARAGRAPH_DELIMITERS {
+            return true;
+        }
+        if b.get(i) == Some(&b'#') {
+            delimiters = 0;
+        }
+    }
+    false
+}
+
+// ------------------------------------------------- literal-underscores.ts
+
+const TILDE: u16 = b'~' as u16;
+const DOLLAR: u16 = b'$' as u16;
+const MAX_DESTINATION: usize = 2048;
+const MAX_WORD_LOOKBACK: usize = 2048;
+
+fn is_path_char(u: u16) -> bool {
+    if let Some(b) = ascii(Some(&u)) {
+        return b.is_ascii_alphanumeric()
+            || matches!(b, b'_' | b'.' | b'-' | b'/' | b'~' | b'+' | b':');
+    }
+    alnum(u)
+}
+
+/// `destinationEnd` (`literal-underscores.ts` 46-60): index just past the `)`
+/// closing a link destination opening at `open`, or `None`.
+fn destination_end(text: &[u16], open: usize) -> Option<usize> {
+    let limit = text.len().min(open + MAX_DESTINATION);
+    let mut depth = 0usize;
+    let mut j = open;
+    while j < limit {
+        let ch = text[j];
+        if ch == NEWLINE {
+            return None;
+        }
+        if ch == BACKSLASH {
+            j += 2;
+            continue;
+        }
+        if ch == u16::from(b'(') {
+            depth += 1;
+        } else if ch == u16::from(b')') {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return Some(j + 1);
+            }
+        }
+        j += 1;
+    }
+    None
+}
+
+/// `EMAIL` (`/[\p{L}\p{N}.+_-]@[\p{L}\p{N}-]+\./u`, `literal-underscores.ts` 64).
+fn contains_email(word: &[u16]) -> bool {
+    let is_local = |u: u16| alnum(u) || matches!(ascii(Some(&u)), Some(b'.' | b'+' | b'_' | b'-'));
+    let is_host = |u: u16| alnum(u) || ascii(Some(&u)) == Some(b'-');
+    for (idx, &u) in word.iter().enumerate() {
+        if u != u16::from(b'@') || idx == 0 {
+            continue;
+        }
+        if !is_local(word[idx - 1]) {
+            continue;
+        }
+        let mut j = idx + 1;
+        while j < word.len() && is_host(word[j]) {
+            j += 1;
+        }
+        if j > idx + 1 && word.get(j) == Some(&u16::from(b'.')) {
+            return true;
+        }
+    }
+    false
+}
+
+/// `isLinkWord` (`literal-underscores.ts` 70-72).
+fn is_link_word(word: &[u16]) -> bool {
+    if index_of(word, &[b':' as u16, b'/' as u16, b'/' as u16], 0).is_some() {
+        return true;
+    }
+    // `/^[<([*_"']*www\./i`
+    let lead = word
+        .iter()
+        .take_while(|&&u| {
+            matches!(
+                ascii(Some(&u)),
+                Some(b'<' | b'(' | b'[' | b'*' | b'_' | b'"' | b'\'')
+            )
+        })
+        .count();
+    let rest = &word[lead..];
+    if rest.len() >= 4
+        && rest[..3]
+            .iter()
+            .all(|&u| u == u16::from(b'w') || u == u16::from(b'W'))
+        && rest[3] == u16::from(b'.')
+    {
+        return true;
+    }
+    contains_email(word)
+}
+
+/// `EXTENSION_END` (`/\.[\p{L}\p{N}]{1,10}(?::\d+){0,2}$/u`, `literal-underscores.ts` 41).
+fn has_extension_end(core: &[u16]) -> bool {
+    let mut end = core.len();
+    // Optional up to two `:\d+` suffixes.
+    for _ in 0..2 {
+        let mut d = end;
+        while d > 0 && ascii(core.get(d - 1)).is_some_and(|b| b.is_ascii_digit()) {
+            d -= 1;
+        }
+        if d < end && d > 0 && core[d - 1] == u16::from(b':') {
+            end = d - 1;
+        } else {
+            break;
+        }
+    }
+    let mut ext_start = end;
+    while ext_start > 0 && alnum(core[ext_start - 1]) {
+        ext_start -= 1;
+    }
+    let ext_len = end - ext_start;
+    (1..=10).contains(&ext_len) && ext_start > 0 && core[ext_start - 1] == u16::from(b'.')
+}
+
+/// `escapeRun` (`literal-underscores.ts` 75-109).
+fn escape_underscore_run(run: &[u16], out: &mut Vec<u16>) {
+    if !run.contains(&UNDERSCORE) {
+        out.extend_from_slice(run);
+        return;
+    }
+    let mut end = run.len();
+    while end > 0 && (run[end - 1] == u16::from(b'.') || run[end - 1] == u16::from(b':')) {
+        end -= 1;
+    }
+    let mut core_end = end;
+    while core_end > 0 && run[core_end - 1] == UNDERSCORE {
+        core_end -= 1;
+    }
+    let mut core_start = 0;
+    while core_start < core_end && run[core_start] == UNDERSCORE {
+        core_start += 1;
+    }
+    let core = &run[core_start..core_end];
+    if core.is_empty() || (!core.contains(&u16::from(b'/')) && !has_extension_end(core)) {
+        out.extend_from_slice(run);
+        return;
+    }
+    let mut body: Vec<u16> = Vec::with_capacity(core.len() + 8);
+    let mut escaped = false;
+    let mut i = core_start;
+    while i < core_end {
+        if run[i] != UNDERSCORE {
+            body.push(run[i]);
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < core_end && run[j] == UNDERSCORE {
+            j += 1;
+        }
+        let intraword = i > 0 && alnum(run[i - 1]) && run.get(j).is_some_and(|&u| alnum(u));
+        if intraword {
+            body.extend_from_slice(&run[i..j]);
+        } else {
+            for _ in i..j {
+                body.push(BACKSLASH);
+                body.push(UNDERSCORE);
+            }
+            escaped = true;
+        }
+        i = j;
+    }
+    if escaped {
+        for _ in 0..core_start {
+            out.push(BACKSLASH);
+            out.push(UNDERSCORE);
+        }
+    } else {
+        out.extend_from_slice(&run[..core_start]);
+    }
+    out.extend_from_slice(&body);
+    out.extend_from_slice(&run[core_end..]);
+}
+
+/// True when `text[i..]` begins a reference definition (`/^ {0,3}\[[^\]\n]+\]:/`).
+fn is_ref_def_start(text: &[u16], i: usize) -> bool {
+    let limit = text.len().min(i + 1024);
+    let mut p = i;
+    let mut spaces = 0;
+    while p < limit && text[p] == u16::from(b' ') && spaces < 3 {
+        p += 1;
+        spaces += 1;
+    }
+    if text.get(p) != Some(&u16::from(b'[')) {
+        return false;
+    }
+    p += 1;
+    let label_start = p;
+    while p < limit && text[p] != u16::from(b']') && text[p] != NEWLINE {
+        p += 1;
+    }
+    p > label_start
+        && text.get(p) == Some(&u16::from(b']'))
+        && text.get(p + 1) == Some(&u16::from(b':'))
+}
+
+fn escape_underscores_in_prose(prose: &str, math: bool) -> String {
+    let text: Vec<u16> = prose.encode_utf16().collect();
+    let n = text.len();
+    let mut out: Vec<u16> = Vec::with_capacity(n + 8);
+    let mut i = 0;
+    let mut word_end: Option<usize> = None;
+    let mut word_is_link = false;
+    while i < n {
+        let ch = text[i];
+        if (i == 0 || text[i - 1] == NEWLINE) && is_ref_def_start(&text, i) {
+            let stop = index_of(&text, &[NEWLINE], i).unwrap_or(n);
+            out.extend_from_slice(&text[i..stop]);
+            i = stop;
+            continue;
+        }
+        if ch == BACKTICK {
+            let end = inline_code_end(&text, i);
+            out.extend_from_slice(&text[i..end]);
+            i = end;
+            continue;
+        }
+        if ch == BACKSLASH {
+            out.extend_from_slice(&text[i..(i + 2).min(n)]);
+            i += 2;
+            continue;
+        }
+        if math && ch == DOLLAR && text.get(i + 1) == Some(&DOLLAR) {
+            let stop = index_of(&text, &[DOLLAR, DOLLAR], i + 2).map_or(n, |c| c + 2);
+            out.extend_from_slice(&text[i..stop]);
+            i = stop;
+            continue;
+        }
+        if ch == u16::from(b']')
+            && text.get(i + 1) == Some(&u16::from(b'('))
+            && let Some(end) = destination_end(&text, i + 1)
+        {
+            out.extend_from_slice(&text[i..end]);
+            i = end;
+            continue;
+        }
+        if ch == u16::from(b'<') {
+            let mut j = i + 1;
+            while j < n
+                && text[j] != u16::from(b'>')
+                && text[j] != u16::from(b'<')
+                && !space(text[j])
+            {
+                j += 1;
+            }
+            if j < n && text[j] == u16::from(b'>') && j > i + 1 {
+                out.extend_from_slice(&text[i..=j]);
+                i = j + 1;
+                continue;
+            }
+        }
+        if is_path_char(ch) {
+            let mut j = i;
+            while j < n && is_path_char(text[j]) {
+                j += 1;
+            }
+            let run = &text[i..j];
+            if run.contains(&UNDERSCORE) {
+                if word_end.is_none_or(|we| i >= we) {
+                    let mut ws = i;
+                    while ws > 0 && i - ws < MAX_WORD_LOOKBACK && !space(text[ws - 1]) {
+                        ws -= 1;
+                    }
+                    let mut we = j;
+                    while we < n
+                        && !space(text[we])
+                        && !(text[we] == u16::from(b']')
+                            && text.get(we + 1) == Some(&u16::from(b'(')))
+                    {
+                        we += 1;
+                    }
+                    word_end = Some(we);
+                    word_is_link = (ws > 0 && !space(text[ws - 1])) || is_link_word(&text[ws..we]);
+                }
+                if word_is_link {
+                    out.extend_from_slice(run);
+                } else {
+                    escape_underscore_run(run, &mut out);
+                }
+            } else {
+                out.extend_from_slice(run);
+            }
+            i = j;
+            continue;
+        }
+        out.push(ch);
+        i += 1;
+    }
+    String::from_utf16_lossy(&out)
+}
+
+/// `keepLiteralUnderscores` (`literal-underscores.ts` 198-201, CC 2.1.346):
+/// escapes delimiter-capable `_` runs inside path-like tokens so file names
+/// like `__init__.py` and `src/__tests__/a.ts` keep their underscores instead
+/// of rendering as emphasis. Runs after `preserve_lone_backslashes` and
+/// `math::prepare`.
+pub fn keep_literal_underscores(markdown: &str, math: bool) -> String {
+    if !markdown.contains('_') {
+        return markdown.to_owned();
+    }
+    map_prose_segments(markdown, |prose| escape_underscores_in_prose(prose, math))
+}
+
+// ------------------------------------------------- single-tilde (CC 2.1.329)
+
+fn escape_single_tildes_in_prose(prose: &str, math: bool) -> String {
+    let text: Vec<u16> = prose.encode_utf16().collect();
+    let n = text.len();
+    let mut out: Vec<u16> = Vec::with_capacity(n + 8);
+    let mut i = 0;
+    while i < n {
+        let ch = text[i];
+        if (i == 0 || text[i - 1] == NEWLINE) && is_ref_def_start(&text, i) {
+            let stop = index_of(&text, &[NEWLINE], i).unwrap_or(n);
+            out.extend_from_slice(&text[i..stop]);
+            i = stop;
+            continue;
+        }
+        if ch == BACKTICK {
+            let end = inline_code_end(&text, i);
+            out.extend_from_slice(&text[i..end]);
+            i = end;
+            continue;
+        }
+        if ch == BACKSLASH {
+            out.extend_from_slice(&text[i..(i + 2).min(n)]);
+            i += 2;
+            continue;
+        }
+        if math && ch == DOLLAR && text.get(i + 1) == Some(&DOLLAR) {
+            let stop = index_of(&text, &[DOLLAR, DOLLAR], i + 2).map_or(n, |c| c + 2);
+            out.extend_from_slice(&text[i..stop]);
+            i = stop;
+            continue;
+        }
+        if ch == u16::from(b']')
+            && text.get(i + 1) == Some(&u16::from(b'('))
+            && let Some(end) = destination_end(&text, i + 1)
+        {
+            out.extend_from_slice(&text[i..end]);
+            i = end;
+            continue;
+        }
+        if ch == u16::from(b'<') {
+            let mut j = i + 1;
+            while j < n
+                && text[j] != u16::from(b'>')
+                && text[j] != u16::from(b'<')
+                && !space(text[j])
+            {
+                j += 1;
+            }
+            if j < n && text[j] == u16::from(b'>') && j > i + 1 {
+                out.extend_from_slice(&text[i..=j]);
+                i = j + 1;
+                continue;
+            }
+        }
+        if ch == TILDE {
+            let mut j = i;
+            while j < n && text[j] == TILDE {
+                j += 1;
+            }
+            if j - i == 1 && !in_link_word_at(&text, i) {
+                out.push(BACKSLASH);
+                out.push(TILDE);
+            } else {
+                out.extend_from_slice(&text[i..j]);
+            }
+            i = j;
+            continue;
+        }
+        out.push(ch);
+        i += 1;
+    }
+    String::from_utf16_lossy(&out)
+}
+
+/// Like `in_url_token`, but stops at a link's `](` so `[a~b](https://…)`
+/// isn't judged by its URL destination.
+fn in_link_word_at(text: &[u16], i: usize) -> bool {
+    let mut ws = i;
+    while ws > 0 && i - ws < MAX_WORD_LOOKBACK && !space(text[ws - 1]) {
+        ws -= 1;
+    }
+    let mut we = i;
+    while we < text.len()
+        && !space(text[we])
+        && !(text[we] == u16::from(b']') && text.get(we + 1) == Some(&u16::from(b'(')))
+    {
+        we += 1;
+    }
+    is_link_word(&text[ws..we])
+}
+
+/// CC 2.1.329 parity — a single `~` must not draw strikethrough ("3~5 days …
+/// 7~10 days"), while `~~text~~` still strikes through. `gpui-base` enables
+/// GFM's `gfm_strikethrough_single_tilde`, so this pre-pass escapes lone `~`
+/// characters in prose (skipping code, link destinations, autolinks, URLs,
+/// reference definitions, and `$$…$$` math).
+pub fn escape_single_tildes(markdown: &str, math: bool) -> String {
+    if !markdown.contains('~') {
+        return markdown.to_owned();
+    }
+    map_prose_segments(markdown, |prose| escape_single_tildes_in_prose(prose, math))
+}
+
 // ------------------------------------------------- compact-summary-tools.ts
 
 /// `CompactSummaryParts` (`compact-summary-tools.ts` 24-29).
@@ -772,5 +1393,88 @@ mod tests {
         assert_eq!(inline_code_end(&t, 0), 6);
         let u: Vec<u16> = "``a`".encode_utf16().collect();
         assert_eq!(inline_code_end(&u, 0), 2);
+    }
+
+    #[test]
+    fn too_costly_catches_dense_delimiters_and_huge_tables() {
+        assert!(!is_markdown_too_costly("normal **bold** and _em_ text"));
+        assert!(!is_markdown_too_costly(&"*_".repeat(750))); // 1500 delimiters == cap
+        assert!(is_markdown_too_costly(&"*_".repeat(751))); // 1502 > 1500
+        // Fenced code and inline code don't count.
+        assert!(!is_markdown_too_costly(&format!(
+            "```\n{}\n```",
+            "*_".repeat(2000)
+        )));
+        assert!(!is_markdown_too_costly(&format!("`{}`", "*_".repeat(2000))));
+        // Wide table delimiter row (> 256 cols).
+        let wide = format!("|{}", " --- |".repeat(257));
+        assert!(is_markdown_too_costly(&wide));
+        let ok_wide = format!("|{}", " --- |".repeat(256));
+        assert!(!is_markdown_too_costly(&ok_wide));
+        // Many table cells (> 3000 cells).
+        let header = "| a | b | c |\n| --- | --- | --- |\n";
+        let big_table = format!("{header}{}", "| 1 | 2 | 3 |\n".repeat(1000));
+        assert!(is_markdown_too_costly(&big_table));
+    }
+
+    #[test]
+    fn literal_underscores_escape_filenames_and_url_link_labels() {
+        assert_eq!(
+            keep_literal_underscores("__init__.py", false),
+            r"\_\_init\_\_.py"
+        );
+        assert_eq!(
+            keep_literal_underscores("src/__tests__/a.ts", false),
+            r"src/\_\_tests\_\_/a.ts"
+        );
+        // Link label with URL destination: label escaped, destination untouched.
+        assert_eq!(
+            keep_literal_underscores("[__init__.py](https://example.com/__init__.py)", false),
+            r"[\_\_init\_\_.py](https://example.com/__init__.py)"
+        );
+        // Intraword underscores untouched.
+        assert_eq!(
+            keep_literal_underscores("my_var_name.py", false),
+            "my_var_name.py"
+        );
+        // Normal prose emphasis untouched.
+        assert_eq!(
+            keep_literal_underscores("__bold__ and _em_ and __src/a.py__", false),
+            "__bold__ and _em_ and __src/a.py__"
+        );
+        // Code, autolinks, and $$ math skipped.
+        assert_eq!(
+            keep_literal_underscores("`__init__.py` <https://a/__init__.py>", false),
+            "`__init__.py` <https://a/__init__.py>"
+        );
+        assert_eq!(
+            keep_literal_underscores("$$x_1 + __a/b__$$", true),
+            "$$x_1 + __a/b__$$"
+        );
+        // Scoped package /@ is a path, not an email.
+        assert_eq!(
+            keep_literal_underscores("packages/@app/__init__.py", false),
+            r"packages/@app/\_\_init\_\_.py"
+        );
+    }
+
+    #[test]
+    fn single_tildes_escape_while_double_tildes_stay_strikethrough() {
+        assert_eq!(
+            escape_single_tildes("3~5 days … 7~10 days", false),
+            r"3\~5 days … 7\~10 days"
+        );
+        assert_eq!(
+            escape_single_tildes("~~struck~~ and ~approx", false),
+            r"~~struck~~ and \~approx"
+        );
+        assert_eq!(
+            escape_single_tildes("`3~5` and [a~b](https://x/a~b)", false),
+            r"`3~5` and [a\~b](https://x/a~b)"
+        );
+        assert_eq!(
+            escape_single_tildes("see https://example.com/~user/a", false),
+            "see https://example.com/~user/a"
+        );
     }
 }

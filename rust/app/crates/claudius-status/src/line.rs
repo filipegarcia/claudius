@@ -17,6 +17,7 @@
 use claudius_agent::js;
 use claudius_chat::tool_text::{elapsed_seconds, format_elapsed};
 use claudius_client::idle_reconcile::ToolHistoryKind;
+use claudius_client::prompt_cache::PromptCacheTtl;
 use claudius_client::shared::pretty_model_name;
 use claudius_client::state::ChatState;
 use claudius_core::image_size::js_round;
@@ -381,6 +382,54 @@ pub struct Account {
     pub drift_to: Option<String>,
 }
 
+/// `PROMPT_CACHE_TTL_MS` (`lib/shared/prompt-cache.ts`, CC 2.1.347).
+pub fn prompt_cache_ttl_ms(ttl: PromptCacheTtl) -> f64 {
+    match ttl {
+        PromptCacheTtl::FiveMinutes => 5.0 * 60_000.0,
+        PromptCacheTtl::OneHour => 60.0 * 60_000.0,
+    }
+}
+
+/// `resolvePromptCacheTtl({ setting, observed })` (`lib/shared/prompt-cache.ts`,
+/// CC 2.1.347): the observed cache write bucket beats the user-scope setting
+/// (it reflects every settings source and the env override).
+pub fn resolve_prompt_cache_ttl(
+    setting: Option<PromptCacheTtl>,
+    observed: Option<PromptCacheTtl>,
+) -> Option<PromptCacheTtl> {
+    observed.or(setting)
+}
+
+/// `promptCacheMinutesLeft({ lastActivityAt, ttlMs, now })`
+/// (`lib/shared/prompt-cache.ts`, CC 2.1.347): whole minutes (rounded up)
+/// until the prompt cache expires, clamped to the TTL, or `None` when expired
+/// or unknown.
+pub fn prompt_cache_minutes_left(
+    last_activity_at: Option<f64>,
+    ttl_ms: Option<f64>,
+    now_ms: f64,
+) -> Option<u64> {
+    let last = last_activity_at.filter(|t| t.is_finite())?;
+    let ttl = ttl_ms.filter(|t| t.is_finite() && *t > 0.0)?;
+    if !now_ms.is_finite() {
+        return None;
+    }
+    let left_ms = last + ttl - now_ms;
+    if left_ms <= 0.0 {
+        return None;
+    }
+    let mins = (left_ms / 60_000.0).ceil();
+    let max_mins = (ttl / 60_000.0).ceil();
+    Some(mins.min(max_mins) as u64)
+}
+
+/// The prompt-cache chip's tooltip (`StatusLine.tsx`, CC 2.1.347).
+pub fn prompt_cache_title(minutes: u64) -> String {
+    format!(
+        "Prompt cache expires in about {minutes} min \u{2014} after that, the next message rebuilds the cache (slower, billed as a cache write)"
+    )
+}
+
 /// What `ChatSurface` passes `StatusLine` (ChatSurface.tsx:2428), the
 /// host's parts included.
 #[derive(Clone, Debug, PartialEq)]
@@ -400,6 +449,11 @@ pub struct StatusProps {
     /// `apiRetry?.error === "max_output_tokens"`.
     pub resuming_thought: bool,
     pub last_turn_completed_at: Option<f64>,
+    /// Epoch ms when the last real main-thread API call touched the prompt
+    /// cache (`session.promptCacheTouchedAt`, CC 2.1.347).
+    pub prompt_cache_last_activity_at: Option<f64>,
+    /// Main conversation prompt-cache TTL in ms (CC 2.1.347), or `None`.
+    pub prompt_cache_ttl_ms: Option<f64>,
     pub permission_mode: String,
     pub model: Option<String>,
     pub main_agent: Option<String>,
@@ -464,6 +518,8 @@ impl StatusProps {
                 .as_ref()
                 .is_some_and(|r| r.error == "max_output_tokens"),
             last_turn_completed_at: s.last_turn_completed_at,
+            prompt_cache_last_activity_at: s.prompt_cache_touched_at,
+            prompt_cache_ttl_ms: s.observed_prompt_cache_ttl.map(prompt_cache_ttl_ms),
             permission_mode: s
                 .permission_mode
                 .as_ref()
@@ -591,6 +647,8 @@ pub struct StatusLineModel {
     pub hook: Option<Badge>,
     /// `status-line-done`: when the last turn ended.
     pub done_at: Option<String>,
+    /// `status-line-prompt-cache`: idle prompt-cache countdown (`cache Nm`, CC 2.1.347).
+    pub prompt_cache: Option<Badge>,
 }
 
 /// The Reconnecting badge's tooltip (StatusLine.tsx:373).
@@ -775,6 +833,19 @@ where
             title: format!("A {event} hook is running"),
         }
     });
+    let prompt_cache = matches!(status, Status::Idle | Status::Background)
+        .then(|| {
+            prompt_cache_minutes_left(
+                p.prompt_cache_last_activity_at,
+                p.prompt_cache_ttl_ms,
+                now_ms,
+            )
+        })
+        .flatten()
+        .map(|mins| Badge {
+            text: format!("cache {mins}m"),
+            title: prompt_cache_title(mins),
+        });
     StatusLineModel {
         status,
         busy: status != Status::Idle,
@@ -797,6 +868,7 @@ where
         elapsed: turn_elapsed.map(format_elapsed),
         hook,
         done_at,
+        prompt_cache,
     }
 }
 

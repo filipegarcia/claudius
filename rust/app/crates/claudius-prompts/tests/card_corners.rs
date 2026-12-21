@@ -310,7 +310,9 @@ fn ask_strip(c: &Colors) -> [u8; 3] {
 fn footer_border_at<const D: u32>(p: &ChatPrompts, _: &mut Window, cx: &mut App) {
     let v = p.overlays.read(cx).plan().cloned().expect("the plan");
     let scroll = v.read(cx).body_scroll();
-    let footer = scroll.bounds_for_item(2).expect("the footer");
+    // Children of `plan-overlay-body` when not editing: note (0), preview (1),
+    // feedback row (2), footer (3).
+    let footer = scroll.bounds_for_item(3).expect("the footer");
     let max = scroll.max_offset().y;
     let offset = max - footer.size.height + px(D as f32);
     assert!(
@@ -372,15 +374,15 @@ fn scenes() -> Vec<Scene> {
             },
             outside: ALL,
         },
-        // The body scrolls 14 px: at the top, the footer runs on under the
-        // panel's bottom, which cuts it. The scrollbar's strip is the
-        // bottom right's 8 px (no track: the panel shows).
+        // The body scrolled so the footer runs on under the panel's bottom,
+        // which cuts it. The scrollbar's strip is the bottom right's 8 px
+        // (no track: the panel shows).
         Scene {
             name: "plan-long",
             seed: "plan-mode,plan-long",
             window: (1280., 800.),
             radius: PANEL_RADIUS,
-            setup: |_, _, _| {},
+            setup: footer_border_at::<20>,
             inside: |c| {
                 let (p, f) = (Some(bytes(c.panel)), Some(footer(c)));
                 [p, p, f, p]

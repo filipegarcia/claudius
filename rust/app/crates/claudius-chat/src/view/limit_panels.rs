@@ -89,6 +89,16 @@ impl TranscriptView {
                     .child(t.clone());
                 head(fg).child(self.text_a11y(&hk("title"), &t, TextShape::Text, el))
             }
+            // CC 2.1.328: credits ran out; not a plan window, so no tier or
+            // reset clock.
+            HitTitle::CreditsExhausted => {
+                let t = "Out of usage credits";
+                let el = div()
+                    .debug_selector(|| "credits-exhausted-title".into())
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(t);
+                head(fg).child(self.text_a11y(&hk("title"), t, TextShape::Text, el))
+            }
             // :148-149: one text "· resets <clock>", as the pill's.
             HitTitle::Limit { text, reset_clock } => {
                 let el = div().font_weight(FontWeight::MEDIUM).child(text.clone());

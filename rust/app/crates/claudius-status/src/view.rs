@@ -36,17 +36,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, Live, Pressable as _, Role};
+use claudius_client::prompt_cache::PromptCacheTtl;
 use claudius_client::state::ChatState;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
 use gpui_kit::component::Icon;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, Context, Div, ElementId, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, deferred, div, px,
+    AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, deferred,
+    div, px,
 };
 
 use crate::advisor::{self, AdvisorBadge};
@@ -274,6 +277,14 @@ pub struct StatusLineView {
     probe_task: Option<Task<()>>,
     /// `session.advisorModel`.
     advisor_model: Option<String>,
+    /// `session.observedPromptCacheTtl` (CC 2.1.347).
+    observed_prompt_cache_ttl: Option<PromptCacheTtl>,
+    /// Minute-aligned wake-up for the idle prompt-cache countdown (CC 2.1.347).
+    cache_timer: Option<Task<()>>,
+    /// Model picker search box state (> 25 models, CC 2.1.334).
+    model_search: Option<Entity<InputState>>,
+    model_search_query: String,
+    _model_search_sub: Option<Subscription>,
     /// ModeSelector's screen-reader live region (U22g / U22g3).
     mode_live: ModeLive,
     /// Escape closes the open popover.
@@ -333,6 +344,11 @@ impl StatusLineView {
             probe: Probe::default(),
             probe_task: None,
             advisor_model: None,
+            observed_prompt_cache_ttl: None,
+            cache_timer: None,
+            model_search: None,
+            model_search_query: String::new(),
+            _model_search_sub: None,
             mode_live: ModeLive::default(),
             seams: Seams::default(),
             _keys: keys,
@@ -577,9 +593,12 @@ impl StatusLineView {
             self.open = Some(popup);
             if popup == Popup::Model {
                 self.picker_anchor = PickerAnchor::for_opener(anchor, self.seams.host.card_shown);
-                // The picker mounts afresh: no probe yet.
+                // The picker mounts afresh: no probe or search query yet.
                 self.probe = Probe::default();
                 self.probe_task = None;
+                self.model_search = None;
+                self.model_search_query.clear();
+                self._model_search_sub = None;
                 self.load_models(cx);
             }
             self.opened(popup, cx);
@@ -657,9 +676,53 @@ impl StatusLineView {
         )
     }
 
-    /// The picker closed: a probe still running is dropped.
+    /// The picker closed: a probe still running is dropped and the search
+    /// query resets (as the TS picker unmounts on close).
     pub(crate) fn drop_probe(&mut self) {
         self.probe_task = None;
+        self.model_search = None;
+        self.model_search_query.clear();
+        self._model_search_sub = None;
+    }
+
+    /// The model picker's current search query (CC 2.1.334).
+    pub fn model_query(&self) -> &str {
+        &self.model_search_query
+    }
+
+    /// Sets the model picker's search query programmatically (for tests).
+    pub fn set_model_query(&mut self, query: impl Into<String>, cx: &mut Context<Self>) {
+        self.model_search_query = query.into();
+        cx.notify();
+    }
+
+    /// Lazily builds and focuses the search input when the open model picker
+    /// has more than 25 models (CC 2.1.334).
+    fn ensure_model_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wants = self.open == Some(Popup::Model)
+            && matches!(&self.models, ModelList::Loaded(list) if picker::needs_model_search(list.len()));
+        if !wants {
+            return;
+        }
+        if self.model_search.is_some() {
+            return;
+        }
+        let input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx).placeholder("Search models");
+            if !self.model_search_query.is_empty() {
+                s.set_value(self.model_search_query.clone(), window, cx);
+            }
+            s
+        });
+        input.update(cx, |s, cx| s.focus(window, cx));
+        let sub = cx.subscribe(&input, |this, entity, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) {
+                this.model_search_query = entity.read(cx).value().to_string();
+                cx.notify();
+            }
+        });
+        self.model_search = Some(input);
+        self._model_search_sub = Some(sub);
     }
 
     /// The probe's state.
@@ -745,6 +808,7 @@ impl StatusLineView {
         let mut i = PickerInputs {
             max_effort_level: self.settings.1.max_effort_level.clone(),
             now_ms: self.clock_ms(),
+            query: self.model_search_query.clone(),
             ..PickerInputs::default()
         };
         self.target.read(&mut |s: &ChatState| {
@@ -790,7 +854,8 @@ impl StatusLineView {
     /// Re-reads the chat, then syncs the polls and the tick to it.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         let mut next = None;
-        let (mut turn, mut advisor_model) = (compact::TurnFacts::default(), None);
+        let (mut turn, mut advisor_model, mut observed_ttl) =
+            (compact::TurnFacts::default(), None, None);
         self.target.read(&mut |s: &ChatState| {
             next = Some(StatusProps::of(s));
             turn = compact::TurnFacts {
@@ -799,12 +864,19 @@ impl StatusLineView {
                 completed_at: s.last_turn_completed_at,
             };
             advisor_model = s.advisor_model.clone();
+            observed_ttl = s.observed_prompt_cache_ttl;
         });
         self.turn = turn;
         self.advisor_model = advisor_model;
+        self.observed_prompt_cache_ttl = observed_ttl;
         if let Some(p) = next.as_mut() {
             p.disabled_modes = self.settings.1.disabled_modes();
             p.clock = self.settings.1.clock.clone();
+            p.prompt_cache_ttl_ms = crate::line::resolve_prompt_cache_ttl(
+                self.settings.1.prompt_cache_ttl,
+                self.observed_prompt_cache_ttl,
+            )
+            .map(crate::line::prompt_cache_ttl_ms);
             p.zen = self.seams.host.focus == Focus::Zen;
             p.context_percent = match (&self.context, &p.session_id) {
                 (Some((sid, c)), Some(cur)) if sid == cur => c.percentage,
@@ -853,6 +925,7 @@ impl StatusLineView {
         self.sync_settings(cx);
         self.sync_context(cx);
         self.sync_ticker(cx);
+        self.sync_cache_timer(cx);
         cx.notify();
     }
 
@@ -947,6 +1020,40 @@ impl StatusLineView {
         });
     }
 
+    /// Minute-aligned wake-up for the idle prompt-cache countdown
+    /// (`usePromptCacheMinutesLeft`, StatusLine.tsx, CC 2.1.347): wakes at the
+    /// next boundary where `ceil(leftMs / 60s)` drops (+50ms), and stops once
+    /// expired or while starting/working.
+    fn sync_cache_timer(&mut self, cx: &mut Context<Self>) {
+        self.cache_timer = None;
+        let Some(p) = self.props.as_ref() else { return };
+        let Some(m) = self.model() else { return };
+        if m.prompt_cache.is_none() {
+            return;
+        }
+        let (Some(last), Some(ttl)) = (p.prompt_cache_last_activity_at, p.prompt_cache_ttl_ms)
+        else {
+            return;
+        };
+        let now = self.clock_ms();
+        let left_ms = last + ttl - now;
+        if left_ms <= 0.0 || !left_ms.is_finite() {
+            return;
+        }
+        let rem = left_ms % 60_000.0;
+        let until_next = (if rem == 0.0 { 60_000.0 } else { rem }) + 50.0;
+        self.cache_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(until_next.max(50.0) as u64))
+                .await;
+            this.update(cx, |this, cx| {
+                this.sync_cache_timer(cx);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     fn measured(&mut self, width: f32, cx: &mut Context<Self>) {
         let was = self.wide();
         self.width = width;
@@ -961,6 +1068,7 @@ impl Render for StatusLineView {
         // A press's click-outside and its trigger have both run by now.
         self.seams.downed_out = None;
         self.viewport = f32::from(window.viewport_size().width);
+        self.ensure_model_search(window, cx);
         let c = Colors::of(self.theme);
         let Some(m) = self.model() else {
             return div().into_any_element();
@@ -1380,6 +1488,18 @@ fn right_cluster(
                 .tooltip(tip(crate::line::DONE_TITLE.into())),
         );
     }
+    if let Some(pc) = m.prompt_cache.as_ref().filter(|_| wide) {
+        row = row.child(
+            div()
+                .id("status-line-prompt-cache")
+                .debug_selector(|| "status-line-prompt-cache".into())
+                .flex_none()
+                .whitespace_nowrap()
+                .opacity(0.7)
+                .child(pc.text.clone())
+                .tooltip(tip(pc.title.clone())),
+        );
+    }
     row.into_any_element()
 }
 
@@ -1648,6 +1768,66 @@ fn model_panel(
         }
         ModelList::Loaded(list) => {
             let pm = picker::picker(list, &this.picker_inputs());
+            if pm.show_search {
+                let mut field = div()
+                    .debug_selector(|| "model-picker-search".into())
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(hsla(c.border))
+                    .bg(hsla(c.panel_2))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .children(icon("Search", 12., hsla(c.muted)));
+                if let Some(input) = &this.model_search {
+                    field = field.child(
+                        div().flex_1().min_w_0().child(
+                            Input::new(input)
+                                .appearance(false)
+                                .text_size(px(11.))
+                                .h(px(18.)),
+                        ),
+                    );
+                } else {
+                    field = field.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(11.))
+                            .text_color(if this.model_search_query.is_empty() {
+                                hsla(c.muted)
+                            } else {
+                                hsla(c.foreground)
+                            })
+                            .child(if this.model_search_query.is_empty() {
+                                "Search models".to_owned()
+                            } else {
+                                this.model_search_query.clone()
+                            }),
+                    );
+                }
+                panel = panel.child(
+                    div()
+                        .border_b_1()
+                        .border_color(a(c.border, 60.))
+                        .px(px(12.))
+                        .py(px(8.))
+                        .child(field),
+                );
+            }
+            if pm.rows.is_empty() {
+                panel = panel.child(
+                    div()
+                        .debug_selector(|| "model-picker-no-match".into())
+                        .px(px(12.))
+                        .py(px(8.))
+                        .text_size(px(11.))
+                        .text_color(hsla(c.muted))
+                        .child("No models match"),
+                );
+            }
             for row in pm.rows.clone() {
                 let name = format!("model-picker-option-{}", row.value);
                 let v = row.value.clone();

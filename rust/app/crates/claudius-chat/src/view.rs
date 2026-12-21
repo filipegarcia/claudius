@@ -68,17 +68,21 @@ use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor, Bounds, BoxShadow, Context, Div,
     ElementId, Entity, FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image,
     ImageFormat, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState,
-    MouseButton, ObjectFit, ParentElement as _, Pixels, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Subscription, Task,
-    Transformation, Window, div, img, list, percentage, point, px, relative,
+    MouseButton, ObjectFit, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText,
+    Subscription, Task, Transformation, Window, div, img, list, percentage, point, px, relative,
 };
 
 use crate::cards::{
-    CallCard, CallMain, Card, CardKind, FileLink, JsonView, MdText, SubBlock, SubMessage,
+    CallCard, CallMain, Card, CardKind, FileLink, FilesLink, JsonView, MdText, SubBlock, SubMessage,
 };
 use crate::clock::{self, ClockOptions};
 use crate::find_highlight::{self, CompiledFind, FindHighlight, PaintedFindHit, SearchableRow};
-pub use crate::markdown::TOO_DEEP_NOTE;
+pub use crate::markdown::{TOO_COSTLY_NOTE, TOO_DEEP_NOTE};
+
+/// CC 2.1.334 (`MessageRowErrorBoundary.tsx`): muted placeholder copy when a
+/// transcript message cannot be rendered.
+pub const UNRENDERABLE_MESSAGE_NOTE: &str = "This message couldn't be displayed.";
 use crate::markdown::{A11yCache, A11yStats, MarkdownBlocks, MarkdownStats, Shown};
 use crate::markdown_a11y::Plan;
 use crate::rate_limit::{self, Levers};
@@ -415,6 +419,10 @@ pub const BASH_OUTPUT_MAX_H: f32 = 320.;
 /// What the host does with a card's link ([`TranscriptView::set_on_action`]).
 pub type ActionHandler = Box<dyn Fn(&CardAction, &mut Window, &mut App)>;
 
+/// What the host does when a Workflow card's Resume button prefills the
+/// composer ([`TranscriptView::set_on_inject_draft`], CC 2.1.345).
+pub type DraftHandler = Box<dyn Fn(&str, &mut Window, &mut App)>;
+
 /// What the host does with a pill's link or chip
 /// ([`TranscriptView::set_on_pill_action`]).
 pub type PillActionHandler = Box<dyn Fn(&PillAction, &mut Window, &mut App)>;
@@ -505,6 +513,15 @@ pub struct TranscriptView {
     on_action: Option<ActionHandler>,
     /// Every card action so far (the tests read them).
     actions: Vec<CardAction>,
+    on_inject_draft: Option<DraftHandler>,
+    /// Every workflow Resume draft injected so far (for tests).
+    injected_drafts: Vec<String>,
+    /// Per-call "Run in background" button phase (CC 2.1.337).
+    pub(super) skill_bg: HashMap<String, crate::message_actions::SkillBgPhase>,
+    /// Nested scroller handles for pinned prompts and tall `<pre>` boxes so
+    /// transcript find can scroll inner matches into view (CC 2.1.337).
+    pinned_scroll: ScrollHandle,
+    nested_scrolls: HashMap<String, ScrollHandle>,
     on_pill_action: Option<PillActionHandler>,
     /// Every pill action so far (the tests read them).
     pill_actions: Vec<PillAction>,
@@ -661,6 +678,11 @@ impl TranscriptView {
             rebuilds: 0,
             on_action: None,
             actions: Vec::new(),
+            on_inject_draft: None,
+            injected_drafts: Vec::new(),
+            skill_bg: HashMap::new(),
+            pinned_scroll: ScrollHandle::new(),
+            nested_scrolls: HashMap::new(),
             on_pill_action: None,
             pill_actions: Vec::new(),
             hovered: None,
@@ -1042,6 +1064,55 @@ impl TranscriptView {
         self.on_action = Some(f);
     }
 
+    /// Host callback for Workflow card Resume button (CC 2.1.345): prefills
+    /// the pane's composer with a `resumeFromRunId` draft (never sends).
+    pub fn set_on_inject_draft(&mut self, f: DraftHandler) {
+        self.on_inject_draft = Some(f);
+    }
+
+    /// Workflow Resume drafts injected so far (for tests).
+    pub fn injected_drafts(&self) -> &[String] {
+        &self.injected_drafts
+    }
+
+    pub(super) fn inject_draft(&mut self, draft: String, window: &mut Window, cx: &mut App) {
+        if let Some(f) = &self.on_inject_draft {
+            f(&draft, window, cx);
+        }
+        self.injected_drafts.push(draft);
+    }
+
+    /// CC 2.1.337 — POST `/api/sessions/<id>/background-task` for a running
+    /// Skill row.
+    pub(super) fn run_skill_in_background(&mut self, tool_use_id: String, cx: &mut Context<Self>) {
+        use crate::message_actions::{
+            SkillBgPhase, background_task_reply, background_task_request,
+        };
+        let cur = self.skill_bg.get(&tool_use_id).copied().unwrap_or_default();
+        if matches!(cur, SkillBgPhase::Moving | SkillBgPhase::Moved) {
+            return;
+        }
+        let Some(session_id) = self.acts.session.clone() else {
+            self.skill_bg.insert(tool_use_id, SkillBgPhase::Failed);
+            cx.notify();
+            return;
+        };
+        self.skill_bg
+            .insert(tool_use_id.clone(), SkillBgPhase::Moving);
+        cx.notify();
+        let req = background_task_request(&session_id, &tool_use_id);
+        self.post(req, cx, move |this, outcome, cx| {
+            let phase = background_task_reply(&outcome);
+            this.skill_bg.insert(tool_use_id, phase);
+            cx.notify();
+        });
+    }
+
+    /// Current `SkillBgPhase` for a Skill tool_use_id (for tests).
+    pub fn skill_bg_phase(&self, tool_use_id: &str) -> crate::message_actions::SkillBgPhase {
+        self.skill_bg.get(tool_use_id).copied().unwrap_or_default()
+    }
+
     /// Where the pills' links and chips go (else they are only recorded).
     pub fn set_on_pill_action(&mut self, f: PillActionHandler) {
         self.on_pill_action = Some(f);
@@ -1333,11 +1404,97 @@ impl TranscriptView {
         if self.find_highlight.as_ref().map(|c| &c.spec) == find.as_ref() {
             return;
         }
+        let next_query = find
+            .as_ref()
+            .filter(|f| !f.query.is_empty())
+            .map(|f| (f.query.clone(), f.match_case));
         self.find_highlight = find.map(CompiledFind::new);
         if self.find_highlight.is_none() {
             self.md.clear_highlights(cx);
         }
-        cx.notify();
+        let query_changed = self.opts.find_query != next_query;
+        if query_changed {
+            self.opts.find_query = next_query;
+            self.refresh(cx);
+        }
+        self.scroll_nested_find_hit();
+        if !query_changed {
+            cx.notify();
+        }
+    }
+
+    /// CC 2.1.337 (`24e43d46`): when the active find hit sits inside a nested
+    /// scroller (the pinned latest prompt or a tall Edit/Write `<pre>` box),
+    /// scroll that inner scroller so the match is visible instead of clipped.
+    fn scroll_nested_find_hit(&self) {
+        let Some(compiled) = &self.find_highlight else {
+            return;
+        };
+        let Some(target_uuid) = compiled.spec.current_uuid.as_deref() else {
+            return;
+        };
+        let target_occ = compiled.spec.current_occurrence;
+        let Some(row) = self.transcript.rows.iter().find(|r| match r {
+            Row::User(u) => u.uuid == target_uuid,
+            Row::Assistant(a) => a.uuid == target_uuid,
+            _ => false,
+        }) else {
+            return;
+        };
+        match row {
+            Row::User(u) if u.pinned => {
+                let mut occ = 0usize;
+                for seg in &u.body {
+                    let text = match seg {
+                        UserSegment::Markdown { text, .. } | UserSegment::Plain { text } => {
+                            text.as_ref()
+                        }
+                        _ => continue,
+                    };
+                    let ranges = compiled.match_ranges(target_uuid, text, &mut occ);
+                    if let Some((range, _)) = ranges.into_iter().find(|(_, cur)| *cur) {
+                        let line_ix = text[..range.start.min(text.len())]
+                            .bytes()
+                            .filter(|&b| b == b'\n')
+                            .count();
+                        let target_y = (line_ix as f32 * self.prompt_leading() - 24.0).max(0.0);
+                        self.pinned_scroll
+                            .set_offset(gpui_kit::point(px(0.), px(-target_y)));
+                        return;
+                    }
+                    if occ > target_occ {
+                        return;
+                    }
+                }
+            }
+            Row::Assistant(a) => {
+                let mut occ = 0usize;
+                for block in &a.blocks {
+                    if let AssistantBlock::Tool(tool) = block
+                        && let Card::Call(call) = &tool.card
+                        && let Some(body) = &call.body
+                        && let CallMain::Input { text_fields, .. } = &body.main
+                    {
+                        for (idx, field) in text_fields.iter().enumerate() {
+                            let ranges = compiled.match_ranges(target_uuid, &field.text, &mut occ);
+                            if let Some((range, _)) = ranges.into_iter().find(|(_, cur)| *cur) {
+                                let k = format!("{}/text:{idx}", call.key);
+                                if let Some(handle) = self.nested_scrolls.get(&k) {
+                                    let line_ix = field.text[..range.start.min(field.text.len())]
+                                        .bytes()
+                                        .filter(|&b| b == b'\n')
+                                        .count();
+                                    let target_y = (line_ix as f32 * 16.0 - 40.0).max(0.0);
+                                    handle.set_offset(gpui_kit::point(px(0.), px(-target_y)));
+                                }
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Inline find highlights currently applied to cached markdown block `key`
@@ -1383,8 +1540,18 @@ impl TranscriptView {
                 CallMain::Plan(md) | CallMain::Feedback(md) => {
                     self.collect_md_section(md, out, cx);
                 }
-                CallMain::Input { json, .. } => {
-                    if !json.text.is_empty() {
+                CallMain::Input {
+                    text_fields,
+                    has_rest_json,
+                    json,
+                    ..
+                } => {
+                    for f in text_fields {
+                        if !f.text.is_empty() {
+                            out.push(f.text.clone());
+                        }
+                    }
+                    if *has_rest_json && !json.text.is_empty() {
                         out.push(json.text.to_string());
                     }
                 }
@@ -2146,13 +2313,60 @@ impl TranscriptView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let find = self.find_highlight.clone();
-        let el = self.md.element_with_find(
+        let file_link = self.opts.file_link.clone();
+        let mut agent_cwd: Option<String> = None;
+        self.source.read(&self.session_id, &mut |state| {
+            agent_cwd = state
+                .agent_cwd
+                .as_ref()
+                .and_then(serde_json::Value::as_str)
+                .or_else(|| {
+                    state
+                        .cwd_markers
+                        .last()
+                        .and_then(|m| m.cwd.as_ref())
+                        .and_then(serde_json::Value::as_str)
+                })
+                .map(str::to_owned);
+        });
+        let weak = cx.entity().downgrade();
+        let el = self.md.element_with_find_and_link(
             &key,
             text,
             math,
             self.theme,
             text_px,
             find.as_ref().map(|f| (f, row_uuid, row_occ)),
+            move |url, event, window, cx| {
+                if let Some(fl) = &file_link
+                    && let Some(target) = crate::tool_text::link_href_workspace_target(
+                        url.as_str(),
+                        &fl.cwd,
+                        agent_cwd.as_deref(),
+                    )
+                {
+                    let href = crate::tool_text::files_href_at(
+                        &fl.workspace_id,
+                        &target.path,
+                        target.line,
+                    );
+                    let link = FilesLink {
+                        workspace_id: fl.workspace_id.clone(),
+                        rel_path: target.path,
+                        href,
+                    };
+                    let _ = weak.update(cx, |this, cx| {
+                        this.act(CardAction::OpenFiles(link), window, cx);
+                    });
+                    return;
+                }
+                // CC 2.1.296 / 2.1.332 — local file refs outside the workspace
+                // are never handed to the OS.
+                if crate::tool_text::is_local_file_ref(url.as_str()) {
+                    return;
+                }
+                claudius_context_menu::on_link_click(url, event, window, cx);
+            },
             cx,
         );
         self.with_a11y(&key, text, Shown::Markdown { math }, el)
@@ -2240,6 +2454,7 @@ impl TranscriptView {
                         .max_h(max_pin)
                         .child(self.user(&u, &c, text, "u", cx).py(px(8.))),
                 )
+                .handle(self.pinned_scroll.clone())
                 .bar_selector("pinned-flow-scrollbar"),
             ),
             Row::User(u) => self.user(&u, &c, text, "u", cx).py(px(8.)),
@@ -2266,14 +2481,20 @@ impl TranscriptView {
                 }),
             None => body,
         };
-        let column = div().mx_auto().w_full().max_w(col).when(highlighted, |d| {
-            d.debug_selector(|| "transcript-search-highlight".into())
-                .rounded(px(8.))
-                .bg(a(c.accent, 10.))
-                .border_1()
-                .border_color(a(c.accent, 40.))
-                .px(px(6.))
-        });
+        let column = div()
+            .mx_auto()
+            .w_full()
+            .max_w(col)
+            .min_w_0()
+            .overflow_x_hidden()
+            .when(highlighted, |d| {
+                d.debug_selector(|| "transcript-search-highlight".into())
+                    .rounded(px(8.))
+                    .bg(a(c.accent, 10.))
+                    .border_1()
+                    .border_color(a(c.accent, 40.))
+                    .px(px(6.))
+            });
         let id = SharedString::from(format!("row-{key}"));
         let row = div()
             .id(id)
@@ -2895,8 +3116,13 @@ impl TranscriptView {
                 .break_words();
             self.plain_fallbacks
                 .insert(format!("plain:{key}"), styled.layout().clone());
-            let el = plain_fallback(styled, text, c);
-            self.with_a11y(&format!("plain:{key}"), &shown, Shown::TooDeep, el)
+            let (note, shown_kind) = if crate::prepass::is_markdown_too_deep(full) {
+                (TOO_DEEP_NOTE, Shown::TooDeep)
+            } else {
+                (TOO_COSTLY_NOTE, Shown::TooCostly)
+            };
+            let el = plain_fallback(styled, note, text, c);
+            self.with_a11y(&format!("plain:{key}"), &shown, shown_kind, el)
         } else {
             self.markdown(key, &shown, text, math, uuid, row_occ, cx)
         };
@@ -3911,9 +4137,9 @@ pub fn kb(bytes: usize) -> String {
     }
 }
 
-/// `PlainMarkdownFallback` (`Markdown.tsx:389-398`) with the depth note
-/// (`:514-519`): the raw text, `whitespace-pre-wrap`, and an italic note.
-fn plain_fallback(text: TabText, text_px: f32, c: &Colors) -> AnyElement {
+/// `PlainMarkdownFallback` (`Markdown.tsx:389-398`) with the depth or cost note
+/// (`:514-545`): the raw text, `whitespace-pre-wrap`, and an italic note.
+fn plain_fallback(text: TabText, note: &'static str, text_px: f32, c: &Colors) -> AnyElement {
     div()
         .debug_selector(|| "markdown-plain-fallback".into())
         .flex()
@@ -3925,7 +4151,7 @@ fn plain_fallback(text: TabText, text_px: f32, c: &Colors) -> AnyElement {
                 .text_size(px(text_px * 0.79))
                 .italic()
                 .text_color(h(c.muted))
-                .child(TOO_DEEP_NOTE),
+                .child(note),
         )
         .into_any_element()
 }

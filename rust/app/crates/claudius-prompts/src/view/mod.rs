@@ -23,7 +23,9 @@ use serde_json::Value;
 
 pub use ask::{AskEvent, AskView};
 pub use elicitation::{ElicitationEvent, ElicitationView};
-pub use overlays::{FieldProbe, InlineAsk, PromptAskLayer, PromptOverlays, TOAST_MS};
+pub use overlays::{
+    DockedPermission, FieldProbe, InlineAsk, PromptAskLayer, PromptOverlays, TOAST_MS,
+};
 pub use permission::{PermissionEvent, PermissionView};
 pub use plan::{PlanBanner, PlanEvent, PlanView};
 
@@ -36,6 +38,9 @@ pub struct ChatPrompts {
     pub banner: Entity<PlanBanner>,
     /// The live ask: below the transcript.
     pub inline: Entity<InlineAsk>,
+    /// Docked non-blocking auto-mode permission card: above the composer
+    /// (CC 2.1.347).
+    pub docked_permission: Entity<DockedPermission>,
     /// The `z-50` prompt layer: expanded plan overlay, permission and
     /// elicitation cards, and chat toast (the minimized plan pill portals
     /// itself to `z-[70]`). When the host mounts [`Self::ask_overlay`]
@@ -50,6 +55,7 @@ pub struct ChatPrompts {
 impl ChatPrompts {
     pub fn new(target: Arc<dyn PromptTarget>, theme: ThemeName, cx: &mut App) -> Self {
         let inline = cx.new(|cx| InlineAsk::new(target.clone(), theme, cx));
+        let docked_permission = cx.new(|cx| DockedPermission::new(target.clone(), theme, cx));
         let weak = inline.downgrade();
         let overlays = cx.new(|cx| {
             let mut o = PromptOverlays::new(target.clone(), theme, cx);
@@ -60,6 +66,7 @@ impl ChatPrompts {
         ChatPrompts {
             banner: cx.new(|cx| PlanBanner::new(target, theme, cx)),
             inline,
+            docked_permission,
             overlays,
             ask_overlay,
         }
@@ -68,12 +75,23 @@ impl ChatPrompts {
     pub fn set_theme(&self, theme: ThemeName, cx: &mut App) {
         self.banner.update(cx, |v, cx| v.set_theme(theme, cx));
         self.inline.update(cx, |v, cx| v.set_theme(theme, cx));
+        self.docked_permission
+            .update(cx, |v, cx| v.set_theme(theme, cx));
         self.overlays.update(cx, |v, cx| v.set_theme(theme, cx));
     }
 
     pub fn set_chat_size(&self, size: ChatSize, cx: &mut App) {
         self.inline.update(cx, |v, cx| v.set_chat_size(size, cx));
+        self.docked_permission
+            .update(cx, |v, cx| v.set_chat_size(size, cx));
         self.overlays.update(cx, |v, cx| v.set_chat_size(size, cx));
+    }
+
+    /// Re-announces the session's waiting prompt for screen readers when
+    /// returning to this session or window (CC 2.1.337).
+    pub fn announce_waiting_on_return(&self, cx: &mut App) {
+        self.overlays
+            .update(cx, |v, cx| v.announce_waiting_on_return(cx));
     }
 
     /// A key the window saw; `true` when a card took it (stop it there).
