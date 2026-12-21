@@ -58,9 +58,19 @@ row m:msg_C2
     Label value="/Users/demo/Projects/claudius/rust/app/crates/claudius-chat/src/cards.rs"
   tool:msg_C2:0/input/label
     Label value="input"
+  tool:msg_C2:0/text:0/label
+    Label value="old_string"
+  pre:tool:msg_C2:0/text:0
+    Section
+      Label value="    /// A tool call: one compact row until U06's cards.\n    Tool(ToolRow"… (74 chars)
+  tool:msg_C2:0/text:1/label
+    Label value="new_string"
+  pre:tool:msg_C2:0/text:1
+    Section
+      Label value="    /// A tool call's card.\n    Tool(ToolRow),"
   pre:tool:msg_C2:0/input/more
     Section
-      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/rust/app/crates/claudius"… (279 chars)
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/rust/app/crates/claudius"… (117 chars)
   tool:msg_C2:0/result/label
     Label value="result"
   pre:tool:msg_C2:0/result/more
@@ -70,9 +80,14 @@ row m:msg_C2
     Label value="/Users/demo/Projects/claudius/rust/app/crates/claudius-chat/src/tool_tex"… (76 chars)
   tool:msg_C2:1/input/label
     Label value="input"
+  tool:msg_C2:1/text:0/label
+    Label value="content"
+  pre:tool:msg_C2:1/text:0
+    Section
+      Label value="//! The pure TS helpers the tool cards call.\n\npub fn format_elapsed(tota"… (110 chars)
   pre:tool:msg_C2:1/input/more
     Section
-      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/rust/app/crates/claudius"… (229 chars)
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/rust/app/crates/claudius"… (97 chars)
   tool:msg_C2:1/result/label
     Label value="result"
   pre:tool:msg_C2:1/result/more
@@ -319,9 +334,19 @@ row m:msg_C2
     Label value="/Users/demo/Projects/claudius/rust/app/crates/claudius-chat/src/cards.rs"
   tool:msg_C2:0/input/label
     Label value="input"
+  tool:msg_C2:0/text:0/label
+    Label value="old_string"
+  pre:tool:msg_C2:0/text:0
+    Section
+      Label value="    /// A tool call: one compact row until U06's cards.\n    Tool(ToolRow"… (74 chars)
+  tool:msg_C2:0/text:1/label
+    Label value="new_string"
+  pre:tool:msg_C2:0/text:1
+    Section
+      Label value="    /// A tool call's card.\n    Tool(ToolRow),"
   pre:tool:msg_C2:0/input/more
     Section
-      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/rust/app/crates/claudius"… (279 chars)
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/rust/app/crates/claudius"… (117 chars)
   tool:msg_C2:0/result/label
     Label value="result"
   pre:tool:msg_C2:0/result/more
@@ -331,9 +356,14 @@ row m:msg_C2
     Label value="/Users/demo/Projects/claudius/rust/app/crates/claudius-chat/src/tool_tex"… (76 chars)
   tool:msg_C2:1/input/label
     Label value="input"
+  tool:msg_C2:1/text:0/label
+    Label value="content"
+  pre:tool:msg_C2:1/text:0
+    Section
+      Label value="//! The pure TS helpers the tool cards call.\n\npub fn format_elapsed(tota"… (110 chars)
   pre:tool:msg_C2:1/input/more
     Section
-      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/rust/app/crates/claudius"… (229 chars)
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/rust/app/crates/claudius"… (97 chars)
   tool:msg_C2:1/result/label
     Label value="result"
   pre:tool:msg_C2:1/result/more
@@ -592,9 +622,14 @@ row m:msg_T3
     Label value="Staged" desc="Held for review — the file was not written to disk"
   tool:msg_T3:1/input/label
     Label value="input"
+  tool:msg_T3:1/text:0/label
+    Label value="content"
+  pre:tool:msg_T3:1/text:0
+    Section
+      Label value="<p>hi</p>"
   pre:tool:msg_T3:1/input/more
     Section
-      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/notes.html\",\n  \"content\""… (87 chars)
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/notes.html\"\n}"
   tool:msg_T3:1/result/label
     Label value="result"
   pre:tool:msg_T3:1/result/more
@@ -658,9 +693,14 @@ row m:msg_T3
     Label value="Preview of page.html"
   tool:msg_T3:7/input/label
     Label value="input"
+  tool:msg_T3:7/text:0/label
+    Label value="content"
+  pre:tool:msg_T3:7/text:0
+    Section
+      Label value="<p>page</p>"
   pre:tool:msg_T3:7/input/more
     Section
-      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/page.html\",\n  \"content\":"… (88 chars)
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/page.html\"\n}"
   tool:msg_T3:7/result/label
     Label value="result"
   pre:tool:msg_T3:7/result/more

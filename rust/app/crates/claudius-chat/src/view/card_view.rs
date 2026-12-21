@@ -1169,20 +1169,32 @@ impl TranscriptView {
                             .child(styled),
                     )
                     .handle(handle);
+                    // ToolCall.tsx's field: its label `<div>`, then its
+                    // `<pre>`, each text read in that order (U22f4).
+                    let field_label = self.text_a11y(
+                        &format!("{scroll_key}/label"),
+                        &field.label,
+                        TextShape::Text,
+                        text_px(div(), 10., 14.)
+                            .mb(px(4.))
+                            .font_family(fonts::MONO)
+                            .text_color(h(c.muted))
+                            .child(field.label.clone()),
+                    );
+                    let field_text = self.text_a11y(
+                        &format!("pre:{scroll_key}"),
+                        &field.text,
+                        TextShape::Pre,
+                        box_el,
+                    );
                     sec = sec.child(
                         div()
                             .debug_selector(|| "tool-call-input-text".into())
                             .mb(px(8.))
                             .flex()
                             .flex_col()
-                            .child(
-                                text_px(div(), 10., 14.)
-                                    .mb(px(4.))
-                                    .font_family(fonts::MONO)
-                                    .text_color(h(c.muted))
-                                    .child(field.label.clone()),
-                            )
-                            .child(box_el),
+                            .child(field_label)
+                            .child(field_text),
                     );
                 }
                 if *has_rest_json {
