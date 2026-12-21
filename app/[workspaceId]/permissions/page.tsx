@@ -12,6 +12,7 @@ import { useRecentDenials } from "@/lib/client/useRecentDenials";
 import {
   lintBashEnvWildcardRule,
   lintBashWildcardRule,
+  lintMcpDrivePathRule,
   lintPermissionRule,
   lintTrailingGarbageRule,
   lintWindowsPathParen,
@@ -596,6 +597,10 @@ function RuleColumn({ kind, label, tone, rules, onAdd, onRemove }: ColumnProps) 
   // `Edit(C:\dir\(name)\**)`) is ambiguous against the scope parenthesis —
   // warn and suggest forward slashes. Same non-blocking treatment.
   const draftWinLint = lintWindowsPathParen(draft);
+  // CC 2.1.354: an MCP deny/ask rule whose parentheses hold a bare Windows
+  // path (`mcp__fs__read_file(C:/repo/**)`) reads `C` as the parameter name.
+  // Not for allow — such a rule is refused outright.
+  const draftMcpDriveLint = kind !== "allow" ? lintMcpDrivePathRule(draft) : null;
   return (
     <div className={cn("rounded-lg border bg-[var(--panel)]/40", tone)}>
       <div className="border-b border-current/30 px-3 py-2 text-xs font-medium uppercase tracking-wide">
@@ -611,6 +616,7 @@ function RuleColumn({ kind, label, tone, rules, onAdd, onRemove }: ColumnProps) 
           const bashLint = kind === "allow" && !envLint ? lintBashWildcardRule(r) : null;
           const trailingLint = lintTrailingGarbageRule(r);
           const winLint = lintWindowsPathParen(r);
+          const mcpDriveLint = kind !== "allow" ? lintMcpDrivePathRule(r) : null;
           // CC 2.1.332 — a rule already in the file that the engine drops at
           // start (hand-edited, or saved before this check) is flagged.
           const skippedReason = permissionRuleRefusalMessage(validatePermissionRule(r, kind));
@@ -663,6 +669,14 @@ function RuleColumn({ kind, label, tone, rules, onAdd, onRemove }: ColumnProps) 
                 <span
                   data-testid="permission-rule-windows-paren-warning-icon"
                   title={`"${winLint.sequence}" is ambiguous against the rule's scope parenthesis — use forward slashes (C:/dir/...) in Windows paths`}
+                >
+                  <AlertTriangle className="h-3 w-3 shrink-0 text-amber-400" />
+                </span>
+              )}
+              {mcpDriveLint && (
+                <span
+                  data-testid="permission-rule-mcp-drive-path-warning-icon"
+                  title={`This looks like a Windows path, not a parameter name — an MCP rule's parentheses take param:value, e.g. ${mcpDriveLint.suggestion}`}
                 >
                   <AlertTriangle className="h-3 w-3 shrink-0 text-amber-400" />
                 </span>
@@ -784,6 +798,20 @@ function RuleColumn({ kind, label, tone, rules, onAdd, onRemove }: ColumnProps) 
               <code className="font-mono">{draftWinLint.sequence}</code> is ambiguous against the
               rule&apos;s scope parenthesis — in a Windows path use forward slashes (
               <code className="font-mono">C:/dir/(name)/**</code>).{stillSaves}
+            </span>
+          </p>
+        )}
+        {draftMcpDriveLint && (
+          <p
+            data-testid="permission-rule-mcp-drive-path-warning"
+            className="flex items-start gap-1 text-[10px] text-amber-400"
+          >
+            <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
+            <span>
+              This looks like a Windows path, not a parameter name — an MCP rule&apos;s parentheses
+              take <code className="font-mono">param:value</code>, e.g.{" "}
+              <code className="font-mono">{draftMcpDriveLint.suggestion}</code>. As typed, the parameter
+              name is <code className="font-mono">{draftMcpDriveLint.drive}</code>.{stillSaves}
             </span>
           </p>
         )}
