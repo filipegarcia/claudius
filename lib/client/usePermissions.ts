@@ -45,8 +45,9 @@ export function usePermissions(cwd: string | null) {
   // clears it. Without this the rule vanished and so did the warning.
   const [saveError, setSaveError] = useState<string | null>(null);
   const [refetchTrigger, setRefetchTrigger] = useState(0);
-  // Sent in every POST body; an empty / unknown cwd is left out so the route
-  // keeps its own fallback.
+  // Sent with every Project / Local save; an empty / unknown cwd is left out
+  // so the route keeps its own fallback. The Account (user) scope is
+  // `~/.claude/settings.json` whatever the workspace, so it sends none.
   const cwdBody = cwd || undefined;
   // The workspace currently shown, for responses that land after a switch.
   const cwdRef = useRef(cwd);
@@ -157,7 +158,7 @@ export function usePermissions(cwd: string | null) {
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(delta ? { scope, cwd: cwdBody, ruleDelta: { kind, ...delta } } : { scope, cwd: cwdBody, patch: { [kind]: next } }),
+        body: JSON.stringify(delta ? { scope, cwd: scope === "user" ? undefined : cwdBody, ruleDelta: { kind, ...delta } } : { scope, cwd: scope === "user" ? undefined : cwdBody, patch: { [kind]: next } }),
       });
       if (!(await settle(res))) return;
       if (!delta) return;
@@ -189,7 +190,7 @@ export function usePermissions(cwd: string | null) {
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope, cwd: cwdBody, patch: { blockReadsOutsideWorkingDirectories: next } }),
+        body: JSON.stringify({ scope, cwd: scope === "user" ? undefined : cwdBody, patch: { blockReadsOutsideWorkingDirectories: next } }),
       });
       await settle(res);
     },
@@ -206,7 +207,7 @@ export function usePermissions(cwd: string | null) {
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope, cwd: cwdBody, patch: { blockWritesOutsideWorkingDirectories: next } }),
+        body: JSON.stringify({ scope, cwd: scope === "user" ? undefined : cwdBody, patch: { blockWritesOutsideWorkingDirectories: next } }),
       });
       await settle(res);
     },
@@ -225,11 +226,11 @@ export function usePermissions(cwd: string | null) {
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope: "user", cwd: cwdBody, patch: { denyInsteadOfPrompting: next } }),
+        body: JSON.stringify({ scope: "user", patch: { denyInsteadOfPrompting: next } }),
       });
       await settle(res);
     },
-    [settle, cwd, cwdBody],
+    [settle, cwd],
   );
 
   return {
