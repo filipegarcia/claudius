@@ -198,7 +198,7 @@
    "late": [],
    "answered": [],
    "controls": [
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"summary\":\"done\",\"n\":2},\"toolUseID\":\"tu_g\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"summary\":\"done\",\"n\":2},\"decisionClassification\":\"config\",\"toolUseID\":\"tu_g\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -404,7 +404,7 @@
    "late": [],
    "answered": [],
    "controls": [
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"a\":[1,1e+21]}}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"a\":[1,1e+21]},\"decisionClassification\":\"config\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -741,7 +741,7 @@
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -1142,7 +1142,7 @@
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s3\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2.5). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s3\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2.5). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -1415,8 +1415,8 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}",
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -1723,7 +1723,7 @@
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"deny\",\"message\":\"User denied\",\"toolUseID\":\"tu_ws\"}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"User denied\",\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -2940,7 +2940,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (0.25). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (0.25). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -3213,7 +3213,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1e-7). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1e-7). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -3550,7 +3550,7 @@
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -3942,8 +3942,8 @@
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"prompt\":\"a\"}}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"prompt\":\"b\"}}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"}}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s3\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session subagent spawn cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s4\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session subagent spawn cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s3\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session subagent spawn cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\"}}}",
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s4\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session subagent spawn cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -4667,7 +4667,7 @@
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -5006,7 +5006,7 @@
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -5281,7 +5281,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -5620,7 +5620,7 @@
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -5959,7 +5959,7 @@
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (2). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -6234,7 +6234,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -6509,7 +6509,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -6784,7 +6784,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -9534,7 +9534,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{}}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session subagent spawn cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\"}}}",
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session subagent spawn cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\"}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{}}}}"
    ],
    "state": {
@@ -9930,7 +9930,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"a\"}}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\"}}}",
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\"}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"ls\"}}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s3\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"c\"}}}}"
    ],
@@ -10207,7 +10207,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -10482,7 +10482,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -10757,7 +10757,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -11032,7 +11032,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -11307,7 +11307,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -11582,7 +11582,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -12195,7 +12195,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -12511,7 +12511,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -12784,7 +12784,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -13059,7 +13059,7 @@
    ],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_ws\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_ws\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_ws\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -13357,7 +13357,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false}"
    }
   },
   {
@@ -13635,7 +13635,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Edited\\n1. Only this\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+    "row": "{\"priorPlan\":\"# Edited\\n1. Only this\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false}"
    }
   },
   {
@@ -13908,7 +13908,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false}"
    }
   },
   {
@@ -14181,7 +14181,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false}"
    }
   },
   {
@@ -15039,7 +15039,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"{\\n  \\\"2\\\": \\\"two\\\",\\n  \\\"10\\\": \\\"ten\\\",\\n  \\\"b\\\": 1,\\n  \\\"plan\\\": {\\n    \\\"steps\\\": [\\n      \\\"a\\\",\\n      \\\"b\\\"\\n    ],\\n    \\\"n\\\": 2\\n  },\\n  \\\"big\\\": 1e+21,\\n  \\\"small\\\": 1e-7,\\n  \\\"neg0\\\": 0,\\n  \\\"frac\\\": 0.1,\\n  \\\"e\\\": 1000,\\n  \\\"s\\\": \\\"café 🚀\\\",\\n  \\\"nested\\\": {\\n    \\\"1\\\": [],\\n    \\\"z\\\": {}\\n  }\\n}\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+    "row": "{\"priorPlan\":\"{\\n  \\\"2\\\": \\\"two\\\",\\n  \\\"10\\\": \\\"ten\\\",\\n  \\\"b\\\": 1,\\n  \\\"plan\\\": {\\n    \\\"steps\\\": [\\n      \\\"a\\\",\\n      \\\"b\\\"\\n    ],\\n    \\\"n\\\": 2\\n  },\\n  \\\"big\\\": 1e+21,\\n  \\\"small\\\": 1e-7,\\n  \\\"neg0\\\": 0,\\n  \\\"frac\\\": 0.1,\\n  \\\"e\\\": 1000,\\n  \\\"s\\\": \\\"café 🚀\\\",\\n  \\\"nested\\\": {\\n    \\\"1\\\": [],\\n    \\\"z\\\": {}\\n  }\\n}\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false}"
    }
   },
   {
@@ -15569,7 +15569,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"{}\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+    "row": "{\"priorPlan\":\"{}\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false}"
    }
   },
   {
@@ -15842,7 +15842,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"new\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+    "row": "{\"priorPlan\":\"new\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false}"
    }
   },
   {
@@ -16120,7 +16120,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"[\\n  1,\\n  2.5,\\n  \\\"x\\\"\\n]\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+    "row": "{\"priorPlan\":\"[\\n  1,\\n  2.5,\\n  \\\"x\\\"\\n]\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false}"
    }
   },
   {
@@ -16387,7 +16387,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"edited\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+    "row": "{\"priorPlan\":\"edited\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false}"
    }
   },
   {
@@ -16656,7 +16656,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false}"
    }
   },
   {
@@ -17192,7 +17192,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false}"
    }
   },
   {
@@ -17730,7 +17730,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false}"
    }
   },
   {
@@ -43686,11 +43686,13 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/work/repo/.claude/worktrees/feat"
+     "cwd": "/work/repo/.claude/worktrees/feat",
+     "source": "worktree"
     },
     {
      "type": "cwd_changed",
-     "cwd": "/work/repo/.claude/worktrees/other"
+     "cwd": "/work/repo/.claude/worktrees/other",
+     "source": "worktree"
     },
     {
      "type": "turn_status",
@@ -43841,11 +43843,13 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/work/repo/.claude/worktrees/feat"
+     "cwd": "/work/repo/.claude/worktrees/feat",
+     "source": "worktree"
     },
     {
      "type": "cwd_changed",
-     "cwd": "/work/repo/.claude/worktrees/other"
+     "cwd": "/work/repo/.claude/worktrees/other",
+     "source": "worktree"
     },
     {
      "type": "turn_status",
@@ -43910,7 +43914,8 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/work/repo/.claude/worktrees/nb"
+     "cwd": "/work/repo/.claude/worktrees/nb",
+     "source": "worktree"
     },
     {
      "type": "turn_status",
@@ -44061,7 +44066,8 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/work/repo/.claude/worktrees/nb"
+     "cwd": "/work/repo/.claude/worktrees/nb",
+     "source": "worktree"
     },
     {
      "type": "turn_status",
@@ -44124,7 +44130,8 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/work/repo/.claude/worktrees/nb2"
+     "cwd": "/work/repo/.claude/worktrees/nb2",
+     "source": "worktree"
     },
     {
      "type": "turn_status",
@@ -44275,7 +44282,8 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/work/repo/.claude/worktrees/nb2"
+     "cwd": "/work/repo/.claude/worktrees/nb2",
+     "source": "worktree"
     },
     {
      "type": "turn_status",
@@ -44962,19 +44970,23 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/a/.claude/worktrees/x/.claude/worktrees/y"
+     "cwd": "/a/.claude/worktrees/x/.claude/worktrees/y",
+     "source": "worktree"
     },
     {
      "type": "cwd_changed",
-     "cwd": "relative/.claude/worktrees/rel"
+     "cwd": "relative/.claude/worktrees/rel",
+     "source": "worktree"
     },
     {
      "type": "cwd_changed",
-     "cwd": "/n/.claude/worktrees/a\nb"
+     "cwd": "/n/.claude/worktrees/a\nb",
+     "source": "worktree"
     },
     {
      "type": "cwd_changed",
-     "cwd": "/u/.claude/worktrees/🚀é"
+     "cwd": "/u/.claude/worktrees/🚀é",
+     "source": "worktree"
     },
     {
      "type": "turn_status",
@@ -45125,19 +45137,23 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/a/.claude/worktrees/x/.claude/worktrees/y"
+     "cwd": "/a/.claude/worktrees/x/.claude/worktrees/y",
+     "source": "worktree"
     },
     {
      "type": "cwd_changed",
-     "cwd": "relative/.claude/worktrees/rel"
+     "cwd": "relative/.claude/worktrees/rel",
+     "source": "worktree"
     },
     {
      "type": "cwd_changed",
-     "cwd": "/n/.claude/worktrees/a\nb"
+     "cwd": "/n/.claude/worktrees/a\nb",
+     "source": "worktree"
     },
     {
      "type": "cwd_changed",
-     "cwd": "/u/.claude/worktrees/🚀é"
+     "cwd": "/u/.claude/worktrees/🚀é",
+     "source": "worktree"
     },
     {
      "type": "turn_status",
@@ -45207,15 +45223,23 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/b"
+     "cwd": "/b",
+     "source": "cd"
     },
     {
      "type": "cwd_changed",
-     "cwd": "/work/repo/.claude/worktrees/feat"
+     "cwd": "/b",
+     "source": "cd"
     },
     {
      "type": "cwd_changed",
-     "cwd": "/b"
+     "cwd": "/work/repo/.claude/worktrees/feat",
+     "source": "cd"
+    },
+    {
+     "type": "cwd_changed",
+     "cwd": "/b",
+     "source": "cd"
     },
     {
      "type": "turn_status",
@@ -45366,15 +45390,23 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/b"
+     "cwd": "/b",
+     "source": "cd"
     },
     {
      "type": "cwd_changed",
-     "cwd": "/work/repo/.claude/worktrees/feat"
+     "cwd": "/b",
+     "source": "cd"
     },
     {
      "type": "cwd_changed",
-     "cwd": "/b"
+     "cwd": "/work/repo/.claude/worktrees/feat",
+     "source": "cd"
+    },
+    {
+     "type": "cwd_changed",
+     "cwd": "/b",
+     "source": "cd"
     },
     {
      "type": "turn_status",
@@ -48174,7 +48206,7 @@
    "answered": [],
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"cli_1_s0\",\"error\":\"(suggestions ?? []).filter is not a function\"}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_2\"}}}"
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_2\"}}}"
    ],
    "state": {
     "permissionMode": "default",
@@ -48761,7 +48793,8 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/work/repo/.claude/worktrees/mixed"
+     "cwd": "/work/repo/.claude/worktrees/mixed",
+     "source": "worktree"
     },
     {
      "type": "turn_status",
@@ -49023,7 +49056,8 @@
     },
     {
      "type": "cwd_changed",
-     "cwd": "/work/repo/.claude/worktrees/mixed"
+     "cwd": "/work/repo/.claude/worktrees/mixed",
+     "source": "worktree"
     },
     {
      "type": "turn_status",
@@ -49122,7 +49156,7 @@
    "controls": [
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s0\",\"response\":{\"continue\":true}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s1\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"query\":\"q\"},\"toolUseID\":\"tu_1\"}}}",
-    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"toolUseID\":\"tu_2\"}}}",
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Session web search cap reached (1). Raise or disable it in Settings → Limits, or run /clear to start a fresh session with a reset count.\",\"decisionClassification\":\"config\",\"toolUseID\":\"tu_2\"}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s3\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"questions\":[{\"question\":\"Which color?\",\"header\":\"Color\",\"options\":[{\"label\":\"Red\",\"description\":\"warm\"},{\"label\":\"Blue\",\"description\":\"cool\",\"preview\":\"<b>blue</b>\"}],\"multiSelect\":false}],\"answers\":{\"Which color?\":\"Red\"}},\"toolUseID\":\"tu_3\"}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s4\",\"response\":{\"action\":\"accept\",\"content\":{}}}}",
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"cli_1_s5\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"plan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\"},\"updatedPermissions\":[{\"type\":\"setMode\",\"mode\":\"acceptEdits\",\"destination\":\"session\"}],\"toolUseID\":\"tu_4\"}}}",
@@ -49132,7 +49166,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false}"
    }
   }
  ]

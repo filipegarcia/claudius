@@ -45,7 +45,7 @@ pub fn is_loop_armed(l: &SessionLoop, now: i64) -> bool {
 
 /// [`is_loop_armed`] with the cron resolved in `zone`.
 pub fn is_loop_armed_in(l: &SessionLoop, now: i64, zone: Zone) -> bool {
-    is_loop_armed_with(l, now, zone, None, l.inherited)
+    is_loop_armed_with_f64(l, now, zone, l.max_age_ms, l.inherited)
 }
 
 /// [`is_loop_armed_in`] with explicit CC 2.1.330 `max_age_ms` and `inherited`
@@ -55,6 +55,16 @@ pub fn is_loop_armed_with(
     now: i64,
     zone: Zone,
     max_age_ms: Option<i64>,
+    inherited: bool,
+) -> bool {
+    is_loop_armed_with_f64(l, now, zone, max_age_ms.map(|ms| ms as f64), inherited)
+}
+
+fn is_loop_armed_with_f64(
+    l: &SessionLoop,
+    now: i64,
+    zone: Zone,
+    max_age_ms: Option<f64>,
     inherited: bool,
 ) -> bool {
     // CC 2.1.330 — a loop copied in from a fork's source session lives in
@@ -71,8 +81,9 @@ pub fn is_loop_armed_with(
     }
     // CC 2.1.330 — a recurring cron stays armed until its own end
     // (`maxAgeMs`, else 7 days) plus its last tick's grace.
-    if let Some(ends_at) = loop_ends_at(l.kind, l.recurring, l.started_at, max_age_ms) {
-        return ends_at + LOOP_TICK_GRACE_MS > now;
+    if l.kind == LoopKind::Cron && l.recurring {
+        let ends_at = l.started_at as f64 + max_age_ms.unwrap_or(LOOP_DEFAULT_MAX_AGE_MS as f64);
+        return ends_at + LOOP_TICK_GRACE_MS as f64 > now as f64;
     }
     if now - l.started_at > LOOP_KEEPALIVE_MAX_MS {
         return false;
@@ -116,6 +127,7 @@ mod tests {
             durable: false,
             started_at,
             next_fire_at: None,
+            max_age_ms: None,
             noop: false,
             noop_streak: 0,
             cancelled: false,
@@ -180,5 +192,51 @@ mod tests {
         );
         assert_eq!(loop_ends_at(LoopKind::Cron, false, start, None), None);
         assert_eq!(loop_ends_at(LoopKind::Wakeup, true, start, None), None);
+    }
+
+    #[test]
+    fn is_loop_armed_reads_max_age_ms_from_session_loop() {
+        let start = 1_700_000_000_000i64;
+        // Absent `max_age_ms`: 7-day default + grace.
+        let default_loop = cron_loop(start, true);
+        assert!(is_loop_armed_in(
+            &default_loop,
+            start + LOOP_DEFAULT_MAX_AGE_MS + LOOP_TICK_GRACE_MS - 1,
+            Zone::Fixed(0),
+        ));
+        assert!(!is_loop_armed_in(
+            &default_loop,
+            start + LOOP_DEFAULT_MAX_AGE_MS + LOOP_TICK_GRACE_MS,
+            Zone::Fixed(0),
+        ));
+
+        // 30-day `max_age_ms` on `SessionLoop`: stays armed past 7 days up to 30 days + grace.
+        let mut long_loop = cron_loop(start, true);
+        long_loop.max_age_ms = Some(LOOP_RECURRING_MAX_AGE_MS as f64);
+        assert!(is_loop_armed_in(
+            &long_loop,
+            start + LOOP_RECURRING_MAX_AGE_MS + LOOP_TICK_GRACE_MS - 1,
+            Zone::Fixed(0),
+        ));
+        assert!(!is_loop_armed_in(
+            &long_loop,
+            start + LOOP_RECURRING_MAX_AGE_MS + LOOP_TICK_GRACE_MS,
+            Zone::Fixed(0),
+        ));
+
+        // Short custom `max_age_ms` (1 day): expires after 1 day + grace.
+        let day = 24 * 60 * 60 * 1000i64;
+        let mut short_loop = cron_loop(start, true);
+        short_loop.max_age_ms = Some(day as f64);
+        assert!(has_armed_loop_in(
+            &[short_loop.clone()],
+            start + day + LOOP_TICK_GRACE_MS - 1,
+            Zone::Fixed(0),
+        ));
+        assert!(!has_armed_loop_in(
+            &[short_loop],
+            start + day + LOOP_TICK_GRACE_MS,
+            Zone::Fixed(0),
+        ));
     }
 }

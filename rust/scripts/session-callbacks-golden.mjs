@@ -60,7 +60,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO ? resolve(process.env.CLAUDIUS_REPO) : resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-core/tests/fixtures/session_callbacks_golden.json");
 
 // ------------------------------- recording -------------------------------
@@ -92,6 +92,7 @@ if (!process.env.SESSION_CALLBACKS_GOLDEN_CHILD) {
             NODE_OPTIONS: "--no-warnings",
             SESSION_CALLBACKS_GOLDEN_CHILD: root,
             SESSION_CALLBACKS_GOLDEN_FAKE: fake,
+            ...(process.env.CLAUDIUS_REPO ? { CLAUDIUS_REPO: repo } : {}),
           },
         },
       );
@@ -111,7 +112,7 @@ if (!process.env.SESSION_CALLBACKS_GOLDEN_CHILD) {
   }
   const fixture = JSON.parse(runs[0]);
   writeFileSync(out, `${JSON.stringify(fixture, null, 1)}\n`);
-  console.log(`wrote ${out.slice(repo.length + 1)}: ${fixture.cases.length} cases (SDK ${fixture.sdkVersion})`);
+  console.log(`wrote ${out.startsWith(repo + "/") ? out.slice(repo.length + 1) : out}: ${fixture.cases.length} cases (SDK ${fixture.sdkVersion})`);
   process.exit(0);
 }
 

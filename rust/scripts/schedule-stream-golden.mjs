@@ -75,7 +75,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO || resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-server/tests/fixtures/schedule_stream_golden.json");
 const TZ = "America/New_York";
 
@@ -105,6 +105,7 @@ if (!process.env.SCHED_STREAM_ROOT) {
             PATH: process.env.PATH,
             HOME: join(root, "home"),
             CLAUDE_CONFIG_DIR: join(root, "config"),
+            CLAUDIUS_REPO: repo,
             TZ,
             SCHED_STREAM_ROOT: root,
             SCHED_STREAM_FAKE: fake,

@@ -85,6 +85,7 @@ fn a_loop(kind: &str, id: &str, started_at: i64, delay_seconds: Option<f64>) -> 
         durable: false,
         started_at,
         next_fire_at: None,
+        max_age_ms: None,
         noop: false,
         noop_streak: 0,
         inherited: false,
@@ -932,5 +933,185 @@ fn the_session_loops_replay_the_ts_handlers() {
     }
     assert!(!rp.live.is_empty());
     assert!(!world.log().contains("[scheduler]"), "{}", world.log());
+    drop(server);
+}
+
+#[test]
+fn session_loops_endpoint_emits_max_age_ms() {
+    let fx = fixture();
+    let world = World::new(&fx);
+    let cwd = world.root.join("project");
+    let sid = "11111111-1111-4111-8111-111111111111";
+    let dir = world
+        .root
+        .join("config/projects")
+        .join(sdk_project_dir_name(cwd.to_str().unwrap()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cwd_str = cwd.to_str().unwrap();
+    let lines = [
+        json!({
+            "type": "user",
+            "uuid": "u0",
+            "parentUuid": null,
+            "sessionId": sid,
+            "cwd": cwd_str,
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "message": {"role": "user", "content": "arm loops"}
+        }),
+        json!({
+            "type": "assistant",
+            "uuid": "a1",
+            "parentUuid": "u0",
+            "sessionId": sid,
+            "cwd": cwd_str,
+            "timestamp": "2026-01-01T00:00:01.000Z",
+            "message": {
+                "role": "assistant",
+                "id": "msg_a1",
+                "type": "message",
+                "model": "fake",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "tu_r30",
+                    "name": "CronCreate",
+                    "input": {"cron": "*/5 * * * *", "prompt": "thirty"}
+                }]
+            }
+        }),
+        json!({
+            "type": "user",
+            "uuid": "r1",
+            "parentUuid": "a1",
+            "sessionId": sid,
+            "cwd": cwd_str,
+            "timestamp": "2026-01-01T00:00:02.000Z",
+            "message": {
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "tu_r30",
+                    "content": "Scheduled recurring job c30 (Every 5 minutes). Auto-expires after 30 days."
+                }]
+            }
+        }),
+        json!({
+            "type": "assistant",
+            "uuid": "a2",
+            "parentUuid": "r1",
+            "sessionId": sid,
+            "cwd": cwd_str,
+            "timestamp": "2026-01-01T00:01:00.000Z",
+            "message": {
+                "role": "assistant",
+                "id": "msg_a2",
+                "type": "message",
+                "model": "fake",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "tu_r14",
+                    "name": "CronCreate",
+                    "input": {"cron": "0 * * * *", "prompt": "fourteen", "recurring": true}
+                }]
+            }
+        }),
+        json!({
+            "type": "user",
+            "uuid": "r2",
+            "parentUuid": "a2",
+            "sessionId": sid,
+            "cwd": cwd_str,
+            "timestamp": "2026-01-01T00:01:01.000Z",
+            "message": {
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "tu_r14",
+                    "content": "Scheduled recurring job c14 (Every hour). Auto-expires after 14 days."
+                }]
+            }
+        }),
+        json!({
+            "type": "assistant",
+            "uuid": "a3",
+            "parentUuid": "r2",
+            "sessionId": sid,
+            "cwd": cwd_str,
+            "timestamp": "2026-01-01T00:02:00.000Z",
+            "message": {
+                "role": "assistant",
+                "id": "msg_a3",
+                "type": "message",
+                "model": "fake",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "tu_once",
+                    "name": "CronCreate",
+                    "input": {"cron": "0 9 * * *", "prompt": "once", "recurring": false}
+                }]
+            }
+        }),
+        json!({
+            "type": "user",
+            "uuid": "r3",
+            "parentUuid": "a3",
+            "sessionId": sid,
+            "cwd": cwd_str,
+            "timestamp": "2026-01-01T00:02:01.000Z",
+            "tool_use_result": {"maxAgeMs": 86_400_000, "recurring": false},
+            "message": {
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "tu_once",
+                    "content": "Scheduled one-shot task once1 (At 9:00 AM). Auto-expires after 7 days."
+                }]
+            }
+        }),
+    ];
+    let transcript = lines
+        .iter()
+        .map(js::stringify)
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    std::fs::write(dir.join(format!("{sid}.jsonl")), transcript).unwrap();
+
+    let server = world.spawn(&[("CLAUDIUS_DEV", "1"), ("CLAUDIUS_SCHEDULER", "0")]);
+    let create_body = json!({"cwd": cwd, "resume": sid});
+    let created = request(
+        server.port,
+        "POST",
+        "/api/sessions",
+        js::stringify(&create_body).as_bytes(),
+    );
+    assert_eq!(created.status, 200, "{created:?}");
+
+    let start = Instant::now();
+    let loops = loop {
+        let got = request(server.port, "GET", "/api/schedule/session-loops", b"");
+        assert_eq!(got.status, 200, "{got:?}");
+        let body = json_of(&got);
+        let arr = body["loops"].as_array().unwrap().clone();
+        if arr.len() == 3 {
+            break arr;
+        }
+        assert!(
+            start.elapsed() <= SETTLE,
+            "timed out waiting for loops: {body}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+
+    let by_id = |id: &str| {
+        loops
+            .iter()
+            .find(|l| l["id"] == id)
+            .unwrap_or_else(|| panic!("missing loop {id} in {loops:?}"))
+    };
+    assert_eq!(by_id("c30")["maxAgeMs"], json!(2_592_000_000i64));
+    assert_eq!(by_id("c14")["maxAgeMs"], json!(1_209_600_000i64));
+    assert_eq!(by_id("tu_once")["recurring"], json!(false));
+    assert!(by_id("tu_once").get("maxAgeMs").is_none());
+
     drop(server);
 }

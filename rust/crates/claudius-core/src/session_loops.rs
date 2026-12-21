@@ -53,6 +53,11 @@ pub struct SessionLoop {
     /// result (SDK 0.3.299 `CronCreateOutput.nextFireAt`). A snapshot taken
     /// when the job was created: it is not updated after the job fires.
     pub next_fire_at: Option<f64>,
+    /// Age at which a recurring cron ends, in ms from `started_at` (SDK 0.3.332
+    /// `CronCreateOutput.maxAgeMs`, or the result text's `"Auto-expires after N
+    /// days"`). Absent when neither says; `loop_ends_at` then uses the engine's
+    /// 7-day default. Read with [`read_cron_max_age_ms`].
+    pub max_age_ms: Option<f64>,
     /// `noop: true` on the ScheduleWakeup call; `noop_streak` counts this
     /// quiet tick and the quiet ones it superseded (0 when not `noop`).
     pub noop: bool,
@@ -95,6 +100,9 @@ impl SessionLoop {
         }
         if let Some(n) = self.next_fire_at {
             m.insert("nextFireAt".into(), js_num(n));
+        }
+        if let Some(n) = self.max_age_ms {
+            m.insert("maxAgeMs".into(), js_num(n));
         }
         Value::Object(m)
     }
@@ -162,6 +170,48 @@ pub fn read_cancelled_loop_wakeups(receipt: Option<&Value>) -> u64 {
         .and_then(Value::as_f64)
         .filter(|n| n.is_finite() && *n > 0.0)
         .map_or(0, |n| n.floor() as u64)
+}
+
+/// `LOOP_DEFAULT_MAX_AGE_MS` (CC 2.1.330): 7 days in ms, the engine's default
+/// age limit for recurring crons created without an explicit `maxAgeMs`.
+pub const LOOP_DEFAULT_MAX_AGE_MS: f64 = 7.0 * 24.0 * 60.0 * 60.0 * 1000.0;
+
+/// `LOOP_RECURRING_MAX_AGE_MS` (CC 2.1.330 / SDK 0.3.332): 30 days in ms, the
+/// ceiling to which `maxAgeMs: 0` ("never") is held.
+pub const LOOP_RECURRING_MAX_AGE_MS: f64 = 30.0 * 24.0 * 60.0 * 60.0 * 1000.0;
+
+/// `/Auto-expires after (\d+) days?/i` as V8 runs it (ASCII-only folding).
+static AUTO_EXPIRES_DAYS_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"[aA][uU][tT][oO]-[eE][xX][pP][iI][rR][eE][sS] [aA][fF][tT][eE][rR] ([0-9]+) [dD][aA][yY][sS]?",
+    )
+    .unwrap()
+});
+
+/// `readCronMaxAgeMs(toolUseResult, text)` (`lib/shared/session-loops.ts`,
+/// SDK 0.3.332 / CC 2.1.330): structured `tool_use_result.maxAgeMs` first
+/// (`0` resolves to [`LOOP_RECURRING_MAX_AGE_MS`]), then the result text's
+/// `"Auto-expires after N days"` (for `N > 0`). `None` when neither says.
+pub fn read_cron_max_age_ms(tool_use_result: Option<&Value>, text: &str) -> Option<f64> {
+    if let Some(v) = tool_use_result
+        .and_then(Value::as_object)
+        .and_then(|o| o.get("maxAgeMs"))
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite() && *v >= 0.0)
+    {
+        return Some(if v == 0.0 {
+            LOOP_RECURRING_MAX_AGE_MS
+        } else {
+            v
+        });
+    }
+    if let Some(caps) = AUTO_EXPIRES_DAYS_RE.captures(text)
+        && let Ok(days) = caps[1].parse::<f64>()
+        && days > 0.0
+    {
+        return Some(days * 24.0 * 60.0 * 60.0 * 1000.0);
+    }
+    None
 }
 
 /// `readCronRecurring` (`lib/shared/session-loops.ts`): whether a `CronCreate`
@@ -377,6 +427,7 @@ impl LoopTracker {
                                     durable: false,
                                     started_at: observed_at,
                                     next_fire_at: None,
+                                    max_age_ms: None,
                                     noop: false,
                                     noop_streak: 0,
                                     inherited,
@@ -446,6 +497,7 @@ impl LoopTracker {
                                     durable: false,
                                     started_at: observed_at,
                                     next_fire_at: None,
+                                    max_age_ms: None,
                                     noop,
                                     noop_streak: if noop { streak } else { 0 },
                                     inherited,
@@ -502,6 +554,11 @@ impl LoopTracker {
                     let next_fire_at = read_cron_next_fire_at(tool_use_result);
                     let recurring =
                         read_cron_recurring(tool_use_result, &text).unwrap_or(pending.recurring);
+                    let max_age_ms = if recurring {
+                        read_cron_max_age_ms(tool_use_result, &text)
+                    } else {
+                        None
+                    };
                     self.loops.insert(
                         cron_id.clone(),
                         SessionLoop {
@@ -510,6 +567,7 @@ impl LoopTracker {
                             durable,
                             recurring,
                             next_fire_at: next_fire_at.or(pending.next_fire_at),
+                            max_age_ms,
                             ..pending
                         },
                     );
@@ -566,5 +624,174 @@ mod tests {
             read_cancelled_loop_wakeups(Some(&json!({"cancelled_loop_wakeups": "2"}))),
             0
         );
+    }
+
+    #[test]
+    fn read_cron_max_age_ms_handles_structured_and_text_inputs() {
+        const DAY_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
+        assert_eq!(read_cron_max_age_ms(None, ""), None);
+        assert_eq!(read_cron_max_age_ms(Some(&json!(null)), "no expiry"), None);
+        assert_eq!(read_cron_max_age_ms(Some(&json!({})), "no expiry"), None);
+        // Structured `maxAgeMs`: 0 resolves to the 30-day ceiling; positive passes through.
+        assert_eq!(
+            read_cron_max_age_ms(Some(&json!({"maxAgeMs": 0})), ""),
+            Some(LOOP_RECURRING_MAX_AGE_MS)
+        );
+        assert_eq!(
+            read_cron_max_age_ms(Some(&json!({"maxAgeMs": 86_400_000})), ""),
+            Some(DAY_MS)
+        );
+        // Structured takes precedence over text.
+        assert_eq!(
+            read_cron_max_age_ms(
+                Some(&json!({"maxAgeMs": 3.0 * DAY_MS})),
+                "Auto-expires after 7 days."
+            ),
+            Some(3.0 * DAY_MS)
+        );
+        // Invalid structured values fall back to text.
+        assert_eq!(
+            read_cron_max_age_ms(
+                Some(&json!({"maxAgeMs": -1})),
+                "Auto-expires after 30 days."
+            ),
+            Some(30.0 * DAY_MS)
+        );
+        assert_eq!(
+            read_cron_max_age_ms(Some(&json!({"maxAgeMs": "30"})), "auto-expires after 1 day"),
+            Some(DAY_MS)
+        );
+        // Non-positive day counts and non-ASCII case folding do not match.
+        assert_eq!(
+            read_cron_max_age_ms(None, "Auto-expires after 0 days"),
+            None
+        );
+        assert_eq!(
+            read_cron_max_age_ms(None, "Auto-expire\u{17f} after 7 days"),
+            None
+        );
+    }
+
+    #[test]
+    fn tracker_populates_max_age_ms_only_for_recurring_crons() {
+        let mut tracker = LoopTracker::default();
+        // 1. Recurring cron with structured `maxAgeMs: 0` (30d ceiling) and `nextFireAt`.
+        tracker.track(
+            &json!({
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "content": [{
+                        "type": "tool_use",
+                        "id": "tu_r30",
+                        "name": "CronCreate",
+                        "input": {"cron": "*/5 * * * *", "prompt": "check"}
+                    }]
+                }
+            }),
+            1_000,
+        );
+        tracker.track(
+            &json!({
+                "type": "user",
+                "tool_use_result": {"maxAgeMs": 0, "nextFireAt": 2_000},
+                "message": {
+                    "role": "user",
+                    "content": [{
+                        "type": "tool_result",
+                        "tool_use_id": "tu_r30",
+                        "content": "Scheduled recurring job c30 (Every 5 minutes)."
+                    }]
+                }
+            }),
+            1_100,
+        );
+
+        // 2. Recurring cron with text-only "Auto-expires after 14 days."
+        tracker.track(
+            &json!({
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "content": [{
+                        "type": "tool_use",
+                        "id": "tu_r14",
+                        "name": "CronCreate",
+                        "input": {"cron": "0 * * * *", "prompt": "hourly", "recurring": true}
+                    }]
+                }
+            }),
+            2_000,
+        );
+        tracker.track(
+            &json!({
+                "type": "user",
+                "message": {
+                    "role": "user",
+                    "content": [{
+                        "type": "tool_result",
+                        "tool_use_id": "tu_r14",
+                        "content": "Scheduled recurring job c14 (Every hour). Auto-expires after 14 days."
+                    }]
+                }
+            }),
+            2_100,
+        );
+
+        // 3. One-shot cron never stores `maxAgeMs` even if the result carries one.
+        tracker.track(
+            &json!({
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "content": [{
+                        "type": "tool_use",
+                        "id": "tu_once",
+                        "name": "CronCreate",
+                        "input": {"cron": "0 9 * * *", "prompt": "once", "recurring": false}
+                    }]
+                }
+            }),
+            3_000,
+        );
+        tracker.track(
+            &json!({
+                "type": "user",
+                "tool_use_result": {"maxAgeMs": 86_400_000, "recurring": false},
+                "message": {
+                    "role": "user",
+                    "content": [{
+                        "type": "tool_result",
+                        "tool_use_id": "tu_once",
+                        "content": "Scheduled one-shot task once1 (At 9:00 AM). Auto-expires after 7 days."
+                    }]
+                }
+            }),
+            3_100,
+        );
+
+        let loops = tracker.loops();
+        assert_eq!(loops.len(), 3);
+        assert_eq!(loops[0].id, "c30");
+        assert_eq!(loops[0].max_age_ms, Some(LOOP_RECURRING_MAX_AGE_MS));
+        let j0 = loops[0].to_json();
+        assert_eq!(j0["maxAgeMs"], json!(2_592_000_000i64));
+        // Key order: `maxAgeMs` follows `nextFireAt` (matches TS object spread).
+        let keys: Vec<&str> = j0.as_object().unwrap().keys().map(String::as_str).collect();
+        let nf_idx = keys.iter().position(|k| *k == "nextFireAt").unwrap();
+        let ma_idx = keys.iter().position(|k| *k == "maxAgeMs").unwrap();
+        assert_eq!(ma_idx, nf_idx + 1, "keys: {keys:?}");
+
+        assert_eq!(loops[1].id, "c14");
+        assert_eq!(
+            loops[1].max_age_ms,
+            Some(14.0 * 24.0 * 60.0 * 60.0 * 1000.0)
+        );
+        assert_eq!(loops[1].to_json()["maxAgeMs"], json!(1_209_600_000i64));
+
+        assert_eq!(loops[2].id, "tu_once");
+        assert!(!loops[2].recurring);
+        assert_eq!(loops[2].max_age_ms, None);
+        assert!(loops[2].to_json().get("maxAgeMs").is_none());
     }
 }

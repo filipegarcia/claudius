@@ -517,6 +517,7 @@ async fn run(i: usize, case: &Value) -> Map<String, Value> {
         }),
     );
     s.end().await;
+    db::close_db(&cwd_s);
     if let Some(p) = &limits_path {
         let _ = std::fs::remove_file(p);
     }

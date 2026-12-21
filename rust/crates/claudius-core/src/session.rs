@@ -44,7 +44,7 @@ use crate::prompt_events;
 use crate::queue_db::{self, ImageInput, NewQueued, QueuedRow};
 use crate::session_recap;
 use crate::session_tasks_db::{self, TaskEntry};
-use crate::session_titles::{self, FreshTitle};
+use crate::session_titles;
 use crate::sessions_db::{self, SdkCumulative, SessionGoal, UsageTotals};
 use crate::settings::{self, Scope};
 use crate::todos;
@@ -260,6 +260,13 @@ struct State {
     /// sessions see the user's name instead of a generated one
     /// (`flushPendingTitleMirror`).
     pending_title_mirror: Option<String>,
+    /// CC 2.1.348 — "Fixed a session rename … sometimes reverting to the old
+    /// name". Bumped when a rename persists and again when it lands, and when
+    /// `send_fresh_title` adopts a moved title, so a title lookup
+    /// (`send_fresh_title` on every subscribe, or the start-up load) that
+    /// began before the newer title landed can tell its result is stale and
+    /// doesn't overwrite — and re-broadcast — the old name.
+    title_seq: u64,
     /// `this.model` as the text the SDK would print it as (a falsy value
     /// reads `""`), which every Rust reader of the model takes.
     model: Option<String>,
@@ -791,7 +798,7 @@ impl State {
                     .and_then(Value::as_str);
                 // ("" is falsy in TS; it has no worktree root here either.)
                 if let Some(wt) = target.and_then(worktree_root_from_path) {
-                    self.broadcast_cwd(&wt);
+                    self.broadcast_cwd(&wt, "worktree");
                 }
             }
             // A full replacement (the legacy tool).
@@ -1000,13 +1007,15 @@ impl State {
         let _ = sessions_db::merge_session_state(cwd, id, patch);
     }
 
-    /// `broadcastCwd`: a `cwd_changed` only when the effective cwd moved.
-    fn broadcast_cwd(&mut self, cwd: &str) {
-        if cwd.is_empty() || self.last_cwd_broadcast.as_deref() == Some(cwd) {
+    /// `broadcastCwd`: a `cwd_changed` when the effective cwd moved, or on
+    /// every real `cd` (CC 2.1.337: the client places file-link bases from
+    /// `cd` events only).
+    fn broadcast_cwd(&mut self, cwd: &str, source: &str) {
+        if cwd.is_empty() || (self.last_cwd_broadcast.as_deref() == Some(cwd) && source != "cd") {
             return;
         }
         self.last_cwd_broadcast = Some(cwd.to_owned());
-        self.broadcast(json!({"type": "cwd_changed", "cwd": cwd}));
+        self.broadcast(json!({"type": "cwd_changed", "cwd": cwd, "source": source}));
     }
 
     /// `captureTaskState`: subagent / background task state off the wire.
@@ -2012,15 +2021,9 @@ impl Session {
             self.replay_transcript(&resume);
         }
         let resume = self.opts.resume.as_deref();
+        let seq = self.with(|st| st.title_seq);
         if let Some(t) = session_titles::start_title(&self.cwd, &self.id, resume) {
-            // CC 2.1.309 — the fresh branch also seeds the pending mirror.
-            let mirror = session_titles::start_mirror(&t, resume);
-            self.with(|st| {
-                st.title = Some(t);
-                if let Some(m) = mirror {
-                    st.pending_title_mirror = Some(m);
-                }
-            });
+            self.apply_start_title(seq, t, resume);
         }
         // `seedUsageBaseline`, before the first subscriber's echo: the
         // checkpoint the resumed CLI restores, then the persisted row or a
@@ -2743,7 +2746,7 @@ impl Session {
                         && ["Edit", "Write", "MultiEdit", "NotebookEdit"].contains(&tool)
                         && let Some(wt) = worktree_root_from_path(t)
                     {
-                        s.broadcast_cwd(&wt);
+                        s.broadcast_cwd(&wt, "worktree");
                     }
                     match s.with(|st| st.mid_turn_reminders.take()) {
                         None => json!({"continue": true}),
@@ -2784,7 +2787,12 @@ impl Session {
                             .and_then(Value::as_str)
                             .filter(|c| !c.is_empty()),
                     ) {
-                        s.broadcast_cwd(cwd);
+                        let source = if input.get("agent_id").is_some_and(js::truthy) {
+                            "subagent"
+                        } else {
+                            "cd"
+                        };
+                        s.broadcast_cwd(cwd, source);
                     }
                     json!({"continue": true})
                 }
@@ -3120,8 +3128,8 @@ impl Session {
         });
     }
 
-    fn broadcast_cwd(&self, cwd: &str) {
-        self.with(|st| st.broadcast_cwd(cwd));
+    fn broadcast_cwd(&self, cwd: &str, source: &str) {
+        self.with(|st| st.broadcast_cwd(cwd, source));
     }
 
     // ────────────────────────────── consume ──────────────────────────────
@@ -3437,7 +3445,7 @@ impl Session {
             }
             let _ = tx.send(tips_ev);
             if let Some(c) = &st.last_cwd_broadcast {
-                let _ = tx.send(json!({"type": "cwd_changed", "cwd": c}));
+                let _ = tx.send(json!({"type": "cwd_changed", "cwd": c, "source": "resync"}));
             }
             if st.goal.goal.is_some() {
                 let _ = tx.send(sessions_db::goal_event(&st.goal));
@@ -3482,21 +3490,90 @@ impl Session {
         self.with(|st| st.subs.iter().any(|s| s.id == sub_id))
     }
 
+    /// Commit a start-up title load unless `title_seq` moved while it was
+    /// loading (CC 2.1.348 — a rename made while `start()` was loading wins).
+    fn apply_start_title(&self, seq: u64, title: String, resume: Option<&str>) {
+        // CC 2.1.309 — the fresh branch also seeds the pending mirror.
+        let mirror = session_titles::start_mirror(&title, resume);
+        self.with(|st| {
+            if st.title_seq != seq {
+                return;
+            }
+            st.title = Some(title);
+            if let Some(m) = mirror {
+                st.pending_title_mirror = Some(m);
+            }
+        });
+    }
+
     fn send_fresh_title(&self, sub_id: u64, tx: &mpsc::UnboundedSender<Value>) {
-        match session_titles::fresh_title(&self.cwd, &self.id, self.title().as_deref()) {
-            FreshTitle::Moved(n) => {
-                self.with(|st| {
-                    st.title = Some(n.clone());
-                    st.broadcast(json!({"type": "session_title", "title": n}));
-                });
-                let model = self.model();
-                let _ =
-                    sessions_db::upsert_session(&self.id, &self.cwd, model.as_deref(), Some(&n));
+        // CC 2.1.348 — snapshot before the reads: a rename (or another
+        // subscriber's lookup) that starts or lands while we look the title up
+        // makes our answer stale.
+        let seq = self.with(|st| st.title_seq);
+        let next = session_titles::lookup_fresh_title(&self.cwd, &self.id);
+        self.apply_fresh_title(seq, next, sub_id, tx);
+    }
+
+    fn apply_fresh_title(
+        &self,
+        seq: u64,
+        next: Option<String>,
+        sub_id: u64,
+        tx: &mpsc::UnboundedSender<Value>,
+    ) {
+        let decision = self.with(|st| {
+            let subscribed = st.subs.iter().any(|s| s.id == sub_id);
+            if st.title_seq != seq {
+                // CC 2.1.348 — a rename or concurrent lookup moved the title
+                // while we were reading the old one — don't revert it. Just
+                // echo the current name to this subscriber.
+                let echo = subscribed
+                    .then(|| {
+                        st.title
+                            .as_deref()
+                            .filter(|t| !t.is_empty())
+                            .map(str::to_owned)
+                    })
+                    .flatten();
+                return (None, echo);
             }
-            FreshTitle::Echo(t) if self.still_subscribed(sub_id) => {
-                let _ = tx.send(json!({"type": "session_title", "title": t}));
+            if let Some(n) = next
+                && st.title.as_deref() != Some(n.as_str())
+            {
+                // Title moved (e.g. TUI rename arrived after start()).
+                // Broadcast to every subscriber and persist into the index.
+                // Bump the sequence so a slower concurrent lookup (another tab
+                // subscribing) that read an older title can't land after this
+                // one.
+                st.title = Some(n.clone());
+                st.title_seq += 1;
+                st.broadcast(json!({"type": "session_title", "title": n}));
+                return (Some((n, st.model.clone())), None);
             }
-            FreshTitle::Echo(_) | FreshTitle::Quiet => {}
+            let echo = subscribed
+                .then(|| {
+                    st.title
+                        .as_deref()
+                        .filter(|t| !t.is_empty())
+                        .map(str::to_owned)
+                })
+                .flatten();
+            (None, echo)
+        });
+        match decision {
+            (Some((title, model)), _) => {
+                let _ = sessions_db::upsert_session(
+                    &self.id,
+                    &self.cwd,
+                    model.as_deref(),
+                    Some(&title),
+                );
+            }
+            (None, Some(title)) => {
+                let _ = tx.send(json!({"type": "session_title", "title": title}));
+            }
+            (None, None) => {}
         }
     }
 
@@ -4965,6 +5042,9 @@ impl Session {
             return Err("title required".into());
         }
         sessions_db::set_session_title(&self.cwd, &self.id, &trimmed).map_err(|e| e.to_string())?;
+        // CC 2.1.348 — the stored name changed: any title lookup already in
+        // flight read the old one and must not apply it (see `title_seq`).
+        self.with(|st| st.title_seq += 1);
         // CC 2.1.309 — tell the running engine too, the way an IDE host does
         // (`rename_session`, source "host", which the CLI counts as a user
         // rename). Without it the live process keeps its generated name, and
@@ -4992,6 +5072,7 @@ impl Session {
         }
         self.with(|st| {
             st.title = Some(trimmed.clone());
+            st.title_seq += 1;
             st.broadcast(json!({"type": "session_title", "title": trimmed}));
         });
         Ok(warning)
@@ -6636,5 +6717,146 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// CC 2.1.348 — a `send_fresh_title` lookup that started before a `rename`
+    /// must not revert the title or re-broadcast the old name; it echoes the
+    /// current name to its subscriber. With no intervening rename, a moved
+    /// title still adopts, bumps `title_seq`, and broadcasts.
+    #[tokio::test]
+    async fn fresh_title_lookup_racing_rename_does_not_revert() {
+        test_home();
+        test_config_dir();
+        let cwd = tempfile::tempdir().unwrap();
+        let s = Session::new(SessionOptions {
+            cwd: Some(cwd.path().display().to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+
+        let (obs_tx, mut obs_rx) = mpsc::unbounded_channel();
+        let (sub_tx, mut sub_rx) = mpsc::unbounded_channel();
+        s.with(|st| {
+            st.title = Some("Old name".into());
+            st.subs.push(Sub { id: 1, tx: obs_tx });
+            st.subs.push(Sub {
+                id: 2,
+                tx: sub_tx.clone(),
+            });
+        });
+
+        let drain_titles = |rx: &mut mpsc::UnboundedReceiver<Value>| -> Vec<String> {
+            let mut out = Vec::new();
+            while let Ok(ev) = rx.try_recv() {
+                if ev["type"] == "session_title"
+                    && let Some(t) = ev["title"].as_str()
+                {
+                    out.push(t.to_owned());
+                }
+            }
+            out
+        };
+
+        // Lookup snapshots `title_seq` before the rename; rename lands first.
+        let seq = s.with(|st| st.title_seq);
+        assert_eq!(s.rename("New name").await, Ok(None));
+        assert_eq!(drain_titles(&mut obs_rx), vec!["New name"]);
+        assert_eq!(drain_titles(&mut sub_rx), vec!["New name"]);
+
+        // Stale lookup finishes with the old title: must not revert or
+        // broadcast, and must echo the current title to its subscriber.
+        s.apply_fresh_title(seq, Some("Old name".into()), 2, &sub_tx);
+        assert_eq!(s.title().as_deref(), Some("New name"));
+        assert!(drain_titles(&mut obs_rx).is_empty());
+        assert_eq!(drain_titles(&mut sub_rx), vec!["New name"]);
+
+        // With no rename in between, a newer title still moves `st.title`,
+        // bumps `title_seq`, and broadcasts to all subscribers.
+        let seq2 = s.with(|st| st.title_seq);
+        s.apply_fresh_title(seq2, Some("Renamed in the TUI".into()), 2, &sub_tx);
+        assert_eq!(s.title().as_deref(), Some("Renamed in the TUI"));
+        assert!(s.with(|st| st.title_seq) > seq2);
+        assert_eq!(drain_titles(&mut obs_rx), vec!["Renamed in the TUI"]);
+        assert_eq!(drain_titles(&mut sub_rx), vec!["Renamed in the TUI"]);
+    }
+
+    /// CC 2.1.348 — two concurrent `send_fresh_title` lookups: once the first
+    /// adopts a moved title and bumps `title_seq`, the slower second lookup
+    /// with an older title is ignored and echoes the newer title instead.
+    #[tokio::test]
+    async fn concurrent_fresh_title_lookups_ignore_stale() {
+        test_home();
+        test_config_dir();
+        let cwd = tempfile::tempdir().unwrap();
+        let s = Session::new(SessionOptions {
+            cwd: Some(cwd.path().display().to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+
+        let (sub1_tx, mut sub1_rx) = mpsc::unbounded_channel();
+        let (sub2_tx, mut sub2_rx) = mpsc::unbounded_channel();
+        s.with(|st| {
+            st.title = Some("Initial".into());
+            st.subs.push(Sub {
+                id: 1,
+                tx: sub1_tx.clone(),
+            });
+            st.subs.push(Sub {
+                id: 2,
+                tx: sub2_tx.clone(),
+            });
+        });
+
+        let seq = s.with(|st| st.title_seq);
+        s.apply_fresh_title(seq, Some("Newer TUI title".into()), 1, &sub1_tx);
+        assert_eq!(s.title().as_deref(), Some("Newer TUI title"));
+        let _ = sub1_rx.try_recv();
+        let _ = sub2_rx.try_recv();
+
+        // Slower lookup from the same `seq` arrives with a stale title.
+        s.apply_fresh_title(seq, Some("Stale TUI title".into()), 2, &sub2_tx);
+        assert_eq!(s.title().as_deref(), Some("Newer TUI title"));
+        assert!(
+            sub1_rx.try_recv().is_err(),
+            "stale lookup must not broadcast"
+        );
+        assert_eq!(
+            sub2_rx.try_recv().unwrap(),
+            json!({"type": "session_title", "title": "Newer TUI title"})
+        );
+    }
+
+    /// CC 2.1.348 — a start-up title load (resumed or fresh) that began before
+    /// a `rename` must not overwrite the newer title or `pending_title_mirror`.
+    #[tokio::test]
+    async fn start_title_load_racing_rename_is_ignored() {
+        test_home();
+        test_config_dir();
+        let cwd = tempfile::tempdir().unwrap();
+        let s = Session::new(SessionOptions {
+            cwd: Some(cwd.path().display().to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+
+        let seq = s.with(|st| st.title_seq);
+        assert_eq!(s.rename("User rename").await, Ok(None));
+
+        // Stale resumed start-up load.
+        s.apply_start_title(seq, "Old resumed title".into(), Some("resumed-id"));
+        assert_eq!(s.title().as_deref(), Some("User rename"));
+        assert_eq!(s.pending_title_mirror().as_deref(), Some("User rename"));
+
+        // Stale fresh start-up load (would also seed `pending_title_mirror`).
+        s.apply_start_title(seq, "Old fresh title".into(), None);
+        assert_eq!(s.title().as_deref(), Some("User rename"));
+        assert_eq!(s.pending_title_mirror().as_deref(), Some("User rename"));
+
+        // Non-stale load still applies normally.
+        let current_seq = s.with(|st| st.title_seq);
+        s.apply_start_title(current_seq, "Freshly loaded".into(), None);
+        assert_eq!(s.title().as_deref(), Some("Freshly loaded"));
+        assert_eq!(s.pending_title_mirror().as_deref(), Some("Freshly loaded"));
     }
 }

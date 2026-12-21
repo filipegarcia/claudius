@@ -49,15 +49,21 @@ pub enum FreshTitle {
     Quiet,
 }
 
-/// `sendFreshTitle`'s decision: `resolveSessionTitle` over the row (a
-/// database error counts as no row) and, without a row title, the SDK's.
-pub fn fresh_title(cwd: &str, id: &str, current: Option<&str>) -> FreshTitle {
+/// `sendFreshTitle`'s lookup: `resolveSessionTitle` over the row (a database
+/// error counts as no row) and, without a row title, the SDK's `customTitle`.
+pub fn lookup_fresh_title(cwd: &str, id: &str) -> Option<String> {
     let local = sessions_db::get_session_title(cwd, id).ok().flatten();
     let custom = match local {
         Some(_) => None,
         None => sessions_store::info(id, Some(cwd)).and_then(|i| i.custom_title),
     };
-    match resolve_session_title(local.as_deref(), custom.as_deref()) {
+    resolve_session_title(local.as_deref(), custom.as_deref())
+}
+
+/// `sendFreshTitle`'s decision: `resolveSessionTitle` over the row (a
+/// database error counts as no row) and, without a row title, the SDK's.
+pub fn fresh_title(cwd: &str, id: &str, current: Option<&str>) -> FreshTitle {
+    match lookup_fresh_title(cwd, id) {
         Some(next) if Some(next.as_str()) != current => FreshTitle::Moved(next),
         _ => match current.filter(|t| !t.is_empty()) {
             Some(t) => FreshTitle::Echo(t.to_owned()),
