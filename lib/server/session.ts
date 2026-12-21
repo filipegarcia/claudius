@@ -48,6 +48,7 @@ import {
   takePendingReminders,
 } from "./system-reminders";
 import {
+  cleanBashOutput,
   formatBashIOBlock,
   queueBashBlock,
   takePendingBashBlocks,
@@ -103,7 +104,7 @@ import {
   type TaskResourceLink,
   type TaskSnapshotEntry,
 } from "@/lib/shared/events";
-import { hookAsk, safetyAskReason, stripAnsi, worktreeRemovalAsk } from "@/lib/shared/hook-ask";
+import { hookAsk, safetyAskReason, worktreeRemovalAsk } from "@/lib/shared/hook-ask";
 import { resolveManagedRulesOnly } from "@/lib/server/managed-permission-policy";
 import { interpretFeedbackResponse } from "@/lib/shared/feedback-refusal";
 import { isMissingTranscriptError, RENAME_MAY_NOT_LAST_WARNING } from "@/lib/shared/rename-warning";
@@ -5025,8 +5026,8 @@ export class Session {
       uuid,
       // Same text as the chat echo and the model's copy (CC 2.1.337): the
       // code block's Run button shows this response inline.
-      stdout: stripAnsi(result.stdout),
-      stderr: stripAnsi(result.stderr),
+      stdout: cleanBashOutput(result.stdout),
+      stderr: cleanBashOutput(result.stderr),
       exitCode: result.exitCode,
       truncated: result.truncated,
       timedOut: result.timedOut,
