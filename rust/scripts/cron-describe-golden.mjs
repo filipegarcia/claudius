@@ -1,42 +1,35 @@
 #!/usr/bin/env node
 // Golden fixture for `describeCron` (`lib/shared/cron.ts`): cronstrue 3.14.0's
 // English `toString(cron, { use24HourTimeFormat: false })`, a throw mapped to
-// "invalid expression".
+// "invalid expression", and (CC 2.1.334) a minute step over 59 or an hour step
+// over 23 described in cron-parser 5.5.0's normalized form
+// (`CronExpressionParser.parse(cron).stringify()`).
 //
 //   node rust/scripts/cron-describe-golden.mjs      (node@22)
 //
+// The recorder re-runs itself under `--experimental-transform-types` and
+// imports `describeCron` from lib/shared/cron.ts as is.
+//
 // Records `[{ cron, out }, ...]` over the schedule page's presets, every field
 // form cronstrue reads (lists, ranges, steps, names, L, W, #, ?), 6- and
-// 7-field input, the @specials, padding, and the inputs cronstrue rejects or
-// describes oddly (`undefined`, `null`, `NaN` in the text). Written to
+// 7-field input, the @specials, padding, the inputs cronstrue rejects or
+// describes oddly (`undefined`, `null`, `NaN` in the text), and over-range
+// steps through each of cron-parser's `stringify` forms. An over-range `H`
+// normalizes to a random value: those cases are `{ cron, random, out }`, with
+// `Math.random()` pinned to `random`. Written to
 // rust/app/crates/claudius-schedule/tests/fixtures/describe_cron.json and
 // replayed by crates/claudius-schedule/tests/describe_golden.rs.
 //
 // ASCII-only: non-ASCII inputs are \u escapes.
+import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
+const repo = resolve(rustDir, "..");
 const out = join(rustDir, "app/crates/claudius-schedule/tests/fixtures/describe_cron.json");
-
-let cronstrue;
-try {
-  cronstrue = (await import("cronstrue")).default;
-} catch {
-  cronstrue = createRequire(join(resolve(rustDir, ".."), "package.json"))("cronstrue");
-}
-
-// The wrapper, as in lib/shared/cron.ts.
-function describeCron(cron) {
-  try {
-    return cronstrue.toString(cron, { use24HourTimeFormat: false });
-  } catch {
-    return "invalid expression";
-  }
-}
 
 const CASES = [
   // The schedule page's presets.
@@ -338,19 +331,142 @@ const CASES = [
   "*/5,10-20/2 * * * *",
   "0 */2,5 * * *",
   "0 9 */5,10 * *",
+  // CC 2.1.334: a minute step over 59 or an hour step over 23 is described
+  // as cron-parser normalizes it (tests/unit/cc-parity-2.1.334-cron-step-
+  // describe.test.ts first).
+  "0 */30 * * *",
+  "*/90 9-17 * * *",
+  "0 */24 * * *",
+  "*/45 * * * *",
+  "*/90 nope * * *",
+  "*/59 */23 * * *",
+  "5/90 * * * *",
+  "10-40/90 * * * *",
+  "0 3/30 * * *",
+  "0 0-23/30 * * *",
+  "*/90 */90 * * *",
+  "*/090 * * * *",
+  "*/99999999999999999999 * * *  *",
+  "*/90/1 * * * *",
+  "*/90x * * * *",
+  "1,*/90 * * * *",
+  "*/90,*/5 * * * *",
+  "*/5,*/90 * * * *",
+  "0 */30,*/2 * * *",
+  // Whitespace: `split(/\s+/)`, where cronstrue splits on spaces only.
+  "*/90 * * * *\n",
+  "\t*/90 * * * *",
+  "*/90\t* * * *",
+  "*/90\u00a0* * * *",
+  "\u00a0*/90 * * * *\u00a0",
+  // 6 fields (seconds lead, and stringify drops them), 3 and 7 fields.
+  "*/10 */90 * * * *",
+  "*/90 0 */24 * * *",
+  "*/90 0 9 * * *",
+  "0 */90 9-17 * * 1-5",
+  "*/90 * *",
+  "*/90 * * * * * *",
+  // The other fields through stringify's compaction.
+  "*/90 * ? * 1#2",
+  "*/90 * L * *",
+  "*/90 * L 2 *",
+  "*/90 * * * 5L",
+  "*/90 * * * 6#5",
+  "*/90 * * * MON#2",
+  "*/90 * * * 7",
+  "*/90 * * * 1-7",
+  "*/90 * * * 0,7",
+  "*/90 * * * 0-6/2",
+  "*/90 * * * 1-7/2",
+  "*/90 * * * 1-5/2",
+  "*/90 * * * */2",
+  "*/90 * * * ?",
+  "*/90 * ? * *",
+  "*/90 * * * mon-fri",
+  "*/90 * * jan-mar *",
+  "*/90 * * */3 *",
+  "*/90 * * 2 *",
+  "*/90 * 5 2 *",
+  "*/90 * 30 2 *",
+  "*/90 * 1-31 2 *",
+  "*/90 * 1-29 2 *",
+  "*/90 * 1-28/3 2 *",
+  "*/90 * 1-7 * 1",
+  "*/90 * 1,15,28 * *",
+  "*/90 * 2-30/2 * *",
+  "*/90 * */2 * *",
+  "*/90 * 1,L * *",
+  "*/90 * * * 1,5L",
+  "*/90 * * * 1,3,5",
+  "*/90 0-23 * * *",
+  "*/90 0-22 * * *",
+  "*/90 0-23/2 * * *",
+  "*/90 0-22/2 * * *",
+  "*/90 1-23/2 * * *",
+  "*/90 2-22/2 * * *",
+  "*/90 2-20/2 * * *",
+  "*/90 1-3,5 * * *",
+  "*/90 0,1,2,3,5 * * *",
+  "*/90 0,2,4,6,9 * * *",
+  "*/90 1,2,4 * * *",
+  "*/90 1,3,4 * * *",
+  "*/90 1,3,5 * * *",
+  "*/90 1,2,10 * * *",
+  "*/90 0,0,5 * * *",
+  // A run of equal values: stringify throws "Unexpected range step".
+  "*/90 0,0,0 * * *",
+  "0 0,0,0 * * *",
 ];
+
+// Over-range steps with `H`, which cron-parser hashes from `Math.random()`.
+const HASHED = [
+  "H/90 * * * *",
+  "0 H/30 * * *",
+  "*/90 H * * *",
+  "*/90 H(9-17)/3 * * *",
+  "H/60 */25 * * *",
+];
+const RANDOMS = [0, 0.5, 0.987654321];
+
+if (!process.env.CRON_DESCRIBE_GOLDEN_CHILD) {
+  const r = spawnSync(
+    process.execPath,
+    ["--experimental-transform-types", "--no-warnings", fileURLToPath(import.meta.url)],
+    { encoding: "utf8", maxBuffer: 1 << 26, env: { ...process.env, CRON_DESCRIBE_GOLDEN_CHILD: "1" } },
+  );
+  if (r.status !== 0) {
+    process.stderr.write(r.stderr);
+    process.exit(r.status ?? 1);
+  }
+  writeFileSync(out, r.stdout);
+  console.log(`wrote ${out}: ${CASES.length} cases, ${HASHED.length} hashed x ${RANDOMS.length} randoms`);
+  process.exit(0);
+}
+
+const { describeCron } = await import(pathToFileURL(join(repo, "lib/shared/cron.ts")).href);
 
 function record() {
   const seen = new Set();
-  return CASES.map((cron) => {
+  const plain = CASES.map((cron) => {
     if (seen.has(cron)) throw new Error(`duplicate case ${JSON.stringify(cron)}`);
     seen.add(cron);
     return { cron, out: describeCron(cron) };
   });
+  const hashed = HASHED.flatMap((cron) =>
+    RANDOMS.map((random) => {
+      const real = Math.random;
+      Math.random = () => random;
+      try {
+        return { cron, random, out: describeCron(cron) };
+      } finally {
+        Math.random = real;
+      }
+    }),
+  );
+  return [...plain, ...hashed];
 }
 
 const serialize = (cases) => "[\n" + cases.map((c) => JSON.stringify(c)).join(",\n") + "\n]\n";
 const text = serialize(record());
 if (serialize(record()) !== text) throw new Error("recording is not deterministic");
-writeFileSync(out, text);
-console.log(`wrote ${out}: ${CASES.length} cases`);
+process.stdout.write(text);

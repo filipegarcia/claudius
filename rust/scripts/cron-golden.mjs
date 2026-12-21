@@ -9,7 +9,7 @@
 // `--experimental-transform-types` (the .ts source is imported as is).
 // Records:
 // - `validateCron` over valid and invalid expressions (zone-independent);
-// - `nextFires(cron, 5, from)` for every expression × start instant, per
+// - `nextFires(cron, 5, from)` for every expression x start instant, per
 //   local zone (an expression cron-parser rejects yields `[]`);
 // - `nextFireAfter(cron, anchor, now, tz?)` over the DST cases of
 //   `tests/unit/cc-parity-2.1.299-schedule-dst.test.ts` and more, with and
@@ -117,6 +117,17 @@ const VALID = [
   "0 0 12L * *",
   "0 0 123L * *",
   "0 0 1,1L * *",
+  // CC 2.1.334: a step past the field's range keeps only its start value
+  // (`*/90 * * * *` fires hourly at :00, `0 */30 * * *` daily at 00:00).
+  "*/90 * * * *",
+  "*/60 * * * *",
+  "0 */30 * * *",
+  "0 */24 * * *",
+  "*/90 9-17 * * *",
+  "5/90 * * * *",
+  "10-40/90 * * * *",
+  "0 3/30 * * *",
+  "*/90 */90 * * *",
 ];
 // Accepted only through the parser (not 5 fields, so `validateCron` refuses
 // them, but `nextFires` runs them).
@@ -190,7 +201,7 @@ const INVALID = [
   "H(0-29)/10 * * * *",
   "H(5-1) * * * *",
   "H/0 * * * *",
-  "０ * * * *",
+  "\uff10 * * * *",
 ];
 
 const FROMS = [
@@ -287,6 +298,10 @@ const AFTER = [
   ["0 9 * * *", null, 8.64e15 + 1, "UTC"],
   ["0 9 * * *", ms("2026-01-16T14:00:00Z"), ms("2026-01-16T14:00:00Z") + 0.75, "UTC"],
   ["0 9 * * *", ms("2026-01-16T09:00:00Z") + 0.5, ms("2026-01-16T09:00:00.700Z"), "UTC"],
+  // Over-range steps re-arm on the clamped slot.
+  ["*/90 * * * *", ms("2026-01-01T01:00:00.200Z"), ms("2026-01-01T01:30:00Z"), "UTC"],
+  ["*/90 * * * *", null, ms("2026-11-01T05:30:00Z"), "America/New_York"],
+  ["0 */30 * * *", ms("2026-01-01T00:00:00.200Z"), ms("2026-01-01T12:00:00Z"), "UTC"],
 ];
 // The `tz` forms luxon's `normalizeZone` reads, on a DST case and a plain one.
 for (const tz of [
@@ -335,8 +350,8 @@ if (!process.env.CRON_GOLDEN_CHILD) {
   }
   writeFileSync(out, JSON.stringify(fixture) + "\n");
   console.log(
-    `wrote ${out}: ${fixture.expressions.length} expressions × ${FROMS.length} starts × ${ZONES.length} zones, ` +
-      `${HASHED.length} hashed × ${RANDOMS.length} randoms, ${AFTER.length} nextFireAfter cases`,
+    `wrote ${out}: ${fixture.expressions.length} expressions x ${FROMS.length} starts x ${ZONES.length} zones, ` +
+      `${HASHED.length} hashed x ${RANDOMS.length} randoms, ${AFTER.length} nextFireAfter cases`,
   );
   process.exit(0);
 }

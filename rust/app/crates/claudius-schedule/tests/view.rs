@@ -1378,3 +1378,45 @@ fn needs_input_run_draws_label_and_status_stat() {
     ui.click("schedule-run-r-needs-input");
     assert_eq!(ui.drawn_text("schedule-stat-status-value"), "Needs input");
 }
+
+// ---- over-range cron steps (CC 2.1.334) ---------------------------------------
+// `tests/e2e/cc-parity-2.1.334-cron-step.spec.ts`: `*/90` only matches minute
+// 0, so it runs hourly; both places the page describes a cron say so.
+
+#[test]
+fn a_90_minute_job_is_listed_as_running_every_hour_not_every_90_minutes() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::empty());
+    ui.click("schedule-new");
+    ui.fill(Field::Cron, "*/90 * * * *");
+    ui.fill(Field::Name, "Deploy queue sweep");
+    ui.fill(
+        Field::Prompt,
+        "Check the deploy queue and summarize anything stuck.",
+    );
+    ui.click("schedule-form-save");
+    assert!(ui.drawn("schedule-detail"));
+    let schedule = ui.drawn_text("schedule-stat-schedule");
+    assert!(schedule.contains("Every hour"), "{schedule:?}");
+    assert!(!schedule.contains("90 minutes"), "{schedule:?}");
+    assert_eq!(ui.drawn_text("schedule-stat-schedule-value"), "Every hour");
+    // The raw expression is still shown beside it.
+    assert_eq!(ui.drawn_text("schedule-stat-cron-value"), "*/90 * * * *");
+}
+
+#[test]
+fn the_cron_editor_describes_a_90_minute_step_as_every_hour() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::empty());
+    ui.click("schedule-new");
+    ui.fill(Field::Cron, "*/90 * * * *");
+    assert_eq!(ui.drawn_text("schedule-cron-description"), "Every hour");
+    let form = ui.drawn_text("schedule-form");
+    assert!(!form.contains("90 minutes"), "{form:?}");
+    // Over-range hour steps collapse the same way: `*/30` in the hour field
+    // only hits hour 0.
+    ui.fill(Field::Cron, "0 */30 * * *");
+    assert_eq!(ui.drawn_text("schedule-cron-description"), "At 12:00 AM");
+    let form = ui.drawn_text("schedule-form");
+    assert!(!form.contains("30 hours"), "{form:?}");
+}

@@ -2,10 +2,23 @@
 //!
 //! ```ts
 //! export function describeCron(cron: string): string {
-//!   try { return cronstrue.toString(cron, { use24HourTimeFormat: false }); }
-//!   catch { return "invalid expression"; }
+//!   try {
+//!     if (hasOverRangeStep(cron)) {
+//!       const normalized = CronExpressionParser.parse(cron).stringify();
+//!       return cronstrue.toString(normalized, { use24HourTimeFormat: false });
+//!     }
+//!     return cronstrue.toString(cron, { use24HourTimeFormat: false });
+//!   } catch {
+//!     return "invalid expression";
+//!   }
 //! }
 //! ```
+//!
+//! CC 2.1.334 parity: a minute step over 59 or an hour step over 23
+//! (`*/90 * * * *`, `0 */30 * * *`) only fires at the field's start value,
+//! so such an expression is described in cron-parser's normalized form
+//! (`0 * * * *`, "Every hour"; [`claudius_core::cron::stringify`]), not as
+//! written ("Every 90 minutes").
 //!
 //! A port of cronstrue 3.14.0 (`node_modules/cronstrue/dist/cronstrue.js`):
 //! `CronParser` (parse, extractParts, normalize, validate), `RangeValidator`
@@ -24,13 +37,68 @@
 //! No regex is built from input, and none is compiled at all: cronstrue's
 //! few fixed patterns are hand-written scanners here.
 
+use claudius_core::cron;
+
 /// What `describeCron` returns when cronstrue throws.
 pub const INVALID_EXPRESSION: &str = "invalid expression";
 
-/// `describeCron(cron)`: cronstrue's English description of `cron`, or
+/// `describeCron(cron)`: cronstrue's English description of `cron` (of
+/// its normalized form when a step is over range), or
 /// [`INVALID_EXPRESSION`].
 pub fn describe_cron(cron: &str) -> String {
-    full_description(cron).unwrap_or_else(|Invalid| INVALID_EXPRESSION.to_string())
+    describe(cron, cron::stringify)
+}
+
+/// [`describe_cron`] with the `Math.random()` that seeds cron-parser's `H`
+/// pinned to `random` (an over-range `H/90` normalizes to a random minute).
+#[doc(hidden)]
+pub fn describe_cron_seeded(cron: &str, random: f64) -> String {
+    describe(cron, |c| cron::stringify_seeded(c, random))
+}
+
+/// `describeCron`, `stringify` standing for
+/// `CronExpressionParser.parse(cron).stringify()`.
+fn describe(cron: &str, stringify: impl FnOnce(&str) -> Result<String, String>) -> String {
+    let description = if has_over_range_step(cron) {
+        stringify(cron)
+            .map_err(|_| Invalid)
+            .and_then(|normalized| full_description(&normalized))
+    } else {
+        full_description(cron)
+    };
+    description.unwrap_or_else(|Invalid| INVALID_EXPRESSION.to_string())
+}
+
+/// `hasOverRangeStep`: whether the minute field steps by more than 59 or
+/// the hour field by more than 23. The fields are `cron.trim().split(/\s+/)`,
+/// six of them meaning a leading seconds field.
+fn has_over_range_step(cron: &str) -> bool {
+    let trimmed = js_trim(cron);
+    let fields: Vec<&str> = if trimmed.is_empty() {
+        vec![""]
+    } else {
+        trimmed
+            .split(is_js_space)
+            .filter(|f| !f.is_empty())
+            .collect()
+    };
+    let offset = usize::from(fields.len() == 6);
+    over_step(fields.get(offset).copied(), 59.0) || over_step(fields.get(offset + 1).copied(), 23.0)
+}
+
+/// `hasOverRangeStep`'s `overStep`: some `,` part ends in `/` and digits
+/// (`/\/(\d+)$/`) whose `Number` is over `max`.
+fn over_step(field: Option<&str>, max: f64) -> bool {
+    field.is_some_and(|field| {
+        !field.is_empty()
+            && field.split(',').any(|part| {
+                let head = part.trim_end_matches(|c: char| c.is_ascii_digit());
+                let step = &part[head.len()..];
+                !step.is_empty()
+                    && head.ends_with('/')
+                    && step.parse::<f64>().is_ok_and(|n| n > max)
+            })
+    })
 }
 
 /// A throw from cronstrue's parser or validator.
@@ -1221,5 +1289,75 @@ fn js_number_to_string(x: f64) -> String {
             format!("{mantissa}e+{exponent}")
         }
         _ => s,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // `tests/unit/cc-parity-2.1.334-cron-step-describe.test.ts`.
+
+    #[test]
+    fn a_90_minute_step_reads_as_hourly_matching_when_it_fires() {
+        assert_eq!(describe_cron("*/90 * * * *"), "Every hour");
+        // `nextFires("*/90 * * * *", 3, new Date(2026, 0, 1, 0, 30))`, in UTC.
+        let from = 1_767_227_400_000.0; // 2026-01-01T00:30:00Z
+        let hour = 3_600_000;
+        let fires = cron::next_fires_in("*/90 * * * *", 3, from, cron::Zone::Fixed(0));
+        let start = 1_767_225_600_000; // 2026-01-01T00:00:00Z
+        assert_eq!(fires, [start + hour, start + 2 * hour, start + 3 * hour]);
+    }
+
+    #[test]
+    fn a_60_minute_and_a_24_hour_step_are_not_described_as_written() {
+        assert!(!describe_cron("*/60 * * * *").contains("60 minutes"));
+        assert!(!describe_cron("0 */24 * * *").contains("24 hours"));
+    }
+
+    #[test]
+    fn a_30_hour_step_reads_as_once_a_day_at_midnight() {
+        assert_eq!(describe_cron("0 */30 * * *"), "At 12:00 AM");
+    }
+
+    #[test]
+    fn an_over_range_step_keeps_the_other_fields() {
+        assert_eq!(
+            describe_cron("*/90 9-17 * * *"),
+            "Every hour, between 09:00 AM and 05:00 PM"
+        );
+    }
+
+    #[test]
+    fn in_range_steps_keep_their_usual_wording() {
+        assert_eq!(describe_cron("*/15 * * * *"), "Every 15 minutes");
+        assert_eq!(describe_cron("*/45 * * * *"), "Every 45 minutes");
+        assert_eq!(describe_cron("0 */2 * * *"), "On the hour, every 2 hours");
+        assert_eq!(
+            describe_cron("0 9 * * 1-5"),
+            "At 09:00 AM, Monday through Friday"
+        );
+    }
+
+    #[test]
+    fn invalid_expressions_are_still_reported_as_invalid() {
+        assert_eq!(describe_cron("*/90 nope * * *"), INVALID_EXPRESSION);
+    }
+
+    #[test]
+    fn the_over_range_check_reads_the_minute_and_hour_fields() {
+        assert!(has_over_range_step("*/90 * * * *"));
+        assert!(has_over_range_step("0 */24 * * *"));
+        assert!(has_over_range_step("5/060 * * * *"));
+        assert!(has_over_range_step("1,*/90 * * * *"));
+        // Six fields: a leading seconds field.
+        assert!(has_over_range_step("*/90 0 */24 * * *"));
+        assert!(!has_over_range_step("*/90 0 9 * * *"));
+        assert!(!has_over_range_step("*/59 */23 * * *"));
+        assert!(!has_over_range_step("* * */90 * *"));
+        // A step only counts at a part's end.
+        assert!(!has_over_range_step("*/90x * * * *"));
+        assert!(!has_over_range_step("*/90/1 * * * *"));
+        assert!(!has_over_range_step(""));
     }
 }

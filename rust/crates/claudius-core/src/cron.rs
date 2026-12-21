@@ -3,7 +3,8 @@
 //! the fields, the forward half of `CronExpression`, `CronDate`) and of the
 //! luxon 3.7 local-time arithmetic it runs on (`fixOffset`, `plus`, `set`,
 //! `startOf`, `endOf`). Only forward iteration (`next()`) is ported: nothing
-//! in the server walks backwards.
+//! in the server walks backwards. [`stringify`] ports `stringify()` (the
+//! normalized form `describeCron` describes for an over-range step).
 //!
 //! cron-parser resolves times in the process's local zone unless given a
 //! `tz`; [`Zone::Local`] is the system zone (`TZ` / `/etc/localtime`, as
@@ -522,6 +523,8 @@ struct Field {
     nums: Vec<f64>,
     wildcard: bool,
     has_last_char: bool,
+    /// `hasQuestionMarkChar` (only `stringify` reads it).
+    has_question_mark: bool,
 }
 
 impl Field {
@@ -581,6 +584,7 @@ impl Field {
             .collect();
         Ok(Field {
             has_last_char: raw.contains('L') || values.contains(&Val::Str("L".into())),
+            has_question_mark: raw.contains('?') || values.contains(&Val::Str("?".into())),
             wildcard: raw == "*" || raw == "?",
             values,
             nums,
@@ -991,24 +995,243 @@ fn parse(expression: &str, random: f64) -> Result<Fields, String> {
         nth_day,
     };
     if fields.month.values.len() == 1 && !fields.dom.has_last_char {
-        const DAYS_IN_MONTH: [f64; 12] = [
-            31.0, 29.0, 31.0, 30.0, 31.0, 30.0, 31.0, 31.0, 30.0, 31.0, 30.0, 31.0,
-        ];
         let first = js::parse_int(&fields.dom.values[0].to_string());
-        // `DAYS_IN_MONTH[month - 1]`: `undefined` (NaN) for a fraction.
-        let month = fields.month.min_value();
-        let max = (month.fract() == 0.0)
-            .then(|| usize::try_from(month as i64 - 1).ok())
-            .flatten()
-            .and_then(|i| DAYS_IN_MONTH.get(i))
-            .copied()
-            .unwrap_or(f64::NAN);
+        let max = month_days(fields.month.min_value());
         // NaN on either side fails too.
         if first.partial_cmp(&max).is_none_or(|o| o.is_gt()) {
             return Err("Invalid explicit day of month definition".into());
         }
     }
     Ok(fields)
+}
+
+/// `DAYS_IN_MONTH` (`CronDate`, as `CronMonth.daysInMonth`).
+const DAYS_IN_MONTH: [f64; 12] = [
+    31.0, 29.0, 31.0, 30.0, 31.0, 30.0, 31.0, 31.0, 30.0, 31.0, 30.0, 31.0,
+];
+
+/// `DAYS_IN_MONTH[month - 1]`: `undefined` (NaN) off the table, a fraction
+/// or NaN included.
+fn month_days(month: f64) -> f64 {
+    (month.fract() == 0.0)
+        .then(|| usize::try_from(month as i64 - 1).ok())
+        .flatten()
+        .and_then(|i| DAYS_IN_MONTH.get(i))
+        .copied()
+        .unwrap_or(f64::NAN)
+}
+
+// ---- stringify (`CronFieldCollection#stringify`) ------------------------------
+
+/// A `FieldRange` of `CronFieldCollection.compactField`: `count` values
+/// from `start`, `step` apart, the last being `end`.
+#[derive(Clone, Debug)]
+struct FieldRange {
+    start: Val,
+    count: u32,
+    end: Option<f64>,
+    step: Option<f64>,
+}
+
+impl FieldRange {
+    fn one(start: Val) -> FieldRange {
+        FieldRange {
+            start,
+            count: 1,
+            end: None,
+            step: None,
+        }
+    }
+}
+
+/// A field value in JS arithmetic (`item - prevItem`): a string's
+/// `Number(s)`, which is NaN for every string a field keeps.
+fn val_num(v: &Val) -> f64 {
+    match v {
+        Val::Num(n) => *n,
+        Val::Str(s) => js_to_number(s),
+    }
+}
+
+/// A JS number's truthiness: neither `0` nor NaN.
+fn truthy(n: f64) -> bool {
+    n != 0.0 && !n.is_nan()
+}
+
+/// `CronFieldCollection.compactField`: the sorted values as runs. An `L`
+/// (or `W`) is a run of its own; a value whose step to the previous one is
+/// no larger than the step to the next opens a stepped run, which goes on
+/// while the step holds (a run of two splits back into two singles).
+fn compact_field(input: &[Val]) -> Vec<FieldRange> {
+    let mut output = Vec::new();
+    let mut current: Option<FieldRange> = None;
+    for (i, item) in input.iter().enumerate() {
+        let Some(mut cur) = current.take() else {
+            current = Some(FieldRange::one(item.clone()));
+            continue;
+        };
+        // `arr[i - 1] || current.start`: `current` only exists past index 0.
+        let prev_item = match &input[i - 1] {
+            Val::Num(n) if !truthy(*n) => cur.start.clone(),
+            Val::Str(s) if s.is_empty() => cur.start.clone(),
+            prev => prev.clone(),
+        };
+        if matches!(item, Val::Str(s) if s == "L" || s == "W") {
+            output.push(cur);
+            output.push(FieldRange::one(item.clone()));
+            continue;
+        }
+        let x = val_num(item);
+        if cur.step.is_none()
+            && let Some(next) = input.get(i + 1)
+        {
+            let step = x - val_num(&prev_item);
+            let next_step = val_num(next) - x;
+            // NaN (a string on either side) never compares.
+            if step <= next_step {
+                cur.count = 2;
+                cur.end = Some(x);
+                cur.step = Some(step);
+                current = Some(cur);
+                continue;
+            }
+            cur.step = Some(1.0);
+        }
+        // `item - (current.end ?? 0) === current.step`.
+        if cur.step == Some(x - cur.end.unwrap_or(0.0)) {
+            cur.count += 1;
+            cur.end = Some(x);
+            current = Some(cur);
+            continue;
+        }
+        match cur.count {
+            1 => output.push(FieldRange::one(cur.start)),
+            2 => {
+                output.push(FieldRange::one(cur.start));
+                output.push(FieldRange::one(cur.end.map_or(prev_item, Val::Num)));
+            }
+            _ => output.push(cur),
+        }
+        current = Some(FieldRange::one(item.clone()));
+    }
+    output.extend(current);
+    output
+}
+
+/// `CronFieldCollection.#handleSingleRange`: the whole field as `*` (or
+/// `?`) or `*/step`, when the one run spans it.
+fn single_range(kind: FieldKind, field: &Field, range: &FieldRange, max: f64) -> Option<String> {
+    let step = range.step.filter(|s| truthy(*s))?;
+    let end = range.end.filter(|e| truthy(*e))?;
+    let from_min = range.start == Val::Num(kind.min() as f64);
+    if step == 1.0 && from_min && end >= max {
+        return Some(if field.has_question_mark { "?" } else { "*" }.into());
+    }
+    if step != 1.0 && from_min && end >= max - step + 1.0 {
+        return Some(format!("*/{}", num(step)));
+    }
+    None
+}
+
+/// `CronFieldCollection.#handleMultipleRanges`: a run of two or more as
+/// `a-b`, a list, `a/step` or `a-b/step`.
+fn multiple_ranges(range: &FieldRange, max: f64) -> Result<String, String> {
+    let start = &range.start;
+    if range.step == Some(1.0) {
+        let end = range.end.map_or_else(|| "undefined".to_owned(), num);
+        return Ok(format!("{start}-{end}"));
+    }
+    let multiplier = f64::from(if *start == Val::Num(0.0) {
+        range.count - 1
+    } else {
+        range.count
+    });
+    let Some(step) = range.step.filter(|s| truthy(*s)) else {
+        return Err("Unexpected range step".into());
+    };
+    let Some(end) = range.end.filter(|e| truthy(*e)) else {
+        return Err("Unexpected range end".into());
+    };
+    if step * multiplier > end {
+        let Val::Num(start) = *start else {
+            return Err("Unexpected range start".into());
+        };
+        // `Array.from({ length: end - start + 1 }, ...)`: ToLength truncates,
+        // and the values are bounded by the field's range.
+        let length = (end - start + 1.0).max(0.0) as usize;
+        return Ok((0..length)
+            .map(|i| i as f64)
+            .filter(|i| i % step == 0.0)
+            .map(|i| num(start + i))
+            .collect::<Vec<_>>()
+            .join(","));
+    }
+    Ok(if end == max - step + 1.0 {
+        format!("{start}/{}", num(step))
+    } else {
+        format!("{start}-{}/{}", num(end), num(step))
+    })
+}
+
+impl Fields {
+    /// `CronFieldCollection#stringifyField`.
+    fn stringify_field(&self, kind: FieldKind) -> Result<String, String> {
+        let field = match kind {
+            FieldKind::Second => &self.second,
+            FieldKind::Minute => &self.minute,
+            FieldKind::Hour => &self.hour,
+            FieldKind::DayOfMonth => &self.dom,
+            FieldKind::Month => &self.month,
+            FieldKind::DayOfWeek => &self.dow,
+        };
+        let mut max = kind.max() as f64;
+        let mut values = field.values.as_slice();
+        if kind == FieldKind::DayOfWeek {
+            max = 6.0;
+            if values.last() == Some(&Val::Num(7.0)) {
+                values = &values[..values.len() - 1];
+            }
+        }
+        if kind == FieldKind::DayOfMonth && self.month.values.len() == 1 {
+            max = month_days(val_num(&self.month.values[0]));
+        }
+        let ranges = compact_field(values);
+        if let [range] = ranges.as_slice()
+            && let Some(whole) = single_range(kind, field, range, max)
+        {
+            return Ok(whole);
+        }
+        let mut out = Vec::with_capacity(ranges.len());
+        for range in &ranges {
+            let value = if range.count == 1 {
+                range.start.to_string()
+            } else {
+                multiple_ranges(range, max)?
+            };
+            out.push(if kind == FieldKind::DayOfWeek && self.nth_day > 0.0 {
+                format!("{value}#{}", num(self.nth_day))
+            } else {
+                value
+            });
+        }
+        Ok(out.join(","))
+    }
+
+    /// `CronFieldCollection#stringify()`: minute to weekday, no seconds.
+    fn stringify(&self) -> Result<String, String> {
+        let kinds = [
+            FieldKind::Minute,
+            FieldKind::Hour,
+            FieldKind::DayOfMonth,
+            FieldKind::Month,
+            FieldKind::DayOfWeek,
+        ];
+        let parts = kinds
+            .into_iter()
+            .map(|kind| self.stringify_field(kind))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(parts.join(" "))
+    }
 }
 
 // ---- iteration (`CronExpression#next`) ----------------------------------------
@@ -1195,6 +1418,21 @@ pub fn validate_cron(input: &str) -> Result<String, String> {
     parse(trimmed, math_random()).map(|_| trimmed.to_owned())
 }
 
+/// `CronExpressionParser.parse(cron).stringify()`: the five fields (no
+/// seconds) cron-parser reads `cron` as, e.g. `0 * * * *` for
+/// `*/90 * * * *` (a step past the field's range keeps only its start), or
+/// the error the parse or the stringify throws.
+pub fn stringify(cron: &str) -> Result<String, String> {
+    stringify_seeded(cron, math_random())
+}
+
+/// [`stringify`] with `Math.random()` pinned to `random`, so `H` is
+/// reproducible (the describe golden replays it).
+#[doc(hidden)]
+pub fn stringify_seeded(cron: &str, random: f64) -> Result<String, String> {
+    parse(cron, random)?.stringify()
+}
+
 /// `new Date(ms)`: the time value truncated to whole milliseconds; `None`
 /// for an invalid date (NaN, or beyond ±8.64e15), which cron-parser's
 /// `CronDate` rejects.
@@ -1324,6 +1562,62 @@ mod tests {
         // `Date.UTC(2026, 12, 32, 25)` in V8: 2027-02-02T01:00Z (month 13 is
         // January, its day 32 February 1st, hour 25 the next day's 01:00).
         assert_eq!(obj_to_local_ts(&c), 1_801_530_000_000);
+    }
+
+    #[test]
+    fn an_over_range_step_stringifies_to_its_start() {
+        // CC 2.1.334: cron-parser clamps a step past the field's range to the
+        // field's start value, and `stringify()` says so.
+        assert_eq!(stringify("*/90 * * * *").as_deref(), Ok("0 * * * *"));
+        assert_eq!(stringify("0 */30 * * *").as_deref(), Ok("0 0 * * *"));
+        assert_eq!(stringify("*/90 9-17 * * *").as_deref(), Ok("0 9-17 * * *"));
+        assert_eq!(stringify("5/90 * * * *").as_deref(), Ok("5 * * * *"));
+        // Seconds are dropped.
+        assert_eq!(stringify("*/10 */90 * * * *").as_deref(), Ok("0 * * * *"));
+        assert_eq!(
+            stringify("*/90 nope * * *"),
+            Err("Invalid characters, got value: nope".into())
+        );
+    }
+
+    #[test]
+    fn stringify_compacts_each_field() {
+        let cases = [
+            ("*/15 * * * *", "*/15 * * * *"),
+            ("0 0,1,2,3,5 * * *", "0 0-3,5 * * *"),
+            ("0 0,2,4,6,9 * * *", "0 0-6/2,9 * * *"),
+            ("0 1,2,4 * * *", "0 1,2,4 * * *"),
+            ("0 1,3,5 * * *", "0 1,3,5 * * *"),
+            ("0 0 2-30/2 * *", "0 0 2/2 * *"),
+            ("0 0 1-29 2 *", "0 0 * 2 *"),
+            ("0 0 1-28/3 2 *", "0 0 */3 2 *"),
+            ("0 0 ? * *", "0 0 ? * *"),
+            ("0 0 * * 1-7", "0 0 * * *"),
+            ("0 0 * * 0,7", "0 0 * * 0,0"),
+            ("0 0 * * 1#2", "0 0 * * 1#2"),
+            ("0 0 1,L * *", "0 0 1,L * *"),
+            ("0 0 * * 1,5L", "0 0 * * 1,5L"),
+            ("*/90,*/5 * * * *", "0,0,5/5 * * * *"),
+        ];
+        for (cron, want) in cases {
+            assert_eq!(stringify(cron).as_deref(), Ok(want), "{cron}");
+        }
+        // A run of equal values has no step to print.
+        assert_eq!(
+            stringify("0 0,0,0 * * *"),
+            Err("Unexpected range step".into())
+        );
+    }
+
+    #[test]
+    fn an_over_range_step_fires_at_its_start() {
+        // `nextFires("*/90 * * * *", 3, new Date(2026, 0, 1, 0, 30))`.
+        let start = 1_767_225_600_000; // 2026-01-01T00:00:00Z
+        let hour = 3_600_000;
+        let fires = next_fires_in("*/90 * * * *", 3, 1_767_227_400_000.0, Zone::Fixed(0));
+        assert_eq!(fires, [start + hour, start + 2 * hour, start + 3 * hour]);
+        let fires = next_fires_in("0 */30 * * *", 2, 1_767_227_400_000.0, Zone::Fixed(0));
+        assert_eq!(fires, [start + 24 * hour, start + 48 * hour]);
     }
 
     #[test]

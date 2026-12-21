@@ -2257,12 +2257,14 @@ impl ScheduleScreen {
                     .flex()
                     .flex_col()
                     .gap(px(8.))
-                    .child(
+                    .child({
+                        let description = describe_cron(cron);
                         tagged("schedule-cron-description")
                             .text_size(px(11.))
                             .text_color(muted)
-                            .child(describe_cron(cron)),
-                    )
+                            .test_text(description.clone())
+                            .child(description)
+                    })
                     .child(
                         tagged("schedule-cron-fires")
                             .rounded(px(6.))
