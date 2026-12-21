@@ -257,6 +257,7 @@ pub fn is_workspace_scoped_path(pathname: &str) -> bool {
         "/customize",
         "/doctor",
         "/release-notes",
+        "/changelog",
         "/updater",
     ]
     .iter()
@@ -320,8 +321,11 @@ mod tests {
         s.set_last_path(W, &format!("/{W}"));
         assert_eq!(s.last_path(W).as_deref(), Some("/wks_3f2a9c81d0e4"));
         // Not scoped, not a workspace path, or relative: ignored.
+        assert!(!is_workspace_scoped_path("/changelog"));
         for p in [
             "/settings",
+            "/release-notes",
+            "/changelog",
             "/git",
             "git",
             "/wks_/x",

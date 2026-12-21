@@ -760,7 +760,11 @@ pub fn run_native(id: &str, args: &str, f: &SendFacts, out: &mut Vec<Action>) ->
                 out,
                 match id {
                     "login" => "Sign in to Anthropic on the Usage page",
-                    "logout" => "Sign out from the Usage page",
+                    // CC 2.1.347: `claude auth logout` doesn't sign out a Claudius
+                    // account profile; that's deleted/switched in Usage → Accounts.
+                    "logout" => {
+                        "Sign out with claude auth logout in a terminal; delete or switch a Claudius account profile in Usage \u{2192} Accounts"
+                    }
                     "setup-bedrock" => "Configure Amazon Bedrock under Usage \u{2192} Provider",
                     _ => "Configure Google Vertex AI under Usage \u{2192} Provider",
                 },
@@ -917,7 +921,7 @@ pub fn run_native(id: &str, args: &str, f: &SendFacts, out: &mut Vec<Action>) ->
             toast(out, "Opening the Claude Code issues page");
         }
         "powerup" => {
-            toast(out, "Feature tour lives on the Release notes page");
+            toast(out, "Feature tour lives on the Changelog page");
             push(out, "/release-notes");
         }
         // :1844.

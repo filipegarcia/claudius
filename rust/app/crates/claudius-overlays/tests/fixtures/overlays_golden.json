@@ -103,7 +103,7 @@
    "path": "/doctor"
   },
   {
-   "label": "Release notes",
+   "label": "Changelog (release notes)",
    "path": "/release-notes"
   },
   {
@@ -616,8 +616,11 @@
   },
   {
    "id": "release-notes",
-   "name": "release-notes",
-   "description": "Open the changelog.",
+   "name": "changelog",
+   "aliases": [
+    "release-notes"
+   ],
+   "description": "What's new since your last update; searchable.",
    "category": "info",
    "handler": "native"
   },
@@ -666,7 +669,7 @@
   {
    "id": "powerup",
    "name": "powerup",
-   "description": "Open the Release notes (Claudius's feature-tour surface).",
+   "description": "Open the Changelog (Claudius's feature-tour surface).",
    "category": "info",
    "handler": "native"
   },
@@ -2960,7 +2963,7 @@
     {
      "id": "nav:/release-notes",
      "kind": "nav",
-     "label": "Release notes",
+     "label": "Changelog (release notes)",
      "href": "/release-notes"
     },
     {
@@ -3350,8 +3353,8 @@
     {
      "id": "slash:release-notes",
      "kind": "slash",
-     "label": "/release-notes",
-     "detail": "Open the changelog."
+     "label": "/changelog",
+     "detail": "What's new since your last update; searchable."
     },
     {
      "id": "slash:feedback",
@@ -3387,7 +3390,7 @@
      "id": "slash:powerup",
      "kind": "slash",
      "label": "/powerup",
-     "detail": "Open the Release notes (Claudius's feature-tour surface)."
+     "detail": "Open the Changelog (Claudius's feature-tour surface)."
     },
     {
      "id": "slash:add-dir",
@@ -4012,7 +4015,7 @@
     {
      "id": "nav:/release-notes",
      "kind": "nav",
-     "label": "Release notes",
+     "label": "Changelog (release notes)",
      "href": "/release-notes"
     },
     {
@@ -4402,8 +4405,8 @@
     {
      "id": "slash:release-notes",
      "kind": "slash",
-     "label": "/release-notes",
-     "detail": "Open the changelog."
+     "label": "/changelog",
+     "detail": "What's new since your last update; searchable."
     },
     {
      "id": "slash:feedback",
@@ -4439,7 +4442,7 @@
      "id": "slash:powerup",
      "kind": "slash",
      "label": "/powerup",
-     "detail": "Open the Release notes (Claudius's feature-tour surface)."
+     "detail": "Open the Changelog (Claudius's feature-tour surface)."
     },
     {
      "id": "slash:add-dir",
@@ -5064,7 +5067,7 @@
     {
      "id": "nav:/release-notes",
      "kind": "nav",
-     "label": "Release notes",
+     "label": "Changelog (release notes)",
      "href": "/release-notes"
     },
     {
@@ -5454,8 +5457,8 @@
     {
      "id": "slash:release-notes",
      "kind": "slash",
-     "label": "/release-notes",
-     "detail": "Open the changelog."
+     "label": "/changelog",
+     "detail": "What's new since your last update; searchable."
     },
     {
      "id": "slash:feedback",
@@ -5491,7 +5494,7 @@
      "id": "slash:powerup",
      "kind": "slash",
      "label": "/powerup",
-     "detail": "Open the Release notes (Claudius's feature-tour surface)."
+     "detail": "Open the Changelog (Claudius's feature-tour surface)."
     },
     {
      "id": "slash:add-dir",
@@ -6116,7 +6119,7 @@
     {
      "id": "nav:/release-notes",
      "kind": "nav",
-     "label": "Release notes",
+     "label": "Changelog (release notes)",
      "href": "/release-notes"
     },
     {
@@ -6506,8 +6509,8 @@
     {
      "id": "slash:release-notes",
      "kind": "slash",
-     "label": "/release-notes",
-     "detail": "Open the changelog."
+     "label": "/changelog",
+     "detail": "What's new since your last update; searchable."
     },
     {
      "id": "slash:feedback",
@@ -6543,7 +6546,7 @@
      "id": "slash:powerup",
      "kind": "slash",
      "label": "/powerup",
-     "detail": "Open the Release notes (Claudius's feature-tour surface)."
+     "detail": "Open the Changelog (Claudius's feature-tour surface)."
     },
     {
      "id": "slash:add-dir",
@@ -7020,6 +7023,7 @@
    "out": [
     "nav:wks_3f2a9c81d0e4/agents",
     "nav:wks_3f2a9c81d0e4/assets",
+    "nav:/release-notes",
     "nav:wks_3f2a9c81d0e4",
     "nav:/community",
     "nav:wks_3f2a9c81d0e4/cost",
@@ -7036,7 +7040,6 @@
     "nav:wks_3f2a9c81d0e4/notebooks",
     "nav:wks_3f2a9c81d0e4/permissions",
     "nav:/plugins",
-    "nav:/release-notes",
     "nav:wks_3f2a9c81d0e4/schedule",
     "nav:wks_3f2a9c81d0e4/sessions",
     "nav:/settings",
@@ -7051,6 +7054,7 @@
     "slash:autofix-pr",
     "slash:batch",
     "slash:btw",
+    "slash:release-notes",
     "slash:chrome",
     "slash:claude-api",
     "slash:clear",
@@ -7076,8 +7080,7 @@
     "slash:goal",
     "slash:heapdump",
     "slash:help",
-    "slash:hooks",
-    "slash:ide"
+    "slash:hooks"
    ]
   },
   {
@@ -7089,6 +7092,7 @@
    "out": [
     "nav:wks_3f2a9c81d0e4/agents",
     "nav:wks_3f2a9c81d0e4/assets",
+    "nav:/release-notes",
     "nav:wks_3f2a9c81d0e4",
     "nav:/community",
     "nav:wks_3f2a9c81d0e4/cost",
@@ -7105,7 +7109,6 @@
     "nav:wks_3f2a9c81d0e4/notebooks",
     "nav:wks_3f2a9c81d0e4/permissions",
     "nav:/plugins",
-    "nav:/release-notes",
     "nav:wks_3f2a9c81d0e4/schedule",
     "nav:wks_3f2a9c81d0e4/sessions",
     "nav:/settings",
@@ -7120,6 +7123,7 @@
     "slash:autofix-pr",
     "slash:batch",
     "slash:btw",
+    "slash:release-notes",
     "slash:chrome",
     "slash:claude-api",
     "slash:clear",
@@ -7145,8 +7149,7 @@
     "slash:goal",
     "slash:heapdump",
     "slash:help",
-    "slash:hooks",
-    "slash:ide"
+    "slash:hooks"
    ]
   },
   {
@@ -7170,9 +7173,11 @@
     "slash:install-github-app",
     "slash:zen",
     "slash:web-setup",
+    "slash:release-notes",
     "slash:add-dir",
     "slash:reload-plugins",
     "slash:extra-usage",
+    "slash:powerup",
     "slash:remote-env",
     "slash:fast",
     "slash:sandbox",
@@ -7223,6 +7228,7 @@
     "shortcut:workspace.go8",
     "shortcut:workspace.go9",
     "slash:plugin",
+    "nav:/release-notes",
     "slash:logout",
     "shortcut:view.toggleDevTools",
     "shortcut:nav.workspace",
@@ -7230,7 +7236,6 @@
     "slash:keybindings",
     "slash:hooks",
     "slash:mcp",
-    "slash:release-notes",
     "slash:settings",
     "slash:schedule",
     "slash:usage",
@@ -7276,9 +7281,11 @@
     "slash:install-github-app",
     "slash:zen",
     "slash:web-setup",
+    "slash:release-notes",
     "slash:add-dir",
     "slash:reload-plugins",
     "slash:extra-usage",
+    "slash:powerup",
     "slash:remote-env",
     "slash:fast",
     "slash:sandbox",
@@ -7313,9 +7320,11 @@
     "slash:install-github-app",
     "slash:zen",
     "slash:web-setup",
+    "slash:release-notes",
     "slash:add-dir",
     "slash:reload-plugins",
     "slash:extra-usage",
+    "slash:powerup",
     "slash:remote-env",
     "slash:fast",
     "slash:sandbox",
@@ -7343,7 +7352,6 @@
     "nav:/settings",
     "nav:/customize",
     "shortcut:tab.close",
-    "nav:/release-notes",
     "shortcut:view.zoomReset",
     "shortcut:nav.findSession",
     "shortcut:nav.assets",
@@ -7371,6 +7379,7 @@
     "shortcut:tab.reopen",
     "shortcut:workspace.prev",
     "slash:tui",
+    "nav:/release-notes",
     "slash:logout",
     "shortcut:tab.selectByNumber",
     "shortcut:nav.workspace",
@@ -7380,7 +7389,6 @@
     "slash:skills",
     "slash:hooks",
     "slash:mcp",
-    "slash:release-notes",
     "slash:settings",
     "slash:schedule",
     "slash:stickers",
@@ -7395,7 +7403,8 @@
     "slash:feedback",
     "slash:files",
     "slash:install-slack-app",
-    "slash:diff"
+    "slash:diff",
+    "slash:rename"
    ]
   },
   {
@@ -7436,6 +7445,7 @@
     "slash:security-review",
     "slash:permissions",
     "slash:web-setup",
+    "slash:release-notes",
     "slash:add-dir",
     "slash:reload-plugins",
     "slash:resume",
@@ -7448,7 +7458,6 @@
     "slash:export",
     "slash:output-style",
     "slash:btw",
-    "slash:powerup",
     "slash:fast",
     "slash:sandbox",
     "slash:heapdump",
@@ -7470,19 +7479,18 @@
     "nav:wks_3f2a9c81d0e4/assets",
     "nav:/settings",
     "shortcut:tab.close",
-    "nav:/release-notes",
     "shortcut:nav.assets",
     "shortcut:app.preferences",
     "shortcut:session.focusTitle",
     "nav:wks_3f2a9c81d0e4/workspace",
     "shortcut:tab.reopen",
+    "nav:/release-notes",
     "shortcut:tab.selectByNumber",
     "shortcut:nav.workspace",
     "shortcut:nav.cheatsheet",
     "slash:keybindings",
     "slash:hooks",
     "slash:mcp",
-    "slash:release-notes",
     "slash:settings",
     "slash:schedule",
     "slash:stickers",
@@ -7509,6 +7517,7 @@
     "slash:desktop",
     "slash:security-review",
     "slash:web-setup",
+    "slash:release-notes",
     "slash:memory",
     "slash:reload-plugins",
     "slash:resume",
@@ -7517,12 +7526,12 @@
     "slash:fewer-permission-prompts",
     "slash:plan",
     "slash:fork",
+    "slash:powerup",
     "slash:rewind",
     "slash:batch",
     "slash:export",
     "slash:output-style",
     "slash:btw",
-    "slash:powerup",
     "slash:fast",
     "slash:sandbox",
     "slash:heapdump",
@@ -7546,12 +7555,12 @@
     "shortcut:view.focusMode",
     "shortcut:tab.reopen",
     "shortcut:nav.commandPalette",
+    "nav:/release-notes",
     "slash:theme",
     "slash:voice",
     "slash:exit",
     "slash:hooks",
     "slash:mcp",
-    "slash:release-notes",
     "slash:schedule",
     "slash:stickers",
     "slash:usage",
@@ -7584,6 +7593,7 @@
     "slash:permissions",
     "slash:web-setup",
     "slash:autofix-pr",
+    "slash:release-notes",
     "slash:add-dir",
     "slash:memory",
     "slash:reload-plugins",
@@ -7594,8 +7604,7 @@
     "slash:plan",
     "slash:focus",
     "slash:fork",
-    "slash:remote-env",
-    "slash:batch"
+    "slash:powerup"
    ]
   },
   {
@@ -7634,10 +7643,11 @@
     "slash:copy",
     "slash:color",
     "slash:claude-api",
+    "slash:release-notes",
     "slash:memory",
+    "slash:powerup",
     "slash:batch",
     "slash:remote-control",
-    "slash:powerup",
     "slash:reload-skills",
     "slash:skill-doctor",
     "slash:doctor",
@@ -7654,7 +7664,6 @@
    ],
    "out": [
     "slash:theme",
-    "slash:release-notes",
     "slash:schedule",
     "slash:stickers",
     "slash:statusline",
@@ -7677,6 +7686,7 @@
     "slash:desktop",
     "slash:web-setup",
     "slash:autofix-pr",
+    "slash:release-notes",
     "slash:memory",
     "slash:reload-plugins",
     "slash:teleport",
@@ -7686,12 +7696,12 @@
     "slash:simplify",
     "slash:focus",
     "slash:fork",
+    "slash:powerup",
     "slash:remote-env",
     "slash:batch",
     "slash:export",
     "slash:output-style",
     "slash:remote-control",
-    "slash:powerup",
     "slash:chrome",
     "slash:reload-skills",
     "slash:skill-doctor",
@@ -7723,7 +7733,6 @@
     "slash:skills",
     "slash:hooks",
     "slash:mcp",
-    "slash:release-notes",
     "slash:settings",
     "slash:schedule",
     "slash:stickers",
@@ -7764,6 +7773,7 @@
     "slash:permissions",
     "slash:web-setup",
     "slash:autofix-pr",
+    "slash:release-notes",
     "slash:add-dir",
     "slash:memory",
     "slash:reload-plugins",
@@ -7806,6 +7816,7 @@
     "slash:copy",
     "slash:team-onboarding",
     "slash:install-github-app",
+    "slash:release-notes",
     "slash:memory",
     "slash:teleport",
     "slash:rewind",
@@ -7974,9 +7985,11 @@
     "slash:settings",
     "slash:usage",
     "slash:debug",
+    "slash:release-notes",
     "slash:add-dir",
     "slash:reload-plugins",
     "slash:extra-usage",
+    "slash:powerup",
     "slash:remote-env",
     "slash:batch",
     "slash:fast",
@@ -8063,7 +8076,6 @@
    ],
    "out": [
     "nav:wks_3f2a9c81d0e4/tracker",
-    "nav:/release-notes",
     "shortcut:nav.tracker",
     "shortcut:tab.prev",
     "shortcut:view.reload",
@@ -8084,12 +8096,12 @@
     "shortcut:tab.reopen",
     "shortcut:workspace.prev",
     "slash:tui",
+    "nav:/release-notes",
     "slash:theme",
     "shortcut:nav.workspace",
     "shortcut:nav.cheatsheet",
     "slash:exit",
     "slash:mcp",
-    "slash:release-notes",
     "slash:schedule",
     "slash:stickers",
     "slash:statusline",
@@ -8117,6 +8129,7 @@
     "slash:permissions",
     "slash:web-setup",
     "slash:autofix-pr",
+    "slash:release-notes",
     "slash:add-dir",
     "slash:memory",
     "slash:reload-plugins",
@@ -8149,6 +8162,7 @@
     "slash:copy",
     "slash:claude-api",
     "slash:desktop",
+    "slash:release-notes",
     "slash:rate-limit-options",
     "slash:skill-doctor",
     "slash:loop",
@@ -8210,7 +8224,6 @@
     "shortcut:nav.mcp",
     "shortcut:nav.chat",
     "shortcut:nav.cost",
-    "nav:/release-notes",
     "shortcut:view.zoomReset",
     "shortcut:nav.files",
     "shortcut:nav.hooks",
@@ -8247,7 +8260,8 @@
     "shortcut:workspace.go7",
     "shortcut:workspace.go8",
     "shortcut:workspace.go9",
-    "shortcut:tab.reopen"
+    "shortcut:tab.reopen",
+    "shortcut:workspace.prev"
    ]
   },
   {
@@ -8268,7 +8282,6 @@
     "shortcut:tab.close",
     "shortcut:tab.next",
     "shortcut:nav.chat",
-    "nav:/release-notes",
     "shortcut:view.zoomReset",
     "shortcut:tab.go1",
     "shortcut:tab.go2",
@@ -8305,6 +8318,7 @@
     "shortcut:window.zoom",
     "slash:plugin",
     "shortcut:nav.commandPalette",
+    "nav:/release-notes",
     "slash:theme",
     "shortcut:tab.selectByNumber",
     "shortcut:nav.workspace",
@@ -8314,9 +8328,9 @@
     "slash:skills",
     "slash:hooks",
     "slash:mcp",
-    "slash:release-notes",
     "slash:schedule",
-    "slash:stickers"
+    "slash:stickers",
+    "slash:usage"
    ]
   },
   {
@@ -8349,7 +8363,6 @@
     "shortcut:window.toggleFullscreen",
     "shortcut:workspace.prev",
     "shortcut:nav.workspace",
-    "slash:release-notes",
     "slash:schedule",
     "slash:stickers",
     "slash:usage",
@@ -8371,6 +8384,7 @@
     "slash:security-review",
     "slash:permissions",
     "slash:web-setup",
+    "slash:release-notes",
     "slash:reload-plugins",
     "slash:resume",
     "slash:teleport",
@@ -8378,9 +8392,9 @@
     "slash:fewer-permission-prompts",
     "slash:plan",
     "slash:focus",
+    "slash:powerup",
     "slash:batch",
     "slash:output-style",
-    "slash:powerup",
     "slash:fast",
     "slash:heapdump",
     "slash:chrome",
@@ -8416,9 +8430,11 @@
     "slash:install-github-app",
     "slash:zen",
     "slash:web-setup",
+    "slash:release-notes",
     "slash:add-dir",
     "slash:reload-plugins",
     "slash:extra-usage",
+    "slash:powerup",
     "slash:remote-env",
     "slash:fast",
     "slash:sandbox",
@@ -8453,9 +8469,11 @@
     "slash:install-github-app",
     "slash:zen",
     "slash:web-setup",
+    "slash:release-notes",
     "slash:add-dir",
     "slash:reload-plugins",
     "slash:extra-usage",
+    "slash:powerup",
     "slash:remote-env",
     "slash:fast",
     "slash:sandbox",
@@ -8486,6 +8504,7 @@
    "out": [
     "nav:/agents",
     "nav:/assets",
+    "nav:/release-notes",
     "nav:",
     "nav:/community",
     "nav:/cost",
@@ -8502,7 +8521,6 @@
     "nav:/notebooks",
     "nav:/permissions",
     "nav:/plugins",
-    "nav:/release-notes",
     "nav:/schedule",
     "nav:/sessions",
     "nav:/settings",
@@ -8517,6 +8535,7 @@
     "slash:autofix-pr",
     "slash:batch",
     "slash:btw",
+    "slash:release-notes",
     "slash:chrome",
     "slash:claude-api",
     "slash:clear",
@@ -8542,8 +8561,7 @@
     "slash:goal",
     "slash:heapdump",
     "slash:help",
-    "slash:hooks",
-    "slash:ide"
+    "slash:hooks"
    ]
   },
   {
@@ -8556,6 +8574,7 @@
     "nav:",
     "shortcut:nav.chat",
     "shortcut:nav.schedule",
+    "nav:/release-notes",
     "shortcut:nav.cheatsheet",
     "slash:schedule",
     "slash:statusline",
@@ -8566,7 +8585,9 @@
     "slash:desktop",
     "slash:zen",
     "slash:autofix-pr",
+    "slash:release-notes",
     "slash:fork",
+    "slash:powerup",
     "slash:batch",
     "slash:chrome",
     "slash:reload-skills",
@@ -8772,7 +8793,7 @@
     {
      "stored": 2,
      "active": 2,
-     "activeId": "nav:wks_3f2a9c81d0e4",
+     "activeId": "nav:/release-notes",
      "count": 60,
      "open": true,
      "pushed": []
@@ -8780,11 +8801,11 @@
     {
      "stored": 2,
      "active": 2,
-     "activeId": "nav:wks_3f2a9c81d0e4",
+     "activeId": "nav:/release-notes",
      "count": 60,
      "open": false,
      "pushed": [
-      "/wks_3f2a9c81d0e4"
+      "/release-notes"
      ]
     }
    ]
@@ -8850,7 +8871,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "nav:wks_3f2a9c81d0e4/git",
-     "count": 28,
+     "count": 30,
      "open": true,
      "pushed": []
     },
@@ -8858,7 +8879,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "nav:wks_3f2a9c81d0e4/git",
-     "count": 28,
+     "count": 30,
      "open": false,
      "pushed": [
       "/wks_3f2a9c81d0e4/git"
@@ -9019,6 +9040,14 @@
     {
      "stored": 2,
      "active": 2,
+     "activeId": "nav:/release-notes",
+     "count": 60,
+     "open": true,
+     "pushed": []
+    },
+    {
+     "stored": 3,
+     "active": 3,
      "activeId": "nav:wks_3f2a9c81d0e4",
      "count": 60,
      "open": true,
@@ -9027,8 +9056,8 @@
     {
      "stored": 3,
      "active": 3,
-     "activeId": "nav:/community",
-     "count": 60,
+     "activeId": "slash:login",
+     "count": 30,
      "open": true,
      "pushed": []
     },
@@ -9036,15 +9065,7 @@
      "stored": 3,
      "active": 3,
      "activeId": "slash:login",
-     "count": 28,
-     "open": true,
-     "pushed": []
-    },
-    {
-     "stored": 3,
-     "active": 3,
-     "activeId": "slash:login",
-     "count": 28,
+     "count": 30,
      "open": false,
      "pushed": []
     }
@@ -9213,7 +9234,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "slash:schedule",
-     "count": 17,
+     "count": 18,
      "open": true,
      "pushed": []
     },
@@ -9221,7 +9242,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "slash:schedule",
-     "count": 17,
+     "count": 18,
      "open": false,
      "pushed": []
     }
@@ -9276,7 +9297,7 @@
     {
      "stored": 4,
      "active": 4,
-     "activeId": "nav:wks_3f2a9c81d0e4/cost",
+     "activeId": "nav:/community",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9284,11 +9305,11 @@
     {
      "stored": 4,
      "active": 4,
-     "activeId": "nav:wks_3f2a9c81d0e4/cost",
+     "activeId": "nav:/community",
      "count": 60,
      "open": false,
      "pushed": [
-      "/wks_3f2a9c81d0e4/cost"
+      "/community"
      ]
     }
    ]
@@ -9313,6 +9334,14 @@
     {
      "stored": 4,
      "active": 4,
+     "activeId": "nav:/community",
+     "count": 60,
+     "open": true,
+     "pushed": []
+    },
+    {
+     "stored": 5,
+     "active": 5,
      "activeId": "nav:wks_3f2a9c81d0e4/cost",
      "count": 60,
      "open": true,
@@ -9321,19 +9350,11 @@
     {
      "stored": 5,
      "active": 5,
-     "activeId": "nav:/customize",
-     "count": 60,
-     "open": true,
-     "pushed": []
-    },
-    {
-     "stored": 5,
-     "active": 5,
-     "activeId": "nav:/customize",
+     "activeId": "nav:wks_3f2a9c81d0e4/cost",
      "count": 60,
      "open": false,
      "pushed": [
-      "/wks_3f2a9c81d0e4"
+      "/release-notes"
      ]
     }
    ]
@@ -9660,7 +9681,7 @@
     {
      "stored": 2,
      "active": 2,
-     "activeId": "nav:wks_3f2a9c81d0e4",
+     "activeId": "nav:/release-notes",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9668,7 +9689,7 @@
     {
      "stored": 3,
      "active": 3,
-     "activeId": "nav:/community",
+     "activeId": "nav:wks_3f2a9c81d0e4",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9676,7 +9697,7 @@
     {
      "stored": 4,
      "active": 4,
-     "activeId": "nav:wks_3f2a9c81d0e4/cost",
+     "activeId": "nav:/community",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9684,7 +9705,7 @@
     {
      "stored": 5,
      "active": 5,
-     "activeId": "nav:/customize",
+     "activeId": "nav:wks_3f2a9c81d0e4/cost",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9692,7 +9713,7 @@
     {
      "stored": 6,
      "active": 6,
-     "activeId": "nav:wks_3f2a9c81d0e4/database",
+     "activeId": "nav:/customize",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9700,7 +9721,7 @@
     {
      "stored": 7,
      "active": 7,
-     "activeId": "nav:wks_3f2a9c81d0e4/docker",
+     "activeId": "nav:wks_3f2a9c81d0e4/database",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9708,7 +9729,7 @@
     {
      "stored": 8,
      "active": 8,
-     "activeId": "nav:/doctor",
+     "activeId": "nav:wks_3f2a9c81d0e4/docker",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9716,7 +9737,7 @@
     {
      "stored": 9,
      "active": 9,
-     "activeId": "nav:wks_3f2a9c81d0e4/files",
+     "activeId": "nav:/doctor",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9724,7 +9745,7 @@
     {
      "stored": 10,
      "active": 10,
-     "activeId": "nav:wks_3f2a9c81d0e4/git",
+     "activeId": "nav:wks_3f2a9c81d0e4/files",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9732,7 +9753,7 @@
     {
      "stored": 11,
      "active": 11,
-     "activeId": "nav:wks_3f2a9c81d0e4/hooks",
+     "activeId": "nav:wks_3f2a9c81d0e4/git",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9740,7 +9761,7 @@
     {
      "stored": 12,
      "active": 12,
-     "activeId": "nav:wks_3f2a9c81d0e4/keybindings",
+     "activeId": "nav:wks_3f2a9c81d0e4/hooks",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9748,7 +9769,7 @@
     {
      "stored": 13,
      "active": 13,
-     "activeId": "nav:wks_3f2a9c81d0e4/mcp",
+     "activeId": "nav:wks_3f2a9c81d0e4/keybindings",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9756,7 +9777,7 @@
     {
      "stored": 14,
      "active": 14,
-     "activeId": "nav:wks_3f2a9c81d0e4/memory",
+     "activeId": "nav:wks_3f2a9c81d0e4/mcp",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9764,7 +9785,7 @@
     {
      "stored": 15,
      "active": 15,
-     "activeId": "nav:wks_3f2a9c81d0e4/notebooks",
+     "activeId": "nav:wks_3f2a9c81d0e4/memory",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9772,7 +9793,7 @@
     {
      "stored": 16,
      "active": 16,
-     "activeId": "nav:wks_3f2a9c81d0e4/permissions",
+     "activeId": "nav:wks_3f2a9c81d0e4/notebooks",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9780,7 +9801,7 @@
     {
      "stored": 17,
      "active": 17,
-     "activeId": "nav:/plugins",
+     "activeId": "nav:wks_3f2a9c81d0e4/permissions",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9788,7 +9809,7 @@
     {
      "stored": 18,
      "active": 18,
-     "activeId": "nav:/release-notes",
+     "activeId": "nav:/plugins",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9908,7 +9929,7 @@
     {
      "stored": 33,
      "active": 33,
-     "activeId": "slash:chrome",
+     "activeId": "slash:release-notes",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9916,7 +9937,7 @@
     {
      "stored": 34,
      "active": 34,
-     "activeId": "slash:claude-api",
+     "activeId": "slash:chrome",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9924,7 +9945,7 @@
     {
      "stored": 35,
      "active": 35,
-     "activeId": "slash:clear",
+     "activeId": "slash:claude-api",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9932,7 +9953,7 @@
     {
      "stored": 36,
      "active": 36,
-     "activeId": "slash:color",
+     "activeId": "slash:clear",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9940,7 +9961,7 @@
     {
      "stored": 37,
      "active": 37,
-     "activeId": "slash:compact",
+     "activeId": "slash:color",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9948,7 +9969,7 @@
     {
      "stored": 38,
      "active": 38,
-     "activeId": "slash:context",
+     "activeId": "slash:compact",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9956,7 +9977,7 @@
     {
      "stored": 39,
      "active": 39,
-     "activeId": "slash:copy",
+     "activeId": "slash:context",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9964,7 +9985,7 @@
     {
      "stored": 40,
      "active": 40,
-     "activeId": "slash:cost",
+     "activeId": "slash:copy",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9972,7 +9993,7 @@
     {
      "stored": 41,
      "active": 41,
-     "activeId": "slash:debug",
+     "activeId": "slash:cost",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9980,7 +10001,7 @@
     {
      "stored": 42,
      "active": 42,
-     "activeId": "slash:desktop",
+     "activeId": "slash:debug",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9988,7 +10009,7 @@
     {
      "stored": 43,
      "active": 43,
-     "activeId": "slash:diff",
+     "activeId": "slash:desktop",
      "count": 60,
      "open": true,
      "pushed": []
@@ -9996,7 +10017,7 @@
     {
      "stored": 44,
      "active": 44,
-     "activeId": "slash:doctor",
+     "activeId": "slash:diff",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10004,7 +10025,7 @@
     {
      "stored": 45,
      "active": 45,
-     "activeId": "slash:effort",
+     "activeId": "slash:doctor",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10012,7 +10033,7 @@
     {
      "stored": 46,
      "active": 46,
-     "activeId": "slash:exit",
+     "activeId": "slash:effort",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10020,7 +10041,7 @@
     {
      "stored": 47,
      "active": 47,
-     "activeId": "slash:export",
+     "activeId": "slash:exit",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10028,7 +10049,7 @@
     {
      "stored": 48,
      "active": 48,
-     "activeId": "slash:extra-usage",
+     "activeId": "slash:export",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10036,7 +10057,7 @@
     {
      "stored": 49,
      "active": 49,
-     "activeId": "slash:fast",
+     "activeId": "slash:extra-usage",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10044,7 +10065,7 @@
     {
      "stored": 50,
      "active": 50,
-     "activeId": "slash:feedback",
+     "activeId": "slash:fast",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10052,7 +10073,7 @@
     {
      "stored": 51,
      "active": 51,
-     "activeId": "slash:fewer-permission-prompts",
+     "activeId": "slash:feedback",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10060,7 +10081,7 @@
     {
      "stored": 52,
      "active": 52,
-     "activeId": "slash:files",
+     "activeId": "slash:fewer-permission-prompts",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10068,7 +10089,7 @@
     {
      "stored": 53,
      "active": 53,
-     "activeId": "slash:focus",
+     "activeId": "slash:files",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10076,7 +10097,7 @@
     {
      "stored": 54,
      "active": 54,
-     "activeId": "slash:fork",
+     "activeId": "slash:focus",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10084,7 +10105,7 @@
     {
      "stored": 55,
      "active": 55,
-     "activeId": "slash:goal",
+     "activeId": "slash:fork",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10092,7 +10113,7 @@
     {
      "stored": 56,
      "active": 56,
-     "activeId": "slash:heapdump",
+     "activeId": "slash:goal",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10100,7 +10121,7 @@
     {
      "stored": 57,
      "active": 57,
-     "activeId": "slash:help",
+     "activeId": "slash:heapdump",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10108,6 +10129,14 @@
     {
      "stored": 58,
      "active": 58,
+     "activeId": "slash:help",
+     "count": 60,
+     "open": true,
+     "pushed": []
+    },
+    {
+     "stored": 59,
+     "active": 59,
      "activeId": "slash:hooks",
      "count": 60,
      "open": true,
@@ -10116,7 +10145,7 @@
     {
      "stored": 59,
      "active": 59,
-     "activeId": "slash:ide",
+     "activeId": "slash:hooks",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10124,7 +10153,7 @@
     {
      "stored": 59,
      "active": 59,
-     "activeId": "slash:ide",
+     "activeId": "slash:hooks",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10132,7 +10161,7 @@
     {
      "stored": 59,
      "active": 59,
-     "activeId": "slash:ide",
+     "activeId": "slash:hooks",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10140,7 +10169,7 @@
     {
      "stored": 59,
      "active": 59,
-     "activeId": "slash:ide",
+     "activeId": "slash:hooks",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10148,7 +10177,7 @@
     {
      "stored": 59,
      "active": 59,
-     "activeId": "slash:ide",
+     "activeId": "slash:hooks",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10156,7 +10185,7 @@
     {
      "stored": 59,
      "active": 59,
-     "activeId": "slash:ide",
+     "activeId": "slash:hooks",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10164,7 +10193,7 @@
     {
      "stored": 59,
      "active": 59,
-     "activeId": "slash:ide",
+     "activeId": "slash:hooks",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10172,7 +10201,7 @@
     {
      "stored": 59,
      "active": 59,
-     "activeId": "slash:ide",
+     "activeId": "slash:hooks",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10180,7 +10209,7 @@
     {
      "stored": 59,
      "active": 59,
-     "activeId": "slash:ide",
+     "activeId": "slash:hooks",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10188,7 +10217,7 @@
     {
      "stored": 59,
      "active": 59,
-     "activeId": "slash:ide",
+     "activeId": "slash:hooks",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10196,7 +10225,7 @@
     {
      "stored": 59,
      "active": 59,
-     "activeId": "slash:ide",
+     "activeId": "slash:hooks",
      "count": 60,
      "open": true,
      "pushed": []
@@ -10204,15 +10233,7 @@
     {
      "stored": 59,
      "active": 59,
-     "activeId": "slash:ide",
-     "count": 60,
-     "open": true,
-     "pushed": []
-    },
-    {
-     "stored": 59,
-     "active": 59,
-     "activeId": "slash:ide",
+     "activeId": "slash:hooks",
      "count": 60,
      "open": false,
      "pushed": []
@@ -10986,6 +11007,19 @@
      "builtin": null
     },
     {
+     "id": "release-notes",
+     "name": "changelog",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "What's new since your last update; searchable.",
+     "argsHint": null,
+     "aliases": [
+      "release-notes"
+     ],
+     "builtin": null
+    },
+    {
      "id": "doctor",
      "name": "doctor",
      "category": "info",
@@ -11050,18 +11084,7 @@
      "category": "info",
      "handler": "native",
      "source": "registry",
-     "description": "Open the Release notes (Claudius's feature-tour surface).",
-     "argsHint": null,
-     "aliases": null,
-     "builtin": null
-    },
-    {
-     "id": "release-notes",
-     "name": "release-notes",
-     "category": "info",
-     "handler": "native",
-     "source": "registry",
-     "description": "Open the changelog.",
+     "description": "Open the Changelog (Claudius's feature-tour surface).",
      "argsHint": null,
      "aliases": null,
      "builtin": null
@@ -11982,6 +12005,19 @@
      "builtin": null
     },
     {
+     "id": "release-notes",
+     "name": "changelog",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "What's new since your last update; searchable.",
+     "argsHint": null,
+     "aliases": [
+      "release-notes"
+     ],
+     "builtin": null
+    },
+    {
      "id": "doctor",
      "name": "doctor",
      "category": "info",
@@ -12046,18 +12082,7 @@
      "category": "info",
      "handler": "native",
      "source": "registry",
-     "description": "Open the Release notes (Claudius's feature-tour surface).",
-     "argsHint": null,
-     "aliases": null,
-     "builtin": null
-    },
-    {
-     "id": "release-notes",
-     "name": "release-notes",
-     "category": "info",
-     "handler": "native",
-     "source": "registry",
-     "description": "Open the changelog.",
+     "description": "Open the Changelog (Claudius's feature-tour surface).",
      "argsHint": null,
      "aliases": null,
      "builtin": null
@@ -12999,6 +13024,19 @@
      "builtin": null
     },
     {
+     "id": "release-notes",
+     "name": "changelog",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "What's new since your last update; searchable.",
+     "argsHint": null,
+     "aliases": [
+      "release-notes"
+     ],
+     "builtin": null
+    },
+    {
      "id": "doctor",
      "name": "doctor",
      "category": "info",
@@ -13063,18 +13101,7 @@
      "category": "info",
      "handler": "native",
      "source": "registry",
-     "description": "Open the Release notes (Claudius's feature-tour surface).",
-     "argsHint": null,
-     "aliases": null,
-     "builtin": null
-    },
-    {
-     "id": "release-notes",
-     "name": "release-notes",
-     "category": "info",
-     "handler": "native",
-     "source": "registry",
-     "description": "Open the changelog.",
+     "description": "Open the Changelog (Claudius's feature-tour surface).",
      "argsHint": null,
      "aliases": null,
      "builtin": null
@@ -14062,6 +14089,19 @@
      "builtin": null
     },
     {
+     "id": "release-notes",
+     "name": "changelog",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "What's new since your last update; searchable.",
+     "argsHint": null,
+     "aliases": [
+      "release-notes"
+     ],
+     "builtin": null
+    },
+    {
      "id": "doctor",
      "name": "doctor",
      "category": "info",
@@ -14126,18 +14166,7 @@
      "category": "info",
      "handler": "native",
      "source": "registry",
-     "description": "Open the Release notes (Claudius's feature-tour surface).",
-     "argsHint": null,
-     "aliases": null,
-     "builtin": null
-    },
-    {
-     "id": "release-notes",
-     "name": "release-notes",
-     "category": "info",
-     "handler": "native",
-     "source": "registry",
-     "description": "Open the changelog.",
+     "description": "Open the Changelog (Claudius's feature-tour surface).",
      "argsHint": null,
      "aliases": null,
      "builtin": null
@@ -15135,6 +15164,19 @@
      "builtin": null
     },
     {
+     "id": "release-notes",
+     "name": "changelog",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "What's new since your last update; searchable.",
+     "argsHint": null,
+     "aliases": [
+      "release-notes"
+     ],
+     "builtin": null
+    },
+    {
      "id": "doctor",
      "name": "doctor",
      "category": "info",
@@ -15199,18 +15241,7 @@
      "category": "info",
      "handler": "native",
      "source": "registry",
-     "description": "Open the Release notes (Claudius's feature-tour surface).",
-     "argsHint": null,
-     "aliases": null,
-     "builtin": null
-    },
-    {
-     "id": "release-notes",
-     "name": "release-notes",
-     "category": "info",
-     "handler": "native",
-     "source": "registry",
-     "description": "Open the changelog.",
+     "description": "Open the Changelog (Claudius's feature-tour surface).",
      "argsHint": null,
      "aliases": null,
      "builtin": null
@@ -16193,6 +16224,19 @@
      "builtin": null
     },
     {
+     "id": "release-notes",
+     "name": "changelog",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "What's new since your last update; searchable.",
+     "argsHint": null,
+     "aliases": [
+      "release-notes"
+     ],
+     "builtin": null
+    },
+    {
      "id": "doctor",
      "name": "doctor",
      "category": "info",
@@ -16257,18 +16301,7 @@
      "category": "info",
      "handler": "native",
      "source": "registry",
-     "description": "Open the Release notes (Claudius's feature-tour surface).",
-     "argsHint": null,
-     "aliases": null,
-     "builtin": null
-    },
-    {
-     "id": "release-notes",
-     "name": "release-notes",
-     "category": "info",
-     "handler": "native",
-     "source": "registry",
-     "description": "Open the changelog.",
+     "description": "Open the Changelog (Claudius's feature-tour surface).",
      "argsHint": null,
      "aliases": null,
      "builtin": null
@@ -16640,13 +16673,13 @@
       "heading": "Info \u00b7 10",
       "ids": [
        "add-dir",
+       "release-notes",
        "doctor",
        "feedback",
        "heapdump",
        "help",
        "insights",
        "powerup",
-       "release-notes",
        "status",
        "team-onboarding"
       ]
@@ -16856,13 +16889,13 @@
       "heading": "Info \u00b7 10",
       "ids": [
        "add-dir",
+       "release-notes",
        "doctor",
        "feedback",
        "heapdump",
        "help",
        "insights",
        "powerup",
-       "release-notes",
        "status",
        "team-onboarding"
       ]

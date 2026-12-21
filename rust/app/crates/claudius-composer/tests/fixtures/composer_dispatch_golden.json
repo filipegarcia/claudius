@@ -4399,7 +4399,7 @@
    "out": [
     [
      "toast",
-     "Feature tour lives on the Release notes page",
+     "Feature tour lives on the Changelog page",
      null
     ],
     [
@@ -4543,7 +4543,7 @@
    "out": [
     [
      "toast",
-     "Sign out from the Usage page",
+     "Sign out with claude auth logout in a terminal; delete or switch a Claudius account profile in Usage \u2192 Accounts",
      null
     ],
     [

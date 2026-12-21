@@ -253,3 +253,28 @@ fn categories_and_badges_name_the_ts_labels() {
     assert_eq!(External.badge_label(), "external");
     assert!(Session.order() < Experimental.order());
 }
+
+/// CC 2.1.345 (`tests/unit/cc-parity-2.1.345-changelog.test.ts`):
+/// `/changelog` is the canonical name and `/release-notes` still resolves
+/// to it; the picker lists one row named `changelog` with `release-notes`
+/// as an alias.
+#[test]
+fn changelog_command_and_release_notes_alias() {
+    use crate::dispatch::helpers::find_slash_command;
+
+    let by_new = find_slash_command("changelog").expect("changelog command");
+    assert_eq!(by_new.name, "changelog");
+    assert_eq!(by_new.id, "release-notes");
+    assert_eq!(find_slash_command("release-notes"), Some(by_new));
+    let desc = by_new.description.to_lowercase();
+    assert!(desc.contains("since your last update"), "{desc}");
+    assert!(desc.contains("search"), "{desc}");
+
+    let rows: Vec<_> = merge_suggestions(&[], &[], None)
+        .into_iter()
+        .filter(|r| r.name == "changelog" || r.name == "release-notes")
+        .collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "changelog");
+    assert_eq!(rows[0].aliases, ["release-notes"]);
+}

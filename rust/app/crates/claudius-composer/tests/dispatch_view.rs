@@ -447,3 +447,83 @@ fn reload_plugins_holds_then_force_applies_it() {
     assert_eq!(drawn_toast(cx).as_deref(), Some("Plugins reloaded"));
     assert!(sends(&t).is_empty());
 }
+
+/// CC 2.1.345 (`tests/e2e/cc-parity-2.1.345-changelog.spec.ts`):
+/// typing `/changelog` completes in the picker on the first Enter and
+/// navigates to `/release-notes` on the second; the old `/release-notes`
+/// name completes to `/changelog ` in the picker and runs directly when
+/// typed past the picker; `/powerup` toasts the Changelog copy.
+#[test]
+fn changelog_and_release_notes_alias_complete_and_navigate() {
+    let t = Target::new(|_| {});
+    let mut app = app();
+    let (view, hosts, cx) = open(&mut app, &t);
+
+    // `/changelog`: first Enter completes to `/changelog `, second runs it.
+    send(cx, "/changelog");
+    assert_eq!(box_text(&view, cx), "/changelog ");
+    assert!(hosts.lock().unwrap().is_empty());
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert_eq!(
+        *hosts.lock().unwrap(),
+        [Host::Navigate("/release-notes".into())]
+    );
+    assert_eq!(box_text(&view, cx), "");
+
+    // `/release-notes`: picker completes the old alias to `/changelog `.
+    hosts.lock().unwrap().clear();
+    send(cx, "/release-notes");
+    assert_eq!(box_text(&view, cx), "/changelog ");
+    assert!(hosts.lock().unwrap().is_empty());
+
+    // Clear and type `/release-notes ` past the picker to run it directly.
+    cx.simulate_keystrokes("cmd-a");
+    settle(cx);
+    cx.simulate_keystrokes("backspace");
+    settle(cx);
+    send(cx, "/release-notes ");
+    assert_eq!(
+        *hosts.lock().unwrap(),
+        [Host::Navigate("/release-notes".into())]
+    );
+    assert_eq!(box_text(&view, cx), "");
+
+    // `/powerup` opens `/release-notes` with the updated Changelog toast.
+    hosts.lock().unwrap().clear();
+    send_word(cx, "/powerup");
+    assert_eq!(
+        *hosts.lock().unwrap(),
+        [Host::Navigate("/release-notes".into())]
+    );
+    assert_eq!(
+        toast(&view, cx).as_deref(),
+        Some("Feature tour lives on the Changelog page")
+    );
+    assert!(t.calls().is_empty(), "nothing reached the session");
+}
+
+/// cc-parity-2.1.347-logout-help, "`/logout` toasts the CLI sign-out and
+/// points at Accounts for a Claudius profile" (:65-97): sending `/logout`
+/// shows the toast mentioning `claude auth logout` and `Usage → Accounts`,
+/// navigates to `/usage`, and sends nothing to the session.
+#[test]
+fn logout_toasts_cli_sign_out_and_navigates_to_usage() {
+    let t = Target::new(|_| {});
+    let mut app = app();
+    claudius_a11y::probe::enable();
+    let (view, hosts, cx) = open(&mut app, &t);
+    send_button(&view, cx, "/logout");
+    let shown = cx
+        .update(|window, _| claudius_a11y::probe::find(window, "composer-toast"))
+        .and_then(|n| n.value().map(str::to_owned))
+        .expect("the logout toast");
+    assert!(shown.contains("claude auth logout"), "{shown}");
+    assert!(
+        shown.contains("Claudius account profile in Usage \u{2192} Accounts"),
+        "{shown}"
+    );
+    assert_eq!(toast(&view, cx).as_deref(), Some(&*shown));
+    assert_eq!(*hosts.lock().unwrap(), [Host::Navigate("/usage".into())]);
+    assert!(sends(&t).is_empty(), "nothing goes to the session");
+}

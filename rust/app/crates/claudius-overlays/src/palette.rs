@@ -95,7 +95,7 @@ pub const GLOBAL_NAV: [NavEntry; 8] = [
     nav("Community", "/community"),
     nav("Usage / Billing", "/usage"),
     nav("Doctor", "/doctor"),
-    nav("Release notes", "/release-notes"),
+    nav("Changelog (release notes)", "/release-notes"),
     nav("Updater", "/updater"),
 ];
 
@@ -439,7 +439,8 @@ mod tests {
         // An empty query: every score is 0, so nav first, alphabetically.
         assert_eq!(all[0].label, "Agents");
         assert_eq!(all[1].label, "Assets");
-        assert_eq!(all[2].label, "Chat");
+        assert_eq!(all[2].label, "Changelog (release notes)");
+        assert_eq!(all[3].label, "Chat");
         let git = filter_items(&items, "  git  ");
         assert_eq!(git[0].id, format!("nav:{W}/git"));
         assert!(filter_items(&items, "zzzz").is_empty());
@@ -457,7 +458,7 @@ mod tests {
         assert_eq!(p.active(), 2);
         assert_eq!(
             p.key(PaletteKey::Enter),
-            Some(Activation::Navigate(format!("/{W}")))
+            Some(Activation::Navigate("/release-notes".into()))
         );
         for _ in 0..70 {
             p.key(PaletteKey::Down);
