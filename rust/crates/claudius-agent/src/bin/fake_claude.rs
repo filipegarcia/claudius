@@ -18,7 +18,11 @@
 //! # Environment
 //! * `$FAKE_CLAUDE_ARGV` — file that gets the argv as a JSON array.
 //! * `$FAKE_CLAUDE_ENV` — file that gets the full environment as a JSON object.
-//! * `$FAKE_CLAUDE_LOG` — file that gets every stdin line.
+//! * `$FAKE_CLAUDE_LOG` — file that gets every stdin line, as the script
+//!   consumes it.
+//! * `$FAKE_CLAUDE_STDIN_TAP` — file that gets every stdin line the moment
+//!   it's read off the pipe, consumed or not, so a test can tell what the
+//!   host wrote while the script was busy (or before it died).
 //! * `$FAKE_CLAUDE_CONTROL_LOG` — file that gets every host→CLI
 //!   `control_request` / `control_cancel_request`, one JSON line each.
 //! * `$FAKE_CLAUDE_PID` — file that gets this process's pid.
@@ -1047,9 +1051,13 @@ fn main() {
         io: Io {
             lines: {
                 let (tx, rx) = std::sync::mpsc::channel();
+                let mut tap = append_file("FAKE_CLAUDE_STDIN_TAP");
                 std::thread::spawn(move || {
                     for line in std::io::stdin().lock().lines() {
                         let Ok(line) = line else { break };
+                        if let Some(f) = &mut tap {
+                            append_line(f, &line);
+                        }
                         if tx.send(line).is_err() {
                             break;
                         }

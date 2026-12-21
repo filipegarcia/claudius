@@ -20,8 +20,10 @@
 // Then prompt redelivery (`redelivery`): the `initialize` reply's
 // `pending_permission_requests` / `pending_user_dialog_requests`, which the
 // SDK hands to `handleControlRequest` like live requests (0.3.312 clears
-// `server_policy_ask_only` first; 0.3.327's `pending_elicitation_requests`
-// is never redelivered). One fake CLI per case and setup (bare,
+// `server_policy_ask_only` first, 0.3.352 also `plan_floor_ask_only`,
+// `org_ceiling_ask_only`, `checked_call_ask_only`, `ask_only_false_cause`,
+// `no_sandbox`, `turn_in_own_words` and `call_token`; 0.3.327's
+// `pending_elicitation_requests` is never redelivered). One fake CLI per case and setup (bare,
 // wired, or wired only where a callback must hold a request in flight):
 // the reply's lists (well-formed, skipped entries, falsy, malformed shapes
 // that make the SDK's reader throw), live requests before the reply (in
@@ -77,6 +79,36 @@ const REQUESTS = [
     subtype: "can_use_tool", tool_name: "Read", input: {}, computer_folder: ["/p", "mac"],
     mcp_server: ["srv"], matched_ask_rule: { source: null, tool_name: "T", rule_content: null },
   }],
+  // SDK 0.3.352's ctx keys: well-formed, then the shapes each check drops.
+  ["can_use_tool_352_fields", {
+    subtype: "can_use_tool", tool_name: "Bash", input: { command: "rm x" }, tool_use_id: "toolu_352",
+    server_policy_ask_only: true, plan_floor_ask_only: true, checked_call_ask_only: false, ask_only_false_cause: "plan_floor",
+    turn_in_own_words: true, non_blocking: true, auto_mode_unchecked: true, managed_rules_only: true, no_sandbox: true,
+    protected_file: "/etc/hosts", link_outside: { path: "/w/link", landing: "/outside", extra: 1 },
+    command_reason: "deletes files", ask_rule_source: "policySettings", tool_warning: "careful",
+    org_ceiling_ask_only: true, call_token: "tok_1",
+  }],
+  ["can_use_tool_352_odd", {
+    subtype: "can_use_tool", tool_name: "Bash", input: {},
+    plan_floor_ask_only: "true", checked_call_ask_only: 1, ask_only_false_cause: 5, turn_in_own_words: true,
+    non_blocking: "true", auto_mode_unchecked: false, managed_rules_only: 1, no_sandbox: false, protected_file: null,
+    link_outside: { path: "/w/link" }, command_reason: ["x"], ask_rule_source: {}, tool_warning: 0,
+  }],
+  ["can_use_tool_352_odd_2", {
+    subtype: "can_use_tool", tool_name: "Bash", input: {},
+    server_policy_ask_only: false, turn_in_own_words: true, non_blocking: false, managed_rules_only: "yes", no_sandbox: 1,
+    link_outside: { path: 1, landing: "/b" }, protected_file: "", command_reason: "", ask_rule_source: "", tool_warning: "",
+    plan_floor_ask_only: false, checked_call_ask_only: true, ask_only_false_cause: "",
+  }],
+  ["can_use_tool_352_odd_3", {
+    subtype: "can_use_tool", tool_name: "Bash", input: {},
+    server_policy_ask_only: true, turn_in_own_words: "yes", link_outside: "x",
+  }],
+  ["can_use_tool_352_odd_4", {
+    subtype: "can_use_tool", tool_name: "Bash", input: {},
+    server_policy_ask_only: true, turn_in_own_words: 1, link_outside: ["/a", "/b"],
+  }],
+  ["can_use_tool_352_odd_5", { subtype: "can_use_tool", tool_name: "Bash", input: {}, link_outside: null, plan_floor_ask_only: null }],
   ["can_use_tool_minimal", { subtype: "can_use_tool", tool_name: "Read", input: { file_path: "/a" } }],
   ["can_use_tool_deny", { subtype: "can_use_tool", tool_name: "deny", input: {}, tool_use_id: "toolu_3" }],
   ["can_use_tool_always", { subtype: "can_use_tool", tool_name: "always", input: { a: 1 }, tool_use_id: "toolu_4", permission_suggestions: [suggestion] }],
@@ -277,6 +309,12 @@ const fullPerm = perm("mcp__srv__echo", { msg: "hi" }, {
   server_policy_ask_only: true, default_to_no: true, suppress_always_allow_rule: true, plugin: "plug@market",
   requires_user_interaction: true, server_prompt: "why", computer_folder: { path: "/p", computer_name: "mac" },
   matched_ask_rule: { source: "userSettings", tool_name: "Bash", rule_content: "ls:*" },
+  // 0.3.352: cleared on redelivery (`turn_in_own_words` too, and the two
+  // that aren't ctx keys), or kept.
+  plan_floor_ask_only: true, org_ceiling_ask_only: true, checked_call_ask_only: true, ask_only_false_cause: "plan_floor",
+  no_sandbox: true, turn_in_own_words: true, call_token: "tok_p1",
+  non_blocking: true, auto_mode_unchecked: true, managed_rules_only: true, protected_file: "/etc/hosts",
+  link_outside: { path: "/w/l", landing: "/o" }, command_reason: "why not", ask_rule_source: "userSettings", tool_warning: "w",
 });
 
 // {name, script, setups?, host?}. `host`: `set_permission_mode` once
@@ -524,12 +562,15 @@ async function recordRedelivery(fake, c, wired) {
     },
   });
   const outcome = (p) => p.then(() => "ok", (e) => ({ error: e.message }));
+  // `setPermissionMode()` resolves with `{mode}` (0.3.332+), or `undefined`
+  // ("ok") when the answer names no mode.
+  const hostOutcome = (p) => p.then((v) => (v === undefined ? "ok" : { ok: v }), (e) => ({ error: e.message }));
   const init = outcome(q.initializationResult());
   const host =
     c.host === "set_permission_mode_early"
-      ? outcome(q.setPermissionMode("default"))
+      ? hostOutcome(q.setPermissionMode("default"))
       : c.host === "set_permission_mode"
-        ? outcome(q.initializationResult().then(() => q.setPermissionMode("default")))
+        ? hostOutcome(q.initializationResult().then(() => q.setPermissionMode("default")))
         : undefined;
   let end = null;
   let after;
@@ -540,7 +581,7 @@ async function recordRedelivery(fake, c, wired) {
   } finally {
     finish();
   }
-  if (c.host === "set_permission_mode_after") after = outcome(q.setPermissionMode("default"));
+  if (c.host === "set_permission_mode_after") after = hostOutcome(q.setPermissionMode("default"));
   await waitExit(pidFile);
   const eof = existsSync(events) && readFileSync(events, "utf8").includes('"eof"');
   const replies = {};

@@ -8,9 +8,15 @@
 //! Steps (see the recorder): `request` starts `background_tasks`, `settle`
 //! waits for it, `init` records `initialization_result()`, `drain` reads the
 //! stream to its end, `until_result` up to the first `result`, `next` one
-//! message, `abort`, `sleep`. An outcome is `{ok}` or `{error: message}`; the
+//! message, `abort`, `sleep`; `drain_within` drains and records whether that
+//! took at most so many ms; `call` starts `set_permission_mode` /
+//! `interrupt_with` (SDK 0.3.352: `{mode}`, the interrupt receipt), `prompt`
+//! sends a user message, `tap` records what the CLI read off its stdin
+//! (`FAKE_CLAUDE_STDIN_TAP`), summarised. An outcome is `{ok}` or
+//! `{error: message}` plus the error's `refusalCause` / `errorCode`; the
 //! stream's end is `{ok: null}` or `{error}`. A case with `exe` runs that
-//! shell script as the CLI.
+//! shell script as the CLI; one with `mcp` passes an external MCP server
+//! (sent in `initialize`, so prompts and host requests wait for its reply).
 #![cfg(unix)]
 
 #[path = "support/test_bins.rs"]
@@ -20,9 +26,9 @@ use std::collections::HashMap;
 use std::future::{Future, poll_fn};
 use std::path::PathBuf;
 use std::task::Poll;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use claudius_agent::{AgentError, Options, Query};
+use claudius_agent::{AgentError, InterruptOptions, McpServerConfig, Options, Query};
 use serde_json::{Map, Value, json};
 use tokio::task::JoinHandle;
 
@@ -31,10 +37,76 @@ fn fixture() -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
+/// An error as the recorder's `failure()` writes it.
+fn failure(e: &AgentError) -> Value {
+    let mut m = Map::new();
+    m.insert("error".into(), json!(e.to_string()));
+    if let Some(c) = e.refusal_cause() {
+        m.insert("refusalCause".into(), json!(c));
+    }
+    if let Some(c) = e.error_code() {
+        m.insert("errorCode".into(), json!(c));
+    }
+    Value::Object(m)
+}
+
 fn outcome<T: Into<Value>>(r: Result<T, AgentError>) -> Value {
     match r {
         Ok(v) => json!({"ok": v.into()}),
-        Err(e) => json!({"error": e.to_string()}),
+        Err(e) => failure(&e),
+    }
+}
+
+/// One stdin line the CLI read, as the recorder's `tapped()` sums it up:
+/// `initialize` by name, other control requests whole with their
+/// envelope's other keys, prompts by text, anything else by type.
+fn tapped(line: &str) -> Value {
+    let m: Value = serde_json::from_str(line).unwrap();
+    match m["type"].as_str() {
+        Some("control_request") => {
+            let request = &m["request"];
+            let mut o = Map::new();
+            o.insert(
+                "control_request".into(),
+                if request["subtype"] == "initialize" {
+                    json!("initialize")
+                } else {
+                    request.clone()
+                },
+            );
+            for (k, v) in m.as_object().unwrap() {
+                if !["type", "request_id", "request"].contains(&k.as_str()) {
+                    o.insert(k.clone(), v.clone());
+                }
+            }
+            Value::Object(o)
+        }
+        Some("user") => {
+            let text: String = m["message"]["content"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p["text"].as_str().unwrap_or_default())
+                .collect();
+            json!({"user": text})
+        }
+        Some(t) => {
+            let sub = m["response"]["subtype"].clone();
+            json!({t: if sub.is_null() { json!(true) } else { sub }})
+        }
+        None => panic!("untyped stdin line {line}"),
+    }
+}
+
+/// Run `fut` up to its first wait, so whatever it writes has been written
+/// before the next step, as with the SDK's synchronous `transport.write`;
+/// only then hand it to a task. A spawned task alone may run after the next
+/// step's write.
+async fn start(fut: impl Future<Output = Value> + Send + 'static) -> JoinHandle<Value> {
+    let mut fut = Box::pin(fut);
+    match poll_fn(|cx| Poll::Ready(fut.as_mut().poll(cx))).await {
+        Poll::Ready(v) => tokio::spawn(async move { v }),
+        Poll::Pending => tokio::spawn(fut),
     }
 }
 
@@ -53,7 +125,8 @@ async fn replay(case: Value, settle: Duration) -> (String, Value) {
         }
         None => test_bins::private_copy(env!("CARGO_BIN_EXE_claudius-fake-claude")),
     };
-    let opts = Options {
+    let tap = tmp.path().join("stdin.tap");
+    let mut opts = Options {
         path_to_claude_code_executable: Some(cli),
         cwd: Some(tmp.path().to_path_buf()),
         env: Some(
@@ -61,12 +134,24 @@ async fn replay(case: Value, settle: Duration) -> (String, Value) {
                 ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
                 ("HOME".to_owned(), tmp.path().display().to_string()),
                 ("FAKE_CLAUDE_SCRIPT".to_owned(), case["script"].to_string()),
+                (
+                    "FAKE_CLAUDE_STDIN_TAP".to_owned(),
+                    tap.display().to_string(),
+                ),
             ]
             .into_iter()
             .collect(),
         ),
         ..Default::default()
     };
+    if case["mcp"] == true {
+        opts.mcp_servers.insert(
+            "ext".into(),
+            McpServerConfig::External(
+                json!({"type": "stdio", "command": "nope-mcp", "args": ["--x"]}),
+            ),
+        );
+    }
     let mut q = match case["mode"].as_str().unwrap() {
         "single" => Query::spawn_prompt("hi", opts).await,
         _ => Query::spawn(opts).await,
@@ -82,16 +167,60 @@ async fn replay(case: Value, settle: Duration) -> (String, Value) {
         match op {
             "request" => {
                 let h = h.clone();
-                let mut req = Box::pin(async move { outcome(h.background_tasks(None).await) });
-                // Drive it here up to its wait for the reply, so its write has
-                // been issued before the next step, as with the SDK's
-                // synchronous `transport.write`; only then hand it to a task.
-                // A spawned task alone may run after the next step's write.
-                let task = match poll_fn(|cx| Poll::Ready(req.as_mut().poll(cx))).await {
-                    Poll::Ready(v) => tokio::spawn(async move { v }),
-                    Poll::Pending => tokio::spawn(req),
+                let task = start(async move { outcome(h.background_tasks(None).await) }).await;
+                started.insert(arg.as_str().unwrap().to_owned(), task);
+            }
+            "call" => {
+                let h = h.clone();
+                let a = step[3].clone();
+                let task = match step[2].as_str().unwrap() {
+                    "setPermissionMode" => {
+                        let mode = a.as_str().unwrap().to_owned();
+                        start(async move {
+                            outcome(
+                                h.set_permission_mode(&mode)
+                                    .await
+                                    .map(|m| m.map_or(Value::Null, |m| json!({"mode": m}))),
+                            )
+                        })
+                        .await
+                    }
+                    "interrupt" => {
+                        let opts = InterruptOptions {
+                            cancel_queued: a["cancelQueued"] == true,
+                            cancel_loop_wakeups: a["cancelLoopWakeups"] == true,
+                            interrupted_by: a.get("interruptedBy").cloned(),
+                        };
+                        start(async move {
+                            outcome(h.interrupt_with(&opts).await.map(|r| {
+                                r.as_ref()
+                                    .map_or(Value::Null, claudius_agent::InterruptReceipt::to_json)
+                            }))
+                        })
+                        .await
+                    }
+                    m => panic!("{name}: unknown call {m}"),
                 };
                 started.insert(arg.as_str().unwrap().to_owned(), task);
+            }
+            "prompt" => {
+                let msg = json!({"type": "user",
+                    "message": {"role": "user", "content": [{"type": "text", "text": arg}]},
+                    "parent_tool_use_id": null, "session_id": ""});
+                // A held prompt waits inside the call: drive it to its write
+                // (or its queueing) like a request, then let it be.
+                let h = h.clone();
+                drop(start(async move { outcome(h.send_user_message(&msg).await.map(|()| Value::Null)) }).await);
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            "tap" => {
+                let lines = std::fs::read_to_string(&tap).unwrap_or_default();
+                let got: Vec<Value> = lines
+                    .lines()
+                    .filter(|l| !l.is_empty())
+                    .map(tapped)
+                    .collect();
+                out.insert("tap".to_owned(), Value::Array(got));
             }
             "settle" => {
                 let label = arg.as_str().unwrap();
@@ -109,7 +238,8 @@ async fn replay(case: Value, settle: Duration) -> (String, Value) {
                 };
                 out.insert("init".to_owned(), got);
             }
-            "drain" | "until_result" | "next" => {
+            "drain" | "drain_within" | "until_result" | "next" => {
+                let t0 = Instant::now();
                 while !ended {
                     match tokio::time::timeout(Duration::from_secs(20), q.next())
                         .await
@@ -121,7 +251,7 @@ async fn replay(case: Value, settle: Duration) -> (String, Value) {
                         }
                         Some(Err(e)) => {
                             ended = true;
-                            out.insert("stream".to_owned(), json!({"error": e.to_string()}));
+                            out.insert("stream".to_owned(), failure(&e));
                         }
                         Some(Ok(m)) => {
                             if op == "next" || (op == "until_result" && m["type"] == "result") {
@@ -129,6 +259,10 @@ async fn replay(case: Value, settle: Duration) -> (String, Value) {
                             }
                         }
                     }
+                }
+                if op == "drain_within" {
+                    let within = t0.elapsed() <= Duration::from_millis(arg.as_u64().unwrap());
+                    out.insert("drainedWithin".to_owned(), json!(within));
                 }
             }
             "abort" => h.close().await,
@@ -145,7 +279,7 @@ async fn requests_at_and_after_cleanup_settle_like_the_sdk() {
     let fx = fixture();
     let settle = Duration::from_millis(fx["settleMs"].as_u64().unwrap());
     let cases = fx["cases"].as_array().unwrap().clone();
-    assert!(cases.len() >= 21, "fixture has only {} cases", cases.len());
+    assert!(cases.len() >= 32, "fixture has only {} cases", cases.len());
     let runs = cases
         .iter()
         .cloned()

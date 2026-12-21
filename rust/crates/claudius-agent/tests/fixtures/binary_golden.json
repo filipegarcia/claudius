@@ -3995,7 +3995,7 @@
   },
   {
    "name": "secret_in_path",
-   "path": "sk-ant-api03-a1B2a1B2a1B2a1B2a1B2a1B2a1B2a1B2a1B2a1B2/claude",
+   "path": "\u0073k-\u0061nt\u002dap\u006903\u002da1\u00422a\u0031B2\u00611B\u0032a1\u00422a\u0031B2\u00611B\u0032a1\u00422a\u0031B2\u00611B\u0032a1\u00422/\u0063la\u0075de",
    "pathDirs": [
     "/usr/bin",
     "/bin"
@@ -4005,12 +4005,79 @@
   },
   {
    "name": "secret_js_without_node",
-   "path": "sk-ant-api03-a1B2a1B2a1B2a1B2a1B2a1B2a1B2a1B2a1B2a1B2.js",
+   "path": "\u0073k-\u0061nt\u002dap\u006903\u002da1\u00422a\u0031B2\u00611B\u0032a1\u00422a\u0031B2\u00611B\u0032a1\u00422a\u0031B2\u00611B\u0032a1\u00422.\u006as",
    "pathDirs": [
     "$EMPTY"
    ],
    "threw": false,
    "error": "Claude Code executable not found at $TMP/<token>.js. Is options.pathToClaudeCodeExecutable set?"
+  },
+  {
+   "name": "missing_cwd",
+   "path": "runs",
+   "pathDirs": [
+    "/usr/bin",
+    "/bin"
+   ],
+   "cwd": "gone",
+   "threw": false,
+   "error": "Claude Code native binary at $TMP/runs exists but failed to launch. The spawn failed (ENOENT) because its working directory does not exist: $TMP/gone. Check options.cwd."
+  },
+  {
+   "name": "missing_cwd_missing_native",
+   "path": "nope/claude",
+   "pathDirs": [
+    "/usr/bin",
+    "/bin"
+   ],
+   "cwd": "gone",
+   "threw": false,
+   "error": "Claude Code native binary not found at $TMP/nope/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable."
+  },
+  {
+   "name": "missing_cwd_not_executable",
+   "path": "not-executable",
+   "pathDirs": [
+    "/usr/bin",
+    "/bin"
+   ],
+   "cwd": "gone/deeper",
+   "threw": false,
+   "error": "Claude Code native binary at $TMP/not-executable exists but failed to launch. The spawn failed (ENOENT) because its working directory does not exist: $TMP/gone/deeper. Check options.cwd."
+  },
+  {
+   "name": "missing_cwd_js",
+   "path": "entry.js",
+   "pathDirs": [
+    "$NODE",
+    "/usr/bin",
+    "/bin"
+   ],
+   "cwd": "gone",
+   "threw": false,
+   "error": "Claude Code executable at $TMP/entry.js exists but failed to launch. The spawn failed (ENOENT) because its working directory does not exist: $TMP/gone. Check options.cwd."
+  },
+  {
+   "name": "missing_cwd_secret",
+   "path": "runs",
+   "pathDirs": [
+    "/usr/bin",
+    "/bin"
+   ],
+   "cwd": "\u0073k-\u0061nt\u002dap\u006903\u002da1\u00422a\u0031B2\u00611B\u0032a1\u00422a\u0031B2\u00611B\u0032a1\u00422a\u0031B2\u00611B\u0032a1\u00422-\u0067on\u0065",
+   "threw": false,
+   "error": "Claude Code native binary at $TMP/runs exists but failed to launch. The spawn failed (ENOENT) because its working directory does not exist: $TMP/<token>. Check options.cwd."
+  },
+  {
+   "name": "cwd_is_a_file",
+   "path": "runs",
+   "pathDirs": [
+    "/usr/bin",
+    "/bin"
+   ],
+   "cwd": "not-executable",
+   "threw": true,
+   "error": "spawn ENOTDIR"
   }
  ],
  "jsEntries": [

@@ -558,7 +558,7 @@ async fn scripted_control_overrides_errors_and_emits() {
         .request(json!({"subtype": "submit_feedback", "description": "x"}))
         .await
     {
-        Err(AgentError::ControlError(e)) => assert_eq!(e, "feedback disabled"),
+        Err(AgentError::ControlError { message, .. }) => assert_eq!(message, "feedback disabled"),
         other => panic!("expected ControlError, got {other:?}"),
     }
     // `result: false` leaves the turn open until the interrupt's `$emit`.

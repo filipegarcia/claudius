@@ -4403,24 +4403,25 @@ impl Session {
                 self.broadcast_queue();
             }
         }
-        let req = if user_stop {
-            json!({"subtype": "interrupt", "cancel_loop_wakeups": true})
-        } else {
-            json!({"subtype": "interrupt"})
+        // `query.interrupt(userStop ? {cancelLoopWakeups: true} : undefined)`:
+        // the SDK's receipt is `undefined` unless the reply's `still_queued`
+        // is an array (SDK 0.3.352).
+        let opts = claudius_agent::InterruptOptions {
+            cancel_loop_wakeups: user_stop,
+            ..Default::default()
         };
-        let receipt = h.request(req).await.ok();
+        let receipt = h.interrupt_with(&opts).await.ok().flatten();
         let still_queued = receipt
             .as_ref()
-            .and_then(|r| r.get("still_queued"))
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect()
-            })
+            .map(|r| r.still_queued.clone())
             .unwrap_or_default();
         let cancelled_loop_wakeups = if user_stop {
-            crate::session_loops::read_cancelled_loop_wakeups(receipt.as_ref())
+            crate::session_loops::read_cancelled_loop_wakeups(
+                receipt
+                    .as_ref()
+                    .map(claudius_agent::InterruptReceipt::to_json)
+                    .as_ref(),
+            )
         } else {
             0
         };
@@ -4640,18 +4641,12 @@ impl Session {
         // that isn't a refusal, so the pick is kept for the restart.
         let mut substituted_from: Option<String> = None;
         if let Some(h) = self.handle() {
-            match h
-                .request(json!({"subtype": "set_permission_mode", "mode": mode}))
-                .await
-            {
+            match h.set_permission_mode(&mode).await {
                 Ok(answer) => {
                     // SDK 0.3.332: resolves with the mode now in effect, which
-                    // is not always the mode asked for.
-                    if let Some(effective) = answer
-                        .get("mode")
-                        .and_then(Value::as_str)
-                        .filter(|e| !e.is_empty() && *e != mode.as_str())
-                    {
+                    // is not always the mode asked for (one of the SDK's
+                    // `PermissionMode`s, `"manual"` read as `"default"`).
+                    if let Some(effective) = answer.as_deref().filter(|e| *e != mode.as_str()) {
                         let updated = self.with(|st| {
                             if st.permission_mode_seq == seq {
                                 st.permission_mode = effective.to_owned();

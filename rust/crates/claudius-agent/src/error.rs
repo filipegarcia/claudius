@@ -47,6 +47,9 @@ pub enum AgentError {
     )]
     BinaryNotFound { platform: String, arch: String },
 
+    /// `stderr` is everything after the code: SDK 0.3.352's
+    /// `--await-initialize` hint when it applies, then `. stderr: <tail>`
+    /// when the tail isn't empty.
     #[error("Claude Code process exited with code {code}{stderr}")]
     ProcessExited { code: i32, stderr: String },
 
@@ -65,9 +68,24 @@ pub enum AgentError {
     #[error("Claude Code returned an error result: {}", .0.text)]
     ErrorResult(Box<ErrorResult>),
 
-    /// The CLI answered a control request with `subtype: "error"`.
+    /// The CLI answered a control request with `subtype: "error"`: the SDK
+    /// rejects with `Error(error)` and, when the reply's `error_code` /
+    /// `refusal_cause` (0.3.352) is a lower-case code
+    /// (`/^[a-z][a-z0-9_]{0,63}$/`), its `errorCode` / `refusalCause`.
+    #[error("{message}")]
+    ControlError {
+        message: String,
+        error_code: Option<String>,
+        refusal_cause: Option<String>,
+    },
+
+    /// SDK 0.3.352: the host refused the session after `initialize`
+    /// (`cleanup(e, {refused: true})`), here a CLI that didn't say whether it
+    /// read the MCP servers sent in the request (`mcp_servers_applied`). The
+    /// CLI is ended at once (`closeNow`); `initialize`, every waiting request
+    /// and the stream end with it, and no held prompt is written.
     #[error("{0}")]
-    ControlError(String),
+    Refused(String),
 
     /// The host aborted (`close()`): writes from then on (the SDK's `vZ()`).
     /// Requests still waiting, `initialize` included, and the stream end
@@ -108,7 +126,45 @@ pub enum AgentError {
     Json(#[from] serde_json::Error),
 }
 
+/// The SDK's `cU`: a reply's code field when it's a string matching
+/// `/^[a-z][a-z0-9_]{0,63}$/`.
+pub(crate) fn reply_code(v: Option<&Value>) -> Option<String> {
+    let s = v?.as_str()?;
+    let mut bytes = s.bytes();
+    let first = bytes.next()?;
+    (first.is_ascii_lowercase()
+        && s.len() <= 64
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+    .then(|| s.to_owned())
+}
+
 impl AgentError {
+    /// A [`Self::ControlError`] with only a message.
+    pub fn control(message: impl Into<String>) -> AgentError {
+        AgentError::ControlError {
+            message: message.into(),
+            error_code: None,
+            refusal_cause: None,
+        }
+    }
+
+    /// A control error reply's `errorCode`, when it carried a valid one.
+    pub fn error_code(&self) -> Option<&str> {
+        match self {
+            Self::ControlError { error_code, .. } => error_code.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// A control error reply's `refusalCause` (SDK 0.3.352), when it carried
+    /// a valid one: why the CLI refused the request.
+    pub fn refusal_cause(&self) -> Option<&str> {
+        match self {
+            Self::ControlError { refusal_cause, .. } => refusal_cause.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The same error again, for each waiter the cleanup fails with its
     /// cause (`io::Error` isn't `Clone`; a copy keeps the message).
     pub(crate) fn duplicate(&self) -> AgentError {
@@ -127,8 +183,18 @@ impl AgentError {
             Self::AbortedByUser => Self::AbortedByUser,
             Self::Closed => Self::Closed,
             Self::QueryClosed => Self::QueryClosed,
+            Self::ControlError {
+                message,
+                error_code,
+                refusal_cause,
+            } => Self::ControlError {
+                message: message.clone(),
+                error_code: error_code.clone(),
+                refusal_cause: refusal_cause.clone(),
+            },
+            Self::Refused(message) => Self::Refused(message.clone()),
             Self::Io(e) => Self::Io(std::io::Error::new(e.kind(), e.to_string())),
-            e => Self::ControlError(e.to_string()),
+            e => Self::control(e.to_string()),
         }
     }
 

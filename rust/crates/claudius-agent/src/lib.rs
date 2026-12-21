@@ -57,7 +57,7 @@ pub use permission::{
 #[cfg(unix)]
 pub use query::close_leaked_fds;
 pub use query::{
-    ExitInfo, FeedbackOptions, Query, QueryHandle, QueryId, begin_exit, oneshot, prepare_fork,
-    run_end_ceiling_ms,
+    ExitInfo, FeedbackOptions, InterruptOptions, InterruptReceipt, Query, QueryHandle, QueryId,
+    begin_exit, oneshot, prepare_fork, run_end_ceiling_ms,
 };
 pub use stream::Utf8Decoder;

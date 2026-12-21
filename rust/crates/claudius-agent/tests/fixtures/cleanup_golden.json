@@ -920,6 +920,1009 @@
           "error": "Claude Code process exited with code 3"
         }
       }
+    },
+    {
+      "name": "mcp_applied_missing",
+      "mode": "stream",
+      "script": {
+        "control": {
+          "initialize": {
+            "$before": [
+              {
+                "$delay_ms": 400
+              }
+            ],
+            "$response": {
+              "commands": [],
+              "models": [],
+              "agents": [],
+              "account": {},
+              "claude_code_version": "2.1.300"
+            }
+          }
+        }
+      },
+      "steps": [
+        [
+          "prompt",
+          "hi"
+        ],
+        [
+          "request",
+          "r"
+        ],
+        [
+          "init"
+        ],
+        [
+          "settle",
+          "r"
+        ],
+        [
+          "drain"
+        ],
+        [
+          "request",
+          "late"
+        ],
+        [
+          "settle",
+          "late"
+        ],
+        [
+          "tap"
+        ]
+      ],
+      "mcp": true,
+      "want": {
+        "init": {
+          "error": "This Claude Code (version 2.1.300) is too old to read MCP servers over stdin, which is how this SDK sends them by default, so the session was ended and no further prompt was sent. Update the Claude Code you start through pathToClaudeCodeExecutable or spawnClaudeCodeProcess to 2.1.326 or newer, stop setting those options to use the bundled one, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on Claude Code's command line, where other users of the machine can read them."
+        },
+        "r": {
+          "error": "This Claude Code (version 2.1.300) is too old to read MCP servers over stdin, which is how this SDK sends them by default, so the session was ended and no further prompt was sent. Update the Claude Code you start through pathToClaudeCodeExecutable or spawnClaudeCodeProcess to 2.1.326 or newer, stop setting those options to use the bundled one, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on Claude Code's command line, where other users of the machine can read them."
+        },
+        "stream": {
+          "error": "This Claude Code (version 2.1.300) is too old to read MCP servers over stdin, which is how this SDK sends them by default, so the session was ended and no further prompt was sent. Update the Claude Code you start through pathToClaudeCodeExecutable or spawnClaudeCodeProcess to 2.1.326 or newer, stop setting those options to use the bundled one, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on Claude Code's command line, where other users of the machine can read them."
+        },
+        "late": {
+          "error": "Query closed before response received"
+        },
+        "tap": [
+          {
+            "control_request": "initialize"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mcp_applied_not_boolean",
+      "mode": "stream",
+      "script": {
+        "control": {
+          "initialize": {
+            "$response": {
+              "commands": [],
+              "models": [],
+              "agents": [],
+              "account": {},
+              "mcp_servers_applied": "yes",
+              "claude_code_version": 2
+            }
+          }
+        },
+        "on_init": [
+          {
+            "$delay_ms": 60000
+          }
+        ]
+      },
+      "steps": [
+        [
+          "init"
+        ],
+        [
+          "drain_within",
+          1500
+        ],
+        [
+          "tap"
+        ]
+      ],
+      "mcp": true,
+      "want": {
+        "init": {
+          "error": "This Claude Code is too old to read MCP servers over stdin, which is how this SDK sends them by default, so the session was ended and no further prompt was sent. Update the Claude Code you start through pathToClaudeCodeExecutable or spawnClaudeCodeProcess to 2.1.326 or newer, stop setting those options to use the bundled one, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on Claude Code's command line, where other users of the machine can read them."
+        },
+        "stream": {
+          "error": "This Claude Code is too old to read MCP servers over stdin, which is how this SDK sends them by default, so the session was ended and no further prompt was sent. Update the Claude Code you start through pathToClaudeCodeExecutable or spawnClaudeCodeProcess to 2.1.326 or newer, stop setting those options to use the bundled one, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on Claude Code's command line, where other users of the machine can read them."
+        },
+        "drainedWithin": true,
+        "tap": [
+          {
+            "control_request": "initialize"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mcp_applied_false",
+      "mode": "stream",
+      "script": {
+        "control": {
+          "initialize": {
+            "$before": [
+              {
+                "$delay_ms": 400
+              }
+            ],
+            "$response": {
+              "commands": [],
+              "models": [],
+              "agents": [],
+              "account": {},
+              "mcp_servers_applied": false
+            }
+          }
+        }
+      },
+      "steps": [
+        [
+          "prompt",
+          "hi"
+        ],
+        [
+          "request",
+          "r"
+        ],
+        [
+          "call",
+          "m",
+          "setPermissionMode",
+          "plan"
+        ],
+        [
+          "init"
+        ],
+        [
+          "settle",
+          "r"
+        ],
+        [
+          "settle",
+          "m"
+        ],
+        [
+          "until_result"
+        ],
+        [
+          "abort"
+        ],
+        [
+          "drain"
+        ],
+        [
+          "tap"
+        ]
+      ],
+      "mcp": true,
+      "want": {
+        "init": {
+          "ok": "initialized"
+        },
+        "r": {
+          "ok": true
+        },
+        "m": {
+          "ok": null
+        },
+        "stream": {
+          "error": "Claude Code process aborted by user"
+        },
+        "tap": [
+          {
+            "control_request": "initialize"
+          },
+          {
+            "user": "hi"
+          },
+          {
+            "control_request": {
+              "subtype": "background_tasks"
+            }
+          },
+          {
+            "control_request": {
+              "subtype": "set_permission_mode",
+              "mode": "plan"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "mcp_applied",
+      "mode": "stream",
+      "script": {
+        "control": {
+          "initialize": {
+            "$before": [
+              {
+                "$delay_ms": 400
+              }
+            ]
+          },
+          "set_permission_mode": {
+            "mode": "manual"
+          }
+        }
+      },
+      "steps": [
+        [
+          "prompt",
+          "one"
+        ],
+        [
+          "call",
+          "i",
+          "interrupt",
+          {
+            "interruptedBy": {
+              "source": "user"
+            }
+          }
+        ],
+        [
+          "prompt",
+          "two"
+        ],
+        [
+          "init"
+        ],
+        [
+          "settle",
+          "i"
+        ],
+        [
+          "until_result"
+        ],
+        [
+          "until_result"
+        ],
+        [
+          "call",
+          "m",
+          "setPermissionMode",
+          "plan"
+        ],
+        [
+          "settle",
+          "m"
+        ],
+        [
+          "abort"
+        ],
+        [
+          "drain"
+        ],
+        [
+          "tap"
+        ]
+      ],
+      "mcp": true,
+      "want": {
+        "init": {
+          "ok": "initialized"
+        },
+        "i": {
+          "ok": {
+            "still_queued": []
+          }
+        },
+        "m": {
+          "ok": {
+            "mode": "default"
+          }
+        },
+        "stream": {
+          "error": "Claude Code process aborted by user"
+        },
+        "tap": [
+          {
+            "control_request": "initialize"
+          },
+          {
+            "user": "one"
+          },
+          {
+            "control_request": {
+              "subtype": "interrupt"
+            },
+            "interrupted_by": {
+              "source": "user"
+            }
+          },
+          {
+            "user": "two"
+          },
+          {
+            "control_request": {
+              "subtype": "set_permission_mode",
+              "mode": "plan"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "mcp_init_error",
+      "mode": "stream",
+      "script": {
+        "control": {
+          "initialize": {
+            "$before": [
+              {
+                "$delay_ms": 400
+              }
+            ],
+            "$error": "init exploded",
+            "$envelope": {
+              "error_code": "init_failed",
+              "refusal_cause": "too_old"
+            }
+          }
+        }
+      },
+      "steps": [
+        [
+          "prompt",
+          "hi"
+        ],
+        [
+          "request",
+          "r"
+        ],
+        [
+          "init"
+        ],
+        [
+          "settle",
+          "r"
+        ],
+        [
+          "drain"
+        ],
+        [
+          "tap"
+        ]
+      ],
+      "mcp": true,
+      "want": {
+        "init": {
+          "error": "init exploded",
+          "refusalCause": "too_old",
+          "errorCode": "init_failed"
+        },
+        "r": {
+          "error": "init exploded",
+          "refusalCause": "too_old",
+          "errorCode": "init_failed"
+        },
+        "stream": {
+          "error": "init exploded",
+          "refusalCause": "too_old",
+          "errorCode": "init_failed"
+        },
+        "tap": [
+          {
+            "control_request": "initialize"
+          }
+        ]
+      }
+    },
+    {
+      "name": "init_error_no_hold",
+      "mode": "stream",
+      "script": {
+        "control": {
+          "initialize": {
+            "$error": "init exploded",
+            "$envelope": {
+              "error_code": "init_failed",
+              "refusal_cause": "too_old"
+            }
+          }
+        }
+      },
+      "steps": [
+        [
+          "init"
+        ],
+        [
+          "request",
+          "r"
+        ],
+        [
+          "settle",
+          "r"
+        ],
+        [
+          "abort"
+        ],
+        [
+          "drain"
+        ],
+        [
+          "tap"
+        ]
+      ],
+      "want": {
+        "init": {
+          "error": "init exploded",
+          "refusalCause": "too_old",
+          "errorCode": "init_failed"
+        },
+        "r": {
+          "ok": true
+        },
+        "stream": {
+          "error": "Claude Code process aborted by user"
+        },
+        "tap": [
+          {
+            "control_request": "initialize"
+          },
+          {
+            "control_request": {
+              "subtype": "background_tasks"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "mcp_abort_while_held",
+      "mode": "stream",
+      "script": {
+        "control": {
+          "initialize": {
+            "$before": [
+              {
+                "$delay_ms": 600
+              }
+            ]
+          }
+        }
+      },
+      "steps": [
+        [
+          "prompt",
+          "hi"
+        ],
+        [
+          "request",
+          "r"
+        ],
+        [
+          "sleep",
+          200
+        ],
+        [
+          "abort"
+        ],
+        [
+          "settle",
+          "r"
+        ],
+        [
+          "init"
+        ],
+        [
+          "drain"
+        ],
+        [
+          "tap"
+        ]
+      ],
+      "mcp": true,
+      "want": {
+        "r": {
+          "error": "Claude Code process aborted by user"
+        },
+        "init": {
+          "ok": "initialized"
+        },
+        "stream": {
+          "error": "Claude Code process aborted by user"
+        },
+        "tap": [
+          {
+            "control_request": "initialize"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mcp_await_initialize_unknown",
+      "mode": "stream",
+      "script": {
+        "control": {
+          "initialize": {
+            "$no_reply": true,
+            "$emit": [
+              {
+                "$stderr": "error: unknown option '--await-initialize'\ncli_exit_cause=bad_flag\n"
+              },
+              {
+                "$exit": 1
+              }
+            ]
+          }
+        }
+      },
+      "steps": [
+        [
+          "init"
+        ],
+        [
+          "drain"
+        ]
+      ],
+      "mcp": true,
+      "want": {
+        "init": {
+          "error": "Claude Code process exited with code 1. This SDK sends MCP servers over stdin by default (--await-initialize), which needs Claude Code 2.1.326 or newer: update the Claude Code you start, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on its command line. stderr: error: unknown option '--await-initialize'"
+        },
+        "stream": {
+          "error": "Claude Code process exited with code 1. This SDK sends MCP servers over stdin by default (--await-initialize), which needs Claude Code 2.1.326 or newer: update the Claude Code you start, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on its command line. stderr: error: unknown option '--await-initialize'"
+        }
+      }
+    },
+    {
+      "name": "await_initialize_unknown_no_mcp",
+      "mode": "stream",
+      "script": {
+        "control": {
+          "initialize": {
+            "$no_reply": true,
+            "$emit": [
+              {
+                "$stderr": "error: unknown option '--await-initialize'\ncli_exit_cause=bad_flag\n"
+              },
+              {
+                "$exit": 1
+              }
+            ]
+          }
+        }
+      },
+      "steps": [
+        [
+          "init"
+        ],
+        [
+          "drain"
+        ]
+      ],
+      "want": {
+        "init": {
+          "error": "Claude Code process exited with code 1. stderr: error: unknown option '--await-initialize'"
+        },
+        "stream": {
+          "error": "Claude Code process exited with code 1. stderr: error: unknown option '--await-initialize'"
+        }
+      }
+    },
+    {
+      "name": "set_permission_mode_answers",
+      "mode": "stream",
+      "script": {
+        "control": {
+          "set_permission_mode": {
+            "$sequence": [
+              {
+                "mode": "manual"
+              },
+              {
+                "mode": "acceptEdits"
+              },
+              {
+                "mode": "auto"
+              },
+              {
+                "mode": "weird"
+              },
+              {
+                "mode": 5
+              },
+              {},
+              "x",
+              {
+                "$error": "refused",
+                "$envelope": {
+                  "refusal_cause": "managed_policy",
+                  "error_code": "Bad-Code"
+                }
+              },
+              {
+                "$error": "refused",
+                "$envelope": {
+                  "refusal_cause": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "error_code": "ok_code"
+                }
+              },
+              {
+                "$error": "refused",
+                "$envelope": {
+                  "refusal_cause": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "error_code": 7
+                }
+              },
+              {
+                "$error": "refused",
+                "$envelope": {
+                  "refusal_cause": "9lives"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "steps": [
+        [
+          "call",
+          "a",
+          "setPermissionMode",
+          "default"
+        ],
+        [
+          "settle",
+          "a"
+        ],
+        [
+          "call",
+          "b",
+          "setPermissionMode",
+          "acceptEdits"
+        ],
+        [
+          "settle",
+          "b"
+        ],
+        [
+          "call",
+          "c",
+          "setPermissionMode",
+          "auto"
+        ],
+        [
+          "settle",
+          "c"
+        ],
+        [
+          "call",
+          "d",
+          "setPermissionMode",
+          "plan"
+        ],
+        [
+          "settle",
+          "d"
+        ],
+        [
+          "call",
+          "e",
+          "setPermissionMode",
+          "plan"
+        ],
+        [
+          "settle",
+          "e"
+        ],
+        [
+          "call",
+          "f",
+          "setPermissionMode",
+          "plan"
+        ],
+        [
+          "settle",
+          "f"
+        ],
+        [
+          "call",
+          "g",
+          "setPermissionMode",
+          "plan"
+        ],
+        [
+          "settle",
+          "g"
+        ],
+        [
+          "call",
+          "h",
+          "setPermissionMode",
+          "bypassPermissions"
+        ],
+        [
+          "settle",
+          "h"
+        ],
+        [
+          "call",
+          "i",
+          "setPermissionMode",
+          "plan"
+        ],
+        [
+          "settle",
+          "i"
+        ],
+        [
+          "call",
+          "j",
+          "setPermissionMode",
+          "plan"
+        ],
+        [
+          "settle",
+          "j"
+        ],
+        [
+          "call",
+          "k",
+          "setPermissionMode",
+          "plan"
+        ],
+        [
+          "settle",
+          "k"
+        ],
+        [
+          "abort"
+        ],
+        [
+          "drain"
+        ]
+      ],
+      "want": {
+        "a": {
+          "ok": {
+            "mode": "default"
+          }
+        },
+        "b": {
+          "ok": {
+            "mode": "acceptEdits"
+          }
+        },
+        "c": {
+          "ok": {
+            "mode": "auto"
+          }
+        },
+        "d": {
+          "ok": null
+        },
+        "e": {
+          "ok": null
+        },
+        "f": {
+          "ok": null
+        },
+        "g": {
+          "ok": null
+        },
+        "h": {
+          "error": "refused",
+          "refusalCause": "managed_policy"
+        },
+        "i": {
+          "error": "refused",
+          "refusalCause": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "errorCode": "ok_code"
+        },
+        "j": {
+          "error": "refused"
+        },
+        "k": {
+          "error": "refused"
+        },
+        "stream": {
+          "error": "Claude Code process aborted by user"
+        }
+      }
+    },
+    {
+      "name": "interrupt_receipts",
+      "mode": "stream",
+      "script": {
+        "control": {
+          "interrupt": {
+            "$sequence": [
+              {
+                "still_queued": [
+                  "a",
+                  1,
+                  "b"
+                ],
+                "cancelled": [
+                  "c",
+                  null
+                ],
+                "cancelled_loop_wakeups": 2
+              },
+              {
+                "cancelled_loop_wakeups": 3
+              },
+              {
+                "still_queued": "x",
+                "cancelled_loop_wakeups": 4
+              },
+              {
+                "still_queued": [],
+                "cancelled": "no",
+                "cancelled_loop_wakeups": "4"
+              },
+              {
+                "still_queued": [
+                  null
+                ],
+                "cancelled_loop_wakeups": 1.5
+              }
+            ]
+          }
+        }
+      },
+      "steps": [
+        [
+          "call",
+          "a",
+          "interrupt",
+          {
+            "cancelLoopWakeups": true,
+            "interruptedBy": {
+              "source": "session",
+              "session_id": "s1"
+            }
+          }
+        ],
+        [
+          "settle",
+          "a"
+        ],
+        [
+          "call",
+          "b",
+          "interrupt",
+          {
+            "cancelQueued": true,
+            "cancelLoopWakeups": false
+          }
+        ],
+        [
+          "settle",
+          "b"
+        ],
+        [
+          "call",
+          "c",
+          "interrupt"
+        ],
+        [
+          "settle",
+          "c"
+        ],
+        [
+          "call",
+          "d",
+          "interrupt",
+          {
+            "interruptedBy": "user"
+          }
+        ],
+        [
+          "settle",
+          "d"
+        ],
+        [
+          "call",
+          "e",
+          "interrupt",
+          {
+            "cancelQueued": true,
+            "cancelLoopWakeups": true,
+            "interruptedBy": null
+          }
+        ],
+        [
+          "settle",
+          "e"
+        ],
+        [
+          "abort"
+        ],
+        [
+          "drain"
+        ],
+        [
+          "tap"
+        ]
+      ],
+      "want": {
+        "a": {
+          "ok": {
+            "still_queued": [
+              "a",
+              "b"
+            ],
+            "cancelled": [
+              "c"
+            ],
+            "cancelled_loop_wakeups": 2
+          }
+        },
+        "b": {
+          "ok": null
+        },
+        "c": {
+          "ok": null
+        },
+        "d": {
+          "ok": {
+            "still_queued": []
+          }
+        },
+        "e": {
+          "ok": {
+            "still_queued": [],
+            "cancelled_loop_wakeups": 1.5
+          }
+        },
+        "stream": {
+          "error": "Claude Code process aborted by user"
+        },
+        "tap": [
+          {
+            "control_request": "initialize"
+          },
+          {
+            "control_request": {
+              "subtype": "interrupt",
+              "cancel_loop_wakeups": true
+            },
+            "interrupted_by": {
+              "source": "session",
+              "session_id": "s1"
+            }
+          },
+          {
+            "control_request": {
+              "subtype": "interrupt",
+              "cancel_queued": true
+            }
+          },
+          {
+            "control_request": {
+              "subtype": "interrupt"
+            }
+          },
+          {
+            "control_request": {
+              "subtype": "interrupt"
+            },
+            "interrupted_by": "user"
+          },
+          {
+            "control_request": {
+              "subtype": "interrupt",
+              "cancel_queued": true,
+              "cancel_loop_wakeups": true
+            },
+            "interrupted_by": null
+          }
+        ]
+      }
     }
   ]
 }

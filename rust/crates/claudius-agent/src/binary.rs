@@ -164,11 +164,15 @@ pub fn is_native(path: &Path) -> bool {
 /// async ones, ENOENT and EACCES get `xVe`'s wording, which depends on
 /// whether `path` exists. The rest are "Failed to spawn Claude Code
 /// process: spawn <command> <CODE>". Paths are redacted (`up()`).
+///
+/// SDK 0.3.352 (`Cdt`'s third argument): an ENOENT where `path` exists but
+/// the `cwd` the spawn ran in doesn't blames the working directory.
 pub fn launch_error_message(
     error: &std::io::Error,
     path: &Path,
     command: &OsStr,
     native: bool,
+    cwd: Option<&Path>,
 ) -> String {
     let Some(code) = node_error_code(error) else {
         return format!(
@@ -179,6 +183,21 @@ pub fn launch_error_message(
     match code.as_str() {
         "ENOENT" | "EACCES" => {
             let shown = redact(&path.to_string_lossy());
+            let kind = if native {
+                "native binary"
+            } else {
+                "executable"
+            };
+            if code == "ENOENT"
+                && path.exists()
+                && let Some(cwd) = cwd.filter(|c| !c.as_os_str().is_empty() && !c.exists())
+            {
+                return format!(
+                    "Claude Code {kind} at {shown} exists but failed to launch. The spawn failed \
+                     (ENOENT) because its working directory does not exist: {}. Check options.cwd.",
+                    redact(&cwd.to_string_lossy())
+                );
+            }
             match (path.exists(), native) {
                 (true, true) => format!(
                     "Claude Code native binary at {shown} exists but failed to launch. This usually means the binary does not match this system's libc — e.g. spawning a musl-linked binary on a glibc Linux host fails because the musl dynamic loader (/lib/ld-musl-*) is missing. Specify a matching binary with options.pathToClaudeCodeExecutable."

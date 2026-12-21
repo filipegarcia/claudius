@@ -12,7 +12,8 @@
 // 3. `launches`: real `query()` runs with `pathToClaudeCodeExecutable`
 //    pointing at things that fail to launch (missing, a directory, not
 //    executable, no shebang, a JS entry with or without `node` on PATH, a
-//    secret-looking path). Records the error each stream ended with, or
+//    secret-looking path, a working directory that is missing or a file).
+//    Records the error each stream ended with, or
 //    that `query()` itself threw (Node's `spawn` throws synchronously for
 //    any errno but EACCES/EAGAIN/EMFILE/ENFILE/ENOENT). Paths are written
 //    relative to a `$TMP` placeholder.
@@ -29,6 +30,7 @@ import { tmpdir } from "node:os";
 import { getSystemErrorName } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { scannerSafeJson } from "./scanner-safe-json.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
@@ -126,6 +128,8 @@ writeFileSync(join(tmp, "not-executable"), "#!/bin/sh\nexit 0\n");
 chmodSync(join(tmp, "not-executable"), 0o644);
 writeFileSync(join(tmp, "no-shebang"), "exit 0\n");
 chmodSync(join(tmp, "no-shebang"), 0o755);
+writeFileSync(join(tmp, "runs"), "#!/bin/sh\nexit 0\n");
+chmodSync(join(tmp, "runs"), 0o755);
 const ENTRY = `const fs = require("fs");
 fs.writeFileSync(process.env.ARGV_OUT, JSON.stringify({ argv: process.argv.slice(1), execArgv: process.execArgv }));
 `;
@@ -135,7 +139,9 @@ writeFileSync(join(tmp, "entry.js"), ENTRY);
 writeFileSync(join(tmp, "entry.cjs.ts"), ENTRY);
 const secret = `sk-ant-api03-${"a1B2".repeat(10)}`;
 
-// [name, relative path, PATH dirs ("$NODE" = this node's dir), executableArgs]
+// [name, relative path, PATH dirs ("$NODE" = this node's dir), cwd?]: the
+// cwd (relative to the scratch dir) is the scratch dir itself unless given
+// (SDK 0.3.352: a missing one gets its own message).
 const LAUNCHES = [
   ["missing_native", "nope/claude", ["/usr/bin", "/bin"]],
   ["directory", "a-directory", ["/usr/bin", "/bin"]],
@@ -148,18 +154,25 @@ const LAUNCHES = [
   ["js_without_node", "entry.js", [emptyDir]],
   ["secret_in_path", `${secret}/claude`, ["/usr/bin", "/bin"]],
   ["secret_js_without_node", `${secret}.js`, [emptyDir]],
+  ["missing_cwd", "runs", ["/usr/bin", "/bin"], "gone"],
+  ["missing_cwd_missing_native", "nope/claude", ["/usr/bin", "/bin"], "gone"],
+  ["missing_cwd_not_executable", "not-executable", ["/usr/bin", "/bin"], "gone/deeper"],
+  ["missing_cwd_js", "entry.js", ["$NODE", "/usr/bin", "/bin"], "gone"],
+  ["missing_cwd_secret", "runs", ["/usr/bin", "/bin"], `${secret}-gone`],
+  ["cwd_is_a_file", "runs", ["/usr/bin", "/bin"], "not-executable"],
 ];
 const sub = (s) => s.split(tmp).join("$TMP");
 
-async function launch([name, rel, pathDirs]) {
-  const base = { name, path: rel, pathDirs: pathDirs.map((d) => (d === emptyDir ? "$EMPTY" : d)) };
+async function launch([name, rel, dirs, cwd]) {
+  const pathDirs = dirs.map((d) => (d === "$NODE" ? nodeDir : d));
+  const base = { name, path: rel, pathDirs: dirs.map((d) => (d === emptyDir ? "$EMPTY" : d)), ...(cwd && { cwd }) };
   let q;
   try {
     q = query({
     prompt: "go",
     options: {
       pathToClaudeCodeExecutable: join(tmp, rel),
-      cwd: tmp,
+      cwd: cwd ? join(tmp, cwd) : tmp,
       executable: "node",
       env: { PATH: pathDirs.join(":"), HOME: tmp },
     },
@@ -205,7 +218,8 @@ const errnoNames = Array.from({ length: 120 }, (_, i) => getSystemErrorName(-(i 
 
 rmSync(tmp, { recursive: true, force: true });
 const file = join(rustDir, "crates/claudius-agent/tests/fixtures/binary_golden.json");
-writeFileSync(file, `${JSON.stringify({ sdkVersion, os: "macos", candidates, notFound, launches, jsEntries, errnoNames }, null, 1)}\n`);
+// The secret-shaped paths go through scannerSafeJson (push protection).
+writeFileSync(file, scannerSafeJson(`${JSON.stringify({ sdkVersion, os: "macos", candidates, notFound, launches, jsEntries, errnoNames }, null, 1)}\n`));
 for (const l of launches) console.log(`${l.name.padEnd(26)} ${l.threw ? "(threw) " : ""}${l.error}`);
 for (const j of jsEntries) console.log(`${j.file.padEnd(26)} ${JSON.stringify(j.execArgv)} ${JSON.stringify(j.argv.slice(0, 4))}\u2026 ${j.error}`);
 console.log(`${candidates.length} lookup cases; wrote ${file.slice(repo.length + 1)}`);

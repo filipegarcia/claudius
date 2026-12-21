@@ -115,6 +115,7 @@ fn scratch() -> (tempfile::TempDir, PathBuf) {
     std::fs::create_dir(tmp.join("a-directory")).unwrap();
     w("not-executable", "#!/bin/sh\nexit 0\n", 0o644);
     w("no-shebang", "exit 0\n", 0o755);
+    w("runs", "#!/bin/sh\nexit 0\n", 0o755);
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(tmp.join("loop-b"), tmp.join("loop-a")).unwrap();
@@ -137,19 +138,31 @@ async fn launch_errors_match_the_sdk() {
     let sub = |s: &str| s.replace(&tmp.display().to_string(), "$TMP");
     let mut failures = Vec::new();
     let mut gaps_hit = Vec::new();
+    let node = node_dir();
     for c in fx["launches"].as_array().unwrap() {
         let name = c["name"].as_str().unwrap();
-        let dirs: Vec<String> = c["pathDirs"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|d| match d.as_str().unwrap() {
+        let mut dirs = Vec::new();
+        for d in c["pathDirs"].as_array().unwrap() {
+            dirs.push(match d.as_str().unwrap() {
                 "$EMPTY" => tmp.join("empty-bin").display().to_string(),
+                "$NODE" => match &node {
+                    Some(n) => n.display().to_string(),
+                    None => break,
+                },
                 d => d.to_owned(),
-            })
-            .collect();
+            });
+        }
+        if dirs.len() < c["pathDirs"].as_array().unwrap().len() {
+            eprintln!("{name}: skipped, no node on PATH");
+            continue;
+        }
         let exe = tmp.join(c["path"].as_str().unwrap());
-        let got = match Query::spawn_prompt("go", spawn_options(&tmp, exe, &dirs)).await {
+        let mut opts = spawn_options(&tmp, exe, &dirs);
+        // SDK 0.3.352: a missing working directory has its own message.
+        if let Some(cwd) = c["cwd"].as_str() {
+            opts.cwd = Some(tmp.join(cwd));
+        }
+        let got = match Query::spawn_prompt("go", opts).await {
             Err(e) => Some(sub(&e.to_string())),
             Ok(mut q) => {
                 // Launched after all: the stream's own end.

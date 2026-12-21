@@ -66,6 +66,14 @@ pub fn begin_exit() {
     EXITING.cancel();
 }
 
+/// What `getProcessExitError` adds after "Claude Code process exited with
+/// code N" when external MCP servers went in `initialize` and the CLI's
+/// stderr says it doesn't know `--await-initialize` (SDK 0.3.352).
+const AWAIT_INITIALIZE_HINT: &str = ". This SDK sends MCP servers over stdin by default \
+    (--await-initialize), which needs Claude Code 2.1.326 or newer: update the Claude Code you \
+    start, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on its \
+    command line";
+
 /// How long after the exit the SDK waits for stderr to close before it
 /// reports the exit (`vVe`). Stderr arriving later is ignored.
 const STDERR_DRAIN_GRACE: Duration = Duration::from_millis(200);
@@ -179,8 +187,88 @@ enum InitFailure {
     Aborted,
     /// Still unanswered when the aborted query's CLI exited.
     AbortedByUser,
-    Failed(String),
+    /// The error reply, the cleanup's cause, or the host's refusal of the
+    /// reply, as the SDK's `initialization` rejects with it.
+    Failed(Arc<AgentError>),
 }
+
+/// The SDK's `promptHold` (0.3.352), armed when the `initialize` request
+/// carries launch fields (`sendsLaunchFields()`: here only the external
+/// `mcpServers` of `mcpServersDelivery: "initialize"`). Until the reply has
+/// been accepted, prompts and host control requests other than
+/// `initialize` / `get_binary_version` queue up instead of being written;
+/// they're written in order once it is, and never if it isn't (the query is
+/// then cleaned up with the reason).
+enum Hold {
+    /// No hold, or released: writes go straight out.
+    Off,
+    /// Waiting for the `initialize` reply.
+    Held(Vec<HeldWrite>),
+}
+
+/// A write queued behind the [`Hold`].
+struct HeldWrite {
+    value: Value,
+    /// A prompt: the run state is reset when it's written
+    /// (`writeStreamMessage`).
+    prompt: bool,
+    /// A control request's id: a failed write fails its waiter.
+    request_id: Option<String>,
+}
+
+/// `interrupt()`'s options (SDK 0.3.352).
+#[derive(Clone, Debug, Default)]
+pub struct InterruptOptions {
+    /// `cancel_queued: true`: cancel the async messages that would survive.
+    pub cancel_queued: bool,
+    /// `cancel_loop_wakeups: true` (CC 2.1.346): also cancel pending
+    /// self-paced `/loop` wake-ups. Only a user's Stop should set it.
+    pub cancel_loop_wakeups: bool,
+    /// `interruptedBy`: who stopped the turn, written as the control
+    /// request envelope's `interrupted_by` (beside `request`, not in it).
+    pub interrupted_by: Option<Value>,
+}
+
+/// The interrupt receipt `interrupt()` resolves with: `None` unless the
+/// reply's `still_queued` is an array (older CLIs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct InterruptReceipt {
+    /// `still_queued`'s strings.
+    pub still_queued: Vec<String>,
+    /// `cancelled`'s strings, when it's an array.
+    pub cancelled: Option<Vec<String>>,
+    /// `cancelled_loop_wakeups`, when it's a number (kept as sent).
+    pub cancelled_loop_wakeups: Option<Value>,
+}
+
+impl InterruptReceipt {
+    /// The receipt as the SDK resolves it, in its key order.
+    pub fn to_json(&self) -> Value {
+        let mut m = Map::new();
+        m.insert("still_queued".into(), json!(self.still_queued));
+        if let Some(c) = &self.cancelled {
+            m.insert("cancelled".into(), json!(c));
+        }
+        if let Some(n) = &self.cancelled_loop_wakeups {
+            m.insert("cancelled_loop_wakeups".into(), n.clone());
+        }
+        Value::Object(m)
+    }
+}
+
+/// The modes `setPermissionMode()` resolves with (`Jdt`); a reply naming
+/// another one resolves to `undefined`.
+const PERMISSION_MODES: [&str; 6] = [
+    "default",
+    "acceptEdits",
+    "bypassPermissions",
+    "plan",
+    "dontAsk",
+    "auto",
+];
+
+/// Host control requests the [`Hold`] never queues (`Vdt`).
+const NOT_HELD: [&str; 2] = ["initialize", "get_binary_version"];
 
 /// A host→CLI control request waiting for its `control_response`.
 struct Waiter {
@@ -229,6 +317,19 @@ struct Shared {
     write_failed: std::sync::atomic::AtomicBool,
     /// Tells the waiter task to terminate the child.
     kill: CancellationToken,
+    /// With `kill`: skip the close grace (`closeNow`, SDK 0.3.352): SIGTERM
+    /// at once, SIGKILL [`KILL_GRACE`] later.
+    kill_now: CancellationToken,
+    /// The SDK's `promptHold`.
+    hold: Mutex<Hold>,
+    /// `cleanupCause` of a cleanup the host started with a cause (SDK
+    /// 0.3.352: a failed `initialize` behind the hold, or a refusal): the
+    /// stream ends with it whatever the reader then ends with, and stdout
+    /// lines after it aren't yielded.
+    cleanup_cause: Mutex<Option<AgentError>>,
+    /// `initConfig.mcpServers !== undefined`: external MCP servers went in
+    /// the `initialize` request.
+    mcp_via_initialize: bool,
     stderr_tail: Mutex<String>,
     /// Cancelled once the stderr reader hits EOF.
     stderr_done: CancellationToken,
@@ -304,7 +405,7 @@ impl Query {
         if q.handle.shared.verbatim_prompts {
             msg["client_composed"] = json!(true);
         }
-        if let Err(e) = q.handle.write_json(&msg).await {
+        if let Err(e) = q.handle.write_held(msg, true, None).await {
             // The SDK aborts the query when this write fails.
             q.handle.close().await;
             return Err(e);
@@ -367,7 +468,13 @@ impl Query {
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         tracing::debug!(exe = %exe.display(), args = ?args, "Spawning Claude Code");
         let mut child: Child = cmd.spawn().map_err(|source| AgentError::Spawn {
-            message: binary::launch_error_message(&source, &exe, &program, native),
+            message: binary::launch_error_message(
+                &source,
+                &exe,
+                &program,
+                native,
+                options.cwd.as_deref(),
+            ),
             path: program.to_string_lossy().into_owned(),
             source,
         })?;
@@ -426,6 +533,8 @@ impl Query {
         let (exit_tx, exit_rx) = watch::channel(None);
         let (init_tx, _) = watch::channel(None);
         let kill = CancellationToken::new();
+        let kill_now = CancellationToken::new();
+        let mcp_via_initialize = options.mcp_servers_via_initialize();
         let shared = Arc::new(Shared {
             stdin: tokio::sync::Mutex::new(stdin),
             pending: Mutex::new(HashMap::new()),
@@ -446,6 +555,14 @@ impl Query {
             cleaned_up: std::sync::atomic::AtomicBool::new(false),
             write_failed: std::sync::atomic::AtomicBool::new(false),
             kill: kill.clone(),
+            kill_now: kill_now.clone(),
+            hold: Mutex::new(if mcp_via_initialize {
+                Hold::Held(Vec::new())
+            } else {
+                Hold::Off
+            }),
+            cleanup_cause: Mutex::new(None),
+            mcp_via_initialize,
             stderr_tail: Mutex::new(String::new()),
             stderr_done: CancellationToken::new(),
             stderr_cutoff: std::sync::atomic::AtomicBool::new(false),
@@ -468,7 +585,7 @@ impl Query {
             let status = tokio::select! {
                 biased;
                 s = child.wait() => s,
-                _ = kill.cancelled() => close_child(&mut child, &forward).await,
+                _ = kill.cancelled() => close_child(&mut child, &forward, &kill_now).await,
             };
             let info = match status {
                 Ok(s) => exit_info(&s),
@@ -557,14 +674,15 @@ impl Query {
                     handle.end_input().await;
                     handle.shared.kill.cancel();
                     let _ = tokio::time::timeout(CLOSE_GRACE, handle.wait_exit()).await;
-                    if let Some(e) = handle.shared.thrown.lock().unwrap().take() {
-                        let _ = tx.send(Err(e));
-                    }
+                    let thrown = handle.shared.thrown.lock().unwrap().take();
+                    handle.end_stream(&tx, thrown);
                 } else if forwarded.is_cancelled() {
                     // SDK 0.3.352: the spawn's `AbortError` no longer sets
                     // the exit error, so `readMessages` goes on to
                     // `waitForExit()`, which rejects at the exit with the
-                    // exit handler's abort error.
+                    // exit handler's error: the abort's, or after a
+                    // `closeNow` the SDK's own end (`sdkEndError`), which
+                    // the refusal that caused it masks.
                     handle.wait_exit().await;
                     handle.finish_cleanup(&tx, Some(AgentError::AbortedByUser));
                 } else {
@@ -575,20 +693,39 @@ impl Query {
 
         // initialize — written now, answered asynchronously.
         let init_handle = handle.clone();
-        let (id, reply) = handle.write_control_request(init_request).await?;
+        let (id, reply) = handle.write_control_request(init_request, None).await?;
         tokio::spawn(async move {
             // Unanswered when stdout closed: `on_stdout_closed` fails the
             // waiter with the cleanup's cause, as for any request. (Deciding
             // there instead would race this task picking up a response that
             // did arrive.)
-            let res = init_handle
-                .await_reply(&id, reply)
-                .await
-                .map_err(|e| match e {
-                    AgentError::Aborted => InitFailure::Aborted,
-                    AgentError::AbortedByUser => InitFailure::AbortedByUser,
-                    e => InitFailure::Failed(e.to_string()),
-                });
+            let res = match init_handle.await_reply(&id, reply).await {
+                Ok(resp) => match init_handle.check_initialize(&resp) {
+                    Ok(()) => Ok(resp),
+                    Err(refusal) => {
+                        // `throw this.cleanup(l, {refused: true}), l`: the
+                        // cleanup runs before `initialization` rejects.
+                        init_handle.cleanup_with(refusal.duplicate(), true).await;
+                        Err(refusal)
+                    }
+                },
+                Err(e) => Err(e),
+            };
+            match &res {
+                // The hold's `then`: what was queued behind it goes out.
+                Ok(_) => init_handle.release_hold().await,
+                // Its `catch`: `cleanup(e)`, so a query whose launch fields
+                // can't be confirmed ends with why (a no-op once cleaned up).
+                Err(e) if init_handle.has_prompt_hold() => {
+                    init_handle.cleanup_with(e.duplicate(), false).await;
+                }
+                Err(_) => {}
+            }
+            let res = res.map_err(|e| match e {
+                AgentError::Aborted => InitFailure::Aborted,
+                AgentError::AbortedByUser => InitFailure::AbortedByUser,
+                e => InitFailure::Failed(Arc::new(e)),
+            });
             if let Err(e) = &res {
                 tracing::warn!("initialize failed: {e:?}");
             }
@@ -722,14 +859,17 @@ pub fn close_leaked_fds() -> std::io::Result<()> {
 /// same tick); one SIGTERM here. On Windows the SDK sends no SIGTERM and
 /// forwards the abort with the kill. Once the host is exiting
 /// ([`begin_exit`]), the grace is cut short and SIGKILL follows
-/// [`EXIT_KILL_GRACE`] after the SIGTERM, or after the exit began.
+/// [`EXIT_KILL_GRACE`] after the SIGTERM, or after the exit began. `now`
+/// (the SDK's `closeNow`, on its next tick) skips the grace too.
 async fn close_child(
     child: &mut Child,
     forward: &CancellationToken,
+    now: &CancellationToken,
 ) -> std::io::Result<std::process::ExitStatus> {
     tokio::select! {
         biased;
         s = child.wait() => return s,
+        _ = now.cancelled() => {}
         _ = EXITING.cancelled() => {}
         _ = tokio::time::sleep(CLOSE_GRACE) => {}
     }
@@ -813,6 +953,15 @@ impl QueryHandle {
     /// error either (Node reports it as a later stdin `error` event): a
     /// request then waits for the cleanup to fail it with the exit's cause.
     pub async fn write_json(&self, v: &Value) -> Result<(), AgentError> {
+        self.check_writable()?;
+        let mut guard = self.shared.stdin.lock().await;
+        self.write_line(&mut guard, v).await
+    }
+
+    /// `ProcessTransport.write`'s checks: aborted → [`AgentError::Aborted`];
+    /// the CLI exited, a write failed or the reader ended →
+    /// [`AgentError::Closed`].
+    fn check_writable(&self) -> Result<(), AgentError> {
         if self.shared.aborted.is_cancelled() {
             return Err(AgentError::Aborted);
         }
@@ -822,11 +971,20 @@ impl QueryHandle {
         {
             return Err(AgentError::Closed);
         }
+        Ok(())
+    }
+
+    /// The write itself, with stdin already locked (after
+    /// [`Self::check_writable`]).
+    async fn write_line(
+        &self,
+        guard: &mut Option<ChildStdin>,
+        v: &Value,
+    ) -> Result<(), AgentError> {
         // `ProcessTransport.write(JSON.stringify(message) + "\n")`: JS number
         // text (`0.000001`, not serde's `1e-6`) and integer-like keys first.
         let mut line = js::stringify(v);
         line.push('\n');
-        let mut guard = self.shared.stdin.lock().await;
         let Some(stdin) = guard.as_mut() else {
             tracing::debug!("dropping write to ended stdin");
             return Ok(());
@@ -847,20 +1005,162 @@ impl QueryHandle {
     /// Like each message of the SDK's `streamInput`, it starts a new run
     /// and, under `verbatim_prompts`, gets `client_composed: true`.
     pub async fn send_user_message(&self, msg: &Value) -> Result<(), AgentError> {
-        {
-            let mut run = self.shared.run.lock().unwrap();
-            run.run_ended = false;
-            run.result_received = false;
-            run.ceiling_gen += 1;
-        }
         if self.shared.verbatim_prompts
             && let Value::Object(m) = msg
         {
             let mut m = m.clone();
             m.insert("client_composed".into(), json!(true));
-            return self.write_json(&Value::Object(m)).await;
+            return self.write_held(Value::Object(m), true, None).await;
         }
-        self.write_json(msg).await
+        self.write_held(msg.clone(), true, None).await
+    }
+
+    /// `writeStreamMessage`'s bookkeeping: a prompt starts a new run.
+    fn start_run(&self) {
+        let mut run = self.shared.run.lock().unwrap();
+        run.run_ended = false;
+        run.result_received = false;
+        run.ceiling_gen += 1;
+    }
+
+    /// A write the SDK puts behind its `promptHold` (a prompt, or a host
+    /// control request other than [`NOT_HELD`]): queued while the
+    /// [`Hold`] is on (and `Ok`), else written now.
+    async fn write_held(
+        &self,
+        value: Value,
+        prompt: bool,
+        request_id: Option<String>,
+    ) -> Result<(), AgentError> {
+        if let Hold::Held(queue) = &mut *self.shared.hold.lock().unwrap() {
+            queue.push(HeldWrite {
+                value,
+                prompt,
+                request_id,
+            });
+            return Ok(());
+        }
+        if prompt {
+            self.start_run();
+        }
+        self.write_json(&value).await
+    }
+
+    /// The hold's `then` (`writeBehindPromptHold`): the queued writes go
+    /// out in order, ahead of any write made from here on (stdin stays
+    /// locked until they're out). Each is skipped once the query is cleaned
+    /// up or aborted; a request whose write fails is rejected with the error.
+    async fn release_hold(&self) {
+        let mut stdin = self.shared.stdin.lock().await;
+        let queued = match std::mem::replace(&mut *self.shared.hold.lock().unwrap(), Hold::Off) {
+            Hold::Held(queue) => queue,
+            Hold::Off => return,
+        };
+        for w in queued {
+            if self.shared.cleaned_up.load(Ordering::Acquire) || self.shared.aborted.is_cancelled()
+            {
+                continue;
+            }
+            if w.prompt {
+                self.start_run();
+            }
+            let written = match self.check_writable() {
+                Ok(()) => self.write_line(&mut stdin, &w.value).await,
+                Err(e) => Err(e),
+            };
+            if let Err(e) = written
+                && let Some(id) = w.request_id
+                && let Some(waiter) = self.shared.pending.lock().unwrap().remove(&id)
+            {
+                let _ = waiter.tx.send(Err(e));
+            }
+        }
+    }
+
+    /// The query has the SDK's `promptHold` (see [`Hold`]).
+    fn has_prompt_hold(&self) -> bool {
+        self.shared.mcp_via_initialize
+    }
+
+    /// `initialize()`'s checks of a successful reply that Rust models: with
+    /// external MCP servers in the request, `mcp_servers_applied` must be a
+    /// boolean (SDK 0.3.333; 0.3.352's wording), else the session is
+    /// refused; `false` only warns.
+    fn check_initialize(&self, resp: &Value) -> Result<(), AgentError> {
+        if !self.shared.mcp_via_initialize {
+            return Ok(());
+        }
+        match resp.get("mcp_servers_applied") {
+            Some(Value::Bool(true)) => Ok(()),
+            Some(Value::Bool(false)) => {
+                // `process.emitWarning(…, {code: "CLAUDE_SDK_MCP_SERVERS_NOT_APPLIED"})`.
+                tracing::warn!(
+                    code = "CLAUDE_SDK_MCP_SERVERS_NOT_APPLIED",
+                    "Claude Code reported that it did not load the MCP servers sent in the \
+                     initialize request, so this session may be running without them. A cloud \
+                     session never starts them; otherwise check that no wrapper removes \
+                     --await-initialize from the launch."
+                );
+                Ok(())
+            }
+            _ => {
+                let version = match resp.get("claude_code_version") {
+                    Some(Value::String(v)) => format!(" (version {v})"),
+                    _ => String::new(),
+                };
+                Err(AgentError::Refused(format!(
+                    "This Claude Code{version} is too old to read MCP servers over stdin, which is \
+                     how this SDK sends them by default, so the session was ended and no further \
+                     prompt was sent. Update the Claude Code you start through \
+                     pathToClaudeCodeExecutable or spawnClaudeCodeProcess to 2.1.326 or newer, \
+                     stop setting those options to use the bundled one, or set \
+                     mcpServersDelivery: 'argv', which puts the servers' env and headers on \
+                     Claude Code's command line, where other users of the machine can read them."
+                )))
+            }
+        }
+    }
+
+    /// The SDK's `cleanup(cause, {refused})` started by the host (SDK
+    /// 0.3.352): a failed `initialize` behind the hold, or a refusal. Runs
+    /// once (a query the reader already cleaned up is left alone): every
+    /// waiter fails with `cause`, in-flight callbacks are aborted, the held
+    /// writes are dropped, and the stream ends with `cause` (see
+    /// [`Self::end_stream`]). The transport is closed: `refused` closes it
+    /// now (`closeNow`: stdin ended, SIGTERM on the next tick, SIGKILL 5 s
+    /// later), otherwise as `close()` does (2 s for the CLI to exit first).
+    async fn cleanup_with(&self, cause: AgentError, refused: bool) {
+        let waiters: Vec<_> = {
+            let mut pending = self.shared.pending.lock().unwrap();
+            if self.shared.cleaned_up.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            pending.drain().map(|(_, w)| w.tx).collect()
+        };
+        *self.shared.cleanup_cause.lock().unwrap() = Some(cause.duplicate());
+        *self.shared.hold.lock().unwrap() = Hold::Off;
+        self.shared.closed.cancel();
+        for w in waiters {
+            let _ = w.send(Err(cause.duplicate()));
+        }
+        if refused {
+            self.shared.kill_now.cancel();
+        }
+        self.end_input().await;
+        self.shared.kill.cancel();
+    }
+
+    /// Ends the stream with `err`, or with the cause of a cleanup the host
+    /// started (`setError`'s `this.refusal ?? this.cleanupCause ?? e`, and
+    /// no `done()` after one).
+    fn end_stream(
+        &self,
+        tx: &mpsc::UnboundedSender<Result<Value, AgentError>>,
+        err: Option<AgentError>,
+    ) {
+        if let Some(e) = self.shared.cleanup_cause.lock().unwrap().take().or(err) {
+            let _ = tx.send(Err(e));
+        }
     }
 
     /// Close stdin (no more prompts). The CLI finishes the current turn and exits.
@@ -917,7 +1217,7 @@ impl QueryHandle {
                 Some(Ok(v)) => return Ok(v),
                 Some(Err(InitFailure::Aborted)) => return Err(AgentError::Aborted),
                 Some(Err(InitFailure::AbortedByUser)) => return Err(AgentError::AbortedByUser),
-                Some(Err(InitFailure::Failed(e))) => return Err(AgentError::ControlError(e)),
+                Some(Err(InitFailure::Failed(e))) => return Err(e.duplicate()),
                 None => {}
             }
             if rx.changed().await.is_err() {
@@ -931,13 +1231,17 @@ impl QueryHandle {
     /// ([`AgentError::QueryClosed`]); a request still waiting then gets the
     /// cleanup's cause (the exit's error), or `QueryClosed` without one.
     pub async fn request(&self, body: Value) -> Result<Value, AgentError> {
-        let (id, rx) = self.write_control_request(body).await?;
+        let (id, rx) = self.write_control_request(body, None).await?;
         self.await_reply(&id, rx).await
     }
 
+    /// `request(body, opts, interruptedBy)`: `interrupted_by` goes in the
+    /// envelope after `request` (SDK 0.3.352). Held behind the [`Hold`]
+    /// unless the subtype is one of [`NOT_HELD`].
     async fn write_control_request(
         &self,
         body: Value,
+        interrupted_by: Option<Value>,
     ) -> Result<(String, oneshot::Receiver<ControlReply>), AgentError> {
         let n = self.shared.next_id.fetch_add(1, Ordering::Relaxed);
         let id = format!(
@@ -953,8 +1257,20 @@ impl QueryHandle {
             }
             pending.insert(id.clone(), Waiter { tx, initialize });
         }
-        let msg = json!({"request_id": id, "type": "control_request", "request": body});
-        if let Err(e) = self.write_json(&msg).await {
+        let held = !body
+            .get("subtype")
+            .and_then(Value::as_str)
+            .is_some_and(|s| NOT_HELD.contains(&s));
+        let mut msg = json!({"request_id": id, "type": "control_request", "request": body});
+        if let Some(by) = interrupted_by {
+            msg["interrupted_by"] = by;
+        }
+        let written = if held {
+            self.write_held(msg, false, Some(id.clone())).await
+        } else {
+            self.write_json(&msg).await
+        };
+        if let Err(e) = written {
             self.shared.pending.lock().unwrap().remove(&id);
             return Err(e);
         }
@@ -979,23 +1295,70 @@ impl QueryHandle {
 
     // ---- typed control requests (names follow the TS Query methods) ----
 
-    /// Returns the ids of queued prompts that are still pending.
+    /// A plain `interrupt()`: the ids of queued prompts that are still
+    /// pending (none when the CLI sent no receipt).
     pub async fn interrupt(&self) -> Result<Vec<String>, AgentError> {
-        let r = self.request(json!({"subtype": "interrupt"})).await?;
-        Ok(r.get("still_queued")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect()
-            })
+        Ok(self
+            .interrupt_with(&InterruptOptions::default())
+            .await?
+            .map(|r| r.still_queued)
             .unwrap_or_default())
     }
 
-    pub async fn set_permission_mode(&self, mode: &str) -> Result<(), AgentError> {
-        self.request(json!({"subtype": "set_permission_mode", "mode": mode}))
-            .await
-            .map(|_| ())
+    /// `interrupt(opts)` (SDK 0.3.352): `{subtype: "interrupt",
+    /// cancel_queued?, cancel_loop_wakeups?}`, with `interrupted_by` on the
+    /// envelope. The receipt is `None` unless the reply's `still_queued` is
+    /// an array; non-strings are dropped from its lists.
+    pub async fn interrupt_with(
+        &self,
+        opts: &InterruptOptions,
+    ) -> Result<Option<InterruptReceipt>, AgentError> {
+        let mut body = Map::new();
+        body.insert("subtype".into(), json!("interrupt"));
+        if opts.cancel_queued {
+            body.insert("cancel_queued".into(), json!(true));
+        }
+        if opts.cancel_loop_wakeups {
+            body.insert("cancel_loop_wakeups".into(), json!(true));
+        }
+        let (id, rx) = self
+            .write_control_request(Value::Object(body), opts.interrupted_by.clone())
+            .await?;
+        let r = self.await_reply(&id, rx).await?;
+        let strings = |a: &Vec<Value>| -> Vec<String> {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        };
+        let Some(Value::Array(still)) = r.get("still_queued") else {
+            return Ok(None);
+        };
+        Ok(Some(InterruptReceipt {
+            still_queued: strings(still),
+            cancelled: r.get("cancelled").and_then(Value::as_array).map(strings),
+            cancelled_loop_wakeups: r
+                .get("cancelled_loop_wakeups")
+                .filter(|n| n.is_number())
+                .cloned(),
+        }))
+    }
+
+    /// `setPermissionMode(mode)` (SDK 0.3.332+): the mode now in effect,
+    /// which is not always the one asked for. `None` when the answer names
+    /// no mode, or one outside `PermissionMode` (`"manual"` reads as
+    /// `"default"`); the argument is then only a best guess. A refused mode
+    /// is an `Err` (the CLI's error reply).
+    pub async fn set_permission_mode(&self, mode: &str) -> Result<Option<String>, AgentError> {
+        let r = self
+            .request(json!({"subtype": "set_permission_mode", "mode": mode}))
+            .await?;
+        let named = match r.get("mode").and_then(Value::as_str) {
+            Some("manual") => Some("default"),
+            other => other,
+        };
+        Ok(named
+            .filter(|m| PERMISSION_MODES.contains(m))
+            .map(str::to_owned))
     }
 
     pub async fn set_model(&self, model: Option<&str>) -> Result<(), AgentError> {
@@ -1341,12 +1704,16 @@ impl QueryHandle {
                 let reply = if resp.get("subtype").and_then(Value::as_str) == Some("success") {
                     Ok(resp.get("response").cloned().unwrap_or_else(|| json!({})))
                 } else {
-                    Err(AgentError::ControlError(
-                        resp.get("error")
+                    // `Object.assign(Error(error), {errorCode}, refusalCause && {refusalCause})`.
+                    Err(AgentError::ControlError {
+                        message: resp
+                            .get("error")
                             .and_then(Value::as_str)
                             .unwrap_or("control request failed")
                             .to_owned(),
-                    ))
+                        error_code: crate::error::reply_code(resp.get("error_code")),
+                        refusal_cause: crate::error::reply_code(resp.get("refusal_cause")),
+                    })
                 };
                 // `request()`'s handler settles the waiter, then (error
                 // replies too) redelivers the prompts an `initialize` reply
@@ -1390,7 +1757,8 @@ impl QueryHandle {
             Some("keep_alive") | Some("transcript_mirror") => true,
             _ => match self.read_message(&v) {
                 Ok(keep) => {
-                    if keep {
+                    // After a cleanup with a cause the stream has ended.
+                    if keep && self.shared.cleanup_cause.lock().unwrap().is_none() {
                         let _ = tx.send(Ok(v));
                     }
                     true
@@ -1907,9 +2275,7 @@ impl QueryHandle {
         for (_, tok) in self.shared.inflight.lock().unwrap().values() {
             tok.cancel();
         }
-        if let Some(e) = err {
-            let _ = tx.send(Err(e));
-        }
+        self.end_stream(tx, err);
         self.shared.closed.cancel();
     }
 
@@ -1926,11 +2292,26 @@ impl QueryHandle {
         // hold the pipe open).
         let _ = tokio::time::timeout(STDERR_DRAIN_GRACE, self.shared.stderr_done.cancelled()).await;
         self.shared.stderr_cutoff.store(true, Ordering::Release);
-        let stderr = AgentError::stderr_suffix(&stream::format_stderr_tail(&self.stderr_tail()));
+        let raw_tail = self.stderr_tail();
+        let stderr = AgentError::stderr_suffix(&stream::format_stderr_tail(&raw_tail));
         let err = match (read_error, info) {
             (Some(e), _) => AgentError::Io(e),
             (None, ExitInfo::Code(0) | ExitInfo::Unknown) => return None,
-            (None, ExitInfo::Code(code)) => AgentError::ProcessExited { code, stderr },
+            (None, ExitInfo::Code(code)) => {
+                // SDK 0.3.352: a CLI too old for `--await-initialize` says
+                // why before the tail.
+                let hint = if self.shared.mcp_via_initialize
+                    && raw_tail.contains("unknown option '--await-initialize'")
+                {
+                    AWAIT_INITIALIZE_HINT
+                } else {
+                    ""
+                };
+                AgentError::ProcessExited {
+                    code,
+                    stderr: format!("{hint}{stderr}"),
+                }
+            }
             // Node has no name for it, so it reports exit code 0.
             (None, ExitInfo::Signal(signal)) if crate::signal_name(signal).is_none() => {
                 return None;
@@ -2013,10 +2394,25 @@ impl From<&str> for ReplyError {
     }
 }
 
+/// The fields `processPendingPermissionRequests` clears off a redelivered
+/// `can_use_tool` (`{...request, server_policy_ask_only: undefined, ...}`):
+/// a replayed prompt is no longer the live call those flags described.
+/// 0.3.312 cleared `server_policy_ask_only`; 0.3.352 the rest.
+const REDELIVERY_CLEARED: [&str; 8] = [
+    "server_policy_ask_only",
+    "plan_floor_ask_only",
+    "org_ceiling_ask_only",
+    "checked_call_ask_only",
+    "ask_only_false_cause",
+    "no_sandbox",
+    "turn_in_own_words",
+    "call_token",
+];
+
 /// The prompts an `initialize` reply asks the host to redeliver, in the
 /// SDK's order: `pending_permission_requests`' `can_use_tool`s (each with
-/// `server_policy_ask_only` cleared: `{...request, server_policy_ask_only:
-/// undefined}`), then `pending_user_dialog_requests`' `request_user_dialog`s.
+/// [`REDELIVERY_CLEARED`] cleared), then `pending_user_dialog_requests`'
+/// `request_user_dialog`s.
 /// A falsy list is skipped, and so is an entry whose `request` has another
 /// subtype or isn't an object.
 ///
@@ -2059,7 +2455,9 @@ fn pending_prompts(resp: &Value) -> (Vec<Value>, Option<String>) {
             if subtype == "can_use_tool"
                 && let Some(Value::Object(r)) = entry.get_mut("request")
             {
-                r.shift_remove("server_policy_ask_only");
+                for key in REDELIVERY_CLEARED {
+                    r.shift_remove(key);
+                }
             }
             out.push(entry);
         }
@@ -2070,6 +2468,48 @@ fn pending_prompts(resp: &Value) -> (Vec<Value>, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redelivered_permission_requests_drop_the_cleared_fields() {
+        // `processPendingPermissionRequests` sets these 8 to `undefined`
+        // (SDK 0.3.352); `org_ceiling_ask_only` and `call_token` never reach
+        // the ctx, so only this sees them go. The rest stays, in order.
+        let mut request = Map::new();
+        request.insert("subtype".into(), json!("can_use_tool"));
+        request.insert("tool_name".into(), json!("Bash"));
+        // Spelled out, so the test doesn't just read back the constant.
+        for key in [
+            "server_policy_ask_only",
+            "plan_floor_ask_only",
+            "org_ceiling_ask_only",
+            "checked_call_ask_only",
+            "ask_only_false_cause",
+            "no_sandbox",
+            "turn_in_own_words",
+            "call_token",
+        ] {
+            request.insert(key.into(), json!(true));
+        }
+        request.insert("non_blocking".into(), json!(true));
+        request.insert("server_prompt".into(), json!("x"));
+        let resp = json!({
+            "pending_permission_requests": [{"request_id": "p1", "request": request}],
+            "pending_user_dialog_requests": [
+                {"request_id": "d1", "request": {"subtype": "request_user_dialog", "call_token": "t"}}
+            ],
+        });
+        let (out, threw) = pending_prompts(&resp);
+        assert_eq!(threw, None);
+        assert_eq!(
+            serde_json::to_string(&out).unwrap(),
+            serde_json::to_string(&json!([
+                {"request_id": "p1", "request": {"subtype": "can_use_tool", "tool_name": "Bash",
+                    "non_blocking": true, "server_prompt": "x"}},
+                {"request_id": "d1", "request": {"subtype": "request_user_dialog", "call_token": "t"}},
+            ]))
+            .unwrap()
+        );
+    }
 
     fn text(v: Value) -> Option<Value> {
         result_error_text(&v)

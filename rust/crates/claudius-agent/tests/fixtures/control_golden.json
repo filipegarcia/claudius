@@ -125,6 +125,115 @@
       {
         "$send": {
           "subtype": "can_use_tool",
+          "tool_name": "Bash",
+          "input": {
+            "command": "rm x"
+          },
+          "tool_use_id": "toolu_352",
+          "server_policy_ask_only": true,
+          "plan_floor_ask_only": true,
+          "checked_call_ask_only": false,
+          "ask_only_false_cause": "plan_floor",
+          "turn_in_own_words": true,
+          "non_blocking": true,
+          "auto_mode_unchecked": true,
+          "managed_rules_only": true,
+          "no_sandbox": true,
+          "protected_file": "/etc/hosts",
+          "link_outside": {
+            "path": "/w/link",
+            "landing": "/outside",
+            "extra": 1
+          },
+          "command_reason": "deletes files",
+          "ask_rule_source": "policySettings",
+          "tool_warning": "careful",
+          "org_ceiling_ask_only": true,
+          "call_token": "tok_1"
+        }
+      },
+      {
+        "$send": {
+          "subtype": "can_use_tool",
+          "tool_name": "Bash",
+          "input": {},
+          "plan_floor_ask_only": "true",
+          "checked_call_ask_only": 1,
+          "ask_only_false_cause": 5,
+          "turn_in_own_words": true,
+          "non_blocking": "true",
+          "auto_mode_unchecked": false,
+          "managed_rules_only": 1,
+          "no_sandbox": false,
+          "protected_file": null,
+          "link_outside": {
+            "path": "/w/link"
+          },
+          "command_reason": [
+            "x"
+          ],
+          "ask_rule_source": {},
+          "tool_warning": 0
+        }
+      },
+      {
+        "$send": {
+          "subtype": "can_use_tool",
+          "tool_name": "Bash",
+          "input": {},
+          "server_policy_ask_only": false,
+          "turn_in_own_words": true,
+          "non_blocking": false,
+          "managed_rules_only": "yes",
+          "no_sandbox": 1,
+          "link_outside": {
+            "path": 1,
+            "landing": "/b"
+          },
+          "protected_file": "",
+          "command_reason": "",
+          "ask_rule_source": "",
+          "tool_warning": "",
+          "plan_floor_ask_only": false,
+          "checked_call_ask_only": true,
+          "ask_only_false_cause": ""
+        }
+      },
+      {
+        "$send": {
+          "subtype": "can_use_tool",
+          "tool_name": "Bash",
+          "input": {},
+          "server_policy_ask_only": true,
+          "turn_in_own_words": "yes",
+          "link_outside": "x"
+        }
+      },
+      {
+        "$send": {
+          "subtype": "can_use_tool",
+          "tool_name": "Bash",
+          "input": {},
+          "server_policy_ask_only": true,
+          "turn_in_own_words": 1,
+          "link_outside": [
+            "/a",
+            "/b"
+          ]
+        }
+      },
+      {
+        "$send": {
+          "subtype": "can_use_tool",
+          "tool_name": "Bash",
+          "input": {},
+          "link_outside": null,
+          "plan_floor_ask_only": null
+        }
+      },
+      {
+        "$send": {
+          "subtype": "can_use_tool",
           "tool_name": "Read",
           "input": {
             "file_path": "/a"
@@ -888,80 +997,86 @@
     "can_use_tool_odd_types": "cli_0_s2",
     "can_use_tool_odd_shapes": "cli_0_s3",
     "can_use_tool_null_rule_fields": "cli_0_s4",
-    "can_use_tool_minimal": "cli_0_s5",
-    "can_use_tool_deny": "cli_0_s6",
-    "can_use_tool_always": "cli_0_s7",
-    "can_use_tool_silent": "cli_0_s8",
-    "hook_callback": "cli_0_s9",
-    "hook_callback_no_tool_use_id": "cli_0_s10",
-    "hook_callback_unknown_id": "cli_0_s11",
-    "hook_callback_numeric_id": "cli_0_s12",
-    "hook_callback_missing_id": "cli_0_s13",
-    "mcp_initialize": "cli_0_s14",
-    "mcp_tools_list": "cli_0_s15",
-    "mcp_tools_call": "cli_0_s16",
-    "mcp_tools_call_string_id": "cli_0_s17",
-    "mcp_ping": "cli_0_s18",
-    "mcp_unknown_method": "cli_0_s19",
-    "mcp_notification": "cli_0_s20",
-    "mcp_null_id": "cli_0_s21",
-    "mcp_response_shaped": "cli_0_s22",
-    "mcp_numeric_method": "cli_0_s23",
-    "mcp_no_jsonrpc": "cli_0_s24",
-    "mcp_tools_call_unknown_tool": "cli_0_s25",
-    "mcp_initialize_old_version": "cli_0_s26",
-    "mcp_initialize_unsupported_version": "cli_0_s27",
-    "mcp_initialize_no_params": "cli_0_s28",
-    "mcp_tools_call_bad_args": "cli_0_s29",
-    "mcp_tools_call_no_args": "cli_0_s30",
-    "mcp_tools_call_no_name": "cli_0_s31",
-    "mcp_float_id": "cli_0_s32",
-    "mcp_bool_id": "cli_0_s33",
-    "mcp_unsafe_id": "cli_0_s34",
-    "mcp_max_safe_id": "cli_0_s35",
-    "mcp_negative_id": "cli_0_s36",
-    "mcp_extra_key": "cli_0_s37",
-    "mcp_null_params": "cli_0_s38",
-    "mcp_string_params": "cli_0_s39",
-    "mcp_bad_progress_token": "cli_0_s40",
-    "mcp_bad_related_task": "cli_0_s41",
-    "mcp_ping_with_meta": "cli_0_s42",
-    "mcp_wrong_jsonrpc": "cli_0_s43",
-    "mcp_array_message": "cli_0_s44",
-    "mcp_number_message": "cli_0_s45",
-    "mcp_null_message": "cli_0_s46",
-    "mcp_number_server_name": "cli_0_s47",
-    "mcp_missing_server_name": "cli_0_s48",
-    "mcp_unknown_server": "cli_0_s49",
-    "mcp_no_message": "cli_0_s50",
-    "mcp_string_message": "cli_0_s51",
-    "elicitation_form": "cli_0_s52",
-    "elicitation_url": "cli_0_s53",
-    "elicitation_minimal": "cli_0_s54",
-    "elicitation_silent": "cli_0_s55",
-    "request_user_dialog": "cli_0_s56",
-    "oauth_token_refresh": "cli_0_s57",
-    "host_auth_token_refresh": "cli_0_s58",
-    "remote_control_work_secret": "cli_0_s59",
-    "ui_copy": "cli_0_s60",
-    "ui_view": "cli_0_s61",
-    "ui_prompt_read": "cli_0_s62",
-    "ui_prompt_fill": "cli_0_s63",
-    "ui_prompt_paint": "cli_0_s64",
-    "ui_prompt_suggest": "cli_0_s65",
-    "ui_read_selection": "cli_0_s66",
-    "remote_tool_call": "cli_0_s67",
-    "remote_plumbing_call": "cli_0_s68",
-    "remote_tools_probe": "cli_0_s69",
-    "remote_tools_reannounce": "cli_0_s70",
-    "unknown_subtype": "cli_0_s71",
-    "missing_subtype": "cli_0_s72",
-    "number_subtype": "cli_0_s73",
-    "null_subtype": "cli_0_s74",
-    "array_subtype": "cli_0_s75",
-    "nested_array_subtype": "cli_0_s76",
-    "bool_subtype": "cli_0_s77",
-    "object_subtype": "cli_0_s78",
+    "can_use_tool_352_fields": "cli_0_s5",
+    "can_use_tool_352_odd": "cli_0_s6",
+    "can_use_tool_352_odd_2": "cli_0_s7",
+    "can_use_tool_352_odd_3": "cli_0_s8",
+    "can_use_tool_352_odd_4": "cli_0_s9",
+    "can_use_tool_352_odd_5": "cli_0_s10",
+    "can_use_tool_minimal": "cli_0_s11",
+    "can_use_tool_deny": "cli_0_s12",
+    "can_use_tool_always": "cli_0_s13",
+    "can_use_tool_silent": "cli_0_s14",
+    "hook_callback": "cli_0_s15",
+    "hook_callback_no_tool_use_id": "cli_0_s16",
+    "hook_callback_unknown_id": "cli_0_s17",
+    "hook_callback_numeric_id": "cli_0_s18",
+    "hook_callback_missing_id": "cli_0_s19",
+    "mcp_initialize": "cli_0_s20",
+    "mcp_tools_list": "cli_0_s21",
+    "mcp_tools_call": "cli_0_s22",
+    "mcp_tools_call_string_id": "cli_0_s23",
+    "mcp_ping": "cli_0_s24",
+    "mcp_unknown_method": "cli_0_s25",
+    "mcp_notification": "cli_0_s26",
+    "mcp_null_id": "cli_0_s27",
+    "mcp_response_shaped": "cli_0_s28",
+    "mcp_numeric_method": "cli_0_s29",
+    "mcp_no_jsonrpc": "cli_0_s30",
+    "mcp_tools_call_unknown_tool": "cli_0_s31",
+    "mcp_initialize_old_version": "cli_0_s32",
+    "mcp_initialize_unsupported_version": "cli_0_s33",
+    "mcp_initialize_no_params": "cli_0_s34",
+    "mcp_tools_call_bad_args": "cli_0_s35",
+    "mcp_tools_call_no_args": "cli_0_s36",
+    "mcp_tools_call_no_name": "cli_0_s37",
+    "mcp_float_id": "cli_0_s38",
+    "mcp_bool_id": "cli_0_s39",
+    "mcp_unsafe_id": "cli_0_s40",
+    "mcp_max_safe_id": "cli_0_s41",
+    "mcp_negative_id": "cli_0_s42",
+    "mcp_extra_key": "cli_0_s43",
+    "mcp_null_params": "cli_0_s44",
+    "mcp_string_params": "cli_0_s45",
+    "mcp_bad_progress_token": "cli_0_s46",
+    "mcp_bad_related_task": "cli_0_s47",
+    "mcp_ping_with_meta": "cli_0_s48",
+    "mcp_wrong_jsonrpc": "cli_0_s49",
+    "mcp_array_message": "cli_0_s50",
+    "mcp_number_message": "cli_0_s51",
+    "mcp_null_message": "cli_0_s52",
+    "mcp_number_server_name": "cli_0_s53",
+    "mcp_missing_server_name": "cli_0_s54",
+    "mcp_unknown_server": "cli_0_s55",
+    "mcp_no_message": "cli_0_s56",
+    "mcp_string_message": "cli_0_s57",
+    "elicitation_form": "cli_0_s58",
+    "elicitation_url": "cli_0_s59",
+    "elicitation_minimal": "cli_0_s60",
+    "elicitation_silent": "cli_0_s61",
+    "request_user_dialog": "cli_0_s62",
+    "oauth_token_refresh": "cli_0_s63",
+    "host_auth_token_refresh": "cli_0_s64",
+    "remote_control_work_secret": "cli_0_s65",
+    "ui_copy": "cli_0_s66",
+    "ui_view": "cli_0_s67",
+    "ui_prompt_read": "cli_0_s68",
+    "ui_prompt_fill": "cli_0_s69",
+    "ui_prompt_paint": "cli_0_s70",
+    "ui_prompt_suggest": "cli_0_s71",
+    "ui_read_selection": "cli_0_s72",
+    "remote_tool_call": "cli_0_s73",
+    "remote_plumbing_call": "cli_0_s74",
+    "remote_tools_probe": "cli_0_s75",
+    "remote_tools_reannounce": "cli_0_s76",
+    "unknown_subtype": "cli_0_s77",
+    "missing_subtype": "cli_0_s78",
+    "number_subtype": "cli_0_s79",
+    "null_subtype": "cli_0_s80",
+    "array_subtype": "cli_0_s81",
+    "nested_array_subtype": "cli_0_s82",
+    "bool_subtype": "cli_0_s83",
+    "object_subtype": "cli_0_s84",
     "missing_request": "raw_missing",
     "null_request": "raw_null"
   },
@@ -992,265 +1107,295 @@
         "request_id": "cli_0_s4",
         "error": "canUseTool callback is not provided."
       },
-      "can_use_tool_minimal": {
+      "can_use_tool_352_fields": {
         "subtype": "error",
         "request_id": "cli_0_s5",
         "error": "canUseTool callback is not provided."
       },
-      "can_use_tool_deny": {
+      "can_use_tool_352_odd": {
         "subtype": "error",
         "request_id": "cli_0_s6",
         "error": "canUseTool callback is not provided."
       },
-      "can_use_tool_always": {
+      "can_use_tool_352_odd_2": {
         "subtype": "error",
         "request_id": "cli_0_s7",
         "error": "canUseTool callback is not provided."
       },
-      "can_use_tool_silent": {
+      "can_use_tool_352_odd_3": {
         "subtype": "error",
         "request_id": "cli_0_s8",
         "error": "canUseTool callback is not provided."
       },
-      "hook_callback": {
+      "can_use_tool_352_odd_4": {
         "subtype": "error",
         "request_id": "cli_0_s9",
+        "error": "canUseTool callback is not provided."
+      },
+      "can_use_tool_352_odd_5": {
+        "subtype": "error",
+        "request_id": "cli_0_s10",
+        "error": "canUseTool callback is not provided."
+      },
+      "can_use_tool_minimal": {
+        "subtype": "error",
+        "request_id": "cli_0_s11",
+        "error": "canUseTool callback is not provided."
+      },
+      "can_use_tool_deny": {
+        "subtype": "error",
+        "request_id": "cli_0_s12",
+        "error": "canUseTool callback is not provided."
+      },
+      "can_use_tool_always": {
+        "subtype": "error",
+        "request_id": "cli_0_s13",
+        "error": "canUseTool callback is not provided."
+      },
+      "can_use_tool_silent": {
+        "subtype": "error",
+        "request_id": "cli_0_s14",
+        "error": "canUseTool callback is not provided."
+      },
+      "hook_callback": {
+        "subtype": "error",
+        "request_id": "cli_0_s15",
         "error": "No hook callback found for ID: hook_0"
       },
       "hook_callback_no_tool_use_id": {
         "subtype": "error",
-        "request_id": "cli_0_s10",
+        "request_id": "cli_0_s16",
         "error": "No hook callback found for ID: hook_0"
       },
       "hook_callback_unknown_id": {
         "subtype": "error",
-        "request_id": "cli_0_s11",
+        "request_id": "cli_0_s17",
         "error": "No hook callback found for ID: hook_99"
       },
       "hook_callback_numeric_id": {
         "subtype": "error",
-        "request_id": "cli_0_s12",
+        "request_id": "cli_0_s18",
         "error": "No hook callback found for ID: 0"
       },
       "hook_callback_missing_id": {
         "subtype": "error",
-        "request_id": "cli_0_s13",
+        "request_id": "cli_0_s19",
         "error": "No hook callback found for ID: undefined"
       },
       "mcp_initialize": {
         "subtype": "error",
-        "request_id": "cli_0_s14",
+        "request_id": "cli_0_s20",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_tools_list": {
         "subtype": "error",
-        "request_id": "cli_0_s15",
+        "request_id": "cli_0_s21",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_tools_call": {
         "subtype": "error",
-        "request_id": "cli_0_s16",
+        "request_id": "cli_0_s22",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_tools_call_string_id": {
         "subtype": "error",
-        "request_id": "cli_0_s17",
+        "request_id": "cli_0_s23",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_ping": {
         "subtype": "error",
-        "request_id": "cli_0_s18",
+        "request_id": "cli_0_s24",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_unknown_method": {
         "subtype": "error",
-        "request_id": "cli_0_s19",
+        "request_id": "cli_0_s25",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_notification": {
         "subtype": "error",
-        "request_id": "cli_0_s20",
+        "request_id": "cli_0_s26",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_null_id": {
         "subtype": "error",
-        "request_id": "cli_0_s21",
+        "request_id": "cli_0_s27",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_response_shaped": {
         "subtype": "error",
-        "request_id": "cli_0_s22",
+        "request_id": "cli_0_s28",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_numeric_method": {
         "subtype": "error",
-        "request_id": "cli_0_s23",
+        "request_id": "cli_0_s29",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_no_jsonrpc": {
         "subtype": "error",
-        "request_id": "cli_0_s24",
+        "request_id": "cli_0_s30",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_tools_call_unknown_tool": {
         "subtype": "error",
-        "request_id": "cli_0_s25",
+        "request_id": "cli_0_s31",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_initialize_old_version": {
         "subtype": "error",
-        "request_id": "cli_0_s26",
+        "request_id": "cli_0_s32",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_initialize_unsupported_version": {
         "subtype": "error",
-        "request_id": "cli_0_s27",
+        "request_id": "cli_0_s33",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_initialize_no_params": {
         "subtype": "error",
-        "request_id": "cli_0_s28",
+        "request_id": "cli_0_s34",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_tools_call_bad_args": {
         "subtype": "error",
-        "request_id": "cli_0_s29",
+        "request_id": "cli_0_s35",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_tools_call_no_args": {
         "subtype": "error",
-        "request_id": "cli_0_s30",
+        "request_id": "cli_0_s36",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_tools_call_no_name": {
         "subtype": "error",
-        "request_id": "cli_0_s31",
+        "request_id": "cli_0_s37",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_float_id": {
         "subtype": "error",
-        "request_id": "cli_0_s32",
+        "request_id": "cli_0_s38",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_bool_id": {
         "subtype": "error",
-        "request_id": "cli_0_s33",
+        "request_id": "cli_0_s39",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_unsafe_id": {
         "subtype": "error",
-        "request_id": "cli_0_s34",
+        "request_id": "cli_0_s40",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_max_safe_id": {
         "subtype": "error",
-        "request_id": "cli_0_s35",
+        "request_id": "cli_0_s41",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_negative_id": {
         "subtype": "error",
-        "request_id": "cli_0_s36",
+        "request_id": "cli_0_s42",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_extra_key": {
         "subtype": "error",
-        "request_id": "cli_0_s37",
+        "request_id": "cli_0_s43",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_null_params": {
         "subtype": "error",
-        "request_id": "cli_0_s38",
+        "request_id": "cli_0_s44",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_string_params": {
         "subtype": "error",
-        "request_id": "cli_0_s39",
+        "request_id": "cli_0_s45",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_bad_progress_token": {
         "subtype": "error",
-        "request_id": "cli_0_s40",
+        "request_id": "cli_0_s46",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_bad_related_task": {
         "subtype": "error",
-        "request_id": "cli_0_s41",
+        "request_id": "cli_0_s47",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_ping_with_meta": {
         "subtype": "error",
-        "request_id": "cli_0_s42",
+        "request_id": "cli_0_s48",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_wrong_jsonrpc": {
         "subtype": "error",
-        "request_id": "cli_0_s43",
+        "request_id": "cli_0_s49",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_array_message": {
         "subtype": "error",
-        "request_id": "cli_0_s44",
+        "request_id": "cli_0_s50",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_number_message": {
         "subtype": "error",
-        "request_id": "cli_0_s45",
+        "request_id": "cli_0_s51",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_null_message": {
         "subtype": "error",
-        "request_id": "cli_0_s46",
+        "request_id": "cli_0_s52",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_number_server_name": {
         "subtype": "error",
-        "request_id": "cli_0_s47",
+        "request_id": "cli_0_s53",
         "error": "SDK MCP server not found: 5"
       },
       "mcp_missing_server_name": {
         "subtype": "error",
-        "request_id": "cli_0_s48",
+        "request_id": "cli_0_s54",
         "error": "SDK MCP server not found: undefined"
       },
       "mcp_unknown_server": {
         "subtype": "error",
-        "request_id": "cli_0_s49",
+        "request_id": "cli_0_s55",
         "error": "SDK MCP server not found: nope"
       },
       "mcp_no_message": {
         "subtype": "error",
-        "request_id": "cli_0_s50",
+        "request_id": "cli_0_s56",
         "error": "SDK MCP server not found: srv"
       },
       "mcp_string_message": {
         "subtype": "error",
-        "request_id": "cli_0_s51",
+        "request_id": "cli_0_s57",
         "error": "SDK MCP server not found: srv"
       },
       "elicitation_form": {
         "subtype": "success",
-        "request_id": "cli_0_s52",
+        "request_id": "cli_0_s58",
         "response": {
           "action": "decline"
         }
       },
       "elicitation_url": {
         "subtype": "success",
-        "request_id": "cli_0_s53",
+        "request_id": "cli_0_s59",
         "response": {
           "action": "decline"
         }
       },
       "elicitation_minimal": {
         "subtype": "success",
-        "request_id": "cli_0_s54",
+        "request_id": "cli_0_s60",
         "response": {
           "action": "decline"
         }
       },
       "elicitation_silent": {
         "subtype": "success",
-        "request_id": "cli_0_s55",
+        "request_id": "cli_0_s61",
         "response": {
           "action": "decline"
         }
@@ -1258,58 +1403,58 @@
       "request_user_dialog": null,
       "oauth_token_refresh": {
         "subtype": "error",
-        "request_id": "cli_0_s57",
+        "request_id": "cli_0_s63",
         "error": "getOAuthToken callback is not provided."
       },
       "host_auth_token_refresh": {
         "subtype": "error",
-        "request_id": "cli_0_s58",
+        "request_id": "cli_0_s64",
         "error": "getHostAuthToken callback is not provided."
       },
       "remote_control_work_secret": {
         "subtype": "error",
-        "request_id": "cli_0_s59",
+        "request_id": "cli_0_s65",
         "error": "refreshWorkSecret callback is not provided."
       },
       "ui_copy": {
         "subtype": "error",
-        "request_id": "cli_0_s60",
+        "request_id": "cli_0_s66",
         "error": "Unsupported control request subtype: ui_copy",
         "error_code": "unsupported_request"
       },
       "ui_view": {
         "subtype": "error",
-        "request_id": "cli_0_s61",
+        "request_id": "cli_0_s67",
         "error": "Unsupported control request subtype: ui_view",
         "error_code": "unsupported_request"
       },
       "ui_prompt_read": {
         "subtype": "error",
-        "request_id": "cli_0_s62",
+        "request_id": "cli_0_s68",
         "error": "Unsupported control request subtype: ui_prompt_read",
         "error_code": "unsupported_request"
       },
       "ui_prompt_fill": {
         "subtype": "error",
-        "request_id": "cli_0_s63",
+        "request_id": "cli_0_s69",
         "error": "Unsupported control request subtype: ui_prompt_fill",
         "error_code": "unsupported_request"
       },
       "ui_prompt_paint": {
         "subtype": "error",
-        "request_id": "cli_0_s64",
+        "request_id": "cli_0_s70",
         "error": "Unsupported control request subtype: ui_prompt_paint",
         "error_code": "unsupported_request"
       },
       "ui_prompt_suggest": {
         "subtype": "error",
-        "request_id": "cli_0_s65",
+        "request_id": "cli_0_s71",
         "error": "Unsupported control request subtype: ui_prompt_suggest",
         "error_code": "unsupported_request"
       },
       "ui_read_selection": {
         "subtype": "error",
-        "request_id": "cli_0_s66",
+        "request_id": "cli_0_s72",
         "error": "Unsupported control request subtype: ui_read_selection",
         "error_code": "unsupported_request"
       },
@@ -1319,49 +1464,49 @@
       "remote_tools_reannounce": null,
       "unknown_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s71",
+        "request_id": "cli_0_s77",
         "error": "Unsupported control request subtype: zz_unknown",
         "error_code": "unsupported_request"
       },
       "missing_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s72",
+        "request_id": "cli_0_s78",
         "error": "Unsupported control request subtype: undefined",
         "error_code": "unsupported_request"
       },
       "number_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s73",
+        "request_id": "cli_0_s79",
         "error": "Unsupported control request subtype: 7",
         "error_code": "unsupported_request"
       },
       "null_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s74",
+        "request_id": "cli_0_s80",
         "error": "Unsupported control request subtype: null",
         "error_code": "unsupported_request"
       },
       "array_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s75",
+        "request_id": "cli_0_s81",
         "error": "Unsupported control request subtype: can_use_tool,2",
         "error_code": "unsupported_request"
       },
       "nested_array_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s76",
+        "request_id": "cli_0_s82",
         "error": "Unsupported control request subtype: a,,1,,[object Object],1.5",
         "error_code": "unsupported_request"
       },
       "bool_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s77",
+        "request_id": "cli_0_s83",
         "error": "Unsupported control request subtype: false",
         "error_code": "unsupported_request"
       },
       "object_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s78",
+        "request_id": "cli_0_s84",
         "error": "Unsupported control request subtype: [object Object]",
         "error_code": "unsupported_request"
       },
@@ -1510,9 +1655,125 @@
           }
         }
       },
-      "can_use_tool_minimal": {
+      "can_use_tool_352_fields": {
         "subtype": "success",
         "request_id": "cli_0_s5",
+        "response": {
+          "behavior": "allow",
+          "updatedInput": {
+            "input": {
+              "command": "rm x"
+            },
+            "ctx": {
+              "serverPolicyAskOnly": true,
+              "planFloorAskOnly": true,
+              "checkedCallAskOnly": false,
+              "askOnlyFalseCause": "plan_floor",
+              "turnInOwnWords": true,
+              "nonBlocking": true,
+              "autoModeUnchecked": true,
+              "managedRulesOnly": true,
+              "noSandbox": true,
+              "protectedFile": "/etc/hosts",
+              "linkOutside": {
+                "path": "/w/link",
+                "landing": "/outside",
+                "extra": 1
+              },
+              "commandReason": "deletes files",
+              "askRuleSource": "policySettings",
+              "toolWarning": "careful",
+              "toolUseID": "toolu_352",
+              "requestId": "cli_0_s5"
+            },
+            "aborted": false
+          },
+          "toolUseID": "toolu_352"
+        }
+      },
+      "can_use_tool_352_odd": {
+        "subtype": "success",
+        "request_id": "cli_0_s6",
+        "response": {
+          "behavior": "allow",
+          "updatedInput": {
+            "input": {},
+            "ctx": {
+              "requestId": "cli_0_s6"
+            },
+            "aborted": false
+          }
+        }
+      },
+      "can_use_tool_352_odd_2": {
+        "subtype": "success",
+        "request_id": "cli_0_s7",
+        "response": {
+          "behavior": "allow",
+          "updatedInput": {
+            "input": {},
+            "ctx": {
+              "serverPolicyAskOnly": false,
+              "planFloorAskOnly": false,
+              "checkedCallAskOnly": true,
+              "askOnlyFalseCause": "",
+              "protectedFile": "",
+              "commandReason": "",
+              "askRuleSource": "",
+              "toolWarning": "",
+              "requestId": "cli_0_s7"
+            },
+            "aborted": false
+          }
+        }
+      },
+      "can_use_tool_352_odd_3": {
+        "subtype": "success",
+        "request_id": "cli_0_s8",
+        "response": {
+          "behavior": "allow",
+          "updatedInput": {
+            "input": {},
+            "ctx": {
+              "serverPolicyAskOnly": true,
+              "requestId": "cli_0_s8"
+            },
+            "aborted": false
+          }
+        }
+      },
+      "can_use_tool_352_odd_4": {
+        "subtype": "success",
+        "request_id": "cli_0_s9",
+        "response": {
+          "behavior": "allow",
+          "updatedInput": {
+            "input": {},
+            "ctx": {
+              "serverPolicyAskOnly": true,
+              "requestId": "cli_0_s9"
+            },
+            "aborted": false
+          }
+        }
+      },
+      "can_use_tool_352_odd_5": {
+        "subtype": "success",
+        "request_id": "cli_0_s10",
+        "response": {
+          "behavior": "allow",
+          "updatedInput": {
+            "input": {},
+            "ctx": {
+              "requestId": "cli_0_s10"
+            },
+            "aborted": false
+          }
+        }
+      },
+      "can_use_tool_minimal": {
+        "subtype": "success",
+        "request_id": "cli_0_s11",
         "response": {
           "behavior": "allow",
           "updatedInput": {
@@ -1520,7 +1781,7 @@
               "file_path": "/a"
             },
             "ctx": {
-              "requestId": "cli_0_s5"
+              "requestId": "cli_0_s11"
             },
             "aborted": false
           }
@@ -1528,7 +1789,7 @@
       },
       "can_use_tool_deny": {
         "subtype": "success",
-        "request_id": "cli_0_s6",
+        "request_id": "cli_0_s12",
         "response": {
           "behavior": "deny",
           "message": "no toolu_3",
@@ -1538,7 +1799,7 @@
       },
       "can_use_tool_always": {
         "subtype": "success",
-        "request_id": "cli_0_s7",
+        "request_id": "cli_0_s13",
         "response": {
           "behavior": "allow",
           "updatedInput": {
@@ -1563,7 +1824,7 @@
       "can_use_tool_silent": null,
       "hook_callback": {
         "subtype": "success",
-        "request_id": "cli_0_s9",
+        "request_id": "cli_0_s15",
         "response": {
           "continue": true,
           "hookSpecificOutput": {
@@ -1584,7 +1845,7 @@
       },
       "hook_callback_no_tool_use_id": {
         "subtype": "success",
-        "request_id": "cli_0_s10",
+        "request_id": "cli_0_s16",
         "response": {
           "continue": true,
           "hookSpecificOutput": {
@@ -1601,22 +1862,22 @@
       },
       "hook_callback_unknown_id": {
         "subtype": "error",
-        "request_id": "cli_0_s11",
+        "request_id": "cli_0_s17",
         "error": "No hook callback found for ID: hook_99"
       },
       "hook_callback_numeric_id": {
         "subtype": "error",
-        "request_id": "cli_0_s12",
+        "request_id": "cli_0_s18",
         "error": "No hook callback found for ID: 0"
       },
       "hook_callback_missing_id": {
         "subtype": "error",
-        "request_id": "cli_0_s13",
+        "request_id": "cli_0_s19",
         "error": "No hook callback found for ID: undefined"
       },
       "mcp_initialize": {
         "subtype": "success",
-        "request_id": "cli_0_s14",
+        "request_id": "cli_0_s20",
         "response": {
           "mcp_response": {
             "result": {
@@ -1638,7 +1899,7 @@
       },
       "mcp_tools_list": {
         "subtype": "success",
-        "request_id": "cli_0_s15",
+        "request_id": "cli_0_s21",
         "response": {
           "mcp_response": {
             "result": {
@@ -1672,7 +1933,7 @@
       },
       "mcp_tools_call": {
         "subtype": "success",
-        "request_id": "cli_0_s16",
+        "request_id": "cli_0_s22",
         "response": {
           "mcp_response": {
             "result": {
@@ -1690,7 +1951,7 @@
       },
       "mcp_tools_call_string_id": {
         "subtype": "success",
-        "request_id": "cli_0_s17",
+        "request_id": "cli_0_s23",
         "response": {
           "mcp_response": {
             "result": {
@@ -1708,7 +1969,7 @@
       },
       "mcp_ping": {
         "subtype": "success",
-        "request_id": "cli_0_s18",
+        "request_id": "cli_0_s24",
         "response": {
           "mcp_response": {
             "result": {},
@@ -1719,7 +1980,7 @@
       },
       "mcp_unknown_method": {
         "subtype": "success",
-        "request_id": "cli_0_s19",
+        "request_id": "cli_0_s25",
         "response": {
           "mcp_response": {
             "jsonrpc": "2.0",
@@ -1733,7 +1994,7 @@
       },
       "mcp_notification": {
         "subtype": "success",
-        "request_id": "cli_0_s20",
+        "request_id": "cli_0_s26",
         "response": {
           "mcp_response": {
             "jsonrpc": "2.0",
@@ -1744,7 +2005,7 @@
       },
       "mcp_null_id": {
         "subtype": "success",
-        "request_id": "cli_0_s21",
+        "request_id": "cli_0_s27",
         "response": {
           "mcp_response": {
             "jsonrpc": "2.0",
@@ -1755,7 +2016,7 @@
       },
       "mcp_response_shaped": {
         "subtype": "success",
-        "request_id": "cli_0_s22",
+        "request_id": "cli_0_s28",
         "response": {
           "mcp_response": {
             "jsonrpc": "2.0",
@@ -1768,7 +2029,7 @@
       "mcp_no_jsonrpc": null,
       "mcp_tools_call_unknown_tool": {
         "subtype": "success",
-        "request_id": "cli_0_s25",
+        "request_id": "cli_0_s31",
         "response": {
           "mcp_response": {
             "result": {
@@ -1787,7 +2048,7 @@
       },
       "mcp_initialize_old_version": {
         "subtype": "success",
-        "request_id": "cli_0_s26",
+        "request_id": "cli_0_s32",
         "response": {
           "mcp_response": {
             "result": {
@@ -1809,7 +2070,7 @@
       },
       "mcp_initialize_unsupported_version": {
         "subtype": "success",
-        "request_id": "cli_0_s27",
+        "request_id": "cli_0_s33",
         "response": {
           "mcp_response": {
             "result": {
@@ -1831,7 +2092,7 @@
       },
       "mcp_initialize_no_params": {
         "subtype": "success",
-        "request_id": "cli_0_s28",
+        "request_id": "cli_0_s34",
         "response": {
           "mcp_response": {
             "jsonrpc": "2.0",
@@ -1845,7 +2106,7 @@
       },
       "mcp_tools_call_bad_args": {
         "subtype": "success",
-        "request_id": "cli_0_s29",
+        "request_id": "cli_0_s35",
         "response": {
           "mcp_response": {
             "result": {
@@ -1864,7 +2125,7 @@
       },
       "mcp_tools_call_no_args": {
         "subtype": "success",
-        "request_id": "cli_0_s30",
+        "request_id": "cli_0_s36",
         "response": {
           "mcp_response": {
             "result": {
@@ -1883,7 +2144,7 @@
       },
       "mcp_tools_call_no_name": {
         "subtype": "success",
-        "request_id": "cli_0_s31",
+        "request_id": "cli_0_s37",
         "response": {
           "mcp_response": {
             "jsonrpc": "2.0",
@@ -1900,7 +2161,7 @@
       "mcp_unsafe_id": null,
       "mcp_max_safe_id": {
         "subtype": "success",
-        "request_id": "cli_0_s35",
+        "request_id": "cli_0_s41",
         "response": {
           "mcp_response": {
             "result": {},
@@ -1911,7 +2172,7 @@
       },
       "mcp_negative_id": {
         "subtype": "success",
-        "request_id": "cli_0_s36",
+        "request_id": "cli_0_s42",
         "response": {
           "mcp_response": {
             "result": {},
@@ -1927,7 +2188,7 @@
       "mcp_bad_related_task": null,
       "mcp_ping_with_meta": {
         "subtype": "success",
-        "request_id": "cli_0_s42",
+        "request_id": "cli_0_s48",
         "response": {
           "mcp_response": {
             "result": {},
@@ -1939,7 +2200,7 @@
       "mcp_wrong_jsonrpc": null,
       "mcp_array_message": {
         "subtype": "success",
-        "request_id": "cli_0_s44",
+        "request_id": "cli_0_s50",
         "response": {
           "mcp_response": {
             "jsonrpc": "2.0",
@@ -1950,42 +2211,42 @@
       },
       "mcp_number_message": {
         "subtype": "error",
-        "request_id": "cli_0_s45",
+        "request_id": "cli_0_s51",
         "error": "Cannot use 'in' operator to search for 'method' in 5"
       },
       "mcp_null_message": {
         "subtype": "error",
-        "request_id": "cli_0_s46",
+        "request_id": "cli_0_s52",
         "error": "Cannot use 'in' operator to search for 'method' in null"
       },
       "mcp_number_server_name": {
         "subtype": "error",
-        "request_id": "cli_0_s47",
+        "request_id": "cli_0_s53",
         "error": "SDK MCP server not found: 5"
       },
       "mcp_missing_server_name": {
         "subtype": "error",
-        "request_id": "cli_0_s48",
+        "request_id": "cli_0_s54",
         "error": "SDK MCP server not found: undefined"
       },
       "mcp_unknown_server": {
         "subtype": "error",
-        "request_id": "cli_0_s49",
+        "request_id": "cli_0_s55",
         "error": "SDK MCP server not found: nope"
       },
       "mcp_no_message": {
         "subtype": "error",
-        "request_id": "cli_0_s50",
+        "request_id": "cli_0_s56",
         "error": "Cannot use 'in' operator to search for 'method' in undefined"
       },
       "mcp_string_message": {
         "subtype": "error",
-        "request_id": "cli_0_s51",
+        "request_id": "cli_0_s57",
         "error": "Cannot use 'in' operator to search for 'method' in hello"
       },
       "elicitation_form": {
         "subtype": "success",
-        "request_id": "cli_0_s52",
+        "request_id": "cli_0_s58",
         "response": {
           "action": "accept",
           "content": {
@@ -2005,14 +2266,14 @@
               "displayName": "D",
               "description": "Desc"
             },
-            "requestId": "cli_0_s52",
+            "requestId": "cli_0_s58",
             "aborted": false
           }
         }
       },
       "elicitation_url": {
         "subtype": "success",
-        "request_id": "cli_0_s53",
+        "request_id": "cli_0_s59",
         "response": {
           "action": "accept",
           "content": {
@@ -2023,21 +2284,21 @@
               "url": "https://example.com/auth",
               "elicitationId": "el_1"
             },
-            "requestId": "cli_0_s53",
+            "requestId": "cli_0_s59",
             "aborted": false
           }
         }
       },
       "elicitation_minimal": {
         "subtype": "success",
-        "request_id": "cli_0_s54",
+        "request_id": "cli_0_s60",
         "response": {
           "action": "accept",
           "content": {
             "req": {
               "message": "?"
             },
-            "requestId": "cli_0_s54",
+            "requestId": "cli_0_s60",
             "aborted": false
           }
         }
@@ -2046,58 +2307,58 @@
       "request_user_dialog": null,
       "oauth_token_refresh": {
         "subtype": "error",
-        "request_id": "cli_0_s57",
+        "request_id": "cli_0_s63",
         "error": "getOAuthToken callback is not provided."
       },
       "host_auth_token_refresh": {
         "subtype": "error",
-        "request_id": "cli_0_s58",
+        "request_id": "cli_0_s64",
         "error": "getHostAuthToken callback is not provided."
       },
       "remote_control_work_secret": {
         "subtype": "error",
-        "request_id": "cli_0_s59",
+        "request_id": "cli_0_s65",
         "error": "refreshWorkSecret callback is not provided."
       },
       "ui_copy": {
         "subtype": "error",
-        "request_id": "cli_0_s60",
+        "request_id": "cli_0_s66",
         "error": "Unsupported control request subtype: ui_copy",
         "error_code": "unsupported_request"
       },
       "ui_view": {
         "subtype": "error",
-        "request_id": "cli_0_s61",
+        "request_id": "cli_0_s67",
         "error": "Unsupported control request subtype: ui_view",
         "error_code": "unsupported_request"
       },
       "ui_prompt_read": {
         "subtype": "error",
-        "request_id": "cli_0_s62",
+        "request_id": "cli_0_s68",
         "error": "Unsupported control request subtype: ui_prompt_read",
         "error_code": "unsupported_request"
       },
       "ui_prompt_fill": {
         "subtype": "error",
-        "request_id": "cli_0_s63",
+        "request_id": "cli_0_s69",
         "error": "Unsupported control request subtype: ui_prompt_fill",
         "error_code": "unsupported_request"
       },
       "ui_prompt_paint": {
         "subtype": "error",
-        "request_id": "cli_0_s64",
+        "request_id": "cli_0_s70",
         "error": "Unsupported control request subtype: ui_prompt_paint",
         "error_code": "unsupported_request"
       },
       "ui_prompt_suggest": {
         "subtype": "error",
-        "request_id": "cli_0_s65",
+        "request_id": "cli_0_s71",
         "error": "Unsupported control request subtype: ui_prompt_suggest",
         "error_code": "unsupported_request"
       },
       "ui_read_selection": {
         "subtype": "error",
-        "request_id": "cli_0_s66",
+        "request_id": "cli_0_s72",
         "error": "Unsupported control request subtype: ui_read_selection",
         "error_code": "unsupported_request"
       },
@@ -2107,49 +2368,49 @@
       "remote_tools_reannounce": null,
       "unknown_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s71",
+        "request_id": "cli_0_s77",
         "error": "Unsupported control request subtype: zz_unknown",
         "error_code": "unsupported_request"
       },
       "missing_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s72",
+        "request_id": "cli_0_s78",
         "error": "Unsupported control request subtype: undefined",
         "error_code": "unsupported_request"
       },
       "number_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s73",
+        "request_id": "cli_0_s79",
         "error": "Unsupported control request subtype: 7",
         "error_code": "unsupported_request"
       },
       "null_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s74",
+        "request_id": "cli_0_s80",
         "error": "Unsupported control request subtype: null",
         "error_code": "unsupported_request"
       },
       "array_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s75",
+        "request_id": "cli_0_s81",
         "error": "Unsupported control request subtype: can_use_tool,2",
         "error_code": "unsupported_request"
       },
       "nested_array_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s76",
+        "request_id": "cli_0_s82",
         "error": "Unsupported control request subtype: a,,1,,[object Object],1.5",
         "error_code": "unsupported_request"
       },
       "bool_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s77",
+        "request_id": "cli_0_s83",
         "error": "Unsupported control request subtype: false",
         "error_code": "unsupported_request"
       },
       "object_subtype": {
         "subtype": "error",
-        "request_id": "cli_0_s78",
+        "request_id": "cli_0_s84",
         "error": "Unsupported control request subtype: [object Object]",
         "error_code": "unsupported_request"
       },
@@ -2222,7 +2483,25 @@
                       "source": "userSettings",
                       "tool_name": "Bash",
                       "rule_content": "ls:*"
-                    }
+                    },
+                    "plan_floor_ask_only": true,
+                    "org_ceiling_ask_only": true,
+                    "checked_call_ask_only": true,
+                    "ask_only_false_cause": "plan_floor",
+                    "no_sandbox": true,
+                    "turn_in_own_words": true,
+                    "call_token": "tok_p1",
+                    "non_blocking": true,
+                    "auto_mode_unchecked": true,
+                    "managed_rules_only": true,
+                    "protected_file": "/etc/hosts",
+                    "link_outside": {
+                      "path": "/w/l",
+                      "landing": "/o"
+                    },
+                    "command_reason": "why not",
+                    "ask_rule_source": "userSettings",
+                    "tool_warning": "w"
                   }
                 },
                 {
@@ -2569,7 +2848,18 @@
                       "displayName": "Echo",
                       "description": "Echo it",
                       "defaultToNo": true,
+                      "nonBlocking": true,
+                      "autoModeUnchecked": true,
                       "suppressAlwaysAllowRule": true,
+                      "managedRulesOnly": true,
+                      "protectedFile": "/etc/hosts",
+                      "linkOutside": {
+                        "path": "/w/l",
+                        "landing": "/o"
+                      },
+                      "commandReason": "why not",
+                      "askRuleSource": "userSettings",
+                      "toolWarning": "w",
                       "toolUseID": "toolu_p1",
                       "agentID": "agent_p",
                       "plugin": "plug@market",

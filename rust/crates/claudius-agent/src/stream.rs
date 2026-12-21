@@ -168,10 +168,35 @@ pub(crate) fn push_stderr(tail: &mut String, text: &str) {
     }
 }
 
-/// `formatStderrTail()`'s text: redacted, then the last
-/// [`STDERR_TAIL_UNITS`], JS-trimmed.
+/// `shownStderrTail()`'s text (SDK 0.3.352): redacted, its
+/// `cli_exit_cause=` lines blanked, then the last [`STDERR_TAIL_UNITS`],
+/// JS-trimmed.
 pub(crate) fn format_stderr_tail(tail: &str) -> String {
-    js::trim(js::utf16_tail(&redact(tail), STDERR_TAIL_UNITS)).to_owned()
+    let shown = strip_exit_cause_lines(&redact(tail));
+    js::trim(js::utf16_tail(&shown, STDERR_TAIL_UNITS)).to_owned()
+}
+
+/// `.replace(/^cli_exit_cause=.*$/gm, "")`: every line that starts with
+/// `cli_exit_cause=` loses its text, up to the next JS line terminator
+/// (`\n`, `\r`, U+2028, U+2029), which stays.
+fn strip_exit_cause_lines(text: &str) -> String {
+    const MARK: &str = "cli_exit_cause=";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    loop {
+        let end = rest
+            .find(['\n', '\r', '\u{2028}', '\u{2029}'])
+            .unwrap_or(rest.len());
+        let (line, tail) = rest.split_at(end);
+        if !line.starts_with(MARK) {
+            out.push_str(line);
+        }
+        let Some(term) = tail.chars().next() else {
+            return out;
+        };
+        out.push(term);
+        rest = &tail[term.len_utf8()..];
+    }
 }
 
 #[cfg(test)]
@@ -190,6 +215,26 @@ mod tests {
         }
         s.finish();
         lines
+    }
+
+    #[test]
+    fn exit_cause_lines_are_blanked() {
+        let strip = strip_exit_cause_lines;
+        assert_eq!(strip("cli_exit_cause=oom"), "");
+        assert_eq!(strip("boom\ncli_exit_cause=oom\nafter"), "boom\n\nafter");
+        // Every JS line terminator starts a line; the terminators stay.
+        assert_eq!(
+            strip("a\rcli_exit_cause=x\u{2028}cli_exit_cause=y\u{2029}b\r\ncli_exit_cause="),
+            "a\r\u{2028}\u{2029}b\r\n"
+        );
+        // Only at the start of a line, and only with the `=`.
+        assert_eq!(strip(" cli_exit_cause=x"), " cli_exit_cause=x");
+        assert_eq!(strip("x cli_exit_cause=y"), "x cli_exit_cause=y");
+        assert_eq!(strip("cli_exit_cause\n"), "cli_exit_cause\n");
+        assert_eq!(strip(""), "");
+        // Blanked, then trimmed with the rest of the tail.
+        assert_eq!(format_stderr_tail("boom\ncli_exit_cause=signal\n"), "boom");
+        assert_eq!(format_stderr_tail("cli_exit_cause=signal"), "");
     }
 
     #[test]

@@ -80,15 +80,28 @@ fn ctx_json(ctx: &ToolPermissionContext) -> Value {
     put(&mut m, "decisionReasonType", s(&ctx.decision_reason_type));
     put(&mut m, "decisionReasonCode", s(&ctx.decision_reason_code));
     put(&mut m, "serverPolicyAskOnly", b(ctx.server_policy_ask_only));
+    put(&mut m, "planFloorAskOnly", b(ctx.plan_floor_ask_only));
+    put(&mut m, "checkedCallAskOnly", b(ctx.checked_call_ask_only));
+    put(&mut m, "askOnlyFalseCause", s(&ctx.ask_only_false_cause));
+    put(&mut m, "turnInOwnWords", b(ctx.turn_in_own_words));
     put(&mut m, "title", s(&ctx.title));
     put(&mut m, "displayName", s(&ctx.display_name));
     put(&mut m, "description", s(&ctx.description));
     put(&mut m, "defaultToNo", b(ctx.default_to_no));
+    put(&mut m, "nonBlocking", b(ctx.non_blocking));
+    put(&mut m, "autoModeUnchecked", b(ctx.auto_mode_unchecked));
     put(
         &mut m,
         "suppressAlwaysAllowRule",
         b(ctx.suppress_always_allow_rule),
     );
+    put(&mut m, "managedRulesOnly", b(ctx.managed_rules_only));
+    put(&mut m, "noSandbox", b(ctx.no_sandbox));
+    put(&mut m, "protectedFile", s(&ctx.protected_file));
+    put(&mut m, "linkOutside", ctx.link_outside.clone());
+    put(&mut m, "commandReason", s(&ctx.command_reason));
+    put(&mut m, "askRuleSource", s(&ctx.ask_rule_source));
+    put(&mut m, "toolWarning", s(&ctx.tool_warning));
     put(&mut m, "toolUseID", s(&ctx.tool_use_id));
     put(&mut m, "agentID", s(&ctx.agent_id));
     put(&mut m, "plugin", s(&ctx.plugin));
@@ -349,7 +362,7 @@ async fn control_requests_match_the_sdk() {
         "a GAPS entry isn't in the fixture"
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert!(ids.len() >= 75, "fixture has only {} requests", ids.len());
+    assert!(ids.len() >= 86, "fixture has only {} requests", ids.len());
 }
 
 /// Every subtype the SDK handles or deliberately ignores (per
@@ -465,15 +478,18 @@ async fn replay_redelivery(case: &Value, wired: bool, want_aborts: usize) -> Val
             }
         }
     }
-    let outcome = |r: Result<(), AgentError>| match r {
-        Ok(()) => json!("ok"),
+    let outcome = |r: Result<Option<String>, AgentError>| match r {
+        // `setPermissionMode()`'s `{mode}`; the recorder records "ok" for
+        // `undefined`.
+        Ok(None) => json!("ok"),
+        Ok(Some(mode)) => json!({"ok": {"mode": mode}}),
         Err(e) => json!({"error": error_text(&e)}),
     };
     let init = outcome(
         tokio::time::timeout(Duration::from_secs(30), h.initialization_result())
             .await
             .expect("initialize never settled")
-            .map(|_| ()),
+            .map(|_| None),
     );
     let host = match (host, case["host"].as_str()) {
         (None, Some("set_permission_mode_after")) => {

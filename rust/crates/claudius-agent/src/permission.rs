@@ -23,11 +23,44 @@ pub struct ToolPermissionContext {
     pub description: Option<String>,
     pub default_to_no: Option<bool>,
     pub suppress_always_allow_rule: Option<bool>,
-    /// SDK 0.3.339 — `auto_mode_unchecked`, when a boolean.
+    /// SDK 0.3.339 — `autoModeUnchecked`: `Some(true)` when the request's
+    /// `auto_mode_unchecked` is `true` (auto mode's check didn't run), else
+    /// `None` (SDK 0.3.352 passes only `true`).
     pub auto_mode_unchecked: Option<bool>,
-    /// CC 2.1.347 — `non_blocking`, when `true` (an action auto mode blocked,
-    /// offered after the turn ended).
+    /// CC 2.1.347 — `nonBlocking`: `Some(true)` when `non_blocking` is `true`
+    /// (an action auto mode blocked, offered after the turn ended), else
+    /// `None`.
     pub non_blocking: Option<bool>,
+    /// SDK 0.3.352 — `planFloorAskOnly`, `plan_floor_ask_only` when a
+    /// boolean. Cleared when the SDK replays a parked request.
+    pub plan_floor_ask_only: Option<bool>,
+    /// SDK 0.3.352 — `checkedCallAskOnly`, `checked_call_ask_only` when a
+    /// boolean. Cleared on a replay.
+    pub checked_call_ask_only: Option<bool>,
+    /// SDK 0.3.352 — `askOnlyFalseCause`, `ask_only_false_cause` when a
+    /// string. Cleared on a replay.
+    pub ask_only_false_cause: Option<String>,
+    /// SDK 0.3.352 — `turnInOwnWords`: `Some(true)` when both
+    /// `server_policy_ask_only` and `turn_in_own_words` are `true`, else
+    /// `None`. Cleared on a replay (with `server_policy_ask_only`).
+    pub turn_in_own_words: Option<bool>,
+    /// SDK 0.3.352 — `managedRulesOnly`: `Some(true)` when
+    /// `managed_rules_only` is `true`, else `None`.
+    pub managed_rules_only: Option<bool>,
+    /// SDK 0.3.352 — `noSandbox`: `Some(true)` when `no_sandbox` is `true`,
+    /// else `None`. Cleared on a replay.
+    pub no_sandbox: Option<bool>,
+    /// SDK 0.3.352 — `protectedFile`, `protected_file` when a string.
+    pub protected_file: Option<String>,
+    /// SDK 0.3.352 — `linkOutside`: the request's `link_outside` object as
+    /// sent (other keys included) when its `path` and `landing` are strings.
+    pub link_outside: Option<Value>,
+    /// SDK 0.3.352 — `commandReason`, `command_reason` when a string.
+    pub command_reason: Option<String>,
+    /// SDK 0.3.352 — `askRuleSource`, `ask_rule_source` when a string.
+    pub ask_rule_source: Option<String>,
+    /// SDK 0.3.352 — `toolWarning`, `tool_warning` when a string.
+    pub tool_warning: Option<String>,
     /// `{ name, source }` for `mcp__*` tools: the SDK copies just those two
     /// keys off any truthy `mcp_server` (so a non-object gives `{}`).
     pub mcp_server: Option<Value>,
@@ -80,6 +113,9 @@ impl ToolPermissionContext {
         let s = |k: &str| req.get(k).and_then(Value::as_str).map(str::to_owned);
         let b = |k: &str| req.get(k).and_then(Value::as_bool);
         let truthy = |k: &str| req.get(k).filter(|v| js::truthy(v));
+        // `request.<k> === true && { key: true }`.
+        let is_true = |k: &str| req.get(k) == Some(&Value::Bool(true));
+        let only_true = |k: &str| is_true(k).then_some(true);
         Self {
             request_id: request_id.to_owned(),
             tool_use_id: s("tool_use_id"),
@@ -95,8 +131,26 @@ impl ToolPermissionContext {
             description: s("description"),
             default_to_no: b("default_to_no"),
             suppress_always_allow_rule: b("suppress_always_allow_rule"),
-            auto_mode_unchecked: b("auto_mode_unchecked"),
-            non_blocking: b("non_blocking"),
+            auto_mode_unchecked: only_true("auto_mode_unchecked"),
+            non_blocking: only_true("non_blocking"),
+            plan_floor_ask_only: b("plan_floor_ask_only"),
+            checked_call_ask_only: b("checked_call_ask_only"),
+            ask_only_false_cause: s("ask_only_false_cause"),
+            turn_in_own_words: (is_true("server_policy_ask_only") && is_true("turn_in_own_words"))
+                .then_some(true),
+            managed_rules_only: only_true("managed_rules_only"),
+            no_sandbox: only_true("no_sandbox"),
+            protected_file: s("protected_file"),
+            link_outside: req
+                .get("link_outside")
+                .filter(|l| {
+                    l.get("path").is_some_and(Value::is_string)
+                        && l.get("landing").is_some_and(Value::is_string)
+                })
+                .cloned(),
+            command_reason: s("command_reason"),
+            ask_rule_source: s("ask_rule_source"),
+            tool_warning: s("tool_warning"),
             mcp_server: truthy("mcp_server")
                 .map(|v| pick(v, &[("name", "name"), ("source", "source")])),
             decision_reason_type: s("decision_reason_type"),
