@@ -119,6 +119,11 @@ const filteredMemo = inner(palette, PALETTE, "const filtered = useMemo(", ", [it
 const clampExpr = inner(palette, PALETTE, "const clampedActive =", ";\n");
 const activateCb = inner(palette, PALETTE, "const activate = useCallback(\n", ",\n    [router],\n  );");
 const keyCb = inner(palette, PALETTE, "const onInputKey = useCallback(\n", ",\n    [filtered, clampedActive, activate],\n  );");
+// The search box's change handler (CC 2.1.331: a new filter puts the
+// highlight back on the first row).
+const changeBody = inner(palette, PALETTE, "            onChange={(e) => {\n", "            }}\n            onKeyDown={onInputKey}");
+// The key handler's IME guard (CC 2.1.329) reads lib/client/key-match.ts.
+once(palette, PALETTE, 'import { isImeComposing } from "@/lib/client/key-match";');
 // The open toggle resets the query and the selection (togglePalette).
 once(palette, PALETTE, 'if (next) {\n        setQuery("");\n        setActiveIndex(0);\n      }');
 // A row: hover selects it, a click activates it.
@@ -127,6 +132,7 @@ once(palette, PALETTE, "onActivate={() => activate(it)}");
 
 const paletteModule = `
 import { formatBinding, SHORTCUT_ACTIONS, type ShortcutAction, type ShortcutBinding } from "@/lib/client/shortcuts";
+import { isImeComposing } from "@/lib/client/key-match";
 import { SLASH_COMMANDS } from "@/lib/shared/slash-commands";
 ${types}
 ${statics}
@@ -147,7 +153,11 @@ export function simulate(workspaceId: string | null, bindingPlatform: "mac" | "o
   let open = true;
   const pushed: string[] = [];
   const setActiveIndex = (v: number) => { activeIndex = v; };
+  const setQuery = (v: string) => { query = v; };
   const setOpen = (v: boolean) => { open = v; };
+  // The input's change event: fired by an edit, so only when the text changes.
+  const onChange = (e: any) => {
+${changeBody}  };
   const router = { push: (href: string) => { pushed.push(href); } };
   const trace = [];
   for (const step of steps) {
@@ -155,8 +165,9 @@ export function simulate(workspaceId: string | null, bindingPlatform: "mac" | "o
     const clampedActive = clamp(filtered, activeIndex);
     const activate = ${activateCb};
     const onInputKey = ${keyCb};
-    if (step.key !== undefined) onInputKey({ key: step.key, preventDefault() {} } as any);
-    else if (step.query !== undefined) query = step.query;
+    // A key outside an IME composition (none of the cases composes).
+    if (step.key !== undefined) onInputKey({ key: step.key, preventDefault() {}, nativeEvent: { key: step.key, isComposing: false } } as any);
+    else if (step.query !== undefined) { if (step.query !== query) onChange({ target: { value: step.query } }); }
     else if (step.hover !== undefined) setActiveIndex(step.hover);
     else if (step.click !== undefined) activate(filtered[step.click]);
     const now = filterItems(items, query);
@@ -389,6 +400,11 @@ for (const [sdk, skills, rich] of [
   [["deploy", "skill-a"], ["skill-a"], RICH],
   [undefined, ["only-skill"], RICH],
   [["reset", "new", "continue", "bashes"], undefined, undefined],
+  // CC 2.1.346: a registry alias the user defined as their own command
+  // leaves the registry row; a marked (`builtin`) row of it doesn't.
+  [["new", "clear"], undefined, [{ name: "new", description: "Mine." }]],
+  [["reset", "bug"], undefined, [{ name: "reset" }, { name: "reset", builtin: true }, { name: "bug", builtin: true }]],
+  [["code-review", "release-notes"], undefined, [{ name: "code-review" }, { name: "release-notes", argumentHint: "<v>" }]],
 ]) {
   const all = sc.mergeSuggestions(sdk, skills, rich);
   add(

@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // Golden fixture for the native composer's slash dispatch (U07d, U10c):
 // ChatSurface.tsx's `handleSend` and the `runNative` it calls, cut out of
-// the component's source (with the private `WARNING_TOAST_MS`,
-// `EXTERNAL_SLASH_MESSAGE`, `SLASH_LINKS` and `openExternalUrl` they read)
-// and run over recording stubs for the session, the router, the toast and
-// the page (window, fetch, clipboard). The helpers they import are the real
-// modules (lib/shared/slash-commands.ts, slash-help.ts, effort-flags.ts,
+// the component's source with the TypeScript parser (with the
+// `openSessionHere` / `openRailModelPicker` callbacks and the private
+// `WARNING_TOAST_MS`, `EXTERNAL_SLASH_MESSAGE`, `SLASH_LINKS` and
+// `openExternalUrl` they read) and run, as the window's main chat (no split
+// pane), over recording stubs for the session, the router, the toast and the
+// page (window, fetch, clipboard). The helpers they call come through the
+// component's own `@/lib/shared/*` imports: the real modules
+// (slash-commands.ts, slash-help.ts, slash-path-arg.ts, effort-flags.ts,
 // advisor.ts, prompt-colors.ts, ...).
 //
 //   node rust/scripts/composer-dispatch-golden.mjs     (node@22)
@@ -103,14 +106,42 @@ function between(startMarker, endMarker) {
   return src.slice(at, end + endMarker.length);
 }
 
-/** The arrow a `const name = useCallback(<arrow>, [deps]);` wraps. */
+const sf = ts.createSourceFile("ChatSurface.tsx", src, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
+
+/** The arrow a `const name = useCallback(<arrow>, [deps]);` wraps (declared once). */
 function callbackArrow(name) {
-  const block = between(`\n  const ${name} = useCallback(\n`, "\n  );\n");
-  const open = block.indexOf("useCallback(\n") + "useCallback(\n".length;
-  const close = block.lastIndexOf("\n    },");
-  if (close < open) throw new Error(`can't find the end of ${name}'s arrow`);
-  return block.slice(open, close + "\n    }".length);
+  const hits = [];
+  const visit = (n) => {
+    if (
+      ts.isVariableDeclaration(n) &&
+      ts.isIdentifier(n.name) &&
+      n.name.text === name &&
+      n.initializer &&
+      ts.isCallExpression(n.initializer) &&
+      n.initializer.expression.getText(sf) === "useCallback"
+    ) {
+      hits.push(n.initializer.arguments[0]);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  if (hits.length !== 1) throw new Error(`ChatSurface.tsx declares ${hits.length} \`const ${name} = useCallback(...)\`: update the recorder`);
+  return hits[0].getText(sf);
 }
+
+/**
+ * ChatSurface.tsx's own imports of the helpers the cut code calls (every
+ * `@/lib/shared/*` module, and the model picker's events), as written. The
+ * transpile drops the ones the cut code doesn't use.
+ */
+const helperImports = sf.statements
+  .filter((st) => ts.isImportDeclaration(st))
+  .filter((st) => {
+    const from = st.moduleSpecifier.text;
+    return from.startsWith("@/lib/shared/") || from === "@/lib/client/model-picker-events";
+  })
+  .map((st) => st.getText(sf))
+  .join("\n");
 
 const consts = [
   between("\nconst WARNING_TOAST_MS = ", ";\n"),
@@ -120,16 +151,7 @@ const consts = [
 const openExternal = between("\nfunction openExternalUrl(url: string): void {", "\n}\n");
 
 const moduleSrc = `
-import { findSlashCommand, isSlashCommandHead, resolveFastCommandArgs, userCommandShadowsBuiltin } from "@/lib/shared/slash-commands";
-import { helpTopic, isGoalClear, isHelpRequest } from "@/lib/shared/slash-help";
-import { forkConfirmation } from "@/lib/shared/fork-worktree";
-import { renameToastText } from "@/lib/shared/rename-warning";
-import { parseEffortArgs } from "@/lib/shared/effort-flags";
-import { effortToastText } from "@/lib/shared/effort-wait-note";
-import { PROMPT_COLOR_NAMES, PROMPT_COLOR_RESET_WORDS, isPromptColorName } from "@/lib/shared/prompt-colors";
-import { badgeAdvisorLabel, resolveAdvisorCommandArg } from "@/lib/shared/advisor";
-import { describeReloadPluginsResult } from "@/lib/shared/reload-plugins";
-import { OPEN_ADVISOR_PICKER_EVENT } from "@/lib/client/model-picker-events";
+${helperImports}
 ${consts}
 export function make(env: any) {
   const {
@@ -137,8 +159,11 @@ export function make(env: any) {
     setOverlay, setHelpTopicName, setGoalEditNonce, setPromptColor, activePromptColor,
     requestOpenModelPicker, activeWorkspaceId, claudiusBridge, clearedFromSessionId,
     sdkCommands, announce, fetch, window, document, navigator, Math,
+    isMain, isSplitPane, switchSessionAction,
   } = env;
   ${openExternal}
+  const openSessionHere = ${callbackArrow("openSessionHere")};
+  const openRailModelPicker = ${callbackArrow("openRailModelPicker")};
   const runNative = ${callbackArrow("runNative")};
   const handleSend = ${callbackArrow("handleSend")};
   return handleSend;
@@ -252,6 +277,10 @@ async function run(c) {
     clearedFromSessionId: f.clearedFrom,
     sdkCommands: f.sdkCommands ?? undefined,
     announce: (m) => r("announce", m),
+    // The window's main chat (not a split pane or a detached window).
+    isMain: true,
+    isSplitPane: false,
+    switchSessionAction: (id) => r("switchSession", id),
     fetch: fetchStub,
     window: {
       sessionStorage: {
@@ -310,6 +339,29 @@ const cases = [
   { text: "/.hidden" },
   { text: "/caf\u00e9" },
   { text: "/a/b" },
+  // CC 2.1.352: a command name in any script (letters, digits, combining
+  // marks), and the SDK's own spelling of a name listed in another form
+  { text: "/\u043e\u0431\u0437\u043e\u0440" },
+  { text: "/\u30ec\u30d3\u30e5\u30fc x", facts: { slashCommands: ["\u30ec\u30d3\u30e5\u30fc"] }, name: "a listed Japanese command" },
+  { text: "/cafe\u0301 now", facts: { slashCommands: ["caf\u00e9"] }, name: "typed NFD, listed NFC" },
+  { text: "/caf\u00e9  now ", facts: { slashCommands: ["cafe\u0301"] }, name: "typed NFC, listed NFD" },
+  { text: "/Caf\u00e9", facts: { slashCommands: ["cafe\u0301"] }, name: "listed in another form and case" },
+  { text: "/caf\u00e9", facts: { slashCommands: ["caf\u00e9"] }, name: "listed as typed" },
+  { text: "/\u0301x" },
+  { text: "/x\u0301y:z_1-2" },
+  { text: "/\u0663\u0664" },
+  { text: "/\u00b2x" },
+  { text: "/\u{1d400}b" },
+  { text: "/a\u200bb" },
+  // CC 2.1.336: an MCP prompt whose server hasn't connected yet
+  { text: "/mcp__srv__prompt some args" },
+  { text: "/mcp__srv__" },
+  { text: "/mcp____p" },
+  { text: "/mcp__srv" },
+  { text: "/mcp__a__b" },
+  { text: "/mcp__a__b__c" },
+  { text: "/MCP__a__b" },
+  { text: "/mcp__a__b", facts: { slashCommands: ["mcp__a__b"] }, name: "a listed MCP prompt" },
   // unknown, and the init's plugin commands
   { text: "/foo" },
   { text: "/foo bar baz" },
@@ -353,6 +405,20 @@ const cases = [
   { text: "/stats", facts: { sdkCommands: [{ name: "stats" }] }, name: "stats shadowed" },
   { text: "/schedule", facts: { sdkCommands: [{ name: "schedule" }] }, name: "schedule isn't a dialog" },
   { text: "/cost", facts: { sdkCommands: [] }, name: "cost, no rows" },
+  // a user command named like a built-in's alias (CC 2.1.346)
+  { text: "/new", facts: { sdkCommands: [{ name: "new" }] }, name: "new owned" },
+  { text: "/new", facts: { sdkCommands: [{ name: "new" }, { name: "new", builtin: true }] }, reply: { call: "s-5" }, name: "new, both rows" },
+  { text: "/new", facts: { sdkCommands: [{ name: "new", builtin: true }] }, reply: { call: "s-6" }, name: "new, builtin row" },
+  { text: "/new", facts: { sdkCommands: [{ name: "new", builtin: false }] }, name: "new, builtin false" },
+  { text: "/new", facts: { sdkCommands: [{ name: "clear" }] }, reply: { call: "s-7" }, name: "new, a clear row" },
+  { text: "/bug it broke", facts: { sdkCommands: [{ name: "bug" }] }, name: "bug owned" },
+  { text: "/reset", facts: { sdkCommands: [{ name: "reset" }] }, name: "reset owned" },
+  { text: "/checkup", facts: { sdkCommands: [{ name: "checkup" }] }, name: "checkup owned" },
+  { text: "/routines", facts: { sdkCommands: [{ name: "routines" }] }, name: "routines owned" },
+  { text: "/release-notes", facts: { sdkCommands: [{ name: "release-notes" }] }, name: "release-notes owned" },
+  { text: "/code-review", facts: { sdkCommands: [{ name: "code-review" }] }, name: "code-review owned" },
+  { text: "/clear", facts: { sdkCommands: [{ name: "clear" }] }, reply: { call: "s-8" }, name: "a primary name isn't owned" },
+  { text: "/New", facts: { sdkCommands: [{ name: "New" }] }, name: "an alias, other case" },
   // /clear
   { text: "/clear", reply: { call: "s-2" }, name: "clear" },
   { text: "/clear", reply: { call: null }, name: "clear, no new session" },
@@ -369,6 +435,8 @@ const cases = [
   // navigation
   { text: "/resume" },
   { text: "/resume abc 123" },
+  { text: "/resume a/b?c#d&e=f%" },
+  { text: "/resume caf\u00e9" },
   { text: "/continue" },
   { text: "/exit" },
   { text: "/quit" },
@@ -504,6 +572,13 @@ const cases = [
   { text: "/add-dir /x", reply: fail(500, "<html>"), name: "add-dir, not JSON" },
   { text: "/add-dir /x", reply: { fetch: "reject" }, name: "add-dir, network" },
   { text: "/add-dir /x", facts: { cwd: null }, reply: ok({}), name: "add-dir, no cwd" },
+  // the path argument's shapes (CC 2.1.339)
+  ...[
+    '"/tmp/My Dir"', "'/tmp/My Dir'", "/tmp/My\\ Dir", "'/tmp/a\\ b'", "\"/tmp/a\\ b\"", "@/tmp/dropped", '@"/tmp/a b"',
+    "@'/tmp/c d'", "@", '""', "''", '"', "file:///tmp/a%20b", "FILE:///tmp/x", "file:///C:/Users/x", "file://host/share/x",
+    "file:///tmp/%E0%A4%A", "file:///tmp/%ZZ", "file://exa mple/x", "file:///tmp/caf%C3%A9/../y", "file:", "file://",
+    "C:\\Users\\x", "c:/Users/x", "\\\\server\\share", "/a\\\\b", "/a\\", "\\(x\\)", '"/q"x"', "@@/x",
+  ].map((arg) => ({ text: `/add-dir ${arg}`, reply: ok({ ok: true }), name: `add-dir ${arg}` })),
   // /effort
   { text: "/effort", facts: { appliedEffort: "high" }, name: "effort: applied under auto" },
   { text: "/effort", facts: { claimOpen: true }, name: "effort: the picker" },

@@ -26,10 +26,25 @@ fn at_token_before_caret_is_one_at_token() {
 #[test]
 fn insert_at_mention_splices_the_token() {
     assert_eq!(
-        insert_at_mention("see @src and", 8, "src/lib.rs"),
-        ("see @src/lib.rs  and".into(), 16)
+        insert_at_mention("see @src and", 8, "src", "src/lib.rs"),
+        Some(("see @src/lib.rs and".into(), 16))
     );
-    assert_eq!(insert_at_mention("a@b", 3, "x"), ("a@b".into(), 3));
+    assert_eq!(insert_at_mention("a@b", 3, "b", "x"), None);
+    // CC 2.1.347: the caret moved onto another mention: no edit.
+    assert_eq!(insert_at_mention("see @a.ts and @sr", 9, "sr", "x"), None);
+    assert_eq!(
+        insert_at_mention("@foo@bar", 4, "foo", "x"),
+        Some(("@x @bar".into(), 3))
+    );
+}
+
+#[test]
+fn at_mention_body_quotes_what_needs_it() {
+    assert_eq!(at_mention_body("src/a-b_c.d"), "src/a-b_c.d");
+    assert_eq!(at_mention_body("my file.ts"), "\"my file.ts\"");
+    assert_eq!(at_mention_body(""), "\"\"");
+    assert_eq!(at_mention_body("a \"b\".ts"), "a\\ \"b\".ts");
+    assert_eq!(at_mention_body("C:\\x \"y\""), "C:\\\\x\\ \"y\"");
 }
 
 #[test]

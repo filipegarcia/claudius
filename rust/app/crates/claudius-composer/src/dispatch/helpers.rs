@@ -11,15 +11,21 @@
 //! (`resolveAdvisorCommandArg`, `normalizeAdvisorChoice`, `advisorFamily`,
 //! `badgeAdvisorLabel`).
 //!
-//! No regex is compiled: each pattern is matched by hand (JS `\s` is
-//! [`is_js_space`]).
+//! Each pattern is matched by hand (JS `\s` is [`is_js_space`]), except
+//! `SLASH_COMMAND_HEAD`'s Unicode classes, a fixed pattern
+//! (`lib/shared/slash-path-arg.ts`'s `normalizePathArg` is here too).
+
+use std::sync::LazyLock;
 
 use claudius_agent::js::{to_string, trim};
 use claudius_client::shared::{
     ADVISOR_ACTIVE_SENTINEL, ADVISOR_FABLE_VALUE, ADVISOR_OPUS_55_VALUE, ADVISOR_OPUS_VALUE,
     ADVISOR_SONNET_VALUE, advisor_family, normalize_advisor_choice,
 };
+use claudius_core::js_string::decode_uri_component;
+use regex::Regex;
 use serde_json::Value;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::rules::is_js_space;
 use crate::slash::{Handler, SLASH_COMMANDS, SdkCommand, SlashCommand};
@@ -34,15 +40,138 @@ pub fn find_slash_command(name_or_alias: &str) -> Option<&'static SlashCommand> 
         .find(|c| c.name == name_or_alias || c.aliases.contains(&name_or_alias))
 }
 
-/// `isSlashCommandHead(head)` (slash-commands.ts:311):
-/// `/^[a-zA-Z0-9][a-zA-Z0-9:_-]*$/`.
+/// `SLASH_COMMAND_HEAD` (slash-commands.ts:374, CC 2.1.352): letters and
+/// digits in any script, then combining marks too (an NFD-stored name).
+static SLASH_COMMAND_HEAD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}][\p{L}\p{N}\p{M}:_-]*$").expect("a fixed pattern"));
+
+/// `isSlashCommandHead(head)` (slash-commands.ts:400):
+/// `/^[\p{L}\p{N}][\p{L}\p{N}\p{M}:_-]*$/u`. Paths and flags (`/usr/bin`,
+/// `/--x`) still fail.
 pub fn is_slash_command_head(head: &str) -> bool {
-    let mut chars = head.chars();
-    match chars.next() {
-        Some(c) if c.is_ascii_alphanumeric() => {}
-        _ => return false,
+    SLASH_COMMAND_HEAD.is_match(head)
+}
+
+/// `findListedSlashCommand(listed, head)` (slash-commands.ts:392, CC
+/// 2.1.352): the SDK-listed name `head` is when the two differ only in
+/// Unicode composition (an NFD-stored `café` typed NFC). Case-sensitive.
+pub fn find_listed_slash_command<'a>(listed: &'a [String], head: &str) -> Option<&'a str> {
+    let want: String = head.nfc().collect();
+    listed
+        .iter()
+        .find(|n| n.nfc().eq(want.chars()))
+        .map(String::as_str)
+}
+
+/// `isMcpPromptHead(head)` (slash-commands.ts:420, CC 2.1.336):
+/// `mcp__<server>__<prompt>`, both parts non-empty, and a command head.
+pub fn is_mcp_prompt_head(head: &str) -> bool {
+    let Some(rest) = head.strip_prefix("mcp__") else {
+        return false;
+    };
+    if !is_slash_command_head(head) {
+        return false;
     }
-    chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-'))
+    rest.find("__")
+        .is_some_and(|sep| sep > 0 && sep + 2 < rest.len())
+}
+
+/// The private `REGISTRY_ALIASES` (slash-commands.ts:319): the registry's
+/// aliases that are no row's primary name.
+fn is_registry_alias(name: &str) -> bool {
+    SLASH_COMMANDS.iter().any(|c| c.aliases.contains(&name))
+        && !SLASH_COMMANDS.iter().any(|c| c.name == name)
+}
+
+/// The private `onlyUnmarkedRowsNamed(name, sdkCommands)`
+/// (slash-commands.ts:324): an unmarked SDK row of that name and no
+/// `builtin: true` one.
+fn only_unmarked_rows_named(name: &str, sdk_commands: &[SdkCommand]) -> bool {
+    let mut has_unmarked = false;
+    for c in sdk_commands.iter().filter(|c| c.name == name) {
+        if c.builtin == Value::Bool(true) {
+            return false;
+        }
+        has_unmarked = true;
+    }
+    has_unmarked
+}
+
+/// `userCommandOwnsAlias(head, sdkCommands)` (slash-commands.ts:350, CC
+/// 2.1.346): `head` is one of the registry's aliases (`new`, `reset`,
+/// `bug`, ...), never a primary name, and the SDK lists the user's own
+/// command of that name, so a typed `/new` runs theirs.
+pub fn user_command_owns_alias(head: &str, sdk_commands: Option<&[SdkCommand]>) -> bool {
+    match sdk_commands {
+        Some(sdk) if is_registry_alias(head) => only_unmarked_rows_named(head, sdk),
+        _ => false,
+    }
+}
+
+/// `normalizePathArg(raw)` (lib/shared/slash-path-arg.ts, CC 2.1.339): a
+/// path-taking command's argument as a shell or a drop would write it. One
+/// pair of surrounding quotes, the composer's `@<path>` drop token, shell
+/// backslash escapes (outside single quotes, on POSIX-looking paths) and a
+/// `file://` URL (its pathname, percent-decoded).
+pub fn normalize_path_arg(raw: &str) -> String {
+    let mut s = trim(raw);
+    // The drop token: `@/path` or `@"/a b"`.
+    if s.starts_with('@') && s.chars().nth(1).is_some() {
+        s = &s[1..];
+    }
+    let mut single_quoted = false;
+    if s.chars().nth(1).is_some() {
+        let q = s.as_bytes()[0];
+        if (q == b'"' || q == b'\'') && s.as_bytes()[s.len() - 1] == q {
+            single_quoted = q == b'\'';
+            s = &s[1..s.len() - 1];
+        }
+    }
+    if s.get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("file://"))
+    {
+        // `new URL(s)`, then `decodeURIComponent(url.pathname)`; a throw
+        // from either keeps `s`.
+        let Some(path) = url::Url::parse(s)
+            .ok()
+            .and_then(|u| decode_uri_component(u.path()))
+        else {
+            return s.to_owned();
+        };
+        // `file:///C:/x` is `C:/x` (a Windows-style URL).
+        let b = path.as_bytes();
+        if b.len() >= 4
+            && b[0] == b'/'
+            && b[1].is_ascii_alphabetic()
+            && b[2] == b':'
+            && b[3] == b'/'
+        {
+            return path[1..].to_owned();
+        }
+        return path;
+    }
+    let b = s.as_bytes();
+    let windows_drive =
+        b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    if !single_quoted && !windows_drive && !s.starts_with("\\\\") {
+        // `s.replace(/\\(.)/g, "$1")`: `.` is any character but a line
+        // terminator.
+        let mut out = String::with_capacity(s.len());
+        let mut chars = s.chars().peekable();
+        while let Some(c) = chars.next() {
+            match chars.peek() {
+                Some(&next)
+                    if c == '\\' && !matches!(next, '\n' | '\r' | '\u{2028}' | '\u{2029}') =>
+                {
+                    out.push(next);
+                    chars.next();
+                }
+                _ => out.push(c),
+            }
+        }
+        return out;
+    }
+    s.to_owned()
 }
 
 /// `trimmed.slice(1).split(/\s+/, 1)[0] ?? ""` (ChatSurface.tsx:1971):

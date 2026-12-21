@@ -153,6 +153,8 @@ const extracted = [
   `};`,
   `export function cadence(loop, now) {`,
   `  const elapsed = Math.max(0, (now - loop.startedAt) / 1000);`,
+  // CC 2.1.330: a loop copied in from the session this one was forked from.
+  cut(SL, "        const inherited = loop.inherited", ";"),
   cut(SL, "        const cadence = (() => {", "        })();"),
   `  return cadence;`,
   `}`,

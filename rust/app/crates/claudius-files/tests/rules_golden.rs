@@ -80,14 +80,20 @@ fn every_url_the_page_builds_is_the_ts_template() {
             s(&o["create"]),
             "{a}"
         );
+        let line = a["line"].as_f64().map(|l| l as u32);
         assert_eq!(
-            rules::page_url(&pathname, rel, root),
+            rules::page_url_with_line(&pathname, rel, root, line),
             s(&o["replace"]),
             "{a}"
         );
         assert_eq!(
             rules::page_url(&pathname, next, root),
             s(&o["renameReplace"]),
+            "{a}"
+        );
+        assert_eq!(
+            rules::page_url(&pathname, rel, root),
+            s(&o["editReplace"]),
             "{a}"
         );
         assert_eq!(
@@ -219,6 +225,15 @@ fn the_highlighted_path_is_page_tsx_s() {
             c["out"],
             "{a}"
         );
+    }
+}
+
+#[test]
+fn the_line_param_is_file_paths_ts_s() {
+    for c in cases(&fixture(), "parseLineParam") {
+        let a = &c["args"];
+        let ours = rules::parse_line_param(opt(&a[0])).map_or(Value::Null, |n| json!(n));
+        assert_eq!(ours, c["out"], "{a}");
     }
 }
 

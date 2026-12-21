@@ -2,6 +2,7 @@
 // Golden fixture for the pure rules the native Files page ports (U12c):
 // lib/client/files-last-open.ts, lib/client/key-match.ts, lib/client/
 // shiki.ts's languageForPath, lib/shared/file-types.ts's getPreviewType,
+// lib/client/file-paths.ts's parseLineParam (as the page reads `?line=`),
 // and the helpers and expressions of app/[workspaceId]/files/page.tsx and
 // components/files/{FileTree,FindInFile,FindInFolder,FilePathContextMenu,
 // BinaryFilePlaceholder}.tsx.
@@ -115,6 +116,7 @@ const lastOpen = await lib("lib/client/files-last-open.ts");
 const km = await lib("lib/client/key-match.ts");
 const shiki = await lib("lib/client/shiki.ts");
 const fileTypes = await lib("lib/shared/file-types.ts");
+const fp = await lib("lib/client/file-paths.ts");
 
 const src = (p) => readFileSync(join(repo, p), "utf8");
 const PAGE = src("app/[workspaceId]/files/page.tsx");
@@ -187,12 +189,29 @@ const pageDelete = fn(["wsId", "open"], `return ${template(SAVE_LINES[1])};`, { 
 const pageRename = fn(["wsId", "open", "next"], `return ${template(line(PAGE, "&newPath=${encodeURIComponent(next)}"))};`, { rootParam, encodeURIComponent: enc });
 const pageCreate = fn(["wsId", "next", "kind", "targetRoot"], `return ${template(line(PAGE, "&kind=${kind}"))};`, { rootParam, encodeURIComponent: enc });
 const pageRoots = fn(["wsId"], `return ${template(line(PAGE, "/roots`"))};`);
-const REPLACE = PAGE.split("\n").filter((l) => l.includes("router.replace(`${pathname}?path="));
-const ROOTQ = PAGE.split("\n").filter((l) => l.includes("const rootQ = "));
-if (REPLACE.length !== 2 || ROOTQ.length !== 2) throw new Error("router.replace lines moved: update the recorder");
-// page.tsx:163-164 (a pick) and :267-268 (a rename).
-const pageReplace = fn(["pathname", "ref"], `${ROOTQ[0].trim()}\nreturn ${template(REPLACE[0])};`, { encodeURIComponent: enc });
-const pageRenameReplace = fn(["pathname", "open", "next"], `${ROOTQ[1].trim()}\nreturn ${template(REPLACE[1])};`, { encodeURIComponent: enc });
+// Each `router.replace` with the `rootQ` / `lineQ` lines just above it: a
+// pick (page.tsx:178-181, CC 2.1.335's `&line=`), a rename (:298-299) and
+// the edit that drops a linked line (:613-614).
+const pickReplace = block(PAGE, "const rootQ = ref.root === ", "router.replace(`${pathname}?path=${encodeURIComponent(ref.relPath)}${rootQ}${lineQ}`");
+const pageReplace = fn(
+  ["pathname", "ref", "line"],
+  `${line(pickReplace, "const rootQ = ")}\n${line(pickReplace, "const lineQ = ")}\nreturn ${template(line(pickReplace, "router.replace("))};`,
+  { encodeURIComponent: enc },
+);
+const renameReplace = block(PAGE, "setOpen({ ...open, relPath: next });", "router.replace(`${pathname}?path=${encodeURIComponent(next)}${rootQ}`");
+const pageRenameReplace = fn(
+  ["pathname", "open", "next"],
+  `${line(renameReplace, "const rootQ = ")}\nreturn ${template(line(renameReplace, "router.replace("))};`,
+  { encodeURIComponent: enc },
+);
+const editReplace = block(PAGE, "if (highlightLine !== undefined) {", "router.replace(`${pathname}?path=${encodeURIComponent(open.relPath)}${rootQ}`");
+const pageEditReplace = fn(
+  ["pathname", "open"],
+  `${line(editReplace, "const rootQ = ")}\nreturn ${template(line(editReplace, "router.replace("))};`,
+  { encodeURIComponent: enc },
+);
+// The deep link's `?line=` (page.tsx:202), read by lib/client/file-paths.ts.
+const LINE_PARAM = line(PAGE, 'const line = parseLineParam(searchParams.get("line"));');
 // FileTree.tsx:87-88 (search) and :128-130 (a folder's listing).
 const treeSearchRoot = line(block(TREE, "const t = setTimeout(() => {", "fetch("), "const rootParam = ");
 const treeSearch = fn(["workspaceId", "root", "q"], `${treeSearchRoot}\nreturn ${template(line(TREE, "files?search="))};`, { encodeURIComponent: enc });
@@ -205,13 +224,28 @@ const folderUrl = fn(["workspaceId", "rootId", "folderPath", "q", "caseSensitive
 const revealUrl = fn(["workspaceId"], `return ${template(line(MENU, "${workspaceId}/reveal`"))};`);
 const revealBody = fn(["relPath", "root"], `return ${line(MENU, "body: JSON.stringify(").replace(/^body: /, "").replace(/,$/, "")};`);
 
+// `line` is what the pick got from `parseLineParam` (a number in
+// 1..MAX_LINE, or none).
 const URL_CASES = [
-  { ws: "w1", root: "primary", rel: "src/main.rs", next: "src/lib.rs", kind: "file", q: "fn main", folder: "", caseSensitive: false, treeRoot: null },
-  { ws: "w1", root: "extra:0", rel: "docs/a b.md", next: "docs/a&b.md", kind: "dir", q: "a&b=c", folder: "docs/", caseSensitive: true, treeRoot: "extra:0" },
-  { ws: "ws_9", root: "extra:3", rel: "\u00e9t\u00e9/" + EMOJI + ".txt", next: "x?y#z%", kind: "file", q: "  pad  ", folder: "a/b", caseSensitive: false, treeRoot: "primary" },
-  { ws: "w", root: "primary", rel: "", next: "", kind: "dir", q: "", folder: "/", caseSensitive: true, treeRoot: "" },
-  { ws: "w", root: "a/b", rel: "+plus;semi,comma", next: "~!*()'", kind: "file", q: "\\n[x]", folder: "src/", caseSensitive: false, treeRoot: "a/b" },
+  { ws: "w1", root: "primary", rel: "src/main.rs", next: "src/lib.rs", kind: "file", q: "fn main", folder: "", caseSensitive: false, treeRoot: null, line: null },
+  { ws: "w1", root: "extra:0", rel: "docs/a b.md", next: "docs/a&b.md", kind: "dir", q: "a&b=c", folder: "docs/", caseSensitive: true, treeRoot: "extra:0", line: 42 },
+  { ws: "ws_9", root: "extra:3", rel: "\u00e9t\u00e9/" + EMOJI + ".txt", next: "x?y#z%", kind: "file", q: "  pad  ", folder: "a/b", caseSensitive: false, treeRoot: "primary", line: 1 },
+  { ws: "w", root: "primary", rel: "", next: "", kind: "dir", q: "", folder: "/", caseSensitive: true, treeRoot: "", line: null },
+  { ws: "w", root: "a/b", rel: "+plus;semi,comma", next: "~!*()'", kind: "file", q: "\\n[x]", folder: "src/", caseSensitive: false, treeRoot: "a/b", line: 10000000 },
+  { ws: "w1", root: "primary", rel: "lib/x.ts", next: "lib/y.ts", kind: "file", q: "x", folder: "lib", caseSensitive: false, treeRoot: null, line: 7 },
 ];
+const parseLineParam = fn(["raw"], `${LINE_PARAM}\nreturn line;`, {
+  searchParams: { get: (k) => (k === "line" ? CURRENT_LINE.raw : null) },
+  parseLineParam: fp.parseLineParam,
+});
+const CURRENT_LINE = { raw: null };
+for (const raw of [null, "", "42", " 42 ", "0", "1", "-1", "1.5", "1e3", "10000000", "10000001", "99999999", "123456789", "007",
+  "abc", "+5", "0x10", "4 2", "\u0663", "\uff14\uff12", "\t9\n"]) {
+  add("parseLineParam", [raw], (r) => {
+    CURRENT_LINE.raw = r;
+    return parseLineParam(r);
+  });
+}
 for (const c of URL_CASES) {
   const open = { root: c.root, relPath: c.rel };
   fixture.urls ??= [];
@@ -224,8 +258,9 @@ for (const c of URL_CASES) {
       delete: pageDelete(c.ws, open),
       rename: pageRename(c.ws, open, c.next),
       create: pageCreate(c.ws, c.next, c.kind, c.root),
-      replace: pageReplace(`/${c.ws}/files`, { root: c.root, relPath: c.rel }),
+      replace: pageReplace(`/${c.ws}/files`, { root: c.root, relPath: c.rel }, c.line ?? undefined),
       renameReplace: pageRenameReplace(`/${c.ws}/files`, open, c.next),
+      editReplace: pageEditReplace(`/${c.ws}/files`, open),
       treeSearch: treeSearch(c.ws, c.treeRoot, c.q),
       treeList: treeList(c.ws, c.treeRoot, c.rel),
       contentSearch: folderUrl(c.ws, c.root, c.folder, c.q, c.caseSensitive),
@@ -279,17 +314,24 @@ for (const q of ["", "  ", "x", "\u00a0", "\u2028", "\ufeff"]) for (const t of [
 }
 const labelExpr = block(PAGE, "                    r.source === \"primary\"", ": r.absPath.split").replace(/;\s*$/, "");
 const rootLabel = fn(["r"], `return ${labelExpr};`);
-const badgeExpr = line(PAGE, "r.source === \"settings\" ?").replace(/;$/, "");
+const badgeExpr = block(PAGE, "const sourceBadge =", "          : null;")
+  .replace(/^\s*const sourceBadge =/, "")
+  .replace(/;\s*$/, "")
+  .replace(/\n\s*/g, " ");
 const sourceBadge = fn(["r"], `return ${badgeExpr};`);
-for (const [source, absPath] of [["primary", "/Users/me/proj"], ["settings", "/Users/me/other/"], ["workspace", "/a//b//"], ["settings", "/"], ["x", ""], ["workspace", "rel/dir"], ["settings", "///"]]) {
+for (const [source, absPath] of [["primary", "/Users/me/proj"], ["settings", "/Users/me/other/"], ["workspace", "/a//b//"], ["settings", "/"], ["x", ""], ["workspace", "rel/dir"], ["settings", "///"], ["local-settings", "/Users/me/local"]]) {
   add("rootLabel", [source, absPath], (s, a) => rootLabel({ source: s, absPath: a }));
   add("sourceBadge", [source], (s) => sourceBadge({ source: s }));
 }
-// page.tsx:405-411 the tree's highlighted path.
+// page.tsx:436-442 / :468-473 the tree's highlighted path. With nothing
+// open it is `linkedSelection` (page.tsx:218-220), the URL's path unless the
+// server said it names a folder (CC 2.1.332's `linkedDir`, which this
+// fixture leaves unset: the native page has no folder links yet).
+const linkedSelection = block(PAGE, "  const linkedPath = searchParams.get(\"path\");", ": linkedPath;");
 const selectedExpr = block(PAGE, "                  open?.root === \"primary\"", "                      : null").replace(/\n\s*/g, " ");
-const selectedPrimary = fn(["open", "searchParams"], `return ${selectedExpr};`);
+const selectedPrimary = fn(["open", "searchParams"], `const linkedDir = null;\n${linkedSelection}\nreturn ${selectedExpr};`);
 const selectedGroupExpr = block(PAGE, "                    open?.root === r.id", "                        : null;").replace(/;\s*$/, "").replace(/\n\s*/g, " ");
-const selectedGroup = fn(["open", "searchParams", "r"], `return ${selectedGroupExpr};`);
+const selectedGroup = fn(["open", "searchParams", "r"], `const linkedDir = null;\n${linkedSelection}\nreturn ${selectedGroupExpr};`);
 const params = (root, path) => ({ get: (k) => (k === "root" ? root : k === "path" ? path : null) });
 for (const open of [null, ["primary", "a.txt"], ["extra:0", "b/c.txt"]]) {
   for (const [root, path] of [[null, null], [null, "x/y.md"], ["primary", "p.md"], ["extra:0", "e.md"], ["extra:1", "f.md"], [null, ""]]) {
@@ -318,18 +360,24 @@ for (const b of [false, true]) for (const e of [null, "", "utf-8", "utf-8-bom", 
 // FileTree.tsx:140 a listing's hidden-count key.
 const loadKey = fn(["path"], `${line(TREE, "const key = !path || path.endsWith")}\nreturn key;`);
 for (const p of ["", "src", "src/", "a/b", "a/b/", "/"]) add("loadKey", [p], loadKey);
-// FileTree.tsx:180-188 the deep link's walk.
-const walk = fn(["selectedPath"], `${line(TREE, "const segs = selectedPath.split")}
-if (segs.length <= 1) return [];
+// FileTree.tsx:183-199 the deep link's walk: a file's ancestors, a folder's
+// (a trailing `/`, CC 2.1.332) ancestors and the folder itself.
+line(TREE, "if (walk <= 0) return;");
+const walk = fn(["selectedPath"], `${line(TREE, "const isDir = selectedPath.endsWith(")}
+${line(TREE, "const segs = selectedPath.split")}
+${line(TREE, "const walk = isDir ? ")}
+if (walk <= 0) return [];
 const out = [];
 ${line(TREE, "let prefix = \"\";")}
-${line(TREE, "for (let i = 0; i < segs.length - 1; i++) {")}
+${line(TREE, "for (let i = 0; i < walk; i++) {")}
 ${line(TREE, "prefix = prefix ? `${prefix}/${segs[i]}` : segs[i];")}
 ${line(TREE, "const dirKey = `${prefix}/`;")}
 out.push([prefix, dirKey]);
 }
 return out;`);
-for (const p of ["a.txt", "a/b.txt", "a/b/c/d.txt", "/a/b", "a//b/c", "a/b/", "", "x/" + EMOJI + "/y"]) add("ancestorDirs", [p], walk);
+for (const p of ["a.txt", "a/b.txt", "a/b/c/d.txt", "/a/b", "a//b/c", "a/b/", "", "x/" + EMOJI + "/y", "a/", "/", "src/lib/", "a//b//"]) {
+  add("ancestorDirs", [p], walk);
+}
 
 // ------------------------------------------------------------ find in file
 

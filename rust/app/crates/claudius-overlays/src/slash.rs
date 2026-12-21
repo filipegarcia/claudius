@@ -944,7 +944,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         "schedule",
         "schedule",
         &["routines"],
-        "Manage scheduled routines.",
+        "Manage scheduled jobs.",
         Category::Skill,
         Handler::Native,
         None,
@@ -954,7 +954,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         "simplify",
         "simplify",
         &[],
-        "Review files, find issues, apply fixes.",
+        "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).",
         Category::Skill,
         Handler::Sdk,
         Some("[focus]"),
@@ -964,10 +964,10 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         "review",
         "review",
         &["code-review"],
-        "Review the current branch or a PR (alias of /code-review).",
+        "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).",
         Category::Skill,
         Handler::Sdk,
-        Some("[level] [PR] | ultra"),
+        Some("[level] [target | --stack] [flags] | ultra"),
         false,
     ),
     cmd(
@@ -1084,11 +1084,33 @@ pub struct SdkCommandInfo {
     pub builtin: bool,
 }
 
+/// `userCommandOwnsAlias(head, richCommands)` (slash-commands.ts:350, CC
+/// 2.1.346): `head` is a registry alias that is no row's primary name, and
+/// the SDK lists an unmarked row of that name and no marked (`builtin`)
+/// one: the user's own `/new`.
+fn user_command_owns_alias(head: &str, rich: Option<&[SdkCommandInfo]>) -> bool {
+    let Some(rich) = rich else { return false };
+    let alias = SLASH_COMMANDS.iter().any(|c| c.aliases.contains(&head))
+        && !SLASH_COMMANDS.iter().any(|c| c.name == head);
+    if !alias {
+        return false;
+    }
+    let mut has_unmarked = false;
+    for c in rich.iter().filter(|c| c.name == head) {
+        if c.builtin {
+            return false;
+        }
+        has_unmarked = true;
+    }
+    has_unmarked
+}
+
 /// `mergeSuggestions(sdkSlashCommands, sdkSkills, richCommands)`
-/// (slash-commands.ts:445-498): the registry, then every SDK name it
+/// (slash-commands.ts:557-624): the registry, then every SDK name it
 /// doesn't claim (by name or alias), described from the rich list when
 /// there is one; sorted by category order, then `localeCompare` of the
-/// names (a stable sort).
+/// names (a stable sort). CC 2.1.346: an alias the user owns leaves its
+/// registry row, unclaimed, so the user's row is listed.
 pub fn merge_suggestions(
     sdk_slash_commands: &[String],
     sdk_skills: &[String],
@@ -1097,9 +1119,11 @@ pub fn merge_suggestions(
     let mut out: Vec<SlashSuggestion> = Vec::new();
     let mut claimed: Vec<String> = Vec::new();
     for c in SLASH_COMMANDS {
-        out.push(SlashSuggestion::of(c));
+        let mut entry = SlashSuggestion::of(c);
+        entry.aliases.retain(|a| !user_command_owns_alias(a, rich));
         claimed.push(c.name.into());
-        claimed.extend(c.aliases.iter().map(|a| (*a).to_owned()));
+        claimed.extend(entry.aliases.iter().cloned());
+        out.push(entry);
     }
     // `richByName`: a Map keeps a name's first place and its last value.
     let mut rich_by_name: Vec<(&str, &SdkCommandInfo)> = Vec::new();

@@ -1,15 +1,17 @@
 //! The `@` mention picker's pure half: `components/chat/at-mention.ts`
 //! (`parseAtMentionQuery`, `normalizeFileMentionQuery`, `itemToken`,
 //! `filterAgents`), `AtMentionPicker.tsx`'s `fsListErrorText`, its request
-//! URLs and count label, and `PromptInput.tsx`'s `@` token
-//! (`/(^|\s)@([^\s@]*)$/`) and `insertAtMention` splice. Replayed against
-//! the TS by `tests/composer_pickers_golden.rs`.
+//! URLs and count label, and the `@` / `/` tokens and the guarded splice
+//! `PromptInput.tsx`'s `insertAtMention` / `insertSlashCommand` run
+//! (at-mention.ts's `atTokenBeforeCaret`, `caretToken`, `spliceCaretToken`,
+//! `atMentionBody`). Replayed against the TS by
+//! `tests/composer_pickers_golden.rs`.
 
 use claudius_agent::js;
 use claudius_core::collate::locale_compare;
 use serde_json::Value;
 
-use crate::slash::splice_token;
+use crate::slash::{floor_boundary, slash_token_before_caret};
 
 /// `AGENT_PREFIX` (at-mention.ts:20).
 pub const AGENT_PREFIX: &str = "agent-";
@@ -71,8 +73,8 @@ impl PickerItem {
     }
 }
 
-/// `/(^|\s)@([^\s@]*)$/.exec(before)` (PromptInput.tsx:1271): the `@`
-/// token before the caret, without its `@`.
+/// `atTokenBeforeCaret(before)` (at-mention.ts:169):
+/// `/(^|\s)@([^\s@]*)$/`'s token, without its `@`.
 pub fn at_token_before_caret(before: &str) -> Option<&str> {
     let start = before
         .char_indices()
@@ -83,10 +85,62 @@ pub fn at_token_before_caret(before: &str) -> Option<&str> {
     (!tok.contains('@')).then_some(tok)
 }
 
-/// `insertAtMention(rel)` (PromptInput.tsx:1593): the `@token` before
-/// `caret` becomes `@<rel> `; the new text and the caret.
-pub fn insert_at_mention(value: &str, caret: usize, rel: &str) -> (String, usize) {
-    splice_token(value, caret, at_token_before_caret, &format!("@{rel} "))
+/// `caretToken(value, caret, sigil)` (at-mention.ts:189): the `@` or `/`
+/// token ending at `caret`: its body (no sigil) and its sigil's byte
+/// offset in `value`.
+pub fn caret_token(value: &str, caret: usize, sigil: char) -> Option<(&str, usize)> {
+    let caret = floor_boundary(value, caret);
+    let before = &value[..caret];
+    let query = match sigil {
+        '@' => at_token_before_caret(before),
+        _ => slash_token_before_caret(before),
+    }?;
+    // The sigil is one ASCII byte.
+    Some((query, caret - query.len() - 1))
+}
+
+/// `spliceCaretToken(value, caret, sigil, query, insert)` (at-mention.ts:229,
+/// CC 2.1.347): when the token before the caret is still `query` (the one
+/// the menu shows), the whole token (the part after the caret too: up to
+/// whitespace, or another `@` for a mention) becomes `<sigil><insert> `,
+/// a space after it reused. The new text and the caret, just after the
+/// inserted space; `None` (no edit) when it isn't that token.
+pub fn splice_caret_token(
+    value: &str,
+    caret: usize,
+    sigil: char,
+    query: &str,
+    insert: &str,
+) -> Option<(String, usize)> {
+    let (tok, start) = caret_token(value, caret, sigil)?;
+    if tok != query {
+        return None;
+    }
+    let caret = floor_boundary(value, caret);
+    let after = &value[caret..];
+    // `/^[^\s@]*/` or `/^\S*/`.
+    let tail = after
+        .find(|c: char| crate::rules::is_js_space(c) || (sigil == '@' && c == '@'))
+        .unwrap_or(after.len());
+    let rest = &after[tail..];
+    let head = format!("{}{sigil}{insert} ", &value[..start]);
+    let at = head.len();
+    Some((
+        format!("{head}{}", rest.strip_prefix(' ').unwrap_or(rest)),
+        at,
+    ))
+}
+
+/// `insertAtMention(rel)` (PromptInput.tsx:1934, CC 2.1.347):
+/// `spliceCaretToken(value, caret, "@", query, rel)`, `query` the token the
+/// menu shows. `None` when the token before the caret isn't that one.
+pub fn insert_at_mention(
+    value: &str,
+    caret: usize,
+    query: &str,
+    rel: &str,
+) -> Option<(String, usize)> {
+    splice_caret_token(value, caret, '@', query, rel)
 }
 
 /// `parseAtMentionQuery(query)` (at-mention.ts:31): agent mode, and its
@@ -98,18 +152,44 @@ pub fn parse_at_mention_query(query: &str) -> (bool, &str) {
     }
 }
 
-/// `normalizeFileMentionQuery(query)` (at-mention.ts:43): one leading `./`
-/// dropped.
+/// `normalizeFileMentionQuery(query)` (at-mention.ts:43): a leading and a
+/// trailing `"` dropped (a quoted pick reopened on its token, CC 2.1.346),
+/// then one leading `./`.
 pub fn normalize_file_mention_query(query: &str) -> &str {
-    query.strip_prefix("./").unwrap_or(query)
+    let q = query.strip_prefix('"').unwrap_or(query);
+    let q = q.strip_suffix('"').unwrap_or(q);
+    q.strip_prefix("./").unwrap_or(q)
 }
 
-/// `itemToken(item)` (at-mention.ts:53): what the pick inserts after `@`.
+/// `itemToken(item)` (at-mention.ts:85): what the pick inserts after `@`,
+/// a file's path quoted when it needs to be (CC 2.1.346).
 pub fn item_token(item: &PickerItem) -> String {
     match item {
-        PickerItem::File { rel_path, .. } => rel_path.clone(),
+        PickerItem::File { rel_path, .. } => at_mention_body(rel_path),
         PickerItem::Agent(a) => format!("{AGENT_PREFIX}{}", a.name),
     }
+}
+
+/// `atMentionBody(path)` (at-mention.ts:65, CC 2.1.346): the token body
+/// (no `@`) for a file path. Plain ASCII path characters
+/// (`/^[A-Za-z0-9_./-]+$/`) go as they are; a path holding `"` stays
+/// unquoted, its backslashes doubled and its spaces backslash-escaped (the
+/// engine reads `@"([^"]+)"`); anything else is quoted.
+pub fn at_mention_body(path: &str) -> String {
+    let safe = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '-');
+    if !path.is_empty() && path.chars().all(safe) {
+        return path.to_owned();
+    }
+    if path.contains('"') {
+        return path.replace('\\', "\\\\").replace(' ', "\\ ");
+    }
+    format!("\"{path}\"")
+}
+
+/// `atMentionToken(path)` (at-mention.ts:73, CC 2.1.346): `@` and
+/// [`at_mention_body`].
+pub fn at_mention_token(path: &str) -> String {
+    format!("@{}", at_mention_body(path))
 }
 
 /// `filterAgents(agents, filter)` (at-mention.ts:62): a case-insensitive

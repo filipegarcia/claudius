@@ -325,10 +325,14 @@ pub fn image_tokens(ordinals: &[f64]) -> String {
 }
 
 /// A dropped non-image file's mentions appended to `prev`
-/// (PromptInput.tsx:1733): `@path` each, joined by a space, after a space
-/// when `prev` doesn't end in one, and a trailing space.
+/// (PromptInput.tsx:2138): an `atMentionToken` each (quoted when it needs
+/// to be, CC 2.1.346), joined by a space, after a space when `prev` doesn't
+/// end in one, and a trailing space.
 pub fn path_mentions(prev: &str, paths: &[String]) -> String {
-    let tokens: Vec<String> = paths.iter().map(|p| format!("@{p}")).collect();
+    let tokens: Vec<String> = paths
+        .iter()
+        .map(|p| crate::mention::at_mention_token(p))
+        .collect();
     let sep = if !prev.is_empty() && !prev.ends_with(' ') {
         " "
     } else {
@@ -432,7 +436,15 @@ pub fn track_paste(
     out
 }
 
-/// The send's `inline_pastes` (PromptInput.tsx:1095): the ranges, moved
+/// submit()'s `wire` (PromptInput.tsx:1407, :1425): the cleaned text as it
+/// goes out (`outgoingPromptText`, CC 2.1.347: the first line keeps its
+/// indent, a `/` or `!` head is trimmed), its `\u{2022}` bullets back to
+/// markdown.
+pub fn send_wire(cleaned: &str) -> String {
+    bullets_to_markdown(&claudius_client::shared::outgoing_prompt_text(cleaned))
+}
+
+/// The send's `inline_pastes` (PromptInput.tsx:1433): the ranges, moved
 /// onto the cleaned text when characters were stripped (`removed`), merged
 /// into spans, each in its bullet-converted form when that is how it reads
 /// in `wire`, and kept when still in `wire`. Returns the ranges as sent

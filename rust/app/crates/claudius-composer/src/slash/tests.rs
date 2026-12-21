@@ -45,23 +45,27 @@ fn slash_at_start_is_one_leading_word() {
 #[test]
 fn insert_slash_command_splices_the_token_under_the_caret() {
     assert_eq!(
-        insert_slash_command("/co", 3, "compact"),
-        ("/compact ".into(), 9)
+        insert_slash_command("/co", 3, "co", "compact"),
+        Some(("/compact ".into(), 9))
+    );
+    // CC 2.1.347: a space after the token is reused, and the part of the
+    // token after the caret goes too.
+    assert_eq!(
+        insert_slash_command("fix /co please", 7, "co", "compact"),
+        Some(("fix /compact please".into(), 13))
     );
     assert_eq!(
-        insert_slash_command("fix /co please", 7, "compact"),
-        ("fix /compact  please".into(), 13)
+        insert_slash_command("/cofoo", 3, "co", "compact"),
+        Some(("/compact ".into(), 9))
     );
-    // No token before the caret: the text stays, the caret too.
+    // No token before the caret, or not the one the menu shows: no edit.
     assert_eq!(
-        insert_slash_command("fix /co please", 14, "compact"),
-        ("fix /co please".into(), 14)
+        insert_slash_command("fix /co please", 14, "co", "compact"),
+        None
     );
+    assert_eq!(insert_slash_command("/co /re", 3, "re", "compact"), None);
     // A caret inside a character is floored to its start.
-    assert_eq!(
-        insert_slash_command("\u{e9}/x", 1, "c"),
-        ("\u{e9}/x".into(), 0)
-    );
+    assert_eq!(insert_slash_command("\u{e9}/x", 1, "x", "c"), None);
 }
 
 #[test]
@@ -127,10 +131,11 @@ fn fuzzy_score_ranks_prefix_substring_subsequence() {
     assert_eq!(fuzzy_score("pa", "compact"), 57);
     assert_eq!(fuzzy_score("cmt", "compact"), 3);
     assert_eq!(fuzzy_score("zz", "compact"), -1);
-    // Case as given (the filter is lowercased, the name isn't): `C` is no
-    // `c`, and no `o` follows the later `c`.
-    assert_eq!(fuzzy_score("co", "Compact"), -1);
-    assert_eq!(fuzzy_score("co", "Cocoa"), 58);
+    // CC 2.1.352: the name is folded like the filter (NFC, lowercase).
+    assert_eq!(fuzzy_score("co", "Compact"), 100);
+    assert_eq!(fuzzy_score("caf\u{e9}", "Cafe\u{301}"), 100);
+    assert_eq!(fuzzy_score("co", "Cocoa"), 100);
+    assert_eq!(fuzzy_score("oa", "Cocoa"), 57);
     // UTF-16 units: an emoji is two.
     assert_eq!(fuzzy_score("x", "\u{1f600}x"), 58);
     // A substring far in scores below zero.
@@ -144,9 +149,11 @@ fn description_word_prefix_score_matches_word_starts() {
     assert_eq!(description_word_prefix_score("CO", d), 10);
     assert_eq!(description_word_prefix_score("ree", d), 0);
     assert_eq!(description_word_prefix_score("", d), 0);
-    // Words are `[a-z0-9]+` of the lowercased text (K -> k).
+    // Words are letters, digits and marks in any script (CC 2.1.352) of
+    // the folded text (K -> k): `caf\u{e9}lait` is one word.
     assert_eq!(description_word_prefix_score("k", "\u{212a}elvin"), 10);
-    assert_eq!(description_word_prefix_score("lait", "caf\u{e9}lait"), 10);
+    assert_eq!(description_word_prefix_score("lait", "caf\u{e9}lait"), 0);
+    assert_eq!(description_word_prefix_score("lait", "caf\u{e9}-lait"), 10);
 }
 
 #[test]
@@ -236,7 +243,9 @@ fn is_confident_slash_match_takes_prefixes_and_aliases() {
         "re"
     ));
     assert!(is_confident_slash_match("plugin:tool", &none, "to"));
-    assert!(!is_confident_slash_match("Compact", &none, "co"));
+    // CC 2.1.352: compared folded.
+    assert!(is_confident_slash_match("Compact", &none, "co"));
+    assert!(is_confident_slash_match("Cafe\u{301}", &none, "caf\u{e9}"));
 }
 
 #[test]

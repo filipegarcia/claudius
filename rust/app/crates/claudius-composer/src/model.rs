@@ -1462,11 +1462,11 @@ impl Composer {
             self.commit_into(&mut out);
             return out;
         }
-        let text = claudius_agent::js::trim(&strip.cleaned).to_owned();
-        if text.is_empty() && self.images.is_empty() {
+        if claudius_agent::js::trim(&strip.cleaned).is_empty() && self.images.is_empty() {
             return out;
         }
-        let wire = rules::bullets_to_markdown(&text);
+        // :1407, CC 2.1.347: the first line keeps its indent.
+        let wire = intake::send_wire(&strip.cleaned);
         // CC 2.1.280 / 2.1.292 / 2.1.316: the large pastes still in the
         // outgoing text, as merged spans over the cleaned text.
         self.sync_paste_ranges();

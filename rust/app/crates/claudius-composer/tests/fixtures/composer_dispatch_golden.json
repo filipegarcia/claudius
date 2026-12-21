@@ -836,16 +836,13 @@
    "reply": null,
    "out": [
     [
-     "send",
-     "/caf\u00e9",
-     null,
-     {
-      "reportsFailureInline": true
-     }
+     "toast",
+     "Unknown command: /caf\u00e9 \u2014 type / to see what's available",
+     null
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "undefined"
   },
   {
    "name": "/a/b",
@@ -887,6 +884,906 @@
      "/a/b",
      null,
      {
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "/\u043e\u0431\u0437\u043e\u0440",
+   "text": "/\u043e\u0431\u0437\u043e\u0440",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "toast",
+     "Unknown command: /\u043e\u0431\u0437\u043e\u0440 \u2014 type / to see what's available",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "a listed Japanese command",
+   "text": "/\u30ec\u30d3\u30e5\u30fc x",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "\u30ec\u30d3\u30e5\u30fc"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/\u30ec\u30d3\u30e5\u30fc x",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "typed NFD, listed NFC",
+   "text": "/cafe\u0301 now",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "caf\u00e9"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/caf\u00e9 now",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "typed NFC, listed NFD",
+   "text": "/caf\u00e9  now ",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "cafe\u0301"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/cafe\u0301  now",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "listed in another form and case",
+   "text": "/Caf\u00e9",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "cafe\u0301"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "toast",
+     "Unknown command: /Caf\u00e9 \u2014 type / to see what's available",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "listed as typed",
+   "text": "/caf\u00e9",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "caf\u00e9"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/caf\u00e9",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "/\u0301x",
+   "text": "/\u0301x",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/\u0301x",
+     null,
+     {
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "/x\u0301y:z_1-2",
+   "text": "/x\u0301y:z_1-2",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "toast",
+     "Unknown command: /x\u0301y:z_1-2 \u2014 type / to see what's available",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "/\u0663\u0664",
+   "text": "/\u0663\u0664",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "toast",
+     "Unknown command: /\u0663\u0664 \u2014 type / to see what's available",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "/\u00b2x",
+   "text": "/\u00b2x",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "toast",
+     "Unknown command: /\u00b2x \u2014 type / to see what's available",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "/\ud835\udc00b",
+   "text": "/\ud835\udc00b",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "toast",
+     "Unknown command: /\ud835\udc00b \u2014 type / to see what's available",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "/a\u200bb",
+   "text": "/a\u200bb",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/a\u200bb",
+     null,
+     {
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "/mcp__srv__prompt some args",
+   "text": "/mcp__srv__prompt some args",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/mcp__srv__prompt some args",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "/mcp__srv__",
+   "text": "/mcp__srv__",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "toast",
+     "Unknown command: /mcp__srv__ \u2014 type / to see what's available",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "/mcp____p",
+   "text": "/mcp____p",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "toast",
+     "Unknown command: /mcp____p \u2014 type / to see what's available",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "/mcp__srv",
+   "text": "/mcp__srv",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "toast",
+     "Unknown command: /mcp__srv \u2014 type / to see what's available",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "/mcp__a__b",
+   "text": "/mcp__a__b",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/mcp__a__b",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "/mcp__a__b__c",
+   "text": "/mcp__a__b__c",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/mcp__a__b__c",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "/MCP__a__b",
+   "text": "/MCP__a__b",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "toast",
+     "Unknown command: /MCP__a__b \u2014 type / to see what's available",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "a listed MCP prompt",
+   "text": "/mcp__a__b",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "mcp__a__b"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/mcp__a__b",
+     null,
+     {
+      "asSlashCommand": true,
       "reportsFailureInline": true
      }
     ]
@@ -2708,6 +3605,724 @@
    "ret": "undefined"
   },
   {
+   "name": "new owned",
+   "text": "/new",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "new"
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/new",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "new, both rows",
+   "text": "/new",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "new"
+     },
+     {
+      "name": "new",
+      "builtin": true
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": "s-5"
+   },
+   "out": [
+    [
+     "createNewSession"
+    ],
+    [
+     "toast",
+     "New session \u2014 /rewind to return",
+     null
+    ],
+    [
+     "sessionStorage.setItem",
+     "cleared:s-5",
+     "s-1"
+    ],
+    [
+     "setClearedFromSessionId",
+     "s-1"
+    ]
+   ],
+   "sync": 2,
+   "ret": "undefined"
+  },
+  {
+   "name": "new, builtin row",
+   "text": "/new",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "new",
+      "builtin": true
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": "s-6"
+   },
+   "out": [
+    [
+     "createNewSession"
+    ],
+    [
+     "toast",
+     "New session \u2014 /rewind to return",
+     null
+    ],
+    [
+     "sessionStorage.setItem",
+     "cleared:s-6",
+     "s-1"
+    ],
+    [
+     "setClearedFromSessionId",
+     "s-1"
+    ]
+   ],
+   "sync": 2,
+   "ret": "undefined"
+  },
+  {
+   "name": "new, builtin false",
+   "text": "/new",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "new",
+      "builtin": false
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/new",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "new, a clear row",
+   "text": "/new",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "clear"
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": "s-7"
+   },
+   "out": [
+    [
+     "createNewSession"
+    ],
+    [
+     "toast",
+     "New session \u2014 /rewind to return",
+     null
+    ],
+    [
+     "sessionStorage.setItem",
+     "cleared:s-7",
+     "s-1"
+    ],
+    [
+     "setClearedFromSessionId",
+     "s-1"
+    ]
+   ],
+   "sync": 2,
+   "ret": "undefined"
+  },
+  {
+   "name": "bug owned",
+   "text": "/bug it broke",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "bug"
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/bug it broke",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "reset owned",
+   "text": "/reset",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "reset"
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/reset",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "checkup owned",
+   "text": "/checkup",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "checkup"
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/checkup",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "routines owned",
+   "text": "/routines",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "routines"
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/routines",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "release-notes owned",
+   "text": "/release-notes",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "release-notes"
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/release-notes",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "code-review owned",
+   "text": "/code-review",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "code-review"
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/code-review",
+     null,
+     {
+      "asSlashCommand": true,
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise"
+  },
+  {
+   "name": "a primary name isn't owned",
+   "text": "/clear",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "clear"
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": "s-8"
+   },
+   "out": [
+    [
+     "createNewSession"
+    ],
+    [
+     "toast",
+     "New session \u2014 /rewind to return",
+     null
+    ],
+    [
+     "sessionStorage.setItem",
+     "cleared:s-8",
+     "s-1"
+    ],
+    [
+     "setClearedFromSessionId",
+     "s-1"
+    ]
+   ],
+   "sync": 2,
+   "ret": "undefined"
+  },
+  {
+   "name": "an alias, other case",
+   "text": "/New",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "New"
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "toast",
+     "Unknown command: /New \u2014 type / to see what's available",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
    "name": "clear",
    "text": "/clear",
    "images": null,
@@ -3314,7 +4929,93 @@
    "out": [
     [
      "push",
-     "/?session=abc 123"
+     "/?session=abc%20123"
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "/resume a/b?c#d&e=f%",
+   "text": "/resume a/b?c#d&e=f%",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "push",
+     "/?session=a%2Fb%3Fc%23d%26e%3Df%25"
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "/resume caf\u00e9",
+   "text": "/resume caf\u00e9",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "push",
+     "/?session=caf%C3%A9"
     ]
    ],
    "sync": 1,
@@ -9226,6 +10927,1784 @@
     [
      "toast",
      "Added /x (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir \"/tmp/My Dir\"",
+   "text": "/add-dir \"/tmp/My Dir\"",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/tmp/My Dir\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /tmp/My Dir (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir '/tmp/My Dir'",
+   "text": "/add-dir '/tmp/My Dir'",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/tmp/My Dir\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /tmp/My Dir (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir /tmp/My\\ Dir",
+   "text": "/add-dir /tmp/My\\ Dir",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/tmp/My Dir\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /tmp/My Dir (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir '/tmp/a\\ b'",
+   "text": "/add-dir '/tmp/a\\ b'",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/tmp/a\\\\ b\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /tmp/a\\ b (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir \"/tmp/a\\ b\"",
+   "text": "/add-dir \"/tmp/a\\ b\"",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/tmp/a b\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /tmp/a b (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir @/tmp/dropped",
+   "text": "/add-dir @/tmp/dropped",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/tmp/dropped\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /tmp/dropped (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir @\"/tmp/a b\"",
+   "text": "/add-dir @\"/tmp/a b\"",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/tmp/a b\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /tmp/a b (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir @'/tmp/c d'",
+   "text": "/add-dir @'/tmp/c d'",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/tmp/c d\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /tmp/c d (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir @",
+   "text": "/add-dir @",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"@\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added @ (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir \"\"",
+   "text": "/add-dir \"\"",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "toast",
+     "Usage: /add-dir <absolute path>",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir ''",
+   "text": "/add-dir ''",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "toast",
+     "Usage: /add-dir <absolute path>",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir \"",
+   "text": "/add-dir \"",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"\\\"\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added \" (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir file:///tmp/a%20b",
+   "text": "/add-dir file:///tmp/a%20b",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/tmp/a b\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /tmp/a b (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir FILE:///tmp/x",
+   "text": "/add-dir FILE:///tmp/x",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/tmp/x\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /tmp/x (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir file:///C:/Users/x",
+   "text": "/add-dir file:///C:/Users/x",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"C:/Users/x\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added C:/Users/x (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir file://host/share/x",
+   "text": "/add-dir file://host/share/x",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/share/x\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /share/x (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir file:///tmp/%E0%A4%A",
+   "text": "/add-dir file:///tmp/%E0%A4%A",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"file:///tmp/%E0%A4%A\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added file:///tmp/%E0%A4%A (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir file:///tmp/%ZZ",
+   "text": "/add-dir file:///tmp/%ZZ",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"file:///tmp/%ZZ\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added file:///tmp/%ZZ (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir file://exa mple/x",
+   "text": "/add-dir file://exa mple/x",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"file://exa mple/x\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added file://exa mple/x (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir file:///tmp/caf%C3%A9/../y",
+   "text": "/add-dir file:///tmp/caf%C3%A9/../y",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/tmp/y\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /tmp/y (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir file:",
+   "text": "/add-dir file:",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"file:\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added file: (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir file://",
+   "text": "/add-dir file://",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added / (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir C:\\Users\\x",
+   "text": "/add-dir C:\\Users\\x",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"C:\\\\Users\\\\x\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added C:\\Users\\x (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir c:/Users/x",
+   "text": "/add-dir c:/Users/x",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"c:/Users/x\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added c:/Users/x (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir \\\\server\\share",
+   "text": "/add-dir \\\\server\\share",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"\\\\\\\\server\\\\share\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added \\\\server\\share (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir /a\\\\b",
+   "text": "/add-dir /a\\\\b",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/a\\\\b\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /a\\b (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir /a\\",
+   "text": "/add-dir /a\\",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/a\\\\\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /a\\ (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir \\(x\\)",
+   "text": "/add-dir \\(x\\)",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"(x)\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added (x) (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir \"/q\"x\"",
+   "text": "/add-dir \"/q\"x\"",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"/q\\\"x\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added /q\"x (project) \u2014 restart session to apply",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "undefined"
+  },
+  {
+   "name": "add-dir @@/x",
+   "text": "/add-dir @@/x",
+   "images": null,
+   "fromSuggestion": false,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "fetch": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "out": [
+    [
+     "fetch",
+     "/api/settings/additional-dirs",
+     {
+      "method": "POST",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"scope\":\"project\",\"cwd\":\"/w/proj\",\"add\":[\"@/x\"]}"
+     }
+    ],
+    [
+     "toast",
+     "Added @/x (project) \u2014 restart session to apply",
      null
     ]
    ],

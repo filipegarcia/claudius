@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Golden fixture for the Git page's U12b rules: the editor's stripes, line
 // map, "was here before" lines and line count
-// (components/git/FileEditor.tsx), the context menu's mode label and
+// (components/git/FileEditor.tsx, over lib/shared/unified-diff.ts's
+// parseUnifiedDiff), the context menu's mode label and
 // position (components/git/ChangeContextMenu.tsx), the console's time
 // (components/git/GitConsole.tsx), the page's shell quoting and "does this
 // command change the repo" test (app/[workspaceId]/git/page.tsx), and the
@@ -84,14 +85,25 @@ function cut(file, head, end) {
   return src.slice(at + 1, stop + end.length + 1);
 }
 
+/** Throws unless `file` holds the line `text` (an import the cut code reads). */
+function needLine(file, text) {
+  if (!readFileSync(join(repo, file), "utf8").split("\n").includes(text)) {
+    throw new Error(`${file} no longer has \`${text}\`: update the recorder`);
+  }
+}
+
 const exported = (src) => (src.startsWith("export ") ? src : `export ${src}`);
 const EDITOR = "components/git/FileEditor.tsx";
+// The editor's stripes, line map and "was here before" lines read the shared
+// hunk-aware parser (CC 2.1.335): the real module, imported by its path.
+needLine(EDITOR, 'import { parseUnifiedDiff } from "@/lib/shared/unified-diff";');
 const MENU = "components/git/ChangeContextMenu.tsx";
 const CONSOLE = "components/git/GitConsole.tsx";
 const PAGE = "app/[workspaceId]/git/page.tsx";
 const PLACEHOLDER = "components/files/BinaryFilePlaceholder.tsx";
 const extracted = [
   "// Cut out of components/git/*.tsx and the Git page by git-u12b-golden.mjs.",
+  `import { parseUnifiedDiff } from ${JSON.stringify(join(repo, "lib/shared/unified-diff.ts"))};`,
   cut(EDITOR, "export function addedLineNumbers(", "}"),
   cut(EDITOR, "export function removedLineNumbers(", "}"),
   cut(EDITOR, "export function buildLineMap(", "}"),

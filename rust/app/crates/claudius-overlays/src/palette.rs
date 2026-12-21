@@ -303,11 +303,15 @@ impl Palette {
         &self.query
     }
 
-    /// The search box changed (`setQuery`); the selection stays where it was.
+    /// The search box changed (its `onChange`: `setQuery`, then
+    /// `setActiveIndex(0)`). CC 2.1.331: a new filter re-sorts the list, so
+    /// the highlight goes back to the first row; Enter never runs whatever
+    /// now sits at the old index.
     pub fn set_query(&mut self, query: &str) {
         if self.query != query {
             self.query = query.into();
             self.filtered = filter_items(&self.items, &self.query);
+            self.active = 0;
         }
     }
 
@@ -475,27 +479,35 @@ mod tests {
         p.set_query("zzzz");
         assert_eq!(p.key(PaletteKey::Enter), None);
         p.key(PaletteKey::Down);
-        p.set_query("");
-        assert_eq!(p.active(), -1);
+        // Nothing to select: Enter still runs nothing.
         assert_eq!(p.key(PaletteKey::Enter), None);
-        p.key(PaletteKey::Down);
+        // Clearing the filter is a change: back to the first row.
+        p.set_query("");
         assert_eq!(p.active(), 0);
+        p.key(PaletteKey::Down);
+        assert_eq!(p.active(), 1);
     }
 
     #[test]
-    fn typing_keeps_the_selection_and_hover_moves_it() {
+    fn typing_resets_the_selection_and_hover_moves_it() {
         let items = build_items(Some(W), SLASH_COMMANDS, &[]);
         let mut p = Palette::new(items);
         p.hover(59);
         assert_eq!(p.active(), 59);
+        // CC 2.1.331: a new filter puts the highlight on the first row.
         p.set_query("git");
-        // Clamped to the shorter list.
-        assert!(p.rows().len() < 59);
-        assert_eq!(p.active(), p.rows().len() as i64 - 1);
-        assert_eq!(p.click(0), Some(Activation::Navigate(format!("/{W}/git"))));
-        // The stored index survives the shorter list.
+        assert_eq!(p.active(), 0);
+        assert_eq!(
+            p.key(PaletteKey::Enter),
+            Some(Activation::Navigate(format!("/{W}/git")))
+        );
+        p.hover(2);
+        assert_eq!(p.active(), 2);
+        // The same text again is no change: the highlight stays.
+        p.set_query("git");
+        assert_eq!(p.active(), 2);
         p.set_query("");
-        assert_eq!(p.active(), 59);
+        assert_eq!(p.active(), 0);
         assert_eq!(p.click(999), None);
     }
 

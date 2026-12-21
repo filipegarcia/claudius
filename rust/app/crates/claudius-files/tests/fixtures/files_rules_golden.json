@@ -43,6 +43,134 @@
    "out": "&root=%C3%A9%F0%9F%98%80"
   }
  ],
+ "parseLineParam": [
+  {
+   "args": [
+    null
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    ""
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "42"
+   ],
+   "out": 42
+  },
+  {
+   "args": [
+    " 42 "
+   ],
+   "out": 42
+  },
+  {
+   "args": [
+    "0"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "1"
+   ],
+   "out": 1
+  },
+  {
+   "args": [
+    "-1"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "1.5"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "1e3"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "10000000"
+   ],
+   "out": 10000000
+  },
+  {
+   "args": [
+    "10000001"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "99999999"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "123456789"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "007"
+   ],
+   "out": 7
+  },
+  {
+   "args": [
+    "abc"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "+5"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "0x10"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "4 2"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "\u0663"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "\uff14\uff12"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "\t9\n"
+   ],
+   "out": 9
+  }
+ ],
  "urls": [
   {
    "args": {
@@ -54,7 +182,8 @@
     "q": "fn main",
     "folder": "",
     "caseSensitive": false,
-    "treeRoot": null
+    "treeRoot": null,
+    "line": null
    },
    "out": {
     "roots": "/api/workspaces/w1/roots",
@@ -65,6 +194,7 @@
     "create": "/api/workspaces/w1/files?path=src%2Flib.rs&kind=file",
     "replace": "/w1/files?path=src%2Fmain.rs",
     "renameReplace": "/w1/files?path=src%2Flib.rs",
+    "editReplace": "/w1/files?path=src%2Fmain.rs",
     "treeSearch": "/api/workspaces/w1/files?search=fn%20main",
     "treeList": "/api/workspaces/w1/files?path=src%2Fmain.rs&depth=1",
     "contentSearch": "/api/workspaces/w1/files?contentSearch=fn%20main",
@@ -82,7 +212,8 @@
     "q": "a&b=c",
     "folder": "docs/",
     "caseSensitive": true,
-    "treeRoot": "extra:0"
+    "treeRoot": "extra:0",
+    "line": 42
    },
    "out": {
     "roots": "/api/workspaces/w1/roots",
@@ -91,8 +222,9 @@
     "delete": "/api/workspaces/w1/files?path=docs%2Fa%20b.md&root=extra%3A0",
     "rename": "/api/workspaces/w1/files?path=docs%2Fa%20b.md&newPath=docs%2Fa%26b.md&root=extra%3A0",
     "create": "/api/workspaces/w1/files?path=docs%2Fa%26b.md&kind=dir&root=extra%3A0",
-    "replace": "/w1/files?path=docs%2Fa%20b.md&root=extra%3A0",
+    "replace": "/w1/files?path=docs%2Fa%20b.md&root=extra%3A0&line=42",
     "renameReplace": "/w1/files?path=docs%2Fa%26b.md&root=extra%3A0",
+    "editReplace": "/w1/files?path=docs%2Fa%20b.md&root=extra%3A0",
     "treeSearch": "/api/workspaces/w1/files?search=a%26b%3Dc&root=extra%3A0",
     "treeList": "/api/workspaces/w1/files?path=docs%2Fa%20b.md&depth=1&root=extra%3A0",
     "contentSearch": "/api/workspaces/w1/files?contentSearch=a%26b%3Dc&path=docs%2F&root=extra%3A0&case=1",
@@ -110,7 +242,8 @@
     "q": "  pad  ",
     "folder": "a/b",
     "caseSensitive": false,
-    "treeRoot": "primary"
+    "treeRoot": "primary",
+    "line": 1
    },
    "out": {
     "roots": "/api/workspaces/ws_9/roots",
@@ -119,8 +252,9 @@
     "delete": "/api/workspaces/ws_9/files?path=%C3%A9t%C3%A9%2F%F0%9F%98%80.txt&root=extra%3A3",
     "rename": "/api/workspaces/ws_9/files?path=%C3%A9t%C3%A9%2F%F0%9F%98%80.txt&newPath=x%3Fy%23z%25&root=extra%3A3",
     "create": "/api/workspaces/ws_9/files?path=x%3Fy%23z%25&kind=file&root=extra%3A3",
-    "replace": "/ws_9/files?path=%C3%A9t%C3%A9%2F%F0%9F%98%80.txt&root=extra%3A3",
+    "replace": "/ws_9/files?path=%C3%A9t%C3%A9%2F%F0%9F%98%80.txt&root=extra%3A3&line=1",
     "renameReplace": "/ws_9/files?path=x%3Fy%23z%25&root=extra%3A3",
+    "editReplace": "/ws_9/files?path=%C3%A9t%C3%A9%2F%F0%9F%98%80.txt&root=extra%3A3",
     "treeSearch": "/api/workspaces/ws_9/files?search=%20%20pad%20%20&root=primary",
     "treeList": "/api/workspaces/ws_9/files?path=%C3%A9t%C3%A9%2F%F0%9F%98%80.txt&depth=1&root=primary",
     "contentSearch": "/api/workspaces/ws_9/files?contentSearch=%20%20pad%20%20&path=a%2Fb&root=extra%3A3",
@@ -138,7 +272,8 @@
     "q": "",
     "folder": "/",
     "caseSensitive": true,
-    "treeRoot": ""
+    "treeRoot": "",
+    "line": null
    },
    "out": {
     "roots": "/api/workspaces/w/roots",
@@ -149,6 +284,7 @@
     "create": "/api/workspaces/w/files?path=&kind=dir",
     "replace": "/w/files?path=",
     "renameReplace": "/w/files?path=",
+    "editReplace": "/w/files?path=",
     "treeSearch": "/api/workspaces/w/files?search=",
     "treeList": "/api/workspaces/w/files?path=&depth=1",
     "contentSearch": "/api/workspaces/w/files?contentSearch=&path=%2F&case=1",
@@ -166,7 +302,8 @@
     "q": "\\n[x]",
     "folder": "src/",
     "caseSensitive": false,
-    "treeRoot": "a/b"
+    "treeRoot": "a/b",
+    "line": 10000000
    },
    "out": {
     "roots": "/api/workspaces/w/roots",
@@ -175,13 +312,44 @@
     "delete": "/api/workspaces/w/files?path=%2Bplus%3Bsemi%2Ccomma&root=a%2Fb",
     "rename": "/api/workspaces/w/files?path=%2Bplus%3Bsemi%2Ccomma&newPath=~!*()'&root=a%2Fb",
     "create": "/api/workspaces/w/files?path=~!*()'&kind=file&root=a%2Fb",
-    "replace": "/w/files?path=%2Bplus%3Bsemi%2Ccomma&root=a%2Fb",
+    "replace": "/w/files?path=%2Bplus%3Bsemi%2Ccomma&root=a%2Fb&line=10000000",
     "renameReplace": "/w/files?path=~!*()'&root=a%2Fb",
+    "editReplace": "/w/files?path=%2Bplus%3Bsemi%2Ccomma&root=a%2Fb",
     "treeSearch": "/api/workspaces/w/files?search=%5Cn%5Bx%5D&root=a%2Fb",
     "treeList": "/api/workspaces/w/files?path=%2Bplus%3Bsemi%2Ccomma&depth=1&root=a%2Fb",
     "contentSearch": "/api/workspaces/w/files?contentSearch=%5Cn%5Bx%5D&path=src%2F&root=a%2Fb",
     "revealUrl": "/api/workspaces/w/reveal",
     "revealBody": "{\"relPath\":\"+plus;semi,comma\",\"root\":\"a/b\"}"
+   }
+  },
+  {
+   "args": {
+    "ws": "w1",
+    "root": "primary",
+    "rel": "lib/x.ts",
+    "next": "lib/y.ts",
+    "kind": "file",
+    "q": "x",
+    "folder": "lib",
+    "caseSensitive": false,
+    "treeRoot": null,
+    "line": 7
+   },
+   "out": {
+    "roots": "/api/workspaces/w1/roots",
+    "read": "/api/workspaces/w1/files?path=lib%2Fx.ts",
+    "save": "/api/workspaces/w1/files?path=lib%2Fx.ts",
+    "delete": "/api/workspaces/w1/files?path=lib%2Fx.ts",
+    "rename": "/api/workspaces/w1/files?path=lib%2Fx.ts&newPath=lib%2Fy.ts",
+    "create": "/api/workspaces/w1/files?path=lib%2Fy.ts&kind=file",
+    "replace": "/w1/files?path=lib%2Fx.ts&line=7",
+    "renameReplace": "/w1/files?path=lib%2Fy.ts",
+    "editReplace": "/w1/files?path=lib%2Fx.ts",
+    "treeSearch": "/api/workspaces/w1/files?search=x",
+    "treeList": "/api/workspaces/w1/files?path=lib%2Fx.ts&depth=1",
+    "contentSearch": "/api/workspaces/w1/files?contentSearch=x&path=lib",
+    "revealUrl": "/api/workspaces/w1/reveal",
+    "revealBody": "{\"relPath\":\"lib/x.ts\"}"
    }
   }
  ],
@@ -1037,6 +1205,13 @@
     "///"
    ],
    "out": "///"
+  },
+  {
+   "args": [
+    "local-settings",
+    "/Users/me/local"
+   ],
+   "out": "local"
   }
  ],
  "sourceBadge": [
@@ -1081,6 +1256,12 @@
     "settings"
    ],
    "out": "settings.json"
+  },
+  {
+   "args": [
+    "local-settings"
+   ],
+   "out": "settings.local.json"
   }
  ],
  "selectedPath": [
@@ -1880,6 +2061,10 @@
     [
      "a",
      "a/"
+    ],
+    [
+     "a/b",
+     "a/b/"
     ]
    ]
   },
@@ -1901,6 +2086,53 @@
     [
      "x/\ud83d\ude00",
      "x/\ud83d\ude00/"
+    ]
+   ]
+  },
+  {
+   "args": [
+    "a/"
+   ],
+   "out": [
+    [
+     "a",
+     "a/"
+    ]
+   ]
+  },
+  {
+   "args": [
+    "/"
+   ],
+   "out": []
+  },
+  {
+   "args": [
+    "src/lib/"
+   ],
+   "out": [
+    [
+     "src",
+     "src/"
+    ],
+    [
+     "src/lib",
+     "src/lib/"
+    ]
+   ]
+  },
+  {
+   "args": [
+    "a//b//"
+   ],
+   "out": [
+    [
+     "a",
+     "a/"
+    ],
+    [
+     "a/b",
+     "a/b/"
     ]
    ]
   }

@@ -6,9 +6,10 @@
 // describeOversizedImages, lib/client/file-paths.ts's resolveDroppedPath, and
 // the PromptInput.tsx pieces cut out of the component's source and run as
 // written: `MAX_IMAGE_BYTES`, `stripImageToken`, the paste ranges' layout
-// effect (`track`), submit()'s `inline_pastes` (`send`), onPaste's text half
-// (`pastePlan`), ingestFiles' `[Image #N] ` tokens (`imageTokens`) and its
-// `@path` append (`pathMentions`).
+// effect (`track`), submit()'s wire text and `inline_pastes` (`send`, with
+// lib/shared/outgoing-prompt-text.ts), onPaste's text half (`pastePlan`),
+// ingestFiles' `[Image #N] ` tokens (`imageTokens`) and its `@path` append
+// (`pathMentions`, with components/chat/at-mention.ts's `atMentionToken`).
 //
 //   node rust/scripts/composer-intake-golden.mjs     (node@22)
 //
@@ -120,24 +121,30 @@ const maxImageBytes = between("\nconst MAX_IMAGE_BYTES = ", ";");
 const stripImageToken = between("\nfunction stripImageToken(", "\n}\n");
 // The paste ranges' layout effect body (PromptInput.tsx:401-417).
 const effectBody = between("    const prev = prevValueRef.current;\n", "    pasteRangesRef.current = ranges;\n");
-// submit()'s inline pastes (PromptInput.tsx:1095-1103), after the strip,
-// the trim and the bullet conversion it reads.
-expectLine("    const { cleaned: strippedValue, removedCount, bidiCount } = stripInvisibleUnicode(value);\n");
-expectLine("    const text = strippedValue.trim();\n");
+// submit()'s inline pastes (PromptInput.tsx:1433-1440), after the strip,
+// the outgoing text (CC 2.1.347) and the bullet conversion it reads.
+expectLine("    const { cleaned: strippedValue, removedCount, bidiCount } = stripInvisibleUnicode(current);\n");
+expectLine("    const text = outgoingPromptText(strippedValue);\n");
+expectLine('import { outgoingPromptText } from "@/lib/shared/outgoing-prompt-text";\n');
 expectLine("    const wire = bulletsToMarkdown(text);\n");
 const sendBody = between("    const rawRanges = [...pasteRangesRef.current];\n", "      wire,\n    );\n");
 // onPaste's large-paste record (PromptInput.tsx:1852-1863).
 expectLine("      const { cleaned, removedCount } = stripInvisibleUnicode(pasted);\n");
 const pasteBody = between("      if (isLargePaste(cleaned)) {\n", "\n      }\n");
 // ingestFiles' tokens at the caret and its `@path` append
-// (PromptInput.tsx:1720, :1732).
+// (PromptInput.tsx:2117, :2138), the latter with at-mention.ts's token.
+if (!/^import \{[^}]*\batMentionToken\b[^}]*\} from "\.\/at-mention";$/m.test(src)) {
+  throw new Error('PromptInput.tsx no longer imports atMentionToken from "./at-mention": update the recorder');
+}
 const tokensLine = between("const tokens = created.map(", '.join("");');
-const mentionsBody = between("      setValue((prev) => {\n        const tokens = droppedPaths", "\n      });\n");
+const mentionsBody = between("    if (droppedPaths.length) {\n      setValue((prev) => {\n", "\n      });\n");
 
 const moduleSrc = `
 import { rebaseRangesThroughStrip, stripInvisibleUnicode } from "@/lib/shared/invisible-unicode";
 import { bulletsToMarkdown } from "@/lib/shared/markdown-list";
 import { applyEditToRanges, diffEdit, inlinePastesInText, isLargePaste, pastedSpans } from "@/lib/shared/large-paste";
+import { outgoingPromptText } from "@/lib/shared/outgoing-prompt-text";
+import { atMentionToken } from "@/components/chat/at-mention";
 ${maxImageBytes}
 ${stripImageToken}
 export { MAX_IMAGE_BYTES, stripImageToken };
@@ -153,10 +160,10 @@ ${effectBody}
   return pasteRangesRef.current;
 }
 
-export function send(ranges: any[], value: string) {
+export function send(ranges: any[], current: string) {
   const pasteRangesRef = { current: ranges };
-  const { cleaned: strippedValue, removedCount } = stripInvisibleUnicode(value);
-  const text = strippedValue.trim();
+  const { cleaned: strippedValue, removedCount } = stripInvisibleUnicode(current);
+  const text = outgoingPromptText(strippedValue);
   const wire = bulletsToMarkdown(text);
 ${sendBody}
   return { wire, sentRanges, inlinePastes };
@@ -183,6 +190,7 @@ export function pathMentions(prevValue: string, droppedPaths: string[]) {
     result = f(prevValue);
   };
 ${mentionsBody}
+  }
   return result;
 }
 `;
@@ -531,6 +539,24 @@ const sendCases = [
   [[R(1, 4)], BULLET + " ab"],
   [[R(0, 6)], "  " + BULLET + " ab  "],
   [[R(2, 4), R(0, 3)], "abcdef"],
+  // CC 2.1.347: the first line keeps its indent; a command or `!` head is
+  // trimmed. CC 2.1.348: no space after an image token before a line break.
+  [[], "    const x = 1;\n    y()\n"],
+  [[], "\n\n  \n  indented\n\n"],
+  [[], "\t\ttabbed  "],
+  [[], "  /compact now  "],
+  [[], "  // a comment"],
+  [[], "  /* a block */"],
+  [[], "  / spaced"],
+  [[], "  !ls -la  "],
+  [[], "[Image #1] \nnext line"],
+  [[], "[Image #12]\t \r\nnext"],
+  [[], "[Image #1] [Image #2] \nx"],
+  [[], "[Image #] \nx"],
+  [[], "  " + BULLET + " a\n  " + BULLET + " b"],
+  [[R(4, 4 + BIG.length)], "\n\n  " + BIG],
+  [[R(2, 2 + BIG.length)], "  " + BIG + "  \n"],
+  [[R(3, 3 + BIG.length)], ZWSP + "  " + BIG],
 ];
 for (const c of sendCases) add("send", c, (r, v) => pi.send(r, v));
 
@@ -570,6 +596,17 @@ for (const [prev, paths] of [
   ["[Image #1] ", ["/abs/p q.txt"]],
   ["x", ["a", "b", "c"]],
   [E_ACUTE, [E_ACUTE + ".md"]],
+  // CC 2.1.346: quoted outside the safe ASCII set; a `"` keeps it unquoted,
+  // spaces escaped and backslashes doubled.
+  ["", ["my file.ts"]],
+  ["", ["src/a-b_c.d/e.ts", "a:b", "a+b", "a@b"]],
+  ["", ['a "b".ts']],
+  ["", ['C:\\x "y"\\z']],
+  ["", ["C:\\x\\y z"]],
+  ["", ["~/x"]],
+  ["", [""]],
+  ["", ["\u65e5\u672c.md", SMILE]],
+  ["", ["a\tb", "a\nb"]],
 ]) {
   add("pathMentions", [prev, paths], (p, ps) => pi.pathMentions(p, ps));
 }

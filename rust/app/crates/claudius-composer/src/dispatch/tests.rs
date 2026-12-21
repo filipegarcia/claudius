@@ -45,7 +45,19 @@ fn sent(actions: &[Action]) -> Vec<(&str, SendOpts, bool)> {
 
 #[test]
 fn is_slash_command_head_takes_identifiers_only() {
-    for ok in ["compact", "a", "lint:fix", "my_cmd-2", "9lives", "A:b_c-d"] {
+    // CC 2.1.352: letters and digits in any script, then combining marks.
+    for ok in [
+        "compact",
+        "a",
+        "lint:fix",
+        "my_cmd-2",
+        "9lives",
+        "A:b_c-d",
+        "caf\u{e9}",
+        "cafe\u{301}",
+        "\u{43e}\u{431}\u{437}\u{43e}\u{440}",
+        "\u{663}\u{664}",
+    ] {
         assert!(is_slash_command_head(ok), "{ok}");
     }
     for no in [
@@ -54,7 +66,8 @@ fn is_slash_command_head_takes_identifiers_only() {
         "_x",
         ":x",
         "usr/bin",
-        "caf\u{e9}",
+        "\u{301}x",
+        "a\u{200b}b",
         "a.b",
         "a b",
         "/x",

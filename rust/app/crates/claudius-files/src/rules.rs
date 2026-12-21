@@ -379,17 +379,19 @@ pub fn load_key(path: &str) -> String {
     }
 }
 
-/// FileTree.tsx:180-191 the deep link's walk: the ancestor folders of
+/// FileTree.tsx:183-199 the deep link's walk: the ancestor folders of
 /// `selected`, as `(load path, key)` (`("a/b", "a/b/")`), none for a
-/// top-level path.
+/// top-level file. A folder (a trailing `/`, CC 2.1.332) walks itself too.
 pub fn ancestor_dirs(selected: &str) -> Vec<(String, String)> {
     let segs: Vec<&str> = selected.split('/').filter(|s| !s.is_empty()).collect();
-    if segs.len() <= 1 {
-        return Vec::new();
-    }
+    let walk = if selected.ends_with('/') {
+        segs.len()
+    } else {
+        segs.len().saturating_sub(1)
+    };
     let mut prefix = String::new();
     let mut out = Vec::new();
-    for seg in &segs[..segs.len() - 1] {
+    for seg in &segs[..walk] {
         prefix = if prefix.is_empty() {
             (*seg).to_owned()
         } else {

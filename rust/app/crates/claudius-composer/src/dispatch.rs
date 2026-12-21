@@ -351,8 +351,11 @@ pub fn handle_send_with_pastes(
     if trimmed.starts_with('/') && !has_images && is_slash_command_head(slash_head) {
         let head = slash_head;
         let args = trim(&trimmed[1 + head.len()..]);
-        // :1979, a user command named like a built-in dialog runs.
-        if user_command_shadows_builtin(head, f.sdk_commands.as_deref()) {
+        // :2520, a user command named like a built-in dialog runs, and
+        // (CC 2.1.346) one named like a built-in's alias (`/new`).
+        if user_command_shadows_builtin(head, f.sdk_commands.as_deref())
+            || user_command_owns_alias(head, f.sdk_commands.as_deref())
+        {
             out.push(slash_send(text));
             return out;
         }
@@ -396,12 +399,26 @@ pub fn handle_send_with_pastes(
             }
             // :2025, the registry's SDK commands.
             Some(_) => out.push(slash_send(text)),
-            // :2058, the init's plugin / SDK commands; else a typo.
-            None if f.slash_commands.iter().any(|c| c == head) => out.push(slash_send(text)),
-            None => toast(
-                &mut out,
-                format!("Unknown command: /{head} \u{2014} type / to see what's available"),
-            ),
+            // :2604, the init's plugin / SDK commands, and (CC 2.1.336)
+            // an MCP prompt whose server is still connecting.
+            None if f.slash_commands.iter().any(|c| c == head) || is_mcp_prompt_head(head) => {
+                out.push(slash_send(text));
+            }
+            // :2610 (CC 2.1.352), a name the SDK lists in another Unicode
+            // form goes out in its spelling, the arguments as typed; else a
+            // typo.
+            None => match find_listed_slash_command(&f.slash_commands, head) {
+                Some(listed) => {
+                    out.push(slash_send(&format!(
+                        "/{listed}{}",
+                        &trimmed[1 + head.len()..]
+                    )));
+                }
+                None => toast(
+                    &mut out,
+                    format!("Unknown command: /{head} \u{2014} type / to see what's available"),
+                ),
+            },
         }
         return out;
     }
@@ -496,10 +513,12 @@ pub fn run_native(id: &str, args: &str, f: &SendFacts, out: &mut Vec<Action>) ->
                 },
             );
         }
-        // :1260 (the id isn't encoded).
+        // :1734, `openSessionHere` (:1625): the main chat's URL, the id
+        // encoded (the native app has no split pane yet, U40).
         "resume" => {
             if !args.is_empty() {
-                push(out, &format!("/?session={targs}"));
+                let id = encode_uri_component(targs);
+                push(out, &format!("/?session={id}"));
             } else {
                 push(out, "/sessions");
             }
@@ -721,19 +740,21 @@ pub fn run_native(id: &str, args: &str, f: &SendFacts, out: &mut Vec<Action>) ->
         // :1560.
         "worktrees" => host(out, Host::Overlay("worktrees")),
         "files" => push(out, "/files"),
-        // :1566.
+        // :2045, the path quoted, shell-escaped, dropped (`@<path>`) or a
+        // `file://` URL (CC 2.1.339).
         "add-dir" => {
-            if targs.is_empty() {
+            let dir = normalize_path_arg(args);
+            if dir.is_empty() {
                 toast(out, "Usage: /add-dir <absolute path>");
                 return true;
             }
-            let body = json!({ "scope": "project", "cwd": f.cwd, "add": [targs] });
+            let body = json!({ "scope": "project", "cwd": f.cwd, "add": [dir] });
             out.push(Action::Fetch {
                 method: "POST",
                 url: "/api/settings/additional-dirs".into(),
                 headers: vec![("Content-Type", "application/json")],
                 body: Some(stringify(&body)),
-                then: Then::AddDir { dir: targs.into() },
+                then: Then::AddDir { dir },
             });
         }
         // :1591.

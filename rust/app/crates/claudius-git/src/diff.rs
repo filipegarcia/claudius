@@ -12,7 +12,11 @@ pub const DIFF_ROW_PAGE: usize = 2000;
 /// take a few seconds (`DiffViewer.tsx:102`, `5b8a6057`).
 pub const DIFF_SHOW_ALL_WARN_THRESHOLD: usize = 20_000;
 
-/// `Line`: one row of the viewer.
+/// `DiffRow` (`lib/shared/unified-diff.ts`; the viewer's `Line`): one row of
+/// the viewer. TS names: `Ctx` is `context` with `oldLine` / `newLine`, an
+/// `Add`'s `n` is `newLine`, a `Del`'s `oldLine`; a `hunk` row's
+/// `oldStart` / `oldCount` / `newStart` / `newCount` are its header's
+/// ([`combined_hunk_header`], then [`hunk_header`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Line {
     Hunk { text: String },

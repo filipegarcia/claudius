@@ -9990,7 +9990,7 @@
     "  \u2022 ab  "
    ],
    "out": {
-    "wire": "* ab",
+    "wire": "  * ab",
     "sentRanges": [
      {
       "start": 0,
@@ -10030,6 +10030,218 @@
     ],
     "inlinePastes": [
      "abcd"
+    ]
+   }
+  },
+  {
+   "args": [
+    [],
+    "    const x = 1;\n    y()\n"
+   ],
+   "out": {
+    "wire": "    const x = 1;\n    y()",
+    "sentRanges": [],
+    "inlinePastes": []
+   }
+  },
+  {
+   "args": [
+    [],
+    "\n\n  \n  indented\n\n"
+   ],
+   "out": {
+    "wire": "  indented",
+    "sentRanges": [],
+    "inlinePastes": []
+   }
+  },
+  {
+   "args": [
+    [],
+    "\t\ttabbed  "
+   ],
+   "out": {
+    "wire": "\t\ttabbed",
+    "sentRanges": [],
+    "inlinePastes": []
+   }
+  },
+  {
+   "args": [
+    [],
+    "  /compact now  "
+   ],
+   "out": {
+    "wire": "/compact now",
+    "sentRanges": [],
+    "inlinePastes": []
+   }
+  },
+  {
+   "args": [
+    [],
+    "  // a comment"
+   ],
+   "out": {
+    "wire": "  // a comment",
+    "sentRanges": [],
+    "inlinePastes": []
+   }
+  },
+  {
+   "args": [
+    [],
+    "  /* a block */"
+   ],
+   "out": {
+    "wire": "  /* a block */",
+    "sentRanges": [],
+    "inlinePastes": []
+   }
+  },
+  {
+   "args": [
+    [],
+    "  / spaced"
+   ],
+   "out": {
+    "wire": "  / spaced",
+    "sentRanges": [],
+    "inlinePastes": []
+   }
+  },
+  {
+   "args": [
+    [],
+    "  !ls -la  "
+   ],
+   "out": {
+    "wire": "!ls -la",
+    "sentRanges": [],
+    "inlinePastes": []
+   }
+  },
+  {
+   "args": [
+    [],
+    "[Image #1] \nnext line"
+   ],
+   "out": {
+    "wire": "[Image #1]\nnext line",
+    "sentRanges": [],
+    "inlinePastes": []
+   }
+  },
+  {
+   "args": [
+    [],
+    "[Image #12]\t \r\nnext"
+   ],
+   "out": {
+    "wire": "[Image #12]\r\nnext",
+    "sentRanges": [],
+    "inlinePastes": []
+   }
+  },
+  {
+   "args": [
+    [],
+    "[Image #1] [Image #2] \nx"
+   ],
+   "out": {
+    "wire": "[Image #1] [Image #2]\nx",
+    "sentRanges": [],
+    "inlinePastes": []
+   }
+  },
+  {
+   "args": [
+    [],
+    "[Image #] \nx"
+   ],
+   "out": {
+    "wire": "[Image #] \nx",
+    "sentRanges": [],
+    "inlinePastes": []
+   }
+  },
+  {
+   "args": [
+    [],
+    "  \u2022 a\n  \u2022 b"
+   ],
+   "out": {
+    "wire": "  * a\n  * b",
+    "sentRanges": [],
+    "inlinePastes": []
+   }
+  },
+  {
+   "args": [
+    [
+     {
+      "start": 4,
+      "end": 42
+     }
+    ],
+    "\n\n  line one\nline two\nline three\nline four"
+   ],
+   "out": {
+    "wire": "  line one\nline two\nline three\nline four",
+    "sentRanges": [
+     {
+      "start": 4,
+      "end": 42
+     }
+    ],
+    "inlinePastes": [
+     "line one\nline two\nline three\nline four"
+    ]
+   }
+  },
+  {
+   "args": [
+    [
+     {
+      "start": 2,
+      "end": 40
+     }
+    ],
+    "  line one\nline two\nline three\nline four  \n"
+   ],
+   "out": {
+    "wire": "  line one\nline two\nline three\nline four",
+    "sentRanges": [
+     {
+      "start": 2,
+      "end": 40
+     }
+    ],
+    "inlinePastes": [
+     "line one\nline two\nline three\nline four"
+    ]
+   }
+  },
+  {
+   "args": [
+    [
+     {
+      "start": 3,
+      "end": 41
+     }
+    ],
+    "\u200b  line one\nline two\nline three\nline four"
+   ],
+   "out": {
+    "wire": "  line one\nline two\nline three\nline four",
+    "sentRanges": [
+     {
+      "start": 2,
+      "end": 40
+     }
+    ],
+    "inlinePastes": [
+     "line one\nline two\nline three\nline four"
     ]
    }
   }
@@ -10241,7 +10453,7 @@
      "/abs/p q.txt"
     ]
    ],
-   "out": "[Image #1] @/abs/p q.txt "
+   "out": "[Image #1] @\"/abs/p q.txt\" "
   },
   {
    "args": [
@@ -10261,7 +10473,93 @@
      "\u00e9.md"
     ]
    ],
-   "out": "\u00e9 @\u00e9.md "
+   "out": "\u00e9 @\"\u00e9.md\" "
+  },
+  {
+   "args": [
+    "",
+    [
+     "my file.ts"
+    ]
+   ],
+   "out": "@\"my file.ts\" "
+  },
+  {
+   "args": [
+    "",
+    [
+     "src/a-b_c.d/e.ts",
+     "a:b",
+     "a+b",
+     "a@b"
+    ]
+   ],
+   "out": "@src/a-b_c.d/e.ts @\"a:b\" @\"a+b\" @\"a@b\" "
+  },
+  {
+   "args": [
+    "",
+    [
+     "a \"b\".ts"
+    ]
+   ],
+   "out": "@a\\ \"b\".ts "
+  },
+  {
+   "args": [
+    "",
+    [
+     "C:\\x \"y\"\\z"
+    ]
+   ],
+   "out": "@C:\\\\x\\ \"y\"\\\\z "
+  },
+  {
+   "args": [
+    "",
+    [
+     "C:\\x\\y z"
+    ]
+   ],
+   "out": "@\"C:\\x\\y z\" "
+  },
+  {
+   "args": [
+    "",
+    [
+     "~/x"
+    ]
+   ],
+   "out": "@\"~/x\" "
+  },
+  {
+   "args": [
+    "",
+    [
+     ""
+    ]
+   ],
+   "out": "@\"\" "
+  },
+  {
+   "args": [
+    "",
+    [
+     "\u65e5\u672c.md",
+     "\ud83d\ude00"
+    ]
+   ],
+   "out": "@\"\u65e5\u672c.md\" @\"\ud83d\ude00\" "
+  },
+  {
+   "args": [
+    "",
+    [
+     "a\tb",
+     "a\nb"
+    ]
+   ],
+   "out": "@\"a\tb\" @\"a\nb\" "
   }
  ],
  "imageTokens": [

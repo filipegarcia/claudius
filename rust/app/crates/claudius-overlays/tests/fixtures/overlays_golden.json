@@ -741,14 +741,14 @@
    "aliases": [
     "routines"
    ],
-   "description": "Manage scheduled routines.",
+   "description": "Manage scheduled jobs.",
    "category": "skill",
    "handler": "native"
   },
   {
    "id": "simplify",
    "name": "simplify",
-   "description": "Review files, find issues, apply fixes.",
+   "description": "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).",
    "category": "skill",
    "handler": "sdk",
    "argsHint": "[focus]"
@@ -759,10 +759,10 @@
    "aliases": [
     "code-review"
    ],
-   "description": "Review the current branch or a PR (alias of /code-review).",
+   "description": "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).",
    "category": "skill",
    "handler": "sdk",
-   "argsHint": "[level] [PR] | ultra"
+   "argsHint": "[level] [target | --stack] [flags] | ultra"
   },
   {
    "id": "security-review",
@@ -1348,6 +1348,16 @@
    }
   },
   {
+   "id": "view.splitChat",
+   "label": "Toggle split view",
+   "description": "Show two chats side by side (opens the next tab in a right-hand pane), or close the split.",
+   "category": "view",
+   "default": {
+    "mod": true,
+    "code": "Backslash"
+   }
+  },
+  {
    "id": "session.focusTitle",
    "label": "Rename session",
    "description": "Focus the session title input so you can rename the current session.",
@@ -1828,6 +1838,13 @@
    "other": "Ctrl+.",
    "detailMac": "\u2318.",
    "detailOther": "Ctrl+."
+  },
+  {
+   "id": "view.splitChat",
+   "mac": "\u2318\\",
+   "other": "Ctrl+\\",
+   "detailMac": "\u2318\\",
+   "detailOther": "Ctrl+\\"
   },
   {
    "id": "session.focusTitle",
@@ -3444,19 +3461,19 @@
      "id": "slash:schedule",
      "kind": "slash",
      "label": "/schedule",
-     "detail": "Manage scheduled routines."
+     "detail": "Manage scheduled jobs."
     },
     {
      "id": "slash:simplify",
      "kind": "slash",
      "label": "/simplify",
-     "detail": "[focus] \u2014 Review files, find issues, apply fixes."
+     "detail": "[focus] \u2014 Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review)."
     },
     {
      "id": "slash:review",
      "kind": "slash",
      "label": "/review",
-     "detail": "[level] [PR] | ultra \u2014 Review the current branch or a PR (alias of /code-review)."
+     "detail": "[level] [target | --stack] [flags] | ultra \u2014 Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review)."
     },
     {
      "id": "slash:security-review",
@@ -3781,6 +3798,12 @@
      "kind": "shortcut",
      "label": "Cycle focus mode",
      "detail": "\u2318."
+    },
+    {
+     "id": "shortcut:view.splitChat",
+     "kind": "shortcut",
+     "label": "Toggle split view",
+     "detail": "\u2318\\"
     },
     {
      "id": "shortcut:session.focusTitle",
@@ -4496,19 +4519,19 @@
      "id": "slash:schedule",
      "kind": "slash",
      "label": "/schedule",
-     "detail": "Manage scheduled routines."
+     "detail": "Manage scheduled jobs."
     },
     {
      "id": "slash:simplify",
      "kind": "slash",
      "label": "/simplify",
-     "detail": "[focus] \u2014 Review files, find issues, apply fixes."
+     "detail": "[focus] \u2014 Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review)."
     },
     {
      "id": "slash:review",
      "kind": "slash",
      "label": "/review",
-     "detail": "[level] [PR] | ultra \u2014 Review the current branch or a PR (alias of /code-review)."
+     "detail": "[level] [target | --stack] [flags] | ultra \u2014 Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review)."
     },
     {
      "id": "slash:security-review",
@@ -4833,6 +4856,12 @@
      "kind": "shortcut",
      "label": "Cycle focus mode",
      "detail": "Ctrl+."
+    },
+    {
+     "id": "shortcut:view.splitChat",
+     "kind": "shortcut",
+     "label": "Toggle split view",
+     "detail": "Ctrl+\\"
     },
     {
      "id": "shortcut:session.focusTitle",
@@ -5548,19 +5577,19 @@
      "id": "slash:schedule",
      "kind": "slash",
      "label": "/schedule",
-     "detail": "Manage scheduled routines."
+     "detail": "Manage scheduled jobs."
     },
     {
      "id": "slash:simplify",
      "kind": "slash",
      "label": "/simplify",
-     "detail": "[focus] \u2014 Review files, find issues, apply fixes."
+     "detail": "[focus] \u2014 Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review)."
     },
     {
      "id": "slash:review",
      "kind": "slash",
      "label": "/review",
-     "detail": "[level] [PR] | ultra \u2014 Review the current branch or a PR (alias of /code-review)."
+     "detail": "[level] [target | --stack] [flags] | ultra \u2014 Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review)."
     },
     {
      "id": "slash:security-review",
@@ -5885,6 +5914,12 @@
      "kind": "shortcut",
      "label": "Cycle focus mode",
      "detail": "\u2318."
+    },
+    {
+     "id": "shortcut:view.splitChat",
+     "kind": "shortcut",
+     "label": "Toggle split view",
+     "detail": "\u2318\\"
     },
     {
      "id": "shortcut:session.focusTitle",
@@ -6600,19 +6635,19 @@
      "id": "slash:schedule",
      "kind": "slash",
      "label": "/schedule",
-     "detail": "Manage scheduled routines."
+     "detail": "Manage scheduled jobs."
     },
     {
      "id": "slash:simplify",
      "kind": "slash",
      "label": "/simplify",
-     "detail": "[focus] \u2014 Review files, find issues, apply fixes."
+     "detail": "[focus] \u2014 Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review)."
     },
     {
      "id": "slash:review",
      "kind": "slash",
      "label": "/review",
-     "detail": "[level] [PR] | ultra \u2014 Review the current branch or a PR (alias of /code-review)."
+     "detail": "[level] [target | --stack] [flags] | ultra \u2014 Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review)."
     },
     {
      "id": "slash:security-review",
@@ -6939,6 +6974,12 @@
      "detail": "Ctrl+."
     },
     {
+     "id": "shortcut:view.splitChat",
+     "kind": "shortcut",
+     "label": "Toggle split view",
+     "detail": "Ctrl+\\"
+    },
+    {
      "id": "shortcut:session.focusTitle",
      "kind": "shortcut",
      "label": "Rename session",
@@ -7161,6 +7202,7 @@
    "out": [
     "nav:wks_3f2a9c81d0e4/git",
     "shortcut:nav.git",
+    "shortcut:view.splitChat",
     "slash:logout",
     "slash:login",
     "slash:keybindings",
@@ -7188,7 +7230,9 @@
     "slash:doctor",
     "slash:effort",
     "slash:model",
-    "slash:goal"
+    "slash:simplify",
+    "slash:goal",
+    "slash:review"
    ]
   },
   {
@@ -7218,6 +7262,7 @@
     "shortcut:nav.toggleSidebar",
     "nav:wks_3f2a9c81d0e4/workspace",
     "shortcut:window.toggleFullscreen",
+    "shortcut:view.splitChat",
     "shortcut:workspace.go1",
     "shortcut:workspace.go2",
     "shortcut:workspace.go3",
@@ -7235,9 +7280,9 @@
     "slash:login",
     "slash:keybindings",
     "slash:hooks",
+    "slash:schedule",
     "slash:mcp",
     "slash:settings",
-    "slash:schedule",
     "slash:usage",
     "slash:statusline",
     "slash:agents",
@@ -7256,8 +7301,7 @@
     "slash:team-onboarding",
     "slash:ultrareview",
     "slash:worktrees",
-    "slash:install-github-app",
-    "slash:claude-api"
+    "slash:install-github-app"
    ]
   },
   {
@@ -7269,6 +7313,7 @@
    "out": [
     "nav:wks_3f2a9c81d0e4/git",
     "shortcut:nav.git",
+    "shortcut:view.splitChat",
     "slash:logout",
     "slash:login",
     "slash:keybindings",
@@ -7296,7 +7341,9 @@
     "slash:doctor",
     "slash:effort",
     "slash:model",
-    "slash:goal"
+    "slash:simplify",
+    "slash:goal",
+    "slash:review"
    ]
   },
   {
@@ -7308,6 +7355,7 @@
    "out": [
     "nav:wks_3f2a9c81d0e4/git",
     "shortcut:nav.git",
+    "shortcut:view.splitChat",
     "slash:logout",
     "slash:login",
     "slash:keybindings",
@@ -7335,7 +7383,9 @@
     "slash:doctor",
     "slash:effort",
     "slash:model",
-    "slash:goal"
+    "slash:simplify",
+    "slash:goal",
+    "slash:review"
    ]
   },
   {
@@ -7367,6 +7417,7 @@
     "nav:wks_3f2a9c81d0e4/workspace",
     "shortcut:view.focusMode",
     "shortcut:window.toggleFullscreen",
+    "shortcut:view.splitChat",
     "shortcut:workspace.go1",
     "shortcut:workspace.go2",
     "shortcut:workspace.go3",
@@ -7388,9 +7439,9 @@
     "slash:keybindings",
     "slash:skills",
     "slash:hooks",
+    "slash:schedule",
     "slash:mcp",
     "slash:settings",
-    "slash:schedule",
     "slash:stickers",
     "slash:usage",
     "slash:statusline",
@@ -7403,8 +7454,7 @@
     "slash:feedback",
     "slash:files",
     "slash:install-slack-app",
-    "slash:diff",
-    "slash:rename"
+    "slash:diff"
    ]
   },
   {
@@ -7422,8 +7472,8 @@
     "shortcut:nav.workspace",
     "slash:exit",
     "slash:skills",
-    "slash:settings",
     "slash:schedule",
+    "slash:settings",
     "slash:stickers",
     "slash:statusline",
     "slash:agents",
@@ -7450,7 +7500,6 @@
     "slash:reload-plugins",
     "slash:resume",
     "slash:teleport",
-    "slash:simplify",
     "slash:focus",
     "slash:fork",
     "slash:rewind",
@@ -7466,7 +7515,9 @@
     "slash:advisor",
     "slash:doctor",
     "slash:model",
-    "slash:goal"
+    "slash:simplify",
+    "slash:goal",
+    "slash:review"
    ]
   },
   {
@@ -7492,7 +7543,6 @@
     "slash:hooks",
     "slash:mcp",
     "slash:settings",
-    "slash:schedule",
     "slash:stickers",
     "slash:usage",
     "slash:statusline",
@@ -7535,7 +7585,8 @@
     "slash:fast",
     "slash:sandbox",
     "slash:heapdump",
-    "slash:rate-limit-options"
+    "slash:rate-limit-options",
+    "slash:reload-skills"
    ]
   },
   {
@@ -7560,8 +7611,8 @@
     "slash:voice",
     "slash:exit",
     "slash:hooks",
-    "slash:mcp",
     "slash:schedule",
+    "slash:mcp",
     "slash:stickers",
     "slash:usage",
     "slash:statusline",
@@ -7626,7 +7677,9 @@
     "slash:compact",
     "slash:loop",
     "slash:doctor",
-    "slash:model"
+    "slash:model",
+    "slash:simplify",
+    "slash:review"
    ]
   },
   {
@@ -7636,7 +7689,6 @@
     "clear"
    ],
    "out": [
-    "slash:schedule",
     "slash:recap",
     "slash:upgrade",
     "slash:clear",
@@ -7653,7 +7705,9 @@
     "slash:doctor",
     "slash:effort",
     "slash:model",
-    "slash:goal"
+    "slash:simplify",
+    "slash:goal",
+    "slash:review"
    ]
   },
   {
@@ -7693,7 +7747,6 @@
     "slash:extra-usage",
     "slash:fewer-permission-prompts",
     "slash:plan",
-    "slash:simplify",
     "slash:focus",
     "slash:fork",
     "slash:powerup",
@@ -7706,11 +7759,12 @@
     "slash:reload-skills",
     "slash:skill-doctor",
     "slash:loop",
-    "slash:review",
     "slash:doctor",
     "slash:effort",
     "slash:model",
-    "slash:goal"
+    "slash:simplify",
+    "slash:goal",
+    "slash:review"
    ]
   },
   {
@@ -7732,9 +7786,9 @@
     "slash:keybindings",
     "slash:skills",
     "slash:hooks",
+    "slash:schedule",
     "slash:mcp",
     "slash:settings",
-    "slash:schedule",
     "slash:stickers",
     "slash:usage",
     "slash:statusline",
@@ -7824,8 +7878,8 @@
     "slash:remote-control",
     "slash:sandbox",
     "slash:heapdump",
-    "slash:review",
-    "slash:advisor"
+    "slash:advisor",
+    "slash:review"
    ]
   },
   {
@@ -7898,6 +7952,7 @@
     "shortcut:view.focusMode",
     "shortcut:nav.permissions",
     "shortcut:window.toggleFullscreen",
+    "shortcut:view.splitChat",
     "shortcut:workspace.go1",
     "shortcut:workspace.go2",
     "shortcut:workspace.go3",
@@ -7912,8 +7967,7 @@
     "shortcut:nav.commandPalette",
     "shortcut:tab.selectByNumber",
     "shortcut:view.toggleDevTools",
-    "shortcut:nav.workspace",
-    "shortcut:nav.cheatsheet"
+    "shortcut:nav.workspace"
    ]
   },
   {
@@ -8000,7 +8054,9 @@
     "slash:doctor",
     "slash:effort",
     "slash:model",
-    "slash:goal"
+    "slash:simplify",
+    "slash:goal",
+    "slash:review"
    ]
   },
   {
@@ -8025,7 +8081,8 @@
     "shortcut:workspace.prev",
     "shortcut:nav.workspace",
     "slash:files",
-    "slash:worktrees"
+    "slash:worktrees",
+    "slash:review"
    ]
   },
   {
@@ -8054,7 +8111,8 @@
     "slash:doctor",
     "slash:effort",
     "slash:model",
-    "slash:goal"
+    "slash:goal",
+    "slash:review"
    ]
   },
   {
@@ -8102,7 +8160,6 @@
     "shortcut:nav.cheatsheet",
     "slash:exit",
     "slash:mcp",
-    "slash:schedule",
     "slash:stickers",
     "slash:statusline",
     "slash:setup-bedrock",
@@ -8134,7 +8191,8 @@
     "slash:memory",
     "slash:reload-plugins",
     "slash:resume",
-    "slash:teleport"
+    "slash:teleport",
+    "slash:extra-usage"
    ]
   },
   {
@@ -8168,7 +8226,8 @@
     "slash:loop",
     "slash:advisor",
     "slash:doctor",
-    "slash:model"
+    "slash:model",
+    "slash:review"
    ]
   },
   {
@@ -8186,7 +8245,6 @@
     "slash:clear",
     "slash:autofix-pr",
     "slash:extra-usage",
-    "slash:simplify",
     "slash:export",
     "slash:sandbox",
     "slash:compact",
@@ -8251,6 +8309,7 @@
     "shortcut:view.focusMode",
     "shortcut:nav.permissions",
     "shortcut:window.toggleFullscreen",
+    "shortcut:view.splitChat",
     "shortcut:workspace.go1",
     "shortcut:workspace.go2",
     "shortcut:workspace.go3",
@@ -8260,8 +8319,7 @@
     "shortcut:workspace.go7",
     "shortcut:workspace.go8",
     "shortcut:workspace.go9",
-    "shortcut:tab.reopen",
-    "shortcut:workspace.prev"
+    "shortcut:tab.reopen"
    ]
   },
   {
@@ -8327,8 +8385,8 @@
     "slash:voice",
     "slash:skills",
     "slash:hooks",
-    "slash:mcp",
     "slash:schedule",
+    "slash:mcp",
     "slash:stickers",
     "slash:usage"
    ]
@@ -8347,7 +8405,8 @@
     "slash:sandbox",
     "slash:advisor",
     "slash:effort",
-    "slash:goal"
+    "slash:goal",
+    "slash:review"
    ]
   },
   {
@@ -8402,11 +8461,12 @@
     "slash:compact",
     "slash:skill-doctor",
     "slash:loop",
-    "slash:review",
     "slash:advisor",
     "slash:effort",
     "slash:model",
-    "slash:goal"
+    "slash:simplify",
+    "slash:goal",
+    "slash:review"
    ]
   },
   {
@@ -8418,6 +8478,7 @@
    "out": [
     "nav:wks_3f2a9c81d0e4/git",
     "shortcut:nav.git",
+    "shortcut:view.splitChat",
     "slash:logout",
     "slash:login",
     "slash:keybindings",
@@ -8445,7 +8506,9 @@
     "slash:doctor",
     "slash:effort",
     "slash:model",
-    "slash:goal"
+    "slash:simplify",
+    "slash:goal",
+    "slash:review"
    ]
   },
   {
@@ -8457,6 +8520,7 @@
    "out": [
     "nav:wks_3f2a9c81d0e4/git",
     "shortcut:nav.git",
+    "shortcut:view.splitChat",
     "slash:logout",
     "slash:login",
     "slash:keybindings",
@@ -8484,7 +8548,9 @@
     "slash:doctor",
     "slash:effort",
     "slash:model",
-    "slash:goal"
+    "slash:simplify",
+    "slash:goal",
+    "slash:review"
    ]
   },
   {
@@ -8576,7 +8642,6 @@
     "shortcut:nav.schedule",
     "nav:/release-notes",
     "shortcut:nav.cheatsheet",
-    "slash:schedule",
     "slash:statusline",
     "slash:clear",
     "slash:copy",
@@ -8595,7 +8660,9 @@
     "slash:skill-doctor",
     "slash:doctor",
     "slash:model",
-    "slash:goal"
+    "slash:simplify",
+    "slash:goal",
+    "slash:review"
    ]
   },
   {
@@ -8644,6 +8711,7 @@
     "shortcut:nav.schedule",
     "shortcut:nav.sessions",
     "shortcut:window.toggleFullscreen",
+    "shortcut:view.splitChat",
     "shortcut:nav.notebooks",
     "shortcut:session.focusTitle",
     "shortcut:tab.prev",
@@ -8663,8 +8731,7 @@
     "shortcut:workspace.prev",
     "shortcut:nav.cheatsheet",
     "shortcut:view.toggleDevTools",
-    "shortcut:nav.workspace",
-    "shortcut:tab.selectByNumber"
+    "shortcut:nav.workspace"
    ]
   },
   {
@@ -8737,7 +8804,9 @@
     "slash:heapdump",
     "slash:rate-limit-options",
     "slash:reload-skills",
-    "slash:doctor"
+    "slash:doctor",
+    "slash:simplify",
+    "slash:review"
    ]
   }
  ],
@@ -8871,7 +8940,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "nav:wks_3f2a9c81d0e4/git",
-     "count": 30,
+     "count": 33,
      "open": true,
      "pushed": []
     },
@@ -8879,7 +8948,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "nav:wks_3f2a9c81d0e4/git",
-     "count": 30,
+     "count": 33,
      "open": false,
      "pushed": [
       "/wks_3f2a9c81d0e4/git"
@@ -8908,7 +8977,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "nav:wks_3f2a9c81d0e4/sessions",
-     "count": 53,
+     "count": 54,
      "open": true,
      "pushed": []
     },
@@ -8916,7 +8985,7 @@
      "stored": 1,
      "active": 1,
      "activeId": "shortcut:nav.findSession",
-     "count": 53,
+     "count": 54,
      "open": true,
      "pushed": []
     },
@@ -8924,7 +8993,7 @@
      "stored": 1,
      "active": 1,
      "activeId": "shortcut:nav.findSession",
-     "count": 53,
+     "count": 54,
      "open": false,
      "pushed": []
     }
@@ -8960,7 +9029,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "nav:/settings",
-     "count": 12,
+     "count": 13,
      "open": true,
      "pushed": []
     },
@@ -8968,7 +9037,7 @@
      "stored": 1,
      "active": 1,
      "activeId": "shortcut:app.preferences",
-     "count": 12,
+     "count": 13,
      "open": true,
      "pushed": []
     },
@@ -8976,7 +9045,7 @@
      "stored": 2,
      "active": 2,
      "activeId": "nav:wks_3f2a9c81d0e4/workspace",
-     "count": 12,
+     "count": 13,
      "open": true,
      "pushed": []
     },
@@ -8984,7 +9053,7 @@
      "stored": 3,
      "active": 3,
      "activeId": "shortcut:nav.workspace",
-     "count": 12,
+     "count": 13,
      "open": true,
      "pushed": []
     },
@@ -8992,7 +9061,7 @@
      "stored": 4,
      "active": 4,
      "activeId": "slash:settings",
-     "count": 12,
+     "count": 13,
      "open": true,
      "pushed": []
     },
@@ -9000,7 +9069,7 @@
      "stored": 4,
      "active": 4,
      "activeId": "slash:settings",
-     "count": 12,
+     "count": 13,
      "open": false,
      "pushed": []
     }
@@ -9054,20 +9123,22 @@
      "pushed": []
     },
     {
-     "stored": 3,
-     "active": 3,
-     "activeId": "slash:login",
-     "count": 30,
+     "stored": 0,
+     "active": 0,
+     "activeId": "nav:wks_3f2a9c81d0e4/git",
+     "count": 33,
      "open": true,
      "pushed": []
     },
     {
-     "stored": 3,
-     "active": 3,
-     "activeId": "slash:login",
-     "count": 30,
+     "stored": 0,
+     "active": 0,
+     "activeId": "nav:wks_3f2a9c81d0e4/git",
+     "count": 33,
      "open": false,
-     "pushed": []
+     "pushed": [
+      "/wks_3f2a9c81d0e4/git"
+     ]
     }
    ]
   },
@@ -9125,22 +9196,6 @@
      "pushed": []
     },
     {
-     "stored": -1,
-     "active": -1,
-     "activeId": null,
-     "count": 60,
-     "open": true,
-     "pushed": []
-    },
-    {
-     "stored": -1,
-     "active": -1,
-     "activeId": null,
-     "count": 60,
-     "open": true,
-     "pushed": []
-    },
-    {
      "stored": 0,
      "active": 0,
      "activeId": "nav:wks_3f2a9c81d0e4/agents",
@@ -9156,6 +9211,27 @@
      "open": false,
      "pushed": [
       "/wks_3f2a9c81d0e4/agents"
+     ]
+    },
+    {
+     "stored": 1,
+     "active": 1,
+     "activeId": "nav:wks_3f2a9c81d0e4/assets",
+     "count": 60,
+     "open": false,
+     "pushed": [
+      "/wks_3f2a9c81d0e4/agents"
+     ]
+    },
+    {
+     "stored": 1,
+     "active": 1,
+     "activeId": "nav:wks_3f2a9c81d0e4/assets",
+     "count": 60,
+     "open": false,
+     "pushed": [
+      "/wks_3f2a9c81d0e4/agents",
+      "/wks_3f2a9c81d0e4/assets"
      ]
     }
    ]
@@ -9233,16 +9309,16 @@
     {
      "stored": 0,
      "active": 0,
-     "activeId": "slash:schedule",
-     "count": 18,
+     "activeId": "slash:recap",
+     "count": 19,
      "open": true,
      "pushed": []
     },
     {
      "stored": 0,
      "active": 0,
-     "activeId": "slash:schedule",
-     "count": 18,
+     "activeId": "slash:recap",
+     "count": 19,
      "open": false,
      "pushed": []
     }
@@ -9377,7 +9453,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "nav:/usage",
-     "count": 14,
+     "count": 16,
      "open": true,
      "pushed": []
     },
@@ -9385,7 +9461,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "nav:/usage",
-     "count": 14,
+     "count": 16,
      "open": false,
      "pushed": [
       "/usage"
@@ -10281,7 +10357,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "nav:/files",
-     "count": 15,
+     "count": 16,
      "open": true,
      "pushed": []
     },
@@ -10289,7 +10365,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "nav:/files",
-     "count": 15,
+     "count": 16,
      "open": false,
      "pushed": [
       "/files"
@@ -10315,7 +10391,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "nav:/doctor",
-     "count": 10,
+     "count": 12,
      "open": true,
      "pushed": []
     },
@@ -10323,7 +10399,7 @@
      "stored": 0,
      "active": 0,
      "activeId": "nav:/doctor",
-     "count": 10,
+     "count": 12,
      "open": false,
      "pushed": [
       "/doctor"
@@ -10942,8 +11018,8 @@
      "category": "skill",
      "handler": "sdk",
      "source": "registry",
-     "description": "Review the current branch or a PR (alias of /code-review).",
-     "argsHint": "[level] [PR] | ultra",
+     "description": "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).",
+     "argsHint": "[level] [target | --stack] [flags] | ultra",
      "aliases": [
       "code-review"
      ],
@@ -10955,7 +11031,7 @@
      "category": "skill",
      "handler": "native",
      "source": "registry",
-     "description": "Manage scheduled routines.",
+     "description": "Manage scheduled jobs.",
      "argsHint": null,
      "aliases": [
       "routines"
@@ -10979,7 +11055,7 @@
      "category": "skill",
      "handler": "sdk",
      "source": "registry",
-     "description": "Review files, find issues, apply fixes.",
+     "description": "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).",
      "argsHint": "[focus]",
      "aliases": null,
      "builtin": null
@@ -11940,8 +12016,8 @@
      "category": "skill",
      "handler": "sdk",
      "source": "registry",
-     "description": "Review the current branch or a PR (alias of /code-review).",
-     "argsHint": "[level] [PR] | ultra",
+     "description": "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).",
+     "argsHint": "[level] [target | --stack] [flags] | ultra",
      "aliases": [
       "code-review"
      ],
@@ -11953,7 +12029,7 @@
      "category": "skill",
      "handler": "native",
      "source": "registry",
-     "description": "Manage scheduled routines.",
+     "description": "Manage scheduled jobs.",
      "argsHint": null,
      "aliases": [
       "routines"
@@ -11977,7 +12053,7 @@
      "category": "skill",
      "handler": "sdk",
      "source": "registry",
-     "description": "Review files, find issues, apply fixes.",
+     "description": "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).",
      "argsHint": "[focus]",
      "aliases": null,
      "builtin": null
@@ -12948,8 +13024,8 @@
      "category": "skill",
      "handler": "sdk",
      "source": "registry",
-     "description": "Review the current branch or a PR (alias of /code-review).",
-     "argsHint": "[level] [PR] | ultra",
+     "description": "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).",
+     "argsHint": "[level] [target | --stack] [flags] | ultra",
      "aliases": [
       "code-review"
      ],
@@ -12961,7 +13037,7 @@
      "category": "skill",
      "handler": "native",
      "source": "registry",
-     "description": "Manage scheduled routines.",
+     "description": "Manage scheduled jobs.",
      "argsHint": null,
      "aliases": [
       "routines"
@@ -12985,7 +13061,7 @@
      "category": "skill",
      "handler": "sdk",
      "source": "registry",
-     "description": "Review files, find issues, apply fixes.",
+     "description": "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).",
      "argsHint": "[focus]",
      "aliases": null,
      "builtin": null
@@ -14013,8 +14089,8 @@
      "category": "skill",
      "handler": "sdk",
      "source": "registry",
-     "description": "Review the current branch or a PR (alias of /code-review).",
-     "argsHint": "[level] [PR] | ultra",
+     "description": "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).",
+     "argsHint": "[level] [target | --stack] [flags] | ultra",
      "aliases": [
       "code-review"
      ],
@@ -14026,7 +14102,7 @@
      "category": "skill",
      "handler": "native",
      "source": "registry",
-     "description": "Manage scheduled routines.",
+     "description": "Manage scheduled jobs.",
      "argsHint": null,
      "aliases": [
       "routines"
@@ -14050,7 +14126,7 @@
      "category": "skill",
      "handler": "sdk",
      "source": "registry",
-     "description": "Review files, find issues, apply fixes.",
+     "description": "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).",
      "argsHint": "[focus]",
      "aliases": null,
      "builtin": null
@@ -15099,8 +15175,8 @@
      "category": "skill",
      "handler": "sdk",
      "source": "registry",
-     "description": "Review the current branch or a PR (alias of /code-review).",
-     "argsHint": "[level] [PR] | ultra",
+     "description": "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).",
+     "argsHint": "[level] [target | --stack] [flags] | ultra",
      "aliases": [
       "code-review"
      ],
@@ -15112,7 +15188,7 @@
      "category": "skill",
      "handler": "native",
      "source": "registry",
-     "description": "Manage scheduled routines.",
+     "description": "Manage scheduled jobs.",
      "argsHint": null,
      "aliases": [
       "routines"
@@ -15136,7 +15212,7 @@
      "category": "skill",
      "handler": "sdk",
      "source": "registry",
-     "description": "Review files, find issues, apply fixes.",
+     "description": "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).",
      "argsHint": "[focus]",
      "aliases": null,
      "builtin": null
@@ -16159,8 +16235,8 @@
      "category": "skill",
      "handler": "sdk",
      "source": "registry",
-     "description": "Review the current branch or a PR (alias of /code-review).",
-     "argsHint": "[level] [PR] | ultra",
+     "description": "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).",
+     "argsHint": "[level] [target | --stack] [flags] | ultra",
      "aliases": [
       "code-review"
      ],
@@ -16172,7 +16248,7 @@
      "category": "skill",
      "handler": "native",
      "source": "registry",
-     "description": "Manage scheduled routines.",
+     "description": "Manage scheduled jobs.",
      "argsHint": null,
      "aliases": [
       "routines"
@@ -16196,7 +16272,7 @@
      "category": "skill",
      "handler": "sdk",
      "source": "registry",
-     "description": "Review files, find issues, apply fixes.",
+     "description": "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).",
      "argsHint": "[focus]",
      "aliases": null,
      "builtin": null
@@ -16543,6 +16619,3062 @@
      "source": "registry",
      "description": "Enter plan mode (read-only planning).",
      "argsHint": "[description]",
+     "aliases": null,
+     "builtin": null
+    }
+   ]
+  },
+  {
+   "args": [
+    [
+     "new",
+     "clear"
+    ],
+    null,
+    [
+     {
+      "name": "new",
+      "description": "Mine."
+     }
+    ]
+   ],
+   "out": [
+    {
+     "id": "clear",
+     "name": "clear",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Start a fresh session (clears context).",
+     "argsHint": null,
+     "aliases": [
+      "reset"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "compact",
+     "name": "compact",
+     "category": "session",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Compact the conversation to free up context.",
+     "argsHint": "[focus instructions]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "exit",
+     "name": "exit",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "End the current session.",
+     "argsHint": null,
+     "aliases": [
+      "quit"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "export",
+     "name": "export",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Download the current session as plain text.",
+     "argsHint": "[filename]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "files",
+     "name": "files",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Browse files in the active workspace.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "fork",
+     "name": "fork",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Fork the current session at the latest message.",
+     "argsHint": "[name]",
+     "aliases": [
+      "branch"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "goal",
+     "name": "goal",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Set a goal for this session \u2014 shown prominently and tracked until achieved. /goal clear removes it.",
+     "argsHint": "[goal text | clear]",
+     "aliases": [
+      "objective"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "rename",
+     "name": "rename",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Rename the current session.",
+     "argsHint": "[title]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "resume",
+     "name": "resume",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the session picker / resume a session.",
+     "argsHint": "[id]",
+     "aliases": [
+      "continue"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "rewind",
+     "name": "rewind",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Rewind to a previous user message (use the \u21ba buttons).",
+     "argsHint": null,
+     "aliases": [
+      "checkpoint",
+      "undo"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "worktrees",
+     "name": "worktrees",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open a chat session in a git worktree.",
+     "argsHint": null,
+     "aliases": [
+      "worktree"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "permissions",
+     "name": "permissions",
+     "category": "permissions",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage allow/ask/deny rules across scopes.",
+     "argsHint": null,
+     "aliases": [
+      "allowed-tools"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "sandbox",
+     "name": "sandbox",
+     "category": "permissions",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Toggle sandbox mode (OS-level filesystem/network isolation).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "agents",
+     "name": "agents",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage subagent configurations.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "hooks",
+     "name": "hooks",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "View hook configurations.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "mcp",
+     "name": "mcp",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage MCP servers and OAuth.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "plugin",
+     "name": "plugin",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage plugins.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "reload-plugins",
+     "name": "reload-plugins",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "Reload plugins to apply changes.",
+     "argsHint": "[force]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "reload-skills",
+     "name": "reload-skills",
+     "category": "tools",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Pick up skills added or changed on disk during this session.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "skills",
+     "name": "skills",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "List available skills.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "tasks",
+     "name": "tasks",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "List and manage background tasks.",
+     "argsHint": null,
+     "aliases": [
+      "bashes"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "btw",
+     "name": "btw",
+     "category": "memory",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Side question \u2014 ephemeral, no tools, no history.",
+     "argsHint": "<question>",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "context",
+     "name": "context",
+     "category": "memory",
+     "handler": "native",
+     "source": "registry",
+     "description": "Visualize context window usage.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "init",
+     "name": "init",
+     "category": "memory",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Initialize a CLAUDE.md for this project.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "memory",
+     "name": "memory",
+     "category": "memory",
+     "handler": "native",
+     "source": "registry",
+     "description": "Edit CLAUDE.md, browse memory, toggle auto-memory.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "recap",
+     "name": "recap",
+     "category": "memory",
+     "handler": "native",
+     "source": "registry",
+     "description": "Generate a one-line session summary.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "skill-doctor",
+     "name": "skill-doctor",
+     "category": "memory",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show per-skill context cost, so you can prune what's not worth it.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "advisor",
+     "name": "advisor",
+     "category": "model",
+     "handler": "native",
+     "source": "registry",
+     "description": "Set the Advisor model (opus/sonnet/fable/off), or open the picker with no args.",
+     "argsHint": "[model|off]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "effort",
+     "name": "effort",
+     "category": "model",
+     "handler": "native",
+     "source": "registry",
+     "description": "Set effort level, or toggle ultracode; open the picker with no args.",
+     "argsHint": "[level] | ultracode on|off",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "fast",
+     "name": "fast",
+     "category": "model",
+     "handler": "native",
+     "source": "registry",
+     "description": "Toggle fast mode, or open the picker with no args.",
+     "argsHint": "[on|off]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "model",
+     "name": "model",
+     "category": "model",
+     "handler": "native",
+     "source": "registry",
+     "description": "Switch model (e.g. claude-opus-4-7 / claude-sonnet-4-6), or open the picker with no args.",
+     "argsHint": "[model-id]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "color",
+     "name": "color",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Set prompt accent color.",
+     "argsHint": "[color|default]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "copy",
+     "name": "copy",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Copy the last response to clipboard.",
+     "argsHint": "[N]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "diff",
+     "name": "diff",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show uncommitted changes as an overlay.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "focus",
+     "name": "focus",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Cycle focus mode (off \u2192 focus \u2192 zen).",
+     "argsHint": "[off|focus|zen]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "keybindings",
+     "name": "keybindings",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Edit keybindings.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "output-style",
+     "name": "output-style",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "List or switch the response output style.",
+     "argsHint": "[name]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "settings",
+     "name": "settings",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the settings editor.",
+     "argsHint": null,
+     "aliases": [
+      "config"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "statusline",
+     "name": "statusline",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure the status line.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "theme",
+     "name": "theme",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Pick a color theme.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "tui",
+     "name": "tui",
+     "category": "ui",
+     "handler": "external",
+     "source": "registry",
+     "description": "Switch UI renderer.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "zen",
+     "name": "zen",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Toggle Zen mode \u2014 hide everything but the chat.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "cost",
+     "name": "cost",
+     "category": "cost",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show session cost & usage as an overlay.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "extra-usage",
+     "name": "extra-usage",
+     "category": "cost",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Configure extra usage for rate-limit recovery.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "rate-limit-options",
+     "name": "rate-limit-options",
+     "category": "cost",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show options for handling a usage limit (Usage page).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "usage",
+     "name": "usage",
+     "category": "cost",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the Usage & account page.",
+     "argsHint": null,
+     "aliases": [
+      "stats"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "autofix-pr",
+     "name": "autofix-pr",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Watch PR and auto-fix CI failures.",
+     "argsHint": "[prompt]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "batch",
+     "name": "batch",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Large-scale changes across the codebase.",
+     "argsHint": "<instruction>",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "claude-api",
+     "name": "claude-api",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Claude API reference / migration helper.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "debug",
+     "name": "debug",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Enable debug logging and troubleshoot.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "fewer-permission-prompts",
+     "name": "fewer-permission-prompts",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Allowlist common read-only tools.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "loop",
+     "name": "loop",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Run a prompt or slash command on an interval, or self-paced.",
+     "argsHint": "[interval] [prompt]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "review",
+     "name": "review",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).",
+     "argsHint": "[level] [target | --stack] [flags] | ultra",
+     "aliases": [
+      "code-review"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "schedule",
+     "name": "schedule",
+     "category": "skill",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage scheduled jobs.",
+     "argsHint": null,
+     "aliases": [
+      "routines"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "security-review",
+     "name": "security-review",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Security review of pending changes.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "simplify",
+     "name": "simplify",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).",
+     "argsHint": "[focus]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "ultrareview",
+     "name": "ultrareview",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Deep multi-agent code review.",
+     "argsHint": "[PR]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "add-dir",
+     "name": "add-dir",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Add a working directory to this session.",
+     "argsHint": "<path>",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "release-notes",
+     "name": "changelog",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "What's new since your last update; searchable.",
+     "argsHint": null,
+     "aliases": [
+      "release-notes"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "doctor",
+     "name": "doctor",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Full setup checkup \u2014 diagnose and fix installation/auth/git/permissions issues.",
+     "argsHint": "[prompt-audit]",
+     "aliases": [
+      "checkup"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "feedback",
+     "name": "feedback",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Submit feedback via GitHub Issues.",
+     "argsHint": null,
+     "aliases": [
+      "bug"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "heapdump",
+     "name": "heapdump",
+     "category": "info",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Write a heap snapshot + diagnostics report (agent subprocess).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "help",
+     "name": "help",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show all slash commands and shortcuts.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "insights",
+     "name": "insights",
+     "category": "info",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Generate report on session patterns.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "powerup",
+     "name": "powerup",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the Changelog (Claudius's feature-tour surface).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "status",
+     "name": "status",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show session/account/connectivity status.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "team-onboarding",
+     "name": "team-onboarding",
+     "category": "info",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Generate team onboarding guide.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "login",
+     "name": "login",
+     "category": "auth",
+     "handler": "native",
+     "source": "registry",
+     "description": "Sign in to Anthropic.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "logout",
+     "name": "logout",
+     "category": "auth",
+     "handler": "native",
+     "source": "registry",
+     "description": "Sign out (helper).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "setup-bedrock",
+     "name": "setup-bedrock",
+     "category": "auth",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure Amazon Bedrock.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "setup-vertex",
+     "name": "setup-vertex",
+     "category": "auth",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure Google Vertex AI.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "chrome",
+     "name": "chrome",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure Chrome integration (no-op \u2014 Claudius runs in Chromium).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "ide",
+     "name": "ide",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Claudius is the IDE \u2014 opens the Files browser.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "install-github-app",
+     "name": "install-github-app",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Install Claude GitHub Actions.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "install-slack-app",
+     "name": "install-slack-app",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Install Claude Slack app.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "web-setup",
+     "name": "web-setup",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Connect GitHub for web sessions on claude.ai.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "desktop",
+     "name": "desktop",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open or recommend the Claudius desktop app.",
+     "argsHint": null,
+     "aliases": [
+      "app"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "mobile",
+     "name": "mobile",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the Claude mobile app page.",
+     "argsHint": null,
+     "aliases": [
+      "ios",
+      "android"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "passes",
+     "name": "passes",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Share free week with friends (CLI only).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "remote-control",
+     "name": "remote-control",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Enable remote control from claude.ai (CLI only).",
+     "argsHint": null,
+     "aliases": [
+      "rc"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "remote-env",
+     "name": "remote-env",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure default remote environment on claude.ai.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "stickers",
+     "name": "stickers",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Order Claude Code stickers.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "teleport",
+     "name": "teleport",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Pull a web session into the terminal (CLI only).",
+     "argsHint": null,
+     "aliases": [
+      "tp"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "upgrade",
+     "name": "upgrade",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the Claude plan upgrade page.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "voice",
+     "name": "voice",
+     "category": "platform",
+     "handler": "external",
+     "source": "registry",
+     "description": "Voice dictation mode.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "sdk:new",
+     "name": "new",
+     "category": "experimental",
+     "handler": "sdk",
+     "source": "sdk",
+     "description": "Mine.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "plan",
+     "name": "plan",
+     "category": "experimental",
+     "handler": "native",
+     "source": "registry",
+     "description": "Enter plan mode (read-only planning).",
+     "argsHint": "[description]",
+     "aliases": null,
+     "builtin": null
+    }
+   ]
+  },
+  {
+   "args": [
+    [
+     "reset",
+     "bug"
+    ],
+    null,
+    [
+     {
+      "name": "reset"
+     },
+     {
+      "name": "reset",
+      "builtin": true
+     },
+     {
+      "name": "bug",
+      "builtin": true
+     }
+    ]
+   ],
+   "out": [
+    {
+     "id": "clear",
+     "name": "clear",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Start a fresh session (clears context).",
+     "argsHint": null,
+     "aliases": [
+      "reset",
+      "new"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "compact",
+     "name": "compact",
+     "category": "session",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Compact the conversation to free up context.",
+     "argsHint": "[focus instructions]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "exit",
+     "name": "exit",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "End the current session.",
+     "argsHint": null,
+     "aliases": [
+      "quit"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "export",
+     "name": "export",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Download the current session as plain text.",
+     "argsHint": "[filename]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "files",
+     "name": "files",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Browse files in the active workspace.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "fork",
+     "name": "fork",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Fork the current session at the latest message.",
+     "argsHint": "[name]",
+     "aliases": [
+      "branch"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "goal",
+     "name": "goal",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Set a goal for this session \u2014 shown prominently and tracked until achieved. /goal clear removes it.",
+     "argsHint": "[goal text | clear]",
+     "aliases": [
+      "objective"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "rename",
+     "name": "rename",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Rename the current session.",
+     "argsHint": "[title]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "resume",
+     "name": "resume",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the session picker / resume a session.",
+     "argsHint": "[id]",
+     "aliases": [
+      "continue"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "rewind",
+     "name": "rewind",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Rewind to a previous user message (use the \u21ba buttons).",
+     "argsHint": null,
+     "aliases": [
+      "checkpoint",
+      "undo"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "worktrees",
+     "name": "worktrees",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open a chat session in a git worktree.",
+     "argsHint": null,
+     "aliases": [
+      "worktree"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "permissions",
+     "name": "permissions",
+     "category": "permissions",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage allow/ask/deny rules across scopes.",
+     "argsHint": null,
+     "aliases": [
+      "allowed-tools"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "sandbox",
+     "name": "sandbox",
+     "category": "permissions",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Toggle sandbox mode (OS-level filesystem/network isolation).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "agents",
+     "name": "agents",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage subagent configurations.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "hooks",
+     "name": "hooks",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "View hook configurations.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "mcp",
+     "name": "mcp",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage MCP servers and OAuth.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "plugin",
+     "name": "plugin",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage plugins.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "reload-plugins",
+     "name": "reload-plugins",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "Reload plugins to apply changes.",
+     "argsHint": "[force]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "reload-skills",
+     "name": "reload-skills",
+     "category": "tools",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Pick up skills added or changed on disk during this session.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "skills",
+     "name": "skills",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "List available skills.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "tasks",
+     "name": "tasks",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "List and manage background tasks.",
+     "argsHint": null,
+     "aliases": [
+      "bashes"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "btw",
+     "name": "btw",
+     "category": "memory",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Side question \u2014 ephemeral, no tools, no history.",
+     "argsHint": "<question>",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "context",
+     "name": "context",
+     "category": "memory",
+     "handler": "native",
+     "source": "registry",
+     "description": "Visualize context window usage.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "init",
+     "name": "init",
+     "category": "memory",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Initialize a CLAUDE.md for this project.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "memory",
+     "name": "memory",
+     "category": "memory",
+     "handler": "native",
+     "source": "registry",
+     "description": "Edit CLAUDE.md, browse memory, toggle auto-memory.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "recap",
+     "name": "recap",
+     "category": "memory",
+     "handler": "native",
+     "source": "registry",
+     "description": "Generate a one-line session summary.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "skill-doctor",
+     "name": "skill-doctor",
+     "category": "memory",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show per-skill context cost, so you can prune what's not worth it.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "advisor",
+     "name": "advisor",
+     "category": "model",
+     "handler": "native",
+     "source": "registry",
+     "description": "Set the Advisor model (opus/sonnet/fable/off), or open the picker with no args.",
+     "argsHint": "[model|off]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "effort",
+     "name": "effort",
+     "category": "model",
+     "handler": "native",
+     "source": "registry",
+     "description": "Set effort level, or toggle ultracode; open the picker with no args.",
+     "argsHint": "[level] | ultracode on|off",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "fast",
+     "name": "fast",
+     "category": "model",
+     "handler": "native",
+     "source": "registry",
+     "description": "Toggle fast mode, or open the picker with no args.",
+     "argsHint": "[on|off]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "model",
+     "name": "model",
+     "category": "model",
+     "handler": "native",
+     "source": "registry",
+     "description": "Switch model (e.g. claude-opus-4-7 / claude-sonnet-4-6), or open the picker with no args.",
+     "argsHint": "[model-id]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "color",
+     "name": "color",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Set prompt accent color.",
+     "argsHint": "[color|default]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "copy",
+     "name": "copy",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Copy the last response to clipboard.",
+     "argsHint": "[N]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "diff",
+     "name": "diff",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show uncommitted changes as an overlay.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "focus",
+     "name": "focus",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Cycle focus mode (off \u2192 focus \u2192 zen).",
+     "argsHint": "[off|focus|zen]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "keybindings",
+     "name": "keybindings",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Edit keybindings.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "output-style",
+     "name": "output-style",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "List or switch the response output style.",
+     "argsHint": "[name]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "settings",
+     "name": "settings",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the settings editor.",
+     "argsHint": null,
+     "aliases": [
+      "config"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "statusline",
+     "name": "statusline",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure the status line.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "theme",
+     "name": "theme",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Pick a color theme.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "tui",
+     "name": "tui",
+     "category": "ui",
+     "handler": "external",
+     "source": "registry",
+     "description": "Switch UI renderer.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "zen",
+     "name": "zen",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Toggle Zen mode \u2014 hide everything but the chat.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "cost",
+     "name": "cost",
+     "category": "cost",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show session cost & usage as an overlay.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "extra-usage",
+     "name": "extra-usage",
+     "category": "cost",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Configure extra usage for rate-limit recovery.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "rate-limit-options",
+     "name": "rate-limit-options",
+     "category": "cost",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show options for handling a usage limit (Usage page).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "usage",
+     "name": "usage",
+     "category": "cost",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the Usage & account page.",
+     "argsHint": null,
+     "aliases": [
+      "stats"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "autofix-pr",
+     "name": "autofix-pr",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Watch PR and auto-fix CI failures.",
+     "argsHint": "[prompt]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "batch",
+     "name": "batch",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Large-scale changes across the codebase.",
+     "argsHint": "<instruction>",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "claude-api",
+     "name": "claude-api",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Claude API reference / migration helper.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "debug",
+     "name": "debug",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Enable debug logging and troubleshoot.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "fewer-permission-prompts",
+     "name": "fewer-permission-prompts",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Allowlist common read-only tools.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "loop",
+     "name": "loop",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Run a prompt or slash command on an interval, or self-paced.",
+     "argsHint": "[interval] [prompt]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "review",
+     "name": "review",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).",
+     "argsHint": "[level] [target | --stack] [flags] | ultra",
+     "aliases": [
+      "code-review"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "schedule",
+     "name": "schedule",
+     "category": "skill",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage scheduled jobs.",
+     "argsHint": null,
+     "aliases": [
+      "routines"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "security-review",
+     "name": "security-review",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Security review of pending changes.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "simplify",
+     "name": "simplify",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).",
+     "argsHint": "[focus]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "ultrareview",
+     "name": "ultrareview",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Deep multi-agent code review.",
+     "argsHint": "[PR]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "add-dir",
+     "name": "add-dir",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Add a working directory to this session.",
+     "argsHint": "<path>",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "release-notes",
+     "name": "changelog",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "What's new since your last update; searchable.",
+     "argsHint": null,
+     "aliases": [
+      "release-notes"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "doctor",
+     "name": "doctor",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Full setup checkup \u2014 diagnose and fix installation/auth/git/permissions issues.",
+     "argsHint": "[prompt-audit]",
+     "aliases": [
+      "checkup"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "feedback",
+     "name": "feedback",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Submit feedback via GitHub Issues.",
+     "argsHint": null,
+     "aliases": [
+      "bug"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "heapdump",
+     "name": "heapdump",
+     "category": "info",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Write a heap snapshot + diagnostics report (agent subprocess).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "help",
+     "name": "help",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show all slash commands and shortcuts.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "insights",
+     "name": "insights",
+     "category": "info",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Generate report on session patterns.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "powerup",
+     "name": "powerup",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the Changelog (Claudius's feature-tour surface).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "status",
+     "name": "status",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show session/account/connectivity status.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "team-onboarding",
+     "name": "team-onboarding",
+     "category": "info",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Generate team onboarding guide.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "login",
+     "name": "login",
+     "category": "auth",
+     "handler": "native",
+     "source": "registry",
+     "description": "Sign in to Anthropic.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "logout",
+     "name": "logout",
+     "category": "auth",
+     "handler": "native",
+     "source": "registry",
+     "description": "Sign out (helper).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "setup-bedrock",
+     "name": "setup-bedrock",
+     "category": "auth",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure Amazon Bedrock.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "setup-vertex",
+     "name": "setup-vertex",
+     "category": "auth",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure Google Vertex AI.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "chrome",
+     "name": "chrome",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure Chrome integration (no-op \u2014 Claudius runs in Chromium).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "ide",
+     "name": "ide",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Claudius is the IDE \u2014 opens the Files browser.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "install-github-app",
+     "name": "install-github-app",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Install Claude GitHub Actions.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "install-slack-app",
+     "name": "install-slack-app",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Install Claude Slack app.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "web-setup",
+     "name": "web-setup",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Connect GitHub for web sessions on claude.ai.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "desktop",
+     "name": "desktop",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open or recommend the Claudius desktop app.",
+     "argsHint": null,
+     "aliases": [
+      "app"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "mobile",
+     "name": "mobile",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the Claude mobile app page.",
+     "argsHint": null,
+     "aliases": [
+      "ios",
+      "android"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "passes",
+     "name": "passes",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Share free week with friends (CLI only).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "remote-control",
+     "name": "remote-control",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Enable remote control from claude.ai (CLI only).",
+     "argsHint": null,
+     "aliases": [
+      "rc"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "remote-env",
+     "name": "remote-env",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure default remote environment on claude.ai.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "stickers",
+     "name": "stickers",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Order Claude Code stickers.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "teleport",
+     "name": "teleport",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Pull a web session into the terminal (CLI only).",
+     "argsHint": null,
+     "aliases": [
+      "tp"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "upgrade",
+     "name": "upgrade",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the Claude plan upgrade page.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "voice",
+     "name": "voice",
+     "category": "platform",
+     "handler": "external",
+     "source": "registry",
+     "description": "Voice dictation mode.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "plan",
+     "name": "plan",
+     "category": "experimental",
+     "handler": "native",
+     "source": "registry",
+     "description": "Enter plan mode (read-only planning).",
+     "argsHint": "[description]",
+     "aliases": null,
+     "builtin": null
+    }
+   ]
+  },
+  {
+   "args": [
+    [
+     "code-review",
+     "release-notes"
+    ],
+    null,
+    [
+     {
+      "name": "code-review"
+     },
+     {
+      "name": "release-notes",
+      "argumentHint": "<v>"
+     }
+    ]
+   ],
+   "out": [
+    {
+     "id": "clear",
+     "name": "clear",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Start a fresh session (clears context).",
+     "argsHint": null,
+     "aliases": [
+      "reset",
+      "new"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "compact",
+     "name": "compact",
+     "category": "session",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Compact the conversation to free up context.",
+     "argsHint": "[focus instructions]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "exit",
+     "name": "exit",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "End the current session.",
+     "argsHint": null,
+     "aliases": [
+      "quit"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "export",
+     "name": "export",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Download the current session as plain text.",
+     "argsHint": "[filename]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "files",
+     "name": "files",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Browse files in the active workspace.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "fork",
+     "name": "fork",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Fork the current session at the latest message.",
+     "argsHint": "[name]",
+     "aliases": [
+      "branch"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "goal",
+     "name": "goal",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Set a goal for this session \u2014 shown prominently and tracked until achieved. /goal clear removes it.",
+     "argsHint": "[goal text | clear]",
+     "aliases": [
+      "objective"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "rename",
+     "name": "rename",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Rename the current session.",
+     "argsHint": "[title]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "resume",
+     "name": "resume",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the session picker / resume a session.",
+     "argsHint": "[id]",
+     "aliases": [
+      "continue"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "rewind",
+     "name": "rewind",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Rewind to a previous user message (use the \u21ba buttons).",
+     "argsHint": null,
+     "aliases": [
+      "checkpoint",
+      "undo"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "worktrees",
+     "name": "worktrees",
+     "category": "session",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open a chat session in a git worktree.",
+     "argsHint": null,
+     "aliases": [
+      "worktree"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "permissions",
+     "name": "permissions",
+     "category": "permissions",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage allow/ask/deny rules across scopes.",
+     "argsHint": null,
+     "aliases": [
+      "allowed-tools"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "sandbox",
+     "name": "sandbox",
+     "category": "permissions",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Toggle sandbox mode (OS-level filesystem/network isolation).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "agents",
+     "name": "agents",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage subagent configurations.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "hooks",
+     "name": "hooks",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "View hook configurations.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "mcp",
+     "name": "mcp",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage MCP servers and OAuth.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "plugin",
+     "name": "plugin",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage plugins.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "reload-plugins",
+     "name": "reload-plugins",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "Reload plugins to apply changes.",
+     "argsHint": "[force]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "reload-skills",
+     "name": "reload-skills",
+     "category": "tools",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Pick up skills added or changed on disk during this session.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "skills",
+     "name": "skills",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "List available skills.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "tasks",
+     "name": "tasks",
+     "category": "tools",
+     "handler": "native",
+     "source": "registry",
+     "description": "List and manage background tasks.",
+     "argsHint": null,
+     "aliases": [
+      "bashes"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "btw",
+     "name": "btw",
+     "category": "memory",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Side question \u2014 ephemeral, no tools, no history.",
+     "argsHint": "<question>",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "context",
+     "name": "context",
+     "category": "memory",
+     "handler": "native",
+     "source": "registry",
+     "description": "Visualize context window usage.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "init",
+     "name": "init",
+     "category": "memory",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Initialize a CLAUDE.md for this project.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "memory",
+     "name": "memory",
+     "category": "memory",
+     "handler": "native",
+     "source": "registry",
+     "description": "Edit CLAUDE.md, browse memory, toggle auto-memory.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "recap",
+     "name": "recap",
+     "category": "memory",
+     "handler": "native",
+     "source": "registry",
+     "description": "Generate a one-line session summary.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "skill-doctor",
+     "name": "skill-doctor",
+     "category": "memory",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show per-skill context cost, so you can prune what's not worth it.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "advisor",
+     "name": "advisor",
+     "category": "model",
+     "handler": "native",
+     "source": "registry",
+     "description": "Set the Advisor model (opus/sonnet/fable/off), or open the picker with no args.",
+     "argsHint": "[model|off]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "effort",
+     "name": "effort",
+     "category": "model",
+     "handler": "native",
+     "source": "registry",
+     "description": "Set effort level, or toggle ultracode; open the picker with no args.",
+     "argsHint": "[level] | ultracode on|off",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "fast",
+     "name": "fast",
+     "category": "model",
+     "handler": "native",
+     "source": "registry",
+     "description": "Toggle fast mode, or open the picker with no args.",
+     "argsHint": "[on|off]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "model",
+     "name": "model",
+     "category": "model",
+     "handler": "native",
+     "source": "registry",
+     "description": "Switch model (e.g. claude-opus-4-7 / claude-sonnet-4-6), or open the picker with no args.",
+     "argsHint": "[model-id]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "color",
+     "name": "color",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Set prompt accent color.",
+     "argsHint": "[color|default]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "copy",
+     "name": "copy",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Copy the last response to clipboard.",
+     "argsHint": "[N]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "diff",
+     "name": "diff",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show uncommitted changes as an overlay.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "focus",
+     "name": "focus",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Cycle focus mode (off \u2192 focus \u2192 zen).",
+     "argsHint": "[off|focus|zen]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "keybindings",
+     "name": "keybindings",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Edit keybindings.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "output-style",
+     "name": "output-style",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "List or switch the response output style.",
+     "argsHint": "[name]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "settings",
+     "name": "settings",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the settings editor.",
+     "argsHint": null,
+     "aliases": [
+      "config"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "statusline",
+     "name": "statusline",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure the status line.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "theme",
+     "name": "theme",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Pick a color theme.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "tui",
+     "name": "tui",
+     "category": "ui",
+     "handler": "external",
+     "source": "registry",
+     "description": "Switch UI renderer.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "zen",
+     "name": "zen",
+     "category": "ui",
+     "handler": "native",
+     "source": "registry",
+     "description": "Toggle Zen mode \u2014 hide everything but the chat.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "cost",
+     "name": "cost",
+     "category": "cost",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show session cost & usage as an overlay.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "extra-usage",
+     "name": "extra-usage",
+     "category": "cost",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Configure extra usage for rate-limit recovery.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "rate-limit-options",
+     "name": "rate-limit-options",
+     "category": "cost",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show options for handling a usage limit (Usage page).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "usage",
+     "name": "usage",
+     "category": "cost",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the Usage & account page.",
+     "argsHint": null,
+     "aliases": [
+      "stats"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "autofix-pr",
+     "name": "autofix-pr",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Watch PR and auto-fix CI failures.",
+     "argsHint": "[prompt]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "batch",
+     "name": "batch",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Large-scale changes across the codebase.",
+     "argsHint": "<instruction>",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "claude-api",
+     "name": "claude-api",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Claude API reference / migration helper.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "debug",
+     "name": "debug",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Enable debug logging and troubleshoot.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "fewer-permission-prompts",
+     "name": "fewer-permission-prompts",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Allowlist common read-only tools.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "loop",
+     "name": "loop",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Run a prompt or slash command on an interval, or self-paced.",
+     "argsHint": "[interval] [prompt]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "review",
+     "name": "review",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).",
+     "argsHint": "[level] [target | --stack] [flags] | ultra",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "schedule",
+     "name": "schedule",
+     "category": "skill",
+     "handler": "native",
+     "source": "registry",
+     "description": "Manage scheduled jobs.",
+     "argsHint": null,
+     "aliases": [
+      "routines"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "security-review",
+     "name": "security-review",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Security review of pending changes.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "simplify",
+     "name": "simplify",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).",
+     "argsHint": "[focus]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "ultrareview",
+     "name": "ultrareview",
+     "category": "skill",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Deep multi-agent code review.",
+     "argsHint": "[PR]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "add-dir",
+     "name": "add-dir",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Add a working directory to this session.",
+     "argsHint": "<path>",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "release-notes",
+     "name": "changelog",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "What's new since your last update; searchable.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "doctor",
+     "name": "doctor",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Full setup checkup \u2014 diagnose and fix installation/auth/git/permissions issues.",
+     "argsHint": "[prompt-audit]",
+     "aliases": [
+      "checkup"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "feedback",
+     "name": "feedback",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Submit feedback via GitHub Issues.",
+     "argsHint": null,
+     "aliases": [
+      "bug"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "heapdump",
+     "name": "heapdump",
+     "category": "info",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Write a heap snapshot + diagnostics report (agent subprocess).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "help",
+     "name": "help",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show all slash commands and shortcuts.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "insights",
+     "name": "insights",
+     "category": "info",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Generate report on session patterns.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "powerup",
+     "name": "powerup",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the Changelog (Claudius's feature-tour surface).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "status",
+     "name": "status",
+     "category": "info",
+     "handler": "native",
+     "source": "registry",
+     "description": "Show session/account/connectivity status.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "team-onboarding",
+     "name": "team-onboarding",
+     "category": "info",
+     "handler": "sdk",
+     "source": "registry",
+     "description": "Generate team onboarding guide.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "login",
+     "name": "login",
+     "category": "auth",
+     "handler": "native",
+     "source": "registry",
+     "description": "Sign in to Anthropic.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "logout",
+     "name": "logout",
+     "category": "auth",
+     "handler": "native",
+     "source": "registry",
+     "description": "Sign out (helper).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "setup-bedrock",
+     "name": "setup-bedrock",
+     "category": "auth",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure Amazon Bedrock.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "setup-vertex",
+     "name": "setup-vertex",
+     "category": "auth",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure Google Vertex AI.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "chrome",
+     "name": "chrome",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure Chrome integration (no-op \u2014 Claudius runs in Chromium).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "ide",
+     "name": "ide",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Claudius is the IDE \u2014 opens the Files browser.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "install-github-app",
+     "name": "install-github-app",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Install Claude GitHub Actions.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "install-slack-app",
+     "name": "install-slack-app",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Install Claude Slack app.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "web-setup",
+     "name": "web-setup",
+     "category": "integrations",
+     "handler": "native",
+     "source": "registry",
+     "description": "Connect GitHub for web sessions on claude.ai.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "desktop",
+     "name": "desktop",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open or recommend the Claudius desktop app.",
+     "argsHint": null,
+     "aliases": [
+      "app"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "mobile",
+     "name": "mobile",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the Claude mobile app page.",
+     "argsHint": null,
+     "aliases": [
+      "ios",
+      "android"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "passes",
+     "name": "passes",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Share free week with friends (CLI only).",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "remote-control",
+     "name": "remote-control",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Enable remote control from claude.ai (CLI only).",
+     "argsHint": null,
+     "aliases": [
+      "rc"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "remote-env",
+     "name": "remote-env",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Configure default remote environment on claude.ai.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "stickers",
+     "name": "stickers",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Order Claude Code stickers.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "teleport",
+     "name": "teleport",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Pull a web session into the terminal (CLI only).",
+     "argsHint": null,
+     "aliases": [
+      "tp"
+     ],
+     "builtin": null
+    },
+    {
+     "id": "upgrade",
+     "name": "upgrade",
+     "category": "platform",
+     "handler": "native",
+     "source": "registry",
+     "description": "Open the Claude plan upgrade page.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "voice",
+     "name": "voice",
+     "category": "platform",
+     "handler": "external",
+     "source": "registry",
+     "description": "Voice dictation mode.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "sdk:code-review",
+     "name": "code-review",
+     "category": "experimental",
+     "handler": "sdk",
+     "source": "sdk",
+     "description": "Provided by the SDK.",
+     "argsHint": null,
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "plan",
+     "name": "plan",
+     "category": "experimental",
+     "handler": "native",
+     "source": "registry",
+     "description": "Enter plan mode (read-only planning).",
+     "argsHint": "[description]",
+     "aliases": null,
+     "builtin": null
+    },
+    {
+     "id": "sdk:release-notes",
+     "name": "release-notes",
+     "category": "experimental",
+     "handler": "sdk",
+     "source": "sdk",
+     "description": "Provided by the SDK.",
+     "argsHint": "<v>",
      "aliases": null,
      "builtin": null
     }
@@ -18052,6 +21184,13 @@
       "ids": [
        "clear",
        "goal"
+      ]
+     },
+     {
+      "category": "skill",
+      "heading": "Skills \u00b7 1",
+      "ids": [
+       "simplify"
       ]
      }
     ]

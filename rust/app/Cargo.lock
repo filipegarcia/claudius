@@ -1313,7 +1313,10 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-apple",
+ "regex",
  "serde_json",
+ "unicode-normalization",
+ "url",
 ]
 
 [[package]]

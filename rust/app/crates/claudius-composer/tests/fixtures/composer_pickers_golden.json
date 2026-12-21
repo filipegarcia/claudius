@@ -825,7 +825,7 @@
    "aliases": [
     "routines"
    ],
-   "description": "Manage scheduled routines.",
+   "description": "Manage scheduled jobs.",
    "category": "skill",
    "handler": "native",
    "argsHint": null,
@@ -835,7 +835,7 @@
    "id": "simplify",
    "name": "simplify",
    "aliases": [],
-   "description": "Review files, find issues, apply fixes.",
+   "description": "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).",
    "category": "skill",
    "handler": "sdk",
    "argsHint": "[focus]",
@@ -847,10 +847,10 @@
    "aliases": [
     "code-review"
    ],
-   "description": "Review the current branch or a PR (alias of /code-review).",
+   "description": "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).",
    "category": "skill",
    "handler": "sdk",
-   "argsHint": "[level] [PR] | ultra",
+   "argsHint": "[level] [target | --stack] [flags] | ultra",
    "forwardsArgsToSdk": false
   },
   {
@@ -2302,6 +2302,865 @@
     },
     "plan"
    ]
+  },
+  {
+   "args": [
+    [
+     "new",
+     "clear"
+    ],
+    [],
+    [
+     {
+      "name": "new",
+      "description": "Mine."
+     }
+    ]
+   ],
+   "out": [
+    "clear",
+    "compact",
+    "exit",
+    "export",
+    "files",
+    "fork",
+    "goal",
+    "rename",
+    "resume",
+    "rewind",
+    "worktrees",
+    "permissions",
+    "sandbox",
+    "agents",
+    "hooks",
+    "mcp",
+    "plugin",
+    "reload-plugins",
+    "reload-skills",
+    "skills",
+    "tasks",
+    "btw",
+    "context",
+    "init",
+    "memory",
+    "recap",
+    "skill-doctor",
+    "advisor",
+    "effort",
+    "fast",
+    "model",
+    "color",
+    "copy",
+    "diff",
+    "focus",
+    "keybindings",
+    "output-style",
+    "settings",
+    "statusline",
+    "theme",
+    "tui",
+    "zen",
+    "cost",
+    "extra-usage",
+    "rate-limit-options",
+    "usage",
+    "autofix-pr",
+    "batch",
+    "claude-api",
+    "debug",
+    "fewer-permission-prompts",
+    "loop",
+    "review",
+    "schedule",
+    "security-review",
+    "simplify",
+    "ultrareview",
+    "add-dir",
+    "release-notes",
+    "doctor",
+    "feedback",
+    "heapdump",
+    "help",
+    "insights",
+    "powerup",
+    "status",
+    "team-onboarding",
+    "login",
+    "logout",
+    "setup-bedrock",
+    "setup-vertex",
+    "chrome",
+    "ide",
+    "install-github-app",
+    "install-slack-app",
+    "web-setup",
+    "desktop",
+    "mobile",
+    "passes",
+    "remote-control",
+    "remote-env",
+    "stickers",
+    "teleport",
+    "upgrade",
+    "voice",
+    {
+     "id": "sdk:new",
+     "name": "new",
+     "description": "Mine.",
+     "category": "experimental",
+     "handler": "sdk",
+     "source": "sdk"
+    },
+    "plan"
+   ]
+  },
+  {
+   "args": [
+    [
+     "new"
+    ],
+    [],
+    [
+     {
+      "name": "new",
+      "builtin": true
+     }
+    ]
+   ],
+   "out": [
+    "clear",
+    "compact",
+    "exit",
+    "export",
+    "files",
+    "fork",
+    "goal",
+    "rename",
+    "resume",
+    "rewind",
+    "worktrees",
+    "permissions",
+    "sandbox",
+    "agents",
+    "hooks",
+    "mcp",
+    "plugin",
+    "reload-plugins",
+    "reload-skills",
+    "skills",
+    "tasks",
+    "btw",
+    "context",
+    "init",
+    "memory",
+    "recap",
+    "skill-doctor",
+    "advisor",
+    "effort",
+    "fast",
+    "model",
+    "color",
+    "copy",
+    "diff",
+    "focus",
+    "keybindings",
+    "output-style",
+    "settings",
+    "statusline",
+    "theme",
+    "tui",
+    "zen",
+    "cost",
+    "extra-usage",
+    "rate-limit-options",
+    "usage",
+    "autofix-pr",
+    "batch",
+    "claude-api",
+    "debug",
+    "fewer-permission-prompts",
+    "loop",
+    "review",
+    "schedule",
+    "security-review",
+    "simplify",
+    "ultrareview",
+    "add-dir",
+    "release-notes",
+    "doctor",
+    "feedback",
+    "heapdump",
+    "help",
+    "insights",
+    "powerup",
+    "status",
+    "team-onboarding",
+    "login",
+    "logout",
+    "setup-bedrock",
+    "setup-vertex",
+    "chrome",
+    "ide",
+    "install-github-app",
+    "install-slack-app",
+    "web-setup",
+    "desktop",
+    "mobile",
+    "passes",
+    "remote-control",
+    "remote-env",
+    "stickers",
+    "teleport",
+    "upgrade",
+    "voice",
+    "plan"
+   ]
+  },
+  {
+   "args": [
+    [
+     "new"
+    ],
+    [],
+    [
+     {
+      "name": "new"
+     },
+     {
+      "name": "new",
+      "builtin": true
+     }
+    ]
+   ],
+   "out": [
+    "clear",
+    "compact",
+    "exit",
+    "export",
+    "files",
+    "fork",
+    "goal",
+    "rename",
+    "resume",
+    "rewind",
+    "worktrees",
+    "permissions",
+    "sandbox",
+    "agents",
+    "hooks",
+    "mcp",
+    "plugin",
+    "reload-plugins",
+    "reload-skills",
+    "skills",
+    "tasks",
+    "btw",
+    "context",
+    "init",
+    "memory",
+    "recap",
+    "skill-doctor",
+    "advisor",
+    "effort",
+    "fast",
+    "model",
+    "color",
+    "copy",
+    "diff",
+    "focus",
+    "keybindings",
+    "output-style",
+    "settings",
+    "statusline",
+    "theme",
+    "tui",
+    "zen",
+    "cost",
+    "extra-usage",
+    "rate-limit-options",
+    "usage",
+    "autofix-pr",
+    "batch",
+    "claude-api",
+    "debug",
+    "fewer-permission-prompts",
+    "loop",
+    "review",
+    "schedule",
+    "security-review",
+    "simplify",
+    "ultrareview",
+    "add-dir",
+    "release-notes",
+    "doctor",
+    "feedback",
+    "heapdump",
+    "help",
+    "insights",
+    "powerup",
+    "status",
+    "team-onboarding",
+    "login",
+    "logout",
+    "setup-bedrock",
+    "setup-vertex",
+    "chrome",
+    "ide",
+    "install-github-app",
+    "install-slack-app",
+    "web-setup",
+    "desktop",
+    "mobile",
+    "passes",
+    "remote-control",
+    "remote-env",
+    "stickers",
+    "teleport",
+    "upgrade",
+    "voice",
+    "plan"
+   ]
+  },
+  {
+   "args": [
+    [
+     "reset",
+     "new"
+    ],
+    [],
+    [
+     {
+      "name": "reset"
+     },
+     {
+      "name": "new"
+     }
+    ]
+   ],
+   "out": [
+    "clear",
+    "compact",
+    "exit",
+    "export",
+    "files",
+    "fork",
+    "goal",
+    "rename",
+    "resume",
+    "rewind",
+    "worktrees",
+    "permissions",
+    "sandbox",
+    "agents",
+    "hooks",
+    "mcp",
+    "plugin",
+    "reload-plugins",
+    "reload-skills",
+    "skills",
+    "tasks",
+    "btw",
+    "context",
+    "init",
+    "memory",
+    "recap",
+    "skill-doctor",
+    "advisor",
+    "effort",
+    "fast",
+    "model",
+    "color",
+    "copy",
+    "diff",
+    "focus",
+    "keybindings",
+    "output-style",
+    "settings",
+    "statusline",
+    "theme",
+    "tui",
+    "zen",
+    "cost",
+    "extra-usage",
+    "rate-limit-options",
+    "usage",
+    "autofix-pr",
+    "batch",
+    "claude-api",
+    "debug",
+    "fewer-permission-prompts",
+    "loop",
+    "review",
+    "schedule",
+    "security-review",
+    "simplify",
+    "ultrareview",
+    "add-dir",
+    "release-notes",
+    "doctor",
+    "feedback",
+    "heapdump",
+    "help",
+    "insights",
+    "powerup",
+    "status",
+    "team-onboarding",
+    "login",
+    "logout",
+    "setup-bedrock",
+    "setup-vertex",
+    "chrome",
+    "ide",
+    "install-github-app",
+    "install-slack-app",
+    "web-setup",
+    "desktop",
+    "mobile",
+    "passes",
+    "remote-control",
+    "remote-env",
+    "stickers",
+    "teleport",
+    "upgrade",
+    "voice",
+    {
+     "id": "sdk:new",
+     "name": "new",
+     "description": "Provided by the SDK.",
+     "category": "experimental",
+     "handler": "sdk",
+     "source": "sdk"
+    },
+    "plan",
+    {
+     "id": "sdk:reset",
+     "name": "reset",
+     "description": "Provided by the SDK.",
+     "category": "experimental",
+     "handler": "sdk",
+     "source": "sdk"
+    }
+   ]
+  },
+  {
+   "args": [
+    [
+     "bug"
+    ],
+    [],
+    [
+     {
+      "name": "bug",
+      "description": "File it.",
+      "argumentHint": "<title>"
+     }
+    ]
+   ],
+   "out": [
+    "clear",
+    "compact",
+    "exit",
+    "export",
+    "files",
+    "fork",
+    "goal",
+    "rename",
+    "resume",
+    "rewind",
+    "worktrees",
+    "permissions",
+    "sandbox",
+    "agents",
+    "hooks",
+    "mcp",
+    "plugin",
+    "reload-plugins",
+    "reload-skills",
+    "skills",
+    "tasks",
+    "btw",
+    "context",
+    "init",
+    "memory",
+    "recap",
+    "skill-doctor",
+    "advisor",
+    "effort",
+    "fast",
+    "model",
+    "color",
+    "copy",
+    "diff",
+    "focus",
+    "keybindings",
+    "output-style",
+    "settings",
+    "statusline",
+    "theme",
+    "tui",
+    "zen",
+    "cost",
+    "extra-usage",
+    "rate-limit-options",
+    "usage",
+    "autofix-pr",
+    "batch",
+    "claude-api",
+    "debug",
+    "fewer-permission-prompts",
+    "loop",
+    "review",
+    "schedule",
+    "security-review",
+    "simplify",
+    "ultrareview",
+    "add-dir",
+    "release-notes",
+    "doctor",
+    "feedback",
+    "heapdump",
+    "help",
+    "insights",
+    "powerup",
+    "status",
+    "team-onboarding",
+    "login",
+    "logout",
+    "setup-bedrock",
+    "setup-vertex",
+    "chrome",
+    "ide",
+    "install-github-app",
+    "install-slack-app",
+    "web-setup",
+    "desktop",
+    "mobile",
+    "passes",
+    "remote-control",
+    "remote-env",
+    "stickers",
+    "teleport",
+    "upgrade",
+    "voice",
+    {
+     "id": "sdk:bug",
+     "name": "bug",
+     "description": "File it.",
+     "category": "experimental",
+     "handler": "sdk",
+     "source": "sdk",
+     "argsHint": "<title>"
+    },
+    "plan"
+   ]
+  },
+  {
+   "args": [
+    [
+     "release-notes",
+     "changelog"
+    ],
+    [],
+    [
+     {
+      "name": "release-notes"
+     }
+    ]
+   ],
+   "out": [
+    "clear",
+    "compact",
+    "exit",
+    "export",
+    "files",
+    "fork",
+    "goal",
+    "rename",
+    "resume",
+    "rewind",
+    "worktrees",
+    "permissions",
+    "sandbox",
+    "agents",
+    "hooks",
+    "mcp",
+    "plugin",
+    "reload-plugins",
+    "reload-skills",
+    "skills",
+    "tasks",
+    "btw",
+    "context",
+    "init",
+    "memory",
+    "recap",
+    "skill-doctor",
+    "advisor",
+    "effort",
+    "fast",
+    "model",
+    "color",
+    "copy",
+    "diff",
+    "focus",
+    "keybindings",
+    "output-style",
+    "settings",
+    "statusline",
+    "theme",
+    "tui",
+    "zen",
+    "cost",
+    "extra-usage",
+    "rate-limit-options",
+    "usage",
+    "autofix-pr",
+    "batch",
+    "claude-api",
+    "debug",
+    "fewer-permission-prompts",
+    "loop",
+    "review",
+    "schedule",
+    "security-review",
+    "simplify",
+    "ultrareview",
+    "add-dir",
+    "release-notes",
+    "doctor",
+    "feedback",
+    "heapdump",
+    "help",
+    "insights",
+    "powerup",
+    "status",
+    "team-onboarding",
+    "login",
+    "logout",
+    "setup-bedrock",
+    "setup-vertex",
+    "chrome",
+    "ide",
+    "install-github-app",
+    "install-slack-app",
+    "web-setup",
+    "desktop",
+    "mobile",
+    "passes",
+    "remote-control",
+    "remote-env",
+    "stickers",
+    "teleport",
+    "upgrade",
+    "voice",
+    "plan",
+    {
+     "id": "sdk:release-notes",
+     "name": "release-notes",
+     "description": "Provided by the SDK.",
+     "category": "experimental",
+     "handler": "sdk",
+     "source": "sdk"
+    }
+   ]
+  },
+  {
+   "args": [
+    [
+     "clear"
+    ],
+    [],
+    [
+     {
+      "name": "clear"
+     }
+    ]
+   ],
+   "out": [
+    "clear",
+    "compact",
+    "exit",
+    "export",
+    "files",
+    "fork",
+    "goal",
+    "rename",
+    "resume",
+    "rewind",
+    "worktrees",
+    "permissions",
+    "sandbox",
+    "agents",
+    "hooks",
+    "mcp",
+    "plugin",
+    "reload-plugins",
+    "reload-skills",
+    "skills",
+    "tasks",
+    "btw",
+    "context",
+    "init",
+    "memory",
+    "recap",
+    "skill-doctor",
+    "advisor",
+    "effort",
+    "fast",
+    "model",
+    "color",
+    "copy",
+    "diff",
+    "focus",
+    "keybindings",
+    "output-style",
+    "settings",
+    "statusline",
+    "theme",
+    "tui",
+    "zen",
+    "cost",
+    "extra-usage",
+    "rate-limit-options",
+    "usage",
+    "autofix-pr",
+    "batch",
+    "claude-api",
+    "debug",
+    "fewer-permission-prompts",
+    "loop",
+    "review",
+    "schedule",
+    "security-review",
+    "simplify",
+    "ultrareview",
+    "add-dir",
+    "release-notes",
+    "doctor",
+    "feedback",
+    "heapdump",
+    "help",
+    "insights",
+    "powerup",
+    "status",
+    "team-onboarding",
+    "login",
+    "logout",
+    "setup-bedrock",
+    "setup-vertex",
+    "chrome",
+    "ide",
+    "install-github-app",
+    "install-slack-app",
+    "web-setup",
+    "desktop",
+    "mobile",
+    "passes",
+    "remote-control",
+    "remote-env",
+    "stickers",
+    "teleport",
+    "upgrade",
+    "voice",
+    "plan"
+   ]
+  },
+  {
+   "args": [
+    [
+     "new"
+    ],
+    [],
+    null
+   ],
+   "out": [
+    "clear",
+    "compact",
+    "exit",
+    "export",
+    "files",
+    "fork",
+    "goal",
+    "rename",
+    "resume",
+    "rewind",
+    "worktrees",
+    "permissions",
+    "sandbox",
+    "agents",
+    "hooks",
+    "mcp",
+    "plugin",
+    "reload-plugins",
+    "reload-skills",
+    "skills",
+    "tasks",
+    "btw",
+    "context",
+    "init",
+    "memory",
+    "recap",
+    "skill-doctor",
+    "advisor",
+    "effort",
+    "fast",
+    "model",
+    "color",
+    "copy",
+    "diff",
+    "focus",
+    "keybindings",
+    "output-style",
+    "settings",
+    "statusline",
+    "theme",
+    "tui",
+    "zen",
+    "cost",
+    "extra-usage",
+    "rate-limit-options",
+    "usage",
+    "autofix-pr",
+    "batch",
+    "claude-api",
+    "debug",
+    "fewer-permission-prompts",
+    "loop",
+    "review",
+    "schedule",
+    "security-review",
+    "simplify",
+    "ultrareview",
+    "add-dir",
+    "release-notes",
+    "doctor",
+    "feedback",
+    "heapdump",
+    "help",
+    "insights",
+    "powerup",
+    "status",
+    "team-onboarding",
+    "login",
+    "logout",
+    "setup-bedrock",
+    "setup-vertex",
+    "chrome",
+    "ide",
+    "install-github-app",
+    "install-slack-app",
+    "web-setup",
+    "desktop",
+    "mobile",
+    "passes",
+    "remote-control",
+    "remote-env",
+    "stickers",
+    "teleport",
+    "upgrade",
+    "voice",
+    "plan"
+   ]
   }
  ],
  "slashTokenBeforeCaret": [
@@ -3187,7 +4046,8 @@
    "args": [
     "/co",
     3,
-    "compact"
+    "compact",
+    "co"
    ],
    "out": {
     "next": "/compact ",
@@ -3198,10 +4058,11 @@
    "args": [
     "fix /co please",
     7,
-    "compact"
+    "compact",
+    "co"
    ],
    "out": {
-    "next": "fix /compact  please",
+    "next": "fix /compact please",
     "caret": 13
    }
   },
@@ -3209,21 +4070,20 @@
    "args": [
     "fix /co please",
     14,
-    "compact"
+    "compact",
+    null
    ],
-   "out": {
-    "next": "fix /co please",
-    "caret": 14
-   }
+   "out": null
   },
   {
    "args": [
     "/co",
     1,
-    "compact"
+    "compact",
+    ""
    ],
    "out": {
-    "next": "/compact co",
+    "next": "/compact ",
     "caret": 9
    }
   },
@@ -3231,7 +4091,8 @@
    "args": [
     "a\n/re",
     5,
-    "compact"
+    "compact",
+    "re"
    ],
    "out": {
     "next": "a\n/compact ",
@@ -3242,106 +4103,89 @@
    "args": [
     "x/co",
     4,
-    "compact"
+    "compact",
+    null
    ],
-   "out": {
-    "next": "x/co",
-    "caret": 4
-   }
+   "out": null
   },
   {
    "args": [
     "",
     0,
-    "compact"
+    "compact",
+    null
    ],
-   "out": {
-    "next": "",
-    "caret": 0
-   }
+   "out": null
   },
   {
    "args": [
     "see @src",
     8,
-    "compact"
+    "compact",
+    null
    ],
-   "out": {
-    "next": "see @src",
-    "caret": 8
-   }
+   "out": null
   },
   {
    "args": [
     "see @src and",
     8,
-    "compact"
+    "compact",
+    null
    ],
-   "out": {
-    "next": "see @src and",
-    "caret": 8
-   }
+   "out": null
   },
   {
    "args": [
     "a@b",
     3,
-    "compact"
+    "compact",
+    null
    ],
-   "out": {
-    "next": "a@b",
-    "caret": 3
-   }
+   "out": null
   },
   {
    "args": [
     "@a@b",
     4,
-    "compact"
+    "compact",
+    null
    ],
-   "out": {
-    "next": "@a@b",
-    "caret": 4
-   }
+   "out": null
   },
   {
    "args": [
     "hi :smi",
     7,
-    "compact"
+    "compact",
+    null
    ],
-   "out": {
-    "next": "hi :smi",
-    "caret": 7
-   }
+   "out": null
   },
   {
    "args": [
     "hi :smi there",
     7,
-    "compact"
+    "compact",
+    null
    ],
-   "out": {
-    "next": "hi :smi there",
-    "caret": 7
-   }
+   "out": null
   },
   {
    "args": [
     "10:30",
     5,
-    "compact"
+    "compact",
+    null
    ],
-   "out": {
-    "next": "10:30",
-    "caret": 5
-   }
+   "out": null
   },
   {
    "args": [
     "\ud83d\ude00 /co",
     6,
-    "compact"
+    "compact",
+    "co"
    ],
    "out": {
     "next": "\ud83d\ude00 /compact ",
@@ -3352,21 +4196,20 @@
    "args": [
     "\u00e9 @x",
     4,
-    "compact"
+    "compact",
+    null
    ],
-   "out": {
-    "next": "\u00e9 @x",
-    "caret": 4
-   }
+   "out": null
   },
   {
    "args": [
     "/co @x :y",
     3,
-    "compact"
+    "compact",
+    "co"
    ],
    "out": {
-    "next": "/compact  @x :y",
+    "next": "/compact @x :y",
     "caret": 9
    }
   },
@@ -3374,21 +4217,116 @@
    "args": [
     "/co @x :y",
     6,
-    "compact"
+    "compact",
+    null
    ],
-   "out": {
-    "next": "/co @x :y",
-    "caret": 6
-   }
+   "out": null
   },
   {
    "args": [
     "/co @x :y",
     9,
-    "compact"
+    "compact",
+    null
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "/cofoo",
+    3,
+    "compact",
+    "co"
    ],
    "out": {
-    "next": "/co @x :y",
+    "next": "/compact ",
+    "caret": 9
+   }
+  },
+  {
+   "args": [
+    "/co bar",
+    3,
+    "compact",
+    "co"
+   ],
+   "out": {
+    "next": "/compact bar",
+    "caret": 9
+   }
+  },
+  {
+   "args": [
+    "/co  bar",
+    3,
+    "compact",
+    "co"
+   ],
+   "out": {
+    "next": "/compact  bar",
+    "caret": 9
+   }
+  },
+  {
+   "args": [
+    "a /co\nb",
+    5,
+    "compact",
+    "co"
+   ],
+   "out": {
+    "next": "a /compact \nb",
+    "caret": 11
+   }
+  },
+  {
+   "args": [
+    "/co",
+    3,
+    "compact",
+    "comp"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "/co /re",
+    3,
+    "compact",
+    "re"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "/co /re",
+    7,
+    "compact",
+    "re"
+   ],
+   "out": {
+    "next": "/co /compact ",
+    "caret": 13
+   }
+  },
+  {
+   "args": [
+    "x",
+    1,
+    "compact",
+    "x"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "/co\u00a0x",
+    3,
+    "compact",
+    "co"
+   ],
+   "out": {
+    "next": "/compact \u00a0x",
     "caret": 9
    }
   }
@@ -3398,161 +4336,134 @@
    "args": [
     "/co",
     3,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "/co",
-    "caret": 3
-   }
+   "out": null
   },
   {
    "args": [
     "/co",
     3,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "/co",
-    "caret": 3
-   }
+   "out": null
   },
   {
    "args": [
     "fix /co please",
     7,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "fix /co please",
-    "caret": 7
-   }
+   "out": null
   },
   {
    "args": [
     "fix /co please",
     7,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "fix /co please",
-    "caret": 7
-   }
+   "out": null
   },
   {
    "args": [
     "fix /co please",
     14,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "fix /co please",
-    "caret": 14
-   }
+   "out": null
   },
   {
    "args": [
     "fix /co please",
     14,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "fix /co please",
-    "caret": 14
-   }
+   "out": null
   },
   {
    "args": [
     "/co",
     1,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "/co",
-    "caret": 1
-   }
+   "out": null
   },
   {
    "args": [
     "/co",
     1,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "/co",
-    "caret": 1
-   }
+   "out": null
   },
   {
    "args": [
     "a\n/re",
     5,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "a\n/re",
-    "caret": 5
-   }
+   "out": null
   },
   {
    "args": [
     "a\n/re",
     5,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "a\n/re",
-    "caret": 5
-   }
+   "out": null
   },
   {
    "args": [
     "x/co",
     4,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "x/co",
-    "caret": 4
-   }
+   "out": null
   },
   {
    "args": [
     "x/co",
     4,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "x/co",
-    "caret": 4
-   }
+   "out": null
   },
   {
    "args": [
     "",
     0,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "",
-    "caret": 0
-   }
+   "out": null
   },
   {
    "args": [
     "",
     0,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "",
-    "caret": 0
-   }
+   "out": null
   },
   {
    "args": [
     "see @src",
     8,
-    "src/lib.rs"
+    "src/lib.rs",
+    "src"
    ],
    "out": {
     "next": "see @src/lib.rs ",
@@ -3563,7 +4474,8 @@
    "args": [
     "see @src",
     8,
-    "agent-reviewer"
+    "agent-reviewer",
+    "src"
    ],
    "out": {
     "next": "see @agent-reviewer ",
@@ -3574,10 +4486,11 @@
    "args": [
     "see @src and",
     8,
-    "src/lib.rs"
+    "src/lib.rs",
+    "src"
    ],
    "out": {
-    "next": "see @src/lib.rs  and",
+    "next": "see @src/lib.rs and",
     "caret": 16
    }
   },
@@ -3585,10 +4498,11 @@
    "args": [
     "see @src and",
     8,
-    "agent-reviewer"
+    "agent-reviewer",
+    "src"
    ],
    "out": {
-    "next": "see @agent-reviewer  and",
+    "next": "see @agent-reviewer and",
     "caret": 20
    }
   },
@@ -3596,139 +4510,116 @@
    "args": [
     "a@b",
     3,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "a@b",
-    "caret": 3
-   }
+   "out": null
   },
   {
    "args": [
     "a@b",
     3,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "a@b",
-    "caret": 3
-   }
+   "out": null
   },
   {
    "args": [
     "@a@b",
     4,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "@a@b",
-    "caret": 4
-   }
+   "out": null
   },
   {
    "args": [
     "@a@b",
     4,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "@a@b",
-    "caret": 4
-   }
+   "out": null
   },
   {
    "args": [
     "hi :smi",
     7,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "hi :smi",
-    "caret": 7
-   }
+   "out": null
   },
   {
    "args": [
     "hi :smi",
     7,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "hi :smi",
-    "caret": 7
-   }
+   "out": null
   },
   {
    "args": [
     "hi :smi there",
     7,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "hi :smi there",
-    "caret": 7
-   }
+   "out": null
   },
   {
    "args": [
     "hi :smi there",
     7,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "hi :smi there",
-    "caret": 7
-   }
+   "out": null
   },
   {
    "args": [
     "10:30",
     5,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "10:30",
-    "caret": 5
-   }
+   "out": null
   },
   {
    "args": [
     "10:30",
     5,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "10:30",
-    "caret": 5
-   }
+   "out": null
   },
   {
    "args": [
     "\ud83d\ude00 /co",
     6,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "\ud83d\ude00 /co",
-    "caret": 6
-   }
+   "out": null
   },
   {
    "args": [
     "\ud83d\ude00 /co",
     6,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "\ud83d\ude00 /co",
-    "caret": 6
-   }
+   "out": null
   },
   {
    "args": [
     "\u00e9 @x",
     4,
-    "src/lib.rs"
+    "src/lib.rs",
+    "x"
    ],
    "out": {
     "next": "\u00e9 @src/lib.rs ",
@@ -3739,7 +4630,8 @@
    "args": [
     "\u00e9 @x",
     4,
-    "agent-reviewer"
+    "agent-reviewer",
+    "x"
    ],
    "out": {
     "next": "\u00e9 @agent-reviewer ",
@@ -3750,32 +4642,29 @@
    "args": [
     "/co @x :y",
     3,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "/co @x :y",
-    "caret": 3
-   }
+   "out": null
   },
   {
    "args": [
     "/co @x :y",
     3,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
    ],
-   "out": {
-    "next": "/co @x :y",
-    "caret": 3
-   }
+   "out": null
   },
   {
    "args": [
     "/co @x :y",
     6,
-    "src/lib.rs"
+    "src/lib.rs",
+    "x"
    ],
    "out": {
-    "next": "/co @src/lib.rs  :y",
+    "next": "/co @src/lib.rs :y",
     "caret": 16
    }
   },
@@ -3783,10 +4672,11 @@
    "args": [
     "/co @x :y",
     6,
-    "agent-reviewer"
+    "agent-reviewer",
+    "x"
    ],
    "out": {
-    "next": "/co @agent-reviewer  :y",
+    "next": "/co @agent-reviewer :y",
     "caret": 20
    }
   },
@@ -3794,22 +4684,222 @@
    "args": [
     "/co @x :y",
     9,
-    "src/lib.rs"
+    "src/lib.rs",
+    null
    ],
-   "out": {
-    "next": "/co @x :y",
-    "caret": 9
-   }
+   "out": null
   },
   {
    "args": [
     "/co @x :y",
     9,
-    "agent-reviewer"
+    "agent-reviewer",
+    null
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "see @a.ts and @sr",
+    9,
+    "src/lib.rs",
+    "sr"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "see @a.ts and @sr",
+    9,
+    "\"my file.ts\"",
+    "sr"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "see @a.ts and @sr",
+    17,
+    "src/lib.rs",
+    "sr"
    ],
    "out": {
-    "next": "/co @x :y",
-    "caret": 9
+    "next": "see @a.ts and @src/lib.rs ",
+    "caret": 26
+   }
+  },
+  {
+   "args": [
+    "see @a.ts and @sr",
+    17,
+    "\"my file.ts\"",
+    "sr"
+   ],
+   "out": {
+    "next": "see @a.ts and @\"my file.ts\" ",
+    "caret": 28
+   }
+  },
+  {
+   "args": [
+    "@foobar",
+    4,
+    "src/lib.rs",
+    "foo"
+   ],
+   "out": {
+    "next": "@src/lib.rs ",
+    "caret": 12
+   }
+  },
+  {
+   "args": [
+    "@foobar",
+    4,
+    "\"my file.ts\"",
+    "foo"
+   ],
+   "out": {
+    "next": "@\"my file.ts\" ",
+    "caret": 14
+   }
+  },
+  {
+   "args": [
+    "@foo bar",
+    4,
+    "src/lib.rs",
+    "foo"
+   ],
+   "out": {
+    "next": "@src/lib.rs bar",
+    "caret": 12
+   }
+  },
+  {
+   "args": [
+    "@foo bar",
+    4,
+    "\"my file.ts\"",
+    "foo"
+   ],
+   "out": {
+    "next": "@\"my file.ts\" bar",
+    "caret": 14
+   }
+  },
+  {
+   "args": [
+    "@foo@bar",
+    4,
+    "src/lib.rs",
+    "foo"
+   ],
+   "out": {
+    "next": "@src/lib.rs @bar",
+    "caret": 12
+   }
+  },
+  {
+   "args": [
+    "@foo@bar",
+    4,
+    "\"my file.ts\"",
+    "foo"
+   ],
+   "out": {
+    "next": "@\"my file.ts\" @bar",
+    "caret": 14
+   }
+  },
+  {
+   "args": [
+    "@foo  x",
+    4,
+    "src/lib.rs",
+    "foo"
+   ],
+   "out": {
+    "next": "@src/lib.rs  x",
+    "caret": 12
+   }
+  },
+  {
+   "args": [
+    "@foo  x",
+    4,
+    "\"my file.ts\"",
+    "foo"
+   ],
+   "out": {
+    "next": "@\"my file.ts\"  x",
+    "caret": 14
+   }
+  },
+  {
+   "args": [
+    "@",
+    1,
+    "src/lib.rs",
+    ""
+   ],
+   "out": {
+    "next": "@src/lib.rs ",
+    "caret": 12
+   }
+  },
+  {
+   "args": [
+    "@",
+    1,
+    "\"my file.ts\"",
+    ""
+   ],
+   "out": {
+    "next": "@\"my file.ts\" ",
+    "caret": 14
+   }
+  },
+  {
+   "args": [
+    "a@b",
+    3,
+    "src/lib.rs",
+    "b"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "a@b",
+    3,
+    "\"my file.ts\"",
+    "b"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "@x\ud83d\ude00y",
+    2,
+    "src/lib.rs",
+    "x"
+   ],
+   "out": {
+    "next": "@src/lib.rs ",
+    "caret": 12
+   }
+  },
+  {
+   "args": [
+    "@x\ud83d\ude00y",
+    2,
+    "\"my file.ts\"",
+    "x"
+   ],
+   "out": {
+    "next": "@\"my file.ts\" ",
+    "caret": 14
    }
   }
  ],
@@ -4677,14 +5767,14 @@
     "c",
     "Compact"
    ],
-   "out": 55
+   "out": 100
   },
   {
    "args": [
     "c",
     "COMPACT"
    ],
-   "out": -1
+   "out": 100
   },
   {
    "args": [
@@ -4761,14 +5851,14 @@
     "co",
     "Compact"
    ],
-   "out": -1
+   "out": 100
   },
   {
    "args": [
     "co",
     "COMPACT"
    ],
-   "out": -1
+   "out": 100
   },
   {
    "args": [
@@ -4845,14 +5935,14 @@
     "com",
     "Compact"
    ],
-   "out": -1
+   "out": 100
   },
   {
    "args": [
     "com",
     "COMPACT"
    ],
-   "out": -1
+   "out": 100
   },
   {
    "args": [
@@ -4929,14 +6019,14 @@
     "compact",
     "Compact"
    ],
-   "out": -1
+   "out": 100
   },
   {
    "args": [
     "compact",
     "COMPACT"
    ],
-   "out": -1
+   "out": 100
   },
   {
    "args": [
@@ -5013,14 +6103,14 @@
     "cmp",
     "Compact"
    ],
-   "out": -1
+   "out": 3
   },
   {
    "args": [
     "cmp",
     "COMPACT"
    ],
-   "out": -1
+   "out": 3
   },
   {
    "args": [
@@ -6616,7 +7706,7 @@
     "a",
     "COMPACT"
    ],
-   "out": -1
+   "out": 56
   },
   {
    "args": [
@@ -6756,7 +7846,7 @@
     "e",
     "e\u0301"
    ],
-   "out": 100
+   "out": -1
   },
   {
    "args": [
@@ -7344,7 +8434,7 @@
     "\u00e9",
     "e\u0301"
    ],
-   "out": -1
+   "out": 100
   },
   {
    "args": [
@@ -7688,6 +8778,62 @@
     "abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabc"
    ],
    "out": -1
+  },
+  {
+   "args": [
+    "caf\u00e9",
+    "Cafe\u0301"
+   ],
+   "out": 100
+  },
+  {
+   "args": [
+    "\u043e\u0431",
+    "\u041e\u0431\u0437\u043e\u0440"
+   ],
+   "out": 100
+  },
+  {
+   "args": [
+    "\u0437\u043e",
+    "\u041e\u0431\u0437\u043e\u0440"
+   ],
+   "out": 58
+  },
+  {
+   "args": [
+    "e",
+    "e\u0301"
+   ],
+   "out": -1
+  },
+  {
+   "args": [
+    "\u00e9",
+    "xe\u0301"
+   ],
+   "out": 59
+  },
+  {
+   "args": [
+    "\u0131",
+    "\u0130"
+   ],
+   "out": -1
+  },
+  {
+   "args": [
+    "i\u0307",
+    "\u0130x"
+   ],
+   "out": 100
+  },
+  {
+   "args": [
+    "\u03c3",
+    "\u03a3"
+   ],
+   "out": 100
   }
  ],
  "descriptionWordPrefixScore": [
@@ -7759,7 +8905,7 @@
     "lait",
     "caf\u00e9lait"
    ],
-   "out": 10
+   "out": 0
   },
   {
    "args": [
@@ -7801,7 +8947,7 @@
     "\u03c3",
     "\u03a3x"
    ],
-   "out": 0
+   "out": 10
   },
   {
    "args": [
@@ -7809,6 +8955,118 @@
     "A\u03a3"
    ],
    "out": 0
+  },
+  {
+   "args": [
+    "\u043e\u0431",
+    "\u041e\u0431\u0437\u043e\u0440 \u043a\u043e\u0434\u0430"
+   ],
+   "out": 10
+  },
+  {
+   "args": [
+    "\u043a\u043e\u0434",
+    "\u041e\u0431\u0437\u043e\u0440 \u043a\u043e\u0434\u0430"
+   ],
+   "out": 10
+  },
+  {
+   "args": [
+    "caf\u00e9",
+    "Order a cafe\u0301 now"
+   ],
+   "out": 10
+  },
+  {
+   "args": [
+    "CAFe\u0301",
+    "caf\u00e9"
+   ],
+   "out": 10
+  },
+  {
+   "args": [
+    "lait",
+    "caf\u00e9-lait"
+   ],
+   "out": 10
+  },
+  {
+   "args": [
+    "\u30ec\u30d3",
+    "\u30b3\u30fc\u30c9\u30fb\u30ec\u30d3\u30e5\u30fc"
+   ],
+   "out": 10
+  },
+  {
+   "args": [
+    "2",
+    "v\u0663 2"
+   ],
+   "out": 10
+  },
+  {
+   "args": [
+    "\u0301",
+    "e\u0301"
+   ],
+   "out": 0
+  }
+ ],
+ "foldSlashText": [
+  {
+   "args": [
+    ""
+   ],
+   "out": ""
+  },
+  {
+   "args": [
+    "Compact"
+   ],
+   "out": "compact"
+  },
+  {
+   "args": [
+    "e\u0301"
+   ],
+   "out": "\u00e9"
+  },
+  {
+   "args": [
+    "CAFe\u0301"
+   ],
+   "out": "caf\u00e9"
+  },
+  {
+   "args": [
+    "\u0130"
+   ],
+   "out": "i\u0307"
+  },
+  {
+   "args": [
+    "\u03a3A\u03a3"
+   ],
+   "out": "\u03c3a\u03c2"
+  },
+  {
+   "args": [
+    "\u212a"
+   ],
+   "out": "k"
+  },
+  {
+   "args": [
+    "\u041e\u0431\u0437\u043e\u0440"
+   ],
+   "out": "\u043e\u0431\u0437\u043e\u0440"
+  },
+  {
+   "args": [
+    "\u30ab\u3099"
+   ],
+   "out": "\u30ac"
   }
  ],
  "fuzzySlashMatchIndices": [
@@ -7910,18 +9168,14 @@
     "e",
     "e\u0301x"
    ],
-   "out": [
-    0
-   ]
+   "out": null
   },
   {
    "args": [
     "\u0301",
     "e\u0301"
    ],
-   "out": [
-    1
-   ]
+   "out": null
   },
   {
    "args": [
@@ -7990,6 +9244,55 @@
    "out": [
     0,
     7
+   ]
+  },
+  {
+   "args": [
+    "caf\u00e9",
+    "Cafe\u0301"
+   ],
+   "out": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "args": [
+    "\u043e\u0431",
+    "\u041e\u0431\u0437\u043e\u0440"
+   ],
+   "out": [
+    0,
+    1
+   ]
+  },
+  {
+   "args": [
+    "X",
+    "abx"
+   ],
+   "out": [
+    2
+   ]
+  },
+  {
+   "args": [
+    "e\u0301",
+    "\u00e9"
+   ],
+   "out": [
+    0
+   ]
+  },
+  {
+   "args": [
+    "x",
+    "\u0130x"
+   ],
+   "out": [
+    2
    ]
   }
  ],
@@ -8181,11 +9484,7 @@
    ],
    "out": [
     [
-     "e",
-     true
-    ],
-    [
-     "\u0301x",
+     "\u00e9x",
      false
     ]
    ]
@@ -8277,6 +9576,58 @@
      false
     ]
    ]
+  },
+  {
+   "args": [
+    "caf",
+    "cafe\u0301"
+   ],
+   "out": [
+    [
+     "caf",
+     true
+    ],
+    [
+     "\u00e9",
+     false
+    ]
+   ]
+  },
+  {
+   "args": [
+    "\u00e9",
+    "cafe\u0301s"
+   ],
+   "out": [
+    [
+     "caf",
+     false
+    ],
+    [
+     "\u00e9",
+     true
+    ],
+    [
+     "s",
+     false
+    ]
+   ]
+  },
+  {
+   "args": [
+    "\u043e\u0431",
+    "\u041e\u0431\u0437\u043e\u0440"
+   ],
+   "out": [
+    [
+     "\u041e\u0431",
+     true
+    ],
+    [
+     "\u0437\u043e\u0440",
+     false
+    ]
+   ]
   }
  ],
  "isConfidentSlashMatch": [
@@ -8356,7 +9707,7 @@
     "Compact",
     []
    ],
-   "out": false
+   "out": true
   },
   {
    "args": [
@@ -8381,6 +9732,49 @@
     []
    ],
    "out": false
+  },
+  {
+   "args": [
+    "CO",
+    "compact",
+    []
+   ],
+   "out": true
+  },
+  {
+   "args": [
+    "caf\u00e9",
+    "Cafe\u0301x",
+    []
+   ],
+   "out": true
+  },
+  {
+   "args": [
+    "N",
+    "clear",
+    [
+     "reset",
+     "New"
+    ]
+   ],
+   "out": true
+  },
+  {
+   "args": [
+    "T",
+    "plugin:Tool",
+    []
+   ],
+   "out": true
+  },
+  {
+   "args": [
+    "\u043e\u0431",
+    "\u041e\u0431\u0437\u043e\u0440",
+    []
+   ],
+   "out": true
   }
  ],
  "ranked": [
@@ -8391,7 +9785,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -8495,10 +9891,12 @@
      "teleport",
      "upgrade",
      "voice",
+     "cafe\u0301",
      "my-review",
      "plan",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440"
     ]
    }
   },
@@ -8509,7 +9907,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -8541,6 +9941,7 @@
      "changelog",
      "doctor",
      "chrome",
+     "cafe\u0301",
      "mcp",
      "schedule",
      "remote-control",
@@ -8575,6 +9976,7 @@
      "autofix-pr",
      "fewer-permission-prompts",
      "loop",
+     "simplify",
      "ultrareview",
      "help",
      "powerup",
@@ -8599,7 +10001,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -8636,6 +10040,7 @@
      "batch",
      "fewer-permission-prompts",
      "loop",
+     "simplify",
      "ultrareview",
      "help",
      "status",
@@ -8658,7 +10063,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -8679,6 +10086,7 @@
      "compact",
      "fewer-permission-prompts",
      "loop",
+     "review",
      "help",
      "chrome"
     ]
@@ -8691,7 +10099,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -8720,7 +10130,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -8749,7 +10161,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -8779,7 +10193,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -8839,7 +10255,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -8869,7 +10287,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -8903,7 +10323,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -8947,7 +10369,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -8977,7 +10401,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9004,7 +10430,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9039,7 +10467,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9068,7 +10498,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9098,7 +10530,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9129,7 +10563,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9160,7 +10596,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9190,7 +10628,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9229,7 +10669,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9260,7 +10702,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9293,7 +10737,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9322,7 +10768,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9355,7 +10803,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9386,6 +10836,7 @@
      "rate-limit-options",
      "batch",
      "passes",
+     "cafe\u0301",
      "fork",
      "goal",
      "statusline",
@@ -9428,7 +10879,6 @@
      "fewer-permission-prompts",
      "loop",
      "review",
-     "simplify",
      "doctor",
      "help",
      "login",
@@ -9448,7 +10898,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9526,6 +10978,7 @@
      "statusline",
      "output-style",
      "btw",
+     "simplify",
      "plan"
     ]
    }
@@ -9537,7 +10990,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9611,6 +11066,7 @@
      "tui",
      "batch",
      "loop",
+     "review",
      "add-dir",
      "doctor",
      "feedback",
@@ -9620,9 +11076,11 @@
      "login",
      "logout",
      "teleport",
+     "cafe\u0301",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440"
     ]
    }
   },
@@ -9633,7 +11091,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9684,7 +11144,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9711,7 +11173,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9738,7 +11202,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9767,7 +11233,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9794,7 +11262,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9811,7 +11281,9 @@
    ],
    "out": {
     "filter": "\u00e9",
-    "names": []
+    "names": [
+     "cafe\u0301"
+    ]
    }
   },
   {
@@ -9821,7 +11293,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9850,7 +11324,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9879,7 +11355,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9908,7 +11386,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9937,7 +11417,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -9974,6 +11456,7 @@
      "batch",
      "fewer-permission-prompts",
      "loop",
+     "simplify",
      "ultrareview",
      "help",
      "status",
@@ -9996,7 +11479,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -10056,7 +11541,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -10073,7 +11560,9 @@
    ],
    "out": {
     "filter": "upper",
-    "names": []
+    "names": [
+     "Upper"
+    ]
    }
   },
   {
@@ -10083,7 +11572,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -10100,7 +11591,9 @@
    ],
    "out": {
     "filter": "upper",
-    "names": []
+    "names": [
+     "Upper"
+    ]
    }
   },
   {
@@ -10110,7 +11603,9 @@
      "deploy",
      "my-review",
      "plugin:tool",
-     "Upper"
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
     ],
     [
      "deploy"
@@ -10131,6 +11626,130 @@
      "my-review",
      "memory",
      "simplify"
+    ]
+   }
+  },
+  {
+   "args": [
+    "\u043e\u0431",
+    [
+     "deploy",
+     "my-review",
+     "plugin:tool",
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
+    ],
+    [
+     "deploy"
+    ],
+    [
+     {
+      "name": "deploy",
+      "description": "Ship the build to an environment.",
+      "aliases": [
+       "ship"
+      ]
+     }
+    ]
+   ],
+   "out": {
+    "filter": "\u043e\u0431",
+    "names": [
+     "\u041e\u0431\u0437\u043e\u0440"
+    ]
+   }
+  },
+  {
+   "args": [
+    "\u041e\u0411",
+    [
+     "deploy",
+     "my-review",
+     "plugin:tool",
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
+    ],
+    [
+     "deploy"
+    ],
+    [
+     {
+      "name": "deploy",
+      "description": "Ship the build to an environment.",
+      "aliases": [
+       "ship"
+      ]
+     }
+    ]
+   ],
+   "out": {
+    "filter": "\u043e\u0431",
+    "names": [
+     "\u041e\u0431\u0437\u043e\u0440"
+    ]
+   }
+  },
+  {
+   "args": [
+    "CAF\u00e9",
+    [
+     "deploy",
+     "my-review",
+     "plugin:tool",
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
+    ],
+    [
+     "deploy"
+    ],
+    [
+     {
+      "name": "deploy",
+      "description": "Ship the build to an environment.",
+      "aliases": [
+       "ship"
+      ]
+     }
+    ]
+   ],
+   "out": {
+    "filter": "caf\u00e9",
+    "names": [
+     "cafe\u0301"
+    ]
+   }
+  },
+  {
+   "args": [
+    "cafe\u0301",
+    [
+     "deploy",
+     "my-review",
+     "plugin:tool",
+     "Upper",
+     "\u041e\u0431\u0437\u043e\u0440",
+     "cafe\u0301"
+    ],
+    [
+     "deploy"
+    ],
+    [
+     {
+      "name": "deploy",
+      "description": "Ship the build to an environment.",
+      "aliases": [
+       "ship"
+      ]
+     }
+    ]
+   ],
+   "out": {
+    "filter": "caf\u00e9",
+    "names": [
+     "cafe\u0301"
     ]
    }
   }
@@ -10243,6 +11862,69 @@
     "agentMode": false,
     "filter": ""
    }
+  },
+  {
+   "args": [
+    "\"my file"
+   ],
+   "out": {
+    "agentMode": false,
+    "filter": ""
+   }
+  },
+  {
+   "args": [
+    "\"my file.ts\""
+   ],
+   "out": {
+    "agentMode": false,
+    "filter": ""
+   }
+  },
+  {
+   "args": [
+    "\"./x\""
+   ],
+   "out": {
+    "agentMode": false,
+    "filter": ""
+   }
+  },
+  {
+   "args": [
+    "\"\""
+   ],
+   "out": {
+    "agentMode": false,
+    "filter": ""
+   }
+  },
+  {
+   "args": [
+    "\""
+   ],
+   "out": {
+    "agentMode": false,
+    "filter": ""
+   }
+  },
+  {
+   "args": [
+    "a\"b"
+   ],
+   "out": {
+    "agentMode": false,
+    "filter": ""
+   }
+  },
+  {
+   "args": [
+    "\"\u00e9.md"
+   ],
+   "out": {
+    "agentMode": false,
+    "filter": ""
+   }
   }
  ],
  "normalizeFileMentionQuery": [
@@ -10317,6 +11999,48 @@
     "../x"
    ],
    "out": "../x"
+  },
+  {
+   "args": [
+    "\"my file"
+   ],
+   "out": "my file"
+  },
+  {
+   "args": [
+    "\"my file.ts\""
+   ],
+   "out": "my file.ts"
+  },
+  {
+   "args": [
+    "\"./x\""
+   ],
+   "out": "x"
+  },
+  {
+   "args": [
+    "\"\""
+   ],
+   "out": ""
+  },
+  {
+   "args": [
+    "\""
+   ],
+   "out": ""
+  },
+  {
+   "args": [
+    "a\"b"
+   ],
+   "out": "a\"b"
+  },
+  {
+   "args": [
+    "\"\u00e9.md"
+   ],
+   "out": "\u00e9.md"
   }
  ],
  "itemToken": [
@@ -10348,6 +12072,95 @@
     }
    ],
    "out": "agent-reviewer"
+  },
+  {
+   "args": [
+    {
+     "kind": "file",
+     "relPath": "my file.ts",
+     "type": "file"
+    }
+   ],
+   "out": "\"my file.ts\""
+  },
+  {
+   "args": [
+    {
+     "kind": "file",
+     "relPath": "\u00e9t\u00e9.md",
+     "type": "file"
+    }
+   ],
+   "out": "\"\u00e9t\u00e9.md\""
+  },
+  {
+   "args": [
+    {
+     "kind": "file",
+     "relPath": "a \"b\".ts",
+     "type": "file"
+    }
+   ],
+   "out": "a\\ \"b\".ts"
+  },
+  {
+   "args": [
+    {
+     "kind": "file",
+     "relPath": "a\\b c",
+     "type": "file"
+    }
+   ],
+   "out": "\"a\\b c\""
+  },
+  {
+   "args": [
+    {
+     "kind": "file",
+     "relPath": "a:b",
+     "type": "file"
+    }
+   ],
+   "out": "\"a:b\""
+  },
+  {
+   "args": [
+    {
+     "kind": "file",
+     "relPath": "src/a-b_c.d",
+     "type": "file"
+    }
+   ],
+   "out": "src/a-b_c.d"
+  },
+  {
+   "args": [
+    {
+     "kind": "file",
+     "relPath": "~x",
+     "type": "file"
+    }
+   ],
+   "out": "\"~x\""
+  },
+  {
+   "args": [
+    {
+     "kind": "file",
+     "relPath": "",
+     "type": "file"
+    }
+   ],
+   "out": "\"\""
+  },
+  {
+   "args": [
+    {
+     "kind": "agent",
+     "name": "plugin:rev iewer"
+    }
+   ],
+   "out": "agent-plugin:rev iewer"
   }
  ],
  "filterAgents": [

@@ -4,19 +4,24 @@
 //! `isConfidentSlashMatch`), `SlashCommandPicker.tsx`'s private
 //! `fuzzyScore` / `toRuns` / the filtered list, and the two slash patterns of
 //! `PromptInput.tsx` (`slashAtStart`'s `/^\s*\/\S*$/` and
-//! `insertSlashCommand`'s splice). Replayed against the TS by
-//! `tests/composer_pickers_golden.rs`.
+//! `insertSlashCommand`'s splice, at-mention.ts's `spliceCaretToken`).
+//! Replayed against the TS by `tests/composer_pickers_golden.rs`.
 //!
-//! No regex is compiled: each pattern is matched by hand with JS `\s`.
-//! Scores and match indices follow the TS's units: `fuzzyScore` works in
-//! UTF-16 code units (`indexOf`, `hay[h]`), `fuzzySlashMatchIndices` in code
-//! points (`Array.from`).
+//! Each pattern is matched by hand with JS `\s`, except
+//! `descriptionWordPrefixScore`'s fixed Unicode word split. Names and
+//! filters are compared folded (`foldSlashText`: NFC, then lowercase; CC
+//! 2.1.352). Scores and match indices follow the TS's units: `fuzzyScore`
+//! works in UTF-16 code units (`indexOf`, `hay[h]`),
+//! `fuzzySlashMatchIndices` in code points (`Array.from`).
 
 use std::cmp::Ordering;
+use std::sync::LazyLock;
 
 use claudius_agent::js::{trim, truthy};
 use claudius_core::collate::locale_compare;
+use regex::Regex;
 use serde_json::Value;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::rules::is_js_space;
 
@@ -937,7 +942,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         "schedule",
         "schedule",
         &["routines"],
-        "Manage scheduled routines.",
+        "Manage scheduled jobs.",
         Skill,
         Native,
         None,
@@ -947,7 +952,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         "simplify",
         "simplify",
         &[],
-        "Review files, find issues, apply fixes.",
+        "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).",
         Skill,
         Sdk,
         Some("[focus]"),
@@ -957,10 +962,10 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         "review",
         "review",
         &["code-review"],
-        "Review the current branch or a PR (alias of /code-review).",
+        "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).",
         Skill,
         Sdk,
-        Some("[level] [PR] | ultra"),
+        Some("[level] [target | --stack] [flags] | ultra"),
         false,
     ),
     cmd(
@@ -1104,10 +1109,18 @@ pub fn merge_suggestions(
     let mut out: Vec<SlashSuggestion> = Vec::new();
     let mut claimed: Vec<&str> = Vec::new();
     for c in SLASH_COMMANDS {
+        // CC 2.1.346: an alias the user owns (their own `/new`) leaves the
+        // registry row, unclaimed, so the user's row is surfaced below.
+        let aliases: Vec<&str> = c
+            .aliases
+            .iter()
+            .copied()
+            .filter(|a| !crate::dispatch::helpers::user_command_owns_alias(a, rich))
+            .collect();
         out.push(SlashSuggestion {
             id: c.id.into(),
             name: c.name.into(),
-            aliases: c.aliases.iter().map(|a| (*a).to_owned()).collect(),
+            aliases: aliases.iter().map(|a| (*a).to_owned()).collect(),
             description: c.description.into(),
             category: c.category,
             handler: c.handler,
@@ -1117,7 +1130,7 @@ pub fn merge_suggestions(
             builtin: false,
         });
         claimed.push(c.name);
-        claimed.extend(c.aliases.iter().copied());
+        claimed.extend(aliases);
     }
     // `richByName`: the last row of a name wins, at its first name's place.
     let mut rich_by_name: Vec<(&str, &SdkCommand)> = Vec::new();
@@ -1214,12 +1227,16 @@ pub fn slash_at_start(value: &str) -> bool {
         .is_some_and(|r| !r.chars().any(is_js_space))
 }
 
-/// `insertSlashCommand(cmd)` (PromptInput.tsx:1617): the `/token` before
-/// `caret` becomes `/<cmd> ` (`(^|\s)\/(\S*)$` replaced, the rest kept);
-/// the new text and where the caret lands. A text with no token before
-/// the caret is kept, the caret where it was.
-pub fn insert_slash_command(value: &str, caret: usize, cmd: &str) -> (String, usize) {
-    splice_token(value, caret, slash_token_before_caret, &format!("/{cmd} "))
+/// `insertSlashCommand(cmd)` (PromptInput.tsx:1958, CC 2.1.347):
+/// `spliceCaretToken(value, caret, "/", query, cmd)`, `query` the token the
+/// menu shows. `None` when the token before the caret isn't that one.
+pub fn insert_slash_command(
+    value: &str,
+    caret: usize,
+    query: &str,
+    cmd: &str,
+) -> Option<(String, usize)> {
+    crate::mention::splice_caret_token(value, caret, '/', query, cmd)
 }
 
 /// Replaces the token `token(before)` found (its trigger character and
@@ -1250,21 +1267,28 @@ pub(crate) fn floor_boundary(s: &str, caret: usize) -> usize {
     i
 }
 
-/// The picker's `filter` (SlashCommandPicker.tsx:125): the token after
-/// `/`, trimmed and lowercased.
-pub fn picker_filter(slash_query: &str) -> String {
-    trim(slash_query).to_lowercase()
+/// `foldSlashText(s)` (slash-commands.ts:385, CC 2.1.352): NFC, then
+/// lowercased: the form the picker compares names and queries in.
+pub fn fold_slash_text(s: &str) -> String {
+    s.nfc().collect::<String>().to_lowercase()
 }
 
-/// `fuzzyScore(needle, hay)` (SlashCommandPicker.tsx:40), in UTF-16 code
-/// units: 100 for a prefix, `60 - i` for a substring at `i`, else the
-/// subsequence's length (`-1` when it isn't one); 0 for no needle.
-pub fn fuzzy_score(needle: &str, hay: &str) -> i64 {
+/// The picker's `filter` (SlashCommandPicker.tsx:138): the token after
+/// `/`, trimmed and folded.
+pub fn picker_filter(slash_query: &str) -> String {
+    fold_slash_text(trim(slash_query))
+}
+
+/// `fuzzyScore(needle, rawHay)` (SlashCommandPicker.tsx:46), in UTF-16
+/// code units of the folded hay (CC 2.1.352): 100 for a prefix, `60 - i`
+/// for a substring at `i`, else the subsequence's length (`-1` when it
+/// isn't one); 0 for no needle.
+pub fn fuzzy_score(needle: &str, raw_hay: &str) -> i64 {
     if needle.is_empty() {
         return 0;
     }
     let n: Vec<u16> = needle.encode_utf16().collect();
-    let h: Vec<u16> = hay.encode_utf16().collect();
+    let h: Vec<u16> = fold_slash_text(raw_hay).encode_utf16().collect();
     if let Some(i) = h.windows(n.len()).position(|w| w == n.as_slice()) {
         return if i == 0 { 100 } else { 60 - i as i64 };
     }
@@ -1282,17 +1306,23 @@ pub fn fuzzy_score(needle: &str, hay: &str) -> i64 {
     if k == n.len() { score } else { -1 }
 }
 
+/// `/[^\p{L}\p{N}\p{M}]+/u`, the description's word separators (a fixed
+/// pattern).
+static NON_WORD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}\p{M}]+").expect("a fixed pattern"));
+
 /// `descriptionWordPrefixScore(filter, description)`
-/// (slash-commands.ts:340): 10 when `filter` prefixes a `[a-z0-9]+` word of
-/// the lowercased description, else 0.
+/// (slash-commands.ts:449): 10 when the folded `filter` prefixes a word
+/// (letters, digits and marks in any script, CC 2.1.352) of the folded
+/// description, else 0.
 pub fn description_word_prefix_score(filter: &str, description: &str) -> i64 {
     if filter.is_empty() {
         return 0;
     }
-    let f = filter.to_lowercase();
-    let d = description.to_lowercase();
-    let hit = d
-        .split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit()))
+    let f = fold_slash_text(filter);
+    let d = fold_slash_text(description);
+    let hit = NON_WORD
+        .split(&d)
         .any(|w| !w.is_empty() && w.starts_with(&f));
     if hit { 10 } else { 0 }
 }
@@ -1331,15 +1361,15 @@ pub fn filter_suggestions<'a>(
 /// `filtered.slice(0, 16)` (SlashCommandPicker.tsx:144).
 pub const VISIBLE_LIMIT: usize = 16;
 
-/// `fuzzySlashMatchIndices(filter, name)` (slash-commands.ts:540): the code
-/// point indices of the lowercased `name` that matched (a substring first,
-/// else a subsequence), or `None`.
+/// `fuzzySlashMatchIndices(filter, name)` (slash-commands.ts:663): the code
+/// point indices of the folded `name` that matched the folded `filter` (a
+/// substring first, else a subsequence), or `None`.
 pub fn fuzzy_slash_match_indices(filter: &str, name: &str) -> Option<Vec<usize>> {
     if filter.is_empty() {
         return None;
     }
-    let hay: Vec<char> = name.to_lowercase().chars().collect();
-    let needle: Vec<char> = filter.to_lowercase().chars().collect();
+    let hay: Vec<char> = fold_slash_text(name).chars().collect();
+    let needle: Vec<char> = fold_slash_text(filter).chars().collect();
     if needle.len() <= hay.len() {
         for start in 0..=hay.len() - needle.len() {
             if hay[start..start + needle.len()] == needle[..] {
@@ -1374,12 +1404,14 @@ pub fn to_runs(indices: &[usize]) -> Vec<(usize, usize)> {
     runs
 }
 
-/// `HighlightedCommandName` (SlashCommandPicker.tsx:92): `name` in pieces,
-/// each `(text, bold)`; the matched runs bold, split by code point.
-pub fn highlight_segments(filter: &str, name: &str) -> Vec<(String, bool)> {
-    let indices = fuzzy_slash_match_indices(filter, name).unwrap_or_default();
+/// `HighlightedCommandName` (SlashCommandPicker.tsx:101): the name's NFC
+/// form (CC 2.1.352) in pieces, each `(text, bold)`; the matched runs bold,
+/// split by code point.
+pub fn highlight_segments(filter: &str, raw_name: &str) -> Vec<(String, bool)> {
+    let name: String = raw_name.nfc().collect();
+    let indices = fuzzy_slash_match_indices(filter, &name).unwrap_or_default();
     if indices.is_empty() {
-        return vec![(name.to_owned(), false)];
+        return vec![(name, false)];
     }
     let chars: Vec<char> = name.chars().collect();
     // `Array.prototype.slice` clamps (a lowercased name can be longer).
@@ -1402,22 +1434,26 @@ pub fn highlight_segments(filter: &str, name: &str) -> Vec<(String, bool)> {
     out
 }
 
-/// `isConfidentSlashMatch(cmd, filter)` (slash-commands.ts:569): a prefix
-/// of the name (or of a `plugin:name`'s bare name) or of an alias. Case
-/// as given: the filter is lowercased, the name isn't.
+/// `isConfidentSlashMatch(cmd, filter)` (slash-commands.ts:694): a prefix
+/// of the name (or of a `plugin:name`'s bare name) or of an alias, all
+/// compared folded (CC 2.1.352).
 pub fn is_confident_slash_match(name: &str, aliases: &[String], filter: &str) -> bool {
     if filter.is_empty() {
         return false;
     }
-    if name.starts_with(filter) {
+    let filter = fold_slash_text(filter);
+    let name = fold_slash_text(name);
+    if name.starts_with(&filter) {
         return true;
     }
     if let Some(i) = name.rfind(':')
-        && name[i + 1..].starts_with(filter)
+        && name[i + 1..].starts_with(&filter)
     {
         return true;
     }
-    aliases.iter().any(|a| a.starts_with(filter))
+    aliases
+        .iter()
+        .any(|a| fold_slash_text(a).starts_with(&filter))
 }
 
 /// The picker's header (SlashCommandPicker.tsx:233).

@@ -995,7 +995,7 @@ const fn reg(
 /// `SHORTCUT_ACTIONS` (lib/client/shortcuts.ts:92-374), in the registry's
 /// order. `tests/palette_golden.rs` checks it against the TS entry by
 /// entry, and the shell's bindings ([`shortcuts`]) against it.
-pub const REGISTRY: [RegistryAction; 61] = [
+pub const REGISTRY: [RegistryAction; 62] = [
     reg(
         "tab.next",
         "Next tab",
@@ -1463,6 +1463,19 @@ pub const REGISTRY: [RegistryAction; 61] = [
         Some("Cycle off \u{2192} focus \u{2192} zen (hide rails, then everything but chat)."),
         Category::Navigation,
         Some(b(true, false, false, "Period")),
+        false,
+        false,
+    ),
+    // The split view's toggle (VS Code's split-editor chord). Listed, not
+    // bound: the native app has no split view yet (U40).
+    reg(
+        "view.splitChat",
+        "Toggle split view",
+        Some(
+            "Show two chats side by side (opens the next tab in a right-hand pane), or close the split.",
+        ),
+        Category::View,
+        Some(b(true, false, false, "Backslash")),
         false,
         false,
     ),

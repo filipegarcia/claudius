@@ -327,7 +327,8 @@ fn cmd_slash_opens_the_cheatsheet_with_the_bindings_labels() {
             .map(|r| (r.id.clone(), r.label.clone(), r.chord.clone()))
             .collect::<Vec<_>>()
     });
-    assert_eq!(rows.len(), 61);
+    // Every SHORTCUT_ACTIONS row (`view.splitChat` too, listed unbound).
+    assert_eq!(rows.len(), 62);
     let row = |id: &str| rows.iter().find(|r| r.0 == id).cloned().unwrap();
     assert_eq!(
         row("nav.commandPalette"),

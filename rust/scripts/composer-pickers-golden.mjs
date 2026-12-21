@@ -5,9 +5,10 @@
 // (components/chat/at-mention.ts, AtMentionPicker.tsx's fsListErrorText,
 // its request URL and count), the :shortcode: emoji
 // (lib/shared/emoji-shortcodes.ts, EmojiShortcodePicker.tsx's count), and
-// PromptInput.tsx's picker patterns (the @ token, slashAtStart, the three
-// insert splices, the type-the-closing-colon auto-complete), each read from
-// the source and checked to still be there.
+// PromptInput.tsx's picker patterns (the @ token and the guarded splice
+// insertAtMention / insertSlashCommand run, from at-mention.ts; slashAtStart,
+// insertEmojiShortcode's splice, the type-the-closing-colon auto-complete),
+// each read from the source and checked to still be there.
 //
 //   node rust/scripts/composer-pickers-golden.mjs     (node@22)
 //
@@ -102,17 +103,20 @@ function need(src, s, what) {
   if (!src.includes(s)) throw new Error(`the TS no longer has ${JSON.stringify(s)} (${what}): update the recorder`);
 }
 
-// A component's private function, by its source (types stripped).
-function privateFn(src, head, what) {
+// A component's private function, by its source (types stripped), with the
+// imports it calls passed in as `deps`.
+function privateFn(src, head, what, deps = {}) {
   const from = src.indexOf(head);
   const to = src.indexOf("\n}\n", from);
   if (from < 0 || to < 0 || src.indexOf(head, from + 1) >= 0) {
     throw new Error(`${what}: ${JSON.stringify(head)} isn't declared once: update the recorder`);
   }
   const text = stripTypeScriptTypes(src.slice(from, to + 2)).replace(/^export /, "");
-  return new Function(`${text}\nreturn ${what};`)();
+  return new Function(...Object.keys(deps), `${text}\nreturn ${what};`)(...Object.values(deps));
 }
-const fuzzyScore = privateFn(slashPicker, "function fuzzyScore(", "fuzzyScore");
+need(slashPicker, "  foldSlashText,\n", "SlashCommandPicker's foldSlashText import");
+need(slashPicker, '} from "@/lib/shared/slash-commands";', "SlashCommandPicker's slash-commands import");
+const fuzzyScore = privateFn(slashPicker, "function fuzzyScore(", "fuzzyScore", { foldSlashText: sc.foldSlashText });
 const toRuns = privateFn(slashPicker, "function toRuns(", "toRuns");
 const fsListErrorText = privateFn(atPicker, "export function fsListErrorText(", "fsListErrorText");
 
@@ -129,10 +133,16 @@ function literal(src, before, after, what) {
   if (!m) throw new Error(`${what}: ${JSON.stringify(lit)} isn't a regex literal`);
   return new RegExp(m[1], m[2]);
 }
-const AT_TOKEN = literal(promptInput, "const atMatch = ", ".exec(before);", "the @ token");
+// The @ token, insertAtMention and insertSlashCommand are at-mention.ts's
+// (CC 2.1.347): `caretToken`'s query, and `spliceCaretToken` guarded by the
+// query the menu shows.
+need(promptInput, 'import { atMentionToken, atTokenBlocksEnter, caretToken, followCaretToken, spliceCaretToken } from "./at-mention";', "the at-mention import");
+need(promptInput, 'const atTok = caretToken(nextValue, caret, "@");', "the @ token");
+need(promptInput, "setAtQuery(atTok?.query ?? null);", "the @ query");
+need(promptInput, "const slashTok = disableSlash ? null : slashTokenBeforeCaret(before);", "the / token");
+need(promptInput, 'const spliced = atQuery == null ? null : spliceCaretToken(value, caret, "@", atQuery, rel);', "insertAtMention");
+need(promptInput, 'const spliced = slashQuery == null ? null : spliceCaretToken(value, caret, "/", slashQuery, cmd);', "insertSlashCommand");
 const SLASH_AT_START = literal(promptInput, "setSlashAtStart(slashTok != null && ", ".test(nextValue));", "slashAtStart");
-const SLASH_SPLICE = literal(promptInput, "const replaced = before.replace(", ", (_m, pre) => `${pre}/${cmd} `);", "insertSlashCommand");
-const AT_SPLICE = literal(promptInput, "const replaced = before.replace(", ", (_m, pre) => `${pre}@${rel} `);", "insertAtMention");
 const EMOJI_SPLICE = literal(promptInput, "const replaced = before.replace(", ", (_m, pre) => `${pre}${emoji} `);", "insertEmojiShortcode");
 const EMOJI_CLOSE = literal(promptInput, "const shortcodeMatch = ", ".exec(beforeColon);", "the closing-colon auto-complete");
 
@@ -200,6 +210,15 @@ for (const [cmds, skills, rich] of [
   [["review", "code-review", "help"], ["review"], [{ name: "review", description: "SDK review", builtin: true }]],
   [["mcp__srv__tool", "mcp__srv__other"], [], [{ name: "mcp__srv__tool", description: "An MCP prompt.", argumentHint: "[q]" }]],
   [["dup", "dup"], ["skill-a"], [{ name: "skill-a" }]],
+  // CC 2.1.346: a registry alias the user defined as their own command.
+  [["new", "clear"], [], [{ name: "new", description: "Mine." }]],
+  [["new"], [], [{ name: "new", builtin: true }]],
+  [["new"], [], [{ name: "new" }, { name: "new", builtin: true }]],
+  [["reset", "new"], [], [{ name: "reset" }, { name: "new" }]],
+  [["bug"], [], [{ name: "bug", description: "File it.", argumentHint: "<title>" }]],
+  [["release-notes", "changelog"], [], [{ name: "release-notes" }]],
+  [["clear"], [], [{ name: "clear" }]],
+  [["new"], [], null],
 ]) {
   add("mergeSuggestions", [cmds, skills, rich], merge);
 }
@@ -214,10 +233,7 @@ const BEFORES = [
 ];
 for (const b of BEFORES) {
   add("slashTokenBeforeCaret", [b], sc.slashTokenBeforeCaret);
-  add("atToken", [b], (s) => {
-    const m = AT_TOKEN.exec(s);
-    return m ? m[2] : null;
-  });
+  add("atToken", [b], am.atTokenBeforeCaret);
   add("parseEmojiTrigger", [b], es.parseEmojiTrigger);
 }
 for (const v of ["", "/", "/co", "  /co", "\n/co", "/co x", "/co\n", "x /co", NBSP + "/co", NEL + "/co", "/" + EMOJI, "//", "/a/b"]) {
@@ -225,7 +241,13 @@ for (const v of ["", "/", "/co", "  /co", "\n/co", "/co x", "/co\n", "x /co", NB
 }
 
 // What a pick does to `value` with the caret at `caret`: the new text and
-// where the caret goes (`replaced.length`), in UTF-16 units.
+// where the caret goes, in UTF-16 units. `query` is the token the menu shows
+// (null: the menu is closed); the at-mention.ts splice declines (null) when
+// the token before the caret isn't that one.
+function caretSplice(sigil) {
+  return (value, caret, name, query) =>
+    query == null ? null : am.spliceCaretToken(value, caret, sigil, query, name);
+}
 function splice(re, ins) {
   return (value, caret, name) => {
     const before = value.slice(0, caret);
@@ -239,10 +261,13 @@ const SPLICE_CASES = [
   ["see @src", 8], ["see @src and", 8], ["a@b", 3], ["@a@b", 4], ["hi :smi", 7], ["hi :smi there", 7], ["10:30", 5],
   [EMOJI + " /co", 6], [E_ACUTE + " @x", 4], ["/co @x :y", 3], ["/co @x :y", 6], ["/co @x :y", 9],
 ];
+// The query the menu shows while the caret hasn't moved since it opened.
+const slashQueryAt = (v, c) => sc.slashTokenBeforeCaret(v.slice(0, c));
+const atQueryAt = (v, c) => am.caretToken(v, c, "@")?.query ?? null;
 for (const [v, c] of SPLICE_CASES) {
-  add("insertSlashCommand", [v, c, "compact"], splice(SLASH_SPLICE, (cmd) => `/${cmd}`));
-  add("insertAtMention", [v, c, "src/lib.rs"], splice(AT_SPLICE, (rel) => `@${rel}`));
-  add("insertAtMention", [v, c, "agent-reviewer"], splice(AT_SPLICE, (rel) => `@${rel}`));
+  add("insertSlashCommand", [v, c, "compact", slashQueryAt(v, c)], caretSplice("/"));
+  add("insertAtMention", [v, c, "src/lib.rs", atQueryAt(v, c)], caretSplice("@"));
+  add("insertAtMention", [v, c, "agent-reviewer", atQueryAt(v, c)], caretSplice("@"));
   for (const name of ["smile", "love", "nope"]) {
     add("insertEmojiShortcode", [v, c, name], (value, caret, n) => {
       const emoji = es.lookupEmojiShortcode(n);
@@ -250,6 +275,22 @@ for (const [v, c] of SPLICE_CASES) {
       return splice(EMOJI_SPLICE, () => emoji)(value, caret, n);
     });
   }
+}
+
+// CC 2.1.347: the whole token goes (the part after the caret too), a space
+// after it is reused, and a caret moved onto another token declines.
+for (const [v, c, q] of [
+  ["/cofoo", 3, "co"], ["/co bar", 3, "co"], ["/co  bar", 3, "co"], ["a /co\nb", 5, "co"], ["/co", 3, "comp"],
+  ["/co /re", 3, "re"], ["/co /re", 7, "re"], ["x", 1, "x"], ["/co" + NBSP + "x", 3, "co"],
+]) {
+  add("insertSlashCommand", [v, c, "compact", q], caretSplice("/"));
+}
+for (const [v, c, q] of [
+  ["see @a.ts and @sr", 9, "sr"], ["see @a.ts and @sr", 17, "sr"], ["@foobar", 4, "foo"], ["@foo bar", 4, "foo"],
+  ["@foo@bar", 4, "foo"], ["@foo  x", 4, "foo"], ["@", 1, ""], ["a@b", 3, "b"], ["@x" + EMOJI + "y", 2, "x"],
+]) {
+  add("insertAtMention", [v, c, "src/lib.rs", q], caretSplice("@"));
+  add("insertAtMention", [v, c, '"my file.ts"', q], caretSplice("@"));
 }
 
 // The onChange auto-complete (PromptInput.tsx:2197): `prev` -> `next` with
@@ -298,19 +339,40 @@ for (const [f, d] of [
 ]) {
   add("descriptionWordPrefixScore", [f, d], sc.descriptionWordPrefixScore);
 }
+// CC 2.1.352: words in any script, both sides folded (NFC + lowercase).
+for (const [f, d] of [
+  ["\u043e\u0431", "\u041e\u0431\u0437\u043e\u0440 \u043a\u043e\u0434\u0430"], ["\u043a\u043e\u0434", "\u041e\u0431\u0437\u043e\u0440 \u043a\u043e\u0434\u0430"],
+  ["caf" + E_ACUTE, "Order a caf" + E_NFD + " now"], ["CAF" + E_NFD, "caf" + E_ACUTE], ["lait", "caf" + E_ACUTE + "-lait"],
+  ["\u30ec\u30d3", "\u30b3\u30fc\u30c9\u30fb\u30ec\u30d3\u30e5\u30fc"], ["2", "v\u0663 2"], ["\u0301", "e\u0301"],
+]) {
+  add("descriptionWordPrefixScore", [f, d], sc.descriptionWordPrefixScore);
+}
+// fuzzyScore folds the name like the filter (CC 2.1.352).
+for (const [f, h] of [
+  ["caf" + E_ACUTE, "Caf" + E_NFD], ["\u043e\u0431", "\u041e\u0431\u0437\u043e\u0440"], ["\u0437\u043e", "\u041e\u0431\u0437\u043e\u0440"],
+  ["e", E_NFD], [E_ACUTE, "x" + E_NFD], ["\u0131", DOTTED_I], ["i\u0307", DOTTED_I + "x"], ["\u03c3", SIGMA],
+]) {
+  add("fuzzyScore", [f, h], fuzzyScore);
+}
+for (const x of ["", "Compact", E_NFD, "CAF" + E_NFD, DOTTED_I, SIGMA + "A" + SIGMA, KELVIN, "\u041e\u0431\u0437\u043e\u0440", "\u30ab\u3099"]) {
+  add("foldSlashText", [x], sc.foldSlashText);
+}
 for (const [f, n] of [
   ["co", "compact"], ["cmp", "compact"], ["ct", "compact"], ["zz", "compact"], ["", "compact"], ["CO", "Compact"],
   ["co", "COMPACT"], ["rl", "reload-plugins"], ["x", EMOJI + "x"], [EMOJI, "a" + EMOJI + "b"], ["e", E_NFD + "x"],
   ["\u0301", E_NFD], ["i", DOTTED_I + "x"], ["a", "banana"], ["an", "banana"], ["nn", "banana"], ["k", KELVIN],
-  ["tool", "plugin:tool"], ["pt", "plugin:tool"],
+  ["tool", "plugin:tool"], ["pt", "plugin:tool"], ["caf" + E_ACUTE, "Caf" + E_NFD], ["\u043e\u0431", "\u041e\u0431\u0437\u043e\u0440"],
+  ["X", "abx"], [E_NFD, E_ACUTE], ["x", DOTTED_I + "x"],
 ]) {
   add("fuzzySlashMatchIndices", [f, n], sc.fuzzySlashMatchIndices);
 }
 for (const ix of [[], [0], [0, 1, 2], [0, 2, 3, 5], [1, 2, 4], [5]]) {
   add("toRuns", [ix], toRuns);
 }
-// HighlightedCommandName's pieces: `[text, bold]`.
-function highlight(filter, name) {
+// HighlightedCommandName's pieces: `[text, bold]`, over the name's NFC form
+// (CC 2.1.352).
+function highlight(filter, rawName) {
+  const name = rawName.normalize("NFC");
   const indices = sc.fuzzySlashMatchIndices(filter, name);
   if (!indices || indices.length === 0) return [[name, false]];
   const chars = Array.from(name);
@@ -326,9 +388,11 @@ function highlight(filter, name) {
 }
 need(slashPicker, "if (!indices || indices.length === 0) return <>{name}</>;", "HighlightedCommandName's fallback");
 need(slashPicker, "const chars = Array.from(name);", "HighlightedCommandName's split");
+need(slashPicker, 'const name = rawName.normalize("NFC");', "HighlightedCommandName's NFC form");
 for (const [f, n] of [
   ["co", "compact"], ["cmp", "compact"], ["", "compact"], ["zz", "compact"], ["rl", "reload-plugins"], ["e", E_NFD + "x"],
   ["i", DOTTED_I + "stanbul"], ["st", DOTTED_I + "stanbul"], ["x", EMOJI + "x"], ["ab", "a" + EMOJI + "b"], ["Co", "COMPACT"],
+  ["caf", "caf" + E_NFD], [E_ACUTE, "caf" + E_NFD + "s"], ["\u043e\u0431", "\u041e\u0431\u0437\u043e\u0440"],
 ]) {
   add("highlight", [f, n], highlight);
 }
@@ -336,13 +400,15 @@ for (const [f, n, al] of [
   ["co", "compact", []], ["", "compact", []], ["cm", "compact", []], ["re", "clear", ["reset", "new"]], ["new", "clear", ["reset", "new"]],
   ["tool", "plugin:tool", []], ["plugin", "plugin:tool", []], ["t", "a:b:tool", []], ["co", "Compact", []], ["Co", "Compact", []],
   ["x", "plugin:", []], [":", "a:b", []],
+  ["CO", "compact", []], ["caf" + E_ACUTE, "Caf" + E_NFD + "x", []], ["N", "clear", ["reset", "New"]], ["T", "plugin:Tool", []],
+  ["\u043e\u0431", "\u041e\u0431\u0437\u043e\u0440", []],
 ]) {
   add("isConfidentSlashMatch", [f, n, al], (filter, name, aliases) => sc.isConfidentSlashMatch({ name, aliases }, filter));
 }
 
 // The picker's `filtered` (SlashCommandPicker.tsx:125): the slash query to
 // the lowercased filter, then the ranked names (before the 16-row cap).
-need(slashPicker, "const filter = value.startsWith(\"/\") ? value.slice(1).trim().toLowerCase() : \"\";", "the picker's filter");
+need(slashPicker, "const filter = value.startsWith(\"/\") ? foldSlashText(value.slice(1).trim()) : \"\";", "the picker's filter");
 need(slashPicker, "fuzzyScore(filter, cmd.name),", "the name score");
 need(slashPicker, "...((cmd.aliases ?? []).map((a) => fuzzyScore(filter, a))),", "the alias scores");
 need(slashPicker, "descriptionWordPrefixScore(filter, cmd.description),", "the description score");
@@ -352,7 +418,7 @@ need(slashPicker, "const visible = filtered.slice(0, 16);", "the row cap");
 function ranked(query, cmds, skills, rich) {
   const all = sc.mergeSuggestions(cmds, skills, rich);
   const value = `/${query}`;
-  const filter = value.startsWith("/") ? value.slice(1).trim().toLowerCase() : "";
+  const filter = value.startsWith("/") ? sc.foldSlashText(value.slice(1).trim()) : "";
   if (!filter) return { filter, names: all.map((c) => c.name) };
   const scored = [];
   for (const cmd of all) {
@@ -366,21 +432,30 @@ function ranked(query, cmds, skills, rich) {
   scored.sort((a, b) => b.score - a.score);
   return { filter, names: scored.map((s) => s.cmd.name) };
 }
-const SDK = ["deploy", "my-review", "plugin:tool", "Upper"];
+const SDK = ["deploy", "my-review", "plugin:tool", "Upper", "\u041e\u0431\u0437\u043e\u0440", "caf" + E_NFD];
 const RICH = [{ name: "deploy", description: "Ship the build to an environment.", aliases: ["ship"] }];
-for (const q of [...FILTERS, "CO", "Re", "Upper", "upper", "MY"]) {
+for (const q of [...FILTERS, "CO", "Re", "Upper", "upper", "MY", "\u043e\u0431", "\u041e\u0411", "CAF" + E_ACUTE, "caf" + E_NFD]) {
   add("ranked", [q, SDK, ["deploy"], RICH], ranked);
 }
 
 // ------------------------------------------------------------ @ mentions
 
-for (const q of ["", "src", "agent", "agent-", "agent-rev", "agent-agent-", "Agent-x", "./src", ".", "./", "././a", "../x"]) {
+for (const q of [
+  "", "src", "agent", "agent-", "agent-rev", "agent-agent-", "Agent-x", "./src", ".", "./", "././a", "../x",
+  // CC 2.1.346: a quoted pick reopened on its token searches for the name.
+  '"my file', '"my file.ts"', '"./x"', '""', '"', 'a"b', '"' + E_ACUTE + '.md',
+]) {
   add("parseAtMentionQuery", [q], am.parseAtMentionQuery);
   add("normalizeFileMentionQuery", [q], am.normalizeFileMentionQuery);
 }
 add("itemToken", [{ kind: "file", relPath: "src/lib.rs", type: "file" }], am.itemToken);
 add("itemToken", [{ kind: "file", relPath: "src", type: "dir" }], am.itemToken);
 add("itemToken", [{ kind: "agent", name: "reviewer" }], am.itemToken);
+// CC 2.1.346: quoted outside plain ASCII path characters; agents never are.
+for (const relPath of ["my file.ts", E_ACUTE + "t" + E_ACUTE + ".md", 'a "b".ts', "a\\b c", "a:b", "src/a-b_c.d", "~x", ""]) {
+  add("itemToken", [{ kind: "file", relPath, type: "file" }], am.itemToken);
+}
+add("itemToken", [{ kind: "agent", name: "plugin:rev iewer" }], am.itemToken);
 const AGENTS = [
   { name: "reviewer", description: "Reviews diffs.", model: "sonnet" },
   { name: "Explore", description: "Read-only search agent." },

@@ -574,27 +574,47 @@ impl Composer {
 
     // ----------------------------------------------------------- picks
 
-    /// `insertSlashCommand(cmd)`: the token becomes `/<cmd> ` and the slash
-    /// picker closes (the `@` / emoji state is left as it was).
+    /// `insertSlashCommand(cmd)`: the token the menu shows becomes
+    /// `/<cmd> ` and the slash picker closes (the `@` / emoji state is left
+    /// as it was). CC 2.1.347: a caret moved onto another token only closes
+    /// it.
     fn pick_slash(&mut self, cmd: &str, caret: usize) {
-        let (next, at) = slash::insert_slash_command(&self.value, caret, cmd);
-        self.set_value(next, at);
+        let spliced = self
+            .picker
+            .slash_query
+            .as_deref()
+            .and_then(|q| slash::insert_slash_command(&self.value, caret, q, cmd));
+        let picked = spliced.is_some();
+        if let Some((next, at)) = spliced {
+            self.set_value(next, at);
+        }
         self.picker.slash_query = None;
         self.picker.slash_at_start = false;
         self.picker.open = false;
         self.sync_menus();
-        // PromptInput.tsx:1628.
-        self.focus_request = true;
+        // PromptInput.tsx:1974.
+        if picked {
+            self.focus_request = true;
+        }
     }
 
-    /// `insertAtMention(rel)`.
+    /// `insertAtMention(rel)`, guarded the same way (CC 2.1.347).
     fn pick_at(&mut self, token: &str, caret: usize) {
-        let (next, at) = mention::insert_at_mention(&self.value, caret, token);
-        self.set_value(next, at);
+        let spliced = self
+            .picker
+            .at_query
+            .as_deref()
+            .and_then(|q| mention::insert_at_mention(&self.value, caret, q, token));
+        let picked = spliced.is_some();
+        if let Some((next, at)) = spliced {
+            self.set_value(next, at);
+        }
         self.picker.at_query = None;
         self.sync_menus();
-        // PromptInput.tsx:1602.
-        self.focus_request = true;
+        // PromptInput.tsx:1945.
+        if picked {
+            self.focus_request = true;
+        }
     }
 
     /// `insertEmojiShortcode(name)`: nothing for a name with no emoji.

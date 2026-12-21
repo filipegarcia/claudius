@@ -291,7 +291,8 @@ fn the_menu_rows_carry_the_badge_and_the_fixed_ones_take_no_chord() {
         "app.quit",
     ];
     let fixed_off = ["view.zoomIn", "view.zoomOut", "view.zoomReset"];
-    let not_native = ["view.toggleDevTools", "view.reload"];
+    // `view.splitChat` too: the native app has no split view yet (U40).
+    let not_native = ["view.toggleDevTools", "view.reload", "view.splitChat"];
     let reasons = [
         ("shortcut-menu-fixed", &fixed[..]),
         ("shortcut-menu-fixed-off", &fixed_off[..]),
@@ -342,12 +343,14 @@ fn the_menu_rows_carry_the_badge_and_the_fixed_ones_take_no_chord() {
         }
     }
     assert_eq!(badges, 25);
-    assert_eq!(editable, shortcuts::REGISTRY.len() - 9);
+    assert_eq!(editable, shortcuts::REGISTRY.len() - 10);
 
-    // Every locked row carries the badge here (the TS flags them all).
-    for id in fixed.iter().chain(&fixed_off).chain(&not_native) {
+    // Every menu-locked row carries the badge here (the TS flags them all);
+    // `view.splitChat` is no menu item.
+    for id in fixed.iter().chain(&fixed_off).chain(&not_native[..2]) {
         assert!(shown(cx, format!("shortcut-menu-badge-{id}")), "{id}");
     }
+    assert!(!shown(cx, "shortcut-menu-badge-view.splitChat".into()));
 
     // A press on a fixed row, its badge or its reason records nothing.
     for selector in [

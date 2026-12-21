@@ -263,10 +263,11 @@ fn injection_before_the_first_seed_counts_as_typed() {
 #[test]
 fn enter_sends_the_trimmed_prompt_and_clears_the_box() {
     let mut c = seeded();
+    // CC 2.1.347: the first line keeps its indent, the end is trimmed.
     typed(&mut c, "  hi there \n");
     let o = press(&mut c, enter(), &view(false));
     assert!(o.handled);
-    assert_eq!(sent_text(&o.out).as_deref(), Some("hi there"));
+    assert_eq!(sent_text(&o.out).as_deref(), Some("  hi there"));
     let Some(SessionCall::Send { opts, .. }) = calls(&o.out).first().copied() else {
         panic!("a send")
     };

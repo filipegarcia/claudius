@@ -4,7 +4,9 @@
 // (lib/shared/pr-badge.ts), the poll's spacing (lib/client/git-poll.ts),
 // the changes list's grouping, folder tree and row text
 // (components/git/ChangesList.tsx), the diff's rows
-// (components/git/DiffViewer.tsx) and the page's short error
+// (lib/shared/unified-diff.ts's parseUnifiedDiff, which
+// components/git/DiffViewer.tsx imports, and the viewer's gutters and
+// prefix) and the page's short error
 // (`summarizeGitError`, app/[workspaceId]/git/page.tsx).
 //
 //   node rust/scripts/git-page-golden.mjs     (node@22)
@@ -109,12 +111,25 @@ function cutLine(file, head) {
   return hits[0];
 }
 
+/** The one line that is `text` (an import the cut code reads). */
+function needLine(file, text) {
+  if (!readFileSync(join(repo, file), "utf8").split("\n").includes(text)) {
+    throw new Error(`${file} no longer has \`${text}\`: update the recorder`);
+  }
+  return text;
+}
+
 const exported = (src) => (src.startsWith("export ") ? src : `export ${src}`);
 const LIST = "components/git/ChangesList.tsx";
 const VIEWER = "components/git/DiffViewer.tsx";
 const PAGE = "app/[workspaceId]/git/page.tsx";
 const extracted = [
   "// Cut out of components/git/*.tsx and the Git page by git-page-golden.mjs.",
+  // The viewer's rows come from the shared hunk-aware parser (CC 2.1.335).
+  needLine(VIEWER, 'import { parseUnifiedDiff, type DiffRow } from "@/lib/shared/unified-diff";'),
+  "export { parseUnifiedDiff };",
+  // The row helpers' parameter type.
+  cutLine(VIEWER, "type Line = "),
   exported(cut(LIST, "export function isPartialStage(", "}")),
   exported(cut(LIST, "export function defaultDiffMode(", "}")),
   exported(cut(LIST, "function groupFiles(", "}")),
@@ -128,7 +143,6 @@ const extracted = [
   exported(cut(LIST, "function rowTitle(", "}")),
   exported(cut(LIST, "function worktreeChangeLabel(", "}")),
   exported(cut(LIST, "function displayPath(", "}")),
-  exported(cut(VIEWER, "function parseUnifiedDiff(", "}")),
   exported(cut(VIEWER, "function gutterLeft(", "}")),
   exported(cut(VIEWER, "function gutterRight(", "}")),
   exported(cut(VIEWER, "function prefix(", "}")),

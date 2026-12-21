@@ -203,22 +203,25 @@ fn spliced(got: Option<(String, usize)>) -> Value {
 #[test]
 fn the_picks_splice_as_the_ts() {
     let f = fixture();
+    // `args[3]`: the query the menu shows (null: closed, no edit).
+    type Pick = fn(&str, usize, &str, Option<&str>) -> Option<(String, usize)>;
     for (section, pick) in [
         (
             "insertSlashCommand",
-            (|v: &str, c: usize, n: &str| Some(slash::insert_slash_command(v, c, n)))
-                as fn(&str, usize, &str) -> Option<(String, usize)>,
+            (|v, c, n, q| q.and_then(|q| slash::insert_slash_command(v, c, q, n))) as Pick,
         ),
-        ("insertAtMention", |v, c, n| {
-            Some(mention::insert_at_mention(v, c, n))
+        ("insertAtMention", |v, c, n, q| {
+            q.and_then(|q| mention::insert_at_mention(v, c, q, n))
         }),
-        ("insertEmojiShortcode", emoji::insert_emoji_shortcode),
+        ("insertEmojiShortcode", |v, c, n, _| {
+            emoji::insert_emoji_shortcode(v, c, n)
+        }),
     ] {
         for c in cases(&f, section) {
             let a = &c["args"];
             let value = s(&a[0]);
             let caret = to_byte(value, a[1].as_u64().unwrap());
-            let got = pick(value, caret, s(&a[2]));
+            let got = pick(value, caret, s(&a[2]), a[3].as_str());
             assert_eq!(spliced(got), c["out"], "{section} {a}");
         }
     }
@@ -243,6 +246,10 @@ fn the_scores_replay_the_ts() {
         let a = &c["args"];
         let got = slash::fuzzy_score(s(&a[0]), s(&a[1]));
         assert_eq!(json!(got), c["out"], "{a}");
+    }
+    for c in cases(&f, "foldSlashText") {
+        let x = s(&c["args"][0]);
+        assert_eq!(json!(slash::fold_slash_text(x)), c["out"], "{x:?}");
     }
     for c in cases(&f, "descriptionWordPrefixScore") {
         let a = &c["args"];

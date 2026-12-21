@@ -2,9 +2,8 @@
 //! real TS by `rust/scripts/composer-intake-golden.mjs`, through the ports in
 //! `claudius_composer::intake` (U07c: images, dropped files, large pastes).
 
-use claudius_agent::js::trim;
 use claudius_composer::intake::*;
-use claudius_composer::rules::{bullets_to_markdown, strip_invisible_unicode};
+use claudius_composer::rules::strip_invisible_unicode;
 use serde_json::{Value, json};
 
 fn fixture() -> Value {
@@ -188,7 +187,7 @@ fn send_replays_submits_inline_pastes() {
     replay(&fixture(), "send", |a| {
         let value = s(&a[1]);
         let strip = strip_invisible_unicode(value);
-        let wire = bullets_to_markdown(trim(&strip.cleaned));
+        let wire = send_wire(&strip.cleaned);
         let (sent, pastes) = send_inline_pastes(
             &ranges(&a[0]),
             value,

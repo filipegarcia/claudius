@@ -7,7 +7,7 @@
 use claudius_git::changes::{self, DiffMode, DirNode};
 use claudius_git::commit_prefix::{compile_pattern, render_commit_prefix};
 use claudius_git::console::summarize_git_error;
-use claudius_git::diff::{Line, parse_unified_diff};
+use claudius_git::diff::{Line, combined_hunk_header, hunk_header, parse_unified_diff};
 use claudius_git::poll::next_git_poll_delay_ms;
 use claudius_git::pr_badge::pr_badge_label;
 use claudius_git::types::{CommitPrefixConfig, GitFileChange, PrBadge};
@@ -59,14 +59,29 @@ fn tree(n: &DirNode) -> Value {
     })
 }
 
+/// A row as `lib/shared/unified-diff.ts`'s `DiffRow` writes it. A hunk row's
+/// counts are its header's, read in the parser's order (combined first).
 fn line(l: &Line) -> Value {
     let mut o = match l {
-        Line::Hunk { text } => json!({"kind": "hunk", "text": text}),
+        Line::Hunk { text } => {
+            let (old_start, old_count, new_start, new_count) = combined_hunk_header(text)
+                .map(|(_, a, b, c, d)| (a, b, c, d))
+                .or_else(|| hunk_header(text))
+                .expect("a hunk row has a header");
+            json!({
+                "kind": "hunk",
+                "text": text,
+                "oldStart": num(old_start),
+                "oldCount": num(old_count),
+                "newStart": num(new_start),
+                "newCount": num(new_count),
+            })
+        }
         Line::Meta { text } => json!({"kind": "meta", "text": text}),
-        Line::Add { text, n } => json!({"kind": "add", "text": text, "n": num(*n)}),
-        Line::Del { text, n } => json!({"kind": "del", "text": text, "n": num(*n)}),
+        Line::Add { text, n } => json!({"kind": "add", "text": text, "newLine": num(*n)}),
+        Line::Del { text, n } => json!({"kind": "del", "text": text, "oldLine": num(*n)}),
         Line::Ctx { text, ln, rn } => {
-            json!({"kind": "ctx", "text": text, "ln": num(*ln), "rn": num(*rn)})
+            json!({"kind": "context", "text": text, "oldLine": num(*ln), "newLine": num(*rn)})
         }
     };
     let m = o.as_object_mut().expect("an object");
