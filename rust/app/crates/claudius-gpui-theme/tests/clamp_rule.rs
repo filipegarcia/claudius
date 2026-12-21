@@ -770,7 +770,8 @@ fn break_opportunities_are_chromium_s() {
 }
 
 /// What U36c2f changed, against UAX #14 alone (`icu_segmenter`, as the
-/// clamp broke before and GPUI's own wrapper still does): UAX #14 breaks
+/// clamp broke before, and GPUI's own wrapper until U36c2k gave it the
+/// clamp's rule, `tests/gpui_wrap.rs`): UAX #14 breaks
 /// after a "/" before a letter, after a "|" and after a `\r`, where
 /// Chromium doesn't, and not after the spaces before a ")", where
 /// Chromium does.

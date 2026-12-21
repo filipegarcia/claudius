@@ -542,9 +542,105 @@ impl LineWrapper {
     }
 
     /// The byte offsets in `text` at which a line break is allowed.
+    ///
+    /// Claudius U36c2k: where Chromium (Blink) may break, not where UAX #14
+    /// alone allows. Every wrap reads them: the line layout's (`StyledText`),
+    /// `wrap_line` and `truncate_wrapped_line`.
     pub(crate) fn break_indices(text: &str) -> impl Iterator<Item = usize> {
-        icu_segmenter::LineSegmenter::new_for_non_complex_scripts(Default::default())
-            .segment_str(text)
+        Self::blink_break_indices(text).into_iter()
+    }
+
+    // Claudius U36c2k: Blink's line breaker, `LazyLineBreakIterator::
+    // NextBreakablePosition` with `word-break: normal` and its
+    // `kAsciiLineBreakTable` (third_party/blink/renderer/platform/text/
+    // text_break_iterator.cc), as headless Chromium 147 breaks
+    // (claudius-gpui-theme/tests/fixtures/clamp_text_golden.json: every two
+    // printable ASCII characters in six contexts, and 14 strings). UAX #14
+    // alone (ICU4X, as here before) broke after a `/` before a letter, after
+    // a `|`, around a `\r`, and not after the spaces before a `)`: a path
+    // or a URL wrapped after any `/`. A copy of claudius-gpui-theme's
+    // `clamp::{ascii_break, break_opportunities}` (U36c2f), which gpui can't
+    // depend on; claudius-gpui-theme/tests/gpui_wrap.rs checks GPUI's wraps
+    // against both.
+
+    /// Whether Blink's ASCII line-break table covers `c` (printable ASCII).
+    fn in_blink_ascii_table(c: char) -> bool {
+        ('!'..='~').contains(&c)
+    }
+
+    /// Blink's `kAsciiLineBreakTable`: whether a line may break between two
+    /// printable ASCII characters. After `-`, before anything but
+    /// `!$),./:;?]}` (a digit is decided from the character before the `-`);
+    /// after `?`, before anything but `!"'),./:;?]}`; before `(<[{` after
+    /// `!"#%&)*+,.:;=>\]|}~`; nowhere else, so never after `/`, `.` or `:`
+    /// before a letter.
+    fn blink_ascii_break(prev: char, next: char) -> bool {
+        match prev {
+            '-' => !"!$),./:;?]}".contains(next) && !next.is_ascii_digit(),
+            '?' => !"!\"'),./:;?]}".contains(next),
+            '!' | '"' | '#' | '%' | '&' | ')' | '*' | '+' | ',' | '.' | ':' | ';' | '=' | '>'
+            | '\\' | ']' | '|' | '}' | '~' => "(<[{".contains(next),
+            _ => false,
+        }
+    }
+
+    /// Where Blink may break `text`: the byte offsets a line may end at,
+    /// ascending, the text's end last.
+    ///
+    /// - after a run of spaces and tabs, before whatever follows it, never
+    ///   inside it;
+    /// - never next to a `\r`, unless it ends a run of spaces;
+    /// - between two printable ASCII characters, Blink's table; a `-`
+    ///   before a digit only after an ASCII letter or digit;
+    /// - next to any other non-ASCII character but U+00A0, UAX #14 (ICU,
+    ///   as Blink asks it);
+    /// - after a `\n`, UAX #14's hard break (the line layout never sees
+    ///   one; `wrap_line` and `truncate_wrapped_line` may);
+    /// - nowhere else.
+    fn blink_break_indices(text: &str) -> Vec<usize> {
+        let uax: Vec<usize> = if text.is_ascii() {
+            Vec::new()
+        } else {
+            icu_segmenter::LineSegmenter::new_for_non_complex_scripts(Default::default())
+                .segment_str(text)
+                .collect()
+        };
+        let space = |c: char| c == ' ' || c == '\t';
+        let needs_icu = |c: char| c > '\u{7f}' && c != '\u{a0}';
+        let mut out = Vec::new();
+        let mut chars = text.char_indices();
+        let Some((_, mut p)) = chars.next() else {
+            return out;
+        };
+        let mut pp = None;
+        for (i, next) in chars {
+            let opportunity = if p == '\n' {
+                true
+            } else if space(next) || next == '\r' {
+                false
+            } else if p == '\r' {
+                // A `\r` in a run of spaces continues it; otherwise it holds
+                // on to both its neighbours.
+                text[..i].trim_end_matches('\r').ends_with([' ', '\t'])
+            } else if space(p) {
+                true
+            } else if p == '-' && next.is_ascii_digit() {
+                pp.is_some_and(|c: char| c.is_ascii_alphanumeric())
+            } else if Self::in_blink_ascii_table(p) && Self::in_blink_ascii_table(next) {
+                Self::blink_ascii_break(p, next)
+            } else if needs_icu(p) || needs_icu(next) {
+                uax.binary_search(&i).is_ok()
+            } else {
+                false
+            };
+            if opportunity {
+                out.push(i);
+            }
+            pp = Some(p);
+            p = next;
+        }
+        out.push(text.len());
+        out
     }
 
     #[inline(always)]
@@ -1114,7 +1210,10 @@ mod tests {
         let mut wrapper = build_wrapper();
         for (text, fitting_prefix, expected_index) in [
             ("aaa required!", "aaa required", 4),
-            ("aaa foo/bar", "aaa foo/", 8),
+            // Claudius U36c2k: Blink breaks after a `-` before a letter,
+            // not after a `/` (UAX #14 broke this one at 8).
+            ("aaa foo/bar", "aaa foo/", 4),
+            ("aaa foo-bar", "aaa foo-", 8),
             ("aaa (hello)", "aaa (hello", 4),
             ("aaa αβγδε", "aaa αβγδ", 4),
             ("aaa a\u{a0}b", "aaa a\u{a0}", 4),

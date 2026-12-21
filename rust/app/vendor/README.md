@@ -199,6 +199,24 @@ byte within 1/32 px. `crates/claudius-chat/tests/code_block_tab_pixels.rs`
 checks a reply's code block, which is gpui-kit's `TextView`, in Metal
 pixels.
 
+U36c2k gives every GPUI wrap Chromium's break opportunities.
+`LineWrapper::break_indices` (`src/text_system/line_wrapper.rs`), which the
+line layout (`StyledText`, a `div`'s text), `wrap_line` (gpui-component's
+`TextView` inline flow) and `truncate_wrapped_line` all read, broke by
+ICU4X's UAX #14 alone: after a `/` before a letter, after a `|`, around a
+`\r`, and not after the spaces before a `)`, so a path or a URL wrapped
+after any `/`. It now breaks by Blink's rule (`LazyLineBreakIterator`'s
+ASCII table between two printable ASCII characters, UAX #14 only next to
+other non-ASCII, and still after a `\n`), a copy of
+`claudius_gpui_theme::clamp::{ascii_break, break_opportunities}` (U36c2f),
+which gpui can't depend on. `crates/claudius-gpui-theme/tests/gpui_wrap.rs`
+lays text out through both of GPUI's wraps and checks each break against
+headless Chromium (`clamp_text_golden.json`: 53,016 ASCII pairs, 14
+strings) and the clamp's rule (24 strings of the app's kinds). The patch
+also moves one of the crate's own tests: in `test_wrap_line_break_opportunities`
+"aaa foo/bar" now wraps at 4. GPUI still can't break inside a shaped
+cluster (Geist's `->` ligature) where Chromium can (U36c2k1).
+
 U22e2a1 adds a tab-stop anchor (`tab_stop.rs`, `window.rs`). GPUI orders
 Tab stops by paint order, so an element drawn over others comes after them,
 and a tab group sorts after every ungrouped stop beside it. The web orders

@@ -6,7 +6,8 @@
 //! name starts with `prefix` when one is given. The `u22e-focus-*` scene
 //! moves the keyboard focus onto a card's toggle first, so its ring shows;
 //! the `u22c4-focus-*` scenes walk it onto a named control (a thumbnail,
-//! "Jump to latest"), whose ring is the outer one.
+//! "Jump to latest"), whose ring is the outer one. Most `u21c2z1-bash-*`
+//! scenes turn the wheel over a `!` command's output first, so it scrolls.
 //! macOS only.
 
 #[cfg(target_os = "macos")]
@@ -37,7 +38,8 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, FollowMode, HeadlessAppContext,
-        Keystroke, ListOffset, WindowBounds, WindowOptions, px, size,
+        Keystroke, ListOffset, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource,
+        TouchPhase, WindowBounds, WindowOptions, point, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -161,6 +163,19 @@ mod shots {
         src.insert("u21j1", &u21j1_turn(t));
         src.insert("u36c2e", &u36c2e_turn(t));
         src.insert("u36c2i", &u36c2i_turn(t));
+        let sixty: Vec<String> = (1..=60).map(|i| format!("line {i}")).collect();
+        let sixty = sixty.join("\n");
+        src.insert("u21c2z1", &u21c2z1_turn("u21c2z1", t, &sixty, true));
+        let wide = format!("{}\nline 1\nline 2", "x".repeat(300));
+        src.insert(
+            "u21c2z1-wide",
+            &u21c2z1_turn("u21c2z1-wide", t, &wide, true),
+        );
+        src.insert(
+            "u21c2z1-pin",
+            &u21c2z1_turn("u21c2z1-pin", t, &sixty, false),
+        );
+        src.insert("u36c2k", &u36c2k_turn(t));
         src.insert("jump", &jump_turns(t));
         src.insert(
             "cards-running",
@@ -613,6 +628,53 @@ mod shots {
         s.lines()
     }
 
+    /// U21c2z1: a `!` command's long output (UserMessage.tsx:372, `max-h-80
+    /// overflow-auto scroll-thin` in the `overflow-hidden rounded-lg border`
+    /// box), then (`later`) a reply and a later prompt, so the box is in
+    /// view whole; without them it is the latest prompt, pinned in a
+    /// `max-h-[20vh]` scroller that cuts it.
+    fn u21c2z1_turn(
+        session: &str,
+        t: f64,
+        stdout: &str,
+        later: bool,
+    ) -> Vec<claudius_chat::fixture::EventLine> {
+        let mut s = Script::new(session, t);
+        s.ready().replay_done();
+        s.user(&format!(
+            "<bash-input>seq 60</bash-input><bash-stdout>{stdout}</bash-stdout><bash-stderr></bash-stderr>"
+        ));
+        if later {
+            s.text("msg_1", "The output is above.");
+            s.result();
+            s.user("Thanks.");
+            s.text("msg_2", "You're welcome.");
+            s.result();
+        }
+        s.lines()
+    }
+
+    /// U36c2k: paths, a URL, a stack trace and `key=value` text in GPUI's
+    /// own wrap (a user message, markdown paragraphs, a list item, a
+    /// paragraph with inline code), now broken where Chromium breaks: never
+    /// after a "/", ".", ":" or "=" before a letter (UAX #14 broke after
+    /// each "/").
+    fn u36c2k_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
+        script::turn(
+            "u36c2k",
+            t,
+            "Why does /Users/me/projects/claudius/rust/app/crates/claudius-chat/src/view/working_view.rs:412:17 panic when the transcript is empty?",
+            concat!(
+                "The panic comes from /Users/me/projects/claudius/rust/app/crates/claudius-chat/src/view/working_view.rs:412:17 ",
+                "when the list is empty; the rule is in https://github.com/anthropics/claude-code/blob/main/docs/line-breaking.md#paths-and-urls today.\n\n",
+                "- at render (/Users/me/projects/claudius/node_modules/some-package/dist/lib/deep/path/to/the/module/index.js:120:7)\n",
+                "- at check (/Users/me/project/src/file.rs:12:5) with key=value&other=thing;max_tokens=8192,temperature=0.7|top_p=1\n\n",
+                "Run `RUST_LOG=debug cargo test -p claudius-chat --test spec_rows` and open ",
+                "`~/.claude/projects/-Users-me-claudius/aaaaaaaa-bbbb-cccc-dddd-000002301b01.jsonl` to read the turn.",
+            ),
+        )
+    }
+
     /// U36c2i's boxes open, from the top.
     fn open_u36c2i(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
         let pills: Vec<String> = view
@@ -699,6 +761,21 @@ mod shots {
 
     fn scenes() -> Vec<Scene> {
         vec![
+            // U21c2z1: the `!` command's output at rest, its thumbs at the
+            // start of their tracks (the sideways one on the box's
+            // bottom-left curve).
+            Scene {
+                name: "u21c2z1-bash-rest",
+                session: "u21c2z1",
+                height: 800.,
+                setup: |_, _| {},
+            },
+            Scene {
+                name: "u21c2z1-bash-wide",
+                session: "u21c2z1-wide",
+                height: 800.,
+                setup: |_, _| {},
+            },
             Scene {
                 name: "markdown",
                 session: "markdown",
@@ -800,6 +877,12 @@ mod shots {
                 session: "u36c2i",
                 height: 1000.,
                 setup: find_u36c2i_tabs,
+            },
+            Scene {
+                name: "u36c2k-paths",
+                session: "u36c2k",
+                height: 560.,
+                setup: |_, _| {},
             },
             Scene {
                 name: "u21c2-plan-auto",
@@ -960,6 +1043,9 @@ mod shots {
         /// On the control whose element id starts with this: Shift-Tab
         /// until its outer ring is drawn.
         On(&'static str),
+        /// Nowhere; the wheel turned (dx, dy) px over the `!` command's
+        /// output, which scrolls.
+        Wheel(f32, f32),
     }
 
     /// The top of the list, away from the tail: "Jump to latest" shows.
@@ -972,7 +1058,27 @@ mod shots {
     /// controls with the outer ring, a prompt's thumbnail and "Jump to
     /// latest".
     fn focus_scenes() -> Vec<(Scene, Focus)> {
+        let bash = |name, session, dx, dy| {
+            (
+                Scene {
+                    name,
+                    session,
+                    height: 800.,
+                    setup: |_, _| {},
+                },
+                Focus::Wheel(dx, dy),
+            )
+        };
         vec![
+            // U21c2z1: the output's thumb mid-track, at the end of its track
+            // (on the box's bottom-right curve), the sideways one at its
+            // end; and the box as the pinned prompt, cut by its scroller,
+            // the thumb across the cut and at its end, under it.
+            bash("u21c2z1-bash-mid", "u21c2z1", 0., -300.),
+            bash("u21c2z1-bash-end", "u21c2z1", 0., -100_000.),
+            bash("u21c2z1-bash-wide-end", "u21c2z1-wide", -100_000., 0.),
+            bash("u21c2z1-bash-pinned-across", "u21c2z1-pin", 0., -200.),
+            bash("u21c2z1-bash-pinned-end", "u21c2z1-pin", 0., -100_000.),
             (
                 Scene {
                     name: "u22e-focus-card-toggle",
@@ -1167,6 +1273,33 @@ mod shots {
                     }
                 }
                 anyhow::ensure!(found, "{}: {id:?} never showed its ring", scene.name);
+            }
+            Focus::Wheel(dx, dy) => {
+                let header = cx.update_window(handle, |_, window, _| {
+                    probe::all(window)
+                        .into_iter()
+                        .filter(|s| {
+                            s.path.last().is_some_and(|last| {
+                                last.starts_with("bash-") && !last.starts_with("bash-output")
+                            })
+                        })
+                        .find_map(|s| s.bounds)
+                })?;
+                let header = header
+                    .ok_or_else(|| anyhow::anyhow!("{}: no `!` command drawn", scene.name))?;
+                cx.update_window(handle, |_, window, cx| {
+                    window.dispatch_event(
+                        PlatformInput::Scroll(ScrollEvent {
+                            position: point(header.left() + px(40.), header.bottom() + px(40.)),
+                            delta: ScrollDelta::Pixels(point(px(dx), px(dy))),
+                            modifiers: Modifiers::default(),
+                            touch_phase: TouchPhase::Moved,
+                            source: ScrollSource::Pointer,
+                        }),
+                        cx,
+                    );
+                })?;
+                draw(&mut cx, handle)?;
             }
         }
         let image = cx.capture_screenshot(handle)?;

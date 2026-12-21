@@ -159,6 +159,18 @@ impl ThinScroll {
     /// its state gives, clipped to `radius` about the content mask it is
     /// painted under (the container's padding box). Away from the corners
     /// that is gpui-component's own quad, pixel for pixel.
+    ///
+    /// The mask is the container's padding box only while nothing outside
+    /// the container cuts it. An outer scroller (the transcript, the
+    /// pinned prompt's `max-h-[20vh]`) that cuts the container cuts the
+    /// mask with a straight edge, and Chromium cuts the thumb square there,
+    /// on its whole track (U21c2z1). So only the mask's corners that the
+    /// scrollbar's strip runs into on both sides are curved: for a box
+    /// that ends at the container's bottom (the plan body; the Bash
+    /// output, UserMessage.tsx:372), its bottom ones, and its top ones
+    /// only if it starts at the container's top. A box whose strip stops
+    /// short of the container's edge by less than the curve isn't cut
+    /// there (no caller has one).
     pub fn clip_to(mut self, radius: f32, border: f32) -> Self {
         self.clip_radius = Some((radius - border).max(0.));
         self
@@ -239,10 +251,11 @@ impl ScrollbarHandle for Watched {
 
 /// Where gpui-component's `Scrollbar` (`viewport_from_layout`, no inset, a
 /// [`THIN_PX`] least length: [`thin_bar`]) puts its thumb, as gpui-base
-/// 0.10's `ThumbGeometry` does: `track` is the scrollbar's box within the
-/// content mask (its hitbox), which is also the viewport it measures;
-/// `content` and `offset` are the box's (its scroll handle's
-/// `content_size` and `offset`). None while the content fits.
+/// 0.10's `ThumbGeometry` does: `track` is the scrollbar's box (its
+/// hitbox's bounds, whole: a content mask clips the hitbox but not the
+/// bounds it measures), which is also the viewport it measures; `content`
+/// and `offset` are the box's (its scroll handle's `content_size` and
+/// `offset`). None while the content fits.
 fn thumb_bounds(
     track: Bounds<Pixels>,
     vertical: bool,
@@ -317,12 +330,27 @@ fn coverage(sdf: f32, scale: f32) -> f32 {
     (0.5 - sdf * scale).clamp(0., 1.)
 }
 
+/// Which corners of the content mask `clip` are the container's (top
+/// left, top right, bottom right, bottom left): those where the
+/// scrollbar's strip `strip` runs to the mask's edge on both sides, within
+/// half a device pixel at `scale`. Where the mask cuts the strip, that
+/// edge is an outer scroller's, not the container's curve.
+fn containers_corners(strip: Bounds<Pixels>, clip: Bounds<Pixels>, scale: f32) -> [bool; 4] {
+    let meets = |a: Pixels, b: Pixels| (f32::from(a) - f32::from(b)).abs() * scale < 0.5;
+    let left = meets(strip.left(), clip.left());
+    let top = meets(strip.top(), clip.top());
+    let right = meets(strip.right(), clip.right());
+    let bottom = meets(strip.bottom(), clip.bottom());
+    [top && left, top && right, bottom && right, bottom && left]
+}
+
 /// The thumb `thumb` (corners `radius`) clipped to `clip` rounded by
-/// `clip_radius` (window px), painted at `scale`: each device pixel takes
-/// the smaller coverage of the two shapes, so the content mask of each
-/// returned box (whole device pixels) says which quad paints there. Only
-/// the pixels in the clip's corner squares can take the clip's; None when
-/// none does (the thumb is then its own quad, as gpui-component paints it).
+/// `clip_radius` (window px) at its `corners` ([`containers_corners`]),
+/// painted at `scale`: each device pixel takes the smaller coverage of the
+/// two shapes, so the content mask of each returned box (whole device
+/// pixels) says which quad paints there. Only the pixels in those corners'
+/// squares can take the clip's; None when none does (the thumb is then its
+/// own quad, as gpui-component paints it).
 ///
 /// Chromium multiplies the two coverages; the smaller one is the same
 /// wherever one shape covers the pixel whole, which is everywhere but the
@@ -332,13 +360,15 @@ fn clipped_thumb(
     radius: f32,
     clip: Bounds<Pixels>,
     clip_radius: f32,
+    corners: [bool; 4],
     scale: f32,
 ) -> Option<Vec<(Bounds<Pixels>, Shape)>> {
     let (cw, ch) = (f32::from(clip.size.width), f32::from(clip.size.height));
     let cr = clip_radius.min(cw / 2.).min(ch / 2.);
-    if cr <= 0. {
+    if cr <= 0. || !corners.contains(&true) {
         return None;
     }
+    let [top_left, top_right, bottom_right, bottom_left] = corners;
     let (cl, ct) = (f32::from(clip.origin.x), f32::from(clip.origin.y));
     let (cright, cbottom) = (cl + cw, ct + ch);
     let x0 = (f32::from(thumb.origin.x) * scale).floor() as i32;
@@ -356,11 +386,15 @@ fn clipped_thumb(
     let mut clipped = false;
     for row in y0..y1 {
         let y = (row as f32 + 0.5) / scale;
-        let corner_row = y < ct + cr || y > cbottom - cr;
+        let (top, bottom) = (y < ct + cr, y > cbottom - cr);
         let mut runs: Vec<(i32, i32, Shape)> = Vec::new();
         for col in x0..x1 {
             let x = (col as f32 + 0.5) / scale;
-            let corner = corner_row && (x < cl + cr || x > cright - cr);
+            let (left, right) = (x < cl + cr, x > cright - cr);
+            let corner = (top && left && top_left)
+                || (top && right && top_right)
+                || (bottom && right && bottom_right)
+                || (bottom && left && bottom_left);
             let shape = if corner
                 && coverage(quad_sdf(clip, cr, x, y), scale)
                     < coverage(quad_sdf(thumb, radius, x, y), scale)
@@ -420,11 +454,12 @@ fn thumb_painter(
 ) -> impl IntoElement {
     canvas(
         move |bounds, window, _| {
-            // The scrollbar's hitbox and track: its box within the mask.
+            // The scrollbar's hitbox, and its track: its box, whole, as
+            // gpui-base measures it, under the cut of an outer scroller too
+            // (Chromium's thumb keeps to its whole track there).
             let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
-            let track = bounds.intersect(&window.content_mask().bounds);
             let content = ScrollbarHandle::content_size(&handle);
-            let at = thumb_bounds(track, vertical, handle.offset(), content);
+            let at = thumb_bounds(bounds, vertical, handle.offset(), content);
             (hitbox, at)
         },
         move |bounds, (hitbox, at), window, cx| {
@@ -455,8 +490,10 @@ fn thumb_painter(
             };
             let clip = window.content_mask().bounds;
             let scale = window.scale_factor();
+            let corners = containers_corners(bounds, clip, scale);
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                let Some(runs) = clipped_thumb(at, radius, clip, clip_radius, scale) else {
+                let Some(runs) = clipped_thumb(at, radius, clip, clip_radius, corners, scale)
+                else {
                     window.paint_quad(fill(at, color).corner_radii(px(radius)));
                     return;
                 };
@@ -776,11 +813,16 @@ mod tests {
     #[test]
     fn a_thumb_is_cut_only_in_the_clips_corners() {
         let clip = rect(0., 0., 200., 100.);
+        let all = [true; 4];
         let mid = rect(192., 40., 8., 20.);
-        assert_eq!(clipped_thumb(mid, 4., clip, 11., 2.), None);
+        assert_eq!(clipped_thumb(mid, 4., clip, 11., all, 2.), None);
         let end = rect(192., 80., 8., 20.);
-        assert_eq!(clipped_thumb(end, 4., clip, 0., 2.), None, "a square clip");
-        let runs = clipped_thumb(end, 4., clip, 11., 2.).expect("cut at the bottom right");
+        assert_eq!(
+            clipped_thumb(end, 4., clip, 0., all, 2.),
+            None,
+            "a square clip"
+        );
+        let runs = clipped_thumb(end, 4., clip, 11., all, 2.).expect("cut at the bottom right");
         let (first, shape) = runs[0];
         assert_eq!(shape, Shape::Thumb);
         assert_eq!(
@@ -808,6 +850,58 @@ mod tests {
         };
         assert_eq!(at(192.25, 99.75), Some(Shape::Thumb));
         assert_eq!(at(199.75, 94.25), Some(Shape::Clip));
+    }
+
+    /// U21c2z1: only the mask's corners the strip runs into on both sides
+    /// are the container's. A strip the mask cuts (an outer scroller's
+    /// edge across it) or that stops short of the mask's edge (the
+    /// header above the box; the other bar's 8 px) meets no curve there.
+    #[test]
+    fn only_the_corners_the_strip_runs_into_are_curved() {
+        let clip = rect(0., 0., 200., 100.);
+        // The vertical strip of a box under a header, at the bottom right.
+        let down = rect(192., 30., 8., 70.);
+        assert_eq!(
+            containers_corners(down, clip, 2.),
+            [false, false, true, false]
+        );
+        // Within half a device pixel it still meets the edge; one off, not.
+        let near = rect(192., 30., 8., 70.2);
+        assert_eq!(
+            containers_corners(near, clip, 2.),
+            [false, false, true, false]
+        );
+        let short = rect(192., 30., 8., 69.5);
+        assert_eq!(containers_corners(short, clip, 2.), [false; 4]);
+        // An outer scroller's edge at 80 cuts the strip and the mask.
+        let cut = rect(0., 0., 200., 80.);
+        assert_eq!(containers_corners(down, cut, 2.), [false; 4]);
+        // A box at the container's top meets both right corners.
+        let whole = rect(192., 0., 8., 100.);
+        assert_eq!(
+            containers_corners(whole, clip, 2.),
+            [false, true, true, false]
+        );
+        // The sideways strip, 8 px short of the right (both bars).
+        let across = rect(0., 92., 192., 8.);
+        assert_eq!(
+            containers_corners(across, clip, 2.),
+            [false, false, false, true]
+        );
+
+        // A thumb at the end of a cut strip is its own quad.
+        let end = rect(192., 72., 8., 8.);
+        assert_eq!(clipped_thumb(end, 4., cut, 11., [false; 4], 2.), None);
+        // Only a curved corner cuts: the bottom right one, not the top
+        // right one, cuts a thumb at the bottom.
+        let end = rect(192., 80., 8., 20.);
+        let top_right = [false, true, false, false];
+        assert_eq!(clipped_thumb(end, 4., clip, 11., top_right, 2.), None);
+        let bottom_right = [false, false, true, false];
+        assert_eq!(
+            clipped_thumb(end, 4., clip, 11., bottom_right, 2.),
+            clipped_thumb(end, 4., clip, 11., [true; 4], 2.)
+        );
     }
 
     #[test]

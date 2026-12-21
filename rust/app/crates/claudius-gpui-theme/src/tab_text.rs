@@ -1,9 +1,10 @@
 //! `pre` / `pre-wrap` text as Chromium lays it out and paints it (U36c2j,
 //! U36c2n): [`tab_text`] / [`TabText`].
 //!
-//! GPUI's `StyledText` sets a tab at CoreText's stop (every 28 px), wraps
-//! by UAX #14 alone (after a `/` before a letter, say) and draws a line
-//! after the text's last `\n`. [`TabText`] is the drop-in that draws what
+//! GPUI's `StyledText` draws a line after the text's last `\n` (and,
+//! before the vendored gpui-pre's U36c2r and U36c2k, set a tab at
+//! CoreText's stop, every 28 px, and wrapped by UAX #14 alone, after a `/`
+//! before a letter, say). [`TabText`] is the drop-in that draws what
 //! Chromium draws in a `white-space: pre` or `pre-wrap` box, on
 //! [`crate::clamp`]'s pieces:
 //! - each hard line is shaped whole with its [`HighlightStyle`] runs,

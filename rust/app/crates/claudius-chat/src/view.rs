@@ -2966,7 +2966,12 @@ impl TranscriptView {
                     });
                 d.child(key_scroll_with_focus(
                     thin_scroll(SharedString::from(format!("bash-output-{uuid}-{n}")), body)
-                        .bar_selector("bash-output-scrollbar"),
+                        .bar_selector("bash-output-scrollbar")
+                        // The box's last child: its thumbs, at the ends of
+                        // their tracks, are cut on the `overflow-hidden
+                        // rounded-lg border` box's bottom curve, as Chromium
+                        // clips them (UserMessage.tsx:355-357, U21c2z1).
+                        .clip_to(8., 1.),
                     c.accent,
                     output_focus,
                 ))

@@ -164,7 +164,9 @@ debug = false
 # `\left` / `\right` sizing (U05i, U05j): see vendor/README.md. Same version
 # as the pinned `=0.1.16`; drop the entry when upstream ships the fix.
 [patch.crates-io]
-# Hang trailing spaces and round font metrics (U13f8, U13f9, vendor/README.md).
+# Hang trailing spaces, round font metrics, Chromium's tab stops and line
+# breaks, Tab-stop anchors (U13f8, U13f9, U36c2r, U36c2k, U22e2a1, U22k2d1m9;
+# vendor/README.md).
 gpui-pre = { path = "vendor/gpui-pre-0.3.12" }
 # A run's triple-click unit set by its caller (U36c2y1, vendor/README.md).
 gpui-base = { path = "vendor/gpui-base-0.10.0" }
