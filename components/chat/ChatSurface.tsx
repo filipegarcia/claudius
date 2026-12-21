@@ -55,6 +55,7 @@ import { TranscriptFindProvider } from "@/lib/client/transcript-find-context";
 import { useReducedMotionSetting } from "@/lib/client/useReducedMotionSetting";
 import { HelpOverlay } from "@/components/overlays/HelpOverlay";
 import { helpTopic, isGoalClear, isHelpRequest } from "@/lib/shared/slash-help";
+import { goalCommandWithImages, planGoalSubmit } from "@/lib/shared/goal-dispatch";
 import { normalizePathArg } from "@/lib/shared/slash-path-arg";
 import { SkillsOverlay } from "@/components/overlays/SkillsOverlay";
 import { CostOverlay } from "@/components/overlays/CostOverlay";
@@ -1689,6 +1690,48 @@ export default function ChatSurface({
     return () => window.removeEventListener("keydown", onKey);
   }, [session, disabledPermissionModes]);
 
+  // CC 2.1.354 — the one "set the goal and start Claude on it" path, shared by
+  // `/goal <text>` (runNative), `/goal <text>` sent with images attached
+  // (handleSend), and the goal-banner composer (handleGoalSubmit). `setGoal`
+  // is awaited first so the server arms the goal (and its one-shot reminder,
+  // which carries the report_goal_achieved instruction) before the turn is
+  // queued; the send carries the images, so an attachment is never dropped.
+  // Resolves to the send's outcome so the composer can keep an undelivered
+  // message (text + images) in the box; a failed `setGoal` is undelivered too,
+  // unless `sendIfGoalFails` (the banner editor has already closed, so its
+  // text would otherwise be lost — the historical behaviour there).
+  const startGoal = useCallback(
+    async (
+      goalText: string,
+      sendText: string,
+      images?: Array<{ id?: string; ordinal?: number; data: string; mediaType: string }>,
+      opts?: {
+        announce?: boolean;
+        sendIfGoalFails?: boolean;
+        reportsFailureInline?: boolean;
+        inlinePastes?: string[];
+      },
+    ): Promise<SendResult> => {
+      if (!session.sessionId) {
+        showToast("No active session");
+        return { ok: false, error: "no session" };
+      }
+      const r = await session.setGoal(goalText);
+      if (!r.ok) {
+        showToast(`Goal failed: ${r.error}`);
+        if (!opts?.sendIfGoalFails) return { ok: false, error: "unknown" };
+      } else if (opts?.announce) {
+        showToast("Goal set — starting Claude");
+      }
+      return session.send(sendText, images, {
+        fromGoal: true,
+        ...(opts?.reportsFailureInline ? { reportsFailureInline: true } : {}),
+        ...(opts?.inlinePastes?.length ? { inlinePastes: opts.inlinePastes } : {}),
+      });
+    },
+    [session, showToast],
+  );
+
   // Native slash dispatcher. Returns true if the command was handled.
   const runNative = useCallback(
     (id: string, args: string): boolean => {
@@ -1823,15 +1866,9 @@ export default function ChatSurface({
           if (text) {
             // `/goal <text>` sets the objective AND starts Claude on it (same
             // as submitting the header goal input) — a goal should "start
-            // working" like the CLI, not sit passively.
-            void session.setGoal(text).then((r) => {
-              if (!r.ok) {
-                showToast(`Goal failed: ${r.error}`);
-                return;
-              }
-              void session.send(text, undefined, { fromGoal: true });
-              showToast("Goal set — starting Claude");
-            });
+            // working" like the CLI, not sit passively. (With images attached
+            // `handleSend` routes to `startGoal` directly, carrying them.)
+            void startGoal(text, text, undefined, { announce: true });
           } else {
             // No args — open the banner's inline editor (prefilled with the
             // current goal, if any).
@@ -2397,7 +2434,7 @@ export default function ChatSurface({
     // (see lib/client/useElectron.ts), so listing it doesn't churn the
     // callback — but eslint-rule-of-hooks wants it spelled out so a future
     // bridge-identity change doesn't silently break the /desktop branch.
-    [router, session, showToast, claudiusBridge, activePromptColor, cycleFocus, setFocusLevel, isZen, clearedFromSessionId, activeWorkspaceId, openSessionHere, openRailModelPicker, isSplitPane],
+    [router, session, showToast, startGoal, claudiusBridge, activePromptColor, cycleFocus, setFocusLevel, isZen, clearedFromSessionId, activeWorkspaceId, openSessionHere, openRailModelPicker, isSplitPane],
   );
 
   // CC 2.1.290 parity ("[VSCode] Added a screen reader announcement, "Message
@@ -2501,6 +2538,27 @@ export default function ChatSurface({
         void session.submitAskAnswer(session.pendingAsk.requestId, []);
       }
       const trimmed = text.trim();
+      // CC 2.1.354 — "Fixed /goal not setting a goal, or losing the file, when
+      // sent with a file attached". The images gate below keeps every other
+      // command away from attachments, but `/goal <objective>` with an image
+      // sets the goal and starts Claude WITH the image. A user's own `/goal`
+      // (or a command owning the alias) still wins; `clear`/`--help`/no
+      // objective fall through to the plain send, which keeps the image.
+      const goalWithImages = goalCommandWithImages(
+        trimmed,
+        images?.length ?? 0,
+        (head) => userCommandShadowsBuiltin(head, sdkCommands) || userCommandOwnsAlias(head, sdkCommands),
+      );
+      if (goalWithImages) {
+        if (session.pending) announce("Message queued.");
+        return delivered(
+          startGoal(goalWithImages.goalText, goalWithImages.sendText, images, {
+            announce: true,
+            reportsFailureInline: true,
+            inlinePastes: opts?.inlinePastes,
+          }),
+        );
+      }
       // Slash dispatch only when there are no images attached AND the head
       // actually looks like a command name. CC 2.1.246 — `/`-prefixed prose
       // whose head isn't a command identifier (`/--flag`, `/usr/bin/x …`, a
@@ -2631,23 +2689,26 @@ export default function ChatSurface({
         ),
       );
     },
-    [runNative, session, showToast, sdkCommands, announce, openRailModelPicker],
+    [runNative, startGoal, session, showToast, sdkCommands, announce, openRailModelPicker],
   );
 
   // Goal submit — set the tracked objective AND kick off Claude with the same
   // text as the opening prompt (so a goal "starts working" like the CLI rather
-  // than sitting passively). `setGoal` is awaited first so the server arms the
-  // goal (and its one-shot reminder, which carries the report_goal_achieved
-  // instruction) before the input turn is queued. The goal text is sent
+  // than sitting passively), via the shared `startGoal`. The goal text is sent
   // verbatim — no slash dispatch — since the goal input disables commands.
+  // CC 2.1.354 — an image-only submit has no objective: it used to call
+  // `setGoal("")`, clearing the goal; now it just sends the images.
   const handleGoalSubmit = useCallback(
     async (text: string, images?: AttachedImage[]) => {
-      const trimmed = text.trim();
-      if (!trimmed && !(images && images.length > 0)) return;
-      await session.setGoal(trimmed);
-      void session.send(trimmed, images, { fromGoal: true });
+      const plan = planGoalSubmit(text, images?.length ?? 0);
+      if (plan.kind === "none") return;
+      if (plan.kind === "send-only") {
+        void session.send(text.trim(), images);
+        return;
+      }
+      void startGoal(plan.goalText, text.trim(), images, { sendIfGoalFails: true });
     },
-    [session],
+    [session, startGoal],
   );
 
   // ── Prompt history (shell-style recall) ─────────────────────────────────
