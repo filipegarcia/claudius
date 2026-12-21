@@ -23,19 +23,19 @@
 //! run's glyphs sit where `TabText` drew them. The kit hit-tests them (a
 //! drag's end inside a tab takes it in past the middle of Chromium's tab),
 //! picks the words of a double click in them (on a tab's blank span: the tab,
-//! with the whitespace around it), selects a run's line on a triple click
-//! (U36c2y), and copies the selected byte span of the source text (keeping
-//! tabs and hard `\n`s and adding none at soft wraps). The selection is
-//! painted under the text from `TabText`'s own visual lines and x's: a
-//! selected tab is lit to its stop.
-//!
-//! Where it differs from the kit's text: in a wrapping box (the Git console),
-//! a triple click on a soft-wrapped line selects the visual line under it,
-//! not its whole hard line, as the kit's paragraph unit
-//! (`TextSelectionRun::with_paragraph`) is crate-private in gpui-base 0.10
-//! (U36c2y1). The diff's cell never wraps: there it is the line.
+//! with the whitespace around it), and copies the selected byte span of the
+//! source text (keeping tabs and hard `\n`s and adding none at soft wraps).
+//! A triple click selects the whole hard line under it, as Chromium selects
+//! a paragraph, without its `\n` as the kit's own line unit (U36c2y; in a
+//! wrapping box, as the Git console's, across its visual lines, U36c2y1):
+//! each of its runs carries the carets at the hard line's two ends
+//! (`with_triple_click_edges`, added by the vendored gpui-base, see
+//! `rust/app/vendor/README.md`). The selection is painted under the text
+//! from `TabText`'s own visual lines and x's: a selected tab is lit to its
+//! stop.
 
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 
 use claudius_gpui_theme::tab_text::{TabText, TabTextLayout, tab_text};
@@ -252,13 +252,37 @@ impl Element for SelectableTabText {
     ) {
         let origin = laid.layout.origin().unwrap_or(bounds.origin);
         let x = |row: usize, index: usize| px(laid.layout.x_for(row, index).unwrap_or(0.));
+        let caret = |row: usize, index: usize| {
+            Bounds::new(
+                point(origin.x + x(row, index), origin.y + laid.line_height * row),
+                size(px(0.), laid.line_height),
+            )
+        };
+        // Each visual line's hard line, as the visual lines it spans: one
+        // starts where the byte before a visual line is its `\n`.
+        let mut hard: Vec<Range<usize>> = Vec::new();
+        for (row, r) in laid.rows.iter().enumerate() {
+            match hard.last_mut() {
+                Some(line) if !self.text[..r.start].ends_with('\n') => line.end = row + 1,
+                _ => hard.push(row..row + 1),
+            }
+        }
         // Each visual line's run covers it to the box's right edge (or the
         // line's, if wider): a click past a short line's end still finds it.
-        let runs: Vec<TextSelectionRun> = laid
-            .rows
+        // Three clicks on any of a hard line's visual lines select the whole
+        // hard line, as Chromium selects a paragraph (U36c2y1).
+        let runs: Vec<TextSelectionRun> = hard
             .iter()
-            .enumerate()
-            .map(|(row, r)| {
+            .flat_map(|line| {
+                let first = line.start;
+                let last = line.end - 1;
+                let end = laid.rows[last].text.len();
+                let edges = (laid.rows[first].start < laid.rows[last].start + end)
+                    .then(|| (caret(first, 0), caret(last, end)));
+                line.clone().map(move |row| (row, edges))
+            })
+            .map(|(row, edges)| {
+                let r = &laid.rows[row];
                 let top = origin.y + laid.line_height * row;
                 let left = origin.x + x(row, 0);
                 let right = (origin.x + x(row, r.text.len())).max(bounds.right());
@@ -266,8 +290,13 @@ impl Element for SelectableTabText {
                     point(left, top),
                     point(right.max(left), top + laid.line_height),
                 );
-                TextSelectionRun::new(r.text.clone(), r.layout.clone(), span)
-                    .with_document_order(self.order)
+                let run = TextSelectionRun::new(r.text.clone(), r.layout.clone(), span)
+                    .with_document_order(self.order);
+                match edges {
+                    Some((start, end)) => run.with_triple_click_edges(start, end),
+                    // An empty line: as the kit's, nothing to select.
+                    None => run,
+                }
             })
             .collect();
         let projection = laid.handle.update_runs(&runs, cx);

@@ -1,0 +1,39 @@
+--- a/src/text_selection.rs
++++ b/src/text_selection.rs
+@@ -384,6 +384,8 @@
+     LogicalLine,
+     Paragraph,
+     Row(Bounds<Pixels>),
++    // Claudius U36c2y1: caret line boxes the participant placed itself.
++    Edges(Bounds<Pixels>, Bounds<Pixels>),
+ }
+ 
+ impl TextSelectionRun {
+@@ -411,6 +413,19 @@
+             Some(row) => TripleClickSelection::Row(row),
+             None => TripleClickSelection::Paragraph,
+         };
++        self
++    }
++
++    /// Claudius U36c2y1: makes a triple click in this run select from the
++    /// caret line box `start` to the caret line box `end`, both in window
++    /// coordinates, instead of the run's own line. A line laid out as several
++    /// runs, one per visual row, then selects as a whole from any of them.
++    pub const fn with_triple_click_edges(
++        mut self,
++        start: Bounds<Pixels>,
++        end: Bounds<Pixels>,
++    ) -> Self {
++        self.triple_click = TripleClickSelection::Edges(start, end);
+         self
+     }
+ 
+@@ -601,6 +616,7 @@
+                     caret_line_box(row.top_right(), row.size.height),
+                 ));
+             }
++            TripleClickSelection::Edges(start, end) => return Some((start, end)),
+         },
+         _ => return None,
+     };

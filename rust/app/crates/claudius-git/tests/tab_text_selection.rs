@@ -3,6 +3,8 @@
 //! `tab-size: 8` stops since U36c2r. So, as in the browser:
 //! - a triple click on a diff line with a tab selects the line, not the text
 //!   between two tabs;
+//! - a triple click on a soft-wrapped line of the Git console's output
+//!   selects the whole hard line, not the visual line under it (U36c2y1);
 //! - a double click on a tab's blank span selects the tab;
 //! - a drag's end inside a tab takes it in past the middle of Chromium's tab,
 //!   not of CoreText's 28 px one.
@@ -46,10 +48,12 @@ fn test_app() -> TestAppContext {
 
 /// The text in a box styled as the diff's cell: whole lines
 /// (`whitespace_nowrap`), or wrapped at `width` (`whitespace_normal`, as the
-/// Git console's `pre-wrap`).
+/// Git console's `pre-wrap`), with `break_words` as the console's
+/// `break-words`.
 struct Host {
     text: SharedString,
     wrap_at: Option<f32>,
+    break_words: bool,
 }
 
 impl Render for Host {
@@ -64,11 +68,14 @@ impl Render for Host {
             .font_family(fonts::MONO)
             .text_size(px(12.))
             .line_height(px(LINE_H))
-            .child(
-                cell.child(
-                    SelectableTabText::new("cell-text", self.text.clone()).document_order(1),
-                ),
-            )
+            .child(cell.child({
+                let text = SelectableTabText::new("cell-text", self.text.clone()).document_order(1);
+                if self.break_words {
+                    text.break_words()
+                } else {
+                    text
+                }
+            }))
     }
 }
 
@@ -79,12 +86,20 @@ struct Stage {
 
 impl Stage {
     fn open(text: &str, wrap_at: Option<f32>) -> Self {
+        Self::open_with(text, wrap_at, false)
+    }
+
+    fn open_with(text: &str, wrap_at: Option<f32>, break_words: bool) -> Self {
         let app = test_app();
         let text: SharedString = text.to_owned().into();
         let (handle, _) = app
             .update(|cx| {
                 gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
-                    cx.new(|_| Host { text, wrap_at })
+                    cx.new(|_| Host {
+                        text,
+                        wrap_at,
+                        break_words,
+                    })
                 })
             })
             .expect("open window");
@@ -149,12 +164,19 @@ impl Stage {
     /// Two clicks at `at`, the second held and dragged to `to`: the
     /// selection grows by words from the word the two clicks picked.
     fn double_click_drag(&mut self, at: Point<Pixels>, to: Point<Pixels>) {
-        self.click(at, 1);
+        self.multi_click_drag(at, to, 2);
+    }
+
+    /// `times` clicks at `at`, the last held and dragged to `to`: the
+    /// selection grows by the unit the clicks picked (words for two, lines
+    /// for three).
+    fn multi_click_drag(&mut self, at: Point<Pixels>, to: Point<Pixels>, times: usize) {
+        self.click(at, times - 1);
         self.cx.simulate_event(MouseDownEvent {
             button: MouseButton::Left,
             position: at,
             modifiers: Modifiers::none(),
-            click_count: 2,
+            click_count: times,
             first_mouse: false,
         });
         self.cx.simulate_event(MouseMoveEvent {
@@ -166,7 +188,7 @@ impl Stage {
             button: MouseButton::Left,
             position: to,
             modifiers: Modifiers::none(),
-            click_count: 2,
+            click_count: times,
         });
         settle(&mut self.cx);
     }
@@ -273,9 +295,59 @@ fn a_tab_on_a_wrapped_line_counts_from_that_line_s_start() {
     stage.clear();
     stage.double_click_drag(stage.at(1, 30.), stage.at(1, STOP + SPACE / 2.));
     assert_eq!(stage.selected(), "\td");
-    // A triple click selects the visual line under it, not the whole hard
-    // line, as the kit's paragraph unit is crate-private (U36c2y1).
+}
+
+#[test]
+fn a_triple_click_on_a_soft_wrapped_line_selects_the_whole_hard_line() {
+    // At 120 px (16 columns): "one", then "aaaa bbbbbbbbbb " and "c\td" (one
+    // hard line on two visual lines), then "two".
+    let text = "one\naaaa bbbbbbbbbb c\td\ntwo";
+    let mut stage = Stage::open(text, Some(120.));
+    // On its second visual line, as on its first: the hard line, up to its
+    // `\n` (U36c2y1; the visual line gave "c\td").
+    stage.click(stage.at(2, 30.), 3);
+    assert_eq!(stage.selected(), "aaaa bbbbbbbbbb c\td");
     stage.clear();
-    stage.click(stage.at(1, 30.), 3);
-    assert_eq!(stage.selected(), "c\td");
+    stage.click(stage.at(1, 3. * SPACE), 3);
+    assert_eq!(stage.selected(), "aaaa bbbbbbbbbb c\td");
+    // Past the end of its last visual line.
+    stage.clear();
+    stage.click(stage.at(2, 100.), 3);
+    assert_eq!(stage.selected(), "aaaa bbbbbbbbbb c\td");
+    // The lines around it stay their own.
+    stage.clear();
+    stage.click(stage.at(0, SPACE), 3);
+    assert_eq!(stage.selected(), "one");
+    stage.clear();
+    stage.click(stage.at(3, SPACE), 3);
+    assert_eq!(stage.selected(), "two");
+    // Held and dragged onto the wrapped line's second visual line, the
+    // selection grows by whole hard lines.
+    stage.clear();
+    stage.multi_click_drag(stage.at(0, SPACE), stage.at(2, SPACE), 3);
+    assert_eq!(stage.selected(), "one\naaaa bbbbbbbbbb c\td");
+    stage.clear();
+    stage.multi_click_drag(stage.at(3, SPACE), stage.at(2, SPACE), 3);
+    assert_eq!(stage.selected(), "aaaa bbbbbbbbbb c\td\ntwo");
+    // Dragged within it, the hard line stands.
+    stage.clear();
+    stage.multi_click_drag(stage.at(1, SPACE), stage.at(2, SPACE), 3);
+    assert_eq!(stage.selected(), "aaaa bbbbbbbbbb c\td");
+}
+
+#[test]
+fn a_triple_click_on_a_word_broken_across_lines_selects_the_whole_hard_line() {
+    // The console's `break-words`: a 40-letter word breaks every 16 columns
+    // at 120 px, onto three visual lines.
+    let word = "abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+    let mut stage = Stage::open_with(&format!("{word}\nnext"), Some(120.), true);
+    stage.click(stage.at(2, SPACE), 3);
+    assert_eq!(stage.selected(), word);
+    stage.clear();
+    stage.click(stage.at(1, 5. * SPACE), 3);
+    assert_eq!(stage.selected(), word);
+    // The next hard line stays its own.
+    stage.clear();
+    stage.click(stage.at(3, SPACE), 3);
+    assert_eq!(stage.selected(), "next");
 }

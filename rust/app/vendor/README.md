@@ -230,3 +230,61 @@ manifest's example and test targets. Apply `gpui-pre-0.3.12.patch` with
 `src/_accessibility.rs`. Remove the Cargo override once upstream
 passes the same wrap, baseline and tab-stop tests and has a way to order
 a stop other than by paint.
+
+## `gpui-base-0.10.0/`
+
+GPUI Kit's `gpui-base` 0.10.0 from crates.io (upstream
+[longbridge/gpui-kit](https://github.com/longbridge/gpui-kit) commit
+`f697c3133d55c64fa8a5b67926147fb3dadd276d`, `crates/base`), Apache-2.0
+(`LICENSE-APACHE`), archive SHA-256
+`4f4e5aff50636223b268a687ad5788ec54fa77c8e57ca9e53d158f19e0425d95`.
+`gpui-kit` and `gpui-component` (both `=0.10.0`) take it through the
+`[patch.crates-io]` entry in `rust/app/Cargo.toml`; `cargo tree` shows the
+one copy.
+
+### Why
+
+U36c2y1: in the Git console's output (GitConsole.tsx:378, `whitespace-pre-wrap
+break-words`) a triple click on a soft-wrapped line has to select the whole
+hard line, as Chromium selects a paragraph. `claudius-git`'s
+`SelectableTabText` gives the window selection one run per visual line, so
+each line keeps `TabText`'s Blink breaks (U36c2y), and gpui-base 0.10 makes a
+run's triple-click unit its own text: `TextSelectionRun::with_paragraph`
+(`TripleClickSelection::Paragraph` / `Row`) is crate-private, and there is no
+public way to set a selection range.
+
+The patch (`src/text_selection.rs`, +16 lines) adds one public builder,
+`TextSelectionRun::with_triple_click_edges(start, end)`: the caret line boxes
+(window coordinates, as `TextSelectionRegistration::with_selection_edges`
+takes) a triple click in that run selects between, a new
+`TripleClickSelection::Edges` that `unit_carets` returns as they are. The
+selection is still the band between the two carets, so it spans every run in
+between, and a triple-click drag extends by the unit of the run under the
+pointer as before. `SelectableTabText` gives each visual line of a non-empty
+hard line the carets at that hard line's start and end;
+`crates/claudius-git/tests/tab_text_selection.rs` checks it (a wrapped line
+from either visual line, past its end, `break-words`, and triple-click drags
+across hard lines).
+
+### Files
+
+- `gpui-base-0.10.0/`: the published crate's `src/`, `README.md`,
+  `LICENSE-APACHE` and normalized `Cargo.toml`, with the manifest's test and
+  bench targets omitted (their files aren't copied; dev-dependencies of a
+  `[patch]` path crate are not resolved), and the patch applied. Upstream
+  formatting (`rustfmt --edition 2024` clean); `cargo fmt --all` does not walk
+  it.
+- `gpui-base-0.10.0.patch`: the patch, pristine to vendored
+  (`patch -p1 -d gpui-base-0.10.0 < gpui-base-0.10.0.patch` on a fresh copy of
+  the published crate).
+
+### Updating or dropping it
+
+Drop the `[patch.crates-io]` entry and this directory once gpui-kit exposes a
+public way to set a run's triple-click unit (this builder, a public
+`with_paragraph` that can span runs, or a public selection range) and
+`SelectableTabText` uses it; `tab_text_selection.rs` must still pass. On a
+gpui-kit bump without it, copy the new published crate here as above, apply
+the patch (fix the hunks by hand if they don't apply), regenerate the `.patch`
+with `diff -u` against the pristine crate, and rename both and the `[patch]`
+path to the new version.

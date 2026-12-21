@@ -166,4 +166,6 @@ debug = false
 [patch.crates-io]
 # Hang trailing spaces and round font metrics (U13f8, U13f9, vendor/README.md).
 gpui-pre = { path = "vendor/gpui-pre-0.3.12" }
+# A run's triple-click unit set by its caller (U36c2y1, vendor/README.md).
+gpui-base = { path = "vendor/gpui-base-0.10.0" }
 ratex-layout = { path = "vendor/ratex-layout-0.1.16" }
