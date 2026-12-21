@@ -183,9 +183,11 @@ export default function DoctorPage() {
                   CC 2.1.283 parity — "/doctor prompt-audit" (also
                   "/checkup prompt-audit"): audits CLAUDE.md files, skills,
                   agents and commands for prompting patterns written for
-                  older models. Own section (not folded into "Checks" above)
-                  so the slash command's `?section=prompt-audit` deep link
-                  has a stable, discoverable landing spot — see the
+                  older models; CC 2.1.354 adds saved memories and
+                  writing-style rules ("sacrifice grammar"). Own section
+                  (not folded into "Checks" above) so the slash command's
+                  `?section=prompt-audit` deep link has a stable,
+                  discoverable landing spot — see the
                   scroll-into-view effect above.
                 */}
                 <section id="prompt-audit-section" data-testid="doctor-prompt-audit-section">
@@ -197,7 +199,7 @@ export default function DoctorPage() {
                     if (promptAuditChecks.length === 0) {
                       return (
                         <p className="text-[11px] text-[var(--muted)]">
-                          No CLAUDE.md files, skills, agents, or commands found to audit yet.
+                          No CLAUDE.md files, skills, agents, commands, or saved memories found to audit yet.
                         </p>
                       );
                     }
