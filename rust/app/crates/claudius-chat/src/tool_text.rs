@@ -711,9 +711,62 @@ pub fn tokenize_json_pretty(pretty: &str) -> Vec<(String, JsonTokenType)> {
     out
 }
 
-/// `tokenizeJsonValue(value)`: `JSON.stringify(value, null, 2)`, tokenized.
+/// `PRETTY_JSON_MAX_DEPTH` (`json-syntax.ts` 75): past this nesting a
+/// value isn't pretty-printed.
+pub const PRETTY_JSON_MAX_DEPTH: usize = 64;
+/// `PRETTY_JSON_MAX_CHARS` (`json-syntax.ts` 76): nor past this compact
+/// length, in UTF-16 units.
+pub const PRETTY_JSON_MAX_CHARS: usize = 200_000;
+
+/// `jsonDepth(compact)` (`json-syntax.ts` 79-95): the deepest `{` / `[`
+/// nesting of compact JSON, skipping string contents. Every unit it tests
+/// is ASCII, and the one a backslash skips is too, so bytes do.
+fn json_depth(compact: &str) -> usize {
+    let b = compact.as_bytes();
+    let (mut depth, mut max) = (0usize, 0usize);
+    let mut in_string = false;
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if in_string {
+            if c == b'\\' {
+                i += 1;
+            } else if c == b'"' {
+                in_string = false;
+            }
+        } else if c == b'"' {
+            in_string = true;
+        } else if c == b'{' || c == b'[' {
+            depth += 1;
+            max = max.max(depth);
+        } else if c == b'}' || c == b']' {
+            depth = depth.saturating_sub(1);
+        }
+        i += 1;
+    }
+    max
+}
+
+/// `safePrettyJson(value)` (`json-syntax.ts` 101-111):
+/// `JSON.stringify(value, null, 2)`, except a value nested deeper than 64
+/// levels or longer than 200 000 units compact stays compact (CC 2.1.334:
+/// pretty output grows with depth squared and froze the transcript). A
+/// `Value` always serializes, so the TS's `String(value)` fallback can't
+/// happen here.
+pub fn safe_pretty_json(value: &Value) -> String {
+    let compact = js_string::stringify(value);
+    if js_string::len16(&compact) > PRETTY_JSON_MAX_CHARS
+        || json_depth(&compact) > PRETTY_JSON_MAX_DEPTH
+    {
+        return compact;
+    }
+    js_string::stringify_pretty(value)
+}
+
+/// `tokenizeJsonValue(value)` (`json-syntax.ts` 114): [`safe_pretty_json`],
+/// tokenized.
 pub fn tokenize_json_value(value: &Value) -> Vec<(String, JsonTokenType)> {
-    tokenize_json_pretty(&js_string::stringify_pretty(value))
+    tokenize_json_pretty(&safe_pretty_json(value))
 }
 
 /// `canonicalModelId(raw)` (`lib/shared/advisor.ts`): `claude-<family>-<major>[-<minor>]`

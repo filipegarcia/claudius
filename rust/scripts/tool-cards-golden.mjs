@@ -366,7 +366,20 @@ const JSON_VALUES = [
   [1, "two", null, false, { three: 3 }],
   { file_path: "/a/b.ts", offset: 125, limit: 40, nested: { deep: [true, null], "key with \"quotes\"": "v" } },
   { "": "", "-1": -1, "1e3": 1e3, 10: "ten", 2: "two" },
+  // CC 2.1.334 (`safePrettyJson`): past 64 levels the dump stays compact;
+  // brackets in a string (after an escaped quote too) don't count.
+  nest(64, 0, (v) => [v]),
+  nest(65, 0, (v) => [v]),
+  nest(65, "x", (v) => ({ k: v })),
+  [nest(64, 0, (v) => [v])],
+  nest(63, { s: '\\"' + "[".repeat(10) + "{" }, (v) => [v]),
+  nest(64, { s: "]" }, (v) => [v]),
 ];
+function nest(levels, leaf, wrap) {
+  let v = leaf;
+  for (let i = 0; i < levels; i++) v = wrap(v);
+  return v;
+}
 record("tokenizeJsonValue", tokenizeJsonValue, one(JSON_VALUES));
 record(
   "tokenizeJsonPretty",

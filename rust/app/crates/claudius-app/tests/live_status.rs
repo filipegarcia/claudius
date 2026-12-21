@@ -227,7 +227,9 @@ fn the_status_line_runs_over_the_in_process_engine() {
     settle(cx);
     assert_eq!(
         mode_said(cx).as_deref(),
-        Some("Permission mode: Accept edits \u{2014} Auto-approve file edits, prompt for the rest")
+        Some(
+            "Permission mode: Accept edits \u{2014} Auto-approve file edits, deletes and moves; prompt for the rest"
+        )
     );
 
     // U22g3: Shift+Tab cycles the mode through claudius-status and

@@ -3809,7 +3809,7 @@
    },
    {
     "in": "D:\\repo\\_build",
-    "out": "D:\\repo\\\\_build"
+    "out": "D:\\repo\\\\\\_build"
    },
    {
     "in": "%APPDATA%\\.x",
@@ -3845,7 +3845,7 @@
    },
    {
     "in": ".\\_x",
-    "out": ".\\\\_x"
+    "out": ".\\\\\\_x"
    },
    {
     "in": "..\\.x",
@@ -3865,7 +3865,7 @@
    },
    {
     "in": "(C:\\a\\_b)",
-    "out": "(C:\\a\\\\_b)"
+    "out": "(C:\\a\\\\\\_b)"
    },
    {
     "in": "[C:\\a\\-b]",
@@ -3965,7 +3965,7 @@
    },
    {
     "in": "C:\\caf\u00e9\\_x",
-    "out": "C:\\caf\u00e9\\\\_x"
+    "out": "C:\\caf\u00e9\\\\\\_x"
    },
    {
     "in": "a\u00a0C:\\a\\.b",
@@ -3990,6 +3990,66 @@
    {
     "in": "C:\\a\\$\\.b",
     "out": "C:\\a\\\\$\\\\.b"
+   },
+   {
+    "in": "See C:\\repo\\src\\__tests__\\a.ts here.",
+    "out": "See C:\\repo\\src\\\\\\_\\_tests__\\a.ts here."
+   },
+   {
+    "in": "C:\\proj\\pkg\\__init__.py",
+    "out": "C:\\proj\\pkg\\\\\\_\\_init__.py"
+   },
+   {
+    "in": "C:\\a\\__tests__\\__snapshots__\\x.snap",
+    "out": "C:\\a\\\\\\_\\_tests__\\\\\\_\\_snapshots__\\x.snap"
+   },
+   {
+    "in": "C:\\a\\___x",
+    "out": "C:\\a\\\\\\_\\_\\_x"
+   },
+   {
+    "in": "C:\\a\\_*x",
+    "out": "C:\\a\\\\\\_*x"
+   },
+   {
+    "in": "C:\\a\\__",
+    "out": "C:\\a\\\\\\_\\_"
+   },
+   {
+    "in": "C:\\a\\_\\_x",
+    "out": "C:\\a\\\\\\_\\\\\\_x"
+   },
+   {
+    "in": "see *D:\\repo\\_* now",
+    "out": "see *D:\\repo\\\\\\_* now"
+   },
+   {
+    "in": "see **D:\\out\\_** now",
+    "out": "see **D:\\out\\\\\\_** now"
+   },
+   {
+    "in": "src\\__tests__\\x",
+    "out": "src\\__tests__\\x"
+   },
+   {
+    "in": "> C:\\a\\__x",
+    "out": "> C:\\a\\__x"
+   },
+   {
+    "in": "this is __bold__ text",
+    "out": "this is __bold__ text"
+   },
+   {
+    "in": "snake\\_case",
+    "out": "snake\\_case"
+   },
+   {
+    "in": "a__b__c",
+    "out": "a__b__c"
+   },
+   {
+    "in": "\\_\\_init\\_\\_",
+    "out": "\\_\\_init\\_\\_"
    },
    {
     "in": "\"\\)",
@@ -5013,11 +5073,27 @@
    },
    {
     "in": "C:\\_build",
-    "out": "C:\\\\_build"
+    "out": "C:\\\\\\_build"
    },
    {
     "in": "C:\\dir\\_build",
-    "out": "C:\\dir\\\\_build"
+    "out": "C:\\dir\\\\\\_build"
+   },
+   {
+    "in": "C:\\__tests__",
+    "out": "C:\\\\\\_\\_tests__"
+   },
+   {
+    "in": "C:\\dir\\__tests__",
+    "out": "C:\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "C:\\_*x",
+    "out": "C:\\\\\\_*x"
+   },
+   {
+    "in": "C:\\dir\\_*x",
+    "out": "C:\\dir\\\\\\_*x"
    },
    {
     "in": "C:\\-x",
@@ -5125,11 +5201,27 @@
    },
    {
     "in": "\\\\srv\\_build",
-    "out": "\\\\srv\\\\_build"
+    "out": "\\\\srv\\\\\\_build"
    },
    {
     "in": "\\\\srv\\dir\\_build",
-    "out": "\\\\srv\\dir\\\\_build"
+    "out": "\\\\srv\\dir\\\\\\_build"
+   },
+   {
+    "in": "\\\\srv\\__tests__",
+    "out": "\\\\srv\\\\\\_\\_tests__"
+   },
+   {
+    "in": "\\\\srv\\dir\\__tests__",
+    "out": "\\\\srv\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "\\\\srv\\_*x",
+    "out": "\\\\srv\\\\\\_*x"
+   },
+   {
+    "in": "\\\\srv\\dir\\_*x",
+    "out": "\\\\srv\\dir\\\\\\_*x"
    },
    {
     "in": "\\\\srv\\-x",
@@ -5237,11 +5329,27 @@
    },
    {
     "in": "%APPDATA%\\_build",
-    "out": "%APPDATA%\\\\_build"
+    "out": "%APPDATA%\\\\\\_build"
    },
    {
     "in": "%APPDATA%\\dir\\_build",
-    "out": "%APPDATA%\\dir\\\\_build"
+    "out": "%APPDATA%\\dir\\\\\\_build"
+   },
+   {
+    "in": "%APPDATA%\\__tests__",
+    "out": "%APPDATA%\\\\\\_\\_tests__"
+   },
+   {
+    "in": "%APPDATA%\\dir\\__tests__",
+    "out": "%APPDATA%\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "%APPDATA%\\_*x",
+    "out": "%APPDATA%\\\\\\_*x"
+   },
+   {
+    "in": "%APPDATA%\\dir\\_*x",
+    "out": "%APPDATA%\\dir\\\\\\_*x"
    },
    {
     "in": "%APPDATA%\\-x",
@@ -5349,11 +5457,27 @@
    },
    {
     "in": "~\\_build",
-    "out": "~\\\\_build"
+    "out": "~\\\\\\_build"
    },
    {
     "in": "~\\dir\\_build",
-    "out": "~\\dir\\\\_build"
+    "out": "~\\dir\\\\\\_build"
+   },
+   {
+    "in": "~\\__tests__",
+    "out": "~\\\\\\_\\_tests__"
+   },
+   {
+    "in": "~\\dir\\__tests__",
+    "out": "~\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "~\\_*x",
+    "out": "~\\\\\\_*x"
+   },
+   {
+    "in": "~\\dir\\_*x",
+    "out": "~\\dir\\\\\\_*x"
    },
    {
     "in": "~\\-x",
@@ -5461,11 +5585,27 @@
    },
    {
     "in": ".\\_build",
-    "out": ".\\\\_build"
+    "out": ".\\\\\\_build"
    },
    {
     "in": ".\\dir\\_build",
-    "out": ".\\dir\\\\_build"
+    "out": ".\\dir\\\\\\_build"
+   },
+   {
+    "in": ".\\__tests__",
+    "out": ".\\\\\\_\\_tests__"
+   },
+   {
+    "in": ".\\dir\\__tests__",
+    "out": ".\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": ".\\_*x",
+    "out": ".\\\\\\_*x"
+   },
+   {
+    "in": ".\\dir\\_*x",
+    "out": ".\\dir\\\\\\_*x"
    },
    {
     "in": ".\\-x",
@@ -5573,11 +5713,27 @@
    },
    {
     "in": "..\\_build",
-    "out": "..\\\\_build"
+    "out": "..\\\\\\_build"
    },
    {
     "in": "..\\dir\\_build",
-    "out": "..\\dir\\\\_build"
+    "out": "..\\dir\\\\\\_build"
+   },
+   {
+    "in": "..\\__tests__",
+    "out": "..\\\\\\_\\_tests__"
+   },
+   {
+    "in": "..\\dir\\__tests__",
+    "out": "..\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "..\\_*x",
+    "out": "..\\\\\\_*x"
+   },
+   {
+    "in": "..\\dir\\_*x",
+    "out": "..\\dir\\\\\\_*x"
    },
    {
     "in": "..\\-x",
@@ -5692,6 +5848,22 @@
     "out": "...\\dir\\_build"
    },
    {
+    "in": "...\\__tests__",
+    "out": "...\\__tests__"
+   },
+   {
+    "in": "...\\dir\\__tests__",
+    "out": "...\\dir\\__tests__"
+   },
+   {
+    "in": "...\\_*x",
+    "out": "...\\_*x"
+   },
+   {
+    "in": "...\\dir\\_*x",
+    "out": "...\\dir\\_*x"
+   },
+   {
     "in": "...\\-x",
     "out": "...\\-x"
    },
@@ -5802,6 +5974,22 @@
    {
     "in": "C:/dir\\_build",
     "out": "C:/dir\\_build"
+   },
+   {
+    "in": "C:/__tests__",
+    "out": "C:/__tests__"
+   },
+   {
+    "in": "C:/dir\\__tests__",
+    "out": "C:/dir\\__tests__"
+   },
+   {
+    "in": "C:/_*x",
+    "out": "C:/_*x"
+   },
+   {
+    "in": "C:/dir\\_*x",
+    "out": "C:/dir\\_*x"
    },
    {
     "in": "C:/-x",
@@ -5916,6 +6104,22 @@
     "out": "x\\dir\\_build"
    },
    {
+    "in": "x\\__tests__",
+    "out": "x\\__tests__"
+   },
+   {
+    "in": "x\\dir\\__tests__",
+    "out": "x\\dir\\__tests__"
+   },
+   {
+    "in": "x\\_*x",
+    "out": "x\\_*x"
+   },
+   {
+    "in": "x\\dir\\_*x",
+    "out": "x\\dir\\_*x"
+   },
+   {
     "in": "x\\-x",
     "out": "x\\-x"
    },
@@ -6021,11 +6225,27 @@
    },
    {
     "in": "*C:\\_build",
-    "out": "*C:\\\\_build"
+    "out": "*C:\\\\\\_build"
    },
    {
     "in": "*C:\\dir\\_build",
-    "out": "*C:\\dir\\\\_build"
+    "out": "*C:\\dir\\\\\\_build"
+   },
+   {
+    "in": "*C:\\__tests__",
+    "out": "*C:\\\\\\_\\_tests__"
+   },
+   {
+    "in": "*C:\\dir\\__tests__",
+    "out": "*C:\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "*C:\\_*x",
+    "out": "*C:\\\\\\_*x"
+   },
+   {
+    "in": "*C:\\dir\\_*x",
+    "out": "*C:\\dir\\\\\\_*x"
    },
    {
     "in": "*C:\\-x",
@@ -6133,11 +6353,27 @@
    },
    {
     "in": "*\\\\srv\\_build",
-    "out": "*\\\\srv\\\\_build"
+    "out": "*\\\\srv\\\\\\_build"
    },
    {
     "in": "*\\\\srv\\dir\\_build",
-    "out": "*\\\\srv\\dir\\\\_build"
+    "out": "*\\\\srv\\dir\\\\\\_build"
+   },
+   {
+    "in": "*\\\\srv\\__tests__",
+    "out": "*\\\\srv\\\\\\_\\_tests__"
+   },
+   {
+    "in": "*\\\\srv\\dir\\__tests__",
+    "out": "*\\\\srv\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "*\\\\srv\\_*x",
+    "out": "*\\\\srv\\\\\\_*x"
+   },
+   {
+    "in": "*\\\\srv\\dir\\_*x",
+    "out": "*\\\\srv\\dir\\\\\\_*x"
    },
    {
     "in": "*\\\\srv\\-x",
@@ -6245,11 +6481,27 @@
    },
    {
     "in": "*%APPDATA%\\_build",
-    "out": "*%APPDATA%\\\\_build"
+    "out": "*%APPDATA%\\\\\\_build"
    },
    {
     "in": "*%APPDATA%\\dir\\_build",
-    "out": "*%APPDATA%\\dir\\\\_build"
+    "out": "*%APPDATA%\\dir\\\\\\_build"
+   },
+   {
+    "in": "*%APPDATA%\\__tests__",
+    "out": "*%APPDATA%\\\\\\_\\_tests__"
+   },
+   {
+    "in": "*%APPDATA%\\dir\\__tests__",
+    "out": "*%APPDATA%\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "*%APPDATA%\\_*x",
+    "out": "*%APPDATA%\\\\\\_*x"
+   },
+   {
+    "in": "*%APPDATA%\\dir\\_*x",
+    "out": "*%APPDATA%\\dir\\\\\\_*x"
    },
    {
     "in": "*%APPDATA%\\-x",
@@ -6357,11 +6609,27 @@
    },
    {
     "in": "*~\\_build",
-    "out": "*~\\\\_build"
+    "out": "*~\\\\\\_build"
    },
    {
     "in": "*~\\dir\\_build",
-    "out": "*~\\dir\\\\_build"
+    "out": "*~\\dir\\\\\\_build"
+   },
+   {
+    "in": "*~\\__tests__",
+    "out": "*~\\\\\\_\\_tests__"
+   },
+   {
+    "in": "*~\\dir\\__tests__",
+    "out": "*~\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "*~\\_*x",
+    "out": "*~\\\\\\_*x"
+   },
+   {
+    "in": "*~\\dir\\_*x",
+    "out": "*~\\dir\\\\\\_*x"
    },
    {
     "in": "*~\\-x",
@@ -6469,11 +6737,27 @@
    },
    {
     "in": "*.\\_build",
-    "out": "*.\\\\_build"
+    "out": "*.\\\\\\_build"
    },
    {
     "in": "*.\\dir\\_build",
-    "out": "*.\\dir\\\\_build"
+    "out": "*.\\dir\\\\\\_build"
+   },
+   {
+    "in": "*.\\__tests__",
+    "out": "*.\\\\\\_\\_tests__"
+   },
+   {
+    "in": "*.\\dir\\__tests__",
+    "out": "*.\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "*.\\_*x",
+    "out": "*.\\\\\\_*x"
+   },
+   {
+    "in": "*.\\dir\\_*x",
+    "out": "*.\\dir\\\\\\_*x"
    },
    {
     "in": "*.\\-x",
@@ -6581,11 +6865,27 @@
    },
    {
     "in": "*..\\_build",
-    "out": "*..\\\\_build"
+    "out": "*..\\\\\\_build"
    },
    {
     "in": "*..\\dir\\_build",
-    "out": "*..\\dir\\\\_build"
+    "out": "*..\\dir\\\\\\_build"
+   },
+   {
+    "in": "*..\\__tests__",
+    "out": "*..\\\\\\_\\_tests__"
+   },
+   {
+    "in": "*..\\dir\\__tests__",
+    "out": "*..\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "*..\\_*x",
+    "out": "*..\\\\\\_*x"
+   },
+   {
+    "in": "*..\\dir\\_*x",
+    "out": "*..\\dir\\\\\\_*x"
    },
    {
     "in": "*..\\-x",
@@ -6700,6 +7000,22 @@
     "out": "*...\\dir\\_build"
    },
    {
+    "in": "*...\\__tests__",
+    "out": "*...\\__tests__"
+   },
+   {
+    "in": "*...\\dir\\__tests__",
+    "out": "*...\\dir\\__tests__"
+   },
+   {
+    "in": "*...\\_*x",
+    "out": "*...\\_*x"
+   },
+   {
+    "in": "*...\\dir\\_*x",
+    "out": "*...\\dir\\_*x"
+   },
+   {
     "in": "*...\\-x",
     "out": "*...\\-x"
    },
@@ -6810,6 +7126,22 @@
    {
     "in": "*C:/dir\\_build",
     "out": "*C:/dir\\_build"
+   },
+   {
+    "in": "*C:/__tests__",
+    "out": "*C:/__tests__"
+   },
+   {
+    "in": "*C:/dir\\__tests__",
+    "out": "*C:/dir\\__tests__"
+   },
+   {
+    "in": "*C:/_*x",
+    "out": "*C:/_*x"
+   },
+   {
+    "in": "*C:/dir\\_*x",
+    "out": "*C:/dir\\_*x"
    },
    {
     "in": "*C:/-x",
@@ -6924,6 +7256,22 @@
     "out": "*x\\dir\\_build"
    },
    {
+    "in": "*x\\__tests__",
+    "out": "*x\\__tests__"
+   },
+   {
+    "in": "*x\\dir\\__tests__",
+    "out": "*x\\dir\\__tests__"
+   },
+   {
+    "in": "*x\\_*x",
+    "out": "*x\\_*x"
+   },
+   {
+    "in": "*x\\dir\\_*x",
+    "out": "*x\\dir\\_*x"
+   },
+   {
     "in": "*x\\-x",
     "out": "*x\\-x"
    },
@@ -7029,11 +7377,27 @@
    },
    {
     "in": "(\"C:\\_build",
-    "out": "(\"C:\\\\_build"
+    "out": "(\"C:\\\\\\_build"
    },
    {
     "in": "(\"C:\\dir\\_build",
-    "out": "(\"C:\\dir\\\\_build"
+    "out": "(\"C:\\dir\\\\\\_build"
+   },
+   {
+    "in": "(\"C:\\__tests__",
+    "out": "(\"C:\\\\\\_\\_tests__"
+   },
+   {
+    "in": "(\"C:\\dir\\__tests__",
+    "out": "(\"C:\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "(\"C:\\_*x",
+    "out": "(\"C:\\\\\\_*x"
+   },
+   {
+    "in": "(\"C:\\dir\\_*x",
+    "out": "(\"C:\\dir\\\\\\_*x"
    },
    {
     "in": "(\"C:\\-x",
@@ -7141,11 +7505,27 @@
    },
    {
     "in": "(\"\\\\srv\\_build",
-    "out": "(\"\\\\srv\\\\_build"
+    "out": "(\"\\\\srv\\\\\\_build"
    },
    {
     "in": "(\"\\\\srv\\dir\\_build",
-    "out": "(\"\\\\srv\\dir\\\\_build"
+    "out": "(\"\\\\srv\\dir\\\\\\_build"
+   },
+   {
+    "in": "(\"\\\\srv\\__tests__",
+    "out": "(\"\\\\srv\\\\\\_\\_tests__"
+   },
+   {
+    "in": "(\"\\\\srv\\dir\\__tests__",
+    "out": "(\"\\\\srv\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "(\"\\\\srv\\_*x",
+    "out": "(\"\\\\srv\\\\\\_*x"
+   },
+   {
+    "in": "(\"\\\\srv\\dir\\_*x",
+    "out": "(\"\\\\srv\\dir\\\\\\_*x"
    },
    {
     "in": "(\"\\\\srv\\-x",
@@ -7253,11 +7633,27 @@
    },
    {
     "in": "(\"%APPDATA%\\_build",
-    "out": "(\"%APPDATA%\\\\_build"
+    "out": "(\"%APPDATA%\\\\\\_build"
    },
    {
     "in": "(\"%APPDATA%\\dir\\_build",
-    "out": "(\"%APPDATA%\\dir\\\\_build"
+    "out": "(\"%APPDATA%\\dir\\\\\\_build"
+   },
+   {
+    "in": "(\"%APPDATA%\\__tests__",
+    "out": "(\"%APPDATA%\\\\\\_\\_tests__"
+   },
+   {
+    "in": "(\"%APPDATA%\\dir\\__tests__",
+    "out": "(\"%APPDATA%\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "(\"%APPDATA%\\_*x",
+    "out": "(\"%APPDATA%\\\\\\_*x"
+   },
+   {
+    "in": "(\"%APPDATA%\\dir\\_*x",
+    "out": "(\"%APPDATA%\\dir\\\\\\_*x"
    },
    {
     "in": "(\"%APPDATA%\\-x",
@@ -7365,11 +7761,27 @@
    },
    {
     "in": "(\"~\\_build",
-    "out": "(\"~\\\\_build"
+    "out": "(\"~\\\\\\_build"
    },
    {
     "in": "(\"~\\dir\\_build",
-    "out": "(\"~\\dir\\\\_build"
+    "out": "(\"~\\dir\\\\\\_build"
+   },
+   {
+    "in": "(\"~\\__tests__",
+    "out": "(\"~\\\\\\_\\_tests__"
+   },
+   {
+    "in": "(\"~\\dir\\__tests__",
+    "out": "(\"~\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "(\"~\\_*x",
+    "out": "(\"~\\\\\\_*x"
+   },
+   {
+    "in": "(\"~\\dir\\_*x",
+    "out": "(\"~\\dir\\\\\\_*x"
    },
    {
     "in": "(\"~\\-x",
@@ -7477,11 +7889,27 @@
    },
    {
     "in": "(\".\\_build",
-    "out": "(\".\\\\_build"
+    "out": "(\".\\\\\\_build"
    },
    {
     "in": "(\".\\dir\\_build",
-    "out": "(\".\\dir\\\\_build"
+    "out": "(\".\\dir\\\\\\_build"
+   },
+   {
+    "in": "(\".\\__tests__",
+    "out": "(\".\\\\\\_\\_tests__"
+   },
+   {
+    "in": "(\".\\dir\\__tests__",
+    "out": "(\".\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "(\".\\_*x",
+    "out": "(\".\\\\\\_*x"
+   },
+   {
+    "in": "(\".\\dir\\_*x",
+    "out": "(\".\\dir\\\\\\_*x"
    },
    {
     "in": "(\".\\-x",
@@ -7589,11 +8017,27 @@
    },
    {
     "in": "(\"..\\_build",
-    "out": "(\"..\\\\_build"
+    "out": "(\"..\\\\\\_build"
    },
    {
     "in": "(\"..\\dir\\_build",
-    "out": "(\"..\\dir\\\\_build"
+    "out": "(\"..\\dir\\\\\\_build"
+   },
+   {
+    "in": "(\"..\\__tests__",
+    "out": "(\"..\\\\\\_\\_tests__"
+   },
+   {
+    "in": "(\"..\\dir\\__tests__",
+    "out": "(\"..\\dir\\\\\\_\\_tests__"
+   },
+   {
+    "in": "(\"..\\_*x",
+    "out": "(\"..\\\\\\_*x"
+   },
+   {
+    "in": "(\"..\\dir\\_*x",
+    "out": "(\"..\\dir\\\\\\_*x"
    },
    {
     "in": "(\"..\\-x",
@@ -7708,6 +8152,22 @@
     "out": "(\"...\\dir\\_build"
    },
    {
+    "in": "(\"...\\__tests__",
+    "out": "(\"...\\__tests__"
+   },
+   {
+    "in": "(\"...\\dir\\__tests__",
+    "out": "(\"...\\dir\\__tests__"
+   },
+   {
+    "in": "(\"...\\_*x",
+    "out": "(\"...\\_*x"
+   },
+   {
+    "in": "(\"...\\dir\\_*x",
+    "out": "(\"...\\dir\\_*x"
+   },
+   {
     "in": "(\"...\\-x",
     "out": "(\"...\\-x"
    },
@@ -7818,6 +8278,22 @@
    {
     "in": "(\"C:/dir\\_build",
     "out": "(\"C:/dir\\_build"
+   },
+   {
+    "in": "(\"C:/__tests__",
+    "out": "(\"C:/__tests__"
+   },
+   {
+    "in": "(\"C:/dir\\__tests__",
+    "out": "(\"C:/dir\\__tests__"
+   },
+   {
+    "in": "(\"C:/_*x",
+    "out": "(\"C:/_*x"
+   },
+   {
+    "in": "(\"C:/dir\\_*x",
+    "out": "(\"C:/dir\\_*x"
    },
    {
     "in": "(\"C:/-x",
@@ -7932,6 +8408,22 @@
     "out": "(\"x\\dir\\_build"
    },
    {
+    "in": "(\"x\\__tests__",
+    "out": "(\"x\\__tests__"
+   },
+   {
+    "in": "(\"x\\dir\\__tests__",
+    "out": "(\"x\\dir\\__tests__"
+   },
+   {
+    "in": "(\"x\\_*x",
+    "out": "(\"x\\_*x"
+   },
+   {
+    "in": "(\"x\\dir\\_*x",
+    "out": "(\"x\\dir\\_*x"
+   },
+   {
     "in": "(\"x\\-x",
     "out": "(\"x\\-x"
    },
@@ -8043,7 +8535,7 @@
    },
    {
     "in": "src/**/*.ts in C:\\repo\\_build",
-    "out": "src/\\*\\*/\\*.ts in C:\\repo\\\\_build"
+    "out": "src/\\*\\*/\\*.ts in C:\\repo\\\\\\_build"
    },
    {
     "in": "\\*not*\\* 2*3",
@@ -8679,7 +9171,7 @@
    },
    {
     "in": "D:\\repo\\_build",
-    "out": "D:\\repo\\\\_build"
+    "out": "D:\\repo\\\\\\_build"
    },
    {
     "in": "%APPDATA%\\.x",
@@ -8715,7 +9207,7 @@
    },
    {
     "in": ".\\_x",
-    "out": ".\\\\_x"
+    "out": ".\\\\\\_x"
    },
    {
     "in": "..\\.x",
@@ -8735,7 +9227,7 @@
    },
    {
     "in": "(C:\\a\\_b)",
-    "out": "(C:\\a\\\\_b)"
+    "out": "(C:\\a\\\\\\_b)"
    },
    {
     "in": "[C:\\a\\-b]",
@@ -8835,7 +9327,7 @@
    },
    {
     "in": "C:\\caf\u00e9\\_x",
-    "out": "C:\\caf\u00e9\\\\_x"
+    "out": "C:\\caf\u00e9\\\\\\_x"
    },
    {
     "in": "a\u00a0C:\\a\\.b",
@@ -8860,6 +9352,66 @@
    {
     "in": "C:\\a\\$\\.b",
     "out": "C:\\a\\\\$\\\\.b"
+   },
+   {
+    "in": "See C:\\repo\\src\\__tests__\\a.ts here.",
+    "out": "See C:\\repo\\src\\\\\\_\\_tests__\\a.ts here."
+   },
+   {
+    "in": "C:\\proj\\pkg\\__init__.py",
+    "out": "C:\\proj\\pkg\\\\\\_\\_init__.py"
+   },
+   {
+    "in": "C:\\a\\__tests__\\__snapshots__\\x.snap",
+    "out": "C:\\a\\\\\\_\\_tests__\\\\\\_\\_snapshots__\\x.snap"
+   },
+   {
+    "in": "C:\\a\\___x",
+    "out": "C:\\a\\\\\\_\\_\\_x"
+   },
+   {
+    "in": "C:\\a\\_*x",
+    "out": "C:\\a\\\\\\_*x"
+   },
+   {
+    "in": "C:\\a\\__",
+    "out": "C:\\a\\\\\\_\\_"
+   },
+   {
+    "in": "C:\\a\\_\\_x",
+    "out": "C:\\a\\\\\\_\\\\\\_x"
+   },
+   {
+    "in": "see *D:\\repo\\_* now",
+    "out": "see *D:\\repo\\\\\\_* now"
+   },
+   {
+    "in": "see **D:\\out\\_** now",
+    "out": "see **D:\\out\\\\\\_** now"
+   },
+   {
+    "in": "src\\__tests__\\x",
+    "out": "src\\__tests__\\x"
+   },
+   {
+    "in": "> C:\\a\\__x",
+    "out": "> C:\\a\\__x"
+   },
+   {
+    "in": "this is __bold__ text",
+    "out": "this is __bold__ text"
+   },
+   {
+    "in": "snake\\_case",
+    "out": "snake\\_case"
+   },
+   {
+    "in": "a__b__c",
+    "out": "a__b__c"
+   },
+   {
+    "in": "\\_\\_init\\_\\_",
+    "out": "\\_\\_init\\_\\_"
    }
   ],
   "markdownNesting": [

@@ -456,6 +456,25 @@ pub fn build_elicitation_content(
                 }
                 continue;
             }
+            FieldKind::Enum { options, .. } => {
+                // CC 2.1.334: the pick is compared with the option values
+                // exactly as the server sent them, untrimmed, so an option
+                // whose value has surrounding whitespace can be accepted.
+                let picked = match v {
+                    Some(FieldValue::Text(s)) => s.as_str(),
+                    _ => "",
+                };
+                if picked.is_empty() {
+                    if f.required {
+                        errors.insert(key, json!("Required"));
+                    }
+                } else if options.iter().any(|o| o.value == picked) {
+                    content.insert(key, json!(picked));
+                } else {
+                    errors.insert(key, json!("Pick an option"));
+                }
+                continue;
+            }
             _ => {}
         }
         let text = match v {
@@ -488,13 +507,6 @@ pub fn build_elicitation_content(
                     content.insert(key, claudius_core::js_num(x));
                 }
             }
-            FieldKind::Enum { options, .. } => {
-                if options.iter().any(|o| o.value == text) {
-                    content.insert(key, json!(text));
-                } else {
-                    errors.insert(key, json!("Pick an option"));
-                }
-            }
             FieldKind::String {
                 min_length,
                 max_length,
@@ -509,7 +521,9 @@ pub fn build_elicitation_content(
                     content.insert(key, json!(slice16(text, MAX_VALUE_CHARS)));
                 }
             }
-            FieldKind::Boolean { .. } | FieldKind::MultiEnum { .. } => unreachable!(),
+            FieldKind::Boolean { .. } | FieldKind::MultiEnum { .. } | FieldKind::Enum { .. } => {
+                unreachable!()
+            }
         }
     }
     if errors.is_empty() {
@@ -923,6 +937,32 @@ mod tests {
             ),
             r#"err {"m":"Pick at least one"}"#
         );
+    }
+
+    #[test]
+    fn enum_picks_match_the_option_values_untrimmed() {
+        // CC 2.1.334: an option whose value has surrounding whitespace is a
+        // valid pick as sent, and a padded pick of a plain value is not.
+        let schema = json!({ "properties": {
+            "p": { "enum": [" pad ", "low"] }
+        }, "required": ["p"] });
+        assert_eq!(
+            build(schema.clone(), json!({ "p": " pad " })),
+            r#"ok {"p":" pad "}"#
+        );
+        assert_eq!(
+            build(schema.clone(), json!({ "p": "pad" })),
+            r#"err {"p":"Pick an option"}"#
+        );
+        assert_eq!(
+            build(schema.clone(), json!({ "p": " low " })),
+            r#"err {"p":"Pick an option"}"#
+        );
+        assert_eq!(
+            build(schema.clone(), json!({ "p": "   " })),
+            r#"err {"p":"Pick an option"}"#
+        );
+        assert_eq!(build(schema, json!({ "p": "" })), r#"err {"p":"Required"}"#);
     }
 
     #[test]

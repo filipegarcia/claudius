@@ -513,13 +513,14 @@ pub struct ResourceLinkRow {
     pub title: String,
 }
 
-/// `SCHEDULE_ACTION_LABELS[action] ?? action`.
+/// `SCHEDULE_ACTION_LABELS[action] ?? action`. CC 2.1.332: the engine's copy
+/// for this tool says "cloud scheduled task", no longer "routine".
 pub fn schedule_action_label(action: &str) -> String {
     match action {
-        "list" => "List routines",
-        "get" => "Get routine",
-        "create" => "Create routine",
-        "update" => "Update routine",
+        "list" => "List cloud scheduled tasks",
+        "get" => "Get cloud scheduled task",
+        "create" => "Create cloud scheduled task",
+        "update" => "Update cloud scheduled task",
         "run" => "Run now",
         "create_webhook_trigger" => "Create webhook trigger",
         "list_runs" => "List runs",
@@ -1134,7 +1135,8 @@ fn call_body(
     } else if let Some(text) = feedback {
         CallMain::Feedback(md_text(opts, b, format!("{key}/feedback"), &text, false))
     } else {
-        let json = claudius_core::js_string::stringify_pretty(c.input);
+        // `safePrettyJson(restInput)` (CC 2.1.334).
+        let json = tool_text::safe_pretty_json(c.input);
         CallMain::Input {
             editor: target.as_ref().map(|t| {
                 let editor = ctx.editor();

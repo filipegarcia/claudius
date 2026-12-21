@@ -663,6 +663,7 @@
      },
      "out": {
       "errors": {
+       "pri": "Pick an option",
        "one": "Pick an option",
        "tags": "Pick at least 2",
        "alt": "Pick at least one"
@@ -700,9 +701,27 @@
      },
      "out": {
       "errors": {
-       "pri": "Pick an option",
        "tags": "Pick at least one",
        "alt": "Pick at least one"
+      }
+     }
+    },
+    {
+     "values": {
+      "pri": "   ",
+      "one": " a ",
+      "tags": [
+       "bug",
+       "ui"
+      ],
+      "alt": [
+       "x"
+      ]
+     },
+     "out": {
+      "errors": {
+       "pri": "Pick an option",
+       "one": "Pick an option"
       }
      }
     }
@@ -4794,7 +4813,7 @@
     "previewNone": false,
     "previewText": null,
     "previewHtml": false,
-    "hint": "Pick an option to answer",
+    "hint": "Pick an option, or type your own answer",
     "prev": null,
     "next": {
      "disabled": true
@@ -5544,7 +5563,7 @@
     "previewNone": false,
     "previewText": null,
     "previewHtml": true,
-    "hint": "Pick an option to answer",
+    "hint": "Pick an option, or type your own answer",
     "prev": null,
     "next": null,
     "submit": {
@@ -5771,7 +5790,7 @@
     "previewNone": false,
     "previewText": null,
     "previewHtml": true,
-    "hint": "Pick an option to answer",
+    "hint": "Pick an option, or type your own answer",
     "prev": null,
     "next": null,
     "submit": {
@@ -5841,7 +5860,7 @@
     "previewNone": true,
     "previewText": null,
     "previewHtml": false,
-    "hint": "Pick an option to answer",
+    "hint": "Pick an option, or type your own answer",
     "prev": null,
     "next": null,
     "submit": {

@@ -332,6 +332,44 @@ fn json_tokens_keep_unrecognized_text_as_punctuation() {
     assert!(t.iter().all(|(_, k)| *k == JsonTokenType::Punct));
 }
 
+/// `levels` nested arrays around `0`.
+fn nested(levels: usize) -> Value {
+    (0..levels).fold(json!(0), |v, _| json!([v]))
+}
+
+#[test]
+fn deep_or_huge_json_stays_compact() {
+    // CC 2.1.334: 64 levels still pretty-print, 65 don't.
+    assert_eq!(
+        safe_pretty_json(&nested(64)),
+        js_string::stringify_pretty(&nested(64))
+    );
+    assert_eq!(
+        safe_pretty_json(&nested(65)),
+        js_string::stringify(&nested(65))
+    );
+    // Brackets inside strings (and an escaped quote) don't count.
+    let quoted = json!({ "s": format!("\\\"{}", "[".repeat(100)) });
+    assert!(safe_pretty_json(&quoted).contains('\n'));
+    // The cap is 200 000 compact UTF-16 units: `{"k":"` and `"}` are 8, an
+    // `é` one (two bytes), an emoji two (one char).
+    let at = json!({ "k": "\u{e9}".repeat(PRETTY_JSON_MAX_CHARS - 8) });
+    assert_eq!(
+        js_string::len16(&js_string::stringify(&at)),
+        PRETTY_JSON_MAX_CHARS
+    );
+    assert!(safe_pretty_json(&at).contains('\n'));
+    let past = json!({ "k": "\u{1F600}".repeat(PRETTY_JSON_MAX_CHARS / 2) });
+    assert_eq!(js_string::stringify(&past).chars().count(), 100_008);
+    assert_eq!(safe_pretty_json(&past), js_string::stringify(&past));
+    // The tokens follow the compact text.
+    let joined: String = tokenize_json_value(&nested(65))
+        .iter()
+        .map(|(s, _)| s.as_str())
+        .collect();
+    assert_eq!(joined, js_string::stringify(&nested(65)));
+}
+
 #[test]
 fn a_model_id_canonicalizes_from_anywhere_in_it() {
     assert_eq!(

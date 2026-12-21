@@ -4,7 +4,8 @@
 //! - `lib/shared/user-asterisks.ts` as [`keep_literal_asterisks`] (the
 //!   user's own prompt keeps `2*3*4` and `src/**/*.ts` as typed);
 //! - `lib/shared/lone-backslash.ts` as [`preserve_lone_backslashes`] (a lone
-//!   `\` in `"\"` / `(\)` and a Windows path's `\.claude` stay visible);
+//!   `\` in `"\"` / `(\)` and a Windows path's `\.claude` / `\__tests__`
+//!   stay visible);
 //! - `lib/shared/markdown-nesting.ts` as [`is_markdown_too_deep`] (past 64
 //!   levels of lists or quotes the text shows as plain text);
 //! - `lib/shared/compact-summary-tools.ts` as
@@ -46,6 +47,7 @@ fn js_trim(s: &str) -> &str {
 const BACKTICK: u16 = b'`' as u16;
 const BACKSLASH: u16 = b'\\' as u16;
 const STAR: u16 = b'*' as u16;
+const UNDERSCORE: u16 = b'_' as u16;
 const NEWLINE: u16 = b'\n' as u16;
 
 /// The code unit as an ASCII byte, if it is one.
@@ -403,7 +405,7 @@ fn is_unsafe_spot(text: &[u16], i: usize) -> bool {
     false
 }
 
-/// `PATH_SEGMENT_LEADS` (`lone-backslash.ts` 93): what a folder name after
+/// `PATH_SEGMENT_LEADS` (`lone-backslash.ts` 96): what a folder name after
 /// a kept separator can start with.
 fn is_path_segment_lead(u: u16) -> bool {
     matches!(
@@ -412,7 +414,7 @@ fn is_path_segment_lead(u: u16) -> bool {
     )
 }
 
-/// `WINDOWS_PATH_START.test(token)` (`lone-backslash.ts` 94):
+/// `WINDOWS_PATH_START.test(token)` (`lone-backslash.ts` 97):
 /// `/^[*_("'[<]*(?:[A-Za-z]:\\|\\\\[^\\\s]|%[A-Za-z_][A-Za-z0-9_()]*%\\|~\\|\.{1,2}\\)/`.
 /// The leading class can't start any alternative, so it is skipped
 /// greedily with no backtracking.
@@ -443,7 +445,7 @@ fn is_windows_path_start(tok: &[u16]) -> bool {
     drive || unc || var || home || dots
 }
 
-/// `isWindowsPathSeparator` (`lone-backslash.ts` 96-104): the backslash at
+/// `isWindowsPathSeparator` (`lone-backslash.ts` 99-107): the backslash at
 /// `i` separates a Windows path's folders and the next folder starts with
 /// punctuation (`C:\Users\me\.claude`).
 fn is_windows_path_separator(text: &[u16], i: usize) -> bool {
@@ -468,7 +470,7 @@ fn is_ascii_punct(u: u16) -> bool {
     ascii(Some(&u)).is_some_and(|b| b.is_ascii_punctuation())
 }
 
-/// `preserveInProse` (`lone-backslash.ts` 106-154).
+/// `preserveInProse` (`lone-backslash.ts` 109-169).
 fn preserve_in_prose(prose: &str) -> String {
     let text: Vec<u16> = prose.encode_utf16().collect();
     let n = text.len();
@@ -503,6 +505,15 @@ fn preserve_in_prose(prose: &str) -> String {
                 // A Windows path separator before `.claude` / `_build`.
                 out.extend_from_slice(&[BACKSLASH, BACKSLASH]);
                 i += 1;
+                // CC 2.1.334: with the separator literal, a folder like
+                // `__tests__` would open strong emphasis, so its leading `_`
+                // run is escaped too. Only `_`: `*` can't be in a Windows
+                // file name, so it is always the author's markdown.
+                while text.get(i) == Some(&UNDERSCORE) {
+                    out.extend_from_slice(&[BACKSLASH, UNDERSCORE]);
+                    i += 1;
+                    after_plain = i;
+                }
                 continue;
             }
             // Any other escape stays a pair.
@@ -522,7 +533,7 @@ fn preserve_in_prose(prose: &str) -> String {
     String::from_utf16_lossy(&out)
 }
 
-/// `preserveLoneBackslashes` (`lone-backslash.ts` 161-164): doubles every
+/// `preserveLoneBackslashes` (`lone-backslash.ts` 176-179): doubles every
 /// lone backslash between an opener and its closer, and a Windows path's
 /// separator before a folder starting with punctuation, so CommonMark shows
 /// it instead of reading an escape. The input as it is when it has no `\`.

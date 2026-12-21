@@ -325,6 +325,22 @@ const backslashHand = [
   "%A%x" + BS + ".y",
   "C:" + BS + "a`x`" + BS + ".b",
   "C:" + BS + "a" + BS + "$" + BS + ".b",
+  // CC 2.1.334: a kept separator's leading `_` run is escaped, never `*`.
+  "See C:" + BS + "repo" + BS + "src" + BS + "__tests__" + BS + "a.ts here.",
+  "C:" + BS + "proj" + BS + "pkg" + BS + "__init__.py",
+  "C:" + BS + "a" + BS + "__tests__" + BS + "__snapshots__" + BS + "x.snap",
+  "C:" + BS + "a" + BS + "___x",
+  "C:" + BS + "a" + BS + "_*x",
+  "C:" + BS + "a" + BS + "__",
+  "C:" + BS + "a" + BS + "_" + BS + "_x",
+  "see *D:" + BS + "repo" + BS + "_* now",
+  "see **D:" + BS + "out" + BS + "_** now",
+  "src" + BS + "__tests__" + BS + "x",
+  "> C:" + BS + "a" + BS + "__x",
+  "this is __bold__ text",
+  "snake" + BS + "_case",
+  "a__b__c",
+  BS + "_" + BS + "_init" + BS + "_" + BS + "_",
 ];
 
 const backslashGen = [];
@@ -339,7 +355,7 @@ for (const pre of ["", "a", " ", "=", "]", BS, "> ", "    ", "`", "*"]) {
 }
 const leads = ["", "*", '("'];
 const starts = ["C:" + BS, BS + BS + "srv" + BS, "%APPDATA%" + BS, "~" + BS, "." + BS, ".." + BS, "..." + BS, "C:/", "x" + BS];
-const segs = [".claude", "_build", "-x", "$x", "#x", "@x", "~x", "!x", "+x", "&x", "%x", "=x", "?x", "a"];
+const segs = [".claude", "_build", "__tests__", "_*x", "-x", "$x", "#x", "@x", "~x", "!x", "+x", "&x", "%x", "=x", "?x", "a"];
 for (const l of leads) {
   for (const s of starts) {
     for (const g of segs) {

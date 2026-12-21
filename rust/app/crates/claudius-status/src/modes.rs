@@ -40,7 +40,9 @@ pub const MODE_META: [ModeMeta; 6] = [
     ModeMeta {
         mode: "acceptEdits",
         label: "Accept edits",
-        description: "Auto-approve file edits, prompt for the rest",
+        // CC 2.1.336: the engine also auto-approves mkdir / touch / rm /
+        // rmdir / mv / cp / sed in the working folders under this mode.
+        description: "Auto-approve file edits, deletes and moves; prompt for the rest",
         icon: "ShieldCheck",
         tone: Tone::Emerald400,
     },
@@ -220,7 +222,7 @@ mod tests {
         // ModeSelector.tsx:95 over PERMISSION_MODE_META (:12-49).
         assert_eq!(
             announcement(trigger_meta("acceptEdits")),
-            "Permission mode: Accept edits \u{2014} Auto-approve file edits, prompt for the rest"
+            "Permission mode: Accept edits \u{2014} Auto-approve file edits, deletes and moves; prompt for the rest"
         );
         assert_eq!(
             announcement(trigger_meta("plan")),

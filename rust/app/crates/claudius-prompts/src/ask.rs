@@ -620,7 +620,7 @@ impl AskForm {
                 } else if self.is_ready(self.active) {
                     "Pick the remaining answers".to_owned()
                 } else {
-                    "Pick an option to answer".to_owned()
+                    "Pick an option, or type your own answer".to_owned()
                 }
             }
             AskMode::Modal => {
@@ -943,7 +943,10 @@ mod tests {
     #[test]
     fn the_hints_follow_readiness() {
         let mut f = two();
-        assert_eq!(f.hint(AskMode::Inline, false), "Pick an option to answer");
+        assert_eq!(
+            f.hint(AskMode::Inline, false),
+            "Pick an option, or type your own answer"
+        );
         assert_eq!(
             f.hint(AskMode::Modal, true),
             "\u{2191}/\u{2193} navigate \u{00B7} 1\u{2013}4 select \u{00B7} Enter next \u{00B7} Esc hide"

@@ -2315,7 +2315,7 @@
      {
       "mode": "acceptEdits",
       "label": "Accept edits",
-      "description": "Auto-approve file edits, prompt for the rest",
+      "description": "Auto-approve file edits, deletes and moves; prompt for the rest",
       "icon": "ShieldCheck",
       "tone": "text-emerald-400"
      },

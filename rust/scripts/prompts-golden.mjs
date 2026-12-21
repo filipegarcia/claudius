@@ -291,6 +291,7 @@ const SCHEMAS = [
       { pri: " low ", one: "c", tags: ["bug"], alt: [] },
       { pri: "pad", tags: ["bug", "ui", "port"], alt: ["x", "y"] },
       { pri: " pad ", tags: ["nope"], alt: "x", empty: true },
+      { pri: "   ", one: " a ", tags: ["bug", "ui"], alt: ["x"] },
     ],
   },
   {
