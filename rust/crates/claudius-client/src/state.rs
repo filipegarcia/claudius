@@ -234,6 +234,17 @@ pub struct ChatState {
     pub my_tab_id: String,
     /// `defaultCwdRef` (U01k).
     pub default_cwd: Option<String>,
+    /// The workspace / customization this chat belongs to (`opts.context` /
+    /// `contextRef`, `4d2c5d62`). Scopes `/api/sessions/open-tabs` and sends
+    /// `workspaceId` on workspace creates when `cwd` is absent.
+    pub context: Option<crate::lifecycle::ChatContextRef>,
+    /// Split-view pane mount option (`opts.pane`, `a109c7bc`). Read once at
+    /// `mount()` and frozen for the life of the mount.
+    pub pane: Option<crate::lifecycle::PaneBoot>,
+    /// Whether an empty-URL boot resumes `/api/sessions/open-tabs`'s
+    /// `activeId` (`opts.restoreLastActive`, default `true`, `a109c7bc`).
+    /// Read once at `mount()` and frozen for the life of the mount.
+    pub restore_last_active: bool,
     pub session_id: Option<String>,
     pub ready: bool,
     pub transcript_path: Option<String>,
@@ -401,6 +412,13 @@ pub struct ChatState {
     pub pathname: Option<String>,
     /// The URL writer's pending `?session=` write (U01k).
     pub(crate) url_write: Option<crate::lifecycle::UrlWrite>,
+    /// Monotonic programmatic navigation-intent counter (`navIntentSeq()`,
+    /// `7840b6aa` / `265e4aca`).
+    pub nav_intent_seq: u64,
+    /// Frozen at `mount()` from `self.pane` (`paneBoot` lazy `useState`).
+    pub(crate) pane_boot: Option<crate::lifecycle::PaneBoot>,
+    /// Frozen at `mount()` from `self.restore_last_active`.
+    pub(crate) restore_last_active_boot: bool,
     /// The session the armed stream recovery rebinds (its closure's `id`).
     pub reconnect_session: String,
     /// `eventSourceRef.current`.
@@ -462,6 +480,9 @@ impl ChatState {
         Self {
             my_tab_id: my_tab_id.into(),
             default_cwd: None,
+            context: None,
+            pane: None,
+            restore_last_active: true,
             session_id: None,
             ready: false,
             transcript_path: None,
@@ -561,6 +582,9 @@ impl ChatState {
             page_load: 0.0,
             pathname: None,
             url_write: None,
+            nav_intent_seq: 0,
+            pane_boot: None,
+            restore_last_active_boot: true,
             reconnect_session: String::new(),
             event_source: None,
             streams: IndexMap::new(),

@@ -21,6 +21,13 @@ pub trait ClientEnv {
     fn session_storage(&mut self) -> Option<&mut dyn TabStorage> {
         None
     }
+    /// Monotonic navigation-intent counter (`navIntentSeq()` in
+    /// `lib/client/nav-intent.ts`). Hosts that share a router counter
+    /// across panes can override this; the default `0` defers to
+    /// [`ChatState::mark_navigating`](crate::state::ChatState::mark_navigating).
+    fn nav_intent_seq(&self) -> u64 {
+        0
+    }
 }
 
 /// Run `f` over the env's storage, or over one that throws on every call.

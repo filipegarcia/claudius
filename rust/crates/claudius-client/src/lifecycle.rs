@@ -65,6 +65,47 @@ pub struct Mount<'a> {
     pub page_load: f64,
 }
 
+/// Which context a chat surface belongs to (`lib/shared/chat-window-path.ts`
+/// / `lib/client/open-tabs-scope.ts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatContextKind {
+    Workspace,
+    Customization,
+}
+
+/// The workspace or customization a chat page is showing (`ChatContextRef` in
+/// `lib/client/open-tabs-scope.ts`, `4d2c5d62`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatContextRef {
+    pub kind: ChatContextKind,
+    pub id: String,
+}
+
+/// Split-view pane mount option (`opts.pane` in `useSession`, `a109c7bc`):
+/// boots straight into `session_id` (or a fresh session when `None`),
+/// ignores URL params and the boot guard, never writes `?session=`, and
+/// never broadcasts `claudius:session-bound`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaneBoot {
+    pub session_id: Option<String>,
+}
+
+/// `/api/sessions/open-tabs` scoped to `ctx` (`openTabsUrl` in
+/// `lib/client/open-tabs-scope.ts`, `4d2c5d62`). No context (or empty id)
+/// returns the unscoped URL.
+pub fn open_tabs_url(ctx: Option<&ChatContextRef>) -> String {
+    let Some(ctx) = ctx.filter(|c| !c.id.is_empty()) else {
+        return "/api/sessions/open-tabs".into();
+    };
+    let key = match ctx.kind {
+        ChatContextKind::Customization => "customizationId",
+        ChatContextKind::Workspace => "workspaceId",
+    };
+    let encoded =
+        claudius_core::js_string::encode_uri_component(&ctx.id).unwrap_or_else(|| ctx.id.clone());
+    format!("/api/sessions/open-tabs?{key}={encoded}")
+}
+
 /// A lifecycle fetch's continuation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LifeThen {
@@ -107,13 +148,15 @@ pub(crate) struct Created {
     id: String,
 }
 
-/// The URL writer's armed write: its timer, the session it reflects, and
-/// whether a navigation started since (`navigated`).
+/// The URL writer's armed write: its timer, the session it reflects,
+/// whether an anchor/Navigation-API navigation started since (`navigated`),
+/// and the `navIntentSeq` captured when the wait started.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UrlWrite {
     timer: crate::effect::TimerId,
     session: String,
     navigated: bool,
+    intent_seq_at_start: (u64, u64),
 }
 
 /// What the effects saw at the last commit.
@@ -195,22 +238,42 @@ fn set(pairs: &mut Vec<(String, String)>, key: &str, value: &str) {
     }
 }
 
-/// The routes the chat lives at: `/`, `/wks_<hex>` and
-/// `/customize/cust_<hex>/chat` (each with an optional trailing `/`).
-fn is_chat_root(path: &str) -> bool {
-    fn hex(s: &str) -> bool {
-        !s.is_empty() && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+fn is_lower_hex(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// `isChatWindowPath` (`lib/shared/chat-window-path.ts`, `a109c7bc`):
+/// `/wks_<hex>/chat/?` or `/customize/cust_<hex>/chat/window/?`.
+pub fn is_chat_window_path(path: &str) -> bool {
+    let trimmed = path.strip_suffix('/').unwrap_or(path);
+    if let Some(rest) = trimmed
+        .strip_prefix("/wks_")
+        .and_then(|r| r.strip_suffix("/chat"))
+    {
+        return is_lower_hex(rest);
     }
-    if path == "/" {
+    trimmed
+        .strip_prefix("/customize/cust_")
+        .and_then(|r| r.strip_suffix("/chat/window"))
+        .is_some_and(is_lower_hex)
+}
+
+/// `isSessionUrlPath` (`lib/shared/chat-window-path.ts`, `a109c7bc`):
+/// the routes whose page reflects its bound session as `?session=` —
+/// `/`, `/wks_<hex>/?`, `/customize/cust_<hex>/chat/?`, and the detached
+/// chat window paths ([`is_chat_window_path`]).
+pub fn is_session_url_path(path: &str) -> bool {
+    if path == "/" || is_chat_window_path(path) {
         return true;
     }
-    if let Some(id) = path.strip_prefix("/wks_") {
-        return hex(id.strip_suffix('/').unwrap_or(id));
+    let trimmed = path.strip_suffix('/').unwrap_or(path);
+    if let Some(id) = trimmed.strip_prefix("/wks_") {
+        return is_lower_hex(id);
     }
-    path.strip_prefix("/customize/cust_")
-        .map(|rest| rest.strip_suffix('/').unwrap_or(rest))
+    trimmed
+        .strip_prefix("/customize/cust_")
         .and_then(|rest| rest.strip_suffix("/chat"))
-        .is_some_and(hex)
+        .is_some_and(is_lower_hex)
 }
 
 /// `searchParams.get(key) || undefined`.
@@ -235,6 +298,9 @@ impl ChatState {
         let mut cx = Cx::new(env);
         self.location = m.href.to_owned();
         self.page_load = m.page_load;
+        // Frozen at mount (lazy `useState` in `use-session.ts`, `a109c7bc`).
+        self.pane_boot = self.pane.clone();
+        self.restore_last_active_boot = self.restore_last_active;
         self.committed = Some(Committed {
             session_id: self.session_id.clone(),
             pathname: self.pathname.clone(),
@@ -245,6 +311,16 @@ impl ChatState {
         self.boot(&mut cx);
         self.commit(&mut cx);
         cx.out
+    }
+
+    /// True when this hook instance is a split-view pane (`isPane` in
+    /// `use-session.ts`, frozen at `mount()`).
+    pub fn is_pane(&self) -> bool {
+        if self.committed.is_some() || self.unmounted {
+            self.pane_boot.is_some()
+        } else {
+            self.pane.is_some()
+        }
     }
 
     /// The unmount cleanups, in the hook's order: the badge seeds are
@@ -298,12 +374,26 @@ impl ChatState {
     }
 
     /// The user or the app started a navigation (an anchor click, a
-    /// Navigation API `navigate`, a `markNavigating()` push): a pending
-    /// `?session=` write is dropped.
+    /// Navigation API `navigate`): a pending `?session=` write is dropped.
     pub fn navigation_intent(&mut self) {
         if let Some(w) = &mut self.url_write {
             w.navigated = true;
         }
+    }
+
+    /// `markNavigating()` (`lib/client/nav-intent.ts`, `7840b6aa` /
+    /// `265e4aca`): bump the monotonic navigation-intent sequence before a
+    /// programmatic `router.push` / `router.replace` (e.g. a slash command
+    /// like `/usage` or `/rate-limit-options`), so any pending `?session=`
+    /// write armed before this call cancels when its 500 ms timer fires.
+    pub fn mark_navigating(&mut self) -> u64 {
+        self.nav_intent_seq = self.nav_intent_seq.wrapping_add(1);
+        self.nav_intent_seq
+    }
+
+    /// `navIntentSeq()` (`lib/client/nav-intent.ts`).
+    pub fn nav_intent_seq(&self) -> u64 {
+        self.nav_intent_seq
     }
 
     /// The URL writer's timer: write `?session=` (and drop `?at=`) unless a
@@ -312,13 +402,13 @@ impl ChatState {
         let Some(w) = self.url_write.take() else {
             return;
         };
-        if w.navigated {
+        if w.navigated || (self.nav_intent_seq, cx.env.nav_intent_seq()) != w.intent_seq_at_start {
             return;
         }
         let Ok(url) = url::Url::parse(&self.location) else {
             return;
         };
-        if !is_chat_root(url.path()) {
+        if !is_session_url_path(url.path()) {
             return;
         }
         let current = url
@@ -438,6 +528,14 @@ impl ChatState {
     // ---------------------------------------------------------- the boot
 
     fn boot(&mut self, cx: &mut Cx<'_>) {
+        if let Some(pane) = self.pane_boot.clone() {
+            // A split-view pane boots from its prop alone — URL params,
+            // open-tabs lookup, and the crash-loop guard all belong to the
+            // main chat (`a109c7bc`).
+            let resume = pane.session_id.filter(|s| !s.is_empty());
+            self.continue_boot(resume, None, None, cx);
+            return;
+        }
         let href = self.location.clone();
         let force_new = param(&href, "new").as_deref() == Some("1");
         let resume = (!force_new).then(|| param(&href, "session")).flatten();
@@ -452,11 +550,12 @@ impl ChatState {
         {
             self.replace_url(url, cx);
         }
-        if resume.is_none() && !force_new {
+        if resume.is_none() && !force_new && self.restore_last_active_boot {
+            let url = open_tabs_url(self.context.as_ref());
             self.fetch(
                 cx,
                 "GET",
-                "/api/sessions/open-tabs".into(),
+                url,
                 Vec::new(),
                 None,
                 Then::Life(LifeThen::OpenTabs { at, seed }),
@@ -480,7 +579,11 @@ impl ChatState {
         }
         let mut resume_at = at;
         let mut skipped = None;
-        if let Some(r) = resume.clone() {
+        // The guard's markers and its "open a fresh session instead" fallback
+        // are about the page boot; a pane opening a tab isn't one (`a109c7bc`).
+        if !self.is_pane()
+            && let Some(r) = resume.clone()
+        {
             let load = self.page_load;
             let forced = with_storage(cx.env, |s| consume_forced_resume(&r, s));
             let now = cx.env.now_ms();
@@ -546,12 +649,22 @@ impl ChatState {
     }
 
     /// `createSession(opts)`.
-    fn create_session(&mut self, opts: Map<String, Value>, by: CreateBy, cx: &mut Cx<'_>) {
+    fn create_session(&mut self, mut opts: Map<String, Value>, by: CreateBy, cx: &mut Cx<'_>) {
         self.switch_gen += 1;
         let seq = self.switch_gen;
         self.cut_session(cx);
         self.catching_up = truthy(opts.get("resume"));
         self.create_error = None;
+        // A workspace chat names its workspace so the server doesn't fall
+        // back to the shared cookie for the cwd (`4d2c5d62`).
+        if !truthy(opts.get("cwd"))
+            && !truthy(opts.get("workspaceId"))
+            && let Some(ctx) = self.context.as_ref()
+            && ctx.kind == ChatContextKind::Workspace
+            && !ctx.id.is_empty()
+        {
+            opts.insert("workspaceId".into(), json!(ctx.id));
+        }
         let body = claudius_core::js_string::stringify(&Value::Object(opts));
         self.fetch(
             cx,
@@ -816,15 +929,18 @@ impl ChatState {
             if let Some(w) = self.url_write.take() {
                 self.clear_timer(&mut cx.out, w.timer);
             }
-            if let (true, Some(id)) = (
-                self.pathname.as_deref().is_some_and(is_chat_root),
-                bound(&self.session_id),
-            ) {
+            if !self.is_pane()
+                && let (true, Some(id)) = (
+                    self.pathname.as_deref().is_some_and(is_session_url_path),
+                    bound(&self.session_id),
+                )
+            {
                 let timer = self.set_timer(&mut cx.out, TimerFn::UrlWriter, 500.0, false);
                 self.url_write = Some(UrlWrite {
                     timer,
                     session: id,
                     navigated: false,
+                    intent_seq_at_start: (self.nav_intent_seq, cx.env.nav_intent_seq()),
                 });
             }
         }
@@ -1298,12 +1414,16 @@ mod tests {
             ("/wks_0af/git", false),
             ("/customize/cust_9/chat", true),
             ("/customize/cust_9/chat/", true),
+            ("/wks_0af/chat", true),
+            ("/wks_0af/chat/", true),
+            ("/customize/cust_9/chat/window", true),
+            ("/customize/cust_9/chat/window/", true),
             ("/customize/cust_/chat", false),
             ("/customize/cust_9/chats", false),
             ("", false),
             ("/settings", false),
         ] {
-            assert_eq!(is_chat_root(p), root, "{p}");
+            assert_eq!(is_session_url_path(p), root, "{p}");
         }
         assert_eq!(
             edit_query("http://x/?a=1", |q| delete(q, "a")).as_deref(),

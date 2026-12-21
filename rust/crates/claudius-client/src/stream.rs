@@ -159,10 +159,12 @@ impl ChatState {
             self.close_stream(es, &mut cx.out);
         }
         self.session_id = Some(id.to_owned());
-        cx.out.push(Effect::WindowEvent {
-            name: "claudius:session-bound".into(),
-            detail: json!({ "sessionId": id }),
-        });
+        if !self.is_pane() {
+            cx.out.push(Effect::WindowEvent {
+                name: "claudius:session-bound".into(),
+                detail: json!({ "sessionId": id }),
+            });
+        }
         self.fetch(
             cx,
             "GET",
