@@ -1,5 +1,7 @@
 # Native UI parity: the Playwright specs against the native app
 
+U21c2z1b/c (2026-12-21) cover two-axis thumb dragging in `thin_scroll_both`, the Bash output track end in `bash_thumb_corners` and an outer scroller cutting a thumb in `thin_scroll_clip`. The two Rust Chromium tests in `cc-parity-2.1.337-bash-ansi` passed. They check output text. The native tests check pointer movement and pixels.
+
 U22k2d1d–f (2026-12-21) cover keyboard scrolling in prompt previews, docked commands, Bash output, the tools list and shared overlay bodies. The native tests check overflow, nested Tab stops, the Help filter and ArrowDown movement. The scoped Rust Chromium run passed all seven tests in `ask-rail-preview`, `cc-parity-2.1.300-plan-chat-size`, `cc-parity-2.1.347-nonblocking-permission`, `sdk-update-0.3.210-bash-timeout-background` and `cc-parity-2.1.251-cost-overlay-cache-spend`.
 
 The U39 gate regressions check tab positions against the actual viewport, click the new-tab button during overflow, jump back to the first tab and verify that a deleted workspace’s PUT leaves the active workspace untouched. All nine Rust Chromium checks passed in `session-tabs-new-button-position`, `session-tabs-overflow`, `session-tabs-placement` and `workspace-redirects`.

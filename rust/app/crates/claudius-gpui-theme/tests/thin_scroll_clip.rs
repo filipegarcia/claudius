@@ -30,10 +30,11 @@ use std::sync::Arc;
 use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{ThemeName, icons::IconAssets};
 use gpui::{
-    AnyWindowHandle, AppContext as _, Bounds, Context, HeadlessAppContext, IntoElement, Modifiers,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, PlatformInput,
-    Point, Render, ScrollHandle, Styled as _, Window, WindowBounds, WindowOptions, div, point, px,
-    rgb, size,
+    AnyWindowHandle, AppContext as _, Bounds, Context, HeadlessAppContext, InteractiveElement as _,
+    IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement as _, PlatformInput, Point, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, Window, WindowBounds, WindowOptions, div, point,
+    px, rgb, size,
 };
 use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -61,6 +62,7 @@ struct Spec {
     header: f32,
     sideways: bool,
     clipped: bool,
+    outer: bool,
 }
 
 struct Page {
@@ -74,6 +76,7 @@ impl Render for Page {
             header,
             sideways,
             clipped,
+            outer,
         } = self.spec;
         let content = if sideways {
             div().w(px(700.)).h(px(20.))
@@ -95,23 +98,34 @@ impl Render for Page {
             scroll
         };
         let (l, t, r, b) = PANEL;
-        div().size_full().relative().bg(rgb(0x0000ff)).child(
-            div()
-                .absolute()
-                .left(px(l))
-                .top(px(t))
-                .w(px(r - l))
-                .h(px(b - t))
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .rounded(px(RADIUS))
-                .border_1()
-                .border_color(rgb(0x00ff00))
-                .bg(rgb(0x000000))
-                .child(div().flex_none().h(px(header)))
-                .child(scroll),
-        )
+        let panel = div()
+            .w(px(r - l))
+            .h(px(b - t))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded(px(RADIUS))
+            .border_1()
+            .border_color(rgb(0x00ff00))
+            .bg(rgb(0x000000))
+            .child(div().flex_none().h(px(header)))
+            .child(scroll);
+        let host = div().size_full().relative().bg(rgb(0x0000ff));
+        if outer {
+            host.child(
+                div()
+                    .absolute()
+                    .left(px(l))
+                    .top(px(t))
+                    .id("outer")
+                    .w(px(r - l))
+                    .h(px(CUT - t))
+                    .overflow_y_scroll()
+                    .child(panel),
+            )
+        } else {
+            host.child(panel.absolute().left(px(l)).top(px(t)))
+        }
     }
 }
 
@@ -155,7 +169,7 @@ fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) {
 }
 
 /// Where the scroll goes: a fraction of the way to the end.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum At {
     Start,
     End,
@@ -422,6 +436,7 @@ fn a_thumb_at_the_containers_corner_is_cut_on_its_curve() {
             header,
             sideways,
             clipped,
+            outer: false,
         };
         let plain = shoot(spec(false), at, Pointer::Away, None);
         let clipped = shoot(spec(true), at, Pointer::Away, None);
@@ -455,11 +470,13 @@ fn the_thumb_is_gpui_components_in_every_state() {
         header: 30.,
         sideways: false,
         clipped,
+        outer: false,
     };
     let across = |clipped| Spec {
         header: 100.,
         sideways: true,
         clipped,
+        outer: false,
     };
     // The thumb's middle, where the drawn frame has it: the strip's
     // middle column (row), from its first to its last lit pixel.
@@ -526,4 +543,53 @@ fn the_thumb_is_gpui_components_in_every_state() {
         "hovered"
     );
     assert!(check_clip("down, at the end, hovered", &plain, &clipped) > 4);
+}
+
+// With a 30 px header the track runs from y=71 to 199.
+const CUT: f32 = 135.;
+
+#[test]
+fn an_outer_scroller_cuts_the_whole_track_square() {
+    if !metal() {
+        return;
+    }
+    for (at, visible) in [(At::Start, true), (At::Middle, true), (At::End, false)] {
+        let scene = |outer| {
+            shoot(
+                Spec {
+                    header: 30.,
+                    sideways: false,
+                    clipped: outer,
+                    outer,
+                },
+                at,
+                Pointer::Away,
+                None,
+            )
+        };
+        // Crop the unmasked component's frame at the outer edge. The
+        // thumb never touches a real panel corner in the visible area.
+        let full = scene(false);
+        let cut = scene(true);
+        assert_eq!((full.width, full.height), (cut.width, cut.height));
+        let mut lit = 0;
+        for y in 0..cut.height {
+            for x in 0..cut.width {
+                let above = (y as f32 + 0.5) / cut.scale < CUT;
+                let expected = if above { full.device(x, y) } else { BLUE };
+                assert_eq!(cut.device(x, y), expected, "at ({x}, {y}), {at:?}");
+                let col = (x as f32 + 0.5) / cut.scale;
+                let row = (y as f32 + 0.5) / cut.scale;
+                if (231.0..239.0).contains(&col) && (71.0..CUT).contains(&row) && expected[0] > 40 {
+                    lit += 1;
+                }
+            }
+        }
+        assert_eq!(lit > 0, visible, "{at:?} thumb pixels: {lit}");
+        if matches!(at, At::Middle) {
+            for x in 231..239 {
+                assert!(cut.at(x as f32 + 0.5, CUT - 0.5)[0] > 40);
+            }
+        }
+    }
 }

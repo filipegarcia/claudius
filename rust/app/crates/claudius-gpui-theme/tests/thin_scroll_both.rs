@@ -235,3 +235,27 @@ fn the_vertical_box_never_scrolls_sideways(app: &mut TestAppContext) {
     wheel(cx, -100_000., 0.);
     assert_eq!(bounds(cx, "text").origin.x, text.origin.x);
 }
+
+/// Each strip sees twice its length in content. Moving the grab point
+/// by a quarter track must scroll exactly half the available distance.
+#[gpui::test]
+fn dragging_both_thumbs_maps_to_the_visible_content(app: &mut TestAppContext) {
+    use gpui::MouseButton;
+    let cx = open(app, Page::new(584., 184.));
+    let before = bounds(cx, "text").origin;
+    for (selector, delta) in [
+        ("bar", point(px(0.), px(23.))),
+        ("bar-x", point(px(73.), px(0.))),
+    ] {
+        let to = bounds(cx, selector).center();
+        let from = to - delta;
+        cx.simulate_mouse_move(from, None, Modifiers::default());
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+        settle(cx);
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+        settle(cx);
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+        settle(cx);
+    }
+    assert_eq!(bounds(cx, "text").origin, before - point(px(146.), px(46.)));
+}

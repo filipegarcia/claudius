@@ -568,14 +568,13 @@ fn a_sideways_thumb_stops_on_the_curve_at_either_end() {
         check(&f, bash, Some(thumb), paints, region, f32::MAX)
             .assert(&format!("{theme:?} both, sideways at rest"), [40, 4, 4, 4]);
         stage.wheel((bash.l + 40., bash.out + 100.), 0., -100_000.);
-        // gpui-component measures the viewport as its strip, 8 px shorter
-        // than the box GPUI scrolls, so at the end of the scroll the thumb
-        // stops about 2 px short of its track's end.
-        let content = 61. * LEADING + 2. * PAD_Y + THIN_PX;
+        // The last content pixel and the thumb end at the top of
+        // the horizontal bar. Its padding is outside the visible strip.
+        let content = 61. * LEADING + 2. * PAD_Y;
         let track = BASH_OUTPUT_MAX_H - THIN_PX;
-        let end = content - BASH_OUTPUT_MAX_H;
-        let (start, length) = thumb_along(bash.out, track, content, end);
-        let thumb = (bash.r - THIN_PX, start, bash.r, start + length);
+        let length = track * track / content;
+        let end = bash.b - THIN_PX;
+        let thumb = (bash.r - THIN_PX, end - length, bash.r, end);
         let f = stage.frame();
         let region = (bash.r - 10., bash.b - 24., bash.r + 1.5, bash.b + 1.5);
         check(&f, bash, Some(thumb), paints, region, f32::MAX)

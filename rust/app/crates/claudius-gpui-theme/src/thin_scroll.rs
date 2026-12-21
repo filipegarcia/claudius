@@ -220,7 +220,8 @@ impl ThumbState {
 #[derive(Clone)]
 struct Watched {
     handle: ScrollHandle,
-    dragging: Rc<Cell<bool>>,
+    reserved: Pixels,
+    dragging: Option<Rc<Cell<bool>>>,
 }
 
 impl ScrollbarHandle for Watched {
@@ -237,15 +238,26 @@ impl ScrollbarHandle for Watched {
     }
 
     fn content_size(&self) -> Size<Pixels> {
-        ScrollbarHandle::content_size(&self.handle)
+        // viewport_from_layout measures the shortened strip. Remove the
+        // matching padding from content too, so content minus strip is
+        // exactly GPUI's scroll range for painting, clicks and drags.
+        let content = ScrollbarHandle::content_size(&self.handle);
+        size(
+            content.width - self.reserved,
+            content.height - self.reserved,
+        )
     }
 
     fn start_drag(&self) {
-        self.dragging.set(true);
+        if let Some(dragging) = &self.dragging {
+            dragging.set(true);
+        }
     }
 
     fn end_drag(&self) {
-        self.dragging.set(false);
+        if let Some(dragging) = &self.dragging {
+            dragging.set(false);
+        }
     }
 }
 
@@ -254,7 +266,7 @@ impl ScrollbarHandle for Watched {
 /// 0.10's `ThumbGeometry` does: `track` is the scrollbar's box (its
 /// hitbox's bounds, whole: a content mask clips the hitbox but not the
 /// bounds it measures), which is also the viewport it measures; `content`
-/// and `offset` are the box's (its scroll handle's `content_size` and
+/// and `offset` come from the strip's [`Watched`] handle (`content_size` and
 /// `offset`). None while the content fits.
 fn thumb_bounds(
     track: Bounds<Pixels>,
@@ -446,7 +458,7 @@ fn clipped_thumb(
 /// colour its state gives, clipped to the container's curve
 /// ([`clipped_thumb`]).
 fn thumb_painter(
-    handle: ScrollHandle,
+    handle: Watched,
     vertical: bool,
     state: ThumbState,
     clip_radius: f32,
@@ -627,10 +639,7 @@ impl RenderOnce for ThinScroll {
         // lines don't wrap): they are painted with the box's background.
         let cover = body.style().background.clone().filter(|_| sideways);
         // Where the two meet neither goes: the corner stays empty.
-        let (short_y, short_x) = match (down, across) {
-            (true, true) => (thin, thin),
-            _ => (px(0.), px(0.)),
-        };
+        let corner_size = if down && across { thin } else { px(0.) };
         // In a rounded container the box paints the thumbs itself
         // (`clip_to`): the scrollbars' own are transparent.
         let painted = self.clip_radius.map(|radius| {
@@ -643,25 +652,23 @@ impl RenderOnce for ThinScroll {
             (radius, states)
         });
         let clear = gpui_kit::transparent_black();
-        let scrollbar = |vertical: bool, id: ElementId| match &painted {
-            Some((_, (y, x))) => {
-                let watched = Watched {
-                    handle: handle.clone(),
-                    dragging: if vertical { y } else { x }.dragging.clone(),
-                };
-                let bar = if vertical {
-                    Scrollbar::vertical(&watched)
-                } else {
-                    Scrollbar::horizontal(&watched)
-                };
+        let watched = |vertical: bool| Watched {
+            handle: handle.clone(),
+            reserved: corner_size + border * 2.,
+            dragging: painted
+                .as_ref()
+                .map(|(_, (y, x))| if vertical { y } else { x }.dragging.clone()),
+        };
+        let scrollbar = |vertical: bool, id: ElementId| {
+            let handle = watched(vertical);
+            let bar = if vertical {
+                Scrollbar::vertical(&handle)
+            } else {
+                Scrollbar::horizontal(&handle)
+            };
+            if painted.is_some() {
                 thin_bar(bar, id, clear, clear)
-            }
-            None => {
-                let bar = if vertical {
-                    Scrollbar::vertical(&handle)
-                } else {
-                    Scrollbar::horizontal(&handle)
-                };
+            } else {
                 thin_bar(bar, id, thumb, hover)
             }
         };
@@ -672,7 +679,7 @@ impl RenderOnce for ThinScroll {
         let painter = |vertical: bool| {
             painted.as_ref().map(|(radius, (y, x))| {
                 let state = if vertical { y } else { x }.clone();
-                thumb_painter(handle.clone(), vertical, state, *radius, (thumb, hover))
+                thumb_painter(watched(vertical), vertical, state, *radius, (thumb, hover))
             })
         };
         let bar = down.then(|| {
@@ -681,7 +688,7 @@ impl RenderOnce for ThinScroll {
                 .absolute()
                 .top(border)
                 .right(border)
-                .bottom(border + short_y)
+                .bottom(border + corner_size)
                 .w(thin)
                 .when_some(cover.clone(), |d, bg| d.bg(bg))
                 .when_some(selector, |d, s| d.debug_selector(move || s.to_string()))
@@ -693,7 +700,7 @@ impl RenderOnce for ThinScroll {
             div()
                 .absolute()
                 .left(border)
-                .right(border + short_x)
+                .right(border + corner_size)
                 .bottom(border)
                 .h(thin)
                 .when_some(cover.clone(), |d, bg| d.bg(bg))
