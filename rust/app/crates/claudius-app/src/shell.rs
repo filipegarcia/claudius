@@ -78,6 +78,12 @@ use crate::transcripts::LiveTranscripts;
 /// The origin the chat's page URL is on (`window.location.origin`).
 pub const PAGE_ORIGIN: &str = claudius_transport::in_process::IN_PROCESS_ORIGIN;
 
+/// Stored under `claudius.chatColRem` for the fill-the-pane column (CC 2.1.349).
+pub const CHAT_COL_FULL: &str = "full";
+/// Sentinel rem width for Full mode (`max_w(160_000px)` fills any pane and
+/// tracks resizes without introducing non-finite layout values).
+pub const CHAT_COL_FULL_REM: f64 = 10_000.0;
+
 /// The mounted chat of the workspace on screen.
 pub(crate) struct ChatSlot {
     pub(crate) workspace: String,
@@ -901,6 +907,11 @@ impl Shell {
                     cx,
                 )
             }
+            claudius_panels::RailEvent::Pref { key, value }
+                if key == claudius_panels::rail::ACTIVITY_PANEL_COLLAPSED_KEY =>
+            {
+                self.set_activity_panel_collapsed(value == "1", cx);
+            }
             claudius_panels::RailEvent::Pref { key, value } => self.store.set(key, value),
             claudius_panels::RailEvent::Draft(text) => {
                 if let Some(c) = self.composer.clone() {
@@ -1476,6 +1487,15 @@ impl Shell {
                     this.sync_settings(cx);
                     cx.notify();
                 }
+                crate::settings::SettingsEvent::ChatColFull(on) => {
+                    if *on {
+                        this.store.set("claudius.chatColRem", CHAT_COL_FULL);
+                    } else {
+                        this.store.remove("claudius.chatColRem");
+                    }
+                    this.sync_settings(cx);
+                    cx.notify();
+                }
                 crate::settings::SettingsEvent::RateLimitPct(pct) => {
                     this.store
                         .set("claudius.rateLimitWarningPct", &pct.to_string());
@@ -1505,6 +1525,9 @@ impl Shell {
                 }
                 crate::settings::SettingsEvent::TabPlacement(placement) => {
                     this.set_tab_placement(*placement, cx);
+                }
+                crate::settings::SettingsEvent::ActivityPanelShown(shown) => {
+                    this.set_activity_panel_collapsed(!*shown, cx);
                 }
                 crate::settings::SettingsEvent::LinkTarget(target) => {
                     this.store.set(crate::link_target::STORAGE_KEY, target);
@@ -1550,13 +1573,39 @@ impl Shell {
         cx.notify();
     }
 
+    /// Whether the right-hand Activity panel is collapsed to its slim stripe
+    /// (`useActivityPanelCollapsed.ts`).
+    pub fn activity_panel_collapsed(&self) -> bool {
+        self.store.activity_panel_collapsed()
+    }
+
+    /// Collapse or expand the Activity panel, persisting in `LocalStore` and
+    /// keeping the mounted rail and Settings > Layout in sync.
+    pub fn set_activity_panel_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {
+        self.store.set_activity_panel_collapsed(collapsed);
+        if let Some(rail) = self.rail_view() {
+            rail.update(cx, |r, cx| r.set_collapsed(collapsed, cx));
+        }
+        self.sync_settings(cx);
+        cx.notify();
+    }
+
+    /// Whether Settings → Chat size is set to Full (`claudius.chatColRem == "full"`).
+    pub fn chat_col_full(&self) -> bool {
+        self.store.get("claudius.chatColRem") == Some(CHAT_COL_FULL)
+    }
+
     /// Settings → Chat size as the Settings page shows it: the column in
-    /// rem and the text in px, each `None` while automatic
-    /// ([`Self::chat_size`]).
+    /// rem and the text in px, each `None` while automatic (or `col` `None`
+    /// while Full) ([`Self::chat_size`]).
     fn stored_chat_size(&self) -> (Option<f32>, Option<f32>) {
-        let size = self.chat_size();
+        let size = claudius_theme::chat::read_chat_size(&mut StoreHost(&self.store));
         (
-            size.col_rem.map(|v| v as f32),
+            if self.chat_col_full() {
+                None
+            } else {
+                size.col_rem.map(|v| v as f32)
+            },
             size.text_px.map(|v| v as f32),
         )
     }
@@ -1567,11 +1616,16 @@ impl Shell {
     ///
     /// The store is read as `readSnapshot` reads `localStorage`
     /// (`lib/client/chat-size.ts`, [`claudius_theme::chat::read_chat_size`]):
-    /// `""` and a missing key are automatic, anything else goes through
-    /// `Number()` (so `" "` is 0 and `"0x14"` is 20), a non-finite result
-    /// is automatic, and the rest is clamped to `CHAT_SIZE_BOUNDS`.
+    /// `"full"` fills the pane (`CHAT_COL_FULL_REM`), `""` and a missing key
+    /// are automatic, anything else goes through `Number()` (so `" "` is 0
+    /// and `"0x14"` is 20), a non-finite result is automatic, and the rest
+    /// is clamped to `CHAT_SIZE_BOUNDS`.
     pub(crate) fn chat_size(&self) -> claudius_theme::chat::ChatSize {
-        claudius_theme::chat::read_chat_size(&mut StoreHost(&self.store))
+        let mut size = claudius_theme::chat::read_chat_size(&mut StoreHost(&self.store));
+        if self.chat_col_full() {
+            size.col_rem = Some(CHAT_COL_FULL_REM);
+        }
+        size
     }
 
     /// The Settings page follows the shell's theme.
@@ -1583,7 +1637,9 @@ impl Shell {
         let previews = self.store.get("claudius.showPreviews") != Some("false");
         let goal_banner_shown = self.store.get("claudius.goalBannerHidden") != Some("1");
         let tab_placement = self.store.tab_placement();
+        let activity_panel_shown = !self.store.activity_panel_collapsed();
         let (chat_col, chat_text) = self.stored_chat_size();
+        let chat_col_full = self.chat_col_full();
         let rate_limit_pct = self
             .store
             .get("claudius.rateLimitWarningPct")
@@ -1637,10 +1693,12 @@ impl Shell {
             s.set_link_target(link_target.clone(), cx);
             s.set_goal_banner_shown(goal_banner_shown, cx);
             s.set_tab_placement(tab_placement, cx);
+            s.set_activity_panel_shown(activity_panel_shown, cx);
             s.set_resume_summary_shown(resume_summary_shown, cx);
             s.set_context_pct(context_pct, cx);
             s.set_rate_limit_pct(rate_limit_pct, cx);
             s.set_chat_size(chat_col, chat_text, cx);
+            s.set_chat_col_full(chat_col_full, cx);
         });
     }
 
@@ -2019,12 +2077,17 @@ impl Shell {
         }
     }
 
-    /// Recomputes the hidden tabs; whether they changed.
+    /// Recomputes the horizontal strip's scroll position, edge fades, and
+    /// out-of-view tab ids (the overflow chevron's jump list); returns whether
+    /// any of them changed.
     pub(crate) fn refit(&mut self) -> bool {
-        // The column scrolls: no tab hides behind the chevron.
+        // The column scrolls vertically: no tab hides behind the chevron.
         if self.tab_placement().vertical() {
-            let changed = !self.hidden.is_empty();
+            let s = &mut self.chrome.tab_scroll;
+            let changed = !self.hidden.is_empty() || s.fade_left || s.fade_right;
             self.hidden.clear();
+            s.fade_left = false;
+            s.fade_right = false;
             return changed;
         }
         let (tabs, active) = match self.state.chat_workspace() {
@@ -2034,18 +2097,80 @@ impl Shell {
             },
             None => (Vec::new(), None),
         };
-        let hidden = crate::tabs::hidden_tabs(
-            &tabs,
-            |id| self.tab_widths.get(id).copied(),
-            self.strip_width,
-            active.as_deref(),
-        );
-        if hidden != self.hidden {
-            self.hidden = hidden;
-            true
+        let view_width = if self.chrome.tab_scroll.view_width > 0. {
+            self.chrome.tab_scroll.view_width
+        } else if self.strip_width > 0. {
+            (self.strip_width - crate::tabs::TRAILER_PX).max(0.)
         } else {
-            false
+            0.
+        };
+        if tabs.is_empty() || view_width <= 0. {
+            let s = &mut self.chrome.tab_scroll;
+            let changed =
+                !self.hidden.is_empty() || s.fade_left || s.fade_right || s.scroll_x != 0.;
+            self.hidden.clear();
+            s.scroll_x = 0.;
+            s.content_width = 0.;
+            s.fade_left = false;
+            s.fade_right = false;
+            return changed;
         }
+
+        // Lay out all tabs horizontally (`gap(1px)`) to compute content width
+        // and each tab's `[start, start + size)` along the scroll axis.
+        let mut cursor = 0.0f32;
+        let mut items: Vec<(&str, f32, f32)> = Vec::with_capacity(tabs.len());
+        for (i, id) in tabs.iter().enumerate() {
+            if i > 0 {
+                cursor += 1.0;
+            }
+            let w = self
+                .tab_widths
+                .get(id)
+                .copied()
+                .unwrap_or(crate::tabs::UNMEASURED_PX);
+            items.push((id.as_str(), cursor, w));
+            cursor += w;
+        }
+        // Include the trailing `+` button (32 px + 1 px gap) in content width.
+        let content_width = cursor + 33.0;
+        let max_scroll = (content_width - view_width).max(0.0);
+
+        let s = &mut self.chrome.tab_scroll;
+        s.content_width = content_width;
+        if s.last_active != active {
+            s.last_active = active.clone();
+            s.manual_scroll = false;
+        }
+        let mut scroll_x = s.scroll_x.clamp(0.0, max_scroll);
+        if !s.manual_scroll
+            && let Some(active_id) = active.as_deref()
+            && let Some(&(_, start, size)) = items.iter().find(|&&(id, _, _)| id == active_id)
+        {
+            scroll_x = crate::tabs::scroll_pos_to_reveal(
+                start,
+                size,
+                scroll_x,
+                view_width,
+                max_scroll,
+                crate::tabs::EDGE_FADE_PX,
+            );
+        }
+        let fade_left = scroll_x > 1.0;
+        let fade_right = max_scroll > 1.0 && scroll_x < max_scroll - 1.0;
+        let hidden = crate::tabs::out_of_view_ids(&items, scroll_x, view_width);
+
+        let changed = (scroll_x - s.scroll_x).abs() > 0.1
+            || fade_left != s.fade_left
+            || fade_right != s.fade_right
+            || hidden != self.hidden;
+        s.scroll_x = scroll_x;
+        s.fade_left = fade_left;
+        s.fade_right = fade_right;
+        s.handle
+            .set_offset(gpui_kit::point(gpui_kit::px(-scroll_x), gpui_kit::px(0.)));
+        self.hidden = hidden;
+        changed
     }
 
     fn act(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut ShellState) -> Vec<Effect>) {

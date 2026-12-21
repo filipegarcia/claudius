@@ -52,7 +52,10 @@ use gpui_kit::{
 use crate::card::{Card, ContextBar, ContextSummary};
 use crate::look::{Ink, Look, Paint};
 use crate::paint::{Colors, boxed, icon, id, sel, step, step_a, tip, upper};
-use crate::rail::{self, Header, Prefs, RailModel, RailView, Section, collapsed_key};
+use crate::rail::{
+    self, ACTIVITY_PANEL_COLLAPSED_KEY, COLLAPSED_RAIL_WIDTH, Header, Prefs, RailModel, RailView,
+    Section, collapsed_key,
+};
 use crate::rows::{
     BashRow, EarlierRow, EditRow, LoopRow, ProcessRow, RecentRow, SystemRow, TaskRow, ToolRow,
 };
@@ -117,6 +120,8 @@ pub struct RailPanel {
     width: f32,
     /// The host's notifications drawer (U15a), drawn under the plan card.
     notifications: Option<gpui_kit::AnyView>,
+    /// Unread notification count shown in the collapsed Activity stripe.
+    unread_notifications: usize,
     _listen: Option<Task<()>>,
     _status_sub: Option<Subscription>,
 }
@@ -173,6 +178,7 @@ impl RailPanel {
             renders: 0,
             width: rail::rail_width(1024.),
             notifications: None,
+            unread_notifications: 0,
             _listen: listen,
             _status_sub: status_sub,
         };
@@ -272,9 +278,36 @@ impl RailPanel {
         }
     }
 
-    /// The rail's width (`w-64 lg:w-72`) in the window last given.
+    /// Unread notification count displayed on the collapsed Activity stripe.
+    pub fn set_unread_notifications(&mut self, count: usize, cx: &mut Context<Self>) {
+        if self.unread_notifications != count {
+            self.unread_notifications = count;
+            cx.notify();
+        }
+    }
+
+    /// Whether the Activity panel is collapsed to its slim stripe.
+    pub fn is_collapsed(&self) -> bool {
+        rail::is_panel_collapsed(&self.prefs)
+    }
+
+    /// Collapse or expand the Activity panel (`useActivityPanelCollapsed`).
+    pub fn set_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {
+        self.set_pref(
+            ACTIVITY_PANEL_COLLAPSED_KEY,
+            if collapsed { "1" } else { "0" },
+            cx,
+        );
+    }
+
+    /// The rail's width (`w-9` collapsed, else `w-64 lg:w-72`) in the window
+    /// last given.
     pub fn width(&self) -> f32 {
-        self.width
+        if self.is_collapsed() {
+            COLLAPSED_RAIL_WIDTH
+        } else {
+            self.width
+        }
     }
 
     /// A `localStorage` write: kept, reported, and the rail re-read.
@@ -747,6 +780,9 @@ impl Render for RailPanel {
         let Some(m) = self.model.clone() else {
             return div().into_any_element();
         };
+        if self.is_collapsed() {
+            return collapsed_stripe(self, &m.header, &c, cx);
+        }
         let width = rail::rail_width(f32::from(window.viewport_size().width));
         let scroll = div()
             .id("rail-scroll")
@@ -973,7 +1009,150 @@ fn header(this: &RailPanel, h: &Header, c: &Colors, cx: &mut Context<RailPanel>)
             })
             .child(h.attention.to_string()),
     )
+    .child(
+        icon_button(
+            "PanelRightClose",
+            "activity-panel-collapse".into(),
+            "Hide Activity panel",
+            c,
+            c.fg(),
+        )
+        .pressable(Role::Button, "Hide Activity panel", c.accent)
+        .on_click(cx.listener(|this, _, _, cx| this.set_collapsed(true, cx)))
+        .a11y(),
+    )
     .into_any_element()
+}
+
+/// The collapsed Activity panel stripe (`BackgroundTasksPanel.tsx:533-599`):
+/// `w-9` (36 px), top expand button, and full-height expand target showing the
+/// Activity icon, busy spinner / disconnected indicator, attention count, and
+/// unread notifications badge.
+fn collapsed_stripe(
+    this: &RailPanel,
+    h: &Header,
+    c: &Colors,
+    cx: &mut Context<RailPanel>,
+) -> AnyElement {
+    let unread = this.unread_notifications;
+    let stripe_title = if h.disconnected {
+        "Activity \u{2014} reconnecting\u{2026}"
+    } else if let Some(w) = h.working {
+        if w.starts_with("Starting") {
+            "Activity \u{2014} starting\u{2026}"
+        } else {
+            "Activity \u{2014} working\u{2026}"
+        }
+    } else {
+        "Activity"
+    };
+    let expand_top = div()
+        .id("activity-panel-expand")
+        .debug_selector(|| "activity-panel-expand".into())
+        .flex()
+        .flex_none()
+        .h(px(36.))
+        .w_full()
+        .items_center()
+        .justify_center()
+        .border_b_1()
+        .border_color(c.border())
+        .cursor_pointer()
+        .text_color(c.muted())
+        .hover(|d| d.bg(c.at(Paint::Panel2, 100.)).text_color(c.fg()))
+        .children(icon("PanelRightOpen", 14., c.muted()))
+        .tooltip(tip("Show Activity panel"))
+        .pressable(Role::Button, "Show Activity panel", c.accent)
+        .on_click(cx.listener(|this, _, _, cx| this.set_collapsed(false, cx)))
+        .a11y();
+
+    let mut body = div()
+        .id("activity-panel-stripe")
+        .debug_selector(|| "activity-panel-stripe".into())
+        .flex()
+        .flex_1()
+        .w_full()
+        .flex_col()
+        .items_center()
+        .gap(px(8.))
+        .pt(px(8.))
+        .cursor_pointer()
+        .text_size(px(10.))
+        .text_color(c.muted())
+        .hover(|d| d.bg(c.at(Paint::Panel2, 60.)))
+        .tooltip(tip(stripe_title))
+        .pressable(Role::Button, "Show Activity panel", c.accent)
+        .on_click(cx.listener(|this, _, _, cx| this.set_collapsed(false, cx)))
+        .children(icon("Activity", 14., c.accent()));
+
+    if h.disconnected {
+        body = body.child(
+            div()
+                .debug_selector(|| "activity-panel-collapsed-disconnected".into())
+                .children(icon("WifiOff", 12., step("amber-300"))),
+        );
+    } else if h.working.is_some() {
+        body = body.child(
+            div()
+                .debug_selector(|| "activity-panel-collapsed-busy".into())
+                .children(icon("Loader2", 12., c.accent())),
+        );
+    }
+
+    if h.attention > 0 {
+        body = body.child(
+            div()
+                .debug_selector(|| "activity-panel-collapsed-attention".into())
+                .font_family(fonts::MONO)
+                .text_color(c.fg())
+                .child(h.attention.to_string()),
+        );
+    }
+
+    if unread > 0 {
+        let badge_text = if unread > 99 {
+            "99+".to_owned()
+        } else {
+            unread.to_string()
+        };
+        body = body.child(
+            div()
+                .debug_selector(|| "activity-panel-collapsed-unread".into())
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(2.))
+                .children(icon("Bell", 12., c.muted()))
+                .child(
+                    div()
+                        .rounded_full()
+                        .bg(c.at(Paint::Accent, 85.))
+                        .px(px(4.))
+                        .py(px(1.))
+                        .text_size(px(9.))
+                        .line_height(px(10.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(c.panel())
+                        .child(badge_text),
+                ),
+        );
+    }
+
+    div()
+        .id("right-rail")
+        .debug_selector(|| "activity-panel-collapsed".into())
+        .flex()
+        .flex_col()
+        .h_full()
+        .w(px(COLLAPSED_RAIL_WIDTH))
+        .flex_none()
+        .border_l_1()
+        .border_color(c.border())
+        .bg(c.panel())
+        .text_color(c.fg())
+        .child(expand_top)
+        .child(body.a11y())
+        .into_any_element()
 }
 
 /// Stop all's dialog ids: the inline strip's from before (`stop-all-confirm`,

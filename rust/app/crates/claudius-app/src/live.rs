@@ -145,6 +145,17 @@ fn enc(s: &str) -> String {
     url_escape(s)
 }
 
+/// `openTabsUrl` (`lib/client/open-tabs-scope.ts`): names the workspace on
+/// every `/api/sessions/open-tabs` GET/PUT so a shared active-workspace cookie
+/// can never leak or clobber another workspace's strip (commit `4d2c5d62`).
+pub fn open_tabs_url(workspace_id: &str) -> String {
+    if workspace_id.is_empty() {
+        "/api/sessions/open-tabs".to_owned()
+    } else {
+        format!("/api/sessions/open-tabs?workspaceId={}", enc(workspace_id))
+    }
+}
+
 fn url_escape(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
@@ -237,8 +248,9 @@ impl ShellData for TransportShellData {
 
     fn open_tabs(&self, workspace_id: &str) -> DataFuture<OpenTabs> {
         let t = self.page(workspace_id);
+        let url = open_tabs_url(workspace_id);
         self.on_rt(async move {
-            let res = fetch_ok(&t, Request::get("/api/sessions/open-tabs")).await?;
+            let res = fetch_ok(&t, Request::get(url)).await?;
             json(&res)
         })
     }
@@ -247,13 +259,10 @@ impl ShellData for TransportShellData {
         let t = self.page(workspace_id);
         let subscribers = self.subscribers.clone();
         let ws = workspace_id.to_owned();
+        let url = open_tabs_url(workspace_id);
         self.on_rt(async move {
             let text = serde_json::to_string(&body)?;
-            fetch_ok(
-                &t,
-                Request::new("PUT", "/api/sessions/open-tabs").json(text),
-            )
-            .await?;
+            fetch_ok(&t, Request::new("PUT", url).json(text)).await?;
             Self::notify(&subscribers, ShellChange::OpenTabs { workspace_id: ws });
             Ok(())
         })
@@ -282,11 +291,14 @@ impl ShellData for TransportShellData {
         let t = self.page(workspace_id);
         let subscribers = self.subscribers.clone();
         let ws = workspace_id.to_owned();
-        let body = if draft.is_empty() {
-            "{}".to_owned()
-        } else {
-            serde_json::json!({ "initialDraftText": draft }).to_string()
-        };
+        let mut obj = serde_json::Map::new();
+        if !workspace_id.is_empty() {
+            obj.insert("workspaceId".into(), Value::String(workspace_id.to_owned()));
+        }
+        if !draft.is_empty() {
+            obj.insert("initialDraftText".into(), Value::String(draft.to_owned()));
+        }
+        let body = Value::Object(obj).to_string();
         self.on_rt(async move {
             let res = fetch_ok(&t, Request::post("/api/sessions").json(body)).await?;
             let v: Value = json(&res)?;

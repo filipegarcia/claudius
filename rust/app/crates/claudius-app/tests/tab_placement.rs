@@ -284,3 +284,168 @@ fn the_column_s_handle_resizes_it_from_the_edge_facing_the_chat() {
     set(&shell, cx, TabPlacement::Top);
     assert_eq!(width(cx), 60.);
 }
+
+/// `session-tabs-placement.spec.ts` step 4 + `activity-panel-collapse.spec.ts`
+/// step 4: Settings → Layout switches Tab placement to Right (docked on the
+/// right of the chat, then back to Top via the empty strip's context menu) and
+/// toggles "Show the Activity panel" (`claudius.activityPanel.collapsed`),
+/// persisting across reload.
+#[test]
+fn settings_layout_switches_placement_to_right_and_toggles_activity_panel() {
+    use claudius_app::route::Route;
+    use claudius_app::store::ACTIVITY_PANEL_COLLAPSED_KEY;
+    use claudius_settings::fixture::FixtureSettingsData;
+
+    let mut app = app();
+    let (_, shell, cx) = open(&mut app);
+    cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            s.set_settings_data(
+                Arc::new(FixtureSettingsData::demo()),
+                "/Users/demo/src/claudius".into(),
+                cx,
+            );
+            s.navigate(Route::Settings, cx);
+        });
+    });
+    cx.settle();
+    // Scroll the Settings page to bring the Layout section into view.
+    let target_y = cx.bounds("tab-placement-right").origin.y;
+    if target_y > px(700.) {
+        cx.simulate_event(gpui::ScrollEvent {
+            position: point(px(700.), px(450.)),
+            delta: gpui::ScrollDelta::Pixels(point(px(0.), -(target_y - px(200.)))),
+            ..Default::default()
+        });
+        cx.settle();
+    }
+
+    // Settings → Layout → Tab placement → Right.
+    cx.click("tab-placement-right");
+    assert_eq!(placement(&shell, cx), TabPlacement::Right);
+    assert_eq!(stored(&shell, cx).as_deref(), Some("right"));
+
+    // Settings → Layout → "Show the Activity panel" → off (collapsed).
+    assert!(!cx.read(|cx| shell.read(cx).activity_panel_collapsed()));
+    cx.click("activity-panel-show-toggle");
+    assert!(cx.read(|cx| shell.read(cx).activity_panel_collapsed()));
+    assert_eq!(
+        cx.read(|cx| {
+            shell
+                .read(cx)
+                .store()
+                .get(ACTIVITY_PANEL_COLLAPSED_KEY)
+                .map(str::to_owned)
+        })
+        .as_deref(),
+        Some("1")
+    );
+
+    // Back to chat: tabs docked on the right, then back to top via empty strip.
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.open_url("/", cx)));
+    cx.settle();
+    assert!(cx.drawn("session-tabs-right"));
+    let col = cx.bounds("session-tabs-right");
+    cx.right_click(point(col.center().x, col.origin.y + px(500.)));
+    cx.click("tab-menu-placement-top");
+    assert_eq!(placement(&shell, cx), TabPlacement::Top);
+    assert!(cx.drawn("session-tabs"));
+
+    // Activity panel collapsed state survives a reload (new Shell with same store).
+    let saved_store = cx.read(|cx| shell.read(cx).store().clone());
+    let mut app2 = self::app();
+    let (_, shell2, cx2) = open_with(&mut app2, saved_store);
+    assert!(cx2.read(|cx| shell2.read(cx).activity_panel_collapsed()));
+}
+
+/// Scrollable horizontal tab strip (IntelliJ "scroll tabs" mode):
+///   - In a narrow window, all tabs remain laid out, right edge fade shows,
+///     and the chevron lists only out-of-view tabs.
+///   - Vertical wheel over the strip scrolls sideways, marks manual scroll,
+///     reveals the left edge fade, and updates the out-of-view list.
+///   - Selecting an off-screen tab via the chevron resumes auto-scroll and
+///     reveals it.
+///   - Dragging a tab into the edge zone auto-scrolls the strip.
+#[test]
+fn scrollable_horizontal_strip_wheel_fades_chevron_and_auto_scroll() {
+    let mut app = app();
+    let data = Arc::new(FixtureShellData::builtin());
+    let dyn_data: Arc<dyn ShellData> = data.clone();
+    // Narrow enough that the fixture's 6 tabs overflow horizontally.
+    let (shell, cx) = claudius_ui_driver::open(&mut app, size(px(620.), px(900.)), |window, cx| {
+        Shell::with_store(
+            dyn_data,
+            Appearance::Fixed(ThemeName::Dark),
+            LocalStore::in_memory(),
+            window,
+            cx,
+        )
+    });
+    let all_tabs = tabs(&shell, cx);
+    assert!(all_tabs.len() >= 5, "{all_tabs:?}");
+
+    // Every tab stays laid out, even those scrolled past the right edge.
+    for i in 0..all_tabs.len() {
+        assert!(
+            cx.drawn(&format!("tab-{i}")),
+            "tab-{i} must remain laid out"
+        );
+    }
+    // Right edge fade shows; left edge fade does not; chevron lists off-screen tabs.
+    assert_eq!(cx.read(|cx| shell.read(cx).tab_strip_scroll_x()), 0.);
+    assert_eq!(
+        cx.read(|cx| shell.read(cx).tab_strip_fades()),
+        (false, true)
+    );
+    assert!(!cx.drawn("tab-strip-fade-left"));
+    assert!(cx.drawn("tab-strip-fade-right"));
+    assert!(cx.drawn("tabs-overflow"));
+    let initial_hidden = cx.read(|cx| shell.read(cx).hidden_tabs().to_vec());
+    assert!(!initial_hidden.is_empty());
+
+    // Vertical wheel over the strip scrolls sideways and pauses auto-scroll.
+    let strip = cx.bounds("session-tabs");
+    cx.simulate_event(gpui::ScrollEvent {
+        position: point(strip.origin.x + px(40.), strip.center().y),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-160.))),
+        ..Default::default()
+    });
+    cx.settle();
+    let after_wheel = cx.read(|cx| shell.read(cx).tab_strip_scroll_x());
+    assert!(
+        after_wheel > 0.,
+        "wheel must scroll sideways: {after_wheel}"
+    );
+    assert!(cx.read(|cx| shell.read(cx).tab_strip_manual_scroll()));
+    assert!(cx.read(|cx| shell.read(cx).tab_strip_fades()).0);
+    assert!(cx.drawn("tab-strip-fade-left"));
+
+    // Selecting an off-screen tab (tab-0, now scrolled off the left edge) via
+    // the overflow chevron resumes auto-scroll and brings it back into view.
+    let first_id = all_tabs[0].clone();
+    assert!(
+        cx.read(|cx| shell.read(cx).hidden_tabs().contains(&first_id)),
+        "tab-0 must be out of view after scrolling right"
+    );
+    cx.click("tabs-overflow");
+    cx.click("overflow-0");
+    assert!(!cx.read(|cx| shell.read(cx).tab_strip_manual_scroll()));
+    assert!(
+        !cx.read(|cx| shell.read(cx).hidden_tabs().contains(&first_id)),
+        "selected tab must be scrolled back into view"
+    );
+    assert_eq!(cx.read(|cx| shell.read(cx).tab_strip_scroll_x()), 0.);
+
+    // Dragging a visible tab into the right edge zone auto-scrolls forwards.
+    let t = cx.bounds("tab-1");
+    cx.pointer_down(t.center());
+    cx.pointer_move(t.center() + point(px(10.), px(0.)));
+    let right_edge = strip.origin.x + strip.size.width - px(80.);
+    cx.pointer_move(point(right_edge, strip.center().y));
+    let after_edge = cx.read(|cx| shell.read(cx).tab_strip_scroll_x());
+    assert!(
+        after_edge > 0.,
+        "dragging near right edge must auto-scroll right: {after_edge}"
+    );
+    cx.pointer_up(point(right_edge, strip.center().y));
+}

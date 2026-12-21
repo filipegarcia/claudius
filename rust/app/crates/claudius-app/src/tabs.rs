@@ -592,6 +592,97 @@ pub fn reorder<T>(items: &mut Vec<T>, from: usize, to: usize) {
 pub const TRAILER_PX: f32 = 120.;
 /// A tab's width before it was ever measured, px.
 pub const UNMEASURED_PX: f32 = 100.;
+/// Width of the gradient that fades tabs out at a scrolled edge
+/// (`EDGE_FADE_PX`, SessionTabs.tsx:130).
+pub const EDGE_FADE_PX: f32 = 20.;
+/// Default drag-to-edge auto-scroll zone width (px) and max step (px/frame).
+pub const EDGE_SCROLL_ZONE_PX: f32 = 32.;
+pub const EDGE_SCROLL_MAX_PX: f32 = 18.;
+
+/// `scrollPosToReveal` (SessionTabs.tsx:270-290): scroll offset along the
+/// strip's axis that brings the item spanning `[start, start + size)` fully
+/// into a viewport of `view_size` px currently scrolled to `scroll_pos`.
+/// "Nearest" semantics: returns `scroll_pos` unchanged when the item is already
+/// fully visible (and clear of `margin`). Clamped to `[0, max_scroll]`.
+pub fn scroll_pos_to_reveal(
+    start: f32,
+    size: f32,
+    scroll_pos: f32,
+    view_size: f32,
+    max_scroll: f32,
+    margin: f32,
+) -> f32 {
+    let fully_visible = start >= scroll_pos - 0.5 && start + size <= scroll_pos + view_size + 0.5;
+    let mut next = scroll_pos;
+    if size >= view_size {
+        next = start;
+    } else if size + 2. * margin > view_size {
+        if !fully_visible {
+            next = start - (view_size - size) / 2.;
+        }
+    } else if start - margin < scroll_pos {
+        next = start - margin;
+    } else if start + size + margin > scroll_pos + view_size {
+        next = start + size + margin - view_size;
+    }
+    next.clamp(0., max_scroll.max(0.))
+}
+
+/// `outOfViewIds` (SessionTabs.tsx:300-308): ids of items NOT fully inside the
+/// viewport `[scroll_pos, scroll_pos + view_size]`, with a 1 px tolerance for
+/// sub-pixel rounding at the edges.
+pub fn out_of_view_ids(items: &[(&str, f32, f32)], scroll_pos: f32, view_size: f32) -> Vec<String> {
+    let lo = scroll_pos - 1.;
+    let hi = scroll_pos + view_size + 1.;
+    items
+        .iter()
+        .filter(|&&(_, start, size)| start < lo || start + size > hi)
+        .map(|&(id, _, _)| id.to_owned())
+        .collect()
+}
+
+/// `wheelToHorizontalDelta` (SessionTabs.tsx:320-329): vertical wheel (mouse
+/// wheel or vertical two-finger swipe) over the horizontal strip scrolls it
+/// sideways. Returns the horizontal delta in px, or `None` when the gesture is
+/// horizontal-dominant, `ctrl_key` is held (pinch-zoom), or `delta_y == 0`.
+/// `delta_mode`: 0 = pixels, 1 = lines (16 px), 2 = pages (`page_size`).
+pub fn wheel_to_horizontal_delta(
+    delta_x: f32,
+    delta_y: f32,
+    delta_mode: u8,
+    ctrl_key: bool,
+    page_size: f32,
+) -> Option<f32> {
+    if ctrl_key || delta_y == 0. || delta_x.abs() >= delta_y.abs() {
+        return None;
+    }
+    let unit = match delta_mode {
+        1 => 16.,
+        2 => page_size,
+        _ => 1.,
+    };
+    Some(delta_y * unit)
+}
+
+/// `edgeAutoScrollStep` (SessionTabs.tsx:339-353): per-frame auto-scroll step
+/// while a tab is dragged near (or past) either end of the strip. Speed ramps
+/// up the deeper the pointer sits in `zone`, capped at `max` px/frame; 0 when
+/// comfortably inside.
+pub fn edge_auto_scroll_step(
+    pointer: f32,
+    view_start: f32,
+    view_end: f32,
+    zone: f32,
+    max: f32,
+) -> f32 {
+    if pointer < view_start + zone {
+        return -max.min(((view_start + zone - pointer) / 3.).ceil());
+    }
+    if pointer > view_end - zone {
+        return max.min(((pointer - (view_end - zone)) / 3.).ceil());
+    }
+    0.
+}
 
 /// The overflow rule (`SessionTabs`' layout effect): tabs fit left to right
 /// in the strip minus [`TRAILER_PX`]; the active tab is always shown, by

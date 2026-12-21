@@ -602,3 +602,104 @@ fn tab_placement_parses_like_use_tab_placement() {
         assert_eq!(p.vertical(), p != TabPlacement::Top);
     }
 }
+
+#[test]
+fn scroll_pos_to_reveal_matches_session_tabs_scroll_ts() {
+    use claudius_app::tabs::scroll_pos_to_reveal;
+    const VIEW: f32 = 300.;
+    const MAX: f32 = 700.;
+    // Already fully visible → unchanged.
+    assert_eq!(scroll_pos_to_reveal(150., 100., 100., VIEW, MAX, 0.), 100.);
+    // Hidden off the start → align its start (minus margin).
+    assert_eq!(scroll_pos_to_reveal(50., 100., 200., VIEW, MAX, 0.), 50.);
+    assert_eq!(scroll_pos_to_reveal(50., 100., 200., VIEW, MAX, 20.), 30.);
+    // Hidden off the end → align its end (plus margin).
+    assert_eq!(scroll_pos_to_reveal(500., 100., 100., VIEW, MAX, 0.), 300.);
+    assert_eq!(scroll_pos_to_reveal(500., 100., 100., VIEW, MAX, 20.), 320.);
+    // Visible but under the edge fade → nudged clear of it.
+    assert_eq!(scroll_pos_to_reveal(380., 20., 100., VIEW, MAX, 20.), 120.);
+    // Clamps to [0, max_scroll].
+    assert_eq!(scroll_pos_to_reveal(0., 100., 50., VIEW, MAX, 20.), 0.);
+    assert_eq!(scroll_pos_to_reveal(900., 100., 0., VIEW, MAX, 20.), MAX);
+    assert_eq!(scroll_pos_to_reveal(10., 50., 0., VIEW, 0., 20.), 0.);
+    // Item bigger than viewport → show its start.
+    assert_eq!(scroll_pos_to_reveal(200., 400., 0., VIEW, MAX, 0.), 200.);
+    assert_eq!(scroll_pos_to_reveal(200., 400., 0., VIEW, MAX, 20.), 200.);
+    // Fits, but not with both margins → centered when hidden, unchanged when visible.
+    assert_eq!(scroll_pos_to_reveal(500., 280., 100., VIEW, MAX, 20.), 490.);
+    assert_eq!(scroll_pos_to_reveal(110., 280., 100., VIEW, MAX, 20.), 100.);
+}
+
+#[test]
+fn out_of_view_ids_lists_only_off_screen_tabs_with_1px_tolerance() {
+    use claudius_app::tabs::out_of_view_ids;
+    let items = [
+        ("a", 0., 100.),
+        ("b", 100., 100.),
+        ("c", 200., 100.),
+        ("d", 300., 100.),
+    ];
+    assert_eq!(out_of_view_ids(&items, 150., 200.), ids(&["a", "b", "d"]));
+    assert!(out_of_view_ids(&items, 0., 400.).is_empty());
+    // 1px sub-pixel tolerance at edges.
+    assert_eq!(out_of_view_ids(&items, 0., 299.5), ids(&["d"]));
+}
+
+#[test]
+fn wheel_to_horizontal_delta_scales_modes_and_ignores_horizontal_or_ctrl() {
+    use claudius_app::tabs::wheel_to_horizontal_delta;
+    assert_eq!(
+        wheel_to_horizontal_delta(0., 120., 0, false, 500.),
+        Some(120.)
+    );
+    assert_eq!(
+        wheel_to_horizontal_delta(0., -40., 0, false, 500.),
+        Some(-40.)
+    );
+    assert_eq!(wheel_to_horizontal_delta(0., 3., 1, false, 500.), Some(48.));
+    assert_eq!(
+        wheel_to_horizontal_delta(0., 1., 2, false, 500.),
+        Some(500.)
+    );
+    // Horizontal-dominant gestures are left alone.
+    assert_eq!(wheel_to_horizontal_delta(30., 10., 0, false, 500.), None);
+    assert_eq!(wheel_to_horizontal_delta(10., 10., 0, false, 500.), None);
+    // Ctrl+wheel (pinch zoom) and no-op events are ignored.
+    assert_eq!(wheel_to_horizontal_delta(0., 50., 0, true, 500.), None);
+    assert_eq!(wheel_to_horizontal_delta(0., 0., 0, false, 500.), None);
+}
+
+#[test]
+fn edge_auto_scroll_step_ramps_and_caps() {
+    use claudius_app::tabs::{EDGE_SCROLL_MAX_PX, EDGE_SCROLL_ZONE_PX, edge_auto_scroll_step};
+    let step =
+        |p: f32| edge_auto_scroll_step(p, 100., 500., EDGE_SCROLL_ZONE_PX, EDGE_SCROLL_MAX_PX);
+    // Comfortably inside → 0.
+    assert_eq!(step(300.), 0.);
+    assert_eq!(step(132.), 0.);
+    assert_eq!(step(468.), 0.);
+    // Near start → negative, deeper is faster.
+    let shallow = step(125.);
+    let deep = step(102.);
+    assert!(shallow < 0.);
+    assert!(deep < shallow);
+    // Near end → positive.
+    assert!(step(490.) > 0.);
+    // Past the edge → capped at ±18.
+    assert_eq!(step(-500.), -18.);
+    assert_eq!(step(2000.), 18.);
+}
+
+#[test]
+fn open_tabs_url_scopes_to_workspace() {
+    use claudius_app::live::open_tabs_url;
+    assert_eq!(open_tabs_url(""), "/api/sessions/open-tabs");
+    assert_eq!(
+        open_tabs_url("wks_3f2a9c81d0e4"),
+        "/api/sessions/open-tabs?workspaceId=wks_3f2a9c81d0e4"
+    );
+    assert_eq!(
+        open_tabs_url("ws with space/1"),
+        "/api/sessions/open-tabs?workspaceId=ws%20with%20space%2F1"
+    );
+}

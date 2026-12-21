@@ -1349,15 +1349,14 @@ fn tab_strip(
     let label_w = this.label_width();
     let drag = this.tab_drag().cloned();
     let hidden = this.hidden_tabs().to_vec();
-    let visible: Vec<(usize, TabView)> = views
-        .iter()
-        .cloned()
-        .enumerate()
-        .filter(|(_, t)| !hidden.contains(&t.id))
-        .collect();
-    let visible_ids: Vec<String> = visible.iter().map(|(_, t)| t.id.clone()).collect();
+    let (fade_left, fade_right) = this.tab_strip_fades();
+    // Scrollable tabs (IntelliJ "scroll tabs" mode): every tab stays laid out
+    // in the strip; `hidden` holds only the tabs currently scrolled out of view
+    // (listed by the overflow chevron jump list).
+    let rendered: Vec<(usize, TabView)> = views.iter().cloned().enumerate().collect();
+    let rendered_ids: Vec<String> = rendered.iter().map(|(_, t)| t.id.clone()).collect();
     let unread = crate::notifications::tab_unread(this, cx);
-    let tabs = visible
+    let tabs = rendered
         .into_iter()
         .map(|(i, t)| {
             let n = unread.get(&t.id).copied().unwrap_or(0);
@@ -1412,29 +1411,26 @@ fn tab_strip(
     } else {
         (Some(new_tab), None)
     };
+    let scroll_handle = this.chrome.tab_scroll.handle.clone();
     let strip = div()
         .flex()
         .map(|d| {
             if vertical {
                 d.flex_col().min_h_0()
             } else {
-                d.flex_1()
-                    .min_w_0()
-                    .items_stretch()
-                    .gap(px(1.))
-                    .overflow_hidden()
+                d.flex_1().min_w_0().items_stretch().gap(px(1.))
             }
         })
         .children(tabs)
         .children(new_in_list)
         .on_children_prepainted(move |bounds, _, cx| {
-            let widths = visible_ids
+            let widths = rendered_ids
                 .iter()
                 .zip(bounds.iter())
                 .map(|(id, b)| (id.clone(), f32::from(b.size.width)))
                 .collect();
             // Each drawn tab's box, for the reorder drag (U04c).
-            let rects = visible_ids
+            let rects = rendered_ids
                 .iter()
                 .zip(bounds.iter())
                 .map(|(id, b)| {
@@ -1457,6 +1453,11 @@ fn tab_strip(
         .id("session-tab-list")
         // `overflow-y-auto`: the column scrolls its tabs.
         .when(vertical, |d| d.overflow_y_scroll())
+        .when(!vertical, |d| {
+            d.overflow_x_scroll()
+                .track_scroll(&scroll_handle)
+                .on_scroll(cx.listener(Shell::on_tab_strip_wheel))
+        })
         .role(Role::TabList)
         .aria_label("Session tabs")
         .on_key_down(cx.listener(Shell::on_tab_list_key))
@@ -1623,12 +1624,47 @@ fn tab_strip(
             .child(handle)
             .into_any_element();
     }
+    let horiz_strip = div()
+        .relative()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .items_stretch()
+        .child(strip)
+        .when(fade_left, |d| {
+            d.child(
+                div()
+                    .debug_selector(|| "tab-strip-fade-left".into())
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(crate::tabs::EDGE_FADE_PX))
+                    .bg(c.alpha(c.panel, 85.)),
+            )
+        })
+        .when(fade_right, |d| {
+            d.child(
+                div()
+                    .debug_selector(|| "tab-strip-fade-right".into())
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(crate::tabs::EDGE_FADE_PX))
+                    .bg(c.alpha(c.panel, 85.)),
+            )
+        });
     div()
         .on_children_prepainted(move |bounds, _, cx| {
             if let Some(first) = bounds.first() {
+                let left = f32::from(first.origin.x);
                 let w = f32::from(first.size.width);
                 entity
-                    .update(cx, |this, cx| this.measured(Some(w), Vec::new(), cx))
+                    .update(cx, |this, cx| {
+                        this.set_tab_strip_viewport(left, w, cx);
+                        this.measured(Some(w), Vec::new(), cx);
+                    })
                     .ok();
             }
         })
@@ -1643,7 +1679,7 @@ fn tab_strip(
         .border_color(c.border)
         .bg(c.panel)
         .on_mouse_down(MouseButton::Right, on_context)
-        .child(strip)
+        .child(horiz_strip)
         .children(overflow)
         .children(close_all)
         .into_any_element()

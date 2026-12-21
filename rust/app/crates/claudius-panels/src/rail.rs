@@ -26,6 +26,18 @@ use crate::usage::{
 /// threshold).
 pub type Prefs = HashMap<String, String>;
 
+/// `useActivityPanelCollapsed.ts`: whether the right-hand Activity panel is
+/// collapsed to its slim stripe (`"1"` collapsed, absent / `"0"` expanded).
+pub const ACTIVITY_PANEL_COLLAPSED_KEY: &str = "claudius.activityPanel.collapsed";
+
+/// Width of the collapsed Activity panel stripe (`w-9`, 36 px).
+pub const COLLAPSED_RAIL_WIDTH: f32 = 36.;
+
+/// Whether the whole Activity panel is collapsed (`useActivityPanelCollapsed`).
+pub fn is_panel_collapsed(prefs: &Prefs) -> bool {
+    prefs.get(ACTIVITY_PANEL_COLLAPSED_KEY).map(String::as_str) == Some("1")
+}
+
 /// `CollapsibleSection`'s key (`claudius.activity.<key>.collapsed`).
 pub fn collapsed_key(key: &str) -> String {
     format!("claudius.activity.{key}.collapsed")
@@ -63,6 +75,7 @@ pub fn pref_keys() -> Vec<String> {
         .chain([
             PLAN_USAGE_COLLAPSED_KEY.to_owned(),
             RATE_LIMIT_WARNING_KEY.to_owned(),
+            ACTIVITY_PANEL_COLLAPSED_KEY.to_owned(),
         ])
         .collect()
 }

@@ -64,6 +64,8 @@ pub enum SettingsEvent {
     GoalBanner(bool),
     /// The Layout section's "Tab placement" (`setPlacement`).
     TabPlacement(crate::tabs::TabPlacement),
+    /// The Layout section's "Show the Activity panel" (`setCollapsed(!shown)`).
+    ActivityPanelShown(bool),
     /// "Resume from summary": whether the offer shows (`claudius.resumeFromSummaryEnabled`).
     ResumeSummary(bool),
     /// "Context-window warning": the threshold, 0..=100 (`claudius.contextWarningPct`).
@@ -72,6 +74,8 @@ pub enum SettingsEvent {
     RateLimitPct(u8),
     /// "Chat size": the column (rem) and text (px) overrides; `None` is automatic.
     ChatSize { col: Option<f32>, text: Option<f32> },
+    /// "Chat size": toggle full-width column (`claudius.chatColRem = "full"`).
+    ChatColFull(bool),
     /// "App shortcuts": a change to the keymap's overrides (`claudius.shortcuts.v1`).
     Shortcut(crate::shortcuts::Edit),
     /// A link to another page (the shortcuts card's `/keybindings`).
@@ -314,14 +318,18 @@ pub struct SettingsScreen {
     /// "Session goal prompt": whether the empty goal prompt shows.
     goal_banner_shown: bool,
     tab_placement: crate::tabs::TabPlacement,
+    /// "Layout": whether the right-hand Activity panel is expanded.
+    activity_panel_shown: bool,
     /// "Resume from summary": whether the offer shows (on by default).
     resume_summary_shown: bool,
     /// "Context-window warning": the threshold (90 by default).
     context_pct: u8,
     /// "Rate-limit warnings": the threshold (50 by default).
     rate_limit_pct: u8,
-    /// "Chat size": the column in rem, `None` while automatic.
+    /// "Chat size": the column in rem, `None` while automatic or full.
     chat_col: Option<f32>,
+    /// "Chat size": whether the column fills the pane (`--chat-col: 100%`).
+    chat_col_full: bool,
     /// "Chat size": the body text in px, `None` while automatic.
     chat_text: Option<f32>,
     /// The window's width in px, for the column slider's ceiling and Fit.
@@ -411,10 +419,12 @@ impl SettingsScreen {
             link_target: "external".to_owned(),
             goal_banner_shown: true,
             tab_placement: crate::tabs::TabPlacement::Top,
+            activity_panel_shown: true,
             resume_summary_shown: true,
             context_pct: CONTEXT_DEFAULT_PCT,
             rate_limit_pct: RATE_LIMIT_DEFAULT_PCT,
             chat_col: None,
+            chat_col_full: false,
             chat_text: None,
             viewport_px: 1440.0,
             chat_sliders: None,
@@ -599,6 +609,19 @@ impl SettingsScreen {
         }
     }
 
+    /// Whether the chat column is set to fill the pane (`"full"`).
+    pub fn set_chat_col_full(&mut self, full: bool, cx: &mut Context<Self>) {
+        if self.chat_col_full != full {
+            self.chat_col_full = full;
+            cx.notify();
+        }
+    }
+
+    /// Whether the chat column is currently in full-width mode.
+    pub fn chat_col_full(&self) -> bool {
+        self.chat_col_full
+    }
+
     /// The Chat size sliders' states (`(column_rem, text_px)`), once drawn.
     pub fn chat_sliders(&self) -> Option<(Entity<SliderState>, Entity<SliderState>)> {
         self.chat_sliders
@@ -647,6 +670,14 @@ impl SettingsScreen {
     ) {
         if self.tab_placement != placement {
             self.tab_placement = placement;
+            cx.notify();
+        }
+    }
+
+    /// Whether the Activity panel is expanded (pushed on every shell sync).
+    pub fn set_activity_panel_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if self.activity_panel_shown != shown {
+            self.activity_panel_shown = shown;
             cx.notify();
         }
     }
@@ -1724,15 +1755,46 @@ fn save_backup(bytes: &[u8]) -> Result<String, String> {
 }
 
 /// One slider with its label, value and hint, as the React `SliderField`.
+#[allow(clippy::too_many_arguments)]
 fn chat_slider_field(
     label: &str,
     state: &Entity<SliderState>,
     value: f32,
     auto: bool,
+    tag: Option<&str>,
     hint: &str,
     unit: &str,
     c: &Colors,
 ) -> Div {
+    let aria_label = match tag {
+        Some(t) => format!("{label} {t}"),
+        None => format!("{label} {value:.0}{unit}"),
+    };
+    let readout: gpui_kit::AnyElement = if let Some(t) = tag {
+        let sel = format!("chat-size-tag-{t}");
+        div()
+            .debug_selector(move || sel.clone())
+            .rounded(px(4.))
+            .px(px(6.))
+            .py(px(1.))
+            .bg(c.panel_2)
+            .text_size(px(10.))
+            .font_family(claudius_gpui_theme::fonts::MONO)
+            .text_color(c.accent)
+            .child(SharedString::from(t.to_uppercase()))
+            .into_any_element()
+    } else {
+        div()
+            .font_family(claudius_gpui_theme::fonts::MONO)
+            .text_size(px(11.))
+            .text_color(c.muted)
+            .child(SharedString::from(if auto {
+                format!("auto · {value:.0} {unit}")
+            } else {
+                format!("{value:.0} {unit}")
+            }))
+            .into_any_element()
+    };
     div()
         .flex()
         .flex_col()
@@ -1750,29 +1812,23 @@ fn chat_slider_field(
                         .text_color(c.muted)
                         .child(tracked(label.to_uppercase(), TRACKING_WIDE)),
                 )
-                .child(
-                    div()
-                        .font_family(claudius_gpui_theme::fonts::MONO)
-                        .text_size(px(11.))
-                        .text_color(c.muted)
-                        .child(SharedString::from(if auto {
-                            format!("auto · {value:.0} {unit}")
-                        } else {
-                            format!("{value:.0} {unit}")
-                        })),
-                ),
+                .child(readout),
         )
-        // ChatSizeSection.tsx:220-229: `aria-label={`${label} ${value}${unit}`}`.
+        // ChatSizeSection.tsx:262: `aria-label={tag ? `${label} ${tag}` : `${label} ${value}${unit}`}`.
         .child(scroll::field(
             Slider::new(state)
                 .horizontal()
-                .accessibility_label(format!("{label} {value:.0}{unit}")),
+                .accessibility_label(aria_label),
         ))
         .child(
             div()
                 .text_size(px(10.))
                 .text_color(c.muted)
-                .child(SharedString::from(hint.to_owned())),
+                .child(SharedString::from(if tag.is_some() {
+                    String::new()
+                } else {
+                    hint.to_owned()
+                })),
         )
 }
 
@@ -2456,8 +2512,8 @@ impl SettingsScreen {
     }
 
     /// `LayoutSection.tsx`: the "Tab placement" radio group (Top / Left /
-    /// Right), also on the tab strip's right-click menu. Its "Show the
-    /// Activity panel" checkbox waits for the panel's collapse.
+    /// Right), also on the tab strip's right-click menu, and the "Show the
+    /// Activity panel" checkbox synced with the panel's collapse button.
     fn layout_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
         let mut cards = Vec::new();
         for (placement, description) in TAB_PLACEMENTS {
@@ -2513,6 +2569,67 @@ impl SettingsScreen {
             .role(Role::RadioGroup)
             .aria_label("Tab placement")
             .a11y();
+        let activity_shown = self.activity_panel_shown;
+        let activity_title = "Show the Activity panel";
+        let activity_desc = "The right-hand panel with the session card, context, to-dos and tools. Turned off, it collapses to a slim stripe that still shows when Claude is working and your unread notifications \u{2014} click it to expand. Same as the collapse button in the panel\u{2019}s header.";
+        let activity_toggle = div()
+            .id("activity-panel-show-toggle")
+            .debug_selector(|| "activity-panel-show-toggle".into())
+            .flex()
+            .items_start()
+            .gap(px(10.))
+            .p(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(c.border)
+            .bg(c.panel_2)
+            .cursor_pointer()
+            .child(
+                div()
+                    .w(px(14.))
+                    .h(px(14.))
+                    .mt(px(2.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(3.))
+                    .border_1()
+                    .border_color(if activity_shown { c.accent } else { c.border })
+                    .bg(if activity_shown { c.accent } else { c.panel })
+                    .text_size(px(10.))
+                    .text_color(c.panel)
+                    .child(if activity_shown { "✓" } else { "" }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(activity_title),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(c.muted)
+                            .child(activity_desc),
+                    ),
+            )
+            .pressable(
+                Role::CheckBox,
+                format!("{activity_title} {activity_desc}"),
+                c.accent,
+            )
+            .toggle(activity_shown)
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.emit(SettingsEvent::ActivityPanelShown(!activity_shown));
+            }))
+            .a11y();
         card_plain(c)
             .child(section_title(
                 "Layout",
@@ -2535,6 +2652,7 @@ impl SettingsScreen {
                     )),
             )
             .child(options)
+            .child(activity_toggle)
     }
 
     /// The React page's "Link target": where clicked links open.
@@ -2641,10 +2759,10 @@ impl SettingsScreen {
     ) -> Div {
         let width = window.viewport_size().width;
         self.viewport_px = f32::from(width);
+        let col_max = (self.viewport_px / 16.0)
+            .floor()
+            .clamp(CHAT_COL_MIN + 1.0, CHAT_COL_MAX);
         if self.chat_sliders.is_none() {
-            let col_max = (self.viewport_px / 16.0)
-                .floor()
-                .clamp(CHAT_COL_MIN + 1.0, CHAT_COL_MAX);
             let col = cx.new(|_| {
                 SliderState::new()
                     .min(CHAT_COL_MIN)
@@ -2689,9 +2807,15 @@ impl SettingsScreen {
             .chat_sliders
             .as_ref()
             .map(|s| (s.col.clone(), s.text.clone()));
-        let col_shown = self.chat_col.unwrap_or(CHAT_COL_AUTO_SHOWN);
+        let col_full = self.chat_col_full;
+        let col_auto = self.chat_col.is_none() && !col_full;
+        let col_shown = if col_full {
+            col_max
+        } else {
+            self.chat_col.unwrap_or(CHAT_COL_AUTO_SHOWN)
+        };
         let text_shown = self.chat_text.unwrap_or(CHAT_TEXT_AUTO_SHOWN);
-        let both_auto = self.chat_col.is_none() && self.chat_text.is_none();
+        let both_auto = col_auto && self.chat_text.is_none();
         let fit_width_rem = ((self.viewport_px - 220.0) / 16.0)
             .floor()
             .clamp(CHAT_COL_MIN, CHAT_COL_MAX);
@@ -2703,7 +2827,8 @@ impl SettingsScreen {
                     "Column width",
                     &col,
                     col_shown,
-                    self.chat_col.is_none(),
+                    col_auto,
+                    col_full.then_some("full"),
                     &format!("~{} px", (col_shown * 16.0).round()),
                     "rem",
                     c,
@@ -2713,6 +2838,7 @@ impl SettingsScreen {
                     &text,
                     text_shown,
                     self.chat_text.is_none(),
+                    None,
                     if text_shown == 16.0 { "default" } else { "" },
                     "px",
                     c,
@@ -2723,7 +2849,9 @@ impl SettingsScreen {
             .id("chat-fit")
             // ChatSizeSection.tsx:92-100.
             .pressable(Role::Button, "Fit", c.accent)
-            .aria_description("Set the column to the full width of the preview pane")
+            .aria_description(
+                "Set the column to the current width of the preview pane (a fixed size)",
+            )
             .px(px(8.))
             .py(px(3.))
             .rounded(px(5.))
@@ -2734,16 +2862,41 @@ impl SettingsScreen {
             .text_color(c.muted)
             .cursor_pointer()
             .child("Fit")
-            .on_click(cx.listener(move |_, _, _, cx| {
+            .on_click(cx.listener(move |this, _, _, cx| {
                 cx.emit(SettingsEvent::ChatSize {
                     col: Some(fit_width_rem),
-                    text: None,
+                    text: this.chat_text,
                 });
+            }))
+            .a11y();
+        let full = div()
+            .id("chat-size-full")
+            .debug_selector(|| "chat-size-full".into())
+            // ChatSizeSection.tsx:103-122 (CC 2.1.349).
+            .pressable(Role::Button, "Full", c.accent)
+            .toggle(col_full)
+            .aria_description(if col_full {
+                "Filling the pane \u{2014} click to go back to the automatic width"
+            } else {
+                "Let the chat fill the whole pane, and keep filling it as the window or panels resize"
+            })
+            .px(px(8.))
+            .py(px(3.))
+            .rounded(px(5.))
+            .border_1()
+            .border_color(if col_full { c.accent } else { c.border })
+            .bg(c.panel_2)
+            .text_size(px(11.))
+            .text_color(if col_full { c.accent } else { c.muted })
+            .cursor_pointer()
+            .child("Full")
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.emit(SettingsEvent::ChatColFull(!col_full));
             }))
             .a11y();
         let auto = div()
             .id("chat-auto")
-            // ChatSizeSection.tsx:101-110: `disabled` while both are automatic.
+            // ChatSizeSection.tsx:123-132: `disabled` while both are automatic.
             .pressable(Role::Button, "Auto", c.accent)
             .tab_stop(!both_auto)
             .aria_description("Restore the responsive default")
@@ -2777,9 +2930,13 @@ impl SettingsScreen {
         } else {
             REPLY_LEADING
         };
-        let preview = div()
-            .debug_selector(|| "settings-chat-size-preview".into())
-            .w(px(col_shown * 16.0))
+        let preview = div().debug_selector(|| "settings-chat-size-preview".into());
+        let preview = if col_full {
+            preview.w_full()
+        } else {
+            preview.w(px(col_shown * 16.0))
+        };
+        let preview = preview
             .max_w_full()
             .p(px(12.))
             .rounded(px(6.))
@@ -2828,6 +2985,7 @@ impl SettingsScreen {
                             .flex_none()
                             .gap(px(6.))
                             .child(fit)
+                            .child(full)
                             .child(auto),
                     ),
             )

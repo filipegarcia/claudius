@@ -477,3 +477,110 @@ fn context_and_resume_banners_follow_the_column_width() {
     settle(cx);
     assert_eq!(ctx_banner(cx).size.width, px(960.));
 }
+
+/// `cc-parity-2.1.350-chat-size-full.spec.ts` (CC 2.1.349): Settings → Chat
+/// size → **Full** stores `"full"` under `claudius.chatColRem`, shows the
+/// `"full"` tag, lets the chat column fill its pane and track window resizes,
+/// survives a reload, yields to a slider move, and toggles back to Auto.
+#[test]
+fn chat_size_full_fills_the_pane_and_survives_reload() {
+    use claudius_app::route::Route;
+    use claudius_app::shell::CHAT_COL_FULL;
+
+    let mut app = app();
+    let (shell, cx) = open(&mut app, &[]);
+    // Default (Auto) at 1440 px viewport: 48 rem = 768 px.
+    let auto_w = aligned(cx);
+    assert_eq!(auto_w, px(768.));
+
+    // Navigate to Settings → Chat size and click Full.
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
+    settle(cx);
+    let screen = cx
+        .read(|cx| shell.read(cx).settings_screen().cloned())
+        .unwrap();
+    assert!(!cx.read(|cx| screen.read(cx).chat_col_full()));
+    assert!(cx.debug_bounds("chat-size-tag-full").is_none());
+
+    // Emit Full on (same as clicking the Full button).
+    cx.update(|_, cx| {
+        screen.update(cx, |_, cx| cx.emit(SettingsEvent::ChatColFull(true)));
+    });
+    settle(cx);
+    assert!(cx.read(|cx| screen.read(cx).chat_col_full()));
+    assert!(cx.read(|cx| shell.read(cx).chat_col_full()));
+    assert!(cx.debug_bounds("chat-size-tag-full").is_some());
+    assert_eq!(
+        cx.read(|cx| {
+            shell
+                .read(cx)
+                .store()
+                .get("claudius.chatColRem")
+                .map(str::to_owned)
+        })
+        .as_deref(),
+        Some(CHAT_COL_FULL)
+    );
+
+    // Back to chat: column fills the pane (wider than 768 px auto cap) and
+    // grows when the window widens.
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.open_url("/", cx)));
+    settle(cx);
+    let full_w_1440 = aligned(cx);
+    assert!(
+        full_w_1440 > auto_w + px(100.),
+        "Full width ({full_w_1440:?}) must exceed Auto ({auto_w:?})"
+    );
+    cx.simulate_resize(size(px(1800.), px(3000.)));
+    settle(cx);
+    let full_w_1800 = aligned(cx);
+    assert!(
+        full_w_1800 > full_w_1440 + px(200.),
+        "Full width must track window resize: {full_w_1800:?} > {full_w_1440:?}"
+    );
+
+    // Survives a reload (new Shell seeded with `"full"`).
+    let mut app2 = self::app();
+    let (shell2, cx2) = open(&mut app2, &[("claudius.chatColRem", CHAT_COL_FULL)]);
+    assert!(cx2.read(|cx| shell2.read(cx).chat_col_full()));
+    assert!(aligned(cx2) > auto_w + px(100.));
+
+    // A slider move switches back to a fixed rem width (36 rem = 576 px).
+    let screen2 = cx2
+        .read(|cx| shell2.read(cx).settings_screen().cloned())
+        .unwrap();
+    cx2.update(|_, cx| {
+        screen2.update(cx, |_, cx| {
+            cx.emit(SettingsEvent::ChatSize {
+                col: Some(36.),
+                text: None,
+            })
+        })
+    });
+    settle(cx2);
+    assert!(!cx2.read(|cx| shell2.read(cx).chat_col_full()));
+    assert_eq!(aligned(cx2), px(576.));
+
+    // Full is a toggle: on, then off again back to Auto (768 px, key removed).
+    cx2.update(|_, cx| {
+        screen2.update(cx, |_, cx| cx.emit(SettingsEvent::ChatColFull(true)));
+    });
+    settle(cx2);
+    assert!(cx2.read(|cx| shell2.read(cx).chat_col_full()));
+    cx2.update(|_, cx| {
+        screen2.update(cx, |_, cx| cx.emit(SettingsEvent::ChatColFull(false)));
+    });
+    settle(cx2);
+    assert!(!cx2.read(|cx| shell2.read(cx).chat_col_full()));
+    assert_eq!(
+        cx2.read(|cx| {
+            shell2
+                .read(cx)
+                .store()
+                .get("claudius.chatColRem")
+                .map(str::to_owned)
+        }),
+        None
+    );
+    assert_eq!(aligned(cx2), px(768.));
+}

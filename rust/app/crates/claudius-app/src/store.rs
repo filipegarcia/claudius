@@ -27,6 +27,7 @@ use crate::route::{Route, WorkspacePage};
 pub const FOCUS_KEY: &str = "claudius.focusMode";
 pub const LAST_PATH_KEY: &str = "claudius.workspace.lastPath";
 pub const TAB_PLACEMENT_KEY: &str = "claudius.tabPlacement";
+pub const ACTIVITY_PANEL_COLLAPSED_KEY: &str = claudius_panels::rail::ACTIVITY_PANEL_COLLAPSED_KEY;
 pub const WHATS_NEW_LAST_SEEN_KEY: &str = claudius_release_notes::LAST_SEEN_KEY;
 pub const WHATS_NEW_PREVIOUS_SEEN_KEY: &str = claudius_release_notes::PREVIOUS_SEEN_KEY;
 
@@ -147,6 +148,22 @@ impl LocalStore {
             self.remove(TAB_PLACEMENT_KEY);
         } else {
             self.set(TAB_PLACEMENT_KEY, placement.as_str());
+        }
+    }
+
+    // ---- activity panel collapsed -----------------------------------------
+
+    /// `readSnapshot()` (`useActivityPanelCollapsed.ts`).
+    pub fn activity_panel_collapsed(&self) -> bool {
+        self.get(ACTIVITY_PANEL_COLLAPSED_KEY) == Some("1")
+    }
+
+    /// `setCollapsed(next)`: expanded removes the key.
+    pub fn set_activity_panel_collapsed(&mut self, collapsed: bool) {
+        if collapsed {
+            self.set(ACTIVITY_PANEL_COLLAPSED_KEY, "1");
+        } else {
+            self.remove(ACTIVITY_PANEL_COLLAPSED_KEY);
         }
     }
 

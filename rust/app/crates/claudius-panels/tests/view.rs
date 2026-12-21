@@ -1929,3 +1929,75 @@ fn goal_spec_the_header_editor_sets_the_goal_and_starts_a_turn() {
     );
     assert!(chat.held_opts().is_some_and(|o| o.from_goal));
 }
+
+/// `activity-panel-collapse.spec.ts`: the Activity header's collapse button
+/// shrinks the rail to a slim stripe (`w-9`, 36 px) that still surfaces busy,
+/// attention and unread-notification cues, emits the persisted pref, and
+/// expands back on click.
+#[gpui::test]
+fn activity_panel_collapses_to_slim_stripe_with_cues_and_expands() {
+    let mut app = app();
+    let chat = chat();
+    // Make the session busy with an attention item (pending turn + running bash).
+    update(&chat, |s| {
+        s.pending = true;
+        s.background_bashes.insert(
+            "bash-1".into(),
+            serde_json::from_value(json!({
+                "toolUseId": "bash-1",
+                "command": "cargo test",
+                "startedAt": T0
+            }))
+            .unwrap(),
+        );
+    });
+    let o = open(&mut app, &chat, Prefs::new());
+    o.rail
+        .update(o.cx, |r, cx| r.set_unread_notifications(5, cx));
+    settle(o.cx);
+
+    // Expanded by default: collapse button is drawn, stripe is not.
+    assert!(drawn(o.cx, "activity-panel-collapse"));
+    assert!(!drawn(o.cx, "activity-panel-collapsed"));
+    let expanded_w = o.cx.debug_bounds("right-rail").unwrap().size.width;
+    assert!(expanded_w >= gpui::px(256.), "{expanded_w:?}");
+
+    // Collapse from the header button.
+    click(o.cx, "activity-panel-collapse");
+    assert!(drawn(o.cx, "activity-panel-collapsed"));
+    assert!(!drawn(o.cx, "activity-panel-collapse"));
+    assert!(o.rail.read_with(o.cx, |r, _| r.is_collapsed()));
+    let stripe_w =
+        o.cx.debug_bounds("activity-panel-collapsed")
+            .unwrap()
+            .size
+            .width;
+    assert_eq!(
+        stripe_w,
+        gpui::px(claudius_panels::rail::COLLAPSED_RAIL_WIDTH)
+    );
+    assert!(stripe_w < expanded_w / 3.);
+    // Busy spinner, attention count and unread notifications cues all show.
+    assert!(drawn(o.cx, "activity-panel-collapsed-busy"));
+    assert!(drawn(o.cx, "activity-panel-collapsed-attention"));
+    assert!(drawn(o.cx, "activity-panel-collapsed-unread"));
+    // Persisted pref was emitted.
+    assert!(o.events.lock().unwrap().iter().any(|e| matches!(
+        e,
+        RailEvent::Pref { key, value }
+            if key == claudius_panels::rail::ACTIVITY_PANEL_COLLAPSED_KEY && value == "1"
+    )));
+
+    // Expand via the top expand button.
+    click(o.cx, "activity-panel-expand");
+    assert!(!drawn(o.cx, "activity-panel-collapsed"));
+    assert!(drawn(o.cx, "activity-panel-collapse"));
+    assert!(!o.rail.read_with(o.cx, |r, _| r.is_collapsed()));
+
+    // Collapse again and expand via the full-height stripe body.
+    click(o.cx, "activity-panel-collapse");
+    assert!(drawn(o.cx, "activity-panel-collapsed"));
+    click(o.cx, "activity-panel-stripe");
+    assert!(!drawn(o.cx, "activity-panel-collapsed"));
+    assert!(drawn(o.cx, "activity-panel-collapse"));
+}

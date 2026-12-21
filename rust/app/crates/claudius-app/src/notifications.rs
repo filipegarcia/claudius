@@ -307,7 +307,17 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     });
     if let Some(rail) = shell.rail_view() {
         let view = center.clone().into();
-        rail.update(cx, |r, cx| r.set_notifications(Some(view), cx));
+        let total_unread: usize = center
+            .read(cx)
+            .unread()
+            .counts()
+            .into_iter()
+            .map(|(_, n)| n as usize)
+            .sum();
+        rail.update(cx, |r, cx| {
+            r.set_notifications(Some(view), cx);
+            r.set_unread_notifications(total_unread, cx);
+        });
     }
     // A workspace in the state map the list doesn't have (made elsewhere):
     // the list again, once per set of strangers (rows outlive their

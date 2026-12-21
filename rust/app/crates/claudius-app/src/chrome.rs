@@ -35,7 +35,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use claudius_settings::{Scope, SettingsData};
-use gpui_kit::{Context, FocusHandle, KeyDownEvent, Pixels, Subscription, Task, Window, px};
+use gpui_kit::{
+    Context, FocusHandle, KeyDownEvent, Pixels, ScrollDelta, ScrollEvent, ScrollHandle,
+    Subscription, Task, Window, point, px,
+};
 
 use crate::motion::{C_INDEX, GLYPH_STEP, OsMotion, next_glyph, should_force_reduced_motion};
 use crate::shell::Shell;
@@ -85,6 +88,20 @@ pub(crate) struct OverflowFocus {
     pub(crate) first: FocusHandle,
 }
 
+/// Horizontal scroll state for the scrollable session tab strip (`SessionTabs.tsx`).
+#[derive(Default)]
+pub(crate) struct TabStripScroll {
+    pub(crate) handle: ScrollHandle,
+    pub(crate) scroll_x: f32,
+    pub(crate) view_width: f32,
+    pub(crate) view_left: f32,
+    pub(crate) content_width: f32,
+    pub(crate) manual_scroll: bool,
+    pub(crate) last_active: Option<String>,
+    pub(crate) fade_left: bool,
+    pub(crate) fade_right: bool,
+}
+
 /// The chrome's state on the shell.
 #[derive(Default)]
 pub(crate) struct Chrome {
@@ -102,6 +119,8 @@ pub(crate) struct Chrome {
     title_edit: u64,
     /// `ctxMenu`: the strip's right-click menu, while it is open.
     pub(crate) tab_menu: Option<TabMenu>,
+    /// Horizontal tab-strip scroll state (IntelliJ "scroll tabs" mode).
+    pub(crate) tab_scroll: TabStripScroll,
 }
 
 /// The session tabs' right-click menu (`ctxMenu`, SessionTabs.tsx): where
@@ -451,8 +470,122 @@ impl Shell {
 
     pub(crate) fn pointer_moved(&mut self, pos: Pt, cx: &mut Context<Self>) {
         let tabs = self.strip_ids();
-        if self.chrome.pointer.moved(pos, &tabs) {
+        let mut changed = self.chrome.pointer.moved(pos, &tabs);
+        // Drag-to-edge auto-scroll on the horizontal strip: when dragging a tab
+        // near either end of the viewport, nudge scroll_x so off-screen slots
+        // become reachable.
+        if self.chrome.pointer.drag().is_some()
+            && !self.tab_placement().vertical()
+            && self.chrome.tab_scroll.view_width > 0.
+        {
+            let view_start = self.chrome.tab_scroll.view_left;
+            let view_end = view_start + self.chrome.tab_scroll.view_width;
+            let step = crate::tabs::edge_auto_scroll_step(
+                pos.0,
+                view_start,
+                view_end,
+                crate::tabs::EDGE_SCROLL_ZONE_PX,
+                crate::tabs::EDGE_SCROLL_MAX_PX,
+            );
+            if step != 0. {
+                self.scroll_tab_strip_by(step, cx);
+                changed = true;
+            }
+        }
+        if changed {
             cx.notify();
+        }
+    }
+
+    // ---- horizontal tab-strip scroll ----------------------------------------
+
+    /// Current horizontal scroll offset (px, `>= 0`) of the top tab strip.
+    pub fn tab_strip_scroll_x(&self) -> f32 {
+        self.chrome.tab_scroll.scroll_x
+    }
+
+    /// `(fade_left, fade_right)` edge-fade visibility on the top tab strip.
+    pub fn tab_strip_fades(&self) -> (bool, bool) {
+        (
+            self.chrome.tab_scroll.fade_left,
+            self.chrome.tab_scroll.fade_right,
+        )
+    }
+
+    /// Whether the user has manually scrolled the top tab strip (pauses
+    /// active-tab auto-scroll until the active tab changes).
+    pub fn tab_strip_manual_scroll(&self) -> bool {
+        self.chrome.tab_scroll.manual_scroll
+    }
+
+    /// Record the measured viewport of the horizontal tab scroller.
+    pub(crate) fn set_tab_strip_viewport(&mut self, left: f32, width: f32, cx: &mut Context<Self>) {
+        let s = &mut self.chrome.tab_scroll;
+        let changed = (s.view_width - width).abs() > 0.5 || (s.view_left - left).abs() > 0.5;
+        if changed {
+            s.view_left = left;
+            s.view_width = width;
+            if self.refit() {
+                cx.notify();
+            }
+        }
+    }
+
+    /// Scroll the horizontal tab strip by `delta` px (positive = right).
+    /// Marks `manual_scroll = true` so active-tab auto-scroll pauses until
+    /// another tab is selected.
+    pub fn scroll_tab_strip_by(&mut self, delta: f32, cx: &mut Context<Self>) {
+        if self.tab_placement().vertical() || delta == 0. {
+            return;
+        }
+        let max_scroll =
+            (self.chrome.tab_scroll.content_width - self.chrome.tab_scroll.view_width).max(0.);
+        let next = (self.chrome.tab_scroll.scroll_x + delta).clamp(0., max_scroll);
+        self.chrome.tab_scroll.manual_scroll = true;
+        if (next - self.chrome.tab_scroll.scroll_x).abs() > 0.01 {
+            self.chrome.tab_scroll.scroll_x = next;
+            self.chrome
+                .tab_scroll
+                .handle
+                .set_offset(point(px(-next), px(0.)));
+            self.refit();
+            cx.notify();
+        }
+    }
+
+    /// Wheel / trackpad handler over the horizontal tab strip: converts a
+    /// vertical wheel into horizontal scroll (`wheel_to_horizontal_delta`),
+    /// and tracks horizontal swipes directly so fades and off-screen jump-list
+    /// stay in sync.
+    pub(crate) fn on_tab_strip_wheel(
+        &mut self,
+        e: &ScrollEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.tab_placement().vertical() {
+            return;
+        }
+        // GPUI ScrollDelta uses negative y/x for scrolling towards the end
+        // (down / right); negate to match DOM WheelEvent sign conventions.
+        let (dom_dx, dom_dy, delta_mode) = match e.delta {
+            ScrollDelta::Pixels(p) => (-f32::from(p.x), -f32::from(p.y), 0u8),
+            ScrollDelta::Lines(p) => (-p.x, -p.y, 1u8),
+        };
+        let page = self.chrome.tab_scroll.view_width.max(1.);
+        if let Some(dx) = crate::tabs::wheel_to_horizontal_delta(
+            dom_dx,
+            dom_dy,
+            delta_mode,
+            e.modifiers.control,
+            page,
+        ) {
+            self.scroll_tab_strip_by(dx, cx);
+            cx.stop_propagation();
+        } else if !e.modifiers.control && dom_dx != 0. {
+            let unit = if delta_mode == 1 { 16. } else { 1. };
+            self.scroll_tab_strip_by(dom_dx * unit, cx);
+            cx.stop_propagation();
         }
     }
 
