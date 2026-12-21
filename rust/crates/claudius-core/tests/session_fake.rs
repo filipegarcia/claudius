@@ -14,6 +14,7 @@ use claudius_core::session::{
     Subscription, TodoItemAction, TodosClearReason, TurnStatus,
 };
 use claudius_core::session_manager::SessionManager;
+use claudius_core::settings::{self, Scope};
 use claudius_core::{paths, sessions_db};
 use serde_json::{Value, json};
 
@@ -2960,8 +2961,8 @@ async fn a_spinner_tips_file_reaches_subscribers_read_once_at_start() {
     let f = fixture();
     let home = paths::home_dir();
     let tips_file = home.join("s22-spinner-tips.json");
-    let settings = home.join(".claude/settings.json");
-    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let user_settings = home.join(".claude/settings.json");
+    std::fs::create_dir_all(user_settings.parent().unwrap()).unwrap();
     let write = |path: &Path, body: &str| {
         // Atomic: other tests in this binary read the same settings.json.
         let tmp = path.with_extension("s22-tmp");
@@ -2972,16 +2973,23 @@ async fn a_spinner_tips_file_reaches_subscribers_read_once_at_start() {
         &tips_file,
         r#"["  from file  ", {"id": "f", "text": " File tip ", "priority": 5, "extra": 1}, "", 7, {"id": "x"}]"#,
     );
-    write(
-        &settings,
-        &json!({"spinnerTipsOverride": {
-            "excludeDefault": true,
-            "label": " Org ",
-            "tips": ["", " inline "],
-            "tipsFile": " ~/s22-spinner-tips.json ",
-        }})
-        .to_string(),
-    );
+    // The tests that pick a model (`set_model`) persist it into the same
+    // settings.json: a read-modify-write under the file's settings lock. A
+    // write outside that lock that lands between their read and their
+    // rename is lost to the stale copy, and the session starts with no
+    // override (R14z2l). So the file is written and removed under the lock.
+    settings::with_settings_lock(Scope::User, "", || {
+        write(
+            &user_settings,
+            &json!({"spinnerTipsOverride": {
+                "excludeDefault": true,
+                "label": " Org ",
+                "tips": ["", " inline "],
+                "tipsFile": " ~/s22-spinner-tips.json ",
+            }})
+            .to_string(),
+        );
+    });
     let tips_of = async |s: &Session| {
         let mut sub = s.subscribe(None, None);
         until(&mut sub, is("tips")).await.pop().unwrap()["tips"].clone()
@@ -2998,7 +3006,7 @@ async fn a_spinner_tips_file_reaches_subscribers_read_once_at_start() {
     write(&tips_file, r#"["changed"]"#);
     assert_eq!(tips_of(&first).await, want, "a subscribe re-read the file");
     let second = f.create(SessionOptions::default()).await;
-    std::fs::remove_file(&settings).unwrap();
+    settings::with_settings_lock(Scope::User, "", || std::fs::remove_file(&user_settings)).unwrap();
     std::fs::remove_file(&tips_file).unwrap();
     assert_eq!(
         tips_of(&second).await,
