@@ -2846,6 +2846,9 @@ export function useSession(opts?: {
                 summary: ev.summary ?? null,
                 setAt: ev.setAt ?? null,
                 achievedAt: ev.achievedAt ?? null,
+                // CC 2.1.354 — an ended goal from an older server (no
+                // `endedBy`) could only have been achieved.
+                endedBy: ev.achieved ? (ev.endedBy === "limit" ? "limit" : "achieved") : null,
               }
             : null,
         );
@@ -7320,6 +7323,7 @@ export function useSession(opts?: {
         summary: null,
         setAt: Date.now(),
         achievedAt: null,
+        endedBy: null,
       });
       try {
         const res = await fetch(`/api/sessions/${id}/goal`, {

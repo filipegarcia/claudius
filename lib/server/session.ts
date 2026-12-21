@@ -80,6 +80,7 @@ import {
   setSessionTitle,
   touchSession,
   upsertSession,
+  type GoalEndedBy,
   type SessionGoal,
 } from "./sessions-db";
 import {
@@ -2318,6 +2319,7 @@ export class Session {
     summary: null,
     setAt: null,
     achievedAt: null,
+    endedBy: null,
   };
   /**
    * Whether the agent has been told about the *current* goal. The SDK query
@@ -5045,15 +5047,39 @@ export class Session {
       tools: [
         tool(
           "report_goal_achieved",
-          "Report that the user's stated session goal has been fully accomplished. " +
-            "Only call this when the goal is genuinely complete — never for partial " +
-            "progress or intermediate steps. Calling it marks the goal as done in the UI.",
-          { summary: z.string().describe("One sentence summarizing what was accomplished.") },
-          async ({ summary }) => {
-            await this.markGoalAchieved(typeof summary === "string" ? summary : "");
+          "Report that the user's stated session goal has ended. Call it with " +
+            "outcome \"achieved\" when the goal is genuinely complete — never for partial " +
+            "progress or intermediate steps. If the user wrote a limit into the goal " +
+            "itself (e.g. \"… or stop after 20 turns\", \"… within 30 minutes\") and only " +
+            "that limit ended it without the objective being met, call it with outcome " +
+            "\"limit_reached\" instead. Don't use limit_reached for being blocked or " +
+            "giving up — only for a limit the user wrote. Calling it closes the goal in the UI.",
+          {
+            summary: z
+              .string()
+              .describe(
+                "One sentence: what was accomplished, or (limit_reached) where things stand when the limit hit.",
+              ),
+            outcome: z
+              .enum(["achieved", "limit_reached"])
+              .optional()
+              .describe(
+                "How the goal ended. \"achieved\" (default): the objective was met. " +
+                  "\"limit_reached\": only a limit the user wrote into the goal ended it.",
+              ),
+          },
+          async ({ summary, outcome }) => {
+            const endedBy = outcome === "limit_reached" ? "limit" : "achieved";
+            await this.markGoalAchieved(typeof summary === "string" ? summary : "", endedBy);
             return {
               content: [
-                { type: "text" as const, text: "Recorded: the session goal is marked achieved." },
+                {
+                  type: "text" as const,
+                  text:
+                    endedBy === "limit"
+                      ? "Recorded: the session goal ended because its limit was reached."
+                      : "Recorded: the session goal is marked achieved.",
+                },
               ],
             };
           },
@@ -5072,10 +5098,12 @@ export class Session {
       "",
       `> ${this.goal.goal}`,
       "",
-      "Keep this objective in mind across turns. When — and only when — you are " +
-        "confident it has been fully accomplished, call the " +
-        "`mcp__claudius_goal__report_goal_achieved` tool with a one-sentence summary. " +
-        "Do not call it for partial progress, and don't bring the goal up unprompted.",
+      "Keep this objective in mind across turns. When you are confident it has been " +
+        "fully accomplished, call the `mcp__claudius_goal__report_goal_achieved` tool " +
+        "with a one-sentence summary. If the goal itself sets a limit (for example " +
+        "\"or stop after 20 turns\") and only that limit ends it before the objective " +
+        "is met, call the tool with `outcome: \"limit_reached\"` instead. Otherwise, do " +
+        "not call it for partial progress, and don't bring the goal up unprompted.",
     ].join("\n");
   }
 
@@ -5092,7 +5120,9 @@ export class Session {
       `The user has set this goal for the session: ${this.goal.goal}\n\n` +
       "Work toward it. When you are confident it is fully accomplished, call the " +
       "mcp__claudius_goal__report_goal_achieved tool with a one-sentence summary. " +
-      "Do not call it for partial progress.\n" +
+      "If the goal sets its own limit (for example \"or stop after 20 turns\") and " +
+      "only that limit ends it before the objective is met, call the tool with " +
+      "outcome \"limit_reached\" instead. Otherwise, do not call it for partial progress.\n" +
       "</session-goal>\n\n"
     );
   }
@@ -5142,6 +5172,7 @@ export class Session {
       summary: this.goal.summary,
       setAt: this.goal.setAt,
       achievedAt: this.goal.achievedAt,
+      endedBy: this.goal.endedBy,
     };
   }
 
@@ -5602,13 +5633,15 @@ export class Session {
   }
 
   /**
-   * Mark the current goal achieved — invoked by the in-process
-   * `report_goal_achieved` tool. No-op when there's no goal or it's already
-   * achieved (the model occasionally double-calls).
+   * Mark the current goal ended — invoked by the in-process
+   * `report_goal_achieved` tool. `endedBy: "limit"` (CC 2.1.354) when only
+   * the user-written limit in the goal ended it, so the banner doesn't
+   * celebrate. No-op when there's no goal or it already ended (the model
+   * occasionally double-calls).
    */
-  async markGoalAchieved(summary: string): Promise<void> {
+  async markGoalAchieved(summary: string, endedBy: GoalEndedBy = "achieved"): Promise<void> {
     if (!this.goal.goal || this.goal.achieved) return;
-    this.goal = await setGoalAchieved(this.cwd, this.id, summary);
+    this.goal = await setGoalAchieved(this.cwd, this.id, summary, endedBy);
     this.broadcastGoal();
   }
 

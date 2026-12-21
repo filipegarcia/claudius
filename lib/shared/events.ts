@@ -343,6 +343,14 @@ export type GoalChangedEvent = {
   summary?: string | null;
   setAt?: number | null;
   achievedAt?: number | null;
+  /**
+   * CC 2.1.354 — how an ended goal (`achieved: true`) ended: `"achieved"`
+   * (objective met) or `"limit"` (only the stop condition the user wrote
+   * into the goal ended it, without success — not celebrated). Absent/null
+   * on an active goal; an ended goal without it reads as `"achieved"`
+   * (older servers).
+   */
+  endedBy?: "achieved" | "limit" | null;
 };
 
 export type SessionTitleEvent = {

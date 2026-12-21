@@ -884,6 +884,9 @@ export type PlanRateLimits = {
  * Per-session goal state surfaced in the GoalBanner. Mirrors the server's
  * `goal_changed` event. Null in {@link ChatState.goal} means no goal is set
  * (banner hidden); `achieved` is sticky until the goal is cleared or replaced.
+ * `achieved` means the goal has ENDED; `endedBy` says how — `"limit"` (CC
+ * 2.1.354) when only a user-written stop condition ended it, which the
+ * banner shows as a neutral "limit reached" strip, not a success.
  */
 export type GoalState = {
   text: string;
@@ -891,6 +894,7 @@ export type GoalState = {
   summary: string | null;
   setAt: number | null;
   achievedAt: number | null;
+  endedBy: "achieved" | "limit" | null;
 };
 
 export type ChatState = {
