@@ -1,9 +1,13 @@
-//! The marketing gallery's page shots (T07b1): the scenes
+//! The marketing gallery's shots (T07b1, T07b2): the scenes
 //! `examples/site_shots.rs` draws (`support/site_scenes.rs`) are the PNGs
 //! `site/index.html` shows, each opens the page the spec shoots and draws
 //! it (headless, without a placeholder), the cost stub is the spec's
-//! `buildCostFixture()`, the shots come out at the spec's viewport, and the
-//! example needs an out dir that isn't `site/screenshots`.
+//! `buildCostFixture()`, each chat shot's chat is in the state its spec
+//! snaps (the todos at 1/3, the ask waiting, the peer reply's tooltip
+//! resolved, the workflow running, zen mode, the goal set then achieved),
+//! the shots come out at the spec's viewport (goal-states.png at the
+//! spec's composite), and the example needs an out dir that isn't
+//! `site/screenshots`.
 
 #[path = "support/site_scenes.rs"]
 mod site_scenes;
@@ -16,10 +20,10 @@ use claudius_app::route::{self, Route, WorkspacePage, Workspaces};
 
 use site_scenes::{USAGE, W1, parse_args, scenes};
 
-/// The page shots of `site/index.html`'s gallery (its `screenshots/*.png`
-/// but the chat shots, T07b2, and the Customize ones, T07b3), copied
-/// 2026-12-21.
-const GALLERY_PAGES: [&str; 10] = [
+/// The shots of `site/index.html`'s gallery (its `screenshots/*.png` but
+/// the Customize ones, T07b3), copied 2026-12-21: the page shots (T07b1),
+/// then the chat shots (T07b2).
+const GALLERY: [&str; 17] = [
     "sessions",
     "skills",
     "agents",
@@ -30,14 +34,21 @@ const GALLERY_PAGES: [&str; 10] = [
     "files",
     "workspace",
     "community",
+    "chat",
+    "todos",
+    "goal-states",
+    "ask-user-question",
+    "workflow",
+    "peer-message",
+    "focus-mode",
 ];
 
 #[test]
-fn the_scenes_are_the_gallerys_page_shots() {
+fn the_scenes_are_the_gallerys_shots() {
     let names: Vec<&str> = scenes().iter().map(|s| s.name).collect();
     let set: BTreeSet<&str> = names.iter().copied().collect();
     assert_eq!(set.len(), names.len(), "a name twice: {names:?}");
-    assert_eq!(set, GALLERY_PAGES.into_iter().collect::<BTreeSet<_>>());
+    assert_eq!(set, GALLERY.into_iter().collect::<BTreeSet<_>>());
     // In a checkout with the site (not a par clone), each is an image the
     // page shows.
     let index = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../site/index.html");
@@ -91,6 +102,11 @@ fn every_route_opens_the_page_the_spec_shoots() {
             }),
             "workspace" => ws(WorkspacePage::Workspace),
             "community" => Route::Community,
+            // The chat shots: the chat, on the scene's shown tab (the dev
+            // previews `chat-screenshots.spec.ts` opens are React-only
+            // stand-ins for it; focus-mode and goal-showcase open `/`).
+            "chat" | "todos" | "ask-user-question" | "peer-message" | "workflow" | "focus-mode"
+            | "goal-states" => Route::chat(W1),
             other => panic!("{other}: no page to expect"),
         };
         assert_eq!(
@@ -100,6 +116,183 @@ fn every_route_opens_the_page_the_spec_shoots() {
             scene.name,
             scene.route
         );
+    }
+}
+
+/// The shown session's state, as the transcripts replay it.
+fn shown(fx: &site_scenes::Fixtures, id: &str) -> claudius_client::state::ChatState {
+    let mut out = None;
+    assert!(
+        fx.transcripts.read(id, &mut |s| out = Some(s.clone())),
+        "{id}: no transcript"
+    );
+    out.unwrap()
+}
+
+/// Each chat shot's chat, before it's drawn: the workspace's strip is the
+/// spec's (its tabs, the shown one active), and the shown session's log
+/// replays to the state the spec snaps.
+#[test]
+fn every_chat_scene_replays_the_specs_state() {
+    use claudius_app::chat_surface_banners::{TodosBannerSummary, todos_summary};
+    use claudius_chat::source::NO_TRANSPORT;
+    use claudius_client::effect::{FetchId, FetchOutcome, FetchRequest};
+    use futures::executor::block_on;
+    use serde_json::json;
+    use site_scenes::*;
+
+    let mut chats = 0;
+    for scene in scenes() {
+        let Some(chat) = scene.chat else { continue };
+        chats += 1;
+        let name = scene.name;
+        let chat = chat();
+        let mut fx = fixtures(&scene);
+        let tabs = block_on(fx.data.open_tabs(W1)).unwrap();
+        let ids: Vec<&str> = chat.tabs.iter().map(|(id, _)| *id).collect();
+        assert_eq!(tabs.tabs, ids, "{name}");
+        assert_eq!(tabs.active_id.as_deref(), Some(chat.active), "{name}");
+        for (id, title) in &chat.tabs {
+            assert_eq!(
+                tabs.titles.get(*id).and_then(|t| t.as_str()),
+                *title,
+                "{name}: {id}'s title"
+            );
+        }
+        let s = shown(&fx, chat.active);
+        assert!(s.ready && !s.replaying, "{name}: not bound");
+        match name {
+            "chat" => assert!(s.messages.is_empty(), "chat: {:?}", s.messages),
+            "todos" => assert_eq!(
+                todos_summary(&s.latest_todos, &s.todos_stale),
+                Some(TodosBannerSummary {
+                    total: 3,
+                    done: 1,
+                    active_text: Some("Capturing marketing screenshots".into()),
+                    stale: false,
+                })
+            ),
+            "ask-user-question" => {
+                let (ask, label) = chat.prompt.clone().expect("the ask");
+                assert_eq!(label, ASK_LABEL);
+                let headers: Vec<&str> = ask["questions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|q| q["header"].as_str().unwrap())
+                    .collect();
+                assert_eq!(headers, ["Styling", "Theme"]);
+                assert!(s.pending, "the turn waits on the answer");
+            }
+            "peer-message" => {
+                let peer = s
+                    .messages
+                    .iter()
+                    .find(|m| m.uuid == PEER_UUID)
+                    .and_then(|m| m.peer.clone())
+                    .expect("the sibling's reply");
+                assert_eq!(peer.name.as_deref(), Some("payments-7c"));
+                assert_eq!(peer.pid, Some(48211.));
+                // The spec's stub answers the lookup; nothing else is mocked.
+                let get = |url: &str| FetchRequest {
+                    id: FetchId(1),
+                    method: "GET",
+                    url: url.into(),
+                    headers: Vec::new(),
+                    body: None,
+                };
+                let rx = fx
+                    .transcripts
+                    .fetch(get("/api/sessions/peer-source?from=uds%3A%2Ftmp"))
+                    .expect("the stubbed lookup");
+                match block_on(rx).unwrap() {
+                    FetchOutcome::Response { status, body } => {
+                        assert_eq!(status, 200);
+                        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+                        assert_eq!(v["source"]["sessionId"], json!(PEER_SIBLING));
+                        assert_eq!(v["source"]["hostedHere"], json!(true));
+                    }
+                    other => panic!("peer-source: {other:?}"),
+                }
+                assert!(
+                    fx.transcripts
+                        .fetch(get("/api/sessions/x/rewind"))
+                        .is_none(),
+                    "an unstubbed request fails as the fixture's do ({NO_TRANSPORT})"
+                );
+            }
+            "workflow" => {
+                let task = s.tasks.get("ws9wwsm3s").expect("the workflow's task");
+                assert_eq!(task.status, "running");
+                assert_eq!(task.summary.as_deref(), Some(WORKFLOW_SUMMARY));
+                assert!(s.pending, "the turn is still running");
+            }
+            "focus-mode" => {
+                assert_eq!(
+                    s.session_title,
+                    json!("Migrate checkout to the new payments API")
+                );
+                assert_eq!(s.messages.len(), 4, "two prompts, two answers");
+                assert!(!s.pending);
+            }
+            "goal-states" => {
+                // The fresh session, then the goal API's event, then the
+                // dev broadcast's.
+                assert!(s.goal.is_none());
+                assert_eq!(scene.frames.len(), 2);
+                let mut states = Vec::new();
+                for frame in scene.frames {
+                    assert!(fx.held.play(frame.events), "frame {}", frame.badge);
+                    let g = shown(&fx, chat.active).goal.expect("a goal");
+                    states.push((g.text, g.achieved, g.summary));
+                }
+                assert_eq!(
+                    states,
+                    [
+                        (json!(GOAL_TEXT), false, json!(null)),
+                        (json!(GOAL_TEXT), true, json!(GOAL_SUMMARY)),
+                    ]
+                );
+                assert_eq!(fx.held.left(), 0);
+                assert!(!fx.held.play(1), "nothing more held back");
+            }
+            other => panic!("{other}: no state to expect"),
+        }
+    }
+    assert_eq!(chats, 7);
+}
+
+/// goal-showcase.spec.ts's composite: each caption band over its frame,
+/// 16 px above and below, 20 between, on `#0a0a0a`, as wide as the widest
+/// frame (880 x 290 for its two header snaps).
+#[test]
+fn the_stack_is_the_specs_composite() {
+    let px = |c: [u8; 3]| image::Rgba([c[0], c[1], c[2], 255]);
+    let (cap, one, two) = (px([1, 1, 1]), px([2, 2, 2]), px([3, 3, 3]));
+    let band = |w, h, c| image::RgbaImage::from_pixel(w, h, c);
+    let out = site_scenes::stack(&[
+        (band(880, 48, cap), band(880, 57, one)),
+        (band(880, 48, cap), band(880, 85, two)),
+    ]);
+    assert_eq!(out.dimensions(), (880, 16 + 48 + 57 + 20 + 48 + 85 + 16));
+    assert_eq!(out.dimensions(), (880, 290));
+    let bg = image::Rgba(site_scenes::STACK_BG);
+    for (y, want) in [
+        (0, bg),
+        (15, bg),
+        (16, cap),
+        (63, cap),
+        (64, one),
+        (120, one),
+        (121, bg),
+        (140, bg),
+        (141, cap),
+        (189, two),
+        (273, two),
+        (274, bg),
+        (289, bg),
+    ] {
+        assert_eq!(out.get_pixel(440, y), &want, "y = {y}");
     }
 }
 
@@ -246,15 +439,21 @@ fn the_cost_stub_is_the_specs_cost_fixture() {
 
 /// Every scene drawn headless at the spec's viewport, as the example draws
 /// it: what it must show is on screen with a size, and no placeholder card
-/// (or, for a page the native app doesn't have yet, the placeholder). The
-/// git scene's split mode comes from its seeded `localStorage`. macOS (the
-/// CoreText text system).
+/// (or, for a scene the native app can't draw yet, not what it must show).
+/// The git scene's split mode comes from its seeded `localStorage`; the
+/// chat shots' hover opens its tooltip, each stacked frame draws its state
+/// and crops a band, and each chat shows what its spec checks before its
+/// snap. macOS (the CoreText text system).
 #[cfg(target_os = "macos")]
 #[test]
 fn every_scene_draws_its_page() {
     use std::sync::Arc;
+    use std::time::Duration;
 
+    use claudius_a11y::probe;
+    use claudius_app::nav::FocusLevel;
     use claudius_app::shell::{Appearance, Shell};
+    use claudius_chat::rows::Row;
     use claudius_gpui_theme::ThemeName;
     use gpui::{
         AppContext as _, Entity, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions,
@@ -273,6 +472,8 @@ fn every_scene_draws_its_page() {
         cx.run_until_parked();
     }
 
+    // The hover and the crops find their elements through the probe.
+    probe::enable();
     let (w, h) = site_scenes::VIEWPORT;
     for scene in scenes() {
         let app = TestAppContext::build_with_text_system(
@@ -287,6 +488,7 @@ fn every_scene_draws_its_page() {
             sessions,
             store,
             pages,
+            mut held,
         } = site_scenes::fixtures(&scene);
         let (handle, shell): (_, Entity<Shell>) = app
             .update(|cx| {
@@ -313,18 +515,50 @@ fn every_scene_draws_its_page() {
         settle(&mut cx);
         cx.update(|_, cx| shell.update(cx, |s, cx| (scene.act)(s, cx)));
         settle(&mut cx);
-
         let name = scene.name;
+        if let Some(id) = scene.hover {
+            assert!(
+                cx.update(|window, cx| site_scenes::hover(window, cx, id)),
+                "{name}: nothing to hover at `{id}`"
+            );
+            settle(&mut cx);
+            // The tooltip's delay.
+            cx.executor().advance_clock(Duration::from_millis(600));
+            settle(&mut cx);
+        }
+
+        // A stacked shot's frames: each lands its events and crops a band
+        // (the session header is drawn either way).
+        let mut frames_drawn = Vec::new();
+        for frame in scene.frames {
+            assert!(held.play(frame.events), "{name}: frame {}", frame.badge);
+            settle(&mut cx);
+            let crop = scene.crop.expect("a stacked shot crops");
+            let band = cx
+                .update(|window, _| site_scenes::crop_bounds(window, crop))
+                .unwrap_or_else(|| panic!("{name}: frame {}: no {crop:?}", frame.badge));
+            assert!(
+                band.size.width > px(0.) && band.size.height > px(0.),
+                "{name}: frame {}: {band:?}",
+                frame.badge
+            );
+            frames_drawn.push((frame.shows, cx.debug_bounds(frame.shows).is_some()));
+        }
+
         let placeholder = cx.debug_bounds("placeholder").is_some();
+        let shows: &'static str = scene.shows;
         if let Some(why) = scene.missing {
             assert!(
-                placeholder,
-                "{name}: marked missing ({why}) but the page is drawn: drop the mark"
+                placeholder
+                    || (cx.debug_bounds(shows).is_none() && frames_drawn.iter().all(|f| !f.1)),
+                "{name}: marked missing ({why}) but `{shows}` is drawn: drop the mark"
             );
             continue;
         }
+        for (sel, drawn) in frames_drawn {
+            assert!(drawn, "{name}: a frame draws no `{sel}`");
+        }
         assert!(!placeholder, "{name}: the placeholder card is drawn");
-        let shows: &'static str = scene.shows;
         let at = cx
             .debug_bounds(shows)
             .unwrap_or_else(|| panic!("{name}: `{shows}` isn't drawn"));
@@ -333,14 +567,91 @@ fn every_scene_draws_its_page() {
             "{name}: `{shows}` is {:?}",
             at.size
         );
-        if name == "git" {
-            let split = cx.read(|cx| {
-                shell
-                    .read(cx)
-                    .git_screen()
-                    .and_then(|s| s.read(cx).page().map(|p| p.split_mode))
-            });
-            assert_eq!(split, Some(true), "git: not in split mode");
+        if let Some(chat) = scene.chat {
+            assert_eq!(
+                cx.read(|cx| shell.read(cx).chat_tab()).as_deref(),
+                Some(chat().active),
+                "{name}: not on the scene's tab"
+            );
+        }
+        let drawn = |cx: &mut VisualTestContext, sel: &'static str| cx.debug_bounds(sel).is_some();
+        let probed = |cx: &mut VisualTestContext, id: &'static str| {
+            cx.update(|window, _| probe::find(window, id).is_some())
+        };
+        match name {
+            "git" => {
+                let split = cx.read(|cx| {
+                    shell
+                        .read(cx)
+                        .git_screen()
+                        .and_then(|s| s.read(cx).page().map(|p| p.split_mode))
+                });
+                assert_eq!(split, Some(true), "git: not in split mode");
+            }
+            "chat" => assert!(drawn(&mut cx, "chat-session")),
+            // `todos-banner-progress` and one completed item.
+            "todos" => {
+                for sel in [
+                    "todos-banner-progress",
+                    "todos-banner-item-completed",
+                    "todos-banner-item-in_progress",
+                    "todos-banner-item-pending",
+                ] {
+                    assert!(drawn(&mut cx, sel), "todos: no `{sel}`");
+                }
+            }
+            // The collapsed row reads "Message from payments-7c: Fine by
+            // me…", and its tooltip resolved the stubbed sender.
+            "peer-message" => {
+                let view = cx
+                    .read(|cx| shell.read(cx).chat_view(site_scenes::PEER_SESSION))
+                    .expect("the transcript");
+                let (preview, open, tip) = view.read_with(&cx, |v, _| {
+                    let peer = v
+                        .transcript()
+                        .rows
+                        .iter()
+                        .find_map(|r| match r {
+                            Row::User(u) if u.uuid == site_scenes::PEER_UUID => u.peer.clone(),
+                            _ => None,
+                        })
+                        .expect("the peer row");
+                    (
+                        peer.preview,
+                        peer.open,
+                        v.peer_tooltip_content(site_scenes::PEER_UUID),
+                    )
+                });
+                assert!(
+                    preview.starts_with("Message from payments-7c: Fine by me"),
+                    "{preview}"
+                );
+                assert!(!open, "the reply lands collapsed");
+                let tip = tip.expect("the tooltip's content");
+                assert_eq!(tip.sender, "payments-7c");
+                assert_eq!(tip.project.as_deref(), Some("payments"));
+                assert_eq!(tip.session_short.as_deref(), Some("7c41e2a9"));
+                assert!(
+                    tip.status.contains("Running in this Claudius"),
+                    "{}",
+                    tip.status
+                );
+            }
+            // The card open on its rolling status.
+            "workflow" => assert!(drawn(&mut cx, "workflow-body"), "workflow: card closed"),
+            // Zen: only the tabs, the toggle (relabelled) and the chat.
+            "focus-mode" => {
+                assert_eq!(
+                    cx.read(|cx| shell.read(cx).state().focus()),
+                    FocusLevel::Zen
+                );
+                assert!(drawn(&mut cx, "focus-toggle-label"));
+                assert!(!drawn(&mut cx, "session-header"));
+                for id in ["workspace-rail", "nav-rail", "verbose-selector"] {
+                    assert!(!probed(&mut cx, id), "focus-mode: `{id}` is drawn in zen");
+                }
+            }
+            _ => {}
         }
     }
 }

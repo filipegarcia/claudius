@@ -642,7 +642,7 @@ U22k2d1m5 (2026-12-20) adds two field-wrapper regressions and flags the Files an
 | `cc-parity-2.1.238-transcript-viewer-markdown` |  | `web-only` | L | (dev page); native transcript viewer is U10b2; dev harness |
 | `cc-parity-2.1.238-user-prompt-markdown` |  | `web-only` | L | (dev page); claudius-chat user markdown (rows tests); dev harness |
 | `cc-parity-2.1.260-workflow-json-pretty` | `claudius-chat/tests/cards.rs` | `web-only` | L | dev harness |
-| `chat-screenshots` |  | `web-only` | L | (dev pages, marketing shots); native shots: claudius-app/examples/*_shots.rs |
+| `chat-screenshots` |  | `web-only` | L | (dev pages, marketing shots); native shots: claudius-app/examples/site_shots.rs draws chat, todos, ask-user-question, peer-message and workflow (T07b2, tests/site_shots.rs), other *_shots.rs |
 | `chat-verbose` | `claudius-app/tests/transcript_verbose.rs` | `web-only` | L | dev harness |
 | `customization-database-notebooks` |  | `web-only` | L | [-] U14g; customization pages |
 | `customization-description` |  | `web-only` | L | [-] U17 |
