@@ -3,8 +3,9 @@
 //! screen, no Screen Recording grant): the accounts and the spend overview
 //! by project and by account, the read-only sections, each of the Add
 //! form's bodies (browser sign-in, its code box, the pasted key with an
-//! error, Bedrock), the delete confirm, an empty machine, the loading state
-//! and the errors.
+//! error, Bedrock), an on-hold sign-in's notice and appeal link (CC
+//! 2.1.330), the delete confirm, an empty machine, the loading state and the
+//! errors.
 //!
 //! `cargo run -p claudius-usage --example usage_shots -- <out-dir> [scene]`
 //! (from rust/app) writes `<theme>-usage-<scene>.png` at 2x. macOS only.
@@ -28,7 +29,8 @@ mod shots {
     use claudius_usage::data::UsageData;
     use claudius_usage::fixture::{Answer, FixtureUsageData};
     use claudius_usage::overview::Mode;
-    use claudius_usage::page::{Mutation, Req, UsagePage};
+    use claudius_usage::page::{Field, Mutation, Req, UsagePage};
+    use claudius_usage::sign_in::OAuthError;
     use claudius_usage::types::{AccountKind, BedrockAuth, ProfileInfo};
     use claudius_usage::view::{FormSelect, Slot, UsageScreen};
     use gpui::{
@@ -130,6 +132,29 @@ mod shots {
                 ],
                 after: vec![step(UsagePage::submit)],
                 ..scene("add-paste", 900.)
+            },
+            Scene {
+                data: Box::new(|| {
+                    let f = demo();
+                    let appeal =
+                        "https://claude.ai/restricted?ref=TS-0a1b2c3d-1111-2222-3333-444455556666";
+                    let notice =
+                        claudius_core::account_oauth::account_on_hold_sign_in_notice(appeal);
+                    f.set_oauth_complete(Some(Answer::Ready(Err(OAuthError::with_appeal(
+                        notice, appeal,
+                    )))));
+                    f
+                }),
+                steps: vec![edit(UsagePage::open_add)],
+                fills: vec![(Slot::Label, "Work")],
+                after: vec![
+                    step(UsagePage::start_browser_login),
+                    step(|p| {
+                        p.set_text(Field::OauthCode, "code#x");
+                        p.complete_browser_login()
+                    }),
+                ],
+                ..scene("add-on-hold", 900.)
             },
             Scene {
                 steps: vec![

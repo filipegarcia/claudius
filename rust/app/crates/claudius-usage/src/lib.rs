@@ -8,12 +8,15 @@
 //! [`format`], each citing its TS); [`data::UsageData`] is the page's
 //! fetches (live over a `claudius_transport::Transport`, or
 //! [`fixture::FixtureUsageData`]); [`view::UsageScreen`] is the GPUI screen.
+//! [`sign_in`] is a refused sign-in's error and its on-hold appeal link
+//! (CC 2.1.330), shared with the welcome page's sign-in.
 
 pub mod data;
 pub mod fixture;
 pub mod format;
 pub mod overview;
 pub mod page;
+pub mod sign_in;
 pub mod types;
 pub mod view;
 

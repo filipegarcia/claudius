@@ -17,6 +17,7 @@ use claudius_usage::overview::{
 use claudius_usage::page::{
     AddForm, Field, FormBody, LABEL_FIRST, Mutation, Reply, Req, UsagePage,
 };
+use claudius_usage::sign_in::{OAuthError, SignInErrorParts};
 use claudius_usage::types::{
     AccountInfo, AccountKind, AccountsState, BedrockAuth, CostOverview, OAuthFlow, OverviewDay,
     ProfileInfo, PublicProfile, UNPINNED_ACCOUNT_KEY, account_kind_label,
@@ -967,6 +968,103 @@ fn the_browser_sign_in() {
     );
     assert!(!p.adding);
     assert!(p.form.flow.is_none());
+}
+
+/// tests/e2e/cc-parity-2.1.330-account-on-hold.spec.ts's reference, link
+/// and notice.
+const ON_HOLD_REF: &str = "TS-0a1b2c3d-1111-2222-3333-444455556666";
+const APPEAL: &str = "https://claude.ai/restricted?ref=TS-0a1b2c3d-1111-2222-3333-444455556666";
+const NOTICE: &str = "Your account is on hold and can't sign in to Claude Code. View details or appeal: https://claude.ai/restricted?ref=TS-0a1b2c3d-1111-2222-3333-444455556666 (Reference: TS-0a1b2c3d-1111-2222-3333-444455556666)";
+
+/// CC 2.1.330: a refused browser sign-in keeps the on-hold notice's
+/// appeal link (page.tsx:775-777), and the error box links it where the
+/// text holds it, as SignInErrorText does; only a vetted URL is linked.
+#[test]
+fn cc_2_1_330_an_on_hold_refusal_links_its_appeal_url() {
+    // The engine's notice (the route's `error`) is the spec's text.
+    assert_eq!(
+        claudius_core::account_oauth::account_on_hold_sign_in_notice(APPEAL),
+        NOTICE
+    );
+    assert!(APPEAL.ends_with(ON_HOLD_REF));
+    let complete = |p: &mut UsagePage| {
+        p.form.flow = Some(OAuthFlow {
+            flow_id: "flow-330".into(),
+            auth_url: "https://claude.ai/oauth/authorize?state=x".into(),
+        });
+        typed(p, Field::OauthCode, "code#x");
+        assert_eq!(p.complete_browser_login().len(), 1);
+    };
+    let (mut p, _) = UsagePage::new();
+    p.open_add();
+    typed(&mut p, Field::Label, "Work");
+    complete(&mut p);
+    assert_eq!(p.form.error_parts(), None);
+    p.reply(Reply::OAuthComplete(Err(OAuthError::with_appeal(
+        NOTICE, APPEAL,
+    ))));
+    assert_eq!(p.form.error.as_deref(), Some(NOTICE));
+    assert_eq!(p.form.appeal_url.as_deref(), Some(APPEAL));
+    // The flow is spent all the same (CC 2.1.311).
+    assert_eq!(p.form.body(), FormBody::BrowserStart);
+    assert_eq!(
+        p.form.error_parts(),
+        Some(SignInErrorParts::WithAppeal {
+            prefix: "Your account is on hold and can't sign in to Claude Code. View details or appeal: ",
+            appeal_url: APPEAL,
+            suffix: " (Reference: TS-0a1b2c3d-1111-2222-3333-444455556666)",
+        })
+    );
+    // The link: `target="_blank"`, the browser.
+    assert_eq!(p.open_appeal(), [Req::Open(APPEAL.into())]);
+
+    // A refusal without one: plain text, nothing to open.
+    complete(&mut p);
+    p.reply(Reply::OAuthComplete(Err(OAuthError::new(
+        "OAuth flow expired or unknown \u{2014} start sign-in again",
+    ))));
+    assert_eq!(p.form.appeal_url, None);
+    assert!(matches!(
+        p.form.error_parts(),
+        Some(SignInErrorParts::Plain(_))
+    ));
+    assert!(p.open_appeal().is_empty());
+
+    // A URL the engine's rule rejects is never linked.
+    let evil = "http://evil.example/";
+    complete(&mut p);
+    p.reply(Reply::OAuthComplete(Err(OAuthError::with_appeal(
+        format!("Your account is on hold \u{2026} appeal: {evil}"),
+        evil,
+    ))));
+    assert!(matches!(
+        p.form.error_parts(),
+        Some(SignInErrorParts::Plain(_))
+    ));
+    assert!(p.open_appeal().is_empty());
+
+    // Mirrored TS quirk: only a refused complete sets `addErrorAppealUrl`;
+    // a later error keeps it but doesn't hold it, so nothing is linked, and
+    // `reset()` leaves it.
+    complete(&mut p);
+    p.reply(Reply::OAuthComplete(Err(OAuthError::with_appeal(
+        NOTICE, APPEAL,
+    ))));
+    typed(&mut p, Field::Label, " ");
+    assert!(p.start_browser_login().is_empty());
+    assert_eq!(p.form.error.as_deref(), Some(LABEL_FIRST));
+    assert_eq!(p.form.appeal_url.as_deref(), Some(APPEAL));
+    assert_eq!(
+        p.form.error_parts(),
+        Some(SignInErrorParts::Plain(LABEL_FIRST))
+    );
+    assert!(p.open_appeal().is_empty());
+    p.reset_form();
+    assert_eq!(
+        (p.form.error.as_deref(), p.form.appeal_url.as_deref()),
+        (None, Some(APPEAL))
+    );
+    assert_eq!(p.form.error_parts(), None);
 }
 
 #[test]

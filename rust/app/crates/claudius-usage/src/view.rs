@@ -75,8 +75,8 @@ use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity,
     EventEmitter, Focusable as _, FontWeight, Hsla, InteractiveElement as _, InteractiveText,
     IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, Stateful,
-    StatefulInteractiveElement as _, Styled, StyledText, Subscription, TextRun, Window, div, font,
-    point, px, relative,
+    StatefulInteractiveElement as _, Styled, StyledText, Subscription, TextRun, UnderlineStyle,
+    Window, div, font, point, px, relative,
 };
 
 use claudius_dialog::{Ids, PageDialog, Spec};
@@ -89,6 +89,7 @@ use crate::overview::{
     self, ACCOUNT_USAGE_URL, Entity as Row, Group, Hue, Mode, RANGES, SeriesRow, TABLE_ROWS,
 };
 use crate::page::{Field, FormBody, Reply, Req, UsagePage};
+use crate::sign_in::SignInErrorParts;
 use crate::types::{
     AccountKind, BEDROCK_REGION_PREFIXES, BedrockAuth, CostOverview, LOGOUT_SNIPPET, PROVIDERS,
     PublicProfile, account_kind_label,
@@ -849,13 +850,15 @@ fn tagged(id: impl Into<String>) -> Div {
     div().debug_selector(move || id.clone())
 }
 
-/// A run of text: plain, `<code>`, or bold.
+/// A run of text: plain, `<code>`, bold, coloured, or underlined (an `<a
+/// class="underline">` in the paragraph's colour).
 #[derive(Clone, Copy)]
 enum Part<'a> {
     Plain(&'a str),
     Code(&'a str),
     Bold(&'a str),
     Colored(&'a str, Hsla),
+    Underlined(&'a str),
 }
 
 /// Text in runs, wrapping as one paragraph.
@@ -863,8 +866,13 @@ fn rich(parts: &[Part], color: Hsla, code_bg: Hsla) -> StyledText {
     let mut text = String::new();
     let mut runs = Vec::new();
     for p in parts {
+        let underline = matches!(p, Part::Underlined(_)).then_some(UnderlineStyle {
+            thickness: px(1.),
+            color: Some(color),
+            wavy: false,
+        });
         let (t, f, c, bg) = match *p {
-            Part::Plain(t) => (t, font(fonts::SANS), color, None),
+            Part::Plain(t) | Part::Underlined(t) => (t, font(fonts::SANS), color, None),
             Part::Code(t) => (t, font(fonts::MONO), color, Some(code_bg)),
             Part::Bold(t) => (
                 t,
@@ -886,11 +894,57 @@ fn rich(parts: &[Part], color: Hsla, code_bg: Hsla) -> StyledText {
             font: f,
             color: c,
             background_color: bg,
-            underline: None,
+            underline,
             strikethrough: None,
         });
     }
     StyledText::new(text).with_runs(runs)
+}
+
+/// `SignInErrorText` with a link (CC 2.1.330): the on-hold notice, its
+/// appeal URL an `<a target="_blank" class="break-all underline">` in the
+/// text (SignInErrorText.tsx:18-31). As the footer's dashboard link, the
+/// link is a run of the paragraph's text, so the paragraph's box is the
+/// Link's node (named by the URL) and tab stop: the keyboard's click opens
+/// the URL, the pointer's only on the URL's words.
+fn appeal_text(
+    prefix: &str,
+    url: &str,
+    suffix: &str,
+    color: Hsla,
+    c: &Colors,
+    cx: &mut Context<UsageScreen>,
+) -> impl IntoElement {
+    let text = rich(
+        &[
+            Part::Plain(prefix),
+            Part::Underlined(url),
+            Part::Plain(suffix),
+        ],
+        color,
+        color,
+    );
+    let start = prefix.len();
+    hit("account-on-hold-appeal")
+        .pressable(Role::Link, url.to_owned(), c.accent)
+        .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+            if ev.is_keyboard() {
+                this.act(UsagePage::open_appeal, cx);
+            }
+        }))
+        .child(
+            InteractiveText::new("account-on-hold-appeal-text", text).on_click(
+                std::iter::once(start..start + url.len()).collect(),
+                {
+                    let this = cx.entity().downgrade();
+                    move |_, _, cx| {
+                        this.update(cx, |this, cx| this.act(UsagePage::open_appeal, cx))
+                            .ok();
+                    }
+                },
+            ),
+        )
+        .a11y()
 }
 
 /// `rounded-md border bg-[var(--panel-2)] px-2 py-0.5 hover:bg-[var(--panel)]`.
@@ -2038,19 +2092,27 @@ impl UsageScreen {
                 )
             }
         };
-        if let Some(e) = f.error.clone() {
-            form = form.child(
-                tagged("account-add-error")
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(a(step("amber-400"), 40.))
-                    .bg(a(step("amber-400"), 10.))
-                    .px(px(8.))
-                    .py(px(4.))
-                    .map(text_px(11., 16.))
-                    .text_color(h(step("amber-300")))
-                    .child(e),
-            );
+        if let Some(parts) = f.error_parts() {
+            let amber = h(step("amber-300"));
+            let error = tagged("account-add-error")
+                .rounded(px(6.))
+                .border_1()
+                .border_color(a(step("amber-400"), 40.))
+                .bg(a(step("amber-400"), 10.))
+                .px(px(8.))
+                .py(px(4.))
+                .map(text_px(11., 16.))
+                .text_color(amber);
+            // page.tsx:1343: `<SignInErrorText message={addError}
+            // appealUrl={addErrorAppealUrl} />`.
+            form = form.child(match parts {
+                SignInErrorParts::Plain(text) => error.child(text.to_owned()),
+                SignInErrorParts::WithAppeal {
+                    prefix,
+                    appeal_url,
+                    suffix,
+                } => error.child(appeal_text(prefix, appeal_url, suffix, amber, c, cx)),
+            });
         }
         let (panel, panel_2) = (h(c.panel), h(c.panel_2));
         form.child(

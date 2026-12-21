@@ -20,6 +20,7 @@ use claudius_usage::fixture::{Answer, Call, DEMO_AUTH_URL, FixtureUsageData};
 use claudius_usage::format::fmt_usd;
 use claudius_usage::overview::{self, ACCOUNT_USAGE_URL, Mode};
 use claudius_usage::page::UsagePage;
+use claudius_usage::sign_in::OAuthError;
 use claudius_usage::types::AccountsState;
 use claudius_usage::view::{UsageEvent, UsageScreen};
 use gpui::{
@@ -557,6 +558,40 @@ fn the_logout_section_recommends_claude_auth_logout_and_links_to_accounts() {
     ui.keys("shift-tab", 1);
     ui.press("enter");
     assert_eq!(ui.events(), Vec::<UsageEvent>::new());
+}
+
+/// CC 2.1.330: the on-hold notice's appeal link (SignInErrorText's `<a
+/// href={appealUrl} target="_blank">`) is a Link named by its URL, a tab
+/// stop in the DOM's place, after the form's buttons and before Cancel, and
+/// Enter opens it in the browser.
+#[test]
+fn cc_2_1_330_the_on_hold_appeal_link_is_a_link_enter_opens() {
+    let appeal = "https://claude.ai/restricted?ref=TS-0a1b2c3d-1111-2222-3333-444455556666";
+    let notice = claudius_core::account_oauth::account_on_hold_sign_in_notice(appeal);
+    let app = &mut app();
+    let data = FixtureUsageData::demo_at(NOW);
+    data.set_oauth_complete(Some(Answer::Ready(Err(OAuthError::with_appeal(
+        notice, appeal,
+    )))));
+    let mut ui = open(app, data);
+    ui.click("accounts-add-btn");
+    ui.type_into("account-add-label", "Work");
+    ui.click("account-oauth-start");
+    ui.type_into("account-oauth-code", "code#x");
+    ui.click("account-oauth-submit");
+    control(&ui.find("account-on-hold-appeal"), Role::Link, appeal);
+    let opened = ui.events().len();
+    // From the Label field: Kind, "Sign in with browser", "Or paste an
+    // existing token", then the link.
+    ui.click("account-add-label");
+    ui.tab(4);
+    ui.press("enter");
+    assert_eq!(ui.events()[opened..], [UsageEvent::External(appeal.into())]);
+    assert!(ui.page(|p| p.adding));
+    // The next stop is Cancel.
+    ui.tab(1);
+    ui.press("enter");
+    assert!(!ui.page(|p| p.adding));
 }
 
 /// What pressing the `n`th Tab stop with `key` does on the demo machine.

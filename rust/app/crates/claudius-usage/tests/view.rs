@@ -16,11 +16,12 @@ use claudius_usage::data::UsageData;
 use claudius_usage::fixture::{Answer, Call, DEMO_AUTH_URL, FixtureUsageData};
 use claudius_usage::overview::Mode;
 use claudius_usage::page::{LABEL_FIRST, Mutation, UsagePage};
+use claudius_usage::sign_in::OAuthError;
 use claudius_usage::types::{AccountKind, BedrockAuth, ProfileInfo};
 use claudius_usage::view::{FormSelect, Slot, UsageEvent, UsageScreen};
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
-    WindowOptions, px, size,
+    WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -397,6 +398,101 @@ fn the_browser_sign_in() {
     assert_eq!(ui.field(Slot::Label).as_deref(), Some(""));
     ui.click("account-add-cancel");
     assert!(!ui.drawn("account-add-form"));
+}
+
+/// tests/e2e/cc-parity-2.1.330-account-on-hold.spec.ts's link and notice.
+const APPEAL: &str = "https://claude.ai/restricted?ref=TS-0a1b2c3d-1111-2222-3333-444455556666";
+const NOTICE: &str = "Your account is on hold and can't sign in to Claude Code. View details or appeal: https://claude.ai/restricted?ref=TS-0a1b2c3d-1111-2222-3333-444455556666 (Reference: TS-0a1b2c3d-1111-2222-3333-444455556666)";
+
+/// The spec's steps: Add account, a label, the browser sign-in, a code,
+/// Complete.
+fn sign_in_refused(ui: &mut Ui, answer: OAuthError) {
+    ui.data.set_oauth_complete(Some(Answer::Ready(Err(answer))));
+    if !ui.drawn("account-add-form") {
+        ui.click("accounts-add-btn");
+        ui.type_into("account-add-label", "Work");
+    }
+    ui.click("account-oauth-start");
+    ui.type_into("account-oauth-code", "code#x");
+    ui.click("account-oauth-submit");
+}
+
+/// CC 2.1.330 (the spec's one test): an on-hold account's sign-in shows the
+/// engine's notice in the error box, its appeal URL a link that opens in the
+/// browser (`target="_blank"`); a plain refusal, or a URL the engine's rule
+/// rejects, draws no link.
+#[test]
+fn cc_2_1_330_an_on_hold_sign_in_shows_the_notice_and_its_appeal_link() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureUsageData::demo_at(NOW));
+    sign_in_refused(&mut ui, OAuthError::with_appeal(NOTICE, APPEAL));
+    assert!(ui.drawn("account-add-error"));
+    assert_eq!(ui.page(|p| p.form.error.clone()).as_deref(), Some(NOTICE));
+    assert!(!NOTICE.contains("token exchange failed"));
+    assert!(ui.drawn("account-on-hold-appeal"));
+    // The link is a run of the box's text: its first words open nothing.
+    let opened = ui.events().len();
+    let b = ui
+        .cx
+        .debug_bounds("account-on-hold-appeal")
+        .expect("the notice");
+    let error = ui.cx.debug_bounds("account-add-error").unwrap();
+    // Inside the error box (`error.getByTestId(...)`).
+    assert!(error.left() <= b.left() && b.right() <= error.right());
+    assert!(error.top() <= b.top() && b.bottom() <= error.bottom());
+    ui.cx
+        .simulate_click(b.origin + point(px(4.), px(6.)), Modifiers::none());
+    ui.settle();
+    assert_eq!(ui.events().len(), opened);
+    // The URL's words do: across each line from its start, the first click
+    // that opens anything opens the appeal page.
+    let mut y = b.top() + px(8.);
+    'lines: while y < b.bottom() {
+        let mut x = b.left() + px(4.);
+        while x < b.right() {
+            ui.cx.simulate_click(point(x, y), Modifiers::none());
+            ui.cx.run_until_parked();
+            if ui.events().len() > opened {
+                break 'lines;
+            }
+            x += px(8.);
+        }
+        y += px(16.);
+    }
+    assert_eq!(ui.events()[opened..], [UsageEvent::External(APPEAL.into())]);
+    // The form is back at its start button.
+    assert!(ui.drawn("account-oauth-start"));
+    assert!(!ui.drawn("account-oauth-flow"));
+
+    // A refusal without a link: the text only.
+    sign_in_refused(
+        &mut ui,
+        OAuthError::new("OAuth flow expired or unknown \u{2014} start sign-in again"),
+    );
+    assert!(ui.drawn("account-add-error"));
+    assert!(!ui.drawn("account-on-hold-appeal"));
+    // An appeal URL the engine's rule rejects: never linked.
+    let evil = "http://evil.example/";
+    sign_in_refused(
+        &mut ui,
+        OAuthError::with_appeal(
+            format!("Your account is on hold \u{2026} appeal: {evil}"),
+            evil,
+        ),
+    );
+    assert!(ui.drawn("account-add-error"));
+    assert!(!ui.drawn("account-on-hold-appeal"));
+    // The notice again, then a label refusal: the stale link isn't drawn.
+    sign_in_refused(&mut ui, OAuthError::with_appeal(NOTICE, APPEAL));
+    assert!(ui.drawn("account-on-hold-appeal"));
+    ui.type_into("account-add-label", " ");
+    ui.click("account-oauth-start");
+    assert_eq!(
+        ui.page(|p| p.form.error.clone()).as_deref(),
+        Some(LABEL_FIRST)
+    );
+    assert!(ui.drawn("account-add-error"));
+    assert!(!ui.drawn("account-on-hold-appeal"));
 }
 
 #[test]

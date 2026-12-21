@@ -18,7 +18,9 @@
 //!
 //! The error texts are what the page shows: the body's `error` (else
 //! `HTTP <status>`) for a non-ok answer, the rejected fetch's `err.message`,
-//! or `JSON.parse`'s message for a body that isn't JSON.
+//! or `JSON.parse`'s message for a body that isn't JSON. A refused
+//! `oauth_complete` also carries the body's `appealUrl` (CC 2.1.330, an
+//! [`OAuthError`]).
 //! [`TransportUsageData`] sends them through a [`Transport`];
 //! [`crate::fixture::FixtureUsageData`] answers from memory.
 
@@ -32,6 +34,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::page::Mutation;
+use crate::sign_in::OAuthError;
 use crate::types::{
     AccountInfo, AccountsState, AddAccountInput, CostOverview, OAuthFlow, ProfileInfo,
 };
@@ -62,14 +65,13 @@ pub trait UsageData: Send + Sync + 'static {
     fn add(&self, input: &AddAccountInput) -> UsageFuture<Option<AccountsState>>;
     /// `onOAuthStart`: the flow, or the error the form shows.
     fn oauth_start(&self) -> UsageFuture<OAuthFlow>;
-    /// `onOAuthComplete`: `next.state`, or the error the form shows.
-    fn oauth_complete(
-        &self,
-        flow_id: &str,
-        code: &str,
-        label: &str,
-    ) -> UsageFuture<Option<AccountsState>>;
+    /// `onOAuthComplete`: `next.state`, or the error the form shows (with
+    /// the on-hold notice's `appealUrl`, CC 2.1.330).
+    fn oauth_complete(&self, flow_id: &str, code: &str, label: &str) -> OAuthFuture;
 }
+
+/// `onOAuthComplete`'s answer: `next.state`, or the refusal.
+pub type OAuthFuture = BoxFuture<'static, Result<Option<AccountsState>, OAuthError>>;
 
 // ---- the requests, as the TS builds them ----------------------------------
 
@@ -287,6 +289,27 @@ pub fn read_added(res: &Response) -> Result<Option<AccountsState>, String> {
     Ok(member(&next, "state")?.and_then(state_or_none))
 }
 
+/// `onOAuthComplete`'s read (page.tsx:414-427): [`read_added`]'s, and a
+/// refusal's `appealUrl` beside its text (CC 2.1.330: `throw
+/// Object.assign(new Error(e.error ?? \`HTTP ${r.status}\`), { appealUrl:
+/// e.appealUrl })`), kept when it's a string (`typeof appealUrl === "string"
+/// ? appealUrl : null`, page.tsx:776-777).
+pub fn read_oauth_complete(res: &Response) -> Result<Option<AccountsState>, OAuthError> {
+    if res.ok() {
+        return read_added(res).map_err(OAuthError::new);
+    }
+    let message = refused(res);
+    let appeal_url = parse_json(res).ok().and_then(|e| {
+        e.get("appealUrl")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    });
+    Err(OAuthError {
+        message,
+        appeal_url,
+    })
+}
+
 /// `onOAuthStart`'s read (then `window.open(f.authUrl)`, which throws on a
 /// `null` body).
 pub fn read_flow(res: &Response) -> Result<OAuthFlow, String> {
@@ -379,12 +402,11 @@ impl UsageData for TransportUsageData {
         self.send(request::oauth_start(), read_flow)
     }
 
-    fn oauth_complete(
-        &self,
-        flow_id: &str,
-        code: &str,
-        label: &str,
-    ) -> UsageFuture<Option<AccountsState>> {
-        self.send(request::oauth_complete(flow_id, code, label), read_added)
+    fn oauth_complete(&self, flow_id: &str, code: &str, label: &str) -> OAuthFuture {
+        let fut = self.send(request::oauth_complete(flow_id, code, label), |r| {
+            Ok(read_oauth_complete(r))
+        });
+        // A rejected fetch is its `err.message`, with no `appealUrl`.
+        async move { fut.await.map_err(OAuthError::new)? }.boxed()
     }
 }

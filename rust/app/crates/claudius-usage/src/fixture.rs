@@ -11,9 +11,10 @@ use std::sync::{Arc, Mutex};
 use futures::future::{BoxFuture, FutureExt as _};
 use serde_json::{Value, json};
 
-use crate::data::{UsageData, UsageFuture};
+use crate::data::{OAuthFuture, UsageData, UsageFuture};
 use crate::format::day_key;
 use crate::page::Mutation;
+use crate::sign_in::OAuthError;
 use crate::types::{
     AccountInfo, AccountKind, AccountsState, AddAccountInput, CostOverview, OAuthFlow,
     OverviewAccount, OverviewDay, OverviewProject, ProfileInfo, PublicProfile,
@@ -93,6 +94,8 @@ struct Inner {
     mutation: Option<Answer<Mutation>>,
     add: Option<Answer<Result<Option<AccountsState>, String>>>,
     oauth_start: Answer<Result<OAuthFlow, String>>,
+    /// Overrides the exchange's rule (an on-hold refusal, CC 2.1.330).
+    oauth_complete: Option<Answer<Result<Option<AccountsState>, OAuthError>>>,
     calls: Vec<Call>,
     next_id: u32,
 }
@@ -435,6 +438,7 @@ impl FixtureUsageData {
                     flow_id: "flow_demo_0001".into(),
                     auth_url: DEMO_AUTH_URL.into(),
                 })),
+                oauth_complete: None,
                 calls: Vec::new(),
                 next_id: 0,
             })),
@@ -495,6 +499,9 @@ impl FixtureUsageData {
     }
     pub fn set_oauth_start(&self, a: Answer<Result<OAuthFlow, String>>) {
         self.lock().oauth_start = a;
+    }
+    pub fn set_oauth_complete(&self, a: Option<Answer<Result<Option<AccountsState>, OAuthError>>>) {
+        self.lock().oauth_complete = a;
     }
 
     /// The requests so far, in order.
@@ -661,22 +668,20 @@ impl UsageData for FixtureUsageData {
         i.oauth_start.future()
     }
 
-    fn oauth_complete(
-        &self,
-        flow_id: &str,
-        code: &str,
-        label: &str,
-    ) -> UsageFuture<Option<AccountsState>> {
+    fn oauth_complete(&self, flow_id: &str, code: &str, label: &str) -> OAuthFuture {
         let mut i = self.lock();
         i.calls.push(Call::OAuthComplete {
             flow_id: flow_id.to_owned(),
             code: code.to_owned(),
             label: label.to_owned(),
         });
+        if let Some(a) = &i.oauth_complete {
+            return a.future();
+        }
         if code == BAD_CODE {
-            return futures::future::ready(Err(
-                "OAuth flow expired or unknown \u{2014} start sign-in again".to_owned(),
-            ))
+            return futures::future::ready(Err(OAuthError::new(
+                "OAuth flow expired or unknown \u{2014} start sign-in again",
+            )))
             .boxed();
         }
         let label = claudius_agent::js::trim(label).to_owned();

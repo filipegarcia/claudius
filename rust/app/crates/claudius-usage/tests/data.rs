@@ -8,10 +8,12 @@ use bytes::Bytes;
 use claudius_transport::{Request, Response, StreamResponse, Transport, TransportError};
 use claudius_usage::data::{
     TransportUsageData, UsageData, accounts_state, read_account, read_accounts, read_added,
-    read_flow, read_mutation, read_overview, read_profile, read_sessions, refusal, request,
+    read_flow, read_mutation, read_oauth_complete, read_overview, read_profile, read_sessions,
+    refusal, request,
 };
-use claudius_usage::fixture::{Call, FixtureUsageData};
+use claudius_usage::fixture::{Answer, Call, FixtureUsageData};
 use claudius_usage::page::Mutation;
+use claudius_usage::sign_in::OAuthError;
 use claudius_usage::types::{AccountKind, AddAccountInput};
 use serde_json::json;
 
@@ -422,7 +424,7 @@ fn over_a_transport() {
     );
     assert_eq!(
         rt.block_on(data.oauth_complete("f", "c", "K")).unwrap_err(),
-        "OAuth flow expired or unknown"
+        OAuthError::new("OAuth flow expired or unknown")
     );
     let sent: Vec<(String, String)> = t
         .sent
@@ -450,6 +452,100 @@ fn over_a_transport() {
         want.iter()
             .map(|(m, u)| ((*m).to_owned(), (*u).to_owned()))
             .collect::<Vec<_>>()
+    );
+}
+
+const APPEAL: &str = "https://claude.ai/restricted?ref=TS-0a1b2c3d-1111-2222-3333-444455556666";
+const NOTICE: &str = "Your account is on hold and can't sign in to Claude Code. View details or appeal: https://claude.ai/restricted?ref=TS-0a1b2c3d-1111-2222-3333-444455556666 (Reference: TS-0a1b2c3d-1111-2222-3333-444455556666)";
+
+/// CC 2.1.330: `onOAuthComplete` throws the refusal's `error` with its
+/// `appealUrl` (page.tsx:420-424), which the catch keeps when it's a string
+/// (:776-777); every other failure has none.
+#[test]
+fn cc_2_1_330_a_refused_complete_carries_its_appeal_url() {
+    let on_hold = serde_json::to_string(&json!({"error": NOTICE, "appealUrl": APPEAL})).unwrap();
+    assert_eq!(
+        read_oauth_complete(&res(400, &on_hold)),
+        Err(OAuthError::with_appeal(NOTICE, APPEAL))
+    );
+    for (status, body, message, appeal) in [
+        // Not a string: `typeof appealUrl === "string" ? appealUrl : null`.
+        (400, r#"{"error":"nope","appealUrl":7}"#, "nope", None),
+        (400, r#"{"error":"nope","appealUrl":null}"#, "nope", None),
+        // Kept beside the fallback text (SignInErrorText links it only
+        // where the text holds it).
+        (
+            400,
+            r#"{"appealUrl":"https://claude.ai/restricted"}"#,
+            "HTTP 400",
+            Some("https://claude.ai/restricted"),
+        ),
+        // `r.json().catch(() => ({}))`.
+        (502, "<html>", "HTTP 502", None),
+        // `e.error` throws on `null` before `e.appealUrl` is read.
+        (
+            400,
+            "null",
+            "Cannot read properties of null (reading 'error')",
+            None,
+        ),
+        // An ok answer the page can't read.
+        (
+            200,
+            "null",
+            "Cannot read properties of null (reading 'state')",
+            None,
+        ),
+    ] {
+        let want = OAuthError {
+            message: message.to_owned(),
+            appeal_url: appeal.map(str::to_owned),
+        };
+        assert_eq!(read_oauth_complete(&res(status, body)), Err(want), "{body}");
+    }
+    // The route's ok answer: `{state, emailAddress}`.
+    let ok = format!(r#"{{"state":{STATE},"emailAddress":"a@b.c"}}"#);
+    assert_eq!(
+        read_oauth_complete(&res(200, &ok))
+            .unwrap()
+            .unwrap()
+            .profiles
+            .len(),
+        2
+    );
+    assert_eq!(
+        read_oauth_complete(&res(200, r#"{"state":null}"#)),
+        Ok(None)
+    );
+
+    // Over the transport: the route's answer, then a rejected fetch.
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let t = Arc::new(Scripted {
+        answers: Mutex::new(vec![
+            Ok((400, on_hold)),
+            Err(TransportError::Network("refused".into())),
+        ]),
+        sent: Mutex::new(Vec::new()),
+    });
+    let data = TransportUsageData::new(t.clone(), rt.handle().clone());
+    assert_eq!(
+        rt.block_on(data.oauth_complete("flow-330", "code#x", "Work")),
+        Err(OAuthError::with_appeal(NOTICE, APPEAL))
+    );
+    assert_eq!(
+        rt.block_on(data.oauth_complete("flow-330", "code#x", "Work")),
+        Err(OAuthError::new("Failed to fetch"))
+    );
+    assert_eq!(t.sent.lock().unwrap()[0].url, "/api/accounts/oauth");
+
+    // The fixture answers an override in place of its rule.
+    let f = FixtureUsageData::demo();
+    f.set_oauth_complete(Some(Answer::Ready(Err(OAuthError::with_appeal(
+        NOTICE, APPEAL,
+    )))));
+    assert_eq!(
+        rt.block_on(f.oauth_complete("flow-330", "good-code#state", "Work")),
+        Err(OAuthError::with_appeal(NOTICE, APPEAL))
     );
 }
 

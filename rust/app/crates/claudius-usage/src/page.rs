@@ -17,6 +17,7 @@
 use serde_json::{Map, Value};
 
 use crate::overview::{Mode, RANGES};
+use crate::sign_in::{OAuthError, SignInErrorParts, sign_in_error_parts};
 use crate::types::{
     AccountInfo, AccountKind, AccountsState, AddAccountInput, BedrockAuth, CostOverview, OAuthFlow,
     ProfileInfo, PublicProfile,
@@ -49,6 +50,11 @@ pub struct AddForm {
     pub kind: AccountKind,
     pub secret: String,
     pub error: Option<String>,
+    /// `addErrorAppealUrl` (CC 2.1.330): the appeal link a refused browser
+    /// sign-in carried, linked where it appears in `error`. Only that
+    /// refusal sets it, and nothing clears it (`reset()` leaves it,
+    /// page.tsx:679-697); a later error links it only if it holds the URL.
+    pub appeal_url: Option<String>,
     pub busy: bool,
     pub bedrock_auth: BedrockAuth,
     pub region: String,
@@ -75,6 +81,7 @@ impl Default for AddForm {
             kind: AccountKind::OauthToken,
             secret: String::new(),
             error: None,
+            appeal_url: None,
             busy: false,
             bedrock_auth: BedrockAuth::AwsProfile,
             region: String::new(),
@@ -178,6 +185,13 @@ impl AddForm {
             FormBody::Paste => filled(&self.secret),
             FormBody::BrowserStart | FormBody::BrowserCode => false,
         }
+    }
+
+    /// The error box's text as `SignInErrorText` draws it (page.tsx:1338-1345):
+    /// plain, or with the on-hold notice's appeal link in place.
+    pub fn error_parts(&self) -> Option<SignInErrorParts<'_>> {
+        let error = self.error.as_deref()?;
+        Some(sign_in_error_parts(error, self.appeal_url.as_deref()))
     }
 
     /// Whether "Complete sign-in" is enabled.
@@ -320,7 +334,7 @@ pub enum Reply {
     AutoRotate(Mutation),
     Add(Result<Option<AccountsState>, String>),
     OAuthStart(Result<OAuthFlow, String>),
-    OAuthComplete(Result<Option<AccountsState>, String>),
+    OAuthComplete(Result<Option<AccountsState>, OAuthError>),
 }
 
 /// The Account page.
@@ -538,6 +552,8 @@ impl UsagePage {
         self.adding = false;
         self.form = AddForm {
             rev,
+            // `reset()` doesn't touch `addErrorAppealUrl`.
+            appeal_url: self.form.appeal_url.take(),
             ..AddForm::default()
         };
     }
@@ -638,6 +654,18 @@ impl UsagePage {
             code: self.form.oauth_code.clone(),
             label: self.form.label.clone(),
         }]
+    }
+
+    /// The on-hold notice's appeal link (SignInErrorText.tsx:21-29: `<a
+    /// href={appealUrl} target="_blank">`, CC 2.1.330): the browser, while
+    /// the form's error links it.
+    pub fn open_appeal(&mut self) -> Vec<Req> {
+        match self.form.error_parts() {
+            Some(SignInErrorParts::WithAppeal { appeal_url, .. }) => {
+                vec![Req::Open(appeal_url.to_owned())]
+            }
+            _ => Vec::new(),
+        }
     }
 
     // ---- SpendOverview ----------------------------------------------------------
@@ -769,20 +797,23 @@ impl UsagePage {
                 out
             }
             Reply::AutoRotate(m) => self.mutation(m),
-            Reply::Add(r) | Reply::OAuthComplete(r) if r.is_ok() => {
-                let out = self.set_accounts(r.unwrap_or_default());
+            Reply::Add(Ok(state)) | Reply::OAuthComplete(Ok(state)) => {
+                let out = self.set_accounts(state);
                 self.reset_form();
                 out
             }
-            Reply::Add(r) => {
-                self.form.error = r.err();
+            Reply::Add(Err(e)) => {
+                self.form.error = Some(e);
                 self.form.busy = false;
                 Vec::new()
             }
-            Reply::OAuthComplete(r) => {
+            Reply::OAuthComplete(Err(e)) => {
+                // CC 2.1.330: the on-hold notice's appeal link, for the
+                // error box to link (page.tsx:775-777).
+                self.form.error = Some(e.message);
+                self.form.appeal_url = e.appeal_url;
                 // The server spends the flow on every attempt: back to the
                 // start button.
-                self.form.error = r.err();
                 self.form.flow = None;
                 self.form.oauth_code.clear();
                 self.form.rev += 1;
