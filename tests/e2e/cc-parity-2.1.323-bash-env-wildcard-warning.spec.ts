@@ -81,10 +81,12 @@ test.describe("Bash env-variable wildcard rule warning (CC 2.1.323)", () => {
 
     // ── 3. Saving still works, and sends just the delta.
     await draftInput.press("Enter");
-    await expect.poll(() => posts.at(-1)).toEqual({
+    // CC 2.1.354 — a project-scope save also names the workspace (`cwd`).
+    await expect.poll(() => posts.at(-1)).toMatchObject({
       scope: "project",
       ruleDelta: { kind: "allow", add: ["Bash(NODE_ENV=* node server.js)"] },
     });
+    expect(Object.keys(posts.at(-1) as object).sort()).toEqual(["cwd", "ruleDelta", "scope"]);
     await expect(page.getByTestId("permission-rule-bash-env-wildcard-warning-icon")).toHaveCount(2);
   });
 });
