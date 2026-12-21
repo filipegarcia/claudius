@@ -128,25 +128,65 @@ pub fn lossy_value(v: &Value) -> Value {
     }
 }
 
-/// `String.prototype.toUpperCase` (full case mapping, as `ß` → `SS`); a
-/// lone surrogate has no case.
+/// The one-character mapping node's ICU gives `c` in `table`
+/// ([`crate::js_case_table`]), if it changes `c`.
+fn v8_case(table: &'static [(u32, &'static str)], c: char) -> Option<&'static str> {
+    table
+        .binary_search_by_key(&u32::from(c), |&(cp, _)| cp)
+        .ok()
+        .map(|i| table[i].1)
+}
+
+/// `String.prototype.toUpperCase` (full case mapping, as `ß` → `SS`), from
+/// node's own table rather than Rust's, whose Unicode version moves with the
+/// toolchain (rustc 1.100 uppercases U+0277 to U+A7DD; node 22 leaves it).
+/// A lone surrogate's stand-in is private use, which has no case.
 pub fn to_upper(s: &str) -> String {
+    if s.is_ascii() {
+        return s.to_ascii_uppercase();
+    }
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
-        if lone_unit(c).is_some() {
-            out.push(c);
-        } else {
-            out.extend(c.to_uppercase());
+        match v8_case(&crate::js_case_table::V8_UPPER, c) {
+            Some(m) => out.push_str(m),
+            None => out.push(c),
         }
     }
     out
 }
 
-/// `String.prototype.toLowerCase`: full case mapping (`İ` → `i̇`) with
-/// Final_Sigma (`ΑΣ` → `ας`). A lone surrogate's stand-in is private use,
-/// which, like the surrogate in V8, has no case and isn't case-ignorable.
+/// `String.prototype.toLowerCase`: full case mapping (`İ` → `i̇`) from
+/// node's table (see [`to_upper`]), with Final_Sigma (`ΑΣ` → `ας`). Which
+/// `Σ` is final is Rust's call (`str::to_lowercase`), the one context rule;
+/// only the letters around it go by the toolchain's Unicode. A lone
+/// surrogate's stand-in is private use, which, like the surrogate in V8,
+/// has no case and isn't case-ignorable.
 pub fn to_lower(s: &str) -> String {
-    s.to_lowercase()
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
+    // Rust's lowering, walked in step, says which `Σ` is final: it writes
+    // `c.to_lowercase()` for every other char and one char for a `Σ`.
+    let rust = s.contains('\u{3A3}').then(|| s.to_lowercase());
+    let mut rust = rust.as_deref().map(str::chars);
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c == '\u{3A3}' {
+            let sigma = rust.as_mut().and_then(Iterator::next);
+            out.push(sigma.unwrap_or('\u{3C3}'));
+            continue;
+        }
+        if let Some(r) = rust.as_mut() {
+            for _ in 0..c.to_lowercase().len() {
+                r.next();
+            }
+        }
+        match v8_case(&crate::js_case_table::V8_LOWER, c) {
+            Some(m) => out.push_str(m),
+            None => out.push(c),
+        }
+    }
+    out
 }
 
 /// `s.match(/\S/)?.[0]`: the first code unit that isn't JS whitespace. The
@@ -422,6 +462,34 @@ mod tests {
         assert_eq!(first_non_space_unit("\u{feff} x").as_deref(), Some("x"));
         assert_eq!(first_non_space_unit(" \t"), None);
         assert_eq!(to_upper("ß"), "SS");
+    }
+
+    /// Node 22's ICU (Unicode 17), whatever the toolchain's Unicode: rustc
+    /// 1.100 (Unicode 18) pairs U+0277 / U+A7DD and U+1DF40 / U+1DF41, and
+    /// those must stay apart here as they do in V8.
+    #[test]
+    fn case_mapping_is_node_s_not_the_toolchain_s() {
+        for s in [
+            "\u{277}",
+            "\u{A7DD}",
+            "\u{AB4B}",
+            "\u{AB6C}",
+            "\u{1DF40}",
+            "\u{1DF41}",
+        ] {
+            assert_eq!(to_upper(s), s, "{s:?}");
+            assert_eq!(to_lower(s), s, "{s:?}");
+        }
+        assert_eq!(to_upper("straße ǆ ŉ"), "STRASSE Ǆ ʼN");
+        assert_eq!(to_lower("İ ǅ 𐐀"), "i\u{307} ǆ 𐐨");
+        assert_eq!(to_lower("ΟΔΟΣ ΣΑ Σ"), "οδος σα σ");
+        assert_eq!(to_lower("ΑΣ.Σ"), "ασ.ς");
+        assert_eq!(to_upper("MiXeD 123"), "MIXED 123");
+        assert_eq!(to_lower("MiXeD 123"), "mixed 123");
+        // A lone surrogate's stand-in has no case.
+        let lone_high = lone(0xD800).to_string();
+        assert_eq!(to_upper(&lone_high), lone_high);
+        assert_eq!(to_lower(&format!("Σ{lone_high}")), format!("σ{lone_high}"));
     }
 
     #[test]

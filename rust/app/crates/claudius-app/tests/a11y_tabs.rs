@@ -177,7 +177,10 @@ fn arrow_keys_and_home_end_move_focus_across_tabs_and_wrap() {
 #[test]
 fn arrow_keys_only_cycle_visible_tabs_when_overflow_hides_some() {
     let mut app = app();
-    let (shell, mut cx) = open(&mut app, 760.);
+    // U39 keeps all six tabs in the scroll strip, so 760 px no longer
+    // hides any; 480 px leaves at least two outside the visible portion
+    // (as `a11y_shell`'s overflow tests do).
+    let (shell, mut cx) = open(&mut app, 480.);
     let cx = &mut cx;
 
     let hidden = cx.read(|cx| shell.read(cx).hidden_tabs().to_vec());

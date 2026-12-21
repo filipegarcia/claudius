@@ -652,6 +652,44 @@ fn the_dm_thread_s_controls() {
     assert_eq!(ui.peer(), None, "back to the channels");
 }
 
+/// U22k7b. NewDMModal.tsx sets aria-modal but neither it nor CommunityChat
+/// intercepts Tab or makes the rest of the page inert. Crossing either
+/// edge of the card returns to the chat without dismissing the card.
+#[test]
+fn tab_leaves_the_new_dm_card_in_both_directions() {
+    for filled in [false, true] {
+        let app = &mut app();
+        let mut ui = linus(app, false);
+        ui.cx.update(|window, cx| window.blur(cx));
+        ui.settle();
+        ui.tabs(1);
+        let first = ui.focused().expect("first chat stop");
+        ui.back_tabs(1);
+        let last = ui.focused().expect("last chat stop");
+        assert_ne!(first, last);
+
+        ui.click("community-dm-new");
+        let screen = ui.screen.clone();
+        if filled {
+            ui.cx.update(|window, cx| {
+                screen.update(cx, |s, cx| s.type_new_dm("margaret", "hello", window, cx))
+            });
+            ui.settle();
+        }
+        assert!(
+            ui.cx
+                .update(|window, cx| screen.read(cx).new_dm_peer_focused(window, cx))
+        );
+        ui.back_tabs(2); // Close, then out of the card.
+        assert_eq!(ui.focused(), Some(last));
+        assert!(ui.drawn("community-new-dm-modal"));
+        // Close, To, Message, Cancel, Send (only when enabled), then out.
+        ui.tabs(if filled { 6 } else { 5 });
+        assert_eq!(ui.focused(), Some(first));
+        assert!(ui.drawn("community-new-dm-modal"));
+    }
+}
+
 #[test]
 fn the_new_dm_modal_is_a_modal_dialog_with_named_buttons() {
     let app = &mut app();

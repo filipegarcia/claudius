@@ -184,7 +184,11 @@ const SPACE: u16 = b' ' as u16;
 /// ECMAScript `Canonicalize(ch)` for a non-`u` `i` regex, as V8 runs it on
 /// a UTF-16 unit: `toUpperCase` of the one-unit string, kept if it is one
 /// unit and doesn't take a non-ASCII unit to ASCII; else the unit itself (a
-/// lone surrogate is itself).
+/// lone surrogate is itself). The uppercase is node's own
+/// ([`js_string::to_upper`](crate::js_string::to_upper)'s table), not
+/// Rust's `char::to_uppercase`, whose Unicode version moves with the
+/// toolchain: rustc 1.100's Unicode 18 pairs units node 22's ICU (Unicode
+/// 17) keeps apart, such as U+0277 and U+A7DD.
 pub fn canonicalize(unit: u16) -> u16 {
     table()[usize::from(unit)]
 }
@@ -193,14 +197,12 @@ fn canonicalize_slow(unit: u16) -> u16 {
     let Some(c) = char::from_u32(u32::from(unit)) else {
         return unit;
     };
-    let mut upper = c.to_uppercase();
-    let (Some(u), None) = (upper.next(), upper.next()) else {
+    let upper = crate::js_string::to_upper(c.encode_utf8(&mut [0; 4]));
+    let mut upper = upper.encode_utf16();
+    let (Some(cu), None) = (upper.next(), upper.next()) else {
         return unit;
     };
-    match u16::try_from(u32::from(u)) {
-        Ok(cu) if unit < 128 || cu >= 128 => cu,
-        _ => unit,
-    }
+    if unit < 128 || cu >= 128 { cu } else { unit }
 }
 
 fn table() -> &'static [u16] {

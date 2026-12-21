@@ -74,6 +74,7 @@ pub mod hook_ask;
 pub mod hooks;
 pub mod host_env;
 pub mod image_size;
+mod js_case_table;
 pub mod js_date;
 pub mod js_string;
 pub mod jsonl_lines;

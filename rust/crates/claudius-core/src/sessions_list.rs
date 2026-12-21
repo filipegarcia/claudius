@@ -1192,6 +1192,7 @@ mod tests {
             symlink("//server/share", root.join("tounc")).unwrap();
             symlink("real", root.join("rel")).unwrap();
             symlink("/Network", root.join("tonetwork")).unwrap();
+            symlink("/Network/Servers/host", root.join("toservers")).unwrap();
             // 0.3.327 no longer reads a target with `..` as a `/Network`
             // path: the walk stops at the missing `/s33-missing`.
             symlink("/s33-missing/../Network", root.join("tonetwork2")).unwrap();
@@ -1206,7 +1207,13 @@ mod tests {
             symlink("loop", root.join("loop")).unwrap();
             assert!(ancestry_reaches_network(&format!("{r}/tonet/x")));
             assert!(ancestry_reaches_network(&format!("{r}/tounc")));
-            assert!(ancestry_reaches_network(&format!("{r}/tonetwork/y")));
+            // Any `/Network` path is a share on macOS; elsewhere only the
+            // automount `/Network/Servers/<host>` one is.
+            assert_eq!(
+                ancestry_reaches_network(&format!("{r}/tonetwork/y")),
+                cfg!(target_os = "macos")
+            );
+            assert!(ancestry_reaches_network(&format!("{r}/toservers/y")));
             assert!(!ancestry_reaches_network(&format!("{r}/tonetwork2/y")));
             assert!(ancestry_reaches_network(&format!("{r}/undecodable/y")));
             assert!(ancestry_reaches_network(&format!("{r}/replacement")));

@@ -94,7 +94,12 @@ test("the git page shows how far the branch is behind its base and that the PR h
   await expect(fresh).toHaveAttribute("title", /Fetch, then Pull/);
   // The upstream ↑/↓ chip stays hidden — the branch is in sync with its own remote.
   await expect(page.getByText("↑0 ↓0")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /LoginForm\.tsx/ })).toBeVisible();
+  // The adjacent "Open in new window" button also names this file.
+  await expect(
+    page
+      .getByRole("button", { name: /LoginForm\.tsx/ })
+      .and(page.locator('[data-change-row="worktree:src/auth/LoginForm.tsx"]')),
+  ).toBeVisible();
 
   await page.waitForTimeout(200);
   await page.screenshot({ path: resolve(SHOTS_DIR, "git-behind-base.png"), fullPage: false });
