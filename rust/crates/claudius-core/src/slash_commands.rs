@@ -70,7 +70,7 @@ pub const SLASH_COMMANDS: &[(&str, &str, &[&str])] = &[
     ("voice", "voice", &[]),
     ("help", "help", &[]),
     ("status", "status", &[]),
-    ("release-notes", "release-notes", &[]),
+    ("release-notes", "changelog", &["release-notes"]),
     ("feedback", "feedback", &["bug"]),
     ("insights", "insights", &[]),
     ("team-onboarding", "team-onboarding", &[]),

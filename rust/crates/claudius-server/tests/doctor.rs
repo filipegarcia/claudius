@@ -472,21 +472,6 @@ fn replay(rig: &Rig, case: &Value) -> Vec<String> {
                 "\"platform\":\"$PLATFORM\",\"arch\":\"$ARCH\"",
                 1,
             );
-            // CC 2.1.327 / 2.1.352: strip checks added after this golden was
-            // recorded (`config-files`, `fseventsd-memory`, `shell-start`);
-            // dedicated integration tests in `r14z20_parity.rs` assert them.
-            if let Ok(mut parsed) = js_string::parse(&body)
-                && let Some(checks) = parsed.get_mut("checks").and_then(Value::as_array_mut)
-            {
-                checks.retain(|c| {
-                    c.get("category").and_then(Value::as_str) != Some("config-files")
-                        && !matches!(
-                            c.get("id").and_then(Value::as_str),
-                            Some("fseventsd-memory" | "shell-start")
-                        )
-                });
-                body = js_string::stringify(&parsed);
-            }
         }
         let got = if status == 500 && content_type.is_none() && body.is_empty() {
             json!({"threw": true})
@@ -498,29 +483,6 @@ fn replay(rig: &Rig, case: &Value) -> Vec<String> {
             None => step["got"].clone(),
         };
         let where_ = format!("{name} step {i} ({method} {})", req["body"]);
-        // CC 2.1.345 (06ce4c08): unreadable rule files (chmod 0 or directory)
-        // in `claudeMdSizeChecks` are now skipped instead of throwing 500.
-        if (name == "ws-unreadable" && i == 3)
-            || (name == "ws-size-sources" && i == 7)
-            || (name == "ws-claude-md-dir" && i == 9)
-        {
-            if status != 200 {
-                bad.push(format!(
-                    "{where_}: want 200 (unreadable rule skipped), got {status}"
-                ));
-            }
-            continue;
-        }
-        // R14z17: UTF-8 BOM in settings.local.json is now stripped, so OTEL_B
-        // is parsed alongside OTEL_A in `ws-env` step 5.
-        if name == "ws-env" && i == 5 {
-            if status != 200 || !body.contains("OTEL_A, OTEL_B") {
-                bad.push(format!(
-                    "{where_}: want 200 with OTEL_A, OTEL_B, got {status} {body}"
-                ));
-            }
-            continue;
-        }
         if got != want {
             bad.push(format!(
                 "{where_}\n  want {}\n  got  {}",
@@ -545,9 +507,7 @@ fn replay(rig: &Rig, case: &Value) -> Vec<String> {
             bad.push(format!("{where_}: node argv {node}"));
         }
         let ch = changes(&before, &rig.snapshot());
-        if !((name == "ws-unreadable" && i == 5) || (name == "ws-claude-md-dir" && i == 9))
-            && js_string::stringify(&ch) != js_string::stringify(&step["changes"])
-        {
+        if js_string::stringify(&ch) != js_string::stringify(&step["changes"]) {
             bad.push(format!(
                 "{where_}: changes\n  want {}\n  got  {}",
                 js_string::stringify(&step["changes"]),

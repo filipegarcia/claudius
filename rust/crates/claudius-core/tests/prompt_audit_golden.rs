@@ -378,46 +378,11 @@ fn modules() {
         let cwd_arg = ph.abs(s(args.last().unwrap()));
         let got = match s(&args[0]) {
             "readScope" => match claudemd::read_scope(&home, scope(s(&args[1])), &cwd_arg) {
-                Ok(f) => {
-                    // R14z13 added encoding / displayPath fields to ScopeFile and
-                    // strips UTF-8 BOM on decode; normalize against the pre-R14z13
-                    // prompt-audit fixture.
-                    let mut v = f.to_json();
-                    if let Some(m) = v.as_object_mut() {
-                        for k in [
-                            "encoding",
-                            "encodingLabel",
-                            "editable",
-                            "readOnlyReason",
-                            "displayPath",
-                        ] {
-                            m.shift_remove(k);
-                        }
-                        if f.encoding == "utf-8-bom"
-                            && let Some(c) = m.get("content").and_then(Value::as_str)
-                        {
-                            m.insert("content".into(), Value::String(format!("\u{feff}{c}")));
-                        }
-                    }
-                    json!({"result": v})
-                }
+                Ok(f) => json!({"result": f.to_json()}),
                 Err(e) => json!({"threw": threw_claudemd(&e)}),
             },
             "resolveHierarchy" => match claudemd::resolve_hierarchy(&home, &cwd_arg) {
-                Ok(mut h) => {
-                    // R14z13 strips UTF-8 BOM on decode, reducing `m/bom`'s
-                    // project content by 1 UTF-16 code unit vs the pre-R14z13 fixture.
-                    if cwd_arg.ends_with("/m/bom")
-                        && let Some(seg) = h.pointer_mut("/scopes/1/segments/0/content")
-                        && let Some(c) = seg.as_str()
-                    {
-                        *seg = Value::String(format!("\u{feff}{c}"));
-                        if let Some(n) = h["totalChars"].as_u64() {
-                            h["totalChars"] = json!(n + 1);
-                        }
-                    }
-                    json!({"result": h})
-                }
+                Ok(h) => json!({"result": h}),
                 Err(e) => json!({"threw": threw_claudemd(&e)}),
             },
             "listSkills" => {

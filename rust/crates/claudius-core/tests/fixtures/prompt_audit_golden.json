@@ -60301,8 +60301,10 @@
    ],
    [
     "release-notes",
-    "release-notes",
-    []
+    "changelog",
+    [
+     "release-notes"
+    ]
    ],
    [
     "feedback",
@@ -60745,6 +60747,10 @@
    [
     "status",
     "status"
+   ],
+   [
+    "changelog",
+    "release-notes"
    ],
    [
     "release-notes",
@@ -61205,7 +61211,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -61219,6 +61229,9 @@
      "path": "$ROOT/m/proj/CLAUDE.md",
      "exists": true,
      "content": "# Project\nThink step by step before answering.\n@notes.md\n  @sub/deep.md  \n@missing.md\n@CLAUDE.md\n@$ROOT/m/abs.md\n@../outside.md\n@dir\nSee `src/main.ts`, `src/missing.ts`, `../escape/x.ts`, `docs/gone.md`.\nRun `/help`, `/nope`, `/mycmd arg`, `/myskill`, `/userskill`, `/usercmd`, `/mcp__x__y`, `/other`, `/kelvin`, `/dir`.\nAlways use `pnpm`.\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -61233,6 +61246,9 @@
      "path": "$ROOT/m/proj/.claude/CLAUDE.md",
      "exists": true,
      "content": "Always run `npm`. Never use `yarn`.\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -61247,6 +61263,9 @@
      "path": "$ROOT/m/proj/CLAUDE.local.md",
      "exists": true,
      "content": "As an AI language model\n`/another-missing`\n`lib/x.ts`\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -61475,7 +61494,9 @@
       "scope": "project",
       "name": "b-skill",
       "path": "$ROOT/m/proj/.claude/skills/b-skill/SKILL.md",
-      "frontmatter": {},
+      "frontmatter": {
+       "description": "[unclosed"
+      },
       "body": "body\n",
       "raw": "---\ndescription: [unclosed\n---\nbody\n",
       "notOffered": false
@@ -61723,7 +61744,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -61737,6 +61762,9 @@
      "path": "$ROOT/m/proj/CLAUDE.md",
      "exists": true,
      "content": "# Project\nThink step by step before answering.\n@notes.md\n  @sub/deep.md  \n@missing.md\n@CLAUDE.md\n@$ROOT/m/abs.md\n@../outside.md\n@dir\nSee `src/main.ts`, `src/missing.ts`, `../escape/x.ts`, `docs/gone.md`.\nRun `/help`, `/nope`, `/mycmd arg`, `/myskill`, `/userskill`, `/usercmd`, `/mcp__x__y`, `/other`, `/kelvin`, `/dir`.\nAlways use `pnpm`.\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -61751,6 +61779,9 @@
      "path": "$ROOT/m/proj/.claude/CLAUDE.md",
      "exists": true,
      "content": "Always run `npm`. Never use `yarn`.\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -61765,6 +61796,9 @@
      "path": "$ROOT/m/proj/CLAUDE.local.md",
      "exists": true,
      "content": "As an AI language model\n`/another-missing`\n`lib/x.ts`\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -61993,7 +62027,9 @@
       "scope": "project",
       "name": "b-skill",
       "path": "$ROOT/m/proj/.claude/skills/b-skill/SKILL.md",
-      "frontmatter": {},
+      "frontmatter": {
+       "description": "[unclosed"
+      },
       "body": "body\n",
       "raw": "---\ndescription: [unclosed\n---\nbody\n",
       "notOffered": false
@@ -62216,7 +62252,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -62230,6 +62270,9 @@
      "path": "$ROOT/m/proj/CLAUDE.md",
      "exists": true,
      "content": "# Project\nThink step by step before answering.\n@notes.md\n  @sub/deep.md  \n@missing.md\n@CLAUDE.md\n@$ROOT/m/abs.md\n@../outside.md\n@dir\nSee `src/main.ts`, `src/missing.ts`, `../escape/x.ts`, `docs/gone.md`.\nRun `/help`, `/nope`, `/mycmd arg`, `/myskill`, `/userskill`, `/usercmd`, `/mcp__x__y`, `/other`, `/kelvin`, `/dir`.\nAlways use `pnpm`.\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -62244,6 +62287,9 @@
      "path": "$ROOT/m/proj/.claude/CLAUDE.md",
      "exists": true,
      "content": "Always run `npm`. Never use `yarn`.\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -62258,6 +62304,9 @@
      "path": "$ROOT/m/proj/CLAUDE.local.md",
      "exists": true,
      "content": "As an AI language model\n`/another-missing`\n`lib/x.ts`\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -62486,7 +62535,9 @@
       "scope": "project",
       "name": "b-skill",
       "path": "$ROOT/m/proj/.claude/skills/b-skill/SKILL.md",
-      "frontmatter": {},
+      "frontmatter": {
+       "description": "[unclosed"
+      },
       "body": "body\n",
       "raw": "---\ndescription: [unclosed\n---\nbody\n",
       "notOffered": false
@@ -62709,7 +62760,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -62723,6 +62778,9 @@
      "path": "$ROOT/m/agents-only/AGENTS.md",
      "exists": true,
      "content": "Never use `npm`.\nclaude-2\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true,
      "usingAgentsFallback": true
     }
@@ -62738,6 +62796,9 @@
      "path": "$ROOT/m/agents-only/.claude/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -62752,6 +62813,9 @@
      "path": "$ROOT/m/agents-only/CLAUDE.local.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -62889,7 +62953,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -62903,6 +62971,9 @@
      "path": "$ROOT/m/both/CLAUDE.md",
      "exists": true,
      "content": "claude\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -62917,6 +62988,9 @@
      "path": "$ROOT/m/both/.claude/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -62931,6 +63005,9 @@
      "path": "$ROOT/m/both/CLAUDE.local.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63058,7 +63135,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -63084,6 +63165,9 @@
      "path": "$ROOT/m/claude-dir/.claude/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63098,6 +63182,9 @@
      "path": "$ROOT/m/claude-dir/CLAUDE.local.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63173,7 +63260,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -63201,6 +63292,9 @@
      "path": "$ROOT/m/unreadable/.claude/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63216,6 +63310,9 @@
      "path": "$ROOT/m/unreadable/CLAUDE.local.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63294,7 +63391,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -63308,6 +63409,9 @@
      "path": "$ROOT/m/blank/CLAUDE.md",
      "exists": true,
      "content": "  \n\t\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63322,6 +63426,9 @@
      "path": "$ROOT/m/blank/.claude/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63336,6 +63443,9 @@
      "path": "$ROOT/m/blank/CLAUDE.local.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63463,7 +63573,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -63476,7 +63590,10 @@
      "scope": "project",
      "path": "$ROOT/m/bom/CLAUDE.md",
      "exists": true,
-     "content": "\ufeffclaude-2\n",
+     "content": "claude-2\n",
+     "encoding": "utf-8-bom",
+     "encodingLabel": "UTF-8 with BOM",
+     "editable": true,
      "writable": true
     }
    },
@@ -63491,6 +63608,9 @@
      "path": "$ROOT/m/bom/.claude/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63505,6 +63625,9 @@
      "path": "$ROOT/m/bom/CLAUDE.local.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63549,7 +63672,7 @@
         {
          "scope": "import",
          "source": "(inline)",
-         "content": "\ufeffclaude-2\n",
+         "content": "claude-2\n",
          "depth": 0
         }
        ]
@@ -63567,7 +63690,7 @@
        "segments": []
       }
      ],
-     "totalChars": 63
+     "totalChars": 62
     }
    },
    {
@@ -63642,7 +63765,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -63656,6 +63783,9 @@
      "path": "$ROOT/m/empty/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63670,6 +63800,9 @@
      "path": "$ROOT/m/empty/.claude/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63684,6 +63817,9 @@
      "path": "$ROOT/m/empty/CLAUDE.local.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63804,7 +63940,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -63818,6 +63958,9 @@
      "path": "$ROOT/m/nowhere/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63832,6 +63975,9 @@
      "path": "$ROOT/m/nowhere/.claude/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63846,6 +63992,9 @@
      "path": "$ROOT/m/nowhere/CLAUDE.local.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63966,7 +64115,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -63980,6 +64133,9 @@
      "path": "$ROOT/m/skills-file/CLAUDE.md",
      "exists": true,
      "content": "x\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -63994,6 +64150,9 @@
      "path": "$ROOT/m/skills-file/.claude/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -64008,6 +64167,9 @@
      "path": "$ROOT/m/skills-file/CLAUDE.local.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -64139,7 +64301,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -64153,6 +64319,9 @@
      "path": "$ROOT/m/rel/CLAUDE.md",
      "exists": true,
      "content": "relative claude-2\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -64167,6 +64336,9 @@
      "path": "$ROOT/m/rel/.claude/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -64181,6 +64353,9 @@
      "path": "$ROOT/m/rel/CLAUDE.local.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -64318,7 +64493,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -64332,6 +64511,9 @@
      "path": "$ROOT/m/link-md/CLAUDE.md",
      "exists": true,
      "content": "linked CLAUDE.md, as an AI\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -64346,6 +64528,9 @@
      "path": "$ROOT/m/link-md/.claude/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -64360,6 +64545,9 @@
      "path": "$ROOT/m/link-md/CLAUDE.local.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -64497,7 +64685,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -64511,6 +64703,9 @@
      "path": "$ROOT/m/cycle/CLAUDE.md",
      "exists": true,
      "content": "@a.md\n",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -64525,6 +64720,9 @@
      "path": "$ROOT/m/cycle/.claude/CLAUDE.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -64539,6 +64737,9 @@
      "path": "$ROOT/m/cycle/CLAUDE.local.md",
      "exists": false,
      "content": "",
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
      "writable": true
     }
    },
@@ -64684,7 +64885,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {
@@ -64794,7 +64999,11 @@
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
      "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
-     "writable": true
+     "encoding": "utf-8",
+     "encodingLabel": "UTF-8",
+     "editable": true,
+     "writable": true,
+     "displayPath": "~/.claude/CLAUDE.md"
     }
    },
    {

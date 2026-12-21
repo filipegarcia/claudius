@@ -13,11 +13,14 @@
 // Re-runs itself under `--experimental-transform-types` with a resolve hook
 // for the extensionless / `@/` imports, twice (two temp roots, both through
 // realpath); both recordings must agree byte for byte. The child runs with
-// its cwd at `<root>/project`, HOME at `<root>/home`, CLAUDE_CONFIG_DIR at
-// `<root>/config` (a decoy: the doctor reads `homedir()/.claude`), PATH at
-// `<root>/bin` only (where each case puts its fake `git`; every fake names
-// its tools by absolute path) and umask 022. Nothing outside the root is
-// read or written, apart from the TS sources.
+// its cwd at `<root>/project`, HOME at `<root>/home`, PATH at `<root>/bin`
+// only (where each case puts its fake `git`; every fake names its tools by
+// absolute path) and umask 022. `CLAUDE_CONFIG_DIR` is unset (since CC
+// 2.1.334 user-scope CLAUDE.md/rules/skills follow it) and
+// `lib/server/doctor-macos.ts` is stubbed to `[]` (live `top`/`$SHELL`
+// timings are nondeterministic; Rust replay sets `CLAUDIUS_SKIP_MACOS_DOCTOR=1`
+// and tests `doctor_macos` separately). Nothing outside the root is read or
+// written, apart from the TS sources.
 //
 // The fake `git` is `/bin/sh` that writes its argv (NUL-terminated) to
 // `$0.argv` and then runs the case's snippet. TS reads its own runtime for
@@ -93,7 +96,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.DOCTOR_GOLDEN_REPO ? resolve(process.env.DOCTOR_GOLDEN_REPO) : resolve(rustDir, "..");
 const outCore = join(rustDir, "crates/claudius-core/tests/fixtures/prompt_audit_golden.json");
 const outServer = join(rustDir, "crates/claudius-server/tests/fixtures/doctor_golden.json");
 
@@ -132,8 +135,8 @@ if (!process.env.DOCTOR_GOLDEN_ROOT) {
           env: {
             PATH: join(root, "bin"),
             HOME: join(root, "home"),
-            CLAUDE_CONFIG_DIR: join(root, "config"),
             DOCTOR_GOLDEN_ROOT: root,
+            ...(process.env.DOCTOR_GOLDEN_REPO ? { DOCTOR_GOLDEN_REPO: repo } : {}),
           },
         },
       );
@@ -198,6 +201,11 @@ export async function resolve(spec, ctx, next) {
   }
 }
 export async function load(url, ctx, next) {
+  // Isolate volatile macOS live host probes (fseventsd top memory + shell start timing);
+  // Rust replay sets CLAUDIUS_SKIP_MACOS_DOCTOR=1 and tests doctor-macos separately.
+  if (url.endsWith("/lib/server/doctor-macos.ts")) {
+    return { format: "module", shortCircuit: true, source: "export async function macosDoctorChecks() { return []; }" };
+  }
   if (url.endsWith(".json")) {
     return next(url, { ...ctx, importAttributes: { ...ctx.importAttributes, type: "json" } });
   }
