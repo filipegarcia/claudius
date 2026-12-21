@@ -220,7 +220,9 @@ impl PermissionView {
                     .font_family(claudius_gpui_theme::fonts::MONO)
                     .text_size(px(12.))
                     .line_height(px(16.))
-                    .child(cmd.clone()),
+                    .child(cmd.clone())
+                    .a11y()
+                    .keyboard_scroll(c.accent),
             );
         }
         if let Some(t) = card.hook_text() {

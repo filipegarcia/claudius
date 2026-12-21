@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role};
 use claudius_client::types::BackgroundBash;
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::Overlay;
@@ -283,13 +283,14 @@ impl Render for BashViewerView {
             .flex_none()
             .max_h(px(vh * 0.6))
             .overflow_y_scroll()
-            .track_scroll(&self.scroll)
             .bg(background)
             .p(px(12.))
             .font_family(fonts::MONO)
             .text_size(px(11.))
             .line_height(px(16.))
-            .child(m.shown().to_owned());
+            .child(m.shown().to_owned())
+            .scroll_focus_into_view(&self.scroll)
+            .keyboard_scroll(self.theme);
         let copy_label = bash_viewer::copy_label(self.copies);
         let copy = button("bash-viewer-copy", &c)
             .bg(h(c.panel))

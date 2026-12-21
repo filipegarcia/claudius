@@ -263,7 +263,10 @@ impl Overlay {
                     // U22k2a: Tab shows the control it focuses. The offset
                     // lasts as long as the overlay is drawn.
                     .scroll_focus_into_view(&body_scroll)
-                    .children(children),
+                    .children(children)
+                    // Overlay.tsx:188. Only overflowing bodies without a
+                    // Tab stop of their own (e.g. Context) become stops.
+                    .keyboard_scroll(c.accent),
             );
         let panel = if props.layer_takes_pointer() {
             // Modal: a focus trap. Its container focus is the overlay's own

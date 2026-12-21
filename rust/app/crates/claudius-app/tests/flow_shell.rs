@@ -124,13 +124,22 @@ fn active_tab_label(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option
         .map(|_| views[i].label.clone())
 }
 
+// All tabs stay mounted. Check actual geometry independently of the
+// shell's hidden-id list, with the browser's one-pixel tolerance.
+fn visible_box(cx: &mut VisualTestContext, i: usize) -> Option<gpui::Bounds<gpui::Pixels>> {
+    let strip = cx.try_bounds("session-tabs-scroller")?;
+    let b = cx.try_bounds(&format!("tab-{i}"))?;
+    (b.left() >= strip.left() - gpui::px(1.) && b.right() <= strip.right() + gpui::px(1.))
+        .then_some(b)
+}
+
 /// Session ids of the tabs drawn in the strip, left to right
 /// (`visibleTabIds`: `[data-testid="session-tab"][data-tab-hidden="false"]`).
 fn visible_tab_ids(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
     let views = tab_views(shell, cx);
     let mut drawn: Vec<(f32, String)> = Vec::new();
     for (i, t) in views.iter().enumerate() {
-        if let Some(b) = cx.try_bounds(&format!("tab-{i}")) {
+        if let Some(b) = visible_box(cx, i) {
             drawn.push((f32::from(b.origin.x), t.id.clone()));
         }
     }
@@ -139,7 +148,7 @@ fn visible_tab_ids(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<Str
 }
 
 /// The tabs the strip hides (`[data-tab-hidden="true"]`): in the strip's
-/// list, not drawn.
+/// list, outside the viewport.
 fn hidden_tab_ids(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
     let visible = visible_tab_ids(shell, cx);
     tab_views(shell, cx)
@@ -166,11 +175,10 @@ fn node_name(cx: &mut VisualTestContext, id: &str) -> Option<String> {
 }
 
 /// `clickTab(page, id)` (session-tab-switch.spec.ts:105-109): the tab's
-/// select button. `scrollIntoViewIfNeeded` has no native counterpart (the
-/// strip never scrolls): a tab behind the chevron is picked from its menu.
+/// select button. A tab outside the viewport is picked from the chevron menu.
 fn click_tab(shell: &Entity<Shell>, cx: &mut VisualTestContext, id: &str) {
     let i = tab_index(shell, cx, id).unwrap_or_else(|| panic!("no tab for {id}"));
-    if cx.drawn(&format!("tab-{i}")) {
+    if visible_box(cx, i).is_some() {
         cx.click(&format!("tab-{i}"));
     } else {
         cx.click("session-tabs-overflow");
@@ -792,10 +800,14 @@ fn session_tabs_overflow_flow() {
         })
         .collect();
     assert_eq!(listed, hidden);
-    // :85-88: pick the first one. The spec's comment expects `ids[0]` there
-    // and only asserts it has an id: the strip fits tabs left to right and
-    // keeps the active one (SessionTabs.tsx:602-667, `tabs::hidden_tabs`), so
-    // the hidden ones are the last before the active tab.
+    // All tabs stay laid out at their actual widths even off-screen.
+    let viewport = cx.bounds("session-tabs-scroller");
+    let boxes: Vec<_> = (0..ids.len())
+        .map(|i| cx.bounds(&format!("tab-{i}")))
+        .collect();
+    assert!(boxes.iter().all(|b| b.size.width > gpui::px(0.)));
+    assert!(boxes.last().unwrap().right() - boxes[0].left() > viewport.size.width);
+    assert_eq!(listed[0], ids[0]);
     let first_hidden = listed[0].clone();
     assert!(ids.contains(&first_hidden));
     assert_ne!(first_hidden, ids[6]);
@@ -812,15 +824,10 @@ fn session_tabs_overflow_flow() {
             .any(|t| t.id == first_hidden && t.active)
     });
     assert!(visible_tab_ids(&shell, cx).contains(&first_hidden));
-    // :103-104: the bar is there (it never scrolls sideways: every drawn tab
-    // ends inside it).
+    // Jumping back to the first tab must move the viewport over the strip.
+    assert!(cx.bounds("tab-0").left() > boxes[0].left());
     let strip = cx.bounds("session-tabs");
-    let views = tab_views(&shell, cx);
-    for i in 0..views.len() {
-        if let Some(b) = cx.try_bounds(&format!("tab-{i}")) {
-            assert!(b.origin.x + b.size.width <= strip.origin.x + strip.size.width);
-        }
-    }
+    assert!(viewport.left() >= strip.left() && viewport.right() <= strip.right());
     close(cx);
     w.shutdown();
 }
@@ -835,7 +842,7 @@ fn last_visible_tab_box(
 ) -> gpui::Bounds<gpui::Pixels> {
     let views = tab_views(shell, cx);
     let mut boxes: Vec<gpui::Bounds<gpui::Pixels>> = (0..views.len())
-        .filter_map(|i| cx.try_bounds(&format!("tab-{i}")))
+        .filter_map(|i| visible_box(cx, i))
         .collect();
     assert!(
         !boxes.is_empty(),

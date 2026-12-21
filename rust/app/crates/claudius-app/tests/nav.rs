@@ -419,7 +419,10 @@ fn the_registry_defaults() {
     // 68, the palette's ⌘K and the cheatsheet's ⌘/ (U10a), the
     // Sessions page's ⌘F (`nav.findSession`, in its context), and the menu
     // bar's ⌘O (Open Workspace…) and ⌘B (Toggle Sidebar, U18a).
-    assert_eq!(seen.len(), 73);
+    // U40 adds the split-view chord on both platforms.
+    assert_eq!(mac("view.splitChat"), "⌘\\");
+    assert_eq!(pc("view.splitChat"), "Ctrl+\\");
+    assert_eq!(seen.len(), 74);
 }
 
 #[test]

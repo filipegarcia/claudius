@@ -508,3 +508,21 @@ fn the_frame_is_a_modal_dialog_named_by_the_command() {
     assert_eq!(frame.name(), Some(expected.as_str()));
     assert!(frame.modal());
 }
+
+#[test]
+fn output_becomes_a_keyboard_stop_when_a_poll_overflows_it() {
+    probe::enable();
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, shell(Some("bash_7")));
+    let output = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| probe::find(window, "bash-viewer-output"))
+            .unwrap()
+    };
+    assert!(!output(o.cx).focusable());
+    poll(&chat, "toolu_o2", &"long output\n".repeat(150));
+    settle(o.cx);
+    let node = output(o.cx);
+    assert_eq!(node.role(), Some(Role::Group));
+    assert!(node.focusable());
+}

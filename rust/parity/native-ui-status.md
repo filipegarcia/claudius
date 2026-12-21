@@ -1,10 +1,14 @@
 # Native UI parity: the Playwright specs against the native app
 
+U22k2d1d–f (2026-12-21) cover keyboard scrolling in prompt previews, docked commands, Bash output, the tools list and shared overlay bodies. The native tests check overflow, nested Tab stops, the Help filter and ArrowDown movement. The scoped Rust Chromium run passed all seven tests in `ask-rail-preview`, `cc-parity-2.1.300-plan-chat-size`, `cc-parity-2.1.347-nonblocking-permission`, `sdk-update-0.3.210-bash-timeout-background` and `cc-parity-2.1.251-cost-overlay-cache-spend`.
+
+The U39 gate regressions check tab positions against the actual viewport, click the new-tab button during overflow, jump back to the first tab and verify that a deleted workspace’s PUT leaves the active workspace untouched. All nine Rust Chromium checks passed in `session-tabs-new-button-position`, `session-tabs-overflow`, `session-tabs-placement` and `workspace-redirects`.
+
 U36c2y3 and R14z2i-app (2026-12-21) passed all eight Rust Chromium checks in `git-file-window` and `schedule-session-loop-open`. The headed Chromium 147 probe `scripts/git-console-selection.test.mjs` checks internal and terminal newlines and a split word. Native regressions live in `claudius-git/tests/tab_text_selection.rs` and `claudius-schedule/tests/rules.rs`. Double-click selection across wraps remains open under U36c2y3a.
 
 R14z2d-app-plugins-json and R14z2d-app-sessions-parse (2026-12-21) cover the Plugins card’s JSON text, transcript loading and list errors in `settings::tests`, `sessions_detail` and `sessions_list`. The related Rust-front-door Playwright run passed all three tests in `sdk-update-0.3.246-sync-claude-ai-plugins` and `cc-parity-2.1.309-session-history`.
 
-U40a covers the split tab’s name and the “Open split view” button in the tab order. The overflow tests use a 480 px window so the scrollable strip leaves at least two tabs out of view. All 18 `a11y_shell` tests passed in the isolated app run against the committed core at `c6e954c8`.
+U40a covers the split tab’s name and the “Open split view” button in the tab order. With measured tab widths, `a11y_shell` uses 480 px for the overflow menu and `a11y_tabs` uses 760 px to cycle through at least two visible tabs. All 18 `a11y_shell` tests passed in the isolated app run against the committed core at `c6e954c8`.
 
 Hand-maintained. `rust/app/crates/claudius-app/tests/native_ui_status.rs` (U21c) keeps it honest. There is one row per
 `tests/e2e/*.spec.ts`, grouped by page or feature. When a native test starts covering a spec, or a TODO item lands,
@@ -17,7 +21,7 @@ moved 120 px, capped at 95 px in the shorter range. Both browser launches passed
 R14z2d-app-shortcut-locks and U46b (2026-12-21) cover the unbound split shortcut in Settings and
 distinguish synthetic SDK rate-limit errors from ordinary replies containing the same text.
 Rust Chromium passed both tests in each of `split-view` and `cc-parity-2.1.326-rate-limit-reset-and-hook-stop`.
-Native split view remains open under U40.
+U40 binds split view to Mod+Backslash. The Settings tests cover its editable shortcut.
 
 U22k2d1m11 (2026-12-21) compares `node --test rust/scripts/keyboard-click-scroll.test.mjs` with
 `claudius-memory/tests/a11y.rs::right_arrow_follows_clicks_between_resolved_segments_then_shift_tab`.

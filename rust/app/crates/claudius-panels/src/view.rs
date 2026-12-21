@@ -2482,7 +2482,7 @@ fn system_section(
 }
 
 fn tools_section(
-    _this: &RailPanel,
+    this: &RailPanel,
     s: &Section<Vec<ToolRow>>,
     c: &Colors,
     cx: &mut Context<RailPanel>,
@@ -2515,6 +2515,8 @@ fn tools_section(
                     .flex_col()
                     .gap(px(4.))
                     .children(rows)
+                    .a11y()
+                    .keyboard_scroll(this.theme)
                     .into_any_element()
             }
         },

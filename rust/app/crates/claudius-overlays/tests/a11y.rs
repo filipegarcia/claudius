@@ -92,6 +92,7 @@ struct Host {
     closed: Rc<Cell<u32>>,
     /// The bare frame's body holds this many buttons more, in a column.
     rows: usize,
+    text_height: Option<f32>,
     /// The last of them pressed.
     pressed: Rc<Cell<Option<usize>>>,
     diff: Option<Entity<DiffOverlayView>>,
@@ -108,6 +109,7 @@ impl Host {
             frame: None,
             closed: Rc::default(),
             rows: 0,
+            text_height: None,
             pressed: Rc::default(),
             diff: None,
         }
@@ -131,6 +133,26 @@ impl Render for Host {
         }
         if let Some(h) = &self.help {
             root = root.child(h.clone());
+        }
+        if let Some(height) = self.text_height {
+            root = root.child(
+                Overlay::new(
+                    "info",
+                    FrameProps::default(),
+                    Colors::of(ThemeName::Dark),
+                    Rc::new(|_, _| {}),
+                )
+                .title("Context")
+                .track_focus(&self.trap)
+                .child(
+                    div()
+                        .debug_selector(|| "info-text".into())
+                        .flex_none()
+                        .h(px(height))
+                        .child("Context usage"),
+                )
+                .render(window, cx),
+            );
         }
         if let Some(props) = self.frame {
             let closed = self.closed.clone();
@@ -670,6 +692,53 @@ fn the_palette_s_field_is_named() {
     assert_ne!(field.placeholder(), Some(SEARCH_LABEL));
 }
 
+#[test]
+fn an_overflowing_text_only_frame_takes_tab_and_scrolls_with_down() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let trap = ui.host.update(&mut ui.cx, |h, cx| {
+        h.text_height = Some(1200.);
+        cx.notify();
+        h.trap.clone()
+    });
+    ui.settle();
+    ui.cx.update(|window, cx| window.focus(&trap, cx));
+    ui.settle();
+    let body = ui.find("info-body");
+    assert_eq!(body.role(), Some(Role::Group));
+    assert!(body.focusable());
+    let top = |ui: &mut Ui| ui.cx.debug_bounds("info-text").unwrap().top();
+    let start = top(&mut ui);
+    ui.press("tab"); // Close
+    ui.press("tab"); // Body
+    ui.press("down");
+    assert_eq!(top(&mut ui), start - px(40.));
+    ui.host.update(&mut ui.cx, |h, cx| {
+        h.text_height = Some(24.);
+        cx.notify();
+    });
+    ui.settle();
+    assert!(!ui.find("info-body").focusable());
+}
+
+#[test]
+fn the_help_list_shares_the_filters_tab_stop_even_when_it_overflows() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.cx.simulate_resize(size(px(1000.), px(400.)));
+    let view = help(
+        &mut ui,
+        HelpContent::Commands(HelpModel::new(Vec::new(), Vec::new(), None)),
+    );
+    let field = ui.cx.read(|cx| view.read(cx).focus(cx));
+    // The TS filter lives inside the scrollable area. Its native sibling
+    // help-body must not add another stop between the filter and Close.
+    ui.press("tab");
+    assert_ne!(ui.focused(), Some(field.clone()));
+    ui.press("tab");
+    assert_eq!(ui.focused(), Some(field));
+}
+
 /// Overlay.tsx's body (`overflow-y-auto`): a control below the fold comes
 /// into view by its end when Tab reaches it, and is the one Enter then
 /// presses. A frame drawn again starts at its top.
@@ -683,6 +752,7 @@ fn tab_scrolls_the_focused_control_into_the_frame_s_body() {
     let trap = ui.host.read_with(&ui.cx, |h, _| h.trap.clone());
     ui.cx.update(|window, cx| window.focus(&trap, cx));
     ui.settle();
+    assert!(!ui.find("bare-body").focusable());
     let area = ui.cx.debug_bounds("bare-body").unwrap();
     let row = |ui: &mut Ui, n: usize| ui.find(&format!("bare-row-{n}")).bounds.unwrap();
     // The inner button (24 px) is above them.

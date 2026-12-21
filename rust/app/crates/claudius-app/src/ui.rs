@@ -1419,25 +1419,32 @@ fn tab_strip(
         .map(|d| press_keeps_focus(d, cx))
         .a11y();
     let entity = cx.entity().downgrade();
-    // The column's `+` follows the scroller instead of scrolling with it.
-    let (new_in_list, new_after) = if vertical {
-        (None, Some(new_tab))
-    } else {
-        (Some(new_tab), None)
-    };
     let scroll_handle = this.chrome.tab_scroll.handle.clone();
+    let measured_scroll = scroll_handle.clone();
     let strip = div()
         .flex()
         .map(|d| {
             if vertical {
                 d.flex_col().min_h_0()
             } else {
-                d.flex_1().min_w_0().items_stretch().gap(px(1.))
+                d.min_w_0().items_stretch().gap(px(1.))
             }
         })
         .children(tabs)
-        .children(new_in_list)
         .on_children_prepainted(move |bounds, _, cx| {
+            // With track_scroll GPUI stores child bounds on the handle
+            // instead of passing them to the prepaint listener.
+            let bounds = if vertical {
+                bounds
+            } else {
+                (0..rendered_ids.len())
+                    .map_while(|i| {
+                        let mut b = measured_scroll.bounds_for_item(i)?;
+                        b.origin += measured_scroll.offset();
+                        Some(b)
+                    })
+                    .collect()
+            };
             let widths = rendered_ids
                 .iter()
                 .zip(bounds.iter())
@@ -1669,16 +1676,17 @@ fn tab_strip(
                     .flex_1()
                     .min_h_0()
                     .child(strip)
-                    .children(new_after),
+                    .child(new_tab),
             )
             .children(footer)
             .child(handle)
             .into_any_element();
     }
+    // SessionTabs.tsx keeps + and Split just after the shrinkable viewport.
     let horiz_strip = div()
+        .debug_selector(|| "session-tabs-scroller".into())
         .relative()
         .flex()
-        .flex_1()
         .min_w_0()
         .items_stretch()
         .child(strip)
@@ -1706,7 +1714,11 @@ fn tab_strip(
                     .bg(c.alpha(c.panel, 85.)),
             )
         });
-    div()
+    let tab_group = div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .items_stretch()
         .on_children_prepainted(move |bounds, _, cx| {
             if let Some(first) = bounds.first() {
                 let left = f32::from(first.origin.x);
@@ -1719,6 +1731,10 @@ fn tab_strip(
                     .ok();
             }
         })
+        .child(horiz_strip)
+        .child(new_tab)
+        .children(split_toggle);
+    div()
         .id("session-tabs")
         .debug_selector(|| "session-tabs".into())
         .key_context(SESSION_TABS_CONTEXT)
@@ -1730,8 +1746,7 @@ fn tab_strip(
         .border_color(c.border)
         .bg(c.panel)
         .on_mouse_down(MouseButton::Right, on_context)
-        .child(horiz_strip)
-        .children(split_toggle)
+        .child(tab_group)
         .children(overflow)
         .children(close_all)
         .into_any_element()

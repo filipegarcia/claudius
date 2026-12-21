@@ -359,3 +359,28 @@ fn plan_usage_bars_are_decorative_for_single_screen_reader_announcement() {
         "PlanUsageCard bars must be decorative (no duplicate ProgressIndicator announcement): {bars:?}"
     );
 }
+
+#[test]
+fn tools_list_is_a_keyboard_stop_only_when_overflowing() {
+    let chat = chat();
+    let mut app = app();
+    let set_tools = |count: usize| {
+        update(&chat, |s| {
+            s.tool_history = (0..count)
+                .map(|i| {
+                    serde_json::from_value(json!({
+                        "toolUseId": format!("t{i}"), "toolName": "Read", "startedAt": T0, "done": true
+                    })).unwrap()
+                })
+                .collect();
+        });
+    };
+    set_tools(1);
+    let (_host, mut cx) = open(&mut app, &chat, Prefs::default());
+    assert!(!node(&mut cx, "rail-tools-list").focusable());
+    set_tools(30);
+    settle(&mut cx);
+    let list = node(&mut cx, "rail-tools-list");
+    assert_eq!(list.role(), Some(Role::Group));
+    assert!(list.focusable());
+}

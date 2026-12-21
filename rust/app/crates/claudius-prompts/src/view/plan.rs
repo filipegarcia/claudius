@@ -1,7 +1,7 @@
 //! The plan approval on screen: `PlanOverlay.tsx` (the review panel and
 //! its minimized pill) and `PlanModeBanner.tsx`.
 
-use claudius_a11y::{A11yExt as _, Pressable as _, tab_leaves};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, tab_leaves};
 use claudius_context_menu::MenuKeys as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -650,6 +650,11 @@ impl Render for PlanView {
                         ),
                 )
                 .bar_selector("plan-overlay-preview-scrollbar")
+                .wrap_scroller(move |body, handle| {
+                    body.scroll_focus_into_view(handle)
+                        .keyboard_scroll(c.accent)
+                        .into_any_element()
+                })
                 .into_any_element()
             }
         };

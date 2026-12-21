@@ -11,7 +11,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, hsla, point, px,
 };
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, tab_leaves};
 use claudius_gpui_theme::density;
 use claudius_gpui_theme::tab_text::tab_text;
 use claudius_gpui_theme::thin_scroll::thin_scroll;
@@ -1047,11 +1047,11 @@ impl AskView {
                             .child(
                                 div()
                                     .id("ask-preview-text-scroll")
+                                    .debug_selector(|| "ask-preview-text-scroll".into())
                                     .w_full()
                                     .flex()
                                     .overflow_x_scroll()
                                     .restrict_scroll_to_axis()
-                                    .track_scroll(&handle)
                                     .on_scroll(move |event: &ScrollEvent, window, cx| {
                                         let delta = event.delta.pixel_delta(window.line_height());
                                         let dx = delta.x;
@@ -1095,7 +1095,9 @@ impl AskView {
                                                     })
                                                     .collect::<Vec<_>>(),
                                             ),
-                                    ),
+                                    )
+                                    .scroll_focus_into_view(&self.preview_text_scroll)
+                                    .keyboard_scroll(c.accent),
                             )
                             .into_any_element()
                     }
@@ -1108,6 +1110,11 @@ impl AskView {
                         .handle(self.preview_scroll.clone())
                         .frame(|f| f.min_w_0().flex_1().flex().flex_col())
                         .bar_selector("ask-preview-scrollbar")
+                        .wrap_scroller(move |body, handle| {
+                            body.scroll_focus_into_view(handle)
+                                .keyboard_scroll(c.accent)
+                                .into_any_element()
+                        })
                         .into_any_element(),
                 )
             }

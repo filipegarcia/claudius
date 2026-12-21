@@ -44,6 +44,7 @@ impl Render for Host {
             .child(self.prompts.banner.clone())
             .child(div().flex_1().debug_selector(|| "transcript".into()))
             .child(self.prompts.inline.clone())
+            .child(self.prompts.docked_permission.clone())
             .child(self.prompts.overlays.clone())
     }
 }
@@ -310,4 +311,30 @@ fn live_inline_ask_user_question_answers_via_tab_and_enter() {
     let q2_opt0 = node(&mut cx, "ask-option-0");
     assert_eq!(q2_opt0.role(), Some(Role::CheckBox));
     assert_eq!(q2_opt0.toggled(), Some(Toggled::False));
+}
+
+#[test]
+fn command_and_plan_are_keyboard_stops_only_on_overflow() {
+    for long in [false, true] {
+        let mut command = samples::permission_bash("p");
+        command["nonBlocking"] = json!(true);
+        if long {
+            command["input"]["command"] = json!("echo test\n".repeat(50));
+        }
+        let plan = if long {
+            samples::plan_long("p")
+        } else {
+            samples::plan("p")
+        };
+        for (event, id) in [
+            (command, "permission-nonblocking-command"),
+            (plan, "plan-overlay-preview"),
+        ] {
+            let t = FixturePrompts::new("s1");
+            t.event(event);
+            let mut app = app();
+            let (_host, mut cx) = open(&mut app, t);
+            assert_eq!(node(&mut cx, id).focusable(), long, "{id}");
+        }
+    }
 }

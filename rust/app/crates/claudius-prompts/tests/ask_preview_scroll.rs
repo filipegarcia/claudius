@@ -502,3 +502,22 @@ fn a_vertical_wheel_over_plain_text_preview_scrolls_the_pane_not_sideways() {
         "horizontal wheel did not scroll plain-text sideways: {text_off:?}"
     );
 }
+
+#[test]
+fn preview_tab_stop_moves_to_the_inner_pre_when_it_overflows_sideways() {
+    use claudius_a11y::probe;
+    for wide in [false, true] {
+        let mut app = app();
+        probe::enable();
+        let mut text = "line\n".repeat(80);
+        if wide {
+            text.push_str(&long_line());
+        }
+        let (view, cx) = open(&mut app, &[&text, "short"]);
+        assert!(cx.read(|cx| view.read(cx).preview_scroll().max_offset().y > px(0.)));
+        for (id, stop) in [("ask-preview", !wide), ("ask-preview-text-scroll", wide)] {
+            let node = cx.update(|window, _| probe::find(window, id)).unwrap();
+            assert_eq!(node.focusable(), stop, "{id} wide={wide}");
+        }
+    }
+}

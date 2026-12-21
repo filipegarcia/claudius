@@ -54,8 +54,9 @@ struct Recorded {
     /// check then saw the writer's route. Held, the writer's
     /// `replaceState` reaches the shell only once the test lets it.
     hold_ui: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
-    /// Every strip the shell persisted, with its workspace (U21p6i8).
+    /// Every attempted PUT and its workspace (U21p6i8).
     puts: Mutex<Vec<(String, OpenTabsPut)>>,
+    put_errors: Arc<Mutex<Vec<(usize, String)>>>,
 }
 
 impl ShellData for Recorded {
@@ -75,11 +76,20 @@ impl ShellData for Recorded {
         if let Some(active) = &body.active_id {
             self.actives.lock().unwrap().push(active.clone());
         }
-        self.puts
-            .lock()
-            .unwrap()
-            .push((ws.to_owned(), body.clone()));
-        self.inner.put_open_tabs(ws, body)
+        let index = {
+            let mut puts = self.puts.lock().unwrap();
+            puts.push((ws.to_owned(), body.clone()));
+            puts.len() - 1
+        };
+        let request = self.inner.put_open_tabs(ws, body);
+        let errors = self.put_errors.clone();
+        Box::pin(async move {
+            let result = request.await;
+            if let Err(error) = &result {
+                errors.lock().unwrap().push((index, error.to_string()));
+            }
+            result
+        })
     }
     fn sessions(&self, ws: &str) -> DataFuture<Vec<SessionSummary>> {
         self.session_reads.lock().unwrap().push(ws.to_owned());
@@ -279,6 +289,7 @@ fn the_shell_runs_over_the_in_process_engine() {
         session_reads: Mutex::default(),
         hold_ui: Mutex::new(Some(held_ui)),
         puts: Mutex::default(),
+        put_errors: Arc::default(),
     });
     let data: Arc<dyn ShellData> = recorded.clone();
     let store = LocalStore::open(&store_path);
@@ -629,11 +640,9 @@ fn the_shell_runs_over_the_in_process_engine() {
     status.update(cx, |v, cx| v.close(cx));
     settle(cx);
 
-    // ── a strip click switches the chat; the PUT goes through the deleted
-    // workspace's page with every tab (no `contextRoot` to filter by,
-    // :775-783) and no cwd: the server resolves the deleted cookie to the
-    // store's hint, as the TS's `resolveActiveCwd` does, so the strip lands
-    // in the third workspace's saved tabs.
+    // The PUT names the deleted workspace explicitly (SessionTabs.tsx,
+    // open-tabs/route.ts resolveScope). It must never fall back to Gamma.
+    let before = block_on(w.data.open_tabs(&gamma.id)).unwrap();
     let other = strip.iter().position(|id| *id != bound).unwrap();
     let target = strip[other].clone();
     let from = recorded.puts.lock().unwrap().len();
@@ -647,10 +656,17 @@ fn the_shell_runs_over_the_in_process_engine() {
     assert_eq!(ws, &w1.id);
     assert_eq!(body.tabs.as_ref(), Some(&strip));
     assert_eq!(body.active_id, Some(Some(target.clone())));
-    world::wait_for("the strip in the store's workspace's tabs", LIMIT, || {
-        let t = block_on(w.data.open_tabs(&gamma.id)).ok()?;
-        (t.tabs == strip && t.active_id.as_deref() == Some(target.as_str())).then_some(())
+    let error = wait(cx, &shell, "the deleted workspace's PUT rejection", |_| {
+        recorded
+            .put_errors
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(index, _)| *index == from)
+            .map(|(_, error)| error.clone())
     });
+    assert_eq!(error, "unknown workspace");
+    assert_eq!(block_on(w.data.open_tabs(&gamma.id)).unwrap(), before);
 
     w.shutdown();
 }

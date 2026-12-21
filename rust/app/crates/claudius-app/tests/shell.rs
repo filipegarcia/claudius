@@ -415,13 +415,17 @@ fn narrow_windows_overflow_into_the_menu() {
         "the active tab stays"
     );
     assert!(cx.drawn("tabs-overflow"));
-    // The drawn tabs fit the strip minus the trailer.
-    let strip = cx.bounds("session-tabs");
-    let last = (0..6)
-        .rev()
-        .find_map(|i| cx.try_bounds(&format!("tab-{i}")))
-        .unwrap();
-    assert!(last.origin.x + last.size.width <= strip.origin.x + strip.size.width);
+    // U39 keeps off-screen tabs mounted. Only fully visible tabs fit
+    // inside the viewport, and the + button stays outside it.
+    let viewport = cx.bounds("session-tabs-scroller");
+    let plus = cx.bounds("tabs-new");
+    assert!(plus.left() >= viewport.right());
+    assert!(plus.right() <= cx.bounds("session-tabs").right());
+    for (i, id) in tabs(&shell, cx).iter().enumerate() {
+        let b = cx.bounds(&format!("tab-{i}"));
+        let fits = b.left() >= viewport.left() - px(1.) && b.right() <= viewport.right() + px(1.);
+        assert_eq!(fits, !hidden.contains(id), "tab {i}");
+    }
     cx.click("tabs-overflow");
     assert!(cx.read(|cx| shell.read(cx).overflow_open()));
     assert!(cx.drawn("overflow-5"));

@@ -2187,8 +2187,7 @@ impl Shell {
             items.push((id.as_str(), cursor, w));
             cursor += w;
         }
-        // Include the trailing `+` button (32 px + 1 px gap) in content width.
-        let content_width = cursor + 33.0;
+        let content_width = cursor;
         let max_scroll = (content_width - view_width).max(0.0);
 
         let s = &mut self.chrome.tab_scroll;
