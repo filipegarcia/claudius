@@ -4,6 +4,10 @@ Hand-maintained. `rust/app/crates/claudius-app/tests/native_ui_status.rs` (U21c)
 `tests/e2e/*.spec.ts`, grouped by page or feature. When a native test starts covering a spec, or a TODO item lands,
 update the spec's row in the same change.
 
+U22k2d1m12 (2026-12-21) runs `node --test rust/scripts/keyboard-smooth-scroll.test.mjs`.
+Chromium 147 emitted intermediate offsets in both axes. One arrow moved 40 px and three keydowns
+moved 120 px, capped at 95 px in the shorter range. Both browser launches passed.
+
 R14z2d-app-shortcut-locks and U46b (2026-12-21) cover the unbound split shortcut in Settings and
 distinguish synthetic SDK rate-limit errors from ordinary replies containing the same text.
 Rust Chromium passed both tests in each of `split-view` and `cc-parity-2.1.326-rate-limit-reset-and-hook-stop`.
