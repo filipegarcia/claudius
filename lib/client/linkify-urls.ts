@@ -23,6 +23,8 @@
  * Pure and framework-free so it can be unit-tested in isolation.
  */
 
+import { urlEndBeforeCjkAfterPort } from "@/lib/shared/cjk-url-boundary";
+
 export type LinkifySegment =
   | { type: "text"; value: string }
   | { type: "url"; href: string };
@@ -74,8 +76,15 @@ export function linkifyUrls(body: string): LinkifySegment[] {
   };
 
   while ((m = re.exec(body)) !== null) {
-    const rawUrl = m[0];
+    let rawUrl = m[0];
     const idx = m.index;
+    // CC 2.1.353 — CJK text glued to the port isn't part of the URL; end the
+    // match there and let the scan resume right after the port.
+    const cjkEnd = urlEndBeforeCjkAfterPort(rawUrl);
+    if (cjkEnd !== null && cjkEnd < rawUrl.length) {
+      rawUrl = rawUrl.slice(0, cjkEnd);
+      re.lastIndex = idx + cjkEnd;
+    }
     const { url, trailing } = trimTrailingPunct(rawUrl);
     if (url.length === 0) {
       // Pathological match like "http://." — skip.

@@ -94,6 +94,8 @@ export default function WorkspacePage() {
   const [notifyEnabled, setNotifyEnabled] = useState(false);
   const [notifyOnClick, setNotifyOnClick] = useState<NotificationClickBehavior>("jump");
   const [notifyKinds, setNotifyKinds] = useState<NotificationKind[]>(DEFAULT_ENABLED_KINDS);
+  // CC 2.1.353 — reply previews in "Claude finished a turn"; absent ⇒ on.
+  const [notifyShowPreviews, setNotifyShowPreviews] = useState(true);
 
   // Hydrate inputs from server state. Uses the React 19 "set state during
   // render" pattern (gated on the active workspace identity) so the lint
@@ -131,6 +133,7 @@ export default function WorkspacePage() {
     setNotifyEnabled(np?.enabled !== false);
     setNotifyOnClick(np?.onClick ?? "jump");
     setNotifyKinds(np?.enabledKinds ?? DEFAULT_ENABLED_KINDS);
+    setNotifyShowPreviews(np?.showPreviews !== false);
   }
 
   // Revoke object URLs on unmount. The above hydrate path already revokes
@@ -238,6 +241,7 @@ export default function WorkspacePage() {
         enabled: notifyEnabled,
         onClick: notifyOnClick,
         enabledKinds: notifyKinds,
+        showPreviews: notifyShowPreviews,
       };
       defaults.notifications = notifyPrefs;
       const commitPrefix: CommitPrefixConfig = {
@@ -346,6 +350,7 @@ export default function WorkspacePage() {
     // value compares as `false`), enabling Save with no real change.
     ((active.defaults?.notifications?.enabled !== false) !== notifyEnabled ||
       (active.defaults?.notifications?.onClick ?? "jump") !== notifyOnClick ||
+      (active.defaults?.notifications?.showPreviews !== false) !== notifyShowPreviews ||
       !sameKindSet(active.defaults?.notifications?.enabledKinds, notifyKinds));
 
   // Identity dirty check: name/root, icon kind, letter+color (when in letter
@@ -376,7 +381,7 @@ export default function WorkspacePage() {
   const sDefaults = show("defaults for new chats model permission mode inherit accept edits plan bypass");
   const sCommit = show("commit message prefix branch pattern template git test");
   const sNotify = show(
-    "notifications browser inbox click jump dismiss trigger permission requested question plan session error idle scheduled finished",
+    "notifications browser inbox click jump dismiss trigger permission requested question plan session error idle scheduled finished preview previews reply",
   );
   const noMatches = !!q && !sIdentity && !sDefaults && !sCommit && !sNotify;
 
@@ -815,6 +820,25 @@ export default function WorkspacePage() {
                       <span className="block text-[10px] text-[var(--muted)]">
                         Requires browser permission. The inbox writes rows even when this
                         is off — turning it off only suppresses OS notifications.
+                      </span>
+                    </span>
+                  </label>
+
+                  {/* CC 2.1.353 — "Show previews in local notifications". */}
+                  <label className="mt-3 flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={notifyShowPreviews}
+                      onChange={(e) => setNotifyShowPreviews(e.target.checked)}
+                      data-testid="notify-show-previews"
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <span className="text-xs font-medium">Show previews in notifications</span>
+                      <span className="block text-[10px] text-[var(--muted)]">
+                        &ldquo;Long task finished&rdquo; notifications show the session name and the
+                        start of Claude&apos;s reply. Turn off to show only the session name — in OS
+                        notifications and the inbox.
                       </span>
                     </span>
                   </label>
