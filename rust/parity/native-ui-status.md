@@ -1,5 +1,11 @@
 # Native UI parity: the Playwright specs against the native app
 
+U36c2y3 and R14z2i-app (2026-12-21) passed all eight Rust Chromium checks in `git-file-window` and `schedule-session-loop-open`. The headed Chromium 147 probe `scripts/git-console-selection.test.mjs` checks internal and terminal newlines and a split word. Native regressions live in `claudius-git/tests/tab_text_selection.rs` and `claudius-schedule/tests/rules.rs`. Double-click selection across wraps remains open under U36c2y3a.
+
+R14z2d-app-plugins-json and R14z2d-app-sessions-parse (2026-12-21) cover the Plugins card’s JSON text, transcript loading and list errors in `settings::tests`, `sessions_detail` and `sessions_list`. The related Rust-front-door Playwright run passed all three tests in `sdk-update-0.3.246-sync-claude-ai-plugins` and `cc-parity-2.1.309-session-history`.
+
+U40a covers the split tab’s name and the “Open split view” button in the tab order. The overflow tests use a 480 px window so the scrollable strip leaves at least two tabs out of view. All 18 `a11y_shell` tests passed in the isolated app run against the committed core at `c6e954c8`.
+
 Hand-maintained. `rust/app/crates/claudius-app/tests/native_ui_status.rs` (U21c) keeps it honest. There is one row per
 `tests/e2e/*.spec.ts`, grouped by page or feature. When a native test starts covering a spec, or a TODO item lands,
 update the spec's row in the same change.

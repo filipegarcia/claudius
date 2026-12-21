@@ -83,6 +83,7 @@ mod shots {
 
     fn incoming(name: &str, data: String) -> Incoming {
         Incoming::Image {
+            path: None,
             name: name.into(),
             media_type: "image/png".into(),
             size: data.len() as u64,

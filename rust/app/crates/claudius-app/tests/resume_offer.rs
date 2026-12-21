@@ -162,6 +162,8 @@ fn base() -> ResumeInputs {
         reading: Some(ContextSummary {
             percentage: Some(40.),
             total_tokens: Some(140_000.),
+            auto_compact_threshold: None,
+            is_auto_compact_enabled: None,
             read_at: NOW,
         }),
         last_activity_at: Some(NOW - 135. * MIN),
@@ -213,6 +215,8 @@ fn the_offer_gates_as_chat_surface_does() {
     i.reading = Some(ContextSummary {
         percentage: None,
         total_tokens: Some(140_000.),
+        auto_compact_threshold: None,
+        is_auto_compact_enabled: None,
         read_at: NOW,
     });
     assert!(resume_offer(&i).is_some());

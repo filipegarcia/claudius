@@ -510,7 +510,10 @@ fn listing_errors_read_as_the_hook_reads_them() {
         }),
     );
     h.act(|l| l.refresh());
-    assert!(h.list.error().unwrap().starts_with("invalid JSON"));
+    assert_eq!(
+        h.list.error(),
+        Some(r#"Unexpected token '<', "<html>" is not valid JSON"#)
+    );
     // A good answer clears it.
     h.act(|l| l.refresh());
     assert_eq!(h.list.error(), None);
@@ -854,6 +857,16 @@ fn a_200_error_counts_only_when_truthy() {
         (json!(false), None),
         (json!("database is locked"), Some("database is locked")),
         (json!(7), Some("7")),
+        (json!(1e21), Some("1e+21")),
+        (json!([]), Some("")),
+        (
+            json!([["one", null, 2], {}]),
+            Some("one,,2,[object Object]"),
+        ),
+        (
+            json!({"toString": null}),
+            Some("Cannot convert object to primitive value"),
+        ),
         (json!(true), Some("true")),
         (json!({"code": 1}), Some("[object Object]")),
         (json!(["a", 1, null]), Some("a,1,")),

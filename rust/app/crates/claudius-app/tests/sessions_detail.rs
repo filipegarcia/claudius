@@ -166,6 +166,23 @@ fn load_errors_name_the_route_and_status() {
 }
 
 #[test]
+fn a_lone_surrogate_survives_the_transcript_load_and_raw_view() {
+    let data = FixtureSessionsData::builtin();
+    let message = r#"{"type":"user","message":{"content":"a\ud800b\udfff"}}"#;
+    data.answer_next(
+        |request| matches!(request, SessionsRequest::Transcript { .. }),
+        Ok(Reply {
+            status: 200,
+            body: format!(r#"{{"messages":[{message}]}}"#),
+            filename: None,
+        }),
+    );
+    let h = Harness::with(data, SHELL, Some(ROOT));
+    assert_eq!(h.detail.error(), None);
+    assert_eq!(h.detail.raw(), message);
+}
+
+#[test]
 fn a_superseded_load_is_dropped() {
     let mut d = SessionDetail::new(SHELL, None);
     let first = d.load();

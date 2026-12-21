@@ -27,6 +27,8 @@
 //! badges are not the source's: they read the notifications center's map
 //! ([`super::unread`], U15a1).
 
+use claudius_agent::js;
+use claudius_core::js_string;
 use futures::channel::mpsc::UnboundedReceiver;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
@@ -177,7 +179,7 @@ impl Reply {
 
     /// `res.json()`: the body, or the parse error's message.
     pub fn parse(&self) -> Result<Value, String> {
-        serde_json::from_str(&self.body).map_err(|e| format!("invalid JSON: {e}"))
+        js_string::parse(&self.body)
     }
 }
 
@@ -363,27 +365,13 @@ impl SessionsPage {
             .unwrap_or_default();
         // `if (data.error) throw new Error(data.error)`: a truthy value,
         // as `String()` writes it.
-        let error = match v.get("error") {
-            None | Some(Value::Null | Value::Bool(false)) => None,
-            Some(Value::String(s)) => Some(s.clone()).filter(|s| !s.is_empty()),
-            Some(Value::Number(n)) => match n.as_f64() {
-                Some(0.) => None,
-                _ => Some(n.as_i64().map_or_else(|| n.to_string(), |i| i.to_string())),
-            },
-            Some(Value::Object(_)) => Some("[object Object]".into()),
-            Some(Value::Array(items)) => Some(
-                items
-                    .iter()
-                    .map(|i| match i {
-                        Value::Null => String::new(),
-                        Value::String(s) => s.clone(),
-                        other => other.to_string(),
-                    })
-                    .collect::<Vec<_>>()
-                    .join(","),
-            ),
-            Some(Value::Bool(true)) => Some("true".into()),
-        };
+        let error = v
+            .get("error")
+            .filter(|value| js::truthy(value))
+            .map(|value| {
+                js_string::to_js_string(value)
+                    .unwrap_or_else(|_| "Cannot convert object to primitive value".into())
+            });
         SessionsPage {
             sessions,
             accounts_configured: v

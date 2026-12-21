@@ -342,12 +342,24 @@ fn a_triple_click_on_a_word_broken_across_lines_selects_the_whole_hard_line() {
     let word = "abcdefghijklmnopqrstuvwxyz0123456789ABCD";
     let mut stage = Stage::open_with(&format!("{word}\nnext"), Some(120.), true);
     stage.click(stage.at(2, SPACE), 3);
-    assert_eq!(stage.selected(), word);
+    assert_eq!(stage.selected(), format!("{word}\n"));
     stage.clear();
     stage.click(stage.at(1, 5. * SPACE), 3);
-    assert_eq!(stage.selected(), word);
+    assert_eq!(stage.selected(), format!("{word}\n"));
     // The next hard line stays its own.
     stage.clear();
     stage.click(stage.at(3, SPACE), 3);
     assert_eq!(stage.selected(), "next");
+}
+
+#[test]
+fn console_triple_click_includes_internal_but_not_terminal_line_breaks() {
+    let mut stage = Stage::open_with("short\nsecond\nlast\n", Some(120.), true);
+    for (row, expected) in ["short\n", "second\n", "last"].into_iter().enumerate() {
+        stage.click(stage.at(row, SPACE), 3);
+        assert_eq!(stage.selected(), expected);
+        stage.clear();
+    }
+    stage.drag(stage.at(0, 0.), stage.at(0, 5. * SPACE));
+    assert_eq!(stage.selected(), "short");
 }

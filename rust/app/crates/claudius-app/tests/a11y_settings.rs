@@ -349,7 +349,15 @@ fn the_presets_are_buttons_described_by_their_titles_and_auto_is_disabled_at_aut
     button(&fit, "Fit");
     assert_eq!(
         fit.description(),
-        Some("Set the column to the full width of the preview pane")
+        Some("Set the column to the current width of the preview pane (a fixed size)")
+    );
+    let full = ui.find("chat-size-full");
+    button(&full, "Full");
+    assert_eq!(
+        full.description(),
+        Some(
+            "Let the chat fill the whole pane, and keep filling it as the window or panels resize"
+        )
     );
     let auto = ui.find("chat-auto");
     assert_eq!(

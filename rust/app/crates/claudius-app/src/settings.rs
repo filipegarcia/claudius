@@ -1973,6 +1973,13 @@ fn field_with_note(
         .children(note)
 }
 
+fn enabled_plugins_text(draft: &Value) -> String {
+    match &draft["enabledPlugins"] {
+        Value::Null => "{}".into(),
+        value => claudius_core::js_string::stringify_pretty(value),
+    }
+}
+
 impl SettingsScreen {
     /// The React page's "Plugins": the enabled plugins (read-only) and the
     /// two claude.ai sync switches.
@@ -1983,11 +1990,7 @@ impl SettingsScreen {
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> Div {
-        let enabled = draft
-            .get("enabledPlugins")
-            .cloned()
-            .unwrap_or_else(|| serde_json::json!({}));
-        let shown = serde_json::to_string_pretty(&enabled).unwrap_or_default();
+        let shown = enabled_plugins_text(draft);
         let default_on = |key: &str| draft.get(key) != Some(&Value::Bool(false));
         card_plain(c)
             .child(section_title(
@@ -3507,6 +3510,24 @@ pub fn new_screen(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn enabled_plugins_matches_json_stringify_with_nullish_default() {
+        assert_eq!(enabled_plugins_text(&json!({})), "{}");
+        assert_eq!(enabled_plugins_text(&json!({"enabledPlugins": null})), "{}");
+        assert_eq!(
+            enabled_plugins_text(&json!({"enabledPlugins": false})),
+            "false"
+        );
+        assert_eq!(
+            enabled_plugins_text(&json!({"enabledPlugins": {"z": 1.0, "2": 1e21, "1": -0.0}})),
+            r#"{
+  "1": 0,
+  "2": 1e+21,
+  "z": 1
+}"#
+        );
+    }
 
     #[test]
     fn flip_bool_flips_only_that_boolean() {

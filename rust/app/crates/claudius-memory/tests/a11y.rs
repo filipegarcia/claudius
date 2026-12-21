@@ -1311,3 +1311,37 @@ fn u50a_conflict_banner_and_config_dir_notices_are_accessible() {
     assert!(!ui.drawn("claudemd-config-dir-notice-dismiss"));
     ui.disabled_button("claudemd-save", "Save");
 }
+
+/// U22k2d1m11. Compare visible motion with keyboard-click-scroll.test.mjs.
+/// Chromium and GPUI can route the same keys with different focus owners.
+#[test]
+fn right_arrow_follows_clicks_between_resolved_segments_then_shift_tab() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let mut scopes = data.scopes();
+    scopes[0] = present(Scope::User, &long_path());
+    scopes[1] = present(Scope::Project, &long_path());
+    data.set_scopes(scopes);
+    let mut ui = open(&mut app, data);
+    ui.click("claudemd-resolved-toggle");
+    let user = "claudemd-segment-user-0";
+    let project = "claudemd-segment-project-0";
+    ui.keyboard_scroller(user);
+    ui.keyboard_scroller(project);
+    let offsets = |ui: &mut Ui| {
+        [
+            ui.right_of(user, "claudemd-segment-user-0-text"),
+            ui.right_of(project, "claudemd-segment-project-0-text"),
+        ]
+    };
+    assert_eq!(offsets(&mut ui), [12., 12.]);
+    ui.click(user);
+    ui.press("right");
+    assert_eq!(offsets(&mut ui), [-28., 12.]);
+    ui.click(project);
+    ui.press("right");
+    assert_eq!(offsets(&mut ui), [-28., -28.]);
+    ui.keys("shift-tab");
+    ui.press("right");
+    assert_eq!(offsets(&mut ui), [-68., -28.]);
+}

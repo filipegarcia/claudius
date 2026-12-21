@@ -26,7 +26,7 @@
 //! with the whitespace around it), and copies the selected byte span of the
 //! source text (keeping tabs and hard `\n`s and adding none at soft wraps).
 //! A triple click selects the whole hard line under it, as Chromium selects
-//! a paragraph, without its `\n` as the kit's own line unit (U36c2y; in a
+//! a paragraph, including internal console line breaks (U36c2y; in a
 //! wrapping box, as the Git console's, across its visual lines, U36c2y1):
 //! each of its runs carries the carets at the hard line's two ends
 //! (`with_triple_click_edges`, added by the vendored gpui-base, see
@@ -57,6 +57,7 @@ pub struct SelectableTabText {
     text: SharedString,
     order: u64,
     tab: Option<TabText>,
+    console: bool,
     layout: TabTextLayout,
 }
 
@@ -72,6 +73,7 @@ impl SelectableTabText {
             text,
             order: 0,
             tab: Some(tab),
+            console: false,
             layout,
         }
     }
@@ -85,6 +87,7 @@ impl SelectableTabText {
     /// Sets `overflow-wrap: break-word` (Tailwind's `break-words`) on the
     /// underlying [`TabText`].
     pub fn break_words(mut self) -> Self {
+        self.console = true;
         if let Some(tab) = self.tab.take() {
             self.tab = Some(tab.break_words());
         }
@@ -277,8 +280,14 @@ impl Element for SelectableTabText {
                 let first = line.start;
                 let last = line.end - 1;
                 let end = laid.rows[last].text.len();
-                let edges = (laid.rows[first].start < laid.rows[last].start + end)
-                    .then(|| (caret(first, 0), caret(last, end)));
+                // An internal LF ends at the next row's first caret. A
+                // terminal LF has no following visual row in Chromium.
+                let edges = if self.console && line.end < laid.rows.len() {
+                    Some((caret(first, 0), caret(line.end, 0)))
+                } else {
+                    (laid.rows[first].start < laid.rows[last].start + end)
+                        .then(|| (caret(first, 0), caret(last, end)))
+                };
                 line.clone().map(move |row| (row, edges))
             })
             .map(|(row, edges)| {
@@ -303,7 +312,7 @@ impl Element for SelectableTabText {
         // The selected bytes of the source text: spanning from the earliest
         // selected line byte to the latest keeps hard `\n`s between lines and
         // adds none at soft wraps.
-        let selected = laid
+        let mut selected = laid
             .rows
             .iter()
             .zip(projection.ranges())
@@ -312,10 +321,27 @@ impl Element for SelectableTabText {
                 Some(row.start + r.start..row.start + r.end)
             })
             .reduce(|a, b| a.start.min(b.start)..a.end.max(b.end));
+        // A caret at column zero projects no glyphs on that row.
+        // Include the intervening LF only when the selection crosses
+        // into the next row, never for a drag past the right edge.
+        let snapshot = laid.handle.snapshot(cx);
+        if self.console
+            && let Some(points) = snapshot.and_then(|s| s.window_points())
+        {
+            let a = points.anchor().y;
+            let b = points.cursor().y;
+            for (row, next) in laid.rows.iter().enumerate().skip(1) {
+                let top = origin.y + laid.line_height * row;
+                if a.min(b) < top && top <= a.max(b) && self.text[..next.start].ends_with('\n') {
+                    let span = selected.get_or_insert(next.start - 1..next.start);
+                    span.start = span.start.min(next.start - 1);
+                    span.end = span.end.max(next.start);
+                }
+            }
+        }
         // As the kit's `SelectableText`: a frame more when what the text
         // gives the copy changes.
-        let participates =
-            laid.handle.snapshot(cx).is_some() || laid.handle.has_local_selection(cx);
+        let participates = snapshot.is_some() || laid.handle.has_local_selection(cx);
         let copy = participates.then(|| {
             selected
                 .clone()

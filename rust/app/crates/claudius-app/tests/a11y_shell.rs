@@ -225,9 +225,15 @@ fn the_helpers_name_tabs_as_the_ts_labels_them() {
         label: label.into(),
         status: TabStatus::Idle,
         pinned: false,
+        split: false,
         active: false,
     };
     assert_eq!(t("Port the shell").a11y_name(), "Port the shell");
+    let split = TabView {
+        split: true,
+        ..t("Second pane")
+    };
+    assert_eq!(split.a11y_name(), "Second pane");
     // `t.id.slice(0, 8)` while it has no label.
     assert_eq!(t("").a11y_name(), "01234567");
     assert_eq!(
@@ -731,8 +737,13 @@ fn tab_walks_rail_then_side_nav_then_tabs_then_page_then_composer() {
     assert_eq!(count("side-nav"), 14, "the built-in tiles");
     assert_eq!(count("side-nav"), stops(cx, "nav-rail"));
     // The compact pinned tab, five tabs with their pin and close, "+",
-    // "Close all".
-    assert_eq!(count("tabs"), 1 + 5 * 3 + 2);
+    // the split toggle and "Close all".
+    control(
+        &node(cx, "tabs-split-toggle"),
+        Role::Button,
+        "Open split view",
+    );
+    assert_eq!(count("tabs"), 1 + 5 * 3 + 3);
     assert_eq!(count("tabs"), stops(cx, "session-tabs"));
     // The peer header and the two reminders, and since U22e1 each
     // prompt's footer buttons (Copy, Rewind here: tab stops also while
@@ -790,10 +801,14 @@ fn enter_and_space_on_the_focused_controls_click_them() {
     assert_eq!(active.as_deref(), Some(W2));
 }
 
+// U39 keeps all six tabs in the scroll strip. Use a viewport narrow
+// enough to leave at least two outside the visible portion.
+const OVERFLOW_WIDTH: f32 = 480.;
+
 #[test]
 fn escape_closes_the_hidden_tabs_menu() {
     let mut app = app();
-    let (shell, mut cx) = open(&mut app, 760., false);
+    let (shell, mut cx) = open(&mut app, OVERFLOW_WIDTH, false);
     let cx = &mut cx;
     let open = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).overflow_open());
     let hidden = cx.read(|cx| shell.read(cx).hidden_tabs().to_vec());
@@ -852,7 +867,7 @@ fn escape_closes_the_hidden_tabs_menu() {
 #[test]
 fn a_press_on_a_control_focuses_the_shell_not_the_control() {
     let mut app = app();
-    let (shell, mut cx) = open(&mut app, 760., true);
+    let (shell, mut cx) = open(&mut app, OVERFLOW_WIDTH, true);
     let cx = &mut cx;
     assert_eq!(region(&shell, cx), "composer");
     // As every press in the window did before the controls took the focus:
@@ -1037,7 +1052,7 @@ fn start_notifications(
 #[test]
 fn a_hidden_tab_s_menu_row_carries_its_unread_badge() {
     let mut app = app();
-    let (shell, mut cx) = open(&mut app, 760., false);
+    let (shell, mut cx) = open(&mut app, OVERFLOW_WIDTH, false);
     let cx = &mut cx;
     let hidden = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).hidden_tabs().to_vec());
     let before = hidden(cx);
@@ -1246,7 +1261,7 @@ fn a_click_on_the_active_tab_marks_it_read() {
 #[test]
 fn overflow_number_hint_hides_when_select_by_number_is_unbound() {
     let mut app = app();
-    let (shell, mut cx) = open(&mut app, 760., false);
+    let (shell, mut cx) = open(&mut app, OVERFLOW_WIDTH, false);
     let cx = &mut cx;
     let hidden = cx.read(|cx| shell.read(cx).hidden_tabs().to_vec());
     assert!(!hidden.is_empty(), "narrow window has hidden tabs");

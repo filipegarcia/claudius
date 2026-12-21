@@ -10,6 +10,14 @@ use serde_json::{Value, json};
 
 use crate::fixture::EventLine;
 
+/// The SDK message inside mock-chat.ts's apiErrorText. Matching prose in
+/// an ordinary assistant reply must never trigger the limit panel.
+pub fn rate_limit_error(uuid: &str, msg_id: &str, text: &str) -> Value {
+    json!({"type": "assistant", "uuid": uuid, "error": "rate_limit",
+           "parent_tool_use_id": null, "message": {"id": msg_id, "role": "assistant",
+           "model": "<synthetic>", "content": [{"type": "text", "text": text}]}})
+}
+
 /// Builds an event log. Every event is one second after the last.
 pub struct Script {
     session: String,
@@ -222,6 +230,11 @@ impl Script {
 
     pub fn text(&mut self, msg_id: &str, text: &str) -> &mut Self {
         self.assistant(msg_id, json!({"type": "text", "text": text}))
+    }
+
+    pub fn limit_text(&mut self, msg_id: &str, text: &str) -> &mut Self {
+        let uuid = self.uuid("a");
+        self.sdk(rate_limit_error(&uuid, msg_id, text), true)
     }
 
     pub fn thinking(&mut self, msg_id: &str, text: &str) -> &mut Self {
@@ -1128,7 +1141,7 @@ pub fn limit_turns(session: &str, start_ms: f64, extra: Value) -> Vec<EventLine>
         i.extend(extra);
     }
     s.rate_limit(info);
-    s.text(
+    s.limit_text(
         "msg_L2",
         "You've hit your session limit \u{b7} resets 11:14am (Europe/Lisbon)",
     );
@@ -1207,4 +1220,27 @@ mod tests {
             .count();
         assert_eq!(deltas, word_chunks(STREAMED).len());
     }
+}
+
+#[test]
+fn only_the_sdk_error_marks_limit_text_as_synthetic() {
+    let mut script = Script::new("demo", 0.);
+    let text = "You've hit your session limit";
+    script.text("reply", text).limit_text("limit", text);
+    let lines = script.lines();
+    assert_eq!(lines.len(), 2);
+    let events = lines
+        .iter()
+        .map(|line| serde_json::from_str::<Value>(&line.data).unwrap())
+        .collect::<Vec<_>>();
+    for event in &events {
+        assert_eq!(event["type"], "sdk");
+        assert_eq!(event["message"]["message"]["content"][0]["text"], text);
+    }
+    assert!(events[0]["message"].get("error").is_none());
+    let limit = &events[1]["message"];
+    assert_eq!(limit["error"], "rate_limit");
+    assert_eq!(limit["message"]["model"], "<synthetic>");
+    assert_eq!(limit["message"]["id"], "limit");
+    assert_ne!(limit["uuid"], events[0]["message"]["uuid"]);
 }

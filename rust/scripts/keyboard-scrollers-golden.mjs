@@ -31,6 +31,7 @@
 //   `focus-visible <bool>`;
 // - `ax <state> <role> <name>`: the box's accessibility node (CDP's
 //   Accessibility domain), unfocused and focused;
+// - `name <case> <state> <role> <name>`: contents across Tab and blur;
 // - `live <step> <focused element>`: the box stops being a stop when it no
 //   longer overflows (the focus leaves it at the next frame), and is one
 //   again when it does; a button added to it takes the stop;
@@ -195,6 +196,31 @@ async function record() {
   out.push(["ring", "outline-color", ring[3]]);
   out.push(["ring", "outline-offset", ring[4]]);
   out.push(["ax", "focused", ...(await axNode("#s"))]);
+
+  // The last line is below the fold. Editing it while focused distinguishes
+  // a live accessible name from a snapshot taken on focus.
+  for (const [kind, attrs] of [["contents", ""], ["label", 'aria-label="Log"']]) {
+    await pg.setContent(page(
+      `<div id="s" ${attrs} style="${BOX};overflow-y:auto">` +
+      '<div>First   <span>line</span></div><div aria-hidden="true">hidden</div>' +
+      block(180, 600) + '<div id="last">Last line</div></div>'
+    ));
+    const sample = async (state, expected) => {
+      if (await active() !== expected) throw new Error(`${kind}: unexpected focus at ${state}`);
+      out.push(["name", kind, state, ...(await axNode("#s"))]);
+    };
+    await pg.focus("#before");
+    await sample("before", "before");
+    await pg.keyboard.press("Tab");
+    await sample("focused", "s");
+    await pg.locator("#last").evaluate((el) => { el.textContent = "Updated"; });
+    await frames();
+    await sample("edited", "s");
+    await pg.keyboard.press("Tab");
+    await sample("blurred", "after");
+    await pg.keyboard.press("Shift+Tab");
+    await sample("refocused", "s");
+  }
 
   // Overflow comes and goes.
   await pg.setContent(page(`<div id="s" style="${BOX};overflow-y:auto"><div id="c" style="height:1200px"></div></div>`));

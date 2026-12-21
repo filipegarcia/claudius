@@ -346,6 +346,7 @@ impl LoopItem {
                 durable: v.get("durable").is_some_and(js::truthy),
                 started_at: num_of(v, "startedAt").unwrap_or(0.0) as i64,
                 next_fire_at: num_of(v, "nextFireAt"),
+                max_age_ms: num_of(v, "maxAgeMs"),
                 noop: v.get("noop").is_some_and(js::truthy),
                 noop_streak: num_of(v, "noopStreak").unwrap_or(0.0).max(0.0) as u64,
                 cancelled: v.get("cancelled").is_some_and(js::truthy),

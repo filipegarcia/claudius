@@ -1168,3 +1168,13 @@ fn request_back_guards_dirty_form_and_open_loop_session_navigates() {
         vec![Out::Navigate("/?session=sess%2F123%3Fa%3Db".into())]
     );
 }
+
+#[test]
+fn loop_max_age_preserves_zero_and_distinguishes_older_entries() {
+    assert_eq!(lp(json!({})).inner.max_age_ms, None);
+    assert_eq!(lp(json!({"maxAgeMs": 0})).inner.max_age_ms, Some(0.0));
+    assert_eq!(
+        lp(json!({"maxAgeMs": 86400000})).inner.max_age_ms,
+        Some(86_400_000.0)
+    );
+}

@@ -848,6 +848,26 @@ fn chromium_s_ring_and_node_are_recorded() {
     assert_eq!(ax[1][1..], ["focused", "generic", "hello world"]);
 }
 
+#[test]
+fn chromium_names_a_scroller_from_live_contents_only_while_focused() {
+    // Includes the line below the fold, excludes aria-hidden text and
+    // collapses whitespace. An explicit label survives both blur and edits.
+    let rows = fixture("name");
+    let states = [
+        ("before", "-"),
+        ("focused", "First line Last line"),
+        ("edited", "First line Updated"),
+        ("blurred", "-"),
+        ("refocused", "First line Updated"),
+    ];
+    assert_eq!(rows.len(), 2 * states.len());
+    let (contents, labeled) = rows.split_at(states.len());
+    for (i, (state, name)) in states.into_iter().enumerate() {
+        assert_eq!(contents[i][1..], ["contents", state, "generic", name]);
+        assert_eq!(labeled[i][1..], ["label", state, "generic", "Log"]);
+    }
+}
+
 /// The ring as drawn, read back from gpui's headless Metal renderer (as
 /// `ring_pixels`): a keyboard focus draws the toolkit's inset ring along
 /// the inside of the box's edge; a click's focus draws none. Skipped

@@ -294,6 +294,10 @@ RUST_LOG=claudius=info,claudius_agent=debug …             # + CLI spawn argv a
 
 ## Status
 
+Native Schedule reads optional `maxAgeMs` from session loops, preserving zero (R14z2i-app). The Git console includes internal line breaks in triple-click selections and omits the final newline (U36c2y3).
+
+Native Settings (R14z2d-app-plugins-json) prints the Plugins card with JavaScript key ordering, number formatting and an empty object for absent or null settings. Sessions (R14z2d-app-sessions-parse) preserves escaped lone surrogates through the Raw view and uses JavaScript string conversion for list errors. U40a checks the split toggle in keyboard traversal and the overflow menu in a 480 px viewport.
+
 As of 2026-11-17: **all 183 routes are served by Rust**; none is Next-only, proxied or answers 501. Per-route status is generated into **[ROUTES.md](ROUTES.md)** by
 `rust/scripts/route-coverage.sh`. The `route_coverage` test fails if it goes stale, or if a Rust route
 misses methods its TS route exports (axum would answer 405 instead of falling through to Next).
@@ -685,12 +689,18 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 
 ## Known gaps (parity debt)
 
+Git console double-click selection stops at a visual line boundary. Chromium selects the whole word across wraps (U36c2y3a).
+
 **Native keyboard scrolling and clamped text (2026-12-20)**
+- R14z2d-app-shortcut-locks checks the Settings lock list on both platforms. The registry lists `view.splitChat` as unbound pending U40.
+- U46b restores the synthetic SDK error in chat fixtures and covers identical prose in an ordinary assistant reply. The resume-offer tests use readings without optional auto-compact data.
+- U22k2d1m11 compares two overflowing Memory segments. In Chromium 147, clicking the text leaves focus on BODY and ArrowRight scrolls the last clicked segment 40 px. Shift+Tab focuses that segment, then a second Shift+Tab reaches its predecessor. Clicking outside both in a scrollable parent redirects ArrowRight to the parent. Native Memory matches the sibling offsets but focuses the clicked segment immediately, so one Shift+Tab reaches its predecessor. Matching the focus sequence remains open under U22k2d1m.
 - U22k2d1m12 confirms Chromium animates keyboard scrolling on both axes and accumulates repeated arrows toward a clamped destination. Native scroller::move_by still sets the offset immediately.
 - U22k2d1m1 inventories control sites with `cargo run --locked --manifest-path rust/scripts/scroller-audit/Cargo.toml`. At 4f5797c8, Memory has five keyboard scroller calls and Chat has two. The eight explicit negative Tab stops are in Assets, Community, Git, Overlays and Select. Of 612 pressable calls, 120 lack a visible wrapper on the same chain. Of 80 Input and Textarea constructors, 43 fall outside a visible `scroll::field`. The slider is wrapped. Review candidates in context before changing focus behavior. For example, Memory's create button gets its wrapper after a conditional closure. The audit cannot infer runtime ancestry or follow helper returns.
 - U22k2d1m2 follows the returned expressions of GPUI FluentBuilder callbacks through blocks and if branches. The working-tree audit reduced pressables needing review from 120 to 59 and track_focus sites from 44 to 37. Memory's save, add, create, delete and edit-save buttons and Chat's peer link, prompt action and hook disclosure all end in a11y_disabled. Memory's search input and CLAUDE.md textarea and Chat's transcript focus handle remain review candidates. Method names alone cannot confirm the receiver type or runtime ancestry.
 - U22k2d1m3 follows match-arm results through nested expressions. Guards, scrutinees, preceding statements and child controls retain their own wrapper status. Two regression tests cover these boundaries. The audit still reports 59 pressables and 37 track_focus calls for review.
 - U22k2d1m4 resets field ancestry for arguments to `on_*` and `capture_*` methods. A handler can create its own wrapped field. Builder children keep their enclosing field. The census remains at 43 of 80 Input and Textarea sites for review.
+- U22k2d1m10 records Chromium 147's scroller names in `keyboard_scrollers.tsv`. An unlabelled box takes its name from current contents while focused, including offscreen text and excluding `aria-hidden` descendants. Blur clears it. An explicit label persists across edits and focus changes. Native Group naming remains open under U22k2d1m.
 - U22k2d1m8 reports eight literal negative Tab stops and five dynamic setters at 9f4506b1. The dynamic sites are Settings chat_size_section, Community new_dm_modal, Files held and held_in_menu, and Git held. The TSV classifies the argument and stderr identifies the enclosing function. A literal false inside a conditional builder only applies when that branch runs. Runtime focus and scroller containment still need verification.
 - U22k2d1m7 follows immutable local names used once in the same block, including aliases. It leaves mutable bindings and ambiguous uses for review. Closure captures and macro expansion remain outside the audit.
 - U22k7b confirmed that New DM allows Tab and Shift+Tab to leave the card. Native traversal matches the React policy.

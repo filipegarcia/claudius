@@ -105,6 +105,16 @@ ring	outline-width	1px
 ring	outline-color	rgb(0, 95, 204)
 ring	outline-offset	0px
 ax	focused	generic	hello world
+name	contents	before	generic	-
+name	contents	focused	generic	First line Last line
+name	contents	edited	generic	First line Updated
+name	contents	blurred	generic	-
+name	contents	refocused	generic	First line Updated
+name	label	before	generic	Log
+name	label	focused	generic	Log
+name	label	edited	generic	Log
+name	label	blurred	generic	Log
+name	label	refocused	generic	Log
 live	overflows	s
 live	shrunk-while-focused	body
 live	shrunk	after

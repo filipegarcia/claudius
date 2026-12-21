@@ -1021,9 +1021,8 @@ fn limit_reset() -> Vec<EventLine> {
         "type": "rate_limit_event", "uuid": "rl-326", "session_id": "s",
         "rate_limit_info": {"status": "rejected", "rateLimitType": "five_hour",
             "resetsAt": reset_passed_at()}}}));
-    assistant_text(
-        &mut s,
-        "a-hit-326",
+    s.limit_text(
+        "msg_a-hit-326",
         "You've hit your session limit \u{b7} resets 3pm",
     );
     s.lines()

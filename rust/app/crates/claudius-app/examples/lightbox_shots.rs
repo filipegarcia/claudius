@@ -142,6 +142,7 @@ mod shots {
             composer.update(cx, |v, cx| {
                 v.ingest(
                     vec![Incoming::Image {
+                        path: None,
                         name: "mockup.png".into(),
                         media_type: "image/png".into(),
                         size: picture.len() as u64,
