@@ -45,6 +45,9 @@ const SYNTAX_HINTS = [
 ];
 
 export default function PermissionsPage() {
+  // The active workspace's root: the rules hook reads the Project / Local
+  // scopes from it (CC 2.1.354), and the denials lookup below matches on it.
+  const cwd = useActiveCwd();
   const {
     rules,
     loading,
@@ -54,7 +57,7 @@ export default function PermissionsPage() {
     updateBlockReadsOutsideWorkingDirectories,
     updateBlockWritesOutsideWorkingDirectories,
     updateDenyInsteadOfPrompting,
-  } = usePermissions();
+  } = usePermissions(cwd);
   const [scope, setScope] = useState<Scope>("project");
   const [iaScope, setIaScope] = useState<IaScope>("workspace");
   // CC 2.1.246 parity — the "Auto mode" tab only exists in account ("user")
@@ -68,7 +71,6 @@ export default function PermissionsPage() {
 
   // Find the live session matching the active workspace CWD so we can surface
   // its recent-denial ring buffer (CC 2.1.193 parity). Same pattern as McpPage.
-  const cwd = useActiveCwd();
   const [sessionId, setSessionId] = useState<string | null>(null);
   useEffect(() => {
     if (cwd == null) return;
