@@ -90,33 +90,13 @@ fn snapshot_is_on_sdk_version() {
 /// porting. A fixture that is no longer stale fails too, so the list can't
 /// rot.
 const PENDING_RERECORD: &[(&str, &str)] = &[
-    // SDK 0.3.352 (R14z2): `claudius-core`'s, recorded through the merged TS.
-    ("agents_golden.json", "R14z2c"),
-    ("dead_session_golden.json", "R14z2c"),
-    ("effort_golden.json", "R14z2c"),
-    ("feedback_golden.json", "R14z2c"),
-    ("feedback_survey_golden.json", "R14z2c"),
+    // SDK 0.3.352 (R14z2): `claudius-core`'s, waiting on R14z2b2 / recorder updates.
     ("fork_golden.json", "R14z2c"),
     ("list_sessions_golden.json", "R14z2c"),
-    ("managed_model_policy_golden.json", "R14z2c"),
     ("managed_settings_golden.json", "R14z2c"),
-    ("mcp_delta_golden.json", "R14z2c"),
-    ("mcp_notices_golden.json", "R14z2c"),
-    ("permission_mode_switch_golden.json", "R14z2c"),
-    ("rewind_golden.json", "R14z2c"),
-    ("session_account_golden.json", "R14z2c"),
-    ("session_input_golden.json", "R14z2c"),
     ("session_messages_golden.json", "R14z2c"),
-    ("session_notifications_golden.json", "R14z2c"),
-    ("session_stream_golden.json", "R14z2c"),
-    ("user_rejected_golden.json", "R14z2c"),
     ("worktrees_fork_golden.json", "R14z2c"),
-    // SDK 0.3.352 (R14z2): `claudius-server`'s, recorded through the merged TS.
-    ("accounts_routes_golden.json", "R14z2c"),
-    ("schedule_stream_golden.json", "R14z2c"),
-    ("session_create_golden.json", "R14z2c"),
-    ("session_init_golden.json", "R14z2c"),
-    ("session_model_golden.json", "R14z2c"),
+    // SDK 0.3.352 (R14z2): `claudius-server`'s, waiting on R14z2b2 / recorder updates.
     ("sessions_all_golden.json", "R14z2c"),
 ];
 
@@ -171,9 +151,9 @@ fn the_sdk_a_fixture_names() {
 /// surrogate escape in test data hides it from this check:
 /// `scheduler_golden.json` (`\ud800`) and R04's `session_callbacks_golden.json`
 /// (`\ud800`, and a hook-ask reason capped through an astral pair) are
-/// invisible here. Both are on 0.3.327 (the second re-recorded by R14n,
-/// with CC 2.1.317's `permissionModeAt` stamp normalised to `"$NOW"`), and
-/// their recorders are part of R14z2's re-record.
+/// invisible here. `session_callbacks_golden.json` is on 0.3.352 (re-recorded
+/// by R14z2c); `scheduler_golden.json` is still on 0.3.327 (blocked on
+/// `scheduler-golden.mjs` rewrite count against `lib/server/scheduler.ts`).
 #[test]
 fn recorded_fixtures_are_on_sdk_version() {
     let mut stale = Vec::new();
