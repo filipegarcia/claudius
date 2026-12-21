@@ -1463,7 +1463,7 @@
      "request": "{\"userMessageId\":\"u1\",\"dryRun\":true}",
      "requestHex": "7b22757365724d6573736167654964223a227531222c2264727952756e223a747275657d",
      "status": 503,
-     "body": "{\"error\":\"Query closed before response received\"}",
+     "body": "{\"error\":\"Claude Code process exited with code 3. stderr: boom\"}",
      "wire": []
     },
     {
@@ -1471,7 +1471,7 @@
      "request": "{\"userMessageId\":\"u1\"}",
      "requestHex": "7b22757365724d6573736167654964223a227531227d",
      "status": 503,
-     "body": "{\"error\":\"Query closed before response received\"}",
+     "body": "{\"error\":\"Claude Code process exited with code 3. stderr: boom\"}",
      "wire": []
     },
     {

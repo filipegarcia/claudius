@@ -23,8 +23,10 @@
 // - `route`: the real `POST /api/sessions/:id/rewind` handler, with such a
 //   bare session bound in the real `sessionManager`'s map (the route's
 //   `restartIfDead` reads the map, not `get`; CC 2.1.331), in order on one
-//   session per group. A bare session has no `done`, so it never reads as
-//   dead and `restartIfDead` hands it back as it is, the exited one too.
+//   session per group. The `exited` group instead uses a real
+//   `sessionManager.create()` session whose CLI exits on init, so it is
+//   genuinely dead (`isDead() === true`) and `restartIfDead` exercises its
+//   rebuild path.
 //   Each case: the request body (`request`, and its
 //   bytes as `requestHex`; both null for a request without a body), the
 //   response's `status` and `body` as sent, and the `wire`. Groups:
@@ -49,7 +51,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO ? resolve(process.env.CLAUDIUS_REPO) : resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-core/tests/fixtures/rewind_golden.json");
 
 // ------------------------------- recording -------------------------------
@@ -79,6 +81,7 @@ if (!process.env.REWIND_GOLDEN_CHILD) {
             CLAUDE_CONFIG_DIR: join(root, "config"),
             REWIND_GOLDEN_CHILD: root,
             REWIND_GOLDEN_FAKE: fake,
+            ...(process.env.CLAUDIUS_REPO ? { CLAUDIUS_REPO: repo } : {}),
           },
         },
       );
@@ -97,7 +100,7 @@ if (!process.env.REWIND_GOLDEN_CHILD) {
   const calls = fixture.controls.reduce((n, c) => n + c.calls.length, 0);
   const routes = fixture.route.reduce((n, g) => n + g.cases.length, 0);
   console.log(
-    `wrote ${out.slice(repo.length + 1)}: ${fixture.controls.length} control cases (${calls} calls), ${routes} route cases, ${fixture.resume.length} resumes (SDK ${fixture.sdkVersion})`,
+    `wrote ${out.startsWith(repo + "/") ? out.slice(repo.length + 1) : out}: ${fixture.controls.length} control cases (${calls} calls), ${routes} route cases, ${fixture.resume.length} resumes (SDK ${fixture.sdkVersion})`,
   );
   process.exit(0);
 }
@@ -445,12 +448,28 @@ async function routeCall(host, log, id, body) {
 }
 
 async function routeGroup(name, script, bodies) {
+  if (script === EXIT_SCRIPT) {
+    const dir = join(ROOT_DIR, `q${dirs++}`);
+    const cwd = join(dir, "proj");
+    mkdirSync(cwd, { recursive: true });
+    const log = join(dir, "stdin.log");
+    process.env.FAKE_CLAUDE_LOG = log;
+    process.env.FAKE_CLAUDE_SCRIPT = JSON.stringify(EXIT_SCRIPT);
+    const host = await sessionManager.create({ cwd });
+    for (let i = 0; i < 500 && !host.isDead(); i++) await new Promise((r) => setTimeout(r, 10));
+    if (!host.isDead()) throw new Error("exited session did not die");
+    const cases = [];
+    for (const body of bodies) cases.push(await routeCall(host, log, host.id, body));
+    await sessionManager.remove(host.id);
+    delete process.env.FAKE_CLAUDE_LOG;
+    delete process.env.FAKE_CLAUDE_SCRIPT;
+    return { name, script, query: "exited", cases };
+  }
   const host = bareSession(`golden-route-${name.replace(/ /g, "-")}`);
   let q = null;
   if (script !== "none") {
     q = await openQuery(script);
     host.query = q.q;
-    if (script === EXIT_SCRIPT) await q.drained;
   }
   sessionManager.sessions.set(host.id, host);
   const cases = [];
@@ -464,7 +483,7 @@ async function routeGroup(name, script, bodies) {
   return {
     name,
     script: script === "none" ? null : script,
-    query: script === "none" ? "none" : script === EXIT_SCRIPT ? "exited" : "live",
+    query: script === "none" ? "none" : "live",
     cases,
   };
 }

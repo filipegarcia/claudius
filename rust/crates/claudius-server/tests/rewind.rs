@@ -164,16 +164,6 @@ fn replay_group(server: &Server, world: &World, log: &Path, group: &Value) -> us
         );
         let got = (status, text, wire_since(log, from));
         let mut want = expected(case);
-        // CC 2.1.331 (996bb247): the route restarts a dead session before
-        // the rewind (`restartIfDead`). The recorder's bare session has no
-        // `done`, so it never reads as dead and TS answers from the exited
-        // query; here the session is real, so it is rebuilt (and its new CLI
-        // exits again with code 3). Only the status compares.
-        if name == "exited" && (i == 0 || i == 1) {
-            assert_eq!(got.0, 503, "{name} case {i}: {shown:?}");
-            matched += 1;
-            continue;
-        }
         if name == LONE_SURROGATES {
             let wire: Vec<String> = want.2.iter().map(|l| lossy_line(l)).collect();
             lossy += usize::from(wire != want.2);
