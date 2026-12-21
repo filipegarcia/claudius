@@ -45,7 +45,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO ? resolve(process.env.CLAUDIUS_REPO) : resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-client/tests/fixtures/client_modules_golden.json");
 const TZ = "America/New_York";
 const NOW = 1763300000000;
@@ -61,7 +61,13 @@ if (!process.env.CLIENT_MODULES_GOLDEN_CHILD) {
           cwd: repo,
           encoding: "utf8",
           maxBuffer: 1 << 26,
-          env: { PATH: process.env.PATH, HOME: root, TZ, CLIENT_MODULES_GOLDEN_CHILD: root },
+          env: {
+            PATH: process.env.PATH,
+            HOME: root,
+            TZ,
+            CLIENT_MODULES_GOLDEN_CHILD: root,
+            ...(process.env.CLAUDIUS_REPO ? { CLAUDIUS_REPO: repo } : {}),
+          },
         },
       );
       if (r.status !== 0) {
@@ -130,13 +136,20 @@ const HOOK_IMPORTS = {
   "@/lib/shared/hook-events": ["hookEventGetsDurablePill"],
   "@/lib/shared/fast-mode": [
     "OPUS48_FAST_DEPRECATION_KEY",
+    "effectiveFastMode",
     "isFastModeCreditsRejectedNotice",
     "notificationColor",
     "opus48FastDeprecationText",
   ],
   "@/lib/shared/advisor": ["ADVISOR_ACTIVE_SENTINEL", "prettyModelName"],
   "@/lib/shared/cost-pricing": ["costFromTokens"],
-  "@/lib/shared/session-loops": ["readCronNextFireAt", "readEndedLoopWakeup"],
+  "@/lib/shared/session-loops": [
+    "isForkedCopy",
+    "readCronMaxAgeMs",
+    "readCronNextFireAt",
+    "readCronRecurring",
+    "readEndedLoopWakeup",
+  ],
   // Main's 2026-11-23 additions (U01q).
   "@/lib/shared/user-rejected-stamp": ["USER_REJECTED_KIND", "nonExecutionKindOf"],
   "@/lib/client/evict-superseded": ["evictSupersededFromRecord", "evictSupersededMessages", "supersededUuidsOf"],

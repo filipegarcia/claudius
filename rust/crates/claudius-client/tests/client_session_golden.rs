@@ -51,7 +51,7 @@ use std::collections::{BTreeSet, VecDeque};
 
 use claudius_client::FixedEnv;
 use claudius_client::effect::{Action, Effect, FetchOutcome, ReadyState, StreamId, TimerId};
-use claudius_client::lifecycle::Mount;
+use claudius_client::lifecycle::{ChatContextKind, ChatContextRef, Mount, PaneBoot};
 use claudius_client::state::ChatState;
 use claudius_core::js_string;
 use serde_json::{Map, Value, json};
@@ -263,107 +263,10 @@ const DRIFT: &[(&str, usize, &str)] = &[];
 /// leaves `what` out, and it must differ in at least one of its steps (else
 /// unlist it). The re-record (the last R14z1 subtask) empties this list;
 /// until then each subtask checks its change against a scratch re-record.
-const PREDATES: &[(&str, &str, &str)] = &[
-    (
-        "result without an assistant message, and fast mode",
-        "fastMode",
-        "CC 2.1.341 effectiveFastMode (R14z1b)",
-    ),
-    (
-        "fast mode first seen after the replay",
-        "fastMode",
-        "CC 2.1.341 effectiveFastMode (R14z1b)",
-    ),
-    (
-        "status-dismiss notices",
-        "fastMode",
-        "CC 2.1.341 effectiveFastMode (R14z1b)",
-    ),
-    (
-        "rate-limit, high-demand and model-unavailable texts",
-        "messages",
-        "CC 2.1.332 isRateLimitHitMessage / CC 2.1.328 creditsExhausted (R14z1d)",
-    ),
-    (
-        "sdk-credits limit and the Fable the prose names",
-        "messages",
-        "CC 2.1.332 isRateLimitHitMessage (R14z1d)",
-    ),
-    (
-        "stream edge cases",
-        "messages",
-        "CC 2.1.334 coerceToolInput (R14z1c)",
-    ),
-    (
-        "task-todos from tool calls",
-        "latestTodos",
-        "CC 2.1.336 objectTodoItems (R14z1c)",
-    ),
-    (
-        "user-recent edits",
-        "messages",
-        "CC 2.1.334 coerceToolInput (R14z1c)",
-    ),
-    (
-        "user-tasks and workflows from results",
-        "messages",
-        "CC 2.1.334 coerceToolInput (R14z1c)",
-    ),
-    (
-        "system-init",
-        "fastMode",
-        "CC 2.1.341 effectiveFastMode (R14z1b)",
-    ),
-    (
-        "queue-enqueue",
-        "fetches",
-        "CC 2.1.347 enqueue keeps the first line's indent (R14z1b)",
-    ),
-    (
-        "acc-Cron and ScheduleWakeup loops",
-        "scheduledLoops",
-        "SDK 0.3.332 / CC 2.1.330 CronCreate recurring default and maxAgeMs (R14z1f)",
-    ),
-    (
-        "task-cron loops",
-        "scheduledLoops",
-        "SDK 0.3.332 / CC 2.1.330 CronCreate recurring default and maxAgeMs (R14z1f)",
-    ),
-    (
-        "task-wake-ups",
-        "scheduledLoops",
-        "SDK 0.3.332 / CC 2.1.330 CronCreate recurring default (R14z1f)",
-    ),
-    (
-        "acc-a failed /compact",
-        "systemEntries",
-        "CC 2.1.336 empty Status pill dropped (R14z1e)",
-    ),
-    (
-        "acc-compaction",
-        "systemEntries",
-        "CC 2.1.336 empty Status pill dropped (R14z1e)",
-    ),
-    (
-        "system-status, compaction and slash commands",
-        "systemEntries",
-        "CC 2.1.336 empty Status pill dropped (R14z1e)",
-    ),
-];
-/// The keys `useSession` returns since main's 2026-12-20 merge (R14z1a),
-/// which `client_session_golden.json`, `client_acceptance_golden.json` predate: the replay leaves them
-/// out while the recording has none of them. Unlist them with the re-record
-/// that brings them (the last R14z1 subtask);
-/// [`the_unrecorded_keys_are_not_in_the_fixture`] fails until then.
-const UNRECORDED: &[&str] = &[
-    "observedPromptCacheTtl",
-    "promptCacheTouchedAt",
-    "pendingBlockingPermission",
-    "pendingBlockingPermissionCount",
-    "pendingNonBlockingPermission",
-    "spinnerVerbs",
-    "cwdMarkers",
-];
+const PREDATES: &[(&str, &str, &str)] = &[];
+/// Keys `useSession` returns that the fixture predates (empty since R14z1h's
+/// re-record).
+const UNRECORDED: &[&str] = &[];
 
 /// The recorder's page URL when a scenario names none, and its
 /// `performance.timeOrigin` (`NOW - 5000`).
@@ -586,6 +489,24 @@ fn replay(fx: &Value, min_scenarios: usize) {
             .get("pathname")
             .and_then(Value::as_str)
             .map(str::to_owned);
+        state.pane = sc.get("pane").and_then(Value::as_object).map(|p| PaneBoot {
+            session_id: p
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        });
+        if let Some(restore) = sc.get("restoreLastActive").and_then(Value::as_bool) {
+            state.restore_last_active = restore;
+        }
+        state.context = sc.get("context").and_then(|c| {
+            let kind = match c.get("kind").and_then(Value::as_str)? {
+                "workspace" => ChatContextKind::Workspace,
+                "customization" => ChatContextKind::Customization,
+                other => panic!("{name}: unknown context kind {other:?}"),
+            };
+            let id = c.get("id").and_then(Value::as_str)?.to_owned();
+            Some(ChatContextRef { kind, id })
+        });
         let mut h = Harness {
             state,
             env,

@@ -43,7 +43,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO ? resolve(process.env.CLAUDIUS_REPO) : resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-client/tests/fixtures/client_helpers_golden.json");
 const TZ = "America/New_York";
 const NOW = 1763300000000;
@@ -59,7 +59,13 @@ if (!process.env.CLIENT_HELPERS_GOLDEN_CHILD) {
           cwd: repo,
           encoding: "utf8",
           maxBuffer: 1 << 26,
-          env: { PATH: process.env.PATH, HOME: root, TZ, CLIENT_HELPERS_GOLDEN_CHILD: root },
+          env: {
+            PATH: process.env.PATH,
+            HOME: root,
+            TZ,
+            CLIENT_HELPERS_GOLDEN_CHILD: root,
+            ...(process.env.CLAUDIUS_REPO ? { CLAUDIUS_REPO: repo } : {}),
+          },
         },
       );
       if (r.status !== 0) {

@@ -55,7 +55,7 @@ use std::path::Path;
 
 use claudius_client::FixedEnv;
 use claudius_client::effect::{Effect, FetchOutcome, ReadyState, StreamId, TimerId};
-use claudius_client::lifecycle::Mount;
+use claudius_client::lifecycle::{ChatContextKind, ChatContextRef, Mount};
 use claudius_client::state::ChatState;
 use claudius_core::js_string;
 use serde_json::{Map, Value, json};
@@ -108,67 +108,10 @@ const KNOWN: &[(&str, usize, &str, &str)] = &[];
 /// leaves `what` out, and it must differ in at least one of its steps (else
 /// unlist it). The re-record (the last R14z1 subtask) empties this list;
 /// until then each subtask checks its change against a scratch re-record.
-const PREDATES: &[(&str, &str, &str)] = &[
-    (
-        "tests/e2e/cc-parity-2.1.321-fast-mode-label.spec.ts > fast mode already on \
-         (SDK-reported, e.g. after a reload) shows the credits note",
-        "fastMode",
-        "CC 2.1.341 effectiveFastMode (R14z1b)",
-    ),
-    (
-        "tests/e2e/sdk-update-0.3.219-fast-mode-disabled-reason.spec.ts > \
-         fast_mode_disabled_reason (SDK 0.3.219) > cooldown toast and StatusLine chip show \
-         the specific reason, not generic copy",
-        "fastMode",
-        "CC 2.1.341 effectiveFastMode (R14z1b)",
-    ),
-    (
-        "tests/e2e/sdk-update-0.3.219-fast-mode-disabled-reason.spec.ts > \
-         fast_mode_disabled_reason (SDK 0.3.219) > recovering to on clears the stale reason \
-         from the chip tooltip",
-        "fastMode",
-        "CC 2.1.341 effectiveFastMode (R14z1b)",
-    ),
-    (
-        "tests/e2e/cc-parity-2.1.323-model-needs-credits.spec.ts > a credits-only model gets \
-         'needs usage credits' options, not a plan-window label",
-        "messages",
-        "CC 2.1.332 isRateLimitHitMessage (R14z1d)",
-    ),
-    (
-        "tests/e2e/cc-parity-2.1.323-model-needs-credits.spec.ts > a seat that can't buy credits \
-         is pointed at its admin",
-        "messages",
-        "CC 2.1.332 isRateLimitHitMessage (R14z1d)",
-    ),
-    (
-        "tests/e2e/cc-parity-2.1.326-rate-limit-reset-and-hook-stop.spec.ts > CC 2.1.326 — \
-         transcript pills > a usage-limit message whose reset has passed drops the upgrade hint",
-        "messages",
-        "CC 2.1.332 isRateLimitHitMessage (R14z1d)",
-    ),
-    (
-        "tests/e2e/cc-parity-2.1.326-rate-limit-reset-and-hook-stop.spec.ts > \
-         CC 2.1.326 — transcript pills > a hook that stops Claude is amber and a failed hook \
-         shows its reason",
-        "systemEntries",
-        "CC 2.1.327 informational entries deduped by uuid (R14z1e)",
-    ),
-];
-/// The keys `useSession` returns since main's 2026-12-20 merge (R14z1a),
-/// which `e2e_streams_golden.json` predates: the replay leaves them
-/// out while the recording has none of them. Unlist them with the re-record
-/// that brings them (the last R14z1 subtask);
-/// [`the_unrecorded_keys_are_not_in_the_fixture`] fails until then.
-const UNRECORDED: &[&str] = &[
-    "observedPromptCacheTtl",
-    "promptCacheTouchedAt",
-    "pendingBlockingPermission",
-    "pendingBlockingPermissionCount",
-    "pendingNonBlockingPermission",
-    "spinnerVerbs",
-    "cwdMarkers",
-];
+const PREDATES: &[(&str, &str, &str)] = &[];
+/// Keys `useSession` returns that the fixture predates (empty since R14z1h's
+/// re-record).
+const UNRECORDED: &[&str] = &[];
 
 /// A timer the harness clock runs.
 struct Armed {
@@ -635,6 +578,15 @@ fn replay(fx: &Value, sc: &Value, tab: &str, failures: &mut Vec<String>) -> (usi
     state.set_message_index_tail(0);
     state.default_cwd = default_cwd;
     state.pathname = Some(sc["pathname"].as_str().unwrap().to_owned());
+    state.context = sc.get("context").and_then(|c| {
+        let kind = match c.get("kind").and_then(Value::as_str)? {
+            "workspace" => ChatContextKind::Workspace,
+            "customization" => ChatContextKind::Customization,
+            other => panic!("{name}: unknown context kind {other:?}"),
+        };
+        let id = c.get("id").and_then(Value::as_str)?.to_owned();
+        Some(ChatContextRef { kind, id })
+    });
     let mut h = Harness {
         state,
         env,
@@ -792,7 +744,10 @@ fn held() -> Option<String> {
 /// `tests/e2e/*.spec.ts` that mentions `mockChatBackend` (from
 /// `./helpers/mock-chat` or its own copy) or routes a `text/event-stream`.
 fn canned_specs() -> BTreeSet<String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/e2e");
+    let root = std::env::var_os("CLAUDIUS_REPO")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
+    let dir = root.join("tests/e2e");
     let mut out = BTreeSet::new();
     for entry in std::fs::read_dir(&dir).unwrap() {
         let name = entry.unwrap().file_name().into_string().unwrap();
@@ -925,17 +880,20 @@ fn the_fixture_accounts_for_every_canned_stream_spec() {
             assert_eq!(k + 1, steps.len(), "{}: steps after an assign", sc["name"]);
         }
     }
-    // The recording on HEAD: 118 of the 120 specs and 253 of their 259
-    // tests (3 of them customization chats, U21e2), 6 loads after a test's
-    // first (U21e3, U21e4) and 1 hook action between loads (U21e4). A
-    // re-record that captures fewer lost something.
-    assert!(specs_captured >= 118, "{specs_captured} specs captured");
-    assert!(captured >= 253, "{captured} of {tests} tests captured");
+    // The recording on the merged tree (R14z1h): 197 of the 200 specs and
+    // 415 of their 425 tests (3 of them customization chats, U21e2), 7 loads
+    // after a test's first (U21e3, U21e4) and 1 hook action between loads
+    // (U21e4). A re-record that captures fewer lost something.
+    assert!(specs.len() >= 200, "{} specs", specs.len());
+    assert!(specs_captured >= 197, "{specs_captured} specs captured");
+    assert!(tests >= 425, "{tests} tests");
+    assert!(captured >= 415, "{captured} of {tests} tests captured");
+    assert!(scenarios >= 310, "{scenarios} scenarios");
     assert!(
         customization >= 3,
         "{customization} customization chats captured"
     );
-    assert!(later_loads >= 6, "{later_loads} later loads captured");
+    assert!(later_loads >= 7, "{later_loads} later loads captured");
     assert!(
         actions >= 1,
         "{actions} hook actions between loads captured"

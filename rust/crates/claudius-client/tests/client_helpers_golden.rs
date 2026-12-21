@@ -122,27 +122,7 @@ const WIRE_TYPE_DIFFS: &[(&str, &[Patch])] = &[
 /// Cases whose recording predates main's 2026-12-20 merge (R14z1), with the
 /// exact patches turning the pre-merge TS output into the merged output.
 /// Emptied when the fixture is re-recorded (the last R14z1 subtask).
-const PREDATES_PATCHES: &[(&str, &[Patch])] = &[
-    (
-        "coerceTodos/null, number, string, array, bool",
-        &[(
-            "/out",
-            Some(r#"[{"content":"","id":"z","status":"pending"}]"#),
-        )],
-    ),
-    (
-        "blocksFromSDKContent/tool_use string input",
-        &[("/out/0/input", Some(r#"{"input":"x"}"#))],
-    ),
-    (
-        "blocksFromSDKContent/tool_use array input",
-        &[("/out/0/input", Some(r#"{"input":[1,2]}"#))],
-    ),
-    (
-        "blocksFromSDKContent/tool_use false input",
-        &[("/out/0/input", Some(r#"{"input":false}"#))],
-    ),
-];
+const PREDATES_PATCHES: &[(&str, &[Patch])] = &[];
 
 /// `want` with `patches` applied.
 fn patched(want: &Value, patches: &[Patch]) -> Value {
@@ -475,16 +455,7 @@ fn replay(section: &str, args: &[Value], now: f64) -> Value {
 /// that the port has followed (R14z1): `(case id, why)`. Each listed case
 /// must still differ from the pre-merge fixture (else unlist it); R14z1h
 /// empties this list when it re-records `client_helpers_golden.json`.
-const PREDATES: &[(&str, &str)] = &[
-    (
-        "STARTUP_FAILURE_REASON_LABELS",
-        "SDK 0.3.331-0.3.336 startup failure labels (R14z1d)",
-    ),
-    (
-        "synthesizeOlder/assistant flags",
-        "CC 2.1.332 isRateLimitHitMessage gates bare prose on synthetic API messages (R14z1d)",
-    ),
-];
+const PREDATES: &[(&str, &str)] = &[];
 
 /// Every `name` in `WIRE_TYPE_DIFFS` is `<section>/<case name>`.
 #[test]

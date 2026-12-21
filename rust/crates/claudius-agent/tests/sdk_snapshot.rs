@@ -132,7 +132,7 @@ const PENDING_RERECORD: &[(&str, &str)] = &[
 /// Here each entry must name a fixture under `rust/crates` or
 /// `rust/app/crates`, on this SDK when it's stamped, in neither list twice,
 /// with an open `rust/TODO.md` task, as both lists' entries must.
-const PENDING_TS_RERECORD: &[(&str, &str)] = &[("e2e_streams_golden.json", "R14z1")];
+const PENDING_TS_RERECORD: &[(&str, &str)] = &[];
 
 /// The SDK a fixture was recorded from: its `sdkVersion`, else its
 /// `recordedWith.sdk`.

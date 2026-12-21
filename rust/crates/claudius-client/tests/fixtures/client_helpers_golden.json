@@ -1192,6 +1192,26 @@
    [
     "initialize_fields_not_delivered",
     "the settings or disallowed-tools fields the session process was told to read from its initialize request could not be delivered — restart the session"
+   ],
+   [
+    "sideload_flags_disabled",
+    "your organization's managed settings (disableSideloadFlags) don't allow this session to load its own plugins, agents or MCP servers — remove them or ask your administrator"
+   ],
+   [
+    "consumer_terms_review_in_terminal",
+    "the updated Consumer Terms need to be reviewed in a terminal — run Claude Code there once to review them, then restart the session"
+   ],
+   [
+    "consumer_terms_accept_on_web",
+    "the updated Consumer Terms need to be accepted on the web — accept them at claude.ai, then restart the session"
+   ],
+   [
+    "resume_target_not_found",
+    "the conversation to resume could not be found — it may have been deleted or belong to another project"
+   ],
+   [
+    "org_signin_ended",
+    "your organization sign-in has ended — sign in again, then restart the session"
    ]
   ],
   "MODEL_UNAVAILABLE_MESSAGE": "Claude Fable 5.2 is currently unavailable. Please use Opus 5.5 or another available model. Learn more: https://www.anthropic.com/news/fable-mythos-access",
@@ -2614,31 +2634,6 @@
     ],
     "out": [
      {
-      "id": "t0",
-      "content": "",
-      "status": "pending"
-     },
-     {
-      "id": "t1",
-      "content": "",
-      "status": "pending"
-     },
-     {
-      "id": "t2",
-      "content": "",
-      "status": "pending"
-     },
-     {
-      "id": "t3",
-      "content": "",
-      "status": "pending"
-     },
-     {
-      "id": "t4",
-      "content": "",
-      "status": "pending"
-     },
-     {
       "id": "z",
       "content": "",
       "status": "pending"
@@ -3175,7 +3170,9 @@
       "kind": "tool_use",
       "id": "t",
       "name": "Read",
-      "input": "x",
+      "input": {
+       "input": "x"
+      },
       "startedAt": 1763300000000
      }
     ]
@@ -3200,10 +3197,12 @@
       "kind": "tool_use",
       "id": "t",
       "name": "Read",
-      "input": [
-       1,
-       2
-      ],
+      "input": {
+       "input": [
+        1,
+        2
+       ]
+      },
       "startedAt": 1763300000000
      }
     ]
@@ -3225,7 +3224,9 @@
       "kind": "tool_use",
       "id": "t",
       "name": "Read",
-      "input": false,
+      "input": {
+       "input": false
+      },
       "startedAt": 1763300000000
      }
     ]
@@ -16269,10 +16270,7 @@
        "streaming": false,
        "foldedSdkUuids": [
         "a1"
-       ],
-       "rateLimitHit": {
-        "rateLimitType": "seven_day_opus"
-       }
+       ]
       },
       {
        "uuid": "m2",
@@ -20110,6 +20108,10 @@
    },
    {
     "name": "status",
+    "out": null
+   },
+   {
+    "name": "changelog",
     "out": null
    },
    {

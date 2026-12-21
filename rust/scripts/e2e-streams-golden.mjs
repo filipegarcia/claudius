@@ -156,7 +156,7 @@ import { scannerSafeJson } from "./scanner-safe-json.mjs";
 const { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } = fs;
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO ? resolve(process.env.CLAUDIUS_REPO) : resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-client/tests/fixtures/e2e_streams_golden.json");
 const TZ = "America/New_York";
 const NOW = 1763300000000;
@@ -190,7 +190,14 @@ if (!process.env.E2E_STREAMS_GOLDEN_CHILD) {
           encoding: "utf8",
           maxBuffer: 1 << 26,
           // playwright.config.ts gives every spec an isolated HOME.
-          env: { PATH: process.env.PATH, HOME: root, TZ, E2E_STREAMS_GOLDEN_CHILD: root, CLAUDIUS_E2E_HOME: E2E_HOME },
+          env: {
+            PATH: process.env.PATH,
+            HOME: root,
+            TZ,
+            E2E_STREAMS_GOLDEN_CHILD: root,
+            CLAUDIUS_E2E_HOME: E2E_HOME,
+            ...(process.env.CLAUDIUS_REPO ? { CLAUDIUS_REPO: repo } : {}),
+          },
         },
       );
       if (r.status !== 0) {
@@ -488,7 +495,7 @@ const REAL = "real";
 const SERVER = [
   ["GET", /^\/api\/sessions(\?.*)?$/, { status: 200, body: [] }],
   ["GET", /^\/api\/sessions\/all(\?.*)?$/, { status: 200, body: { sessions: [], accountsConfigured: 0 } }],
-  ["GET", /^\/api\/sessions\/open-tabs$/, { status: 200, body: { tabs: [], activeId: null } }],
+  ["GET", /^\/api\/sessions\/open-tabs(\?.*)?$/, { status: 200, body: { tabs: [], activeId: null } }],
   ["GET", /^\/api\/sessions\/[^/]+\/(advisor|pending-prompts)$/, { status: 404, body: { error: "session not found" } }],
   ["GET", /^\/api\/sessions\/[^/]+\/(suggested-messages|goal-messages)$/, { status: 200, body: { uuids: [] } }],
   ["POST", /^\/api\/sessions\/[^/]+\/recap$/, { status: 404, body: { error: "session not found" } }],
@@ -859,18 +866,28 @@ function snapshot(hookValue) {
 // --------------------------------- driver ---------------------------------
 
 let latest = null;
-/** A workspace chat: ChatSurface.tsx:249 with `kind: "workspace"`. */
-function Probe() {
-  latest = useSession({ defaultCwd: null });
+/** A workspace chat: ChatSurface.tsx:317 with `kind: "workspace"`. */
+function Probe({ id }) {
+  latest = useSession({
+    defaultCwd: null,
+    pane: null,
+    restoreLastActive: true,
+    context: { kind: "workspace", id },
+  });
   return null;
 }
 
 /** The customization chat page's load: what its ChatSurface got, where its router went. */
 let surface = null;
-/** ChatSurface on the customization chat page (STUBS): its `useSession` call, ChatSurface.tsx:249. */
-function ChatSurfaceStub({ kind, id, cwd }) {
+/** ChatSurface on the customization chat page (STUBS): its `useSession` call, ChatSurface.tsx:317. */
+function ChatSurfaceStub({ kind, id, cwd, variant = "main", split }) {
   surface.onMount({ kind, id, cwd });
-  latest = useSession({ defaultCwd: kind === "customization" ? cwd : null });
+  latest = useSession({
+    defaultCwd: kind === "customization" ? cwd : null,
+    pane: variant === "split" ? { sessionId: split?.sessionId ?? null } : null,
+    restoreLastActive: variant !== "window",
+    context: { kind, id },
+  });
   return null;
 }
 
@@ -990,6 +1007,7 @@ async function simulate(load, n) {
   };
 
   const pathname = page.pathname;
+  const workspaceId = pathname.replace(/^\/|\/$/g, "");
   const router = appRouter();
   const el = load.customization
     ? () =>
@@ -998,7 +1016,12 @@ async function simulate(load, n) {
           { value: pathname },
           React.createElement(AppRouterContext.Provider, { value: router }, React.createElement(CustomizationChatPage)),
         )
-    : () => React.createElement(PathnameContext.Provider, { value: pathname }, React.createElement(Probe));
+    : () =>
+        React.createElement(
+          PathnameContext.Provider,
+          { value: pathname },
+          React.createElement(Probe, { id: workspaceId }),
+        );
   const root = createRoot(container);
   const mounted = { root };
   /** The page outlives the call (`live`, below): its unload is the caller's. */
@@ -1021,16 +1044,24 @@ async function simulate(load, n) {
       for (const [k, v] of Object.entries(dump)) store.setItem(k, v);
     }
   };
-  const scenario = (fields) => ({
-    url: href,
-    pathname,
-    ...(n > 0 ? { start } : {}),
-    ...(surface.page ? { page: surface.page } : {}),
-    ...(surface.mounted?.kind === "customization" && typeof surface.mounted.cwd === "string" ? { defaultCwd: surface.mounted.cwd } : {}),
-    ...(fixedTime === null ? {} : { fixedTime }),
-    ...(Object.keys(storage0).length > 0 ? { storage: storage0 } : {}),
-    ...fields,
-  });
+  const scenario = (fields) => {
+    const context = surface.mounted
+      ? { kind: surface.mounted.kind, id: surface.mounted.id }
+      : load.customization
+        ? null
+        : { kind: "workspace", id: workspaceId };
+    return {
+      url: href,
+      pathname,
+      ...(n > 0 ? { start } : {}),
+      ...(surface.page ? { page: surface.page } : {}),
+      ...(surface.mounted?.kind === "customization" && typeof surface.mounted.cwd === "string" ? { defaultCwd: surface.mounted.cwd } : {}),
+      ...(context ? { context } : {}),
+      ...(fixedTime === null ? {} : { fixedTime }),
+      ...(Object.keys(storage0).length > 0 ? { storage: storage0 } : {}),
+      ...fields,
+    };
+  };
   try {
     await act(async () => {
       root.render(el());

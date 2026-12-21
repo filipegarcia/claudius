@@ -82,7 +82,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO ? resolve(process.env.CLAUDIUS_REPO) : resolve(rustDir, "..");
 const MODE = process.env.CLIENT_SESSION_GOLDEN_MODE ?? (process.argv[2] === "acceptance" ? "acceptance" : "golden");
 if (MODE !== "golden" && MODE !== "acceptance") throw new Error(`unknown mode ${MODE}`);
 const FIXTURES = join(rustDir, "crates/claudius-client/tests/fixtures");
@@ -101,7 +101,14 @@ if (!process.env.CLIENT_SESSION_GOLDEN_CHILD) {
           cwd: repo,
           encoding: "utf8",
           maxBuffer: 1 << 26,
-          env: { PATH: process.env.PATH, HOME: root, TZ, CLIENT_SESSION_GOLDEN_CHILD: root, CLIENT_SESSION_GOLDEN_MODE: MODE },
+          env: {
+            PATH: process.env.PATH,
+            HOME: root,
+            TZ,
+            CLIENT_SESSION_GOLDEN_CHILD: root,
+            CLIENT_SESSION_GOLDEN_MODE: MODE,
+            ...(process.env.CLAUDIUS_REPO ? { CLAUDIUS_REPO: repo } : {}),
+          },
         },
       );
       if (r.status !== 0) {
@@ -530,7 +537,12 @@ async function runScenario(sc) {
   document.hidden = false;
   document.visibilityState = "visible";
   for (const [k, v] of Object.entries(sc.storage ?? {})) sessionStorage.setItem(k, v);
-  probeOpts = sc.defaultCwd !== undefined ? { defaultCwd: sc.defaultCwd } : undefined;
+  const opts = {};
+  if (sc.defaultCwd !== undefined) opts.defaultCwd = sc.defaultCwd;
+  if (sc.pane !== undefined) opts.pane = sc.pane;
+  if (sc.restoreLastActive !== undefined) opts.restoreLastActive = sc.restoreLastActive;
+  if (sc.context !== undefined) opts.context = sc.context;
+  probeOpts = Object.keys(opts).length > 0 ? opts : undefined;
   setRoutes(sc.bootRoutes);
   rec = freshRec();
   logErrors = [];
