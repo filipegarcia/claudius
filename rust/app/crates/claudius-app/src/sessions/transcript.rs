@@ -6,7 +6,10 @@
 
 use std::sync::Arc;
 
+use claudius_chat::tool_text::safe_pretty_json;
 use claudius_chat::{math, prepass, rows::FOLD_BYTES, text as chat_text};
+use claudius_client::shared::coerce_tool_input;
+use claudius_core::js_string;
 use serde_json::Value;
 
 use super::search::{js_trim, js_trim_start, locale_number};
@@ -23,7 +26,9 @@ pub enum Block {
     ToolUse {
         id: String,
         name: String,
-        /// `JSON.stringify(input, null, 2)`.
+        /// `safePrettyJson(coerceToolInput(input))`: `JSON.stringify(input,
+        /// null, 2)` with JS numbers and key order, compact past 64 levels
+        /// or 200 000 UTF-16 units; a non-object input as `{ input }`.
         input: String,
     },
     ToolResult {
@@ -33,12 +38,12 @@ pub enum Block {
     },
 }
 
-/// `String(v ?? "")`.
-fn js_string(v: Option<&Value>) -> String {
+/// `String(v ?? "")`: JS numbers (`1.0` is `1`, `1e21` `1e+21`), arrays
+/// joined with `,`, objects `[object Object]` (empty where the TS throws).
+fn js_str(v: Option<&Value>) -> String {
     match v {
         None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(other) => other.to_string(),
+        Some(other) => js_string::to_js_string(other).unwrap_or_default(),
     }
 }
 
@@ -60,17 +65,12 @@ pub fn blocks(content: Option<&Value>) -> Vec<Block> {
                         .get("thinking")
                         .and_then(Value::as_str)
                         .map(|t| Block::Thinking(t.to_owned())),
-                    "tool_use" => {
-                        let input = match c.get("input") {
-                            None | Some(Value::Null) => Value::Object(Default::default()),
-                            Some(v) => v.clone(),
-                        };
-                        Some(Block::ToolUse {
-                            id: js_string(c.get("id")),
-                            name: js_string(c.get("name")),
-                            input: serde_json::to_string_pretty(&input).unwrap_or_default(),
-                        })
-                    }
+                    // `TranscriptViewer.tsx:231`.
+                    "tool_use" => Some(Block::ToolUse {
+                        id: js_str(c.get("id")),
+                        name: js_str(c.get("name")),
+                        input: safe_pretty_json(&coerce_tool_input(c.get("input"))),
+                    }),
                     "tool_result" => {
                         let text = match c.get("content") {
                             Some(Value::String(s)) => s.clone(),
@@ -81,7 +81,7 @@ pub fn blocks(content: Option<&Value>) -> Vec<Block> {
                             _ => String::new(),
                         };
                         Some(Block::ToolResult {
-                            id: js_string(c.get("tool_use_id")),
+                            id: js_str(c.get("tool_use_id")),
                             text,
                             is_error: c.get("is_error").is_some_and(truthy),
                         })
@@ -125,7 +125,7 @@ fn kind(m: &Value) -> &str {
 }
 
 fn uuid(m: &Value) -> String {
-    js_string(m.get("uuid"))
+    js_str(m.get("uuid"))
 }
 
 /// The SDK's compaction summary: flagged, or a user turn that opens with
@@ -272,11 +272,13 @@ fn message_row(m: &Value) -> Option<Row> {
     }
 }
 
-/// The "Raw" view: each message's JSON on its line.
+/// The "Raw" view: each message's JSON on its line
+/// (`messages.map((m) => JSON.stringify(m)).join("\n")`, `[id]/page.tsx:324`),
+/// with JS numbers and key order.
 pub fn raw(messages: &[Value]) -> String {
     messages
         .iter()
-        .map(Value::to_string)
+        .map(js_string::stringify)
         .collect::<Vec<_>>()
         .join("\n")
 }

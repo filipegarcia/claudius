@@ -13,6 +13,7 @@ use claudius_app::sessions::detail::{
 use claudius_app::sessions::fixture::FixtureSessionsData;
 use claudius_app::sessions::search;
 use claudius_app::sessions::transcript::{self, Block, COMPACT_SUMMARY_PREFIX, Row};
+use claudius_core::js_string;
 use futures::StreamExt as _;
 use futures::executor::block_on;
 use serde_json::{Value, json};
@@ -378,6 +379,82 @@ fn transcript_edge_cases() {
             &json!([{"type": "text", "text": "a"}, {"type": "thinking", "thinking": "no"}, {"type": "text", "text": "b"}])
         )),
         "ab"
+    );
+}
+
+/// The input a `tool_use` block shows (`TranscriptViewer.tsx:231`).
+fn tool_input(input: Value) -> String {
+    let content = json!([{"type": "tool_use", "id": "t", "name": "Bash", "input": input}]);
+    match transcript::blocks(Some(&content)).as_slice() {
+        [Block::ToolUse { input, .. }] => input.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// `levels` objects nested as `{"a": …}` around `0`.
+fn nested(levels: usize) -> Value {
+    (0..levels).fold(json!(0), |v, _| json!({ "a": v }))
+}
+
+#[test]
+fn tool_inputs_print_as_safe_pretty_json() {
+    // `JSON.stringify(input, null, 2)` (expectations from node 22): JS
+    // numbers (`1.0` is `1`, `1e21` `1e+21`, `-0` `0`) and integer keys first.
+    let input: Value = serde_json::from_str(r#"{"b":1.0,"2":1e21,"a":-0.0,"c":1.5e-7}"#).unwrap();
+    assert_eq!(
+        tool_input(input),
+        "{\n  \"2\": 1e+21,\n  \"b\": 1,\n  \"a\": 0,\n  \"c\": 1.5e-7\n}"
+    );
+    // `coerceToolInput`: a non-object input shows as `{ input }`.
+    assert_eq!(tool_input(json!("ls -la")), "{\n  \"input\": \"ls -la\"\n}");
+    assert_eq!(
+        tool_input(json!([1, 2.50])),
+        "{\n  \"input\": [\n    1,\n    2.5\n  ]\n}"
+    );
+    assert_eq!(tool_input(json!(3)), "{\n  \"input\": 3\n}");
+    // `String(c.id ?? "")`, `String(c.name ?? "")`.
+    let content = json!([{"type": "tool_use", "id": 7.0, "name": ["Ba", "sh"]}]);
+    assert_eq!(
+        transcript::blocks(Some(&content)),
+        [Block::ToolUse {
+            id: "7".into(),
+            name: "Ba,sh".into(),
+            input: "{}".into()
+        }]
+    );
+}
+
+#[test]
+fn deep_or_huge_tool_inputs_stay_compact() {
+    // CC 2.1.334: 64 levels still pretty-print, 65 stay on one line.
+    assert_eq!(
+        tool_input(nested(64)),
+        js_string::stringify_pretty(&nested(64))
+    );
+    assert_eq!(tool_input(nested(65)), js_string::stringify(&nested(65)));
+    // An array 64 deep is 65 once `coerceToolInput` wraps it.
+    let arr = (0..64).fold(json!(0), |v, _| json!([v]));
+    let wrapped = json!({ "input": arr });
+    assert_eq!(tool_input(arr), js_string::stringify(&wrapped));
+    // The cap is 200 000 compact UTF-16 units (`{"content":"` and `"}` are 14).
+    let at = json!({ "content": "x".repeat(199_986) });
+    assert_eq!(js_string::len16(&js_string::stringify(&at)), 200_000);
+    assert_eq!(tool_input(at.clone()), js_string::stringify_pretty(&at));
+    let past = json!({ "content": "x".repeat(199_987) });
+    assert_eq!(tool_input(past.clone()), js_string::stringify(&past));
+    // An emoji is two units: 100 014 chars, 200 014 units.
+    let emoji = json!({ "content": "\u{1F600}".repeat(100_000) });
+    assert_eq!(tool_input(emoji.clone()), js_string::stringify(&emoji));
+}
+
+#[test]
+fn the_raw_view_prints_each_message_as_json_stringify() {
+    // `messages.map((m) => JSON.stringify(m)).join("\n")`: JS numbers, integer
+    // keys first.
+    let m: Value = serde_json::from_str(r#"{"type":"user","n":1.0,"2":true}"#).unwrap();
+    assert_eq!(
+        transcript::raw(&[m, json!({"e": 1e21})]),
+        "{\"2\":true,\"type\":\"user\",\"n\":1}\n{\"e\":1e+21}"
     );
 }
 
