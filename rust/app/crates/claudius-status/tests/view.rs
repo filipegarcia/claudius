@@ -591,3 +591,28 @@ fn cc_parity_2_1_316_opus48_fast_deprecation_shown_only_on_opus48() {
     assert!(drawn(cx, "model-picker-fast-on"));
     assert!(!drawn(cx, "model-picker-fast-deprecation"));
 }
+
+/// A local clock (T07b2c's site shots) pins the timers as `set_now` does,
+/// but shows the done time in local time, as the transcript's times are.
+#[gpui::test]
+fn a_local_clock_pins_the_timers_and_keeps_local_times() {
+    let mut app = app();
+    let chat = FixtureStatus::new("s1");
+    chat.update(|s| s.last_turn_completed_at = Some(T0));
+    let (view, cx) = open(&mut app, &chat, 1400.);
+    view.update(cx, |v, cx| v.set_now_local(T0 + 60_000., cx));
+    settle(cx);
+    assert_eq!(view.read_with(cx, |v, _| v.clock_ms()), T0 + 60_000.);
+    let props = view.read_with(cx, |v, _| v.props().cloned().expect("a chat"));
+    let local = claudius_status::line::status_line(&props, T0 + 60_000., &chrono::Local);
+    assert!(local.done_at.is_some());
+    assert_eq!(model(&view, cx).done_at, local.done_at);
+
+    // The running turn's timer reads the pinned clock.
+    chat.update(|s| {
+        s.pending = true;
+        s.turn_started_at = Some(T0 + 46_000.);
+    });
+    settle(cx);
+    assert_eq!(model(&view, cx).elapsed.as_deref(), Some("14s"));
+}

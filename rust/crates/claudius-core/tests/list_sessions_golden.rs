@@ -5,7 +5,9 @@
 //! worktrees, exact mtimes, modes), then every call must give the recorded
 //! `JSON.stringify` text through `sessions_list::list_sessions_in` (`sdk`),
 //! `sessions_store::list_with` (`ts`) or `sessions_store::info_in`
-//! (`info`, the SDK's `getSessionInfo`; `None` is `"undefined"`).
+//! (`info`, the SDK's `getSessionInfo`; `None` is `"undefined"`). The one
+//! call whose answer depends on the platform folding case is checked against
+//! what the SDK gives here ([`want_here`]).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -239,6 +241,58 @@ fn call(root: &str, env: &ListEnv, call: &Value) -> String {
     claudius_agent::js::stringify(&serde_json::to_value(&got).unwrap()).replace(root, "$ROOT")
 }
 
+/// A call's recorded result, or what the SDK gives here where that depends
+/// on how this platform and filesystem fold case.
+///
+/// `relocated_and_colliding_cwds` lists `w/a/b`, whose project dir also
+/// holds session 6 with the cwd `w/A-B`. The SDK hides a session whose cwd
+/// encodes to the listed dir's project dir name but resolves elsewhere
+/// (`RK` → `fK` in SDK 0.3.352, `mD` → `eD` in `sessions_list.rs`), and it
+/// compares those names case-insensitively only on darwin and win32 (`QT()`,
+/// `CASE_INSENSITIVE` there); then it needs `realpath("w/A-B")`
+/// to succeed, which it does on a case-insensitive volume (the recording's
+/// APFS) and finds `w/a-b`. On linux, or a case-sensitive volume, the names
+/// differ (or there is no `w/A-B`), so session 6 is listed: by its mtime,
+/// as the other calls of the case list it.
+fn want_here(case: &Value, call: &Value, root: &str) -> String {
+    let want = call["result"].as_str().unwrap().to_owned();
+    if case["name"] != "relocated_and_colliding_cwds"
+        || call["fn"] != "sdk"
+        || call["opts"] != serde_json::json!({ "dir": "$ROOT/w/a/b" })
+    {
+        return want;
+    }
+    let folds_case = cfg!(any(target_os = "macos", windows));
+    if folds_case && Path::new(&format!("{root}/w/A-B")).exists() {
+        return want;
+    }
+    let six = "00000000-0000-4000-8000-000000000006";
+    let listed = |c: &Value| -> Vec<Value> {
+        serde_json::from_str(c["result"].as_str().unwrap()).unwrap_or_default()
+    };
+    let entry = case["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(listed)
+        .find(|s| s["sessionId"] == six)
+        .expect("session 6 in another listing of the case");
+    let mut list = listed(call);
+    assert_eq!(
+        claudius_agent::js::stringify(&Value::Array(list.clone())),
+        want,
+        "the result round-trips"
+    );
+    assert!(list.iter().all(|s| s["sessionId"] != six));
+    let mtime = |s: &Value| s["lastModified"].as_i64().unwrap();
+    let at = list
+        .iter()
+        .position(|s| mtime(s) < mtime(&entry))
+        .unwrap_or(list.len());
+    list.insert(at, entry);
+    claudius_agent::js::stringify(&Value::Array(list))
+}
+
 fn is_root_user() -> bool {
     #[cfg(unix)]
     {
@@ -278,7 +332,7 @@ fn list_sessions_matches_the_sdk() {
         for c in case["calls"].as_array().unwrap() {
             checked += 1;
             let got = call(&root.path, &env, c);
-            let want = c["result"].as_str().unwrap();
+            let want = want_here(case, c, &root.path);
             if got != want {
                 failures.push(format!(
                     "{name} {} {}:\n  want {want}\n  got  {got}",
@@ -331,4 +385,37 @@ fn date_parse_matches_v8() {
             );
         }
     }
+}
+
+/// Where `w/A-B` isn't `w/a-b`, the `w/a/b` listing has session 6 between
+/// 9 and 4, as the ubuntu-latest CI run listed it (run 50935137546; the
+/// whole text was checked once against its log).
+#[test]
+fn the_case_folding_call_follows_the_filesystem() {
+    let f = fixture();
+    let case = f["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "relocated_and_colliding_cwds")
+        .unwrap();
+    let call = case["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["opts"] == serde_json::json!({ "dir": "$ROOT/w/a/b" }))
+        .unwrap();
+    let ids = |text: &str| -> Vec<u64> {
+        serde_json::from_str::<Vec<Value>>(text)
+            .unwrap()
+            .iter()
+            .map(|s| u64::from_str_radix(&s["sessionId"].as_str().unwrap()[24..], 16).unwrap())
+            .collect()
+    };
+    let recorded = call["result"].as_str().unwrap();
+    assert_eq!(ids(recorded), [15, 14, 13, 12, 9, 4, 3, 2]);
+    assert_eq!(
+        ids(&want_here(case, call, "/no/such/root")),
+        [15, 14, 13, 12, 9, 6, 4, 3, 2]
+    );
 }

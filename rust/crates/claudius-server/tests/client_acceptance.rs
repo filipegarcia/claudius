@@ -26,7 +26,9 @@
 //! The normalization pass ([`Normalizer`]) makes the log deterministic:
 //! - the world's paths become `/work/proj` (the project, also as the CLI's
 //!   `-work-proj` project dir name), `/home/u/.claude` (the CLI config dir),
-//!   `/home/u/.claudius` (the state home) and `/tmp/world` (the rest);
+//!   `/home/u/.claudius` (the state home) and `/tmp/world` (the rest); the
+//!   project's real path keeps the recording Mac's length ([`world`]), so a
+//!   size that counts it (a transcript's `fileSize`) is the same anywhere;
 //! - every UUID the server or the CLI made (all but the hook's own counted
 //!   `00000000-0000-4000-8000-…`) becomes `00000000-0000-4000-a000-<n>`, and
 //!   every simple (undashed) one `0000000000004000a000<n>`, numbered by first
@@ -97,6 +99,9 @@ const NOW: i64 = 1_763_300_000_000;
 /// The fake clock's move before an SSE message and before an action.
 const DT_EVENT: i64 = 100;
 const DT_ACTION: i64 = 1000;
+/// The project's real path length on the Mac that recorded the log
+/// (`/private/var/folders/<2>/<28>/T/.tmpXXXXXX/project`).
+const PROJECT_PATH_LEN: usize = 75;
 /// How long the stream must stay quiet before the next action.
 const SETTLE: Duration = Duration::from_millis(400);
 
@@ -1795,10 +1800,36 @@ fn scenarios() -> Vec<Scenario> {
     ]
 }
 
+/// [`World::new`] with the project's real path [`PROJECT_PATH_LEN`] long:
+/// moved down a padding directory where the temp dir is shorter than the
+/// recording Mac's (linux's `/tmp`). The resume scenario's transcript holds
+/// the path in each line's `cwd`, and `/api/sessions/all` shows the file's
+/// size, so a shorter path changed the log there.
+fn world() -> World {
+    let w = World::new();
+    let len = w.project.as_os_str().len();
+    if len == PROJECT_PATH_LEN {
+        return w;
+    }
+    // `<root>/<pad>/project`: the padding directory adds `/<pad>`.
+    assert!(
+        len + 2 <= PROJECT_PATH_LEN,
+        "the temp dir is too long for the recorded project path ({PROJECT_PATH_LEN} bytes): {}",
+        w.project.display()
+    );
+    let pad = "p".repeat(PROJECT_PATH_LEN - len - 1);
+    let project = w.project.parent().unwrap().join(pad).join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::remove_dir(&w.project).unwrap();
+    let project = project.canonicalize().unwrap();
+    assert_eq!(project.as_os_str().len(), PROJECT_PATH_LEN);
+    World { project, ..w }
+}
+
 /// Run one scenario on a fresh world and server; its normalized log.
 async fn record(sc: &Scenario) -> Value {
     eprintln!("recording {}", sc.name);
-    let world = World::new();
+    let world = world();
     let gates = world.root.path().join("gates");
     std::fs::create_dir_all(&gates).unwrap();
     let script = world.root.path().join("script.json");

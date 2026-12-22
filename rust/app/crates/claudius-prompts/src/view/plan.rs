@@ -17,8 +17,8 @@ use gpui_kit::{
 };
 
 use super::style::{
-    Colors, Look, PANEL_RADIUS, TEXT_SM_LINE, a, caps, clickable, clipped_fill, h, icon,
-    icon_button, panel, step, tint,
+    Colors, Look, PAGE_LEADING, PANEL_RADIUS, TEXT_SM_LINE, a, caps, clickable, clipped_fill, h,
+    icon, icon_button, panel, step, tint,
 };
 use std::sync::Arc;
 
@@ -94,6 +94,17 @@ impl PlanView {
     /// (PlanOverlay.tsx:91), 12 px at 1.625, 19.5 px lines.
     pub const EDITOR_TEXT: f32 = 12.;
     pub const EDITOR_LEADING: f32 = 1.625;
+    /// The feedback textarea's height (PlanOverlay.tsx:165-180): `rows={2}`
+    /// of `text-xs` (16 px lines) inside `p-2` and a 1 px `border`, 50 px
+    /// in Chromium (U43a, `rust/scripts/plan-editor-clip.test.mjs`).
+    pub const FEEDBACK_TEXTAREA_H: f32 = 50.;
+    /// What the feedback row's line box adds under its textarea: the
+    /// textarea is `inline-block` with its baseline at its bottom edge, so
+    /// the row's line (the page's 16 px Geist at 1.5) descends 7 px below
+    /// it, before the hint or the row's end (the row has no bottom
+    /// padding). Chromium: the textarea at 32 px in the row, 50 tall, the
+    /// row 89 px, the hint at 89 (U43a).
+    pub const FEEDBACK_LINE_DESCENT: f32 = 7.;
     /// gpui-component's input pads its rows by its size (`Size::input_px`
     /// / `input_py`, inside its scroll box), and no size pads 16 px: the
     /// largest (12 / 10 px) is the textarea's, the box the rest.
@@ -660,6 +671,9 @@ impl Render for PlanView {
         };
 
         let has_feedback = self.form.trimmed_feedback().is_some();
+        // `border-t border-[var(--border)] bg-[var(--panel)]/60 px-4 pt-3`
+        // (PlanOverlay.tsx:158): no bottom padding. Chromium's row is 89
+        // px, 108 with the hint (U43a).
         let feedback_row = (!editing).then(|| {
             let input = self.ensure_feedback(window, cx);
             div()
@@ -669,7 +683,6 @@ impl Render for PlanView {
                 .border_color(gpui_kit::transparent_black())
                 .px(px(16.))
                 .pt(px(12.))
-                .pb(px(8.))
                 .child(clipped_fill(a(c.panel, 60.), PANEL_RADIUS))
                 .child(
                     div()
@@ -686,17 +699,24 @@ impl Render for PlanView {
                         .text_size(px(10.))
                         .mb(px(4.)),
                 )
+                // The textarea's line box: padding, not a margin, which
+                // would collapse through the row's bottom.
                 .child(
-                    tab_leaves(div())
-                        .debug_selector(|| "plan-feedback".into())
-                        .child(Textarea::new(&input).h(px(56.))),
+                    div().pb(px(Self::FEEDBACK_LINE_DESCENT)).child(
+                        tab_leaves(div())
+                            .debug_selector(|| "plan-feedback".into())
+                            .child(Textarea::new(&input).h(px(Self::FEEDBACK_TEXTAREA_H))),
+                    ),
                 )
+                // `pb-1 text-[10px]` (PlanOverlay.tsx:182): 15 px lines,
+                // 4 px under them.
                 .when(has_feedback, |d| {
                     d.child(
                         div()
                             .debug_selector(|| "plan-feedback-accept-hint".into())
-                            .pt(px(4.))
+                            .pb(px(4.))
                             .text_size(px(10.))
+                            .line_height(relative(PAGE_LEADING))
                             .text_color(a(step(if c.dark { "amber-300" } else { "amber-700" }), 90.))
                             .child("Accepting runs the plan as is and doesn't send this \u{2014} use Send feedback & keep planning."),
                     )

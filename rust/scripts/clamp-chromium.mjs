@@ -302,11 +302,12 @@ body { padding: 40px 12px; }
 </body></html>`;
 
 // Runs `f(page, chromiumVersion)` on a page with the fonts loaded and an
-// empty `#host`.
-export async function withPage(f) {
+// empty `#host`. `launch` adds to the browser's launch options (U43a:
+// `{ ignoreDefaultArgs: ["--hide-scrollbars"] }` draws the scrollbars).
+export async function withPage(f, launch = {}) {
   const file = join(DIR, "dom.html");
   writeFileSync(file, DOM_HTML);
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, ...launch });
   try {
     const pg = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 1600, height: 2000 } });
     await pg.goto("file://" + file);

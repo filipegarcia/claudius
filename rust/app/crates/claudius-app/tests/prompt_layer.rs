@@ -203,16 +203,20 @@ fn long_plan() -> serde_json::Value {
 
 /// The plan overlay's panel hangs 8vh down from the window's top and is
 /// at most 88vh of the window's height, `min(1024px, 92vw)` wide and
-/// centred on it. The 70vh preview shares the body with the 96 px
-/// feedback row (CC 2.1.341). Header, note, footer and borders add
-/// another 158 px. Test both sides of the 88vh cap in every focus mode.
+/// centred on it. The 70vh preview shares the body with the 89 px
+/// feedback row (CC 2.1.341); header, note, footer and borders add
+/// another 158 px. Both sides of the 88vh cap, in every focus mode.
+/// Chromium (left, top, width, height; the body's scroll), the static card
+/// of `rust/scripts/plan-editor-clip.test.mjs` (U43a): 128, 64, 1024,
+/// 704, 103 at 1280 x 800; 40, 56, 920, 616, 121 at 1000 x 700; 208, 72,
+/// 1024, 792, 85 at 1440 x 900; 208, 120, 1024, 1297, none at 1440 x 1500.
 #[test]
 fn the_plan_panel_is_8vh_down_and_88vh_of_the_window() {
-    for (w, h, expected, scrolls) in [
-        (1280., 800., [128., 64., 1024., 704.], 110.),
-        (1000., 700., [40., 56., 920., 616.], 128.),
-        (1440., 900., [208., 72., 1024., 792.], 92.),
-        (1440., 1500., [208., 120., 1024., 1304.], 0.),
+    for (w, h, chromium, scrolls) in [
+        (1280., 800., [128., 64., 1024., 704.], 103.),
+        (1000., 700., [40., 56., 920., 616.], 121.),
+        (1440., 900., [208., 72., 1024., 792.], 85.),
+        (1440., 1500., [208., 120., 1024., 1297.], 0.),
     ] {
         let mut app = app();
         let (shell, demo, cx) = open(&mut app, "plan-mode", w, h);
@@ -231,7 +235,7 @@ fn the_plan_panel_is_8vh_down_and_88vh_of_the_window() {
             });
             settle(cx);
             let panel = bounds(cx, "plan-overlay-panel");
-            let [left, top, width, height] = expected;
+            let [left, top, width, height] = chromium;
             near(panel.left(), left, "the panel's left");
             near(panel.top(), top, "the panel's top");
             near(panel.size.width, width, "the panel's width");
@@ -245,8 +249,8 @@ fn the_plan_panel_is_8vh_down_and_88vh_of_the_window() {
             });
             near(
                 bounds(cx, "plan-feedback-row").size.height,
-                96.,
-                "feedback row",
+                89.,
+                "the feedback row (Chromium's)",
             );
             near(max, scrolls, "the body's scroll");
             // The same in every focus level.

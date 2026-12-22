@@ -14,11 +14,12 @@
 //! verbosity, the shown tab), set on the view each render;
 //! [`Shell::on_status_event`] runs what the status line asks of the page.
 //! Over the fixture (U09e) the status line reads a [`FixtureShellStatus`]:
-//! the shown tab's session from the fixture's rows, its requests answered
-//! with demo replies.
+//! the shown tab's session from the fixture's rows (and its transcript's
+//! replayed state, T07b2c), its requests answered with demo replies.
 
 use std::sync::{Arc, Mutex};
 
+use claudius_chat::TranscriptSource;
 use claudius_chat::verbose::Verbose;
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
@@ -354,18 +355,43 @@ impl Shell {
 /// session list, and demo replies for the status line's own requests (the
 /// model list, the agents, the context reading, the notification prefs,
 /// the workspaces). Actions change the shown state and are recorded.
+///
+/// Over the chat route's transcripts ([`Self::following`], T07b2c) a
+/// session they hold reads as its replayed state, as a live chat's status
+/// line reads the chat's own: its turn (working or idle, its timer, the
+/// tool running, the hook blocking it), its cost and tokens, the last
+/// turn's end; and the model, mode and cwd it reported, which the
+/// pickers then change.
 pub struct FixtureShellStatus {
     chat: Arc<FixtureStatus>,
     fixture: FixtureShellData,
-    shown: Mutex<Option<String>>,
+    transcripts: Option<Arc<dyn TranscriptSource>>,
+    shown: Arc<Mutex<Option<String>>>,
 }
 
 impl FixtureShellStatus {
     pub fn new(fixture: FixtureShellData) -> Arc<Self> {
+        Self::over(fixture, None)
+    }
+
+    /// Following the transcripts the chat route draws (`main.rs`'s, the
+    /// site shots').
+    pub fn following(
+        fixture: FixtureShellData,
+        transcripts: Arc<dyn TranscriptSource>,
+    ) -> Arc<Self> {
+        Self::over(fixture, Some(transcripts))
+    }
+
+    fn over(
+        fixture: FixtureShellData,
+        transcripts: Option<Arc<dyn TranscriptSource>>,
+    ) -> Arc<Self> {
         Arc::new(FixtureShellStatus {
             chat: FixtureStatus::with_state(None),
             fixture,
-            shown: Mutex::new(None),
+            transcripts,
+            shown: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -395,8 +421,52 @@ impl FixtureShellStatus {
             .collect();
         s.usage = json!({ "totalCostUsd": 0.4213, "outputTokens": 18_400 });
         s.last_turn_completed_at = row.map(|r| r.created_at + 540_000.0);
+        if let Some(t) = &self.transcripts {
+            t.read(id, &mut |replayed| reported(&mut s, replayed));
+        }
         s
     }
+
+    /// The shown session's replayed state, when the transcripts hold it.
+    fn replayed(&self) -> Option<(Arc<dyn TranscriptSource>, String)> {
+        let t = self.transcripts.clone()?;
+        let id = self.shown.lock().unwrap().clone()?;
+        Some((t, id))
+    }
+}
+
+/// What the session reported when the tab is shown: the model, the
+/// permission mode and the cwd (`init`, `model_changed`), each when it
+/// has one. The pickers change them from there.
+fn reported(s: &mut ChatState, replayed: &ChatState) {
+    if replayed.model.is_string() {
+        s.model = replayed.model.clone();
+    }
+    if replayed.permission_mode.is_some() {
+        s.permission_mode = replayed.permission_mode.clone();
+    }
+    if replayed.cwd.is_string() {
+        s.cwd = replayed.cwd.clone();
+    }
+}
+
+/// What the session's turns move, read fresh each time: the turn (working
+/// or idle, since when, the tool running, the hook blocking it, a retry,
+/// the background tasks), its cost and tokens, the last turn's end, the
+/// prompt cache's clock, the compactions and the worktree.
+fn turn(s: &mut ChatState, replayed: &ChatState) {
+    s.pending = replayed.pending;
+    s.turn_started_at = replayed.turn_started_at;
+    s.last_turn_completed_at = replayed.last_turn_completed_at;
+    s.background_tasks = replayed.background_tasks.clone();
+    s.running_hook = replayed.running_hook.clone();
+    s.tool_history = replayed.tool_history.clone();
+    s.api_retry = replayed.api_retry.clone();
+    s.usage = replayed.usage.clone();
+    s.prompt_cache_touched_at = replayed.prompt_cache_touched_at;
+    s.observed_prompt_cache_ttl = replayed.observed_prompt_cache_ttl;
+    s.system_entries = replayed.system_entries.clone();
+    s.agent_cwd = replayed.agent_cwd.clone();
 }
 
 /// The `<id>` of `/api/workspaces/<id>` (not a sub-route like `/icon`).
@@ -407,15 +477,33 @@ fn workspace_id_of(url: &str) -> Option<&str> {
 
 impl StatusTarget for FixtureShellStatus {
     fn read(&self, f: &mut dyn FnMut(&ChatState)) -> bool {
-        self.chat.read(f)
+        let Some((transcripts, id)) = self.replayed() else {
+            return self.chat.read(f);
+        };
+        let Some(mut s) = self.chat.state() else {
+            return false;
+        };
+        transcripts.read(&id, &mut |replayed| turn(&mut s, replayed));
+        f(&s);
+        true
     }
 
     fn act(&self, f: Act) {
         self.chat.act(f);
     }
 
+    /// The chat's changes, and the shown session's transcript's.
     fn changes(&self) -> BoxStream<'static, ()> {
-        self.chat.changes()
+        let own = self.chat.changes();
+        let Some(t) = &self.transcripts else {
+            return own;
+        };
+        let shown = self.shown.clone();
+        let replayed = t.subscribe().filter_map(move |c| {
+            let hit = shown.lock().unwrap().as_deref() == Some(c.session_id.as_str());
+            futures::future::ready(hit.then_some(()))
+        });
+        futures::stream::select(own, replayed).boxed()
     }
 
     fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
@@ -604,5 +692,122 @@ mod tests {
         let mut seen = None;
         assert!(status.read(&mut |s| seen = Some((s.ready, s.replaying))));
         assert_eq!(seen, Some((true, false)));
+    }
+
+    // ---- following the transcripts (T07b2c)
+
+    use claudius_chat::fixture::{DEMO_START_MS, FixtureTranscripts};
+    use claudius_chat::script::Script;
+    use claudius_status::line::StatusProps;
+    use futures::FutureExt as _;
+
+    /// A session not in the fixture's rows, only in the transcripts.
+    const REPLAYED: &str = "7b2c0000-1111-4222-8333-444455556666";
+
+    /// Its log: bound, the CLI's `init` on Sonnet in plan mode, a prompt
+    /// and its turn running; then, held back, the reply, the result and
+    /// the turn's end.
+    fn replayed_session() -> Arc<FixtureTranscripts> {
+        let mut s = Script::new(REPLAYED, DEMO_START_MS);
+        s.ready()
+            .replay_done()
+            .event(
+                json!({"type": "sdk", "message": {"type": "system", "subtype": "init",
+                "uuid": "sys-1", "session_id": REPLAYED, "model": "claude-sonnet-4-6",
+                "permissionMode": "plan", "cwd": "/Users/demo/src/claudius"}}),
+            )
+            .user("Port the status line.")
+            .running(true);
+        let history = s.take();
+        s.text("msg_1", "Ported.").result().running(false);
+        let transcripts = Arc::new(FixtureTranscripts::new());
+        transcripts.insert_streaming(REPLAYED, &history, s.lines());
+        transcripts
+    }
+
+    fn props(status: &FixtureShellStatus) -> StatusProps {
+        let mut out = None;
+        assert!(status.read(&mut |s| out = Some(StatusProps::of(s))));
+        out.unwrap()
+    }
+
+    /// Over the transcripts the shown session reads as its log left it,
+    /// as a live chat's line reads the chat's state: the turn running
+    /// since its `turn_status`, on the model and mode `init` reported, its
+    /// cost and tokens none yet (not the rows' demo figures); then each
+    /// event that lands wakes the line, and the result and the turn's end
+    /// read as they replay.
+    #[test]
+    fn following_reads_the_shown_sessions_turn_cost_and_model() {
+        let transcripts = replayed_session();
+        let status =
+            FixtureShellStatus::following(FixtureShellData::builtin(), transcripts.clone());
+        let mut changes = status.changes();
+        status.show(Some(REPLAYED));
+        while changes.next().now_or_never().is_some() {}
+
+        let p = props(&status);
+        assert_eq!(p.session_id.as_deref(), Some(REPLAYED));
+        assert!(p.ready && p.pending, "the turn runs: {p:?}");
+        assert_eq!(p.turn_started_at, Some(DEMO_START_MS + 5_000.));
+        assert_eq!(p.model.as_deref(), Some("claude-sonnet-4-6"));
+        assert_eq!(p.permission_mode, "plan");
+        assert_eq!(p.session_root.as_deref(), Some("/Users/demo/src/claudius"));
+        assert_eq!((p.total_cost_usd, p.output_tokens), (None, None));
+        assert_eq!(p.last_turn_completed_at, None);
+
+        // The reply, its result, the turn's end: each wakes the line.
+        for _ in 0..3 {
+            assert!(transcripts.advance(REPLAYED));
+            assert_eq!(changes.next().now_or_never(), Some(Some(())));
+        }
+        let p = props(&status);
+        assert!(!p.pending, "the turn ended: {p:?}");
+        assert_eq!(p.turn_started_at, None);
+        let mut replayed = None;
+        transcripts.read(REPLAYED, &mut |s| replayed = Some(StatusProps::of(s)));
+        let replayed = replayed.unwrap();
+        assert!(
+            replayed.total_cost_usd.is_some_and(|c| c > 0.),
+            "{replayed:?}"
+        );
+        assert_eq!(p.total_cost_usd, replayed.total_cost_usd);
+        assert_eq!(p.output_tokens, replayed.output_tokens);
+        assert_eq!(p.last_turn_completed_at, replayed.last_turn_completed_at);
+        assert!(p.last_turn_completed_at.is_some());
+    }
+
+    /// Another session's transcript moving doesn't wake the line; a
+    /// session the transcripts don't hold reads its row, as without them.
+    #[test]
+    fn following_reads_only_the_shown_session() {
+        let transcripts = replayed_session();
+        let fixture = FixtureShellData::builtin();
+        let row = fixture.snapshot().sessions[0].id.clone();
+        let status = FixtureShellStatus::following(fixture.clone(), transcripts.clone());
+        let mut changes = status.changes();
+        status.show(Some(&row));
+        while changes.next().now_or_never().is_some() {}
+
+        assert!(transcripts.advance(REPLAYED));
+        assert_eq!(changes.next().now_or_never(), None, "not the shown session");
+        let rows_only = FixtureShellStatus::new(fixture);
+        rows_only.show(Some(&row));
+        assert_eq!(props(&status), props(&rows_only));
+    }
+
+    /// The model picker's pick stays the line's while the turn moves on
+    /// (the log reported Sonnet; its later events don't put it back).
+    #[test]
+    fn following_keeps_the_pickers_model() {
+        let transcripts = replayed_session();
+        let status =
+            FixtureShellStatus::following(FixtureShellData::builtin(), transcripts.clone());
+        status.show(Some(REPLAYED));
+        status.act(Box::new(|s, env| {
+            s.set_model(Some("claude-opus-4-5"), None, env)
+        }));
+        assert!(transcripts.advance(REPLAYED));
+        assert_eq!(props(&status).model.as_deref(), Some("claude-opus-4-5"));
     }
 }

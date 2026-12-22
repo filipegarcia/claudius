@@ -17,7 +17,9 @@
 //! whether it leads its group, the inherited env) and the same uncaught
 //! spawn errors in the log. A reveal that reached the launcher (`os`) is
 //! macOS-only: the command is `open` there. A step with `as` is a listed
-//! difference, answered as TS answers its `as` variant.
+//! difference, answered as TS answers its `as` variant. Where `/bin/bash`
+//! execs the last command of a `-c` list in place (5.1+, Linux; the golden
+//! is macOS's 3.2), that command's record leads its group.
 #![cfg(unix)]
 
 mod common;
@@ -128,6 +130,48 @@ fn sorted(mut v: Vec<Value>) -> Vec<Value> {
     v
 }
 
+/// Whether `/bin/bash` runs the last simple command of a `-c` list in its
+/// own process instead of forking it. Bash 5.1 and later do ("Bash attempts
+/// to optimize the number of times it forks when executing commands in
+/// subshells and from `bash -c'"), so Linux's does; macOS's `/bin/bash`
+/// (3.2), which recorded the golden, forks it. Exec'd, the last command
+/// has the shell's pid.
+fn bash_execs_last_command() -> bool {
+    let out = std::process::Command::new("/bin/bash")
+        .args(["-c", "echo $$; /bin/sh -c 'echo $$'"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let pids: Vec<&str> = text.lines().collect();
+    assert_eq!(pids.len(), 2, "{text:?}");
+    pids[0] == pids[1]
+}
+
+/// A shell step's recorded launches as this machine's `/bin/bash` makes
+/// them. Where it execs the last command of a `;` list in place (see
+/// [`bash_execs_last_command`]), that command is the shell itself, which
+/// `detached` made a group leader, so its record says `leader=1` where the
+/// golden's forked one says `0`. The list's last part must be plain words
+/// (the fixture's one list is `open a; open -R "$PWD/a.txt"; xdg-open .`)
+/// and exactly one record must be its.
+fn as_this_bash(mut launched: Vec<Value>, step: &Value, execs_last: bool) -> Vec<Value> {
+    if !execs_last || launched.is_empty() || !step["path"].as_str().unwrap().ends_with("/shell") {
+        return launched;
+    }
+    let body: Value = serde_json::from_str(step["body"].as_str().unwrap()).unwrap();
+    let Some((_, last)) = body["command"].as_str().unwrap().rsplit_once(';') else {
+        return launched;
+    };
+    let words: Vec<&str> = last.split_whitespace().collect();
+    let mut hits = launched
+        .iter_mut()
+        .filter(|r| r["name"] == words[0] && r["args"] == json!(words[1..]))
+        .collect::<Vec<_>>();
+    assert_eq!(hits.len(), 1, "no one record for {last:?}: {step}");
+    hits[0]["leader"] = json!("1");
+    launched
+}
+
 struct Rig {
     // Keeps the temp dirs alive.
     _world: World,
@@ -233,6 +277,7 @@ fn replays_the_ts_golden() {
     }
     let steps = fx["steps"].as_array().unwrap();
     let macos = cfg!(target_os = "macos") && fx["platform"] == "darwin";
+    let execs_last = bash_execs_last_command();
 
     // The world first, then a server that is surely this rig's: `free_port`
     // can hand two servers starting at once the same port, and then the one
@@ -339,7 +384,11 @@ fn replays_the_ts_golden() {
             }
         }
         // A reveal returns before its launcher runs: wait for the records.
-        let want_launched = sorted(want_launched.as_array().unwrap().clone());
+        let want_launched = sorted(as_this_bash(
+            want_launched.as_array().unwrap().clone(),
+            s,
+            execs_last,
+        ));
         let t0 = Instant::now();
         let mut launched = take_records(&rig.launch, &rig.root);
         while launched.len() < want_launched.len() && t0.elapsed() < Duration::from_secs(10) {
@@ -396,6 +445,44 @@ fn replays_the_ts_golden() {
         failures.join("\n")
     );
     assert_eq!(matched + skipped, requests);
+}
+
+/// The golden's one launcher list, as a bash that execs its last command
+/// launches it: what the Ubuntu 24.04 CI run (bash 5.2) recorded, only
+/// `xdg-open .` leading its group. Where bash forks it (macOS), as recorded.
+#[test]
+fn a_bash_that_execs_the_last_command_makes_it_the_leader() {
+    let fx = fixture();
+    let step = fx["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["body"] == r#"{"command":"open a; open -R \"$PWD/a.txt\"; xdg-open ."}"#)
+        .unwrap();
+    let recorded = step["launched"].as_array().unwrap().clone();
+    let rec = |name: &str, leader: &str, args: Value| {
+        json!({
+            "name": name,
+            "cwd": "$ROOT/p1",
+            "io": "fff",
+            "leader": leader,
+            "mark": "mark-d02",
+            "args": args,
+        })
+    };
+    let linux = vec![
+        rec("open", "0", json!(["-R", "$ROOT/p1/a.txt"])),
+        rec("open", "0", json!(["a"])),
+        rec("xdg-open", "1", json!(["."])),
+    ];
+    assert_eq!(
+        sorted(as_this_bash(recorded.clone(), step, true)),
+        sorted(linux)
+    );
+    assert_eq!(as_this_bash(recorded.clone(), step, false), recorded);
+    if cfg!(target_os = "macos") {
+        assert!(!bash_execs_last_command());
+    }
 }
 
 #[test]

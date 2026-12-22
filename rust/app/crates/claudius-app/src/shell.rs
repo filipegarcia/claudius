@@ -1153,15 +1153,33 @@ impl Shell {
         Some((id, title))
     }
 
+    /// Over the fixture (no live chat), the bound tab's session and the
+    /// title its transcript holds: the fixture's `session.sessionTitle`,
+    /// which labels that tab as [`Self::live_title`] labels the chat's
+    /// (T07b2c).
+    pub fn fixture_title(&self, workspace: &str) -> Option<(String, String)> {
+        if self.state.is_live_chat() {
+            return None;
+        }
+        let bound = self.state.strip(workspace)?.bound()?.to_owned();
+        let mut title = None;
+        self.transcripts.read(&bound, &mut |s| {
+            title = s.session_title.as_str().map(str::to_owned);
+        });
+        Some((bound, title?))
+    }
+
     /// The chat's workspace's tabs as the strip draws them
     /// ([`ShellState::chat_workspace`]): the dot of the bound one from
     /// [`Self::bound_state`], the label of the chat's from
-    /// [`Self::live_title`].
+    /// [`Self::live_title`] (over the fixture, [`Self::fixture_title`]).
     pub fn tab_views(&self) -> Vec<crate::tabs::TabView> {
         let Some(ws) = self.state.chat_workspace() else {
             return Vec::new();
         };
-        let live = self.live_title(&ws.id);
+        let live = self
+            .live_title(&ws.id)
+            .or_else(|| self.fixture_title(&ws.id));
         let split_id = self.split_session_id();
         let mut views = self.state.tab_views_titled(
             self.bound_state(&ws.id),

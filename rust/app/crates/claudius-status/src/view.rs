@@ -373,6 +373,14 @@ impl StatusLineView {
         cx.notify();
     }
 
+    /// Fixes the clock as [`Self::set_now`] does, its clock times staying
+    /// in local time, as the transcript's are: the site shots (T07b2c).
+    pub fn set_now_local(&mut self, now_ms: f64, cx: &mut Context<Self>) {
+        self.now_ms = Some(now_ms);
+        self.utc = false;
+        cx.notify();
+    }
+
     /// The page's `onClear` (StatusLine.tsx:620, ChatSurface.tsx:2481): the
     /// Clear button shows (outside zen) and runs it.
     pub fn set_on_clear(

@@ -28,6 +28,7 @@ use gpui::{
     px, size,
 };
 use gpui_apple::AppleTextSystem;
+use gpui_kit::Focusable as _;
 use gpui_kit::component::text::TextView;
 use serde_json::json;
 
@@ -673,8 +674,9 @@ fn the_body_scrolls_only_when_the_panel_can_t_hold_it() {
         assert_eq!(bounds(cx, "plan-overlay-footer"), p.footer, "{h}");
     }
     assert_eq!(seen, (true, true), "both sides of the threshold were tried");
-    // Where the body starts to scroll (with the 96 px inline feedback row).
-    for (h, scrolls) in [(1400., true), (1420., false)] {
+    // Where the body starts to scroll with the 89 px feedback row (U43a):
+    // Chromium's 1280 px card scrolls in windows under 1371 px.
+    for (h, scrolls) in [(1360., true), (1380., false)] {
         let mut app = app();
         let (_, cx) = open_host_at(&mut app, pending(&long), h);
         assert_eq!(
@@ -791,6 +793,62 @@ fn a_restored_overlay_s_body_starts_at_the_top() {
     click(cx, "plan-overlay-restore");
     assert_eq!(offset(cx), px(0.));
     assert_eq!(bounds(cx, "plan-overlay-note"), note);
+}
+
+// ---- U43a: the inline feedback row (CC 2.1.341) ---------------------------
+
+/// The plan card's `plan-feedback-row` (PlanOverlay.tsx:158-186) as
+/// Chromium lays it out (`rust/scripts/plan-editor-clip.test.mjs`: the
+/// static card, class for class, at 1280 x 800 and 1000 x 700, with and
+/// without auto mode, the same each time). `border-t px-4 pt-3` and no
+/// bottom padding: the label (`mb-1 block text-[10px]`) 13 px down, 15
+/// tall; the `rows={2}` textarea (`p-2 text-xs`, a 1 px border) 32 px
+/// down, 50 tall; then the 7 px the row's line box descends below the
+/// inline-block textarea: 89 px. Typed feedback shows the hint (`pb-1
+/// text-[10px]`) right there, 89 px down and 19 tall: 108. So the long
+/// plan's body scrolls Chromium's 103 / 121 px, 122 / 140 with the hint.
+/// The native row was 96 px (a 56 px textarea, 8 px of bottom padding, the
+/// hint padded above), scrolling 110 / 128.
+#[test]
+fn the_feedback_row_is_chromium_s_89_px() {
+    let long = vec![paragraph(); 7].join("\n\n");
+    for (w, h, scroll) in [(1280., 800., 103.), (1000., 700., 121.)] {
+        let mut app = app();
+        let (host, cx) = open(&mut app, pending(&long), w);
+        cx.simulate_resize(size(px(w), px(h)));
+        settle(cx);
+        let max = |cx: &mut VisualTestContext| {
+            cx.read(|cx| plan_view(&host, cx).read(cx).body_scroll().max_offset().y)
+        };
+        // A part's top in the row and its height.
+        let place = |cx: &mut VisualTestContext, selector: &'static str| {
+            let (row, part) = (bounds(cx, "plan-feedback-row"), bounds(cx, selector));
+            (part.top() - row.top(), part.size.height)
+        };
+        let row = bounds(cx, "plan-feedback-row");
+        assert_eq!(row.size.height, px(89.), "{w}x{h}");
+        assert_eq!(row.top(), bounds(cx, "plan-overlay-preview").bottom());
+        assert_eq!(bounds(cx, "plan-overlay-footer").top(), row.bottom());
+        assert_eq!(place(cx, "plan-feedback-label"), (px(13.), px(15.)));
+        assert_eq!(place(cx, "plan-feedback"), (px(32.), px(50.)));
+        assert!(cx.debug_bounds("plan-feedback-accept-hint").is_none());
+        assert_eq!(max(cx), px(scroll), "{w}x{h}");
+
+        let input = cx.read(|cx| plan_view(&host, cx).read(cx).feedback_input());
+        let input = input.expect("the feedback box");
+        cx.update(|window, cx| window.focus(&input.focus_handle(cx), cx));
+        cx.simulate_keystrokes("k e e p");
+        settle(cx);
+        assert_eq!(bounds(cx, "plan-feedback-row").size.height, px(108.));
+        assert_eq!(place(cx, "plan-feedback-label"), (px(13.), px(15.)));
+        assert_eq!(place(cx, "plan-feedback"), (px(32.), px(50.)));
+        assert_eq!(
+            place(cx, "plan-feedback-accept-hint"),
+            (px(89.), px(19.)),
+            "{w}x{h}"
+        );
+        assert_eq!(max(cx), px(scroll + 19.), "{w}x{h}");
+    }
 }
 
 // ---- U21c2r: the editor's look; U21c2s: the note's word wrapping ----------

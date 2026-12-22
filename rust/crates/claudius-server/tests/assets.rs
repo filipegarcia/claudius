@@ -106,10 +106,27 @@ impl Places {
 
 /// A temp root named like the recorder's (no dot in it), canonical, and a
 /// dir under `/tmp` as spelled.
+///
+/// The root must sit outside `/tmp` (and its real path), as the recorder's
+/// did (macOS's `TMPDIR` is under `/var/folders`): `local-image` always
+/// serves under `/tmp`, so there the root's `outside.png`, `t1.png` and
+/// `t2/` would be inside a temp root in every world, for TS too. Where the
+/// system temp dir is under `/tmp` (Linux with `TMPDIR` unset), the root
+/// goes in Cargo's `CARGO_TARGET_TMPDIR` instead.
 fn roots() -> (tempfile::TempDir, tempfile::TempDir, Places) {
+    let tmp_real = Path::new("/tmp").canonicalize().unwrap();
+    let in_tmp = |p: &Path| {
+        let p = p.canonicalize().unwrap();
+        p.starts_with("/tmp") || p.starts_with(&tmp_real)
+    };
+    let mut base = std::env::temp_dir();
+    if in_tmp(&base) {
+        base = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+        assert!(!in_tmp(&base), "no temp root outside /tmp: {base:?}");
+    }
     let root = tempfile::Builder::new()
         .prefix("assets-golden-")
-        .tempdir()
+        .tempdir_in(&base)
         .unwrap();
     let tp = tempfile::Builder::new()
         .prefix("assets-golden-tmp-")

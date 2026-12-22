@@ -168,12 +168,23 @@ fn chat_shot(name: &'static str, chat: fn() -> Chat, shows: &'static str) -> Sce
 
 /// A running turn's working row rolls its spinner tip (`Math.random`,
 /// cosmetic); the shot's rolls are a fixed 0, so it shows the rotation's
-/// first tip on every run.
+/// first tip on every run. The status line's timers run on
+/// [`STATUS_NOW`], for the same reason (its times in local time, as the
+/// transcript's).
 fn steady_tips(shell: &mut Shell, cx: &mut Context<Shell>) {
     if let Some(view) = shell.chat_tab().and_then(|tab| shell.chat_view(&tab)) {
         view.update(cx, |v, _| v.set_tip_rng(Box::new(|| 0.)));
     }
+    if let Some(status) = shell.status_view() {
+        status.update(cx, |v, cx| v.set_now_local(STATUS_NOW, cx));
+    }
 }
+
+/// The chat shots' clock: 18 s after the logs start, so a turn running
+/// since the prompt (the ask's, the workflow's, started 4 s in) has run
+/// 14 s, as the dev previews' status line reads ("Working — 2 turns ·
+/// 14s").
+pub const STATUS_NOW: f64 = T0 + 18_000.;
 
 /// Every shot, in the spec's order ("site screenshots — static routes",
 /// then "— community").
@@ -322,7 +333,8 @@ pub fn fixtures(scene: &Scene) -> Fixtures {
     }
     Fixtures {
         pages: Pages {
-            status: FixtureShellStatus::new(fixture.clone()),
+            // Following the shown session's log, as main.rs's does.
+            status: FixtureShellStatus::following(fixture.clone(), transcripts.clone()),
             composer: FixtureComposer::builtin(transcripts.clone(), None),
             prompts,
             notifications: sessions.demo_notifications(),
@@ -853,8 +865,11 @@ pub const PEER_TOGGLE: &str = "peer-peer-1";
 
 /// `/dev/chat-peer-message`'s corpus: the request, the heads-up over
 /// SendMessage, the sibling's reply (a `kind: "peer"` origin), the answer.
+/// The session has the title its tab saved (the server sends it on
+/// attach), which the session header shows.
 fn chat_peer() -> Chat {
     let mut s = fresh(PEER_SESSION);
+    s.event(json!({"type": "session_title", "title": "stripe idempotency"}));
     s.user(
         "Add idempotency keys to the Stripe webhook handler \u{2014} we double-booked two \
          payments during last night's retry storm.",

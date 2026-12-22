@@ -16,7 +16,10 @@
 //!   error (name, message) and every watched path the call changed (kind,
 //!   mode, text or bytes, symlink target), then the whole tree at the end.
 //!   A scenario that needs enforced permissions runs only where a `chmod 0`
-//!   directory is unreadable.
+//!   directory is unreadable. The recording's filesystem (APFS, macOS's
+//!   case-insensitive default) folds case and Unicode normalization; where
+//!   the temp dir's doesn't (ext4, a case-sensitive volume), the few steps
+//!   that depend on it expect what node does there ([`on_this_fs`]).
 #![cfg(unix)]
 
 use std::collections::{BTreeMap, HashSet};
@@ -324,6 +327,144 @@ fn changes(before: &BTreeMap<String, Value>, after: &BTreeMap<String, Value>) ->
     )
 }
 
+/// Which names the filesystem under the temp dir folds together, probed
+/// there. The golden was recorded on case-insensitive APFS, which folds
+/// both case and Unicode normalization (`caf\u{e9}` and `cafe\u{301}` name
+/// one entry); ext4 folds neither.
+#[derive(Clone, Copy)]
+struct Folding {
+    case: bool,
+    normalization: bool,
+}
+
+fn folding() -> Folding {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir(d.path().join("Fold\u{e9}")).unwrap();
+    Folding {
+        case: d.path().join("fold\u{e9}").exists(),
+        normalization: d.path().join("Folde\u{301}").exists(),
+    }
+}
+
+/// The scenario as node records it on a filesystem that folds less than
+/// the recording one did: the TS does no folding of its own (`writeSkill`
+/// is `fs.mkdir(dirname(p), { recursive: true })` + `fs.writeFile(p)`,
+/// `listSkills` reads `join(dir, name, "SKILL.md")`), so the filesystem
+/// decides, for node and for the Rust port alike.
+fn on_this_fs(sc: &Value, fold: Folding) -> Value {
+    let mut sc = sc.clone();
+    match sc["name"].as_str().unwrap() {
+        "skills write, read and list" if !fold.normalization => apart_nfd(&mut sc),
+        "skills listing order and odd entries" if !fold.case => {
+            // `lower/skill.md` isn't `lower/SKILL.md`, so `lower` isn't a
+            // skill: no `listSkills` lists it.
+            let mut dropped = 0;
+            for step in sc["steps"].as_array_mut().unwrap() {
+                if step["call"] == "listSkills" {
+                    dropped += edit_list(step, |list| {
+                        let n = list.len();
+                        list.retain(|f| f["name"] != "lower");
+                        n - list.len()
+                    });
+                }
+            }
+            assert_eq!(dropped, 2, "the two listings of `lower`");
+        }
+        _ => {}
+    }
+    sc
+}
+
+/// "skills write, read and list" writes `cafe\u{301}` (NFD) after
+/// `caf\u{e9}` (NFC) exists. APFS took the write into `caf\u{e9}`; on a
+/// filesystem that keeps the two apart, `fs.mkdir` makes a second folder
+/// next to it, so:
+/// - the NFD write's changes are a new folder (made as the NFC one was) and
+///   its `SKILL.md`;
+/// - a later `listSkills` lists both, the NFD one first: the names
+///   `localeCompare` equal (canonically equivalent), so the sort keeps
+///   libuv's `strcmp` order, and `e` (0x65) sorts before `\u{e9}` (0xC3 …);
+///   the NFC one keeps what the NFC write put there;
+/// - the tree ends with both folders.
+fn apart_nfd(sc: &mut Value) {
+    const SK: &str = "home/.claude/skills";
+    let (nfc, nfd) = ("caf\u{e9}", "cafe\u{301}");
+    let writes = |name: &str, step: &Value| {
+        step["call"] == "writeSkill"
+            && db_agents::json_parse(step["args"].as_str().unwrap()).unwrap()[2] == name
+    };
+    let steps = sc["steps"].as_array_mut().unwrap();
+    let nfc_at = steps.iter().position(|s| writes(nfc, s)).unwrap();
+    let nfd_at = steps.iter().position(|s| writes(nfd, s)).unwrap();
+    assert!(nfc_at < nfd_at);
+    // What the NFC write made: [[folder, its entry], [SKILL.md, its entry]].
+    let made = steps[nfc_at]["changes"].clone();
+    assert_eq!(made[0][0], format!("{SK}/{nfc}"));
+    assert_eq!(made[1][0], format!("{SK}/{nfc}/SKILL.md"));
+    let (folder, nfc_file) = (made[0][1].clone(), made[1][1].clone());
+    // APFS: the NFD write replaced the NFC folder's SKILL.md.
+    let changed = &mut steps[nfd_at]["changes"];
+    assert_eq!(changed.as_array().unwrap().len(), 1);
+    assert_eq!(changed[0][0], format!("{SK}/{nfc}/SKILL.md"));
+    let nfd_file = changed[0][1].clone();
+    *changed = json!([
+        [format!("{SK}/{nfd}"), folder.clone()],
+        [format!("{SK}/{nfd}/SKILL.md"), nfd_file],
+    ]);
+    // The NFC skill as listed before the NFD write.
+    let mut listed_nfc = None;
+    for step in &mut steps[nfc_at..nfd_at] {
+        if step["call"] == "listSkills" {
+            edit_list(step, |list| {
+                if let Some(f) = list.iter().find(|f| f["name"] == nfc) {
+                    listed_nfc = Some(f.clone());
+                }
+                0
+            });
+        }
+    }
+    let listed_nfc = listed_nfc.expect("a listing of the NFC skill before the NFD write");
+    let mut relisted = 0;
+    for step in &mut steps[nfd_at + 1..] {
+        if step["call"] == "listSkills" {
+            relisted += edit_list(step, |list| {
+                let Some(i) = list.iter().position(|f| f["name"] == nfc) else {
+                    return 0;
+                };
+                let mut f = list[i].clone();
+                f["name"] = json!(nfd);
+                let path = f["path"].as_str().unwrap();
+                f["path"] = json!(path.replace(&format!("/{nfc}/"), &format!("/{nfd}/")));
+                list[i] = listed_nfc.clone();
+                list.insert(i, f);
+                1
+            });
+        }
+    }
+    assert_eq!(relisted, 1, "the listing after the NFD write");
+    let end = sc["final"].as_object_mut().unwrap();
+    let last = end.remove(&format!("{SK}/{nfc}/SKILL.md")).unwrap();
+    end.insert(format!("{SK}/{nfd}"), folder);
+    end.insert(format!("{SK}/{nfd}/SKILL.md"), last);
+    end.insert(format!("{SK}/{nfc}/SKILL.md"), nfc_file);
+}
+
+/// Edits a `listSkills` step's recorded result (`JSON.stringify` of the
+/// list) with `f`, which returns how many entries it changed; written back
+/// only on a change. A step that threw has no list: 0.
+fn edit_list(step: &mut Value, f: impl FnOnce(&mut Vec<Value>) -> usize) -> usize {
+    let Some(text) = step["result"].as_str() else {
+        return 0;
+    };
+    let mut list = js_string::parse(text).unwrap();
+    assert_eq!(js_string::stringify(&list), text, "the result round-trips");
+    let n = f(list.as_array_mut().unwrap());
+    if n > 0 {
+        step["result"] = json!(js_string::stringify(&list));
+    }
+    n
+}
+
 fn perm_enforced() -> bool {
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("probe");
@@ -427,6 +568,74 @@ fn call(name: &str, args_text: &str, home: &str) -> Result<String, Thrown> {
     })
 }
 
+/// The rewrite for a filesystem that keeps `caf\u{e9}` and `cafe\u{301}`
+/// apart gives the NFD write the changes the ubuntu-latest CI run recorded
+/// for it (run 50935137546), and lists the two skills in node's order; on
+/// one that folds everything (the recording's), nothing is rewritten.
+#[test]
+fn the_nfd_write_is_rewritten_for_a_filesystem_that_keeps_names_apart() {
+    let (nfc, nfd) = ("caf\u{e9}", "cafe\u{301}");
+    let sc = fixture()["modules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "skills write, read and list")
+        .unwrap();
+    let folds_all = Folding {
+        case: true,
+        normalization: true,
+    };
+    assert_eq!(on_this_fs(sc, folds_all), *sc);
+    let apart = on_this_fs(
+        sc,
+        Folding {
+            case: true,
+            normalization: false,
+        },
+    );
+    let steps = apart["steps"].as_array().unwrap();
+    let at = steps
+        .iter()
+        .position(|s| s["args"].as_str().is_some_and(|a| a.contains(nfd)))
+        .unwrap();
+    assert_eq!(
+        steps[at]["changes"],
+        json!([
+            ["home/.claude/skills/cafe\u{301}", {"kind": "dir", "mode": 493}],
+            ["home/.claude/skills/cafe\u{301}/SKILL.md", {"kind": "file", "mode": 420, "text": "nfd\n"}],
+        ])
+    );
+    // Canonically equivalent: `localeCompare` is 0 in V8 (node 22) and here.
+    assert_eq!(
+        claudius_core::collate::locale_compare(nfc, nfd),
+        std::cmp::Ordering::Equal
+    );
+    let listed = steps[at..]
+        .iter()
+        .find(|s| s["call"] == "listSkills")
+        .unwrap();
+    let list = js_string::parse(listed["result"].as_str().unwrap()).unwrap();
+    let names: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    let i = names.iter().position(|n| *n == nfd).unwrap();
+    assert_eq!(names[i - 1..i + 3], ["broken", nfd, nfc, "crlf"]);
+    assert_eq!(list[i]["raw"], "nfd\n");
+    assert_eq!(list[i + 1]["raw"], "---\ndescription: unicode\n---\n");
+    let end = apart["final"].as_object().unwrap();
+    assert_eq!(
+        end["home/.claude/skills/caf\u{e9}/SKILL.md"]["text"],
+        "---\ndescription: unicode\n---\n"
+    );
+    assert_eq!(
+        end["home/.claude/skills/cafe\u{301}/SKILL.md"]["text"],
+        "nfd\n"
+    );
+}
+
 #[test]
 fn module_scenarios_replay_the_ts() {
     let fx = fixture();
@@ -443,8 +652,10 @@ fn module_scenarios_replay_the_ts() {
     let home = format!("{}/home", w.root);
     assert!(paths::set_home_override(PathBuf::from(&home)));
     let perm = perm_enforced();
+    let fold = folding();
     let (mut ran, mut calls) = (0, 0);
     for sc in fx["modules"].as_array().unwrap() {
+        let sc = &on_this_fs(sc, fold);
         let name = sc["name"].as_str().unwrap();
         if sc["skipped"] == true {
             continue;

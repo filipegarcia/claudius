@@ -54,6 +54,12 @@ On 2026-12-21 U21c2t1 checked the edit textarea separately from the plan preview
 41 positions per Chromium launch. The first and last glyphs left 20 and 22 CSS px at rest.
 During scrolling, ink reached the top and bottom edges. Native parity is pending under U21c2t.
 
+On 2026-12-22 U43a measured the plan card's feedback row in the same script (a second test: the card
+class for class from Overlay.tsx and PlanOverlay.tsx, the compiled globals.css, scrollbars drawn). The row is
+89 px at 1280 x 800, 1000 x 700, 1440 x 900 and 1440 x 1500, 108 with the hint; the long plan's body scrolls
+103, 121 and 85 px, and the 1280 px card scrolls in windows under 1371 px. `plan_chat_size.rs` and
+`prompt_layer.rs` hold the native card to those numbers.
+
 Statuses:
 - `ported`: a native flow test (`rust/app/crates/*/tests/flow_*.rs`, on the U21b driver) runs the spec's steps and checks its assertions.
 - `covered`: native view, model or golden tests check the spec's assertions. There is no flow test.
@@ -281,7 +287,7 @@ U22k2d1m5 (2026-12-20) adds two field-wrapper regressions and flags the Files an
 | `cc-parity-2.1.337-ask-other-escape` | `claudius-prompts/tests/u43_parity.rs::ask_inline_escape_leaves_other_and_typing_on_keyboard_focused_option_starts_other` | `covered` | M | Escape in a live question's Other field leaves it and keeps the text and the question (U43) |
 | `cc-parity-2.1.337-waiting-prompt-announce` | `claudius-prompts/tests/u43_parity.rs::waiting_prompt_announces_on_arrival_and_on_return` | `covered` | L | the polite live region reads out a waiting permission prompt, and again on return (U43) |
 | `cc-parity-2.1.339-ask-type-on-option` | `claudius-prompts/tests/u43_parity.rs::ask_inline_escape_leaves_other_and_typing_on_keyboard_focused_option_starts_other` | `covered` | M | typing on a focused option opens Other with that text; Space still picks (U43) |
-| `cc-parity-2.1.341-plan-feedback` | `claudius-prompts/tests/u43_parity.rs::plan_overlay_auto_mode_and_inline_feedback_behaviors` | `covered` | M | the plan card's feedback field: typing on Accept starts it, and Send or closing posts it as the reject message (U43) |
+| `cc-parity-2.1.341-plan-feedback` | `claudius-prompts/tests/u43_parity.rs::plan_overlay_auto_mode_and_inline_feedback_behaviors`; `claudius-prompts/tests/plan_chat_size.rs::the_feedback_row_is_chromium_s_89_px` | `covered` | M | the plan card's feedback field: typing on Accept starts it, and Send or closing posts it as the reject message (U43); the row is Chromium's 89 px, 108 with the hint (U43a) |
 | `cc-parity-2.1.347-nonblocking-permission` | `claudius-prompts/tests/u43_parity.rs::non_blocking_permission_docks_above_composer_ignores_esc_and_does_not_block_elicitation` | `covered` | H | a `nonBlocking` ask docks above the composer, which stays usable (U43); the server half is R14's |
 | `sdk-update-0.3.341-unchecked-and-settings` | `claudius-prompts/tests/u43_parity.rs::permission_modal_shows_safety_reason_unchecked_managed_only_and_fits_short_windows` | `covered` | L | the `autoModeUnchecked` card says the safety check didn't run and offers a one-shot allow (U43); the `lockedEffortLevel` and `customHeadersHelper` Settings rows are U49's |
 

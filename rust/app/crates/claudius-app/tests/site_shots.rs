@@ -262,6 +262,162 @@ fn every_chat_scene_replays_the_specs_state() {
     assert_eq!(chats, 7);
 }
 
+/// Each chat shot's status line and tab strip follow the shown session
+/// (T07b2c), as a live chat's do: working while its turn runs (its timer
+/// on the shots' clock), idle once it ended, on the model its log reported
+/// (else the fixture's), at the cost its replies add up to (none before
+/// one); and the shown tab is labelled by the session's title
+/// (focus-mode's `session_title`), else its saved title, else its id's
+/// first 8 characters. macOS (the CoreText text system).
+#[cfg(target_os = "macos")]
+#[test]
+fn every_chat_scene_shows_its_sessions_status_and_title() {
+    use std::sync::Arc;
+
+    use claudius_app::shell::{Appearance, Shell};
+    use claudius_gpui_theme::ThemeName;
+    use gpui::{
+        AppContext as _, Entity, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions,
+        px, size,
+    };
+    use gpui_apple::AppleTextSystem;
+
+    fn settle(cx: &mut VisualTestContext) {
+        for _ in 0..4 {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        cx.run_until_parked();
+    }
+
+    /// The status line's label, timer, model chip and cost chip, and the
+    /// strip's labels (the shown one first).
+    type Seen = (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<(String, Option<String>)>,
+        Vec<String>,
+    );
+    let s = |v: &str| v.to_owned();
+    let want = |name: &str| -> Seen {
+        let opus = Some(s("Opus 4.5"));
+        match name {
+            "chat" => (s("Idle"), None, opus, None, vec![s("a6ef5b44")]),
+            "todos" => (
+                s("Idle"),
+                None,
+                opus,
+                Some((s("$0.0010"), Some(s("10 tok")))),
+                vec![s("98a3c4f1")],
+            ),
+            "ask-user-question" => (
+                s("Working"),
+                Some(s("14s")),
+                opus,
+                Some((s("$0.0005"), Some(s("5 tok")))),
+                vec![
+                    s("98a3c4f1"),
+                    s("Call AskUserQuestion now with two questions"),
+                ],
+            ),
+            "peer-message" => (
+                s("Idle"),
+                None,
+                opus,
+                Some((s("$0.0010"), Some(s("10 tok")))),
+                vec![s("stripe idempotency"), s("refund flow")],
+            ),
+            "workflow" => (
+                s("Working"),
+                Some(s("14s")),
+                opus,
+                Some((s("$0.0005"), Some(s("5 tok")))),
+                vec![s("98a3c4f1")],
+            ),
+            "focus-mode" => (
+                s("Idle"),
+                None,
+                Some(s("Sonnet 4.6")),
+                Some((s("$0.016"), Some(s("600 tok")))),
+                vec![s("Migrate checkout to the new payments API")],
+            ),
+            "goal-states" => (s("Idle"), None, opus, None, vec![s("c3e1a7d5")]),
+            other => panic!("{other}: no status to expect"),
+        }
+    };
+
+    let (w, h) = site_scenes::VIEWPORT;
+    let (mut seen_all, mut want_all) = (Vec::new(), Vec::new());
+    for scene in scenes().into_iter().filter(|s| s.chat.is_some()) {
+        let app = TestAppContext::build_with_text_system(
+            TestDispatcher::new(0),
+            None,
+            Arc::new(AppleTextSystem::new()),
+        );
+        app.update(|cx| claudius_app::init(ThemeName::DEFAULT, cx));
+        let site_scenes::Fixtures {
+            data,
+            transcripts,
+            sessions,
+            store,
+            pages,
+            ..
+        } = site_scenes::fixtures(&scene);
+        let (handle, shell): (_, Entity<Shell>) = app
+            .update(|cx| {
+                gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                    cx.new(|cx| {
+                        Shell::with_parts(
+                            data,
+                            transcripts,
+                            Appearance::Fixed(ThemeName::DEFAULT),
+                            store,
+                            window,
+                            cx,
+                        )
+                        .with_sessions(sessions, window, cx)
+                    })
+                })
+            })
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(handle, &app);
+        cx.simulate_resize(size(px(w as f32), px(h as f32)));
+        cx.update(|_, cx| shell.update(cx, |s, cx| site_scenes::install(s, &scene, pages, cx)));
+        settle(&mut cx);
+        cx.update(|_, cx| shell.update(cx, |s, cx| site_scenes::open(s, &scene, cx)));
+        settle(&mut cx);
+        cx.update(|_, cx| shell.update(cx, |s, cx| (scene.act)(s, cx)));
+        settle(&mut cx);
+
+        let name = scene.name;
+        let seen: Seen = cx.read(|cx| {
+            let shell = shell.read(cx);
+            let line = shell
+                .status_view()
+                .unwrap_or_else(|| panic!("{name}: no status line"))
+                .read(cx)
+                .model()
+                .unwrap_or_else(|| panic!("{name}: the status line reads no session"));
+            let mut tabs = shell.tab_views();
+            tabs.sort_by_key(|t| !t.active);
+            (
+                line.label,
+                line.elapsed,
+                line.model.map(|m| m.text),
+                line.cost.map(|c| (c.cost, c.tokens)),
+                tabs.into_iter().map(|t| t.label).collect(),
+            )
+        });
+        seen_all.push((name, seen));
+        want_all.push((name, want(name)));
+    }
+    assert_eq!(seen_all, want_all);
+}
+
 /// goal-showcase.spec.ts's composite: each caption band over its frame,
 /// 16 px above and below, 20 between, on `#0a0a0a`, as wide as the widest
 /// frame (880 x 290 for its two header snaps).

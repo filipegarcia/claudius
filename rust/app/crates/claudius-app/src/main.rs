@@ -45,7 +45,8 @@
 //! `~/.claude/keybindings.json` through the engine's `/api/keybindings`
 //! route, or over the fixture a demo file.
 //! Over the fixture the status line reads the shown tab's fixture row
-//! (`status::FixtureShellStatus`, U09e).
+//! (`status::FixtureShellStatus`, U09e), and its transcript's turn, cost
+//! and model (T07b2c).
 //! `CLAUDIUS_APP_PROMPTS` puts sample prompt cards on the fixture's demo
 //! session (comma-separated: `permission`, `permission-queue`, `plan`,
 //! `plan-mode`, `elicitation`, `elicitation-url`, `ask`).
@@ -166,8 +167,8 @@ fn main() -> anyhow::Result<()> {
     // The Files page's data: the fixture's demo tree, or the engine's
     // routes through each workspace's page transport.
     let mut files: Arc<dyn FilesData> = Arc::new(FixtureFilesData::builtin());
-    // Over the fixture, the status line's target (U09e).
-    let mut status: Option<Arc<dyn claudius_status::StatusTarget>> = None;
+    // Over the fixture, the status line's target's rows (U09e).
+    let mut status_rows: Option<FixtureShellData> = None;
     // Over the fixture, U24's dialogs and U25's page write its own
     // workspaces (U25b): one list with the rail.
     let mut workspaces_fixture: Option<FixtureWorkspacesData> = None;
@@ -177,7 +178,7 @@ fn main() -> anyhow::Result<()> {
         } else {
             FixtureShellData::from_path(path.as_ref())?
         };
-        status = Some(FixtureShellStatus::new(fixture.clone()));
+        status_rows = Some(fixture.clone());
         workspaces_fixture = Some(fixture.workspaces_data());
         Arc::new(fixture)
     } else {
@@ -249,6 +250,10 @@ fn main() -> anyhow::Result<()> {
         .is_none()
         .then(|| FixtureComposer::builtin(fixture.clone(), Some(Duration::from_millis(120))));
     let transcripts: Arc<dyn TranscriptSource> = fixture;
+    // Over the fixture, the status line's target (U09e), following the
+    // shown session's transcript (T07b2c).
+    let status: Option<Arc<dyn claudius_status::StatusTarget>> =
+        status_rows.map(|rows| FixtureShellStatus::following(rows, transcripts.clone()) as _);
     // The prompt cards' chats over the fixture (the shell sets a live
     // chat's itself, U08c).
     let prompts = if backend.is_none() {
