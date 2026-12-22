@@ -50,6 +50,14 @@ describe("goal endedBy persistence", () => {
     expect((await getSessionGoal(CWD, "s1")).endedBy).toBe("achieved");
   });
 
+  test("a limit end can later be upgraded to achieved (user said keep going)", async () => {
+    await setSessionGoal(CWD, "s1", "Fix the flaky test or stop after 20 turns");
+    await setGoalAchieved(CWD, "s1", "Stopped at 20 turns.", "limit");
+    const done = await setGoalAchieved(CWD, "s1", "Fixed the retry path.", "achieved");
+    expect(done).toMatchObject({ achieved: true, endedBy: "achieved", summary: "Fixed the retry path." });
+    expect((await getSessionGoal(CWD, "s1")).endedBy).toBe("achieved");
+  });
+
   test("a limit end round-trips with its summary", async () => {
     await setSessionGoal(CWD, "s1", "Fix the flaky test or stop after 20 turns");
     const ended = await setGoalAchieved(CWD, "s1", "Stopped at 20 turns; narrowed it to the retry path.", "limit");

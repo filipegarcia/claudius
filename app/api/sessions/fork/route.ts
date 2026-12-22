@@ -84,7 +84,7 @@ export async function POST(req: Request) {
     // still turns plan on. And a still-active `/goal` comes along. After
     // `inheritForkWorktree`, so both land under the worktree cwd the resume
     // reads. Best-effort.
-    await carryRewindPermissionMode(body.sessionId, result.sessionId);
+    await carryRewindPermissionMode(body.sessionId, result.sessionId, { rewind: !!body.upToMessageId });
     await carryForkGoal(body.sessionId, result.sessionId);
     return NextResponse.json({ ...result, worktree, ...(worktreeError ? { worktreeError } : {}) });
   } catch (err) {

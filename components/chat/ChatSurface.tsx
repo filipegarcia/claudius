@@ -1714,7 +1714,8 @@ export default function ChatSurface({
         inlinePastes?: string[];
       },
     ): Promise<SendResult> => {
-      if (!session.sessionId) {
+      const startedOn = session.sessionId;
+      if (!startedOn) {
         showToast("No active session");
         return { ok: false, error: "no session" };
       }
@@ -1725,8 +1726,12 @@ export default function ChatSurface({
       } else if (opts?.announce) {
         showToast("Goal set — starting Claude");
       }
+      // `setGoal` posted to `startedOn`; if the user switched sessions while
+      // it was in flight, `send` refuses rather than delivering the goal
+      // message (and its images) to the other session.
       return session.send(sendText, images, {
         fromGoal: true,
+        expectSessionId: startedOn,
         ...(opts?.reportsFailureInline ? { reportsFailureInline: true } : {}),
         ...(opts?.inlinePastes?.length ? { inlinePastes: opts.inlinePastes } : {}),
       });

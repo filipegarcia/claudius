@@ -870,6 +870,8 @@ export function WorkspaceForm({
             setDefaultModel(value);
             setShowModelPicker(false);
           }}
+          // Re-picking the current row keeps the saved spelling; just close.
+          onRepick={() => setShowModelPicker(false)}
           showInherit
         />
       )}

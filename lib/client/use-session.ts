@@ -6186,6 +6186,7 @@ export function useSession(opts?: {
         fromGoal?: boolean;
         inlinePastes?: string[];
         reportsFailureInline?: boolean;
+        expectSessionId?: string;
       },
     ): Promise<SendResult> => {
       const id = sessionIdRef.current;
@@ -6196,6 +6197,9 @@ export function useSession(opts?: {
       // No bound session yet: the message can't go anywhere, so report it
       // undelivered and let the composer keep it (CC 2.1.299 parity).
       if (!id) return { ok: false, error: "no session" };
+      // The caller started on another session (it switched during an await):
+      // don't deliver this message to the session that is bound now.
+      if (opts?.expectSessionId && opts.expectSessionId !== id) return { ok: false, error: "no session" };
       const isSlash = !!opts?.asSlashCommand;
       const fromSuggestion = !!opts?.fromSuggestion;
       const fromGoal = !!opts?.fromGoal;

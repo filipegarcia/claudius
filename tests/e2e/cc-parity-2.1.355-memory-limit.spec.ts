@@ -4,16 +4,16 @@
  *
  * `GET /api/doctor/files` now reports a `memory` problem per project whose
  * MEMORY.md is over a limit. /status counts it with the others and, when it
- * is this session's own project (`projectRoot` matches the session cwd),
- * shows its text. Another project's MEMORY.md only adds to the count.
+ * is this session's own project (matched by workspace id, falling back to
+ * `projectRoot` against the session cwd), shows its text. Another project's MEMORY.md only adds to the count.
  * /doctor's Config files section lists it with an "Open Memory" link.
  *
  * Both endpoints are mocked; the real problem list (temp HOME, 240-line
  * MEMORY.md, auto memory on/off) is covered by
  * tests/unit/cc-parity-2.1.354-memory-limit.test.ts.
  *
- * Screenshot targets: docs/cc-parity/2.1.354/memory-limit-status.png,
- * docs/cc-parity/2.1.354/memory-limit-doctor.png
+ * Screenshot targets: docs/cc-parity/2.1.355/memory-limit-status.png,
+ * docs/cc-parity/2.1.355/memory-limit-doctor.png
  */
 
 import { mkdirSync } from "node:fs";
@@ -21,7 +21,7 @@ import { resolve } from "node:path";
 import { test, expect, type Page, type Route } from "../helpers/test";
 import { activateClaudiusWorkspace } from "./helpers/workspace";
 
-const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.354");
+const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.355");
 mkdirSync(SHOTS_DIR, { recursive: true });
 
 const FAKE_SESSION_ID = "cccccccc-1111-2222-3333-0000003354me";

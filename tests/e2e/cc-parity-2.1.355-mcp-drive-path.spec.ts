@@ -11,13 +11,13 @@
  * GET/POST `/api/settings/permissions` are mocked, so no settings file is
  * touched. Pure lint: tests/unit/cc-parity-2.1.354-mcp-drive-path.test.ts.
  *
- * Screenshot target: docs/cc-parity/2.1.354/mcp-drive-path-warning.png
+ * Screenshot target: docs/cc-parity/2.1.355/mcp-drive-path-warning.png
  */
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { test, expect, type Route } from "../helpers/test";
 
-const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.354");
+const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.355");
 mkdirSync(SHOTS_DIR, { recursive: true });
 
 const EMPTY_RULES = { allow: [], ask: [], deny: [] };

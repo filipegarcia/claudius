@@ -9,7 +9,7 @@
  * And in the goal-banner composer, an image-only submit used to call
  * `setGoal("")`, clearing the goal; now it just sends the image.
  *
- * Screenshot target: docs/cc-parity/2.1.354/goal-image.png
+ * Screenshot target: docs/cc-parity/2.1.355/goal-image.png
  */
 
 import { mkdirSync } from "node:fs";
@@ -18,7 +18,7 @@ import { test, expect, type Page, type Route } from "../helpers/test";
 import { activateClaudiusWorkspace } from "./helpers/workspace";
 import { initEvent, mockChatBackend, type SdkEvent } from "./helpers/mock-chat";
 
-const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.354");
+const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.355");
 mkdirSync(SHOTS_DIR, { recursive: true });
 
 const SID = "aaaaaaaa-bbbb-cccc-dddd-00000354gi01";
