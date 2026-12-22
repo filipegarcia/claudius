@@ -37,12 +37,22 @@ export function openElsewhereWhere(entrypoint: string | null): string {
   }
 }
 
-/** The notice text shown in the chat after such a resume. */
+/**
+ * The notice text shown in the chat after such a resume. Names the
+ * conversation when the registry has a name; the pid goes in the strip's
+ * tooltip (`openElsewhereTitle`), not the sentence.
+ */
 export function openElsewhereNotice(info: OpenElsewhereInfo): string {
+  const which = info.name ? `This conversation (${info.name})` : "This conversation";
   return (
-    `This conversation is still open in ${openElsewhereWhere(info.entrypoint)} (pid ${info.pid}). ` +
+    `${which} is still open in ${openElsewhereWhere(info.entrypoint)}. ` +
     "Claude in each copy won't see the other's turns — close one before continuing, or replies may interleave."
   );
+}
+
+/** Tooltip for the notice: which process holds the conversation. */
+export function openElsewhereTitle(info: OpenElsewhereInfo): string {
+  return `Open in process ${info.pid}`;
 }
 
 /** Validates the `openElsewhere` field of a session-create response. */

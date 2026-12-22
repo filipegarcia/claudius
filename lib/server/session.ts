@@ -3149,7 +3149,9 @@ export class Session {
     // in the Options literal would make the later key silently clobber the
     // earlier (object-literal duplicate-key semantics), dropping one of them.
     const combinedSystemPromptAppend = joinSystemPromptAppends([
-      this.goal.goal ? this.goalSystemPromptAppend() : "",
+      // An ended goal (achieved, or stopped by its own limit) is not put back
+      // in front of the model on restart/resume — only an active one.
+      this.goal.goal && !this.goal.achieved ? this.goalSystemPromptAppend() : "",
       this.systemPromptAppend,
     ]);
     const systemPromptOption = buildSystemPromptOption(combinedSystemPromptAppend);
@@ -5102,13 +5104,14 @@ export class Session {
           },
           async ({ summary, outcome }) => {
             const endedBy = outcome === "limit_reached" ? "limit" : "achieved";
-            await this.markGoalAchieved(typeof summary === "string" ? summary : "", endedBy);
+            const changed = await this.markGoalAchieved(typeof summary === "string" ? summary : "", endedBy);
             return {
               content: [
                 {
                   type: "text" as const,
-                  text:
-                    endedBy === "limit"
+                  text: !changed
+                    ? "Nothing changed: there is no active session goal, or it has already ended."
+                    : endedBy === "limit"
                       ? "Recorded: the session goal ended because its limit was reached."
                       : "Recorded: the session goal is marked achieved.",
                 },
@@ -5122,7 +5125,7 @@ export class Session {
 
   /** System-prompt append describing the goal that exists at session start. */
   private goalSystemPromptAppend(): string {
-    if (!this.goal.goal) return "";
+    if (!this.goal.goal || this.goal.achieved) return "";
     return [
       "## Session goal",
       "",
@@ -5668,13 +5671,18 @@ export class Session {
    * Mark the current goal ended — invoked by the in-process
    * `report_goal_achieved` tool. `endedBy: "limit"` (CC 2.1.354) when only
    * the user-written limit in the goal ended it, so the banner doesn't
-   * celebrate. No-op when there's no goal or it already ended (the model
-   * occasionally double-calls).
+   * celebrate. A goal that ended at its limit can still be upgraded to
+   * "achieved" if the user asks to keep going and the objective is then met.
+   * Otherwise a no-op when there's no goal or it already ended (the model
+   * occasionally double-calls). Returns whether the goal changed, so the
+   * tool's reply to the model is truthful.
    */
-  async markGoalAchieved(summary: string, endedBy: GoalEndedBy = "achieved"): Promise<void> {
-    if (!this.goal.goal || this.goal.achieved) return;
+  async markGoalAchieved(summary: string, endedBy: GoalEndedBy = "achieved"): Promise<boolean> {
+    if (!this.goal.goal) return false;
+    if (this.goal.achieved && !(this.goal.endedBy === "limit" && endedBy === "achieved")) return false;
     this.goal = await setGoalAchieved(this.cwd, this.id, summary, endedBy);
     this.broadcastGoal();
+    return this.goal.achieved;
   }
 
   /**

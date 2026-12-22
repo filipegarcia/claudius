@@ -17,7 +17,7 @@
 import { findSlashCommand } from "./slash-commands";
 import { PROMPT_COLOR_NAMES, PROMPT_COLOR_RESET_WORDS } from "./prompt-colors";
 import { advisorOptions, hasFableModel } from "./advisor";
-import { findModelEntry } from "./model-id";
+import { findModelEntry, isRepickOfCurrentModel } from "./model-id";
 import { capEffortLevels, type EffortTier } from "./effort-flags";
 
 export const SLASH_ARG_COMMANDS = ["model", "effort", "advisor", "color"] as const;
@@ -207,7 +207,14 @@ function modelOptions(ctx: SlashArgContext): SlashArgOption[] {
   return (ctx.models ?? [])
     .filter((m) => typeof m.value === "string" && m.value)
     .map((m) => ({
-      value: m.value,
+      // CC 2.1.354 — "Fixed /model replacing a saved alias such as `opus[1m]`
+      // … when you pressed Enter on its row". An `opus[1m]` session checks
+      // the `opus` row; Enter on it re-submits the saved spelling instead of
+      // overwriting it with the plain alias (same rule as the ModelPicker).
+      value:
+        m === active && ctx.currentModel && isRepickOfCurrentModel(m.value, ctx.currentModel)
+          ? ctx.currentModel
+          : m.value,
       label: m.displayName || m.value,
       description: m.description || undefined,
       ...(m === active ? { current: true } : {}),

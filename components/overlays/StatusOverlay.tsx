@@ -234,7 +234,7 @@ export function StatusOverlay({
                     </span>
                   ))}
                   {memoryNotices.map((m) => (
-                    <span key={m.reason} data-testid="status-memory-limit" className="mt-1 block text-amber-300">
+                    <span key={m.reason} data-testid="status-memory-limit" className="mt-1 block text-[var(--muted)]">
                       {m.reason}
                     </span>
                   ))}

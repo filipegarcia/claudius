@@ -10,7 +10,7 @@
  * reply to the boot resume and checks the notice above the chat, in the full
  * chat chrome, and that it dismisses. The resume itself still goes ahead.
  *
- * Screenshot target: docs/cc-parity/2.1.354/open-elsewhere-notice.png
+ * Screenshot target: docs/cc-parity/2.1.355/open-elsewhere-notice.png
  */
 
 import { mkdirSync } from "node:fs";
@@ -19,7 +19,7 @@ import { test, expect, type Route } from "../helpers/test";
 import { activateClaudiusWorkspace } from "./helpers/workspace";
 import { assistantText, initEvent, mockChatBackend, userText } from "./helpers/mock-chat";
 
-const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.354");
+const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.355");
 mkdirSync(SHOTS_DIR, { recursive: true });
 
 const SID = "aaaaaaaa-bbbb-cccc-dddd-00000354e001";
@@ -61,9 +61,9 @@ test("resuming a conversation still open in a terminal shows a dismissible notic
 
   const notice = page.getByTestId("open-elsewhere-notice");
   await expect(notice).toBeVisible({ timeout: 15_000 });
-  await expect(notice).toContainText("This conversation is still open in a terminal (pid 48213).");
+  await expect(notice).toContainText("This conversation (billing webhook refactor) is still open in a terminal.");
   await expect(notice).toContainText("Claude in each copy won't see the other's turns");
-  await expect(notice).toContainText("billing webhook refactor");
+  await expect(notice).toHaveAttribute("title", "Open in process 48213");
   // The resume went ahead: the transcript is on screen.
   await expect(page.getByText("I split the handler into parse, verify and dispatch steps")).toBeVisible();
   expect(resumes.some((b) => b.resume === SID)).toBe(true);
