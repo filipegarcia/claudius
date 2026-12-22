@@ -393,8 +393,8 @@ function EventRow({
                         </span>
                       );
                     })()}
-                    {/* CC 2.1.353 — explicit fail-open; matters for mcp_tool,
-                        whose unset default can now block. */}
+                    {/* CC 2.1.353 — explicit fail-open chip. Since CC 2.1.354 an
+                        unset mcp_tool hook also goes ahead (after a retry). */}
                     {handlerContinuesOnFailure(h) && (
                       <span
                         data-testid="hook-onfailure-continue-badge"
@@ -455,9 +455,9 @@ function AddHookForm({
   const [once, setOnce] = useState(false);
   // CC 2.1.295 parity — fail-closed (`onFailure: "block"`); unchecked = key absent.
   const [blockOnFailure, setBlockOnFailure] = useState(false);
-  // CC 2.1.353 — an mcp_tool hook left without `onFailure` now blocks in some
-  // cases when its server's connection or session is lost, so the editor
-  // offers all three: unset (engine default), "continue" and "block".
+  // CC 2.1.353 added the three-way mcp_tool choice: unset (engine default),
+  // "continue" and "block". CC 2.1.354 made unset retry a dropped connection
+  // and then let the action go ahead; "block" is the fail-closed option.
   const [mcpOnFailure, setMcpOnFailure] = useState<"" | HookOnFailure>("");
   const effectiveOnFailure: HookOnFailure | undefined =
     type === "mcp_tool" ? mcpOnFailure || undefined : blockOnFailure ? "block" : undefined;
@@ -867,12 +867,13 @@ function AddHookForm({
               </select>
             </Field>
           )}
-          {/* CC 2.1.353 — unset no longer means "continue" for mcp_tool. */}
+          {/* CC 2.1.354 — unset retries a dropped connection, then lets the
+              action go ahead (2.1.353's "blocks in some cases" was reverted). */}
           {type === "mcp_tool" && !mcpOnFailure && (
             <p data-testid="hook-mcp-onfailure-default-note" className="text-[11px] text-[var(--muted)] sm:col-span-3">
-              Left unset, Claude Code blocks the action in some cases when this server&apos;s connection or
-              session is lost. Choose <code className="font-mono">continue</code> to let the action go ahead
-              whenever the call fails.
+              Left unset, Claude Code retries the call when this server restarts or its connection drops, so
+              the hook may run twice, then lets the action go ahead. Choose{" "}
+              <code className="font-mono">block</code> to stop the action if the retry fails.
             </p>
           )}
           {type === "mcp_tool" && mcpOnFailure === "block" && (

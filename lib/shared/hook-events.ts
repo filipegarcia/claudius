@@ -291,11 +291,12 @@ export function handlerSupportsOnFailure(type: HandlerType): type is "command" |
 }
 
 /**
- * CC 2.1.353 — "Changed `mcp_tool` hooks to block the action they guard in
- * some cases when their server's connection or session is lost; set
- * `"onFailure": "continue"` on the hook to let the action go ahead". For
- * `mcp_tool`, leaving `onFailure` out no longer means fail-open, so
- * `"continue"` is a value worth writing explicitly.
+ * Whether a saved handler is explicitly fail-open (`onFailure: "continue"`).
+ * CC 2.1.353 made an unset `mcp_tool` hook block in some cases when its
+ * server's connection was lost; CC 2.1.354 reverted that ("Changed `mcp_tool`
+ * hooks to retry, so they may run twice, instead of blocking"), so unset and
+ * `"continue"` now both let the action go ahead. The chip still marks the
+ * explicit choice.
  */
 export function handlerContinuesOnFailure(h: HookHandler): boolean {
   return handlerSupportsOnFailure(h.type) && "onFailure" in h && h.onFailure === "continue";
