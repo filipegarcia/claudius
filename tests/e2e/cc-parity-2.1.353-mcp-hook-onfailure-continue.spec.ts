@@ -3,10 +3,12 @@
  * some cases when their server's connection or session is lost; set
  * `"onFailure": "continue"` on the hook to let the action go ahead".
  *
- * Unset no longer means fail-open for `mcp_tool`, so the /hooks editor's
- * mcp_tool form trades its "onFailure: block" checkbox for an On failure
- * select (unset / continue / block), explains the new default while it's
- * unset, and the list shows an `onFailure=continue` chip.
+ * The /hooks editor's mcp_tool form trades its "onFailure: block" checkbox
+ * for an On failure select (unset / continue / block), explains the default
+ * while it's unset, and the list shows an `onFailure=continue` chip. CC
+ * 2.1.354 reverted the "unset blocks" change (unset retries, then goes
+ * ahead); the note's text follows that, see
+ * cc-parity-2.1.355-mcp-hook-retry-note.spec.ts.
  *
  * `/api/hooks` is mocked (POSTs are asserted and folded into the GET), so
  * nothing touches disk.
