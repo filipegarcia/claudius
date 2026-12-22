@@ -2,6 +2,7 @@ import { constants as fsConstants, promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { assertWithin } from "./safe-path";
+import { writeFileReplacing } from "./write-file-replacing";
 import { userClaudeDir } from "./claude-config-dir";
 import {
   decodePreview,
@@ -275,7 +276,7 @@ export async function writeScope(
     encoding = detected.encoding;
   }
   await fs.mkdir(dirname(path), { recursive: true });
-  await fs.writeFile(path, encodeText(content, encoding));
+  await writeFileReplacing(path, encodeText(content, encoding), { within: dirname(path) });
   return { path };
 }
 
