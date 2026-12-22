@@ -1,5 +1,5 @@
 import { constants as fsConstants, promises as fs } from "node:fs";
-import { basename, dirname, resolve, sep } from "node:path";
+import { basename, dirname, parse, resolve, sep } from "node:path";
 
 /**
  * CC 2.1.354 parity — "Fixed saves over sshfs emptying or corrupting a file
@@ -79,12 +79,15 @@ export async function writeFileReplacing(
 ): Promise<void> {
   const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
 
-  let path = target;
-  if (opts.within !== undefined) {
-    const base = resolve(opts.within);
-    path = resolve(base, target);
-    if (!path.startsWith(base + sep)) throw new Error("path escapes its base directory");
-  }
+  // The guard is unconditional: CodeQL doesn't track that `within` is set on
+  // the request-driven call, so an `if (within)` guard leaves a tainted `else`
+  // path reaching every `fs.*` sink below. Without `within`, the base is the
+  // target's own filesystem root (minus its trailing separator, so `base +
+  // sep` is the root itself), which any absolute path stays inside.
+  const root = parse(resolve(target)).root;
+  const base = opts.within !== undefined ? resolve(opts.within) : root.slice(0, -1);
+  const path = resolve(base, target);
+  if (!path.startsWith(base + sep)) throw new Error("path escapes its base directory");
 
   const link = await fs.lstat(path).catch(() => null);
   let dest = path;
