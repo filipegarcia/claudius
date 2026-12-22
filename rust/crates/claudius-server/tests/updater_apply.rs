@@ -32,9 +32,22 @@
 //! the steps whose recorded text quotes git's own error text compare their
 //! status only.
 //!
+//! The recorder's git exited 1 from a failed `git stash` (128 only where
+//! it died). Since 2.56.0 (`cmd_stash` in `builtin/stash.c`) only a
+//! conflict exits 1, and the other failures exit 128 too: an untracked
+//! file it can't restore ("already exists, no checkout"), a merge that
+//! would overwrite local changes. The TS's stash recovery (`stashPop`,
+//! `recoverUpdaterStashes`) keys on exit 1, so on such a git it takes its
+//! error path, and so does the port (recorded with git 2.56.1, the TS
+//! answers what the port answers there). On such a git the updater's git
+//! (`REAL_GIT`) is a shim that gives those failures the recorder's 1 back
+//! (a 128 with no `fatal:` line), so the recorded path is the one compared.
+//!
 //! `UPDATER_APPLY_ONLY=<text>` sends only the scenarios (a `begin` marker
 //! up to the next) with a request label containing `<text>`; the others'
 //! world ops still run, their recorded failures unchecked.
+//! `UPDATER_APPLY_GIT=<path>` replays with that git instead of the base
+//! `PATH`'s.
 #![cfg(unix)]
 
 mod common;
@@ -499,6 +512,52 @@ fn which(path: &str, cmd: &str) -> Option<String> {
     (out.status.success() && !found.is_empty()).then_some(found)
 }
 
+/// Whether `git` exits 128 from a `git stash` that fails without a
+/// conflict (git 2.56 and later), not the recorder's 1: asked of a `git
+/// stash apply` with no entries ("No stash entries found."), in a scratch
+/// repo at `dir` that is gone again after.
+fn stash_failure_exits_128(git: &str, dir: &str, env: &[(String, String)]) -> bool {
+    std::fs::create_dir(dir).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(git)
+            .args(args)
+            .current_dir(dir)
+            .env_clear()
+            .envs(env.iter().map(|(k, v)| (k, v)))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+    };
+    assert!(run(&["init", "-q"]).success());
+    let code = run(&["stash", "apply"]).code();
+    std::fs::remove_dir_all(dir).unwrap();
+    match code {
+        Some(128) => true,
+        Some(1) => false,
+        code => panic!("`git stash apply` with no entries exited {code:?}"),
+    }
+}
+
+/// A `git` that runs `git`, but gives a failed `git stash` without a
+/// `fatal:` line (die() prints one) the recorder's exit 1 for git 2.56's
+/// 128. Its stderr passes through, after the run.
+fn stash_exit_shim(git: &str) -> String {
+    assert!(!git.contains('\''), "{git}");
+    format!(
+        r#"#!/bin/sh
+case "$1" in stash) ;; *) exec '{git}' "$@" ;; esac
+err="$0.$$.err"
+'{git}' "$@" 2>"$err"
+rc=$?
+/bin/cat "$err" >&2
+if [ "$rc" -eq 128 ] && ! /usr/bin/grep -q '^fatal: ' "$err"; then rc=1; fi
+/bin/rm -f "$err"
+exit "$rc"
+"#
+    )
+}
+
 fn spawn(replay: &Replay, phase: &Value, fx: &Value) -> Server {
     let port = common::free_port();
     let install_root = phase["env"]["CLAUDIUS_INSTALL_ROOT"].as_str().unwrap();
@@ -576,7 +635,10 @@ fn updater_apply_replays_the_ts_golden() {
             .collect()
     };
     let base = [strs("sys"), strs("abs")].concat().join(":");
-    let real_git = which(&base, "git").expect("no git on the base PATH");
+    let real_git = std::env::var("UPDATER_APPLY_GIT")
+        .ok()
+        .or_else(|| which(&base, "git"))
+        .expect("no git on the base PATH");
     let version = String::from_utf8(
         Command::new(&real_git)
             .arg("--version")
@@ -594,7 +656,16 @@ fn updater_apply_replays_the_ts_golden() {
         .map(|(k, v)| (k.clone(), v.as_str().unwrap().replace("$ROOT", &root)))
         .collect();
     env.push(("PATH".into(), format!("{root}/xbin:{base}")));
-    env.push(("REAL_GIT".into(), real_git.clone()));
+    let updater_git = if stash_failure_exits_128(&real_git, &format!("{root}/stash-probe"), &env) {
+        use std::os::unix::fs::PermissionsExt;
+        let shim = format!("{root}/git-stash-exit-1");
+        std::fs::write(&shim, stash_exit_shim(&real_git)).unwrap();
+        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+        shim
+    } else {
+        real_git.clone()
+    };
+    env.push(("REAL_GIT".into(), updater_git));
     let mut replay = Replay {
         real_setsid: which(&base, "setsid").is_some(),
         real_bun: which(&base, "bun").is_some(),

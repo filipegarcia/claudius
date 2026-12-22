@@ -11,6 +11,10 @@
 //! in for the recorded one), with each verb run with the same argv (or not
 //! run), within the recorded time bounds. A case with `as` is a listed
 //! difference: the port must answer what TS answered for `as` instead.
+//! "No shebang" differs on Apple only (libuv's `posix_spawn` reports
+//! ENOEXEC there); on glibc Node's child calls `execvp`, which runs the
+//! file through `/bin/sh` as the port does, so there the `as` answer is
+//! Node's too.
 //! The two timeout groups run on their own servers, next to the rest.
 #![cfg(unix)]
 

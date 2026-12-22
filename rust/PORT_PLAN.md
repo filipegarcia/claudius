@@ -692,6 +692,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 
 ## Known gaps (parity debt)
 
+- The updater's stash recovery keys on `git stash`'s exit 1, as the TS's does, so on git >= 2.56 (which exits 128 for a failure that isn't a conflict) a false conflict isn't recovered in either backend (I44d; `tests/updater_apply.rs` shims git back to 1).
 Git console double-click selection stops at a visual line boundary. Chromium selects the whole word across wraps (U36c2y3a).
 
 **Native keyboard scrolling and clamped text (2026-12-20)**
@@ -1018,7 +1019,7 @@ Git console double-click selection stops at a visual line boundary. Chromium sel
   - Lines are read with `js::parse_line` (I17): a lone-surrogate escape is U+FFFD where the SDK keeps the lone surrogate (TS re-writes it as `\udXXX`, e.g. on SSE or in a `can_use_tool` reply's `updatedInput`; Rust writes U+FFFD's bytes). A number past f64 is `null` (SDK: ±Infinity), so a bare number line past f64 throws `... in null` where the SDK says `in Infinity`; a line nested past 127 levels is still dropped.
 - Finding and launching the binary matches the SDK (A09, `tests/binary_golden.rs`): `xZ`'s package lookup on 320 recorded cases, the not-found message, JS entries through `node` with `executableArgs`, and the launch-error wording on 17 recorded failures (R14z2b2: a missing cwd, or a cwd that is a file). Remaining gaps:
   - Port-only: `$CLAUDIUS_CLAUDE_BIN` and `claude` on `PATH` as fallbacks, and the `node_modules` walk starts from the session cwd, the process cwd and the executable's directory, not from an SDK install. On Windows the `PATH` fallback only looks for `claude.exe` (no `PATHEXT`; an npm `claude.cmd` shim can't be spawned without a shell anyway).
-  - A file the kernel can't execute (ENOEXEC, e.g. a script without a shebang) fails in Node with "spawn ENOEXEC", but std's `execvp` retries it through `/bin/sh`.
+  - On macOS a file the kernel can't execute (ENOEXEC, e.g. a script without a shebang) fails in Node with "spawn ENOEXEC" (libuv uses `posix_spawn` there), but std's `posix_spawnp` runs it through `/bin/sh`. On Linux it's the other way round: Node's libuv `execvp` runs it through `/bin/sh` and std reports ENOEXEC (I44e; `git::spawn_run_with` already matches Node, I44).
   - The interpreter for a JS entry defaults to `node`; the SDK picks `bun` when it runs under bun.
   - Windows launch errors only map not-found (ENOENT) and permission (EPERM); libuv's full Win32 table isn't ported. The EAGAIN/EMFILE/ENFILE wording isn't exercised by a recorded case.
   - Windows, Linux and Android builds are type-checked (clippy), not run.
@@ -1186,7 +1187,7 @@ Git console double-click selection stops at a visual line boundary. Chromium sel
   - Body nesting past 128 levels reads as malformed (D07's).
   - Deliberate, unreachable: remove checks each untracked path is inside the root before unlinking.
 - Docker containers (D23) matches the TS handler on 112 of 114 recorded cases (`claudius-server/tests/docker.rs`). Differences:
-  - A `docker` without a shebang runs through `/bin/sh` (std's `execvp` ENOEXEC fallback); Node's `spawn` throws `spawn ENOEXEC` synchronously, so TS answers `unknown` / `spawn ENOEXEC` without starting `stats`. Recorded.
+  - On macOS a `docker` without a shebang runs through `/bin/sh` (Apple's `posix_spawnp` ENOEXEC fallback; on Linux Node and the port both do, I44); Node's `spawn` throws `spawn ENOEXEC` synchronously, so TS answers `unknown` / `spawn ENOEXEC` without starting `stats`. Recorded.
   - An NDJSON line nested past 1000 levels is skipped; V8 parses it. Recorded.
   - Not recorded: a 4 MiB cut that falls inside a surrogate pair drops the high half JS keeps (only the overflowing stream's text, so only an `unknown` detail).
   - `docker` inherits the server's env; Next adds `NODE_ENV`, `__NEXT_*` and the `.env*` files.

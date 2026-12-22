@@ -30,7 +30,9 @@
 //! * `execFile`'s own argument checks (a NUL byte in an argument or the cwd)
 //!   throw before anything is spawned, with Node's message, and spawn errors
 //!   read `spawn git ENOENT` (`spawn ENOTDIR` for the errnos `spawn()`
-//!   throws itself).
+//!   throws itself). An executable without a shebang runs through
+//!   `/bin/sh`, as libuv's `execvp` runs it off Apple
+//!   ([`ENOEXEC_RUNS_EXECVP`]).
 //!
 //! The run happens on its own task, so a caller that goes away (a closed
 //! request) doesn't stop git, as in Node. [`crate::exec_file`] is
@@ -474,7 +476,7 @@ async fn spawn_run_with(
     if let Some(cwd) = cwd.filter(|c| !c.as_os_str().is_empty()) {
         cmd.current_dir(cwd);
     }
-    let mut child = cmd.spawn().map_err(|e| SpawnError {
+    let mut child = spawn_like_libuv(&mut cmd).map_err(|e| SpawnError {
         message: spawn_message(program, &e),
         code: claudius_agent::binary::node_error_code(&e),
     })?;
@@ -559,6 +561,37 @@ async fn spawn_run_with(
         message: e.to_string(),
         code: None,
     })
+}
+
+/// Where Node's spawn runs a file the kernel refuses with ENOEXEC (an
+/// executable script without a shebang) through `/bin/sh`. Its libuv forks
+/// and calls `execvp` on every Unix but Apple's (`uv__process_child_init` in
+/// `deps/uv/src/unix/process.c`), and glibc's `execvp` hands such a file to
+/// `/bin/sh` (`maybe_script_execute`, `posix/execvpe.c`). `std` spawns with
+/// `posix_spawnp`, which since glibc 2.15 reports the ENOEXEC instead. On
+/// Apple libuv uses `posix_spawn` and Node reports `spawn ENOEXEC`, where
+/// Apple's `posix_spawnp` runs the file through `/bin/sh` (a listed
+/// difference: `docker_golden`'s "no shebang").
+const ENOEXEC_RUNS_EXECVP: bool = cfg!(all(unix, not(target_vendor = "apple")));
+
+/// `cmd.spawn()`; after an ENOEXEC where libuv would have called `execvp`
+/// ([`ENOEXEC_RUNS_EXECVP`]), spawned again as a fork whose child calls
+/// `execvp` (a `pre_exec` hook keeps `std` off `posix_spawn`), so the libc
+/// treats the file as Node's child would.
+fn spawn_like_libuv(cmd: &mut tokio::process::Command) -> std::io::Result<tokio::process::Child> {
+    match cmd.spawn() {
+        #[cfg(unix)]
+        Err(e) if ENOEXEC_RUNS_EXECVP && e.raw_os_error() == Some(libc::ENOEXEC) => {
+            claudius_agent::prepare_fork();
+            // SAFETY: the hook does nothing in the child; it only makes the
+            // spawn a fork + `execvp`.
+            unsafe {
+                cmd.pre_exec(|| Ok(()));
+            }
+            cmd.spawn()
+        }
+        r => r,
+    }
 }
 
 /// `child.kill("SIGTERM")`.
@@ -2586,6 +2619,34 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(out.stdout, "587be6b4c3f93f93c489c0111bba5596147a26cb\n");
+    }
+
+    /// A script without a shebang runs through `/bin/sh` (its `$0` the
+    /// path), as Node's child runs it off Apple: on glibc `std`'s
+    /// `posix_spawnp` reports ENOEXEC, and the retry's `execvp` falls back.
+    /// On Apple `posix_spawnp` falls back itself (Node reports `spawn
+    /// ENOEXEC` there: a listed difference).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_script_without_a_shebang_runs_through_sh() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("no-shebang");
+        std::fs::write(&script, "printf '%s|' \"$0\" \"$@\"\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let script = script.to_str().unwrap();
+        let out = run(
+            script,
+            &["a b", "c"],
+            None,
+            None,
+            Duration::from_secs(5),
+            MAX_BUFFER,
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.stdout, format!("{script}|a b|c|"));
+        assert_eq!(out.exit, Exit::Code(0));
     }
 
     #[cfg(unix)]
