@@ -276,7 +276,7 @@ export async function writeScope(
     encoding = detected.encoding;
   }
   await fs.mkdir(dirname(path), { recursive: true });
-  await writeFileReplacing(path, encodeText(content, encoding));
+  await writeFileReplacing(path, encodeText(content, encoding), { within: dirname(path) });
   return { path };
 }
 

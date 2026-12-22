@@ -114,7 +114,7 @@ export async function writeAgent(
     throw new Error("path escapes base directory");
   }
   await fs.mkdir(dirname(p), { recursive: true });
-  await writeFileReplacing(p, raw);
+  await writeFileReplacing(p, raw, { within: baseDir });
 }
 
 export async function deleteAgent(scope: AgentScope, projectCwd: string, name: string): Promise<boolean> {

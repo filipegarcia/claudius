@@ -394,7 +394,7 @@ export async function patchMemoryFile(
     `---\n\n` +
     next.body;
   try {
-    await writeFileReplacing(target, encodeText(content, encoding));
+    await writeFileReplacing(target, encodeText(content, encoding), { within: autoMemoryDir(projectCwd) });
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     return { ok: false, status: 500, error: e.message };
@@ -463,7 +463,7 @@ async function replaceMemoryIndexLine(
     }
   }
   if (!touched) return;
-  await writeFileReplacing(indexPath, encodeText(lines.join("\n"), read.encoding));
+  await writeFileReplacing(indexPath, encodeText(lines.join("\n"), read.encoding), { within: autoMemoryDir(projectCwd) });
 }
 
 /**
@@ -498,7 +498,7 @@ async function removeMemoryIndexLine(projectCwd: string, filename: string): Prom
   const lines = read.text.split("\n");
   const filtered = lines.filter((l) => !l.includes(marker));
   if (filtered.length === lines.length) return;
-  await writeFileReplacing(indexPath, encodeText(filtered.join("\n"), read.encoding));
+  await writeFileReplacing(indexPath, encodeText(filtered.join("\n"), read.encoding), { within: autoMemoryDir(projectCwd) });
 }
 
 /**
@@ -690,6 +690,6 @@ export async function appendMemoryIndex(
       error: `MEMORY.md index would exceed its ${MEMORY_INDEX_READ_LIMIT_BYTES}-byte read limit — trim older entries before adding more`,
     };
   }
-  await writeFileReplacing(indexPath, encodeText(next, encoding));
+  await writeFileReplacing(indexPath, encodeText(next, encoding), { within: dir });
   return { ok: true };
 }

@@ -32,9 +32,9 @@ import { basename, dirname, resolve, sep } from "node:path";
  *   to work. Same for a rename refused by a lock (Windows EPERM/EBUSY/EACCES).
  *   These fallbacks lose the keep-the-old-file guarantee, so they're logged.
  *
- * Path safety (CLAUDE.md "Path safety and CodeQL"): a caller whose path came
- * from a request passes `within`, its base directory. The `resolve` +
- * `startsWith(base + sep)` guard then runs inline here, in the same function
+ * Path safety (CLAUDE.md "Path safety and CodeQL"): every caller passes
+ * `within`, the directory its file belongs in. The `resolve` +
+ * `startsWith(base + sep)` guard always runs inline here, in the same function
  * as the `fs.*` sinks, since CodeQL's sanitizer doesn't follow a check made in
  * the caller across the call. The temp path gets its own inline guard.
  */
@@ -69,22 +69,19 @@ function warnInPlace(path: string, why: string): void {
 
 /**
  * Replace `target`'s content with `data`, keeping the old file if the new
- * content can't be fully stored. Strings are written as UTF-8. With
- * `within`, a `target` that resolves outside that directory is refused.
+ * content can't be fully stored. Strings are written as UTF-8. A `target`
+ * that resolves outside `within` is refused.
  */
 export async function writeFileReplacing(
   target: string,
   data: string | Uint8Array,
-  opts: { within?: string } = {},
+  opts: { within: string },
 ): Promise<void> {
   const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
 
-  let path = target;
-  if (opts.within !== undefined) {
-    const base = resolve(opts.within);
-    path = resolve(base, target);
-    if (!path.startsWith(base + sep)) throw new Error("path escapes its base directory");
-  }
+  const base = resolve(opts.within);
+  const path = resolve(base, target);
+  if (!path.startsWith(base + sep)) throw new Error("path escapes its base directory");
 
   const link = await fs.lstat(path).catch(() => null);
   let dest = path;

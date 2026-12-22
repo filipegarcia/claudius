@@ -175,7 +175,7 @@ export async function writeSkill(
     }
   }
   await fs.mkdir(dirname(p), { recursive: true });
-  await writeFileReplacing(p, raw);
+  await writeFileReplacing(p, raw, { within: skillsDir(scope, projectCwd) });
 }
 
 /**

@@ -39,6 +39,9 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/** Save a path under the test's temp folder. */
+const save = (path: string, data: string | Uint8Array) => writeFileReplacing(path, data, { within: dir });
+
 /** Files in `dir` other than the ones the test made: leftover temp files. */
 const strays = (keep: string[]) => readdirSync(dir).filter((n) => !keep.includes(n));
 
@@ -58,9 +61,9 @@ function failNextTempWrite(code: string, partial: string) {
 describe("writeFileReplacing", () => {
   test("creates a new file and replaces an existing one, leaving no temp file", async () => {
     const p = join(dir, "notes.md");
-    await writeFileReplacing(p, "first");
+    await save(p, "first");
     expect(readFileSync(p, "utf8")).toBe("first");
-    await writeFileReplacing(p, new TextEncoder().encode("second"));
+    await save(p, new TextEncoder().encode("second"));
     expect(readFileSync(p, "utf8")).toBe("second");
     expect(strays(["notes.md"])).toEqual([]);
   });
@@ -69,7 +72,7 @@ describe("writeFileReplacing", () => {
     const p = join(dir, "CLAUDE.md");
     writeFileSync(p, "the old, complete content\n");
     failNextTempWrite("ENOSPC", "the new con");
-    await expect(writeFileReplacing(p, "the new content, which never fully lands\n")).rejects.toMatchObject({
+    await expect(save(p, "the new content, which never fully lands\n")).rejects.toMatchObject({
       code: "ENOSPC",
     });
     expect(readFileSync(p, "utf8")).toBe("the old, complete content\n");
@@ -86,7 +89,7 @@ describe("writeFileReplacing", () => {
       vi.spyOn(handle, "stat").mockImplementationOnce((async () => ({ ...(await realStat()), size: 2 })) as never);
       return handle;
     });
-    const err = await writeFileReplacing(p, "brand new").catch((e: unknown) => e);
+    const err = await save(p, "brand new").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ShortWriteError);
     expect((err as Error).message).toMatch(/stored 2 of 9 bytes\. The old file was kept\./);
     expect(readFileSync(p, "utf8")).toBe("old");
@@ -97,7 +100,7 @@ describe("writeFileReplacing", () => {
     const p = join(dir, "run.sh");
     writeFileSync(p, "#!/bin/sh\necho old\n");
     chmodSync(p, 0o750);
-    await writeFileReplacing(p, "#!/bin/sh\necho new\n");
+    await save(p, "#!/bin/sh\necho new\n");
     expect(statSync(p).mode & 0o777).toBe(0o750);
     expect(readFileSync(p, "utf8")).toContain("echo new");
   });
@@ -107,7 +110,7 @@ describe("writeFileReplacing", () => {
     const link = join(dir, "CLAUDE.md");
     writeFileSync(real, "old rules\n");
     symlinkSync("AGENTS.md", link);
-    await writeFileReplacing(link, "new rules\n");
+    await save(link, "new rules\n");
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
     expect(readFileSync(real, "utf8")).toBe("new rules\n");
     expect(strays(["AGENTS.md", "CLAUDE.md"])).toEqual([]);
@@ -116,7 +119,7 @@ describe("writeFileReplacing", () => {
   test("a dangling link is written through, creating its target", async () => {
     const link = join(dir, "memo.md");
     symlinkSync("target.md", link);
-    await writeFileReplacing(link, "made\n");
+    await save(link, "made\n");
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
     expect(readFileSync(join(dir, "target.md"), "utf8")).toBe("made\n");
   });
@@ -126,7 +129,7 @@ describe("writeFileReplacing", () => {
     const b = join(dir, "b.md");
     writeFileSync(a, "old");
     linkSync(a, b);
-    await writeFileReplacing(a, "new");
+    await save(a, "new");
     expect(readFileSync(b, "utf8")).toBe("new");
   });
 
@@ -144,7 +147,7 @@ describe("writeFileReplacing", () => {
     writeFileSync(p, "old");
     vi.spyOn(fsp, "rename").mockRejectedValueOnce(Object.assign(new Error("EBUSY"), { code: "EBUSY" }));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await writeFileReplacing(p, "new");
+    await save(p, "new");
     expect(readFileSync(p, "utf8")).toBe("new");
     expect(strays(["locked-by-av.md"])).toEqual([]);
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/rename was refused \(EBUSY\).*in place/));
@@ -154,7 +157,7 @@ describe("writeFileReplacing", () => {
     const p = join(dir, "race.md");
     writeFileSync(p, "seed");
     const versions = Array.from({ length: 8 }, (_, i) => `version ${i} `.repeat(2_000));
-    await Promise.all(versions.map((v) => writeFileReplacing(p, v)));
+    await Promise.all(versions.map((v) => save(p, v)));
     expect(versions).toContain(readFileSync(p, "utf8"));
     expect(strays(["race.md"])).toEqual([]);
   });
@@ -163,7 +166,7 @@ describe("writeFileReplacing", () => {
     const p = join(dir, "locked.md");
     writeFileSync(p, "keep me");
     chmodSync(p, 0o444);
-    await expect(writeFileReplacing(p, "overwrite")).rejects.toMatchObject({ code: "EACCES" });
+    await expect(save(p, "overwrite")).rejects.toMatchObject({ code: "EACCES" });
     expect(readFileSync(p, "utf8")).toBe("keep me");
   });
 
@@ -174,7 +177,7 @@ describe("writeFileReplacing", () => {
     writeFileSync(p, "old index");
     chmodSync(sub, 0o555);
     try {
-      await writeFileReplacing(p, "new index");
+      await save(p, "new index");
       expect(readFileSync(p, "utf8")).toBe("new index");
       expect(readdirSync(sub)).toEqual(["MEMORY.md"]);
     } finally {

@@ -185,7 +185,7 @@ export async function writeRule(
     const detected = detectTextEncoding(existing);
     if (!detected.editable) return { ok: false, status: 409, error: detected.reason };
     try {
-      await writeFileReplacing(target, encodeText(body, detected.encoding));
+      await writeFileReplacing(target, encodeText(body, detected.encoding), { within: base });
     } catch (err) {
       return { ok: false, status: 500, error: (err as Error).message };
     }
