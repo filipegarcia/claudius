@@ -5,6 +5,7 @@ import { visualizeHiddenNameUnicode } from "@/lib/shared/invisible-unicode";
 import { ENGINE_NAME_RULE_MESSAGE, isEngineOfferableName } from "@/lib/shared/skill-names";
 import { parseFrontmatter } from "./agents";
 import { assertWithin } from "./safe-path";
+import { writeFileReplacing } from "./write-file-replacing";
 
 /**
  * Skills surface.
@@ -174,7 +175,7 @@ export async function writeSkill(
     }
   }
   await fs.mkdir(dirname(p), { recursive: true });
-  await fs.writeFile(p, raw, "utf8");
+  await writeFileReplacing(p, raw);
 }
 
 /**

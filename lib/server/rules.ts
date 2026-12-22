@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { userClaudeDir } from "./claude-config-dir";
 import { assertAbsoluteUserPath, PathInjectionError } from "./safe-path";
+import { writeFileReplacing } from "./write-file-replacing";
 import { decodePreview, decodeText, detectTextEncoding, encodeText } from "@/lib/shared/text-encoding";
 
 /**
@@ -184,7 +185,7 @@ export async function writeRule(
     const detected = detectTextEncoding(existing);
     if (!detected.editable) return { ok: false, status: 409, error: detected.reason };
     try {
-      await fs.writeFile(target, encodeText(body, detected.encoding));
+      await writeFileReplacing(target, encodeText(body, detected.encoding));
     } catch (err) {
       return { ok: false, status: 500, error: (err as Error).message };
     }
