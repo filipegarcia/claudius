@@ -1,0 +1,50 @@
+[
+  {
+    "text": "->",
+    "width": 101,
+    "whiteSpace": "pre-wrap",
+    "end": 1
+  },
+  {
+    "text": "x->x",
+    "width": 110,
+    "whiteSpace": "pre-wrap",
+    "end": 2
+  },
+  {
+    "text": "1->1",
+    "width": 108,
+    "whiteSpace": "pre-wrap",
+    "end": 2
+  },
+  {
+    "text": "(->)",
+    "width": 106,
+    "whiteSpace": "pre-wrap",
+    "end": 2
+  },
+  {
+    "text": "->",
+    "width": 101,
+    "whiteSpace": "normal",
+    "end": 1
+  },
+  {
+    "text": "x->",
+    "width": 110,
+    "whiteSpace": "normal",
+    "end": 2
+  },
+  {
+    "text": "error[E0308]: mismatched types --> crates/claudius-chat/src/view.rs:3190:17",
+    "width": 314,
+    "whiteSpace": "pre-wrap",
+    "end": 32
+  },
+  {
+    "text": "error[E0308]: mismatched types --> crates/claudius-chat/src/view.rs:3190:17",
+    "width": 322,
+    "whiteSpace": "pre-wrap",
+    "end": 33
+  }
+]

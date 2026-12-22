@@ -37,7 +37,6 @@ use gpui_kit::{
     StrikethroughStyle, Styled as _, StyledImage as _, StyledText, TextAlign, TextLayout, TextRun,
     UnderlineStyle, Window, WrappedLineLayout, div, img, px, relative, rgb,
 };
-use icu_segmenter::LineSegmenter;
 
 use super::preview_scroll::ExtentProbe;
 use super::preview_select::{Group, SelectDoc};
@@ -1597,7 +1596,7 @@ fn pre_wrap_para(p: &Para, wrap: f32, window: &Window) -> Option<Vec<VisualLine>
     any_hanging.then_some(lines)
 }
 
-/// Breaks one hard line `text` at `wrap` px using UAX #14 opportunities with
+/// Breaks one hard line `text` at `wrap` px using Chromium's break rules with
 /// trailing spaces hanging (not counted against `wrap`). Each entry is
 /// `(byte_range, ink_fits, trailing_space_hangs)`.
 fn wrap_line_hanging(
@@ -1616,8 +1615,7 @@ fn wrap_line_hanging(
         let hanging = nowrap && (x(to) - x(from)) > wrap;
         out.push((from..to, nowrap, hanging));
     };
-    let segmenter = LineSegmenter::new_for_non_complex_scripts(Default::default());
-    for b in segmenter.segment_str(text).filter(|&b| b > 0) {
+    for b in claudius_gpui_theme::clamp::break_opportunities(text) {
         if ink_width(start, b) <= wrap {
             fits = Some(b);
             continue;
@@ -3558,6 +3556,20 @@ mod tests {
         assert_eq!(
             sym_2x.style().inset.top,
             Some(Length::Definite(px(7.0).into()))
+        );
+    }
+
+    #[test]
+    fn wrap_line_hanging_keeps_ascii_paths_together() {
+        // At five columns "go a/" would fit, but Blink keeps "a/bcd"
+        // together. Its trailing space hangs on the second line.
+        assert_eq!(
+            wrap_line_hanging("go a/bcd now", 5.0, |i| i as f32),
+            [
+                (0..3, true, false),
+                (3..9, true, true),
+                (9..12, true, false)
+            ]
         );
     }
 

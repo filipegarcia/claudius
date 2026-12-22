@@ -2007,7 +2007,21 @@ impl SettingsScreen {
                     .bg(c.panel_2)
                     .font_family(claudius_gpui_theme::fonts::MONO)
                     .text_size(px(11.))
-                    .child(SharedString::from(shown)),
+                    .id("settings-plugins-json")
+                    .overflow_x_scroll()
+                    .restrict_scroll_to_axis()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .whitespace_nowrap()
+                    .child(
+                        div()
+                            .flex_none()
+                            .debug_selector(|| "settings-plugins-text".into())
+                            .child(SharedString::from(shown)),
+                    )
+                    .a11y()
+                    .keyboard_scroll(c.accent),
             )
             .child(flag_row(
                 scope,
@@ -2940,7 +2954,8 @@ impl SettingsScreen {
             preview.w(px(col_shown * 16.0))
         };
         let preview = preview
-            .max_w_full()
+            .flex_none()
+            .mx_auto()
             .p(px(12.))
             .rounded(px(6.))
             .border_1()
@@ -2999,7 +3014,15 @@ impl SettingsScreen {
                     .text_color(c.muted)
                     .child(tracked("LIVE PREVIEW", TRACKING_WIDE)),
             )
-            .child(preview)
+            .child(div()
+                .id("settings-preview-pane")
+                .overflow_x_scroll()
+                .restrict_scroll_to_axis()
+                .flex()
+                .flex_col()
+                .child(preview)
+                .a11y()
+                .keyboard_scroll(c.accent))
     }
 
     /// The React page's "Previews": one switch, stored in the app.

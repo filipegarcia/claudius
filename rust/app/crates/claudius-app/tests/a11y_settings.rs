@@ -1529,3 +1529,45 @@ fn goal_spec_settings_shows_a_dismissed_prompt_unchecked_and_restores_it() {
     );
     assert_eq!(stored(&mut ui), Some("1".into()), "the prompt is hidden");
 }
+
+#[test]
+fn settings_horizontal_scrollers_require_overflow() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(json!({"enabledPlugins":{"short":true}})));
+    assert!(!ui.find("settings-plugins-json").focusable());
+    ui.click("chat-size-full");
+    assert!(!ui.find("settings-preview-pane").focusable());
+    let mut second = self::app();
+    let mut ui = open(
+        &mut second,
+        fixture(json!({"enabledPlugins":{("plugin".repeat(100)):true}})),
+    );
+    ui.cx.simulate_resize(size(px(880.), px(9000.)));
+    ui.settle();
+    for (pane, content) in [
+        ("settings-plugins-json", "settings-plugins-text"),
+        ("settings-preview-pane", "settings-chat-size-preview"),
+    ] {
+        ui.query(if pane == "settings-plugins-json" {
+            "syncClaudeAiPlugins"
+        } else {
+            "Chat size"
+        });
+        assert!(ui.find(pane).focusable(), "{pane}");
+        let before = ui.cx.debug_bounds(content).unwrap();
+        ui.cx.update(|window, cx| window.blur(cx));
+        for _ in 0..20 {
+            ui.cx.update(|window, cx| window.focus_prev(cx));
+            ui.settle();
+            ui.keys("right");
+            if ui.cx.debug_bounds(content).unwrap().origin.x != before.origin.x {
+                break;
+            }
+        }
+        assert_eq!(
+            ui.cx.debug_bounds(content).unwrap().origin.x,
+            before.origin.x - px(40.),
+            "{pane}"
+        );
+    }
+}

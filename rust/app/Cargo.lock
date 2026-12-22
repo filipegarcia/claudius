@@ -1755,7 +1755,6 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-apple",
  "html5ever",
- "icu_segmenter",
  "image",
  "markup5ever_rcdom",
  "resvg 0.46.0",

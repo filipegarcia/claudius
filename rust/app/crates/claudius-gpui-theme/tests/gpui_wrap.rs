@@ -598,3 +598,36 @@ fn a_url_wraps_only_where_blink_breaks() {
     assert_eq!(clamp_lines(&mut probe, text, width), want, "the clamp's");
     assert_eq!(open(text, width).wrapped(), want);
 }
+
+/// U36c2k1a: Chromium in Geist Sans (scripts/geist-arrows-golden.mjs),
+/// at fixed widths independent of the unwrapped glyph's caret positions.
+/// These opportunities exist even though CoreText shaped one arrow.
+/// U36c2k1b should replace the observed GPUI offsets with the golden ones.
+#[test]
+fn geist_arrow_breaks_inside_shaped_clusters() {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/geist_arrows.json")).unwrap();
+    let mut ui = window();
+    assert_eq!(cases.len(), 8);
+    for case in &cases {
+        let text = case["text"].as_str().unwrap();
+        let end = case["end"].as_u64().unwrap() as usize;
+        assert_eq!(clamp_s(text, &[end]), [end]);
+        let width = case["width"].as_f64().unwrap() as f32;
+        let got = ui.cx.update(|window, _| {
+            let full = SharedString::from(format!("{LEAD}{text}"));
+            let lines = window
+                .text_system()
+                .shape_text(
+                    full.clone(),
+                    px(SIZE),
+                    &runs(&sans(), full.len()),
+                    Some(px(width)),
+                    None,
+                )
+                .unwrap();
+            first_wrap(&lines[0]).map(|b| b - LEAD.len())
+        });
+        assert_ne!(got, Some(end), "{case}");
+    }
+}

@@ -1,5 +1,7 @@
 # Native UI parity: the Playwright specs against the native app
 
+U22k2d1k1, U36c2k1a and U36c2k3 (2026-12-21) cover Settings horizontal scrolling, Geist arrow break measurements and prompt HTML wrapping. Native tests exercise keyboard movement on overflow and a path followed by a hanging space. The eight Chromium arrow breaks still need GPUI reshaping (U36c2k1b). Five Rust Chromium checks passed in `sdk-update-0.3.246-sync-claude-ai-plugins`, `cc-parity-2.1.350-chat-size-full`, `cc-parity-2.1.300-plan-chat-size` and `ask-rail-preview`. These cover the corresponding settings and prompt surfaces. The separate Geist recorder measures the breaks.
+
 U22k2d1j–k (2026-12-21) cover keyboard scrolling in DM threads and session details. Native tests check the DM thread with plain messages, links and Load older, Raw mode before and after overflow, and an expanded tool input. The three Rust Chromium checks in `community-new-dm-tab` and `cc-parity-2.1.238-transcript-viewer-markdown` passed. They cover the New DM dialog and transcript markdown. The native tests verify scroller focus and movement.
 
 U22k2d1g–i (2026-12-21) add keyboard scrolling to Git diff rows and console output, Schedule run details and Doctor reports. Native accessibility tests exercise overflow, keyboard movement and nested controls. All ten Rust Chromium checks passed in `git-file-window`, `cc-parity-2.1.302-schedule-runs` and `cc-parity-2.1.352-doctor-warnings`. Those specs cover the corresponding pages. The native tests check keyboard scrolling.
