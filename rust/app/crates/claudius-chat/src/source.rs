@@ -299,6 +299,16 @@ pub trait TranscriptSource: Send + Sync + 'static {
         let _ = session_id;
         None
     }
+
+    /// The new-session splash's `GET /api/splash-examples`
+    /// (`useSplashExamples`, T07b2d; [`crate::splash::examples_request`])
+    /// over the session's transport. `None` (the default): the source asks
+    /// no server, and the splash keeps the built-in chips and no name, as
+    /// the hook's `catch` does. A separate call from [`Self::fetch`], so a
+    /// source whose requests a test answers in order doesn't see it.
+    fn splash_examples(&self) -> Option<oneshot::Receiver<FetchOutcome>> {
+        None
+    }
 }
 
 /// The error a request gets from a source with no transport (`fetch`'s

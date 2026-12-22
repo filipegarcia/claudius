@@ -244,6 +244,11 @@ impl TranscriptSource for LiveTranscripts {
         Some(chat.fetch(req))
     }
 
+    /// The splash's `GET /api/splash-examples` (T07b2d), as [`Self::fetch`].
+    fn splash_examples(&self) -> Option<oneshot::Receiver<FetchOutcome>> {
+        self.fetch(claudius_chat::splash::examples_request())
+    }
+
     /// Pages older history on the mounted live chat (`loadOlder()`, U10b2a).
     /// Resolves once the in-flight or newly started page load settles.
     fn load_older(&self, session_id: &str) -> Option<oneshot::Receiver<()>> {

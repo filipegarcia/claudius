@@ -17,6 +17,7 @@
 //! - [`tips`] and [`spinner`]: the working row's rotating tip and retry
 //!   line (U27); [`message_actions`]: a prompt's Copy, Restore files and
 //!   Rewind here.
+//! - [`splash`]: the new-session splash's chips and greeting (T07b2d).
 pub mod cards;
 pub mod clock;
 pub mod find_highlight;
@@ -32,6 +33,7 @@ pub mod rows;
 pub mod script;
 pub mod source;
 pub mod spinner;
+pub mod splash;
 pub mod text;
 pub mod text_a11y;
 pub mod tips;

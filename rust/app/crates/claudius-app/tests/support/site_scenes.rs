@@ -186,6 +186,15 @@ fn steady_tips(shell: &mut Shell, cx: &mut Context<Shell>) {
 /// 14s").
 pub const STATUS_NOW: f64 = T0 + 18_000.;
 
+/// The splash's greeting rotates with the clock (`greeting.ts`, cosmetic);
+/// the shot's clock is the logs' start, so every run greets alike.
+fn steady_greeting(shell: &mut Shell, cx: &mut Context<Shell>) {
+    steady_tips(shell, cx);
+    if let Some(view) = shell.chat_tab().and_then(|tab| shell.chat_view(&tab)) {
+        view.update(cx, |v, cx| v.set_now(T0, cx));
+    }
+}
+
 /// Every shot, in the spec's order ("site screenshots — static routes",
 /// then "— community").
 pub fn scenes() -> Vec<Scene> {
@@ -233,8 +242,12 @@ pub fn scenes() -> Vec<Scene> {
         },
         // ---- the chat shots (T07b2), chat-screenshots.spec.ts's order,
         // then focus-mode.spec.ts's and goal-showcase.spec.ts's.
-        // "chat — empty surface": a fresh session, nothing sent.
-        chat_shot("chat", chat_empty, "splash"),
+        // "chat — empty surface": a fresh session, nothing sent: the
+        // splash's mark, greeting (at the logs' clock) and chips.
+        Scene {
+            act: steady_greeting,
+            ..chat_shot("chat", chat_empty, "splash-examples")
+        },
         // "chat — todos banner": the follow-up turn done, the banner at
         // 1/3 over it.
         chat_shot("todos", chat_todos, "todos-banner-list"),

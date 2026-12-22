@@ -31,6 +31,7 @@ mod peer_view;
 mod pill_view;
 pub mod pre_wrap;
 mod prompt_actions;
+mod splash_view;
 mod working_view;
 
 pub use block_a11y::{Pushed, link_click, link_menu};
@@ -431,7 +432,8 @@ pub type PillActionHandler = Box<dyn Fn(&PillAction, &mut Window, &mut App)>;
 /// `ChatSurface`'s callbacks the native rows call out to.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RowAction {
-    /// A tip's command, with its slash: `onRunCommand` (`handleSend`).
+    /// A tip's command, with its slash: `onRunCommand` (`handleSend`); or
+    /// a splash chip's prompt: `onPickExample` (`handleSend` too).
     RunCommand(String),
     /// × on a tip: `useTipDismissals().dismiss(id)`.
     DismissTip(String),
@@ -607,6 +609,8 @@ pub struct TranscriptView {
     pending_ask: bool,
     /// Task card awaiting prepaint bounds so it can be centered (U28a1).
     pending_center: Option<PendingCenter>,
+    /// The new-session splash's chips and greeting (T07b2d).
+    splash: splash_view::Splash,
     _listen: Task<()>,
     _escape: Subscription,
 }
@@ -716,6 +720,7 @@ impl TranscriptView {
             center_gen: 0,
             pending_ask: false,
             pending_center: None,
+            splash: Default::default(),
             _listen: listen,
             _escape: escape,
         };
@@ -4033,7 +4038,10 @@ impl TranscriptView {
         }
     }
 
-    fn placeholder(&mut self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn placeholder(&mut self, c: &Colors, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.transcript.placeholder != Placeholder::Splash {
+            self.splash_gone();
+        }
         let pills: Vec<SystemRow> = self
             .transcript
             .rows
@@ -4072,27 +4080,7 @@ impl TranscriptView {
                 .child("Catching up…")
                 .a11y_live(Live::Polite)
                 .into_any_element(),
-            _ => div()
-                .debug_selector(|| "splash".into())
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .text_size(px(30.))
-                        .line_height(px(36.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(h(c.foreground))
-                        .child("What are we building?"),
-                )
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .text_color(h(c.muted))
-                        .child("Start a conversation in the composer."),
-                )
-                .into_any_element(),
+            _ => self.splash_head(c, window, cx),
         };
         let mut col = div()
             .flex()
@@ -4288,8 +4276,9 @@ impl Render for TranscriptView {
             .text_color(h(c.foreground));
         if self.transcript.placeholder != Placeholder::List {
             self.md.evict();
-            return root.child(self.placeholder(&c, cx)).a11y();
+            return root.child(self.placeholder(&c, window, cx)).a11y();
         }
+        self.splash_gone();
         let show_jump =
             !self.list.is_following_tail() && self.list.is_scrolled_to_end() != Some(true);
         let list_el = list(self.list.clone(), cx.processor(Self::render_row))
