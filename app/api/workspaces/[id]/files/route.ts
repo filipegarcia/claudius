@@ -393,8 +393,9 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
     await fs.mkdir(resolve(dest, ".."), { recursive: true });
     // Temp file + rename (CC 2.1.354): a write the disk or a network mount
     // can't complete fails the save and keeps the old file, instead of
-    // leaving it truncated.
-    await writeFileReplacing(dest, encodeText(body, encoding));
+    // leaving it truncated. `within: base` repeats the guard above inline at
+    // the helper's own fs calls.
+    await writeFileReplacing(dest, encodeText(body, encoding), { within: base });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : String(err) },

@@ -9,9 +9,13 @@ import { basename, dirname, resolve, sep } from "node:path";
  * `fs.writeFile(target, …)` truncates `target` before it writes. If the write
  * then fails (sshfs reporting the server's ENOSPC/EDQUOT/EIO late, a full
  * disk, a dropped mount), the user is left with an empty or partial file and
- * the old content is gone. This writes a sibling temp file, checks it holds
- * every byte, and only then renames it over `target`. On any failure before
- * the rename the temp file is removed and `target` is untouched.
+ * the old content is gone. This writes a sibling temp file, fsyncs and closes
+ * it (a network file system reports a failed store on either), and only then
+ * renames it over `target`. On any failure before the rename the temp file
+ * is removed and `target` is untouched. The stored-size check before the
+ * rename is a sanity check on top of that: on some network mounts an open
+ * file's size is the client's cached view, so it can't prove the server
+ * stored every byte.
  *
  * Kept the way the in-place write behaved:
  * - **Mode.** The replaced file's permission bits are copied to the temp file,
@@ -26,10 +30,13 @@ import { basename, dirname, resolve, sep } from "node:path";
  *   file (EACCES/EPERM/EROFS) while the file itself may still be writable, the
  *   save falls back to the in-place write instead of failing a save that used
  *   to work. Same for a rename refused by a lock (Windows EPERM/EBUSY/EACCES).
+ *   These fallbacks lose the keep-the-old-file guarantee, so they're logged.
  *
- * Callers keep their own path checks (CLAUDE.md "Path safety"): the
- * `resolve` + `startsWith` guard stays inline in the caller, right above this
- * call. The temp path here gets its own inline guard.
+ * Path safety (CLAUDE.md "Path safety and CodeQL"): a caller whose path came
+ * from a request passes `within`, its base directory. The `resolve` +
+ * `startsWith(base + sep)` guard then runs inline here, in the same function
+ * as the `fs.*` sinks, since CodeQL's sanitizer doesn't follow a check made in
+ * the caller across the call. The temp path gets its own inline guard.
  */
 
 let tempSeq = 0;
@@ -56,22 +63,38 @@ function errCode(err: unknown): string | undefined {
   return (err as NodeJS.ErrnoException | null)?.code;
 }
 
+function warnInPlace(path: string, why: string): void {
+  console.warn(`[save] ${basename(path)}: ${why}; wrote it in place, so a failed write could leave it partial`);
+}
+
 /**
  * Replace `target`'s content with `data`, keeping the old file if the new
- * content can't be fully stored. Strings are written as UTF-8.
+ * content can't be fully stored. Strings are written as UTF-8. With
+ * `within`, a `target` that resolves outside that directory is refused.
  */
-export async function writeFileReplacing(target: string, data: string | Uint8Array): Promise<void> {
+export async function writeFileReplacing(
+  target: string,
+  data: string | Uint8Array,
+  opts: { within?: string } = {},
+): Promise<void> {
   const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
 
-  const link = await fs.lstat(target).catch(() => null);
-  let dest = target;
+  let path = target;
+  if (opts.within !== undefined) {
+    const base = resolve(opts.within);
+    path = resolve(base, target);
+    if (!path.startsWith(base + sep)) throw new Error("path escapes its base directory");
+  }
+
+  const link = await fs.lstat(path).catch(() => null);
+  let dest = path;
   if (link?.isSymbolicLink()) {
-    const real = await fs.realpath(target).catch(() => null);
+    const real = await fs.realpath(path).catch(() => null);
     // Dangling link: write through it, which creates the file it names.
-    if (!real) return fs.writeFile(target, bytes);
+    if (!real) return fs.writeFile(path, bytes);
     dest = real;
   }
-  const existing = dest === target ? link : await fs.stat(dest).catch(() => null);
+  const existing = dest === path ? link : await fs.stat(dest).catch(() => null);
   if (existing && existing.nlink > 1) return fs.writeFile(dest, bytes);
   // A rename only needs the folder to be writable, so it would replace a
   // read-only file the in-place write refused. Keep refusing it.
@@ -86,7 +109,10 @@ export async function writeFileReplacing(target: string, data: string | Uint8Arr
     handle = await fs.open(tmp, "wx", existing ? existing.mode & 0o777 : 0o666);
   } catch (err) {
     const code = errCode(err);
-    if (code && TEMP_REFUSED.has(code)) return fs.writeFile(dest, bytes);
+    if (code && TEMP_REFUSED.has(code)) {
+      warnInPlace(dest, `its folder refused a temp file (${code})`);
+      return fs.writeFile(dest, bytes);
+    }
     throw err;
   }
   try {
@@ -116,7 +142,10 @@ export async function writeFileReplacing(target: string, data: string | Uint8Arr
   } catch (err) {
     await fs.rm(tmp, { force: true }).catch(() => {});
     const code = errCode(err);
-    if (code && RENAME_REFUSED.has(code)) return fs.writeFile(dest, bytes);
+    if (code && RENAME_REFUSED.has(code)) {
+      warnInPlace(dest, `the rename was refused (${code})`);
+      return fs.writeFile(dest, bytes);
+    }
     throw err;
   }
 }

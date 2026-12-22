@@ -130,6 +130,35 @@ describe("writeFileReplacing", () => {
     expect(readFileSync(b, "utf8")).toBe("new");
   });
 
+  test("with `within`, a path that resolves outside the base is refused before any write", async () => {
+    const base = join(dir, "ws");
+    mkdirSync(base);
+    await expect(writeFileReplacing("../escape.md", "x", { within: base })).rejects.toThrow(/escapes/);
+    expect(readdirSync(dir)).toEqual(["ws"]);
+    await writeFileReplacing("notes/../ok.md", "fine", { within: base });
+    expect(readFileSync(join(base, "ok.md"), "utf8")).toBe("fine");
+  });
+
+  test("a rename refused by a lock falls back to the in-place write, logged, with no temp left", async () => {
+    const p = join(dir, "locked-by-av.md");
+    writeFileSync(p, "old");
+    vi.spyOn(fsp, "rename").mockRejectedValueOnce(Object.assign(new Error("EBUSY"), { code: "EBUSY" }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await writeFileReplacing(p, "new");
+    expect(readFileSync(p, "utf8")).toBe("new");
+    expect(strays(["locked-by-av.md"])).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/rename was refused \(EBUSY\).*in place/));
+  });
+
+  test("overlapping saves to one file leave one complete version and no temp files", async () => {
+    const p = join(dir, "race.md");
+    writeFileSync(p, "seed");
+    const versions = Array.from({ length: 8 }, (_, i) => `version ${i} `.repeat(2_000));
+    await Promise.all(versions.map((v) => writeFileReplacing(p, v)));
+    expect(versions).toContain(readFileSync(p, "utf8"));
+    expect(strays(["race.md"])).toEqual([]);
+  });
+
   test.skipIf(isRoot)("a read-only file is still refused, as the in-place write refused it", async () => {
     const p = join(dir, "locked.md");
     writeFileSync(p, "keep me");
