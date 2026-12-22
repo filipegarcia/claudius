@@ -10,7 +10,7 @@
  * reply to the boot resume and checks the notice above the chat, in the full
  * chat chrome, and that it dismisses. The resume itself still goes ahead.
  *
- * Screenshot target: docs/cc-parity/2.1.354/open-elsewhere-notice.png
+ * Screenshot target: docs/cc-parity/2.1.355/open-elsewhere-notice.png
  */
 
 import { mkdirSync } from "node:fs";
@@ -19,7 +19,7 @@ import { test, expect, type Route } from "../helpers/test";
 import { activateClaudiusWorkspace } from "./helpers/workspace";
 import { assistantText, initEvent, mockChatBackend, userText } from "./helpers/mock-chat";
 
-const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.354");
+const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.355");
 mkdirSync(SHOTS_DIR, { recursive: true });
 
 const SID = "aaaaaaaa-bbbb-cccc-dddd-00000354e001";

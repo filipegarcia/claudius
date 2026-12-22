@@ -13,7 +13,7 @@
  * GET/POST `/api/settings/permissions` are mocked, so no settings file is
  * touched. The workspace is removed and "claudius" re-selected afterwards.
  *
- * Screenshot target: docs/cc-parity/2.1.354/permissions-workspace-rules.png
+ * Screenshot target: docs/cc-parity/2.1.355/permissions-workspace-rules.png
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ import { join, resolve } from "node:path";
 import { test, expect, type Route } from "../helpers/test";
 import { activateClaudiusWorkspace } from "./helpers/workspace";
 
-const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.354");
+const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.355");
 mkdirSync(SHOTS_DIR, { recursive: true });
 
 const EMPTY_RULES = { allow: [], ask: [], deny: [] };

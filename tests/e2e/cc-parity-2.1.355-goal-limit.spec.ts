@@ -11,7 +11,7 @@
  * Driven from a canned SSE stream (the event the server broadcasts from
  * `Session.markGoalAchieved`), in the full chat chrome.
  *
- * Screenshot target: docs/cc-parity/2.1.354/goal-limit-reached.png
+ * Screenshot target: docs/cc-parity/2.1.355/goal-limit-reached.png
  */
 
 import { mkdirSync } from "node:fs";
@@ -20,7 +20,7 @@ import { test, expect, type Page, type Route } from "../helpers/test";
 import { activateClaudiusWorkspace } from "./helpers/workspace";
 import { assistantText, initEvent, mockChatBackend, userText } from "./helpers/mock-chat";
 
-const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.354");
+const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.355");
 mkdirSync(SHOTS_DIR, { recursive: true });
 
 const SID = "aaaaaaaa-bbbb-cccc-dddd-00000354g101";
