@@ -28,9 +28,19 @@ type SessionRow = {
 };
 
 /**
+ * How a goal ended (CC 2.1.354). `"achieved"` — the objective was met;
+ * `"limit"` — only a stop condition the user wrote into the goal ("… or stop
+ * after 20 turns") ended it, without success. `null` while the goal is active.
+ */
+export type GoalEndedBy = "achieved" | "limit";
+
+/**
  * Resolved per-session goal state. `goal === null` means no goal is set;
  * `achieved` is only meaningful when a goal exists and is sticky until the
- * goal is cleared or replaced.
+ * goal is cleared or replaced. It means the goal has ENDED (the agent called
+ * `report_goal_achieved`); `endedBy` says how — a goal ended by its
+ * user-written limit is `achieved: true, endedBy: "limit"`, and must not be
+ * celebrated as a success. `achievedAt` is the end time either way.
  */
 export type SessionGoal = {
   goal: string | null;
@@ -38,6 +48,7 @@ export type SessionGoal = {
   summary: string | null;
   setAt: number | null;
   achievedAt: number | null;
+  endedBy: GoalEndedBy | null;
 };
 
 const EMPTY_GOAL: SessionGoal = {
@@ -46,6 +57,7 @@ const EMPTY_GOAL: SessionGoal = {
   summary: null,
   setAt: null,
   achievedAt: null,
+  endedBy: null,
 };
 
 /**
@@ -149,7 +161,20 @@ type GoalRow = {
   goal_summary: string | null;
   goal_set_at: number | null;
   goal_achieved_at: number | null;
+  goal_ended_by: string | null;
 };
+
+const GOAL_COLUMNS = "goal, goal_achieved, goal_summary, goal_set_at, goal_achieved_at, goal_ended_by";
+
+/**
+ * Resolve the stored end reason. Only meaningful for an ended goal; a legacy
+ * ended row (written before migration 027) has a NULL column and reads as
+ * `"achieved"` — the only way a goal could end back then.
+ */
+function endedByFor(achieved: boolean, raw: string | null): GoalEndedBy | null {
+  if (!achieved) return null;
+  return raw === "limit" ? "limit" : "achieved";
+}
 
 function rowToGoal(row: GoalRow | undefined): SessionGoal {
   if (!row || !row.goal) return { ...EMPTY_GOAL };
@@ -159,6 +184,7 @@ function rowToGoal(row: GoalRow | undefined): SessionGoal {
     summary: row.goal_summary ?? null,
     setAt: row.goal_set_at ?? null,
     achievedAt: row.goal_achieved_at ?? null,
+    endedBy: endedByFor(row.goal_achieved === 1, row.goal_ended_by ?? null),
   };
 }
 
@@ -168,7 +194,7 @@ export async function getSessionGoal(cwd: string, id: string): Promise<SessionGo
   if (!db) return { ...EMPTY_GOAL };
   const row = db
     .prepare<[string], GoalRow | undefined>(
-      `SELECT goal, goal_achieved, goal_summary, goal_set_at, goal_achieved_at
+      `SELECT ${GOAL_COLUMNS}
          FROM sessions WHERE id = ?`,
     )
     .get(id);
@@ -198,9 +224,10 @@ export async function setSessionGoal(
        goal_summary     = NULL,
        goal_set_at      = excluded.goal_set_at,
        goal_achieved_at = NULL,
+       goal_ended_by    = NULL,
        updated_at       = excluded.updated_at`,
   ).run(id, cwd, trimmed, now, now, now, now);
-  return { goal: trimmed, achieved: false, summary: null, setAt: now, achievedAt: null };
+  return { goal: trimmed, achieved: false, summary: null, setAt: now, achievedAt: null, endedBy: null };
 }
 
 /** Clear the session goal entirely (also clears any achievement). */
@@ -209,35 +236,39 @@ export async function clearSessionGoal(cwd: string, id: string): Promise<Session
   db.prepare(
     `UPDATE sessions
         SET goal = NULL, goal_achieved = 0, goal_summary = NULL,
-            goal_set_at = NULL, goal_achieved_at = NULL, updated_at = ?
+            goal_set_at = NULL, goal_achieved_at = NULL, goal_ended_by = NULL,
+            updated_at = ?
       WHERE id = ?`,
   ).run(Date.now(), id);
   return { ...EMPTY_GOAL };
 }
 
 /**
- * Mark the current goal achieved with a short summary. No-op (returns the
- * current state) when there's no goal to achieve. Returns the resolved state.
+ * Mark the current goal ended with a short summary — achieved, or (CC
+ * 2.1.354) ended by the user-written limit only (`endedBy: "limit"`). No-op
+ * (returns the current state) when there's no goal to end. Returns the
+ * resolved state.
  */
 export async function setGoalAchieved(
   cwd: string,
   id: string,
   summary: string,
+  endedBy: GoalEndedBy = "achieved",
 ): Promise<SessionGoal> {
   const db = await openDb(cwd);
   const now = Date.now();
   const cleanSummary = summary.trim() || null;
   db.prepare(
     `UPDATE sessions
-        SET goal_achieved = 1, goal_summary = ?, goal_achieved_at = ?, updated_at = ?
+        SET goal_achieved = 1, goal_summary = ?, goal_achieved_at = ?, goal_ended_by = ?, updated_at = ?
       WHERE id = ? AND goal IS NOT NULL`,
-  ).run(cleanSummary, now, now, id);
+  ).run(cleanSummary, now, endedBy === "limit" ? "limit" : "achieved", now, id);
   // Read back through the same (write) connection so the returned state
   // reflects the row we just touched — including the no-op case where the
   // goal was cleared concurrently and the UPDATE matched nothing.
   const row = db
     .prepare<[string], GoalRow | undefined>(
-      `SELECT goal, goal_achieved, goal_summary, goal_set_at, goal_achieved_at
+      `SELECT ${GOAL_COLUMNS}
          FROM sessions WHERE id = ?`,
     )
     .get(id);

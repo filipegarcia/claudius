@@ -1,0 +1,21 @@
+-- v27: how a session goal ended.
+--
+-- CC 2.1.354 parity — "Improved /goal: … it says when only a limit such as
+-- 'or stop after 20 turns' ended the goal".
+--
+-- A goal used to end one way only: the agent called `report_goal_achieved`
+-- and the banner celebrated. A goal the user wrote with its own stop
+-- condition ("… or stop after 20 turns") that ran out WITHOUT success was
+-- celebrated too. The tool now takes an `outcome`, recorded here:
+--
+--   goal_ended_by  'achieved' — the objective was met
+--                  'limit'    — only the user-written limit ended it
+--                  NULL       — still active, or (legacy) an achieved row
+--                               written before this column existed; readers
+--                               treat `goal_achieved = 1` + NULL as 'achieved'
+--
+-- `goal_achieved` stays 1 for any ended goal (it's the "closed" flag the
+-- double-call guard keys on) and `goal_achieved_at` stays the end time.
+-- Reset with the other goal columns when a goal is replaced or cleared.
+
+ALTER TABLE sessions ADD COLUMN goal_ended_by TEXT;

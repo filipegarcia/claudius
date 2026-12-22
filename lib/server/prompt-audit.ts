@@ -5,6 +5,8 @@ import { readScope, type ClaudeMdScope } from "./claudemd";
 import { listSkills } from "./skills";
 import { listDbAgents } from "./db-agents";
 import { assertWithin, PathInjectionError } from "./safe-path";
+import { listAutoMemory, readMemoryFile } from "./auto-memory";
+import { autoMemoryChecksApply } from "./auto-memory-enabled";
 import { findSlashCommand } from "@/lib/shared/slash-commands";
 import {
   findStalePromptPatterns,
@@ -30,13 +32,19 @@ import {
  * bodies mostly reference tool names and prose. See the cc-parity run-notes
  * "Risks / follow-ups" for the maximal alternative (checking all four
  * source kinds) that was considered and not taken this release.
+ *
+ * CC 2.1.354 — "Improved /doctor prompt-audit to check saved memories". The
+ * project's auto-memory files (MEMORY.md and each topic file, read with the
+ * encoding-aware reader in `auto-memory.ts`) join as `memory` sources when
+ * auto memory is on for the project. They get the pattern and stale-command
+ * checks; stale paths stay CLAUDE.md-only.
  */
 
-export type PromptAuditSourceKind = "claude-md" | "skill" | "agent" | "command";
+export type PromptAuditSourceKind = "claude-md" | "skill" | "agent" | "command" | "memory";
 
 export type PromptAuditSource = {
   kind: PromptAuditSourceKind;
-  /** Scope name (claude-md), skill/agent name, or command filename. */
+  /** Scope name (claude-md), skill/agent name, command filename, or memory filename. */
   name: string;
 };
 
@@ -52,7 +60,7 @@ export type PromptAuditReport = {
   stalePaths: PromptAuditStalePath[];
   staleCommands: PromptAuditStaleCommand[];
   contradictions: PromptAuditContradiction[];
-  /** True once at least one CLAUDE.md/skill/agent/command source was found. */
+  /** True once at least one CLAUDE.md/skill/agent/command/memory source was found. */
   hadSources: boolean;
 };
 
@@ -111,6 +119,29 @@ async function commandBasenames(dir: string): Promise<string[]> {
     .map((n) => n.slice(0, -3));
 }
 
+/**
+ * CC 2.1.354 — the project's saved memories, or `[]` when auto memory is off
+ * for it (nothing is loaded) or the folder is unreadable. Best-effort per file.
+ */
+async function listMemorySources(cwd: string): Promise<{ name: string; body: string }[]> {
+  try {
+    if (!(await autoMemoryChecksApply(cwd))) return [];
+    const out: { name: string; body: string }[] = [];
+    for (const f of await listAutoMemory(cwd)) {
+      try {
+        const body = await readMemoryFile(cwd, f.name);
+        if (body && body.trim()) out.push({ name: f.name, body });
+      } catch {
+        // one unreadable memory doesn't drop the rest
+      }
+    }
+    // Stable order (listAutoMemory sorts by mtime).
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  } catch {
+    return [];
+  }
+}
+
 export async function auditWorkspacePrompts(cwd: string): Promise<PromptAuditReport> {
   const sources: { source: PromptAuditSource; text: string }[] = [];
 
@@ -143,6 +174,10 @@ export async function auditWorkspacePrompts(cwd: string): Promise<PromptAuditRep
 
   for (const c of await listCommandFiles(cwd)) {
     sources.push({ source: { kind: "command", name: c.name }, text: c.body });
+  }
+
+  for (const m of await listMemorySources(cwd)) {
+    sources.push({ source: { kind: "memory", name: m.name }, text: m.body });
   }
 
   const findings: PromptAuditFinding[] = [];

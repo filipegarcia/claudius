@@ -11,6 +11,7 @@ import {
 import { getWorkspace, listWorkspaces, type Workspace } from "@/lib/server/workspaces-store";
 import { info as sessionFileInfo } from "@/lib/server/sessions-store";
 import { resumeAgent, resumePermissionMode } from "@/lib/server/session-resume";
+import { findSessionOpenElsewhere } from "@/lib/server/peer-source";
 import { forkWorktreeCwd } from "@/lib/server/fork-worktrees";
 import { setPromptDraft } from "@/lib/server/prompt-drafts-db";
 import type { CreateSessionRequest } from "@/lib/shared/events";
@@ -184,6 +185,15 @@ export async function POST(req: Request) {
       ? await resumeAgent(body.resume, body.agent, agent)
       : agent;
 
+  // CC 2.1.354 — notice when the conversation is still open in another
+  // process (a terminal `claude`, the desktop app, another Claudius). Asked
+  // before spawning, and only when this server isn't already hosting it, or
+  // our own SDK child would be the registry record found.
+  const openElsewhere =
+    typeof body.resume === "string" && !sessionManager.get(body.resume)
+      ? await findSessionOpenElsewhere(body.resume).catch(() => null)
+      : null;
+
   // Surface the underlying error to the renderer. Without this, an
   // unhandled throw in Session construction / start (DB, SDK spawn,
   // account-profile provisioning, …) bubbles to Next as a bare 500 with
@@ -257,6 +267,7 @@ export async function POST(req: Request) {
     id: session.id,
     cwd: session.cwd,
     model: session.model,
+    ...(openElsewhere ? { openElsewhere } : {}),
   });
 }
 

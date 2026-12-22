@@ -38,6 +38,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { projectRoot } from "./db";
+import { findTranscriptDirProblem, transcriptDirProblemNotice } from "./transcript-dir-check";
 import { encodeProjectDir } from "./auto-memory";
 import { AsyncQueue } from "./async-queue";
 import { notificationBus } from "./notification-bus";
@@ -48,6 +49,7 @@ import {
   takePendingReminders,
 } from "./system-reminders";
 import {
+  cleanBashOutput,
   formatBashIOBlock,
   queueBashBlock,
   takePendingBashBlocks,
@@ -80,6 +82,7 @@ import {
   setSessionTitle,
   touchSession,
   upsertSession,
+  type GoalEndedBy,
   type SessionGoal,
 } from "./sessions-db";
 import {
@@ -102,7 +105,7 @@ import {
   type TaskResourceLink,
   type TaskSnapshotEntry,
 } from "@/lib/shared/events";
-import { hookAsk, safetyAskReason, stripAnsi, worktreeRemovalAsk } from "@/lib/shared/hook-ask";
+import { hookAsk, safetyAskReason, worktreeRemovalAsk } from "@/lib/shared/hook-ask";
 import { resolveManagedRulesOnly } from "@/lib/server/managed-permission-policy";
 import { interpretFeedbackResponse } from "@/lib/shared/feedback-refusal";
 import { isMissingTranscriptError, RENAME_MAY_NOT_LAST_WARNING } from "@/lib/shared/rename-warning";
@@ -2318,6 +2321,7 @@ export class Session {
     summary: null,
     setAt: null,
     achievedAt: null,
+    endedBy: null,
   };
   /**
    * Whether the agent has been told about the *current* goal. The SDK query
@@ -3841,6 +3845,7 @@ export class Session {
     // --resume <id>`) trigger a resync that broadcasts new turns to all
     // open browser tabs without a manual refresh.
     this.startJsonlWatcher();
+    this.warnIfTranscriptDirBroken();
     // Auto-drain any items that were sitting in the queue when the server
     // came back up (or when this session was reaped while idle and is now
     // being revived). The whole point of moving the queue server-side: even
@@ -3863,6 +3868,34 @@ export class Session {
    */
   private drainQueueOnStart(): Promise<void> {
     return this.flushQueueIfIdle({ unlessHeld: true });
+  }
+
+  /**
+   * CC 2.1.354 parity — a broken link or a file where this project's
+   * transcript folder should be (under ~/.claude/projects) stops every save
+   * silently; the SDK only reports full-disk failures, at exit, without a
+   * path. Check once per Session and warn, naming the entry.
+   */
+  private transcriptDirChecked = false;
+  private warnIfTranscriptDirBroken(): void {
+    if (this.transcriptDirChecked) return;
+    this.transcriptDirChecked = true;
+    void findTranscriptDirProblem(projectRoot(this.cwd), pathJoin(homedir(), ".claude"))
+      .then((problem) => {
+        if (!problem) return;
+        this.broadcast({
+          type: "sdk",
+          message: {
+            type: "system",
+            subtype: "informational",
+            level: "warning",
+            content: transcriptDirProblemNotice(problem),
+            uuid: `transcript-dir-${this.id}`,
+            session_id: this.id,
+          } as unknown as SDKMessage,
+        });
+      })
+      .catch(() => {});
   }
 
   private startJsonlWatcher(): void {
@@ -5023,8 +5056,8 @@ export class Session {
       uuid,
       // Same text as the chat echo and the model's copy (CC 2.1.337): the
       // code block's Run button shows this response inline.
-      stdout: stripAnsi(result.stdout),
-      stderr: stripAnsi(result.stderr),
+      stdout: cleanBashOutput(result.stdout),
+      stderr: cleanBashOutput(result.stderr),
       exitCode: result.exitCode,
       truncated: result.truncated,
       timedOut: result.timedOut,
@@ -5045,15 +5078,40 @@ export class Session {
       tools: [
         tool(
           "report_goal_achieved",
-          "Report that the user's stated session goal has been fully accomplished. " +
-            "Only call this when the goal is genuinely complete — never for partial " +
-            "progress or intermediate steps. Calling it marks the goal as done in the UI.",
-          { summary: z.string().describe("One sentence summarizing what was accomplished.") },
-          async ({ summary }) => {
-            await this.markGoalAchieved(typeof summary === "string" ? summary : "");
+          "Report that the user's stated session goal has ended. Call it with " +
+            "outcome \"achieved\" when the goal is genuinely complete — never for partial " +
+            "progress or intermediate steps. If the user wrote a limit into the goal " +
+            "itself (e.g. \"… or stop after 20 turns\") and only that limit ended it " +
+            "without the objective being met — and you can tell from the conversation " +
+            "that it has passed — call it with outcome " +
+            "\"limit_reached\" instead. Don't use limit_reached for being blocked or " +
+            "giving up — only for a limit the user wrote. Calling it closes the goal in the UI.",
+          {
+            summary: z
+              .string()
+              .describe(
+                "One sentence: what was accomplished, or (limit_reached) where things stand when the limit hit.",
+              ),
+            outcome: z
+              .enum(["achieved", "limit_reached"])
+              .optional()
+              .describe(
+                "How the goal ended. \"achieved\" (default): the objective was met. " +
+                  "\"limit_reached\": only a limit the user wrote into the goal ended it.",
+              ),
+          },
+          async ({ summary, outcome }) => {
+            const endedBy = outcome === "limit_reached" ? "limit" : "achieved";
+            await this.markGoalAchieved(typeof summary === "string" ? summary : "", endedBy);
             return {
               content: [
-                { type: "text" as const, text: "Recorded: the session goal is marked achieved." },
+                {
+                  type: "text" as const,
+                  text:
+                    endedBy === "limit"
+                      ? "Recorded: the session goal ended because its limit was reached."
+                      : "Recorded: the session goal is marked achieved.",
+                },
               ],
             };
           },
@@ -5072,10 +5130,12 @@ export class Session {
       "",
       `> ${this.goal.goal}`,
       "",
-      "Keep this objective in mind across turns. When — and only when — you are " +
-        "confident it has been fully accomplished, call the " +
-        "`mcp__claudius_goal__report_goal_achieved` tool with a one-sentence summary. " +
-        "Do not call it for partial progress, and don't bring the goal up unprompted.",
+      "Keep this objective in mind across turns. When you are confident it has been " +
+        "fully accomplished, call the `mcp__claudius_goal__report_goal_achieved` tool " +
+        "with a one-sentence summary. If the goal itself sets a limit (for example " +
+        "\"or stop after 20 turns\") and only that limit ends it before the objective " +
+        "is met, call the tool with `outcome: \"limit_reached\"` instead. Otherwise, do " +
+        "not call it for partial progress, and don't bring the goal up unprompted.",
     ].join("\n");
   }
 
@@ -5092,7 +5152,9 @@ export class Session {
       `The user has set this goal for the session: ${this.goal.goal}\n\n` +
       "Work toward it. When you are confident it is fully accomplished, call the " +
       "mcp__claudius_goal__report_goal_achieved tool with a one-sentence summary. " +
-      "Do not call it for partial progress.\n" +
+      "If the goal sets its own limit (for example \"or stop after 20 turns\") and " +
+      "only that limit ends it before the objective is met, call the tool with " +
+      "outcome \"limit_reached\" instead. Otherwise, do not call it for partial progress.\n" +
       "</session-goal>\n\n"
     );
   }
@@ -5142,6 +5204,7 @@ export class Session {
       summary: this.goal.summary,
       setAt: this.goal.setAt,
       achievedAt: this.goal.achievedAt,
+      endedBy: this.goal.endedBy,
     };
   }
 
@@ -5602,13 +5665,15 @@ export class Session {
   }
 
   /**
-   * Mark the current goal achieved — invoked by the in-process
-   * `report_goal_achieved` tool. No-op when there's no goal or it's already
-   * achieved (the model occasionally double-calls).
+   * Mark the current goal ended — invoked by the in-process
+   * `report_goal_achieved` tool. `endedBy: "limit"` (CC 2.1.354) when only
+   * the user-written limit in the goal ended it, so the banner doesn't
+   * celebrate. No-op when there's no goal or it already ended (the model
+   * occasionally double-calls).
    */
-  async markGoalAchieved(summary: string): Promise<void> {
+  async markGoalAchieved(summary: string, endedBy: GoalEndedBy = "achieved"): Promise<void> {
     if (!this.goal.goal || this.goal.achieved) return;
-    this.goal = await setGoalAchieved(this.cwd, this.id, summary);
+    this.goal = await setGoalAchieved(this.cwd, this.id, summary, endedBy);
     this.broadcastGoal();
   }
 

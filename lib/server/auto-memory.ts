@@ -506,10 +506,20 @@ async function removeMemoryIndexLine(projectCwd: string, filename: string): Prom
  * MEMORY.md is meant to stay a lightweight one-line-per-entry pointer index
  * (the actual content lives in the individual memory files); this is a
  * conservative cap chosen to catch genuinely degenerate growth (hundreds of
- * entries) without flagging normal usage — there is no upstream-documented
- * exact byte limit to mirror, so this is deliberately generous.
+ * entries) without flagging normal usage.
+ *
+ * CC 2.1.354 parity — "Added a start-up warning and a /status line when auto
+ * memory's MEMORY.md is over its 200-line or 25KB load limit". The engine
+ * loads only the first 200 lines / 25KB of MEMORY.md, so the write guard now
+ * refuses at that byte limit. 25_000 rather than 25_600: the release note
+ * doesn't say which "KB" it means, and the smaller one never lets an append
+ * through that the engine would cut. The line limit is a load limit only —
+ * {@link memoryIndexLoadStatus} warns past it, appends are not refused.
  */
-export const MEMORY_INDEX_READ_LIMIT_BYTES = 20_000;
+export const MEMORY_INDEX_READ_LIMIT_BYTES = 25_000;
+
+/** CC 2.1.354 — the engine loads only the first 200 lines of MEMORY.md. */
+export const MEMORY_INDEX_MAX_LINES = 200;
 
 /**
  * CC 2.1.211 parity: "Improved the memory index over-limit warning to
@@ -567,6 +577,66 @@ function stripHtmlComments(text: string): string {
     result += text.slice(cursor, start);
     cursor = end + 3;
   }
+}
+
+/** Lines in loaded MEMORY.md text; a trailing newline doesn't start a line (matches `wc -l`). */
+export function countMemoryIndexLines(text: string): number {
+  if (text === "") return 0;
+  const parts = text.split("\n").length;
+  return text.endsWith("\n") ? parts - 1 : parts;
+}
+
+export type MemoryIndexLoadStatus = {
+  /** Absolute path of MEMORY.md. */
+  path: string;
+  /** Lines of loaded content (frontmatter and HTML comments excluded). */
+  lines: number;
+  /** UTF-8 bytes of loaded content (same exclusions). */
+  bytes: number;
+  overLines: boolean;
+  overBytes: boolean;
+};
+
+/**
+ * CC 2.1.354 — how much of a project's MEMORY.md the engine loads: its line
+ * and byte counts (measured on loaded content, as `measureMemoryIndexLoadedBytes`
+ * does) against {@link MEMORY_INDEX_MAX_LINES} / {@link MEMORY_INDEX_READ_LIMIT_BYTES}.
+ * `null` when there is no MEMORY.md. Read with the sniffed encoding, so a
+ * UTF-16 index is counted by its text, not its raw bytes.
+ */
+export async function memoryIndexLoadStatus(projectCwd: string): Promise<MemoryIndexLoadStatus | null> {
+  const read = await readMemoryFileWithStat(projectCwd, "MEMORY.md");
+  if (!read) return null;
+  const withoutFrontmatter = read.content.replace(/^\uFEFF/, "").replace(/^---\n[\s\S]*?\n---\n?/, "");
+  const loaded = stripHtmlComments(withoutFrontmatter);
+  const lines = countMemoryIndexLines(loaded);
+  const bytes = Buffer.byteLength(loaded, "utf8");
+  return {
+    path: join(autoMemoryDir(projectCwd), "MEMORY.md"),
+    lines,
+    bytes,
+    overLines: lines > MEMORY_INDEX_MAX_LINES,
+    overBytes: bytes > MEMORY_INDEX_READ_LIMIT_BYTES,
+  };
+}
+
+/**
+ * The /status and start-up wording for an over-limit MEMORY.md, or `null`
+ * when it's within both limits. One sentence per limit it's over.
+ */
+export function memoryIndexLimitReason(status: MemoryIndexLoadStatus | null): string | null {
+  if (!status || (!status.overLines && !status.overBytes)) return null;
+  const parts: string[] = [];
+  if (status.overLines) {
+    parts.push(`MEMORY.md is ${status.lines} lines — only the first ${MEMORY_INDEX_MAX_LINES} load`);
+  }
+  if (status.overBytes) {
+    // The file's size rounds up, so 25,001 bytes reads "25.1KB", never "25KB".
+    const kbUp = (n: number) => `${Math.ceil(n / 100) / 10}KB`;
+    const limitKb = `${MEMORY_INDEX_READ_LIMIT_BYTES / 1000}KB`;
+    parts.push(`MEMORY.md is ${kbUp(status.bytes)} — only the first ${limitKb} load`);
+  }
+  return `${parts.join("; ")}. Move detail into topic files and keep MEMORY.md a short index.`;
 }
 
 export type AppendMemoryIndexResult =

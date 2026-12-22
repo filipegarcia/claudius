@@ -10,6 +10,8 @@ import { Overlay } from "./Overlay";
 type Props = {
   sessionId: string | null;
   cwd: string | null;
+  /** The chat's workspace — matches the session's own MEMORY.md problem (CC 2.1.354). */
+  workspaceId?: string | null;
   model: string | null;
   permissionMode: PermissionMode;
   ready: boolean;
@@ -42,20 +44,45 @@ type Props = {
  * has no endpoint and its data would likely be lost". That notice comes
  * back as a `telemetry` problem; its text is shown under the count, as the
  * engine's /status shows it.
+ *
+ * CC 2.1.354 — "Added … a /status line when auto memory's MEMORY.md is over
+ * its 200-line or 25KB load limit". Comes back as a `memory` problem per
+ * project; the count stays global (it matches /doctor), but the line is shown
+ * only for this session's own project — the fetch covers every workspace, so
+ * another project's MEMORY.md would otherwise read as this one's.
  */
-function useConfigFileProblemCount(): { count: number; notices: string[] } | null {
-  const [count, setCount] = useState<{ count: number; notices: string[] } | null>(null);
+type ProblemSummary = {
+  count: number;
+  notices: string[];
+  memory: Array<{ projectRoot: string; reason: string; workspaceId: string | null }>;
+};
+
+function useConfigFileProblemCount(): ProblemSummary | null {
+  const [count, setCount] = useState<ProblemSummary | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/doctor/files", { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as { problems?: Array<{ kind?: unknown; reason?: unknown }> };
+        const data = (await res.json()) as {
+          problems?: Array<{ kind?: unknown; reason?: unknown; projectRoot?: unknown; workspace?: { id?: unknown } | null }>;
+        };
         const problems = Array.isArray(data.problems) ? data.problems : [];
         const notices = problems.flatMap((p) =>
           p && p.kind === "telemetry" && typeof p.reason === "string" ? [p.reason] : [],
         );
-        setCount({ count: problems.length, notices });
+        const memory = problems.flatMap((p) =>
+          p && p.kind === "memory" && typeof p.reason === "string" && typeof p.projectRoot === "string"
+            ? [
+                {
+                  projectRoot: p.projectRoot,
+                  reason: p.reason,
+                  workspaceId: typeof p.workspace?.id === "string" ? p.workspace.id : null,
+                },
+              ]
+            : [],
+        );
+        setCount({ count: problems.length, notices, memory });
       })
       .catch(() => {
         // Leave the row out rather than guess — /doctor still has the list.
@@ -95,6 +122,12 @@ function usePlanModeNote(sessionId: string | null, model: string | null): string
   return planModeNote(model, catalog?.key === key ? catalog.models : null);
 }
 
+/** Same directory, ignoring a trailing separator. */
+function sameDir(a: string, b: string): boolean {
+  const norm = (p: string) => (p.length > 1 ? p.replace(/[\\/]+$/, "") : p);
+  return norm(a) === norm(b);
+}
+
 /**
  * Human-readable "kind" of the session — the browser analogue of Claude Code's
  * `/status` session-kind line. Every Claudius session is SDK-driven, so instead
@@ -112,6 +145,7 @@ function sessionKindLabel(mainAgent: string | null, cwd: string | null, agentCwd
 export function StatusOverlay({
   sessionId,
   cwd,
+  workspaceId,
   model,
   permissionMode,
   ready,
@@ -128,6 +162,11 @@ export function StatusOverlay({
   const problems = useConfigFileProblemCount();
   const planNote = usePlanModeNote(sessionId, model);
   const problemCount = problems?.count ?? null;
+  // The session's own project: by workspace id (also right for a /fork
+  // worktree, whose cwd isn't the workspace root), else by directory.
+  const memoryNotices = (problems?.memory ?? []).filter((m) =>
+    workspaceId ? m.workspaceId === workspaceId : !!cwd && sameDir(m.projectRoot, cwd),
+  );
   return (
     <Overlay title="Session status" subtitle="/status" onClose={onClose} width={520}>
       <dl className="divide-y divide-[var(--border)] text-sm">
@@ -192,6 +231,11 @@ export function StatusOverlay({
                   {problems?.notices.map((n) => (
                     <span key={n} data-testid="status-notice" className="mt-1 block text-[var(--muted)]">
                       {n}
+                    </span>
+                  ))}
+                  {memoryNotices.map((m) => (
+                    <span key={m.reason} data-testid="status-memory-limit" className="mt-1 block text-amber-300">
+                      {m.reason}
                     </span>
                   ))}
                 </span>

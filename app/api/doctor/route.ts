@@ -21,6 +21,8 @@ import { macosDoctorChecks } from "@/lib/server/doctor-macos";
 import { sandboxDoctorChecks } from "@/lib/server/doctor-sandbox";
 import { configDirTilde } from "@/lib/server/claude-config-dir";
 import { getActiveProfile } from "@/lib/server/accounts-store";
+import { engineEnv } from "@/lib/server/engine-env";
+import { promptCachingOff, promptCachingOffDetail } from "@/lib/shared/prompt-caching-env";
 
 const execFileP = promisify(execFile);
 
@@ -181,6 +183,9 @@ async function claudeMdSizeChecks(): Promise<Check[]> {
  * matching the "leads the report" ordering above. Commands have no dedicated
  * Claudius browser yet (`.claude/commands/*.md` is SDK-loaded, file-only —
  * see `lib/server/prompt-audit.ts`), so a commands-only finding gets no link.
+ *
+ * CC 2.1.354 — saved memories (`memory` sources) live on the same Memory
+ * page, so they link there too, after CLAUDE.md.
  */
 function pickPromptAuditLink(
   workspaceId: string,
@@ -195,7 +200,9 @@ function pickPromptAuditLink(
     ...staleCommands.map((x) => x.source.kind),
     ...contradictions.flatMap((x) => x.sources.map((s) => s.kind)),
   ]);
-  if (kinds.has("claude-md")) return { href: `/${workspaceId}/memory`, label: "Review in Memory" };
+  if (kinds.has("claude-md") || kinds.has("memory")) {
+    return { href: `/${workspaceId}/memory`, label: "Review in Memory" };
+  }
   if (kinds.has("skill")) return { href: `/${workspaceId}/skills`, label: "Review in Skills" };
   if (kinds.has("agent")) return { href: `/${workspaceId}/agents`, label: "Review in Agents" };
   return undefined;
@@ -251,8 +258,17 @@ async function promptAuditChecks(): Promise<Check[]> {
     if (contradictions.length > 0) {
       parts.push(`${contradictions.length} contradicting instruction${contradictions.length === 1 ? "" : "s"}`);
     }
-    if (findings.length > 0) {
-      parts.push(`${findings.length} stale prompting pattern${findings.length === 1 ? "" : "s"}`);
+    // CC 2.1.354 — writing-style rules aren't "stale" (they hurt any model),
+    // so they're counted under their own name.
+    const writingStyle = findings.filter((f) => f.pattern === "writing-style").length;
+    const stale = findings.length - writingStyle;
+    if (writingStyle > 0) {
+      parts.push(
+        `${writingStyle} writing-style rule${writingStyle === 1 ? " that makes" : "s that make"} Claude's writing worse`,
+      );
+    }
+    if (stale > 0) {
+      parts.push(`${stale} stale prompting pattern${stale === 1 ? "" : "s"}`);
     }
     const examples = [
       ...stalePaths.slice(0, 2).map((p) => `${p.source.kind}:${p.source.name} — references missing \`${p.path}\``),
@@ -480,13 +496,17 @@ export async function GET() {
     detail: git ?? "git not on PATH — worktrees won't work",
   });
 
-  // Prompt caching disabled
-  if (process.env.DISABLE_PROMPT_CACHING) {
+  // Prompt caching disabled. CC 2.1.354 — also the per-model variables
+  // (DISABLE_PROMPT_CACHING_OPUS, …), read from the env the engine sees
+  // (process env + user settings.env). See `lib/shared/prompt-caching-env.ts`.
+  const cachingOff = promptCachingOff(await engineEnv());
+  if (cachingOff) {
     checks.push({
       id: "prompt-caching",
       label: "Prompt caching",
       status: "warn",
-      detail: "DISABLE_PROMPT_CACHING is set — caching off increases token cost and latency",
+      detail: promptCachingOffDetail(cachingOff),
+      link: { href: "/settings", label: "Open Settings → Environment" },
     });
   }
 
