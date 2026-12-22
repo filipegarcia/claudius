@@ -84,11 +84,11 @@ test("mcp_tool hooks can be saved with onFailure: continue", async ({ page }) =>
     await expect(form.getByTestId("hook-mcp-tool-input")).toHaveValue("log_edit", { timeout: 1_000 });
   }).toPass({ timeout: 20_000 });
 
-  // Unset by default, with the note on what unset now means. The old
-  // checkbox isn't offered for mcp_tool.
+  // Unset by default, with the note on what unset means (CC 2.1.354 copy:
+  // retry, then go ahead). The old checkbox isn't offered for mcp_tool.
   await expect(onFailure).toHaveValue("");
   await expect(form.getByTestId("hook-mcp-onfailure-default-note")).toContainText(
-    "blocks the action in some cases when this server's connection or session is lost",
+    "retries the call when this server restarts or its connection drops",
   );
   await expect(form.getByTestId("hook-onfailure-block-toggle")).toHaveCount(0);
 
