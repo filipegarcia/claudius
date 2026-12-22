@@ -241,6 +241,18 @@ describe("CC 2.1.354 — rewind keeps the current permission mode", () => {
     expect(await resumePermissionMode(forkId, CWD, "auto")).toBe("plan");
   });
 
+  // The last prompt was sent in plan, then the user picked Manual and sent
+  // nothing: the transcript's last stamp is plan, but the newer state-bag
+  // record says Manual. A plain /fork keeps Manual (the plan-stamp override
+  // is for a rewind's chosen prompt only).
+  test("a /fork after picking Manual with no later prompt keeps Manual", async () => {
+    writeTranscript(SRC, CWD, ["default", "auto", "plan"]);
+    live.set(SRC, { cwd: CWD, getPermissionMode: () => "default" });
+    await recordSourceSwitch("default", true);
+    const forkId = await fork({ sessionId: SRC, dir: CWD });
+    expect(await resumePermissionMode(forkId, CWD, "auto")).toBe("default");
+  });
+
   test("a /fork of a source in auto writes no mode record", async () => {
     writeTranscript(SRC);
     live.set(SRC, { cwd: CWD, getPermissionMode: () => "auto" });

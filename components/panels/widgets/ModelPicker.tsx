@@ -101,6 +101,13 @@ type Props = {
   onClose: () => void;
   onPickModel: (modelValue: string) => Promise<void> | void;
   /**
+   * CC 2.1.354 — a click on the row the current setting already is (see
+   * `isRepickOfCurrentModel`) saves nothing. It calls this instead, so a host
+   * that closes on pick can close here too; hosts that keep the picker open
+   * after a pick (the session rail, for the effort chips) leave it unset.
+   */
+  onRepick?: () => void;
+  /**
    * Effort selection only applies inside a live session. Optional so the
    * picker can be reused on session-less surfaces (workspace defaults)
    * that pick a model but have no notion of effort.
@@ -175,6 +182,7 @@ export function ModelPicker({
   anchorRef,
   onClose,
   onPickModel,
+  onRepick,
   onPickEffort,
   maxEffortLevel,
   ultracode = false,
@@ -490,10 +498,11 @@ export function ModelPicker({
                   // pressed Enter on its row". The checked row can stand for
                   // a tagged or pinned spelling of the current model (an
                   // `opus[1m]` session checks the `opus` row), so re-picking
-                  // it would overwrite that saved value. Just close instead.
+                  // it would overwrite that saved value. Save nothing; the
+                  // host decides whether a re-pick closes the picker.
                   onClick={() =>
                     isCurrent && isRepickOfCurrentModel(m.value, currentModel)
-                      ? onClose()
+                      ? onRepick?.()
                       : onPickModel(m.value)
                   }
                   className={cn(

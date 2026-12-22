@@ -1,7 +1,7 @@
 "use client";
 
 import { MonitorSmartphone, X } from "lucide-react";
-import { openElsewhereNotice, type OpenElsewhereInfo } from "@/lib/shared/open-elsewhere";
+import { openElsewhereNotice, openElsewhereTitle, type OpenElsewhereInfo } from "@/lib/shared/open-elsewhere";
 
 type Props = {
   /** The other process holding the conversation, or null to render nothing. */
@@ -22,18 +22,11 @@ export function OpenElsewhereNotice({ info, onDismiss }: Props) {
     <div
       data-testid="open-elsewhere-notice"
       role="status"
+      title={openElsewhereTitle(info)}
       className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-1.5 text-[11px] text-amber-200"
     >
       <MonitorSmartphone className="h-3.5 w-3.5 shrink-0" />
-      <span className="min-w-0">
-        {openElsewhereNotice(info)}
-        {info.name ? (
-          <>
-            {" "}
-            <span className="text-amber-300/80">({info.name})</span>
-          </>
-        ) : null}
-      </span>
+      <span className="min-w-0">{openElsewhereNotice(info)}</span>
       <button
         type="button"
         data-testid="open-elsewhere-dismiss"

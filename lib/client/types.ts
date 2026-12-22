@@ -1467,6 +1467,13 @@ export type ChatActions = {
        */
       fromGoal?: boolean;
       /**
+       * Deliver only if this is still the bound session. A caller that awaits
+       * something first (e.g. `/goal` setting the goal before it sends) passes
+       * the id it started on, so a session switch in between reports the send
+       * undelivered (`"no session"`) instead of sending it to the new session.
+       */
+      expectSessionId?: string;
+      /**
        * The caller reports a failed send inline (the composer's "Couldn't
        * reach Claudius — your message is back in the box" hint), so a
        * network failure skips the session errors banner. Fire-and-forget

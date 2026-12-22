@@ -80,8 +80,11 @@ describe("open-elsewhere notice copy", () => {
     expect(openElsewhereWhere("claude-desktop")).toBe("the Claude desktop app");
     expect(openElsewhereWhere("claude-vscode")).toBe("VS Code");
     expect(openElsewhereWhere(null)).toBe("another app or terminal");
+    expect(openElsewhereNotice({ pid: 4242, name: "refactor", entrypoint: "cli" })).toMatch(
+      /^This conversation \(refactor\) is still open in a terminal\. /,
+    );
     expect(openElsewhereNotice({ pid: 4242, name: null, entrypoint: "cli" })).toMatch(
-      /^This conversation is still open in a terminal \(pid 4242\)\. Claude in each copy won't see the other's turns/,
+      /^This conversation is still open in a terminal\. Claude in each copy won't see the other's turns/,
     );
   });
 

@@ -124,10 +124,14 @@ export function usePermissions(cwd: string | null) {
   /**
    * CC 2.1.326 — after a POST: on failure show the server's message (it names
    * the settings file that couldn't be written) and roll back with a refetch.
-   * Returns whether the save landed.
+   * Returns whether the save landed. `forCwd` is the workspace a Project or
+   * Local save was for: if the user has switched workspace since, the result
+   * (an error naming the old workspace's file, or the rollback refetch)
+   * belongs to that workspace and is not shown here.
    */
   const settle = useCallback(
-    async (res: Response): Promise<boolean> => {
+    async (res: Response, forCwd?: string | null): Promise<boolean> => {
+      if (forCwd !== undefined && cwdRef.current !== forCwd) return res.ok;
       if (res.ok) {
         setSaveError(null);
         return true;
@@ -160,7 +164,7 @@ export function usePermissions(cwd: string | null) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(delta ? { scope, cwd: scope === "user" ? undefined : cwdBody, ruleDelta: { kind, ...delta } } : { scope, cwd: scope === "user" ? undefined : cwdBody, patch: { [kind]: next } }),
       });
-      if (!(await settle(res))) return;
+      if (!(await settle(res, scope === "user" ? undefined : cwd))) return;
       if (!delta) return;
       // The server merged the delta into a fresh read: show that list, which
       // also holds any rule added to the file since the page loaded.
@@ -192,7 +196,7 @@ export function usePermissions(cwd: string | null) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ scope, cwd: scope === "user" ? undefined : cwdBody, patch: { blockReadsOutsideWorkingDirectories: next } }),
       });
-      await settle(res);
+      await settle(res, scope === "user" ? undefined : cwd);
     },
     [settle, cwd, cwdBody],
   );
@@ -209,7 +213,7 @@ export function usePermissions(cwd: string | null) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ scope, cwd: scope === "user" ? undefined : cwdBody, patch: { blockWritesOutsideWorkingDirectories: next } }),
       });
-      await settle(res);
+      await settle(res, scope === "user" ? undefined : cwd);
     },
     [settle, cwd, cwdBody],
   );

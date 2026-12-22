@@ -196,6 +196,12 @@ describe("memory problem in the config-file list (CC 2.1.354)", () => {
     expect(await memoryIndexProblem(ws(), env)).toBeNull();
   });
 
+  test("a project-scope autoMemoryDirectory is ignored, as the engine ignores it", async () => {
+    mkdirSync(join(project, ".claude"), { recursive: true });
+    writeFileSync(join(project, ".claude", "settings.json"), JSON.stringify({ autoMemoryDirectory: "/tmp/elsewhere" }));
+    expect(await memoryIndexProblem(ws(), env)).not.toBeNull();
+  });
+
   test("skipped when CLAUDE_CODE_DISABLE_AUTO_MEMORY is set", async () => {
     const off = { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
     expect(await isAutoMemoryEnabledFor(project, off)).toBe(false);

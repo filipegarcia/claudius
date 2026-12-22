@@ -61,9 +61,9 @@ test("resuming a conversation still open in a terminal shows a dismissible notic
 
   const notice = page.getByTestId("open-elsewhere-notice");
   await expect(notice).toBeVisible({ timeout: 15_000 });
-  await expect(notice).toContainText("This conversation is still open in a terminal (pid 48213).");
+  await expect(notice).toContainText("This conversation (billing webhook refactor) is still open in a terminal.");
   await expect(notice).toContainText("Claude in each copy won't see the other's turns");
-  await expect(notice).toContainText("billing webhook refactor");
+  await expect(notice).toHaveAttribute("title", "Open in process 48213");
   // The resume went ahead: the transcript is on screen.
   await expect(page.getByText("I split the handler into parse, verify and dispatch steps")).toBeVisible();
   expect(resumes.some((b) => b.resume === SID)).toBe(true);

@@ -290,7 +290,10 @@ async function permissionModeStateCwd(id: string): Promise<string | null> {
  * (e.g. auto), and a source in plan rewound to a pre-plan prompt left plan.
  *
  * Resolved once, at fork time, into the fork's mode record:
- * - the chosen prompt is stamped plan → plan;
+ * - on a rewind (`rewind: true`), the chosen prompt is stamped plan → plan.
+ *   A plain `/fork` copies the whole transcript, so its last stamp may predate
+ *   a mode switch with no prompt after it; there the source's current mode
+ *   (which reads the newer state-bag record) decides;
  * - else the source's current mode, limited to what a resume carries
  *   (`resumePermissionMode` with no fallback: plan, or a user-picked
  *   Manual) — acceptEdits / auto / bypass still yield to the default;
@@ -299,7 +302,12 @@ async function permissionModeStateCwd(id: string): Promise<string | null> {
  * so `pickRecordedPermissionMode` prefers it there, and a prompt or switch
  * made in the fork afterwards supersedes it as usual. Best-effort.
  */
-export async function carryRewindPermissionMode(sourceId: string, forkId: string): Promise<void> {
+export async function carryRewindPermissionMode(
+  sourceId: string,
+  forkId: string,
+  opts: { rewind?: boolean } = {},
+): Promise<void> {
+  const rewind = opts.rewind ?? true;
   try {
     const live = sessionManager.get(sourceId);
     const sourceCwd = live?.cwd ?? (await permissionModeStateCwd(sourceId));
@@ -312,7 +320,7 @@ export async function carryRewindPermissionMode(sourceId: string, forkId: string
       const info = await sessionFileInfo(forkId).catch(() => undefined);
       if (info?.cwd && info.cwd !== forkCwd) stamp = await lastRecordedPermissionModeAt(forkId, info.cwd);
     }
-    const mode = stamp?.mode === "plan" ? "plan" : carried;
+    const mode = rewind && stamp?.mode === "plan" ? "plan" : carried;
     if (mode !== "plan" && mode !== "default") return;
     const at = Math.max(Date.now(), (stamp?.at ?? 0) + 1);
     await mergeSessionState(forkCwd, forkId, permissionModeRecord(mode, at, mode === "default"));

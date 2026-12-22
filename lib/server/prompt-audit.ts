@@ -37,7 +37,8 @@ import {
  * project's auto-memory files (MEMORY.md and each topic file, read with the
  * encoding-aware reader in `auto-memory.ts`) join as `memory` sources when
  * auto memory is on for the project. They get the pattern and stale-command
- * checks; stale paths stay CLAUDE.md-only.
+ * checks, and join the contradiction pass, so a feedback memory that says the
+ * opposite of a CLAUDE.md line is flagged too. Stale paths stay CLAUDE.md-only.
  */
 
 export type PromptAuditSourceKind = "claude-md" | "skill" | "agent" | "command" | "memory";

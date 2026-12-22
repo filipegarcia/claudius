@@ -4,8 +4,8 @@
  *
  * `GET /api/doctor/files` now reports a `memory` problem per project whose
  * MEMORY.md is over a limit. /status counts it with the others and, when it
- * is this session's own project (`projectRoot` matches the session cwd),
- * shows its text. Another project's MEMORY.md only adds to the count.
+ * is this session's own project (matched by workspace id, falling back to
+ * `projectRoot` against the session cwd), shows its text. Another project's MEMORY.md only adds to the count.
  * /doctor's Config files section lists it with an "Open Memory" link.
  *
  * Both endpoints are mocked; the real problem list (temp HOME, 240-line
