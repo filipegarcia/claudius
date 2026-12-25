@@ -5,9 +5,10 @@
 //! worktrees, exact mtimes, modes), then every call must give the recorded
 //! `JSON.stringify` text through `sessions_list::list_sessions_in` (`sdk`),
 //! `sessions_store::list_with` (`ts`) or `sessions_store::info_in`
-//! (`info`, the SDK's `getSessionInfo`; `None` is `"undefined"`). The one
-//! call whose answer depends on the platform folding case is checked against
-//! what the SDK gives here ([`want_here`]).
+//! (`info`, the SDK's `getSessionInfo`; `None` is `"undefined"`). The few
+//! calls whose answer depends on the filesystem (whether it folds case,
+//! where the temp root lives) are checked against what the SDK gives here
+//! ([`want_here`]).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,7 +17,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use claudius_core::paths;
 use claudius_core::sessions_list::{self, ListEnv, ListOptions};
 use claudius_core::sessions_store;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn fixture() -> Value {
     let raw = std::fs::read_to_string(
@@ -242,54 +243,131 @@ fn call(root: &str, env: &ListEnv, call: &Value) -> String {
 }
 
 /// A call's recorded result, or what the SDK gives here where that depends
-/// on how this platform and filesystem fold case.
+/// on the filesystem: how it folds case, and where the temp root lives.
+/// Each was checked, whole text, against the real SDK recording on a
+/// case-sensitive APFS image mounted under `/Users`.
 ///
-/// `relocated_and_colliding_cwds` lists `w/a/b`, whose project dir also
-/// holds session 6 with the cwd `w/A-B`. The SDK hides a session whose cwd
-/// encodes to the listed dir's project dir name but resolves elsewhere
-/// (`RK` → `fK` in SDK 0.3.352, `mD` → `eD` in `sessions_list.rs`), and it
-/// compares those names case-insensitively only on darwin and win32 (`QT()`,
-/// `CASE_INSENSITIVE` there); then it needs `realpath("w/A-B")`
-/// to succeed, which it does on a case-insensitive volume (the recording's
-/// APFS) and finds `w/a-b`. On linux, or a case-sensitive volume, the names
-/// differ (or there is no `w/A-B`), so session 6 is listed: by its mtime,
-/// as the other calls of the case list it.
+/// - `relocated_and_colliding_cwds` lists `w/a/b`, whose project dir also
+///   holds session 6 with the cwd `w/A-B`. The SDK hides a session whose
+///   cwd encodes to the listed dir's project dir name but resolves
+///   elsewhere (`RK` → `fK` in SDK 0.3.352, `mD` → `eD` in
+///   `sessions_list.rs`), and it compares those names case-insensitively
+///   only on darwin and win32 (`QT()`, `CASE_INSENSITIVE` there); then it
+///   needs `realpath("w/A-B")` to succeed, which it does on a
+///   case-insensitive volume (the recording's APFS) and finds `w/a-b`. On
+///   linux, or a case-sensitive volume, the names differ (or there is no
+///   `w/A-B`), so session 6 is listed: by its mtime, as the other calls of
+///   the case list it.
+/// - `worktree_collisions` without worktrees: session 3's cwd `w/G/H` is
+///   the worktree `w/g/h` in other case, hidden the same way where
+///   `realpath` finds it; on a case-sensitive volume it doesn't resolve,
+///   so session 3 is listed, as the call with worktrees lists it.
+/// - `dupes_across_projects` without a `dir`: session 1 has a copy in
+///   `w/b`'s project dir and one in `-alpha` with the same mtime. The SDK
+///   keeps the first copy it scanned (`>` on the mtime unpaged, a stable
+///   sort paged), scanning project dirs in `readdir`'s byte order. The
+///   recording's root (`/private/tmp/…`) encodes after `-alpha`, so the
+///   alpha copy won; a root that encodes before it (`/Users/…` as
+///   `-Users-…`: upper case sorts first) gets `w/b`'s copy, as the listing
+///   of `w/b` shows it.
 fn want_here(case: &Value, call: &Value, root: &str) -> String {
     let want = call["result"].as_str().unwrap().to_owned();
-    if case["name"] != "relocated_and_colliding_cwds"
-        || call["fn"] != "sdk"
-        || call["opts"] != serde_json::json!({ "dir": "$ROOT/w/a/b" })
-    {
+    if call["fn"] != "sdk" {
         return want;
     }
+    let opts = &call["opts"];
     let folds_case = cfg!(any(target_os = "macos", windows));
-    if folds_case && Path::new(&format!("{root}/w/A-B")).exists() {
-        return want;
+    let resolves = |rel: &str| Path::new(&format!("{root}/{rel}")).exists();
+    match case["name"].as_str().unwrap() {
+        "relocated_and_colliding_cwds" if *opts == json!({ "dir": "$ROOT/w/a/b" }) => {
+            if folds_case && resolves("w/A-B") {
+                want
+            } else {
+                with_session_listed(case, call, 6)
+            }
+        }
+        "worktree_collisions"
+            if *opts == json!({ "dir": "$ROOT/w/g-h", "includeWorktrees": false }) =>
+        {
+            if folds_case && resolves("w/G/H") {
+                want
+            } else {
+                with_session_listed(case, call, 3)
+            }
+        }
+        "dupes_across_projects" if opts.get("dir").is_none() => {
+            if paths::sdk_project_dir_name(&format!("{root}/w/b")).as_str() > "-alpha" {
+                want
+            } else {
+                with_copy_of(case, call, 1, &json!({ "dir": "$ROOT/w/b" }))
+            }
+        }
+        _ => want,
     }
-    let six = "00000000-0000-4000-8000-000000000006";
-    let listed = |c: &Value| -> Vec<Value> {
-        serde_json::from_str(c["result"].as_str().unwrap()).unwrap_or_default()
-    };
+}
+
+/// The recorder's `sid(n)`.
+fn sid(n: u64) -> String {
+    format!("00000000-0000-4000-8000-{n:012x}")
+}
+
+/// A recorded listing's entries (none for a result that isn't an array).
+fn listed(c: &Value) -> Vec<Value> {
+    serde_json::from_str(c["result"].as_str().unwrap()).unwrap_or_default()
+}
+
+/// `call`'s listing, checked to round-trip through the replay's stringify.
+fn listing_of(call: &Value) -> Vec<Value> {
+    let list = listed(call);
+    assert_eq!(
+        claudius_agent::js::stringify(&Value::Array(list.clone())),
+        call["result"].as_str().unwrap(),
+        "the result round-trips"
+    );
+    list
+}
+
+/// `call`'s listing with session `n` in it, where its mtime puts it, as
+/// another listing of the case has it.
+fn with_session_listed(case: &Value, call: &Value, n: u64) -> String {
+    let id = sid(n);
     let entry = case["calls"]
         .as_array()
         .unwrap()
         .iter()
         .flat_map(listed)
-        .find(|s| s["sessionId"] == six)
-        .expect("session 6 in another listing of the case");
-    let mut list = listed(call);
-    assert_eq!(
-        claudius_agent::js::stringify(&Value::Array(list.clone())),
-        want,
-        "the result round-trips"
-    );
-    assert!(list.iter().all(|s| s["sessionId"] != six));
+        .find(|s| s["sessionId"] == id.as_str())
+        .unwrap_or_else(|| panic!("session {n} in another listing of the case"));
+    let mut list = listing_of(call);
+    assert!(list.iter().all(|s| s["sessionId"] != id.as_str()));
     let mtime = |s: &Value| s["lastModified"].as_i64().unwrap();
     let at = list
         .iter()
         .position(|s| mtime(s) < mtime(&entry))
         .unwrap_or(list.len());
     list.insert(at, entry);
+    claudius_agent::js::stringify(&Value::Array(list))
+}
+
+/// `call`'s listing with session `n`'s entry swapped for the copy the
+/// case's call with `from` opts lists (same mtime, so same place).
+fn with_copy_of(case: &Value, call: &Value, n: u64, from: &Value) -> String {
+    let id = sid(n);
+    let from_call = case["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["opts"] == *from)
+        .expect("the listing with the other copy");
+    let copy = listed(from_call)
+        .into_iter()
+        .find(|s| s["sessionId"] == id.as_str())
+        .unwrap_or_else(|| panic!("session {n} in the listing for {from}"));
+    let mut list = listing_of(call);
+    for s in list.iter_mut().filter(|s| s["sessionId"] == id.as_str()) {
+        assert_eq!(s["lastModified"], copy["lastModified"], "a tie");
+        *s = copy.clone();
+    }
     claudius_agent::js::stringify(&Value::Array(list))
 }
 
@@ -387,35 +465,112 @@ fn date_parse_matches_v8() {
     }
 }
 
+fn case_named<'f>(f: &'f Value, name: &str) -> &'f Value {
+    f["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap()
+}
+
+fn call_with<'c>(case: &'c Value, opts: &Value) -> &'c Value {
+    case["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["opts"] == *opts)
+        .unwrap()
+}
+
+/// A listing's session ids, by their number (`sid(n)`).
+fn ids(text: &str) -> Vec<u64> {
+    serde_json::from_str::<Vec<Value>>(text)
+        .unwrap()
+        .iter()
+        .map(|s| u64::from_str_radix(&s["sessionId"].as_str().unwrap()[24..], 16).unwrap())
+        .collect()
+}
+
 /// Where `w/A-B` isn't `w/a-b`, the `w/a/b` listing has session 6 between
 /// 9 and 4, as the ubuntu-latest CI run listed it (run 50935137546; the
 /// whole text was checked once against its log).
 #[test]
 fn the_case_folding_call_follows_the_filesystem() {
     let f = fixture();
-    let case = f["cases"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["name"] == "relocated_and_colliding_cwds")
-        .unwrap();
-    let call = case["calls"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["opts"] == serde_json::json!({ "dir": "$ROOT/w/a/b" }))
-        .unwrap();
-    let ids = |text: &str| -> Vec<u64> {
-        serde_json::from_str::<Vec<Value>>(text)
-            .unwrap()
-            .iter()
-            .map(|s| u64::from_str_radix(&s["sessionId"].as_str().unwrap()[24..], 16).unwrap())
-            .collect()
-    };
+    let case = case_named(&f, "relocated_and_colliding_cwds");
+    let call = call_with(case, &json!({ "dir": "$ROOT/w/a/b" }));
     let recorded = call["result"].as_str().unwrap();
     assert_eq!(ids(recorded), [15, 14, 13, 12, 9, 4, 3, 2]);
     assert_eq!(
         ids(&want_here(case, call, "/no/such/root")),
         [15, 14, 13, 12, 9, 6, 4, 3, 2]
+    );
+}
+
+/// Where `w/G/H` doesn't resolve (a case-sensitive volume), the listing of
+/// `w/g-h` without worktrees has session 3 before 1, as the SDK listed it
+/// on a case-sensitive APFS image.
+#[test]
+fn the_worktree_case_call_follows_the_filesystem() {
+    let f = fixture();
+    let case = case_named(&f, "worktree_collisions");
+    let call = call_with(
+        case,
+        &json!({ "dir": "$ROOT/w/g-h", "includeWorktrees": false }),
+    );
+    assert_eq!(ids(call["result"].as_str().unwrap()), [1]);
+    assert_eq!(ids(&want_here(case, call, "/no/such/root")), [3, 1]);
+    // The call with worktrees lists it everywhere.
+    let with = call_with(case, &json!({ "dir": "$ROOT/w/g-h" }));
+    assert_eq!(
+        want_here(case, with, "/no/such/root"),
+        with["result"].as_str().unwrap()
+    );
+}
+
+/// Session 1's tied copies go to the project dir that sorts first: the
+/// recorded alpha copy for a root under `/private/tmp` (or `/tmp`,
+/// `/home`, `/var`), `w/b`'s for one under `/Users` (TODO I44c), as the
+/// SDK listed them under each.
+#[test]
+fn a_tie_across_project_dirs_goes_to_the_first_in_byte_order() {
+    let f = fixture();
+    let case = case_named(&f, "dupes_across_projects");
+    let summary_of_1 = |text: &str| -> Option<String> {
+        serde_json::from_str::<Vec<Value>>(text)
+            .unwrap()
+            .iter()
+            .find(|s| s["sessionId"] == sid(1).as_str())
+            .map(|s| format!("{} {}", s["summary"], s["cwd"]))
+    };
+    let alpha = Some(r#""alpha copy" "/alpha""#.to_owned());
+    let b = Some(r#""b copy" "$ROOT/w/b""#.to_owned());
+    for (opts, has_1) in [
+        (json!({}), true),
+        (json!({ "limit": 10 }), true),
+        (json!({ "limit": 1 }), false),
+        (json!({ "limit": 2, "offset": 1 }), true),
+    ] {
+        let call = call_with(case, &opts);
+        let recorded = call["result"].as_str().unwrap();
+        assert_eq!(
+            summary_of_1(recorded),
+            has_1.then(|| alpha.clone()).flatten()
+        );
+        for root in ["/private/tmp/lsg-x/p", "/tmp/p", "/home/runner/p", "/var/p"] {
+            assert_eq!(want_here(case, call, root), recorded, "{root} {opts}");
+        }
+        for root in ["/Users/runner/p", "/Volumes/x/p"] {
+            let here = want_here(case, call, root);
+            assert_eq!(summary_of_1(&here), has_1.then(|| b.clone()).flatten());
+            assert_eq!(ids(&here), ids(recorded), "same order");
+        }
+    }
+    // The listing of `w/b` itself was never in question.
+    let wb = call_with(case, &json!({ "dir": "$ROOT/w/b" }));
+    assert_eq!(
+        want_here(case, wb, "/Users/runner/p"),
+        wb["result"].as_str().unwrap()
     );
 }

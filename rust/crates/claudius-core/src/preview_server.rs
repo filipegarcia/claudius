@@ -574,7 +574,7 @@ async fn spawn_sync(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let Ok(mut child) = cmd.spawn() else {
+    let Ok(mut child) = crate::git::spawn_like_libuv(&mut cmd) else {
         return SyncRun {
             status: None,
             stdout: Vec::new(),
@@ -773,7 +773,7 @@ async fn start_locked(store: &Store, live: &str, customization_id: &str) -> anyh
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let spawned = cmd.spawn();
+    let spawned = crate::git::spawn_like_libuv(&mut cmd);
     if let Err(e) = &spawned
         && !matches!(
             claudius_agent::binary::node_error_code(e).as_deref(),
@@ -952,6 +952,34 @@ pub async fn shutdown() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `bun install`'s run: a script without a shebang runs through
+    /// `/bin/sh`, as Node's `spawnSync` runs it off Apple
+    /// (`git::spawn_like_libuv`; TODO I44e). On Apple `posix_spawnp` falls
+    /// back itself, so this can only fail on Linux.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_script_without_a_shebang_runs_through_sh() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("no-shebang");
+        std::fs::write(&script, "printf '%s|' \"$0\" \"$@\"\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let script = script.to_str().unwrap();
+        let run = spawn_sync(
+            script,
+            &["install"],
+            dir.path().to_str().unwrap(),
+            Vec::new(),
+            Duration::from_secs(5),
+        )
+        .await;
+        assert_eq!(run.status, Some(0));
+        assert_eq!(
+            String::from_utf8(run.stdout).unwrap(),
+            format!("{script}|install|")
+        );
+    }
 
     fn entry() -> Entry {
         Entry {

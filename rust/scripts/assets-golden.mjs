@@ -9,10 +9,11 @@
 //   node rust/scripts/assets-golden.mjs     (node@22: better-sqlite3)
 //
 // Re-runs itself under `--experimental-transform-types` with HOME and
-// CLAUDE_CONFIG_DIR in a temp root, TZ pinned, a resolve hook for the `@/`
-// imports and `Date.now` stubbed. Paths under the temp root are written as
-// `{PH}` (its encoded project-dir form as `{PHENC}`), the scratch dir under
-// `/tmp` as `{TP}`, and the core part's state home as `{HOME}`. Parts:
+// CLAUDE_CONFIG_DIR in a temp root outside `/tmp` (`rootBase`), TZ pinned,
+// a resolve hook for the `@/` imports and `Date.now` stubbed. Paths under
+// the temp root are written as `{PH}` (its encoded project-dir form as
+// `{PHENC}`), the scratch dir under `/tmp` as `{TP}`, and the core part's
+// state home as `{HOME}`. Parts:
 // * `imageSize`: `imageSize(buffer)` (a Buffer of exactly the bytes) for
 //   hand-built images of every type the package knows, odd ones, and
 //   seeded mutations of them: `w`/`h` are `String(width/height)`, or
@@ -71,8 +72,30 @@ const repo = resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-core/tests/fixtures/assets_golden.json");
 const TZ = "America/New_York";
 
+/** Whether `p` (resolved) is `/tmp`, its real path, or under either. */
+const inTmp = (p) => {
+  const real = realpathSync(p);
+  return ["/tmp", realpathSync("/tmp")].some((t) => real === t || real.startsWith(`${t}/`));
+};
+
+/**
+ * Where the temp root goes: the system temp dir, unless that is under `/tmp`
+ * (Linux with `TMPDIR` unset), as `local-image` always serves under `/tmp`
+ * and the root's `outside.png`, `t1.png` and `t2/` would be inside a temp
+ * root in every world. There it goes in `rust/target/tmp` (Cargo's
+ * `CARGO_TARGET_TMPDIR`), as `claudius-server/tests/assets.rs` does.
+ */
+const rootBase = () => {
+  const sys = tmpdir();
+  if (!inTmp(sys)) return sys;
+  const base = join(rustDir, "target", "tmp");
+  mkdirSync(base, { recursive: true });
+  if (inTmp(base)) throw new Error(`no temp root outside /tmp: ${base}`);
+  return base;
+};
+
 if (!process.env.AG_CHILD) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "assets-golden-")));
+  const root = realpathSync(mkdtempSync(join(rootBase(), "assets-golden-")));
   const tp = mkdtempSync("/tmp/assets-golden-tmp-");
   let status = 1;
   try {

@@ -471,8 +471,7 @@ pub async fn spawn_streamed(
             None => command.env_remove(k),
         };
     }
-    let mut child = command
-        .spawn()
+    let mut child = crate::git::spawn_like_libuv(&mut command)
         .map_err(|e| crate::git::spawn_message(cmd, &e))?;
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
@@ -537,4 +536,38 @@ fn flush_lines(buf: &mut String, stream: Stream, on_line: &mut impl FnMut(&str, 
         on_line(line.strip_suffix('\r').unwrap_or(line), stream);
     }
     *buf = tail;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A script without a shebang runs through `/bin/sh`, as Node's
+    /// `spawn` runs it off Apple (`git::spawn_like_libuv`; TODO I44e). On
+    /// Apple `posix_spawnp` falls back itself, so this can only fail on
+    /// Linux.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_script_without_a_shebang_runs_through_sh() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("no-shebang");
+        std::fs::write(&script, "printf '%s|' \"$0\" \"$@\"\necho oops >&2\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let script = script.to_str().unwrap();
+        let mut lines = Vec::new();
+        let code = spawn_streamed(
+            script,
+            &["a b", "c"],
+            dir.path().to_str().unwrap(),
+            &[],
+            |line, stream| lines.push(format!("{}:{line}", stream.as_str())),
+        )
+        .await;
+        assert_eq!(code, Ok(0));
+        assert_eq!(
+            lines,
+            ["err:oops".to_owned(), format!("out:{script}|a b|c|")]
+        );
+    }
 }

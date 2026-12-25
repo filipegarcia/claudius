@@ -287,7 +287,7 @@ pub fn start_build(store: &Store, live: &str, customization_id: &str) -> anyhow:
     if !live.is_empty() {
         cmd.current_dir(live);
     }
-    let spawned = cmd.spawn();
+    let spawned = crate::git::spawn_like_libuv(&mut cmd);
     if let Err(e) = &spawned
         && !matches!(
             claudius_agent::binary::node_error_code(e).as_deref(),

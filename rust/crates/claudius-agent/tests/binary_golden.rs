@@ -192,6 +192,39 @@ async fn launch_errors_match_the_sdk() {
     }
 }
 
+/// A CLI without a shebang runs, through `/bin/sh`. Off Apple that is what
+/// the SDK does: libuv forks and calls `execvp`, and glibc's `execvp` hands
+/// the file to `/bin/sh`; the port's launch has a `pre_exec` hook
+/// (`close_leaked_fds`), so `std` forks and calls `execvp` too, where a
+/// `posix_spawnp` would report ENOEXEC (TODO I44e). On macOS it is the
+/// `no_shebang` gap: Node uses `posix_spawn` and reports `spawn ENOEXEC`.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_cli_without_a_shebang_runs_through_sh() {
+    let (_dir, tmp) = scratch();
+    let exe = tmp.join("no-shebang-marks");
+    let mark = tmp.join("ran");
+    std::fs::write(&exe, "printf '%s' \"$0\" > \"$MARK\"\n").unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let mut opts = spawn_options(&tmp, exe.clone(), &["/usr/bin".into(), "/bin".into()]);
+    opts.env
+        .as_mut()
+        .unwrap()
+        .insert("MARK".into(), mark.display().to_string());
+    match Query::spawn_prompt("go", opts).await {
+        Ok(mut q) => while q.next().await.is_some() {},
+        // The prompt's write can lose the race with the script's exit.
+        Err(e) => assert!(!matches!(e, AgentError::Spawn { .. }), "{e}"),
+    }
+    assert_eq!(
+        std::fs::read_to_string(&mark).unwrap(),
+        exe.display().to_string()
+    );
+}
+
 /// `node` on this test's `PATH`, for the JS-entry cases.
 fn node_dir() -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).find(|d| d.join("node").is_file())

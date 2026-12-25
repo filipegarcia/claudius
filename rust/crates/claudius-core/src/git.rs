@@ -578,7 +578,16 @@ const ENOEXEC_RUNS_EXECVP: bool = cfg!(all(unix, not(target_vendor = "apple")));
 /// ([`ENOEXEC_RUNS_EXECVP`]), spawned again as a fork whose child calls
 /// `execvp` (a `pre_exec` hook keeps `std` off `posix_spawn`), so the libc
 /// treats the file as Node's child would.
-fn spawn_like_libuv(cmd: &mut tokio::process::Command) -> std::io::Result<tokio::process::Child> {
+///
+/// For every `Command` that ports a Node `spawn` / `spawnSync` /
+/// `execFile` and has no `pre_exec` hook of its own (one with a hook is
+/// already a fork + `execvp`): [`spawn_run_with`] (git, `exec_file`,
+/// docker, gh…), the updater's [`crate::updater::git::spawn_streamed`],
+/// the preview server's `bun install` and `next dev`, and the
+/// customization build.
+pub(crate) fn spawn_like_libuv(
+    cmd: &mut tokio::process::Command,
+) -> std::io::Result<tokio::process::Child> {
     match cmd.spawn() {
         #[cfg(unix)]
         Err(e) if ENOEXEC_RUNS_EXECVP && e.raw_os_error() == Some(libc::ENOEXEC) => {
