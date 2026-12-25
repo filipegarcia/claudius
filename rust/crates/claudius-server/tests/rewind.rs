@@ -18,7 +18,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use common::{Server, World, http, read_until};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!(
@@ -34,6 +34,27 @@ const GAPS: &[(&str, &str)] = &[(
     "V8 parses nesting past 128 levels; serde_json refuses it, so the body is a 503 \
          with serde's recursion-limit message instead of a rewind",
 )];
+
+/// How long the `exited` group's CLI stays up after answering `initialize`
+/// before its scripted exit. The recording's fake was node, whose startup
+/// alone outlasted the route's restart, so the rewind always went out to a
+/// live CLI and then failed with the exit. The Rust fake starts and exits
+/// within a millisecond or two, so on a busy runner the host could see the
+/// exit first and answer `ProcessTransport is not ready for writing` (what
+/// the SDK answers a write after the exit too; ubuntu CI, I44). The pause
+/// keeps the recorded order, and the CLI still never reads the request
+/// (the recorded wire is empty).
+const EXITED_CLI_PAUSE_MS: u64 = 500;
+
+/// The `exited` group's script with [`EXITED_CLI_PAUSE_MS`] first.
+fn exited_script(script: &Value) -> Value {
+    let mut script = script.clone();
+    script["on_init"]
+        .as_array_mut()
+        .expect("the exited group's on_init")
+        .insert(0, json!({"$delay_ms": EXITED_CLI_PAUSE_MS}));
+    script
+}
 
 /// The group whose `userMessageId`s hold lone-surrogate escapes (I20; the
 /// fake reads them as `JSON.parse` does, so TS gets its reply). `JsonBody`
@@ -203,6 +224,7 @@ fn the_route_replays_the_ts_handler() {
                 let script = match &group["script"] {
                     Value::Null => None,
                     Value::String(s) => Some(s.clone()),
+                    v if group["query"] == "exited" => Some(exited_script(v).to_string()),
                     v => Some(v.to_string()),
                 };
                 let mut env = vec![("FAKE_CLAUDE_LOG", log_env.as_str())];
