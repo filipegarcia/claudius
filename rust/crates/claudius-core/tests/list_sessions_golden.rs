@@ -12,6 +12,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use claudius_core::paths;
@@ -34,8 +35,29 @@ struct Root {
     path: String,
 }
 
-fn make_root(len: usize) -> Root {
-    let tmp = tempfile::Builder::new().prefix("lsg-").tempdir().unwrap();
+/// One replay at a time: each root sets the process's
+/// `GIT_CEILING_DIRECTORIES` ([`make_root`]).
+static ONE_REPLAY: Mutex<()> = Mutex::new(());
+
+/// A fresh root in `parent` (the system temp dir if `None`), with git's
+/// search for a repository stopped at it: `GIT_CEILING_DIRECTORIES` is the
+/// root's parent, which git doesn't search, and the port's
+/// `git worktree list` inherits it. Nothing above the recording's root
+/// (under `/private/tmp`) was a repository. A `TMPDIR` inside a checkout
+/// (a par clone's `scratch/`) would otherwise reach it from every dir
+/// outside the case's own repos, and a checkout with more than one
+/// worktree counts as the listed dir's repo: every cwd is inside one of
+/// its worktrees, so sessions whose cwd only encodes to the dir's project
+/// dir name aren't hidden (9 calls of `relocated_and_colliding_cwds` and
+/// `link_text`, TODO I44f).
+fn make_root(len: usize, parent: Option<&Path>) -> Root {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("lsg-");
+    let tmp = match parent {
+        Some(p) => builder.tempdir_in(p),
+        None => builder.tempdir(),
+    }
+    .unwrap();
     let base = std::fs::canonicalize(tmp.path()).unwrap();
     let base = base.to_str().unwrap();
     assert!(
@@ -44,6 +66,9 @@ fn make_root(len: usize) -> Root {
     );
     let path = format!("{base}/{}", "p".repeat(len - base.len() - 1));
     std::fs::create_dir_all(format!("{path}/config/projects")).unwrap();
+    // SAFETY: callers hold `ONE_REPLAY`, and this binary's other tests
+    // read no environment.
+    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", base) };
     Root { _tmp: tmp, path }
 }
 
@@ -383,8 +408,11 @@ fn is_root_user() -> bool {
     false
 }
 
-#[test]
-fn list_sessions_matches_the_sdk() {
+/// Every case this machine can replay, each built under a fresh root in
+/// `parent` (the system temp dir if `None`), every call checked against
+/// [`want_here`].
+fn replay_all(parent: Option<&Path>) {
+    let _one = ONE_REPLAY.lock().unwrap_or_else(PoisonError::into_inner);
     let f = fixture();
     let root_len = f["rootLen"].as_u64().unwrap() as usize;
     let root_user = is_root_user();
@@ -399,7 +427,7 @@ fn list_sessions_matches_the_sdk() {
             skipped += 1;
             continue;
         }
-        let root = make_root(root_len);
+        let root = make_root(root_len, parent);
         build(&root.path, ops);
         let env = ListEnv {
             projects: PathBuf::from(format!("{}/config/projects", root.path)),
@@ -435,6 +463,42 @@ fn list_sessions_matches_the_sdk() {
         checked >= 80,
         "only {checked} calls replayed ({skipped} cases skipped)"
     );
+}
+
+#[test]
+fn list_sessions_matches_the_sdk() {
+    replay_all(None);
+}
+
+/// The replay doesn't depend on where its temp root sits: under a repo
+/// with two worktrees (a `TMPDIR` inside a checkout, TODO I44f) every call
+/// still gives the recorded answer, since git's search stops at the root
+/// ([`make_root`]).
+#[test]
+fn a_work_tree_around_the_roots_changes_no_answer() {
+    let tmp = tempfile::Builder::new().prefix("g-").tempdir().unwrap();
+    let outer = std::fs::canonicalize(tmp.path()).unwrap();
+    let git = |args: &[&str]| {
+        run(Command::new("git")
+            .args(args)
+            .current_dir(&outer)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1"));
+    };
+    git(&["init", "-q"]);
+    git(&[
+        "-c",
+        "user.name=g",
+        "-c",
+        "user.email=g@g",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "i",
+    ]);
+    git(&["worktree", "add", "-q", "wt"]);
+    replay_all(Some(&outer));
 }
 
 #[test]
