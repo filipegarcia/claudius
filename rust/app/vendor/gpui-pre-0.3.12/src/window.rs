@@ -2258,14 +2258,7 @@ impl Window {
             let mut cx = cx.to_async();
             Box::new(move || {
                 handle
-                    .update(&mut cx, |_, window, _cx| {
-                        for (area, hitbox) in &window.rendered_frame.window_control_hitboxes {
-                            if window.mouse_hit_test.ids.contains(&hitbox.id) {
-                                return Some(*area);
-                            }
-                        }
-                        None
-                    })
+                    .update(&mut cx, |_, window, _cx| window.window_control_area())
                     .with_context(|| {
                         format!(
                             "hit-testing window controls for window {:?}",
@@ -5600,6 +5593,18 @@ impl Window {
     pub fn insert_window_control_hitbox(&mut self, area: WindowControlArea, hitbox: Hitbox) {
         self.invalidator.debug_assert_paint();
         self.next_frame.window_control_hitboxes.push((area, hitbox));
+    }
+
+    /// The control area under the mouse in the rendered frame, what the
+    /// platform's hit test answers (Windows' `WM_NCHITTEST`): the first
+    /// control hitbox inserted that the mouse hits.
+    pub fn window_control_area(&self) -> Option<WindowControlArea> {
+        // Claudius U21c2w2: the platform callback's loop, callable by tests.
+        self.rendered_frame
+            .window_control_hitboxes
+            .iter()
+            .find(|(_, hitbox)| self.mouse_hit_test.ids.contains(&hitbox.id))
+            .map(|(area, _)| *area)
     }
 
     /// Sets the key context for the current element. This context will be used to translate

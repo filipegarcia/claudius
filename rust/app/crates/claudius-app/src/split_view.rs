@@ -673,6 +673,13 @@ impl Shell {
         self.sync_split_chat_view(cx);
         self.sync_split_composer(window, cx);
         self.sync_split_chat_prompts(cx);
+        // The pane's live ask after its transcript's rows (T07b2b).
+        if let Some(tab) = self.split_chat_tab()
+            && let Some(view) = self.split_chat_view(&tab)
+        {
+            let inline = self.split_chat_prompts(&tab).map(|p| p.inline);
+            view.update(cx, |v, cx| v.set_tail(inline, cx));
+        }
     }
 
     fn sync_split_chat_view(&mut self, cx: &mut Context<Self>) {

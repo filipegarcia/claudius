@@ -67,6 +67,7 @@ pub mod tab_drag;
 pub mod tab_store;
 pub mod tabs;
 pub mod targets;
+pub mod traffic_lights;
 pub mod transcripts;
 mod ui;
 mod updater;

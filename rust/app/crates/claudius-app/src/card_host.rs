@@ -163,8 +163,9 @@ pub(crate) fn on_action(shell: WeakEntity<Shell>, tab: String) -> ActionHandler 
     })
 }
 
-/// ChatSurface's `onReopenAsk`: the live ask's own row needs no scrolling
-/// (the native inline ask sits under the transcript, always in view);
+/// ChatSurface's `onReopenAsk`: the live ask's own row scrolls the inline
+/// ask into view (`scrollIntoView({ block: "center" })`; it is the
+/// transcript's last item, T07b2b, so the transcript goes to its end);
 /// another resurrects the question, or toasts when its input has none.
 fn reopen_ask(shell: &mut Shell, tab: &str, tool_use_id: &str, cx: &mut Context<Shell>) {
     let mut input = None;
@@ -174,7 +175,11 @@ fn reopen_ask(shell: &mut Shell, tab: &str, tool_use_id: &str, cx: &mut Context<
     let (Some(input), Some(prompts)) = (input, shell.chat_prompts(tab)) else {
         return;
     };
-    prompts.reopen_ask(tool_use_id, &input, cx);
+    if prompts.reopen_ask(tool_use_id, &input, cx)
+        && let Some(view) = shell.chat_view(tab)
+    {
+        view.update(cx, |v, cx| v.jump_to_latest(cx));
+    }
 }
 
 #[cfg(test)]

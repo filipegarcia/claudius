@@ -210,12 +210,24 @@ fn live_mounted(this: &Shell) -> bool {
     this.shown_live_chat().is_some() && this.chat_tab().is_some()
 }
 
+/// Whether the chat the rail and the goal row read is mounted: the live
+/// chat ([`live_mounted`]), or over the fixture the shown tab's (T07b2a:
+/// their target, when the shell has one, reads that tab).
+fn rail_mounted(this: &Shell) -> bool {
+    if this.state.is_live_chat() {
+        live_mounted(this)
+    } else {
+        this.chat_tab().is_some()
+    }
+}
+
 /// `BackgroundTasksPanel` beside the chat column (ChatSurface.tsx:2941):
-/// over a live chat once a tab is open, and only with focus off
-/// (`!isFocus`). Cached: a frame the rail didn't change (each chunk the
-/// transcript streams) reuses its last layout and paint.
+/// over a live chat (or the fixture's, [`rail_mounted`]) once a tab is
+/// open, and only with focus off (`!isFocus`). Cached: a frame the rail
+/// didn't change (each chunk the transcript streams) reuses its last
+/// layout and paint.
 fn with_rail(this: &Shell, chat: AnyElement, cx: &App) -> AnyElement {
-    let shown = live_mounted(this) && this.state.effective_focus() == FocusLevel::Off;
+    let shown = rail_mounted(this) && this.state.effective_focus() == FocusLevel::Off;
     match this
         .rail_view()
         .filter(|r| shown && r.read(cx).model().is_some())
@@ -257,12 +269,16 @@ fn with_rail(this: &Shell, chat: AnyElement, cx: &App) -> AnyElement {
 }
 
 /// The session header's goal row (ChatSurface.tsx:2527): over a live chat
-/// bound to the shown tab, hidden in zen.
+/// bound to the shown tab (over the fixture, the shown tab's, which its
+/// target reads), hidden in zen.
 fn goal_banner(this: &Shell, tab: &str) -> Option<AnyElement> {
-    let bound = this
-        .live_chat()
-        .is_some_and(|l| l.session_id().as_deref() == Some(tab));
-    let shown = live_mounted(this) && bound && this.state.effective_focus() != FocusLevel::Zen;
+    let bound = if this.state.is_live_chat() {
+        this.live_chat()
+            .is_some_and(|l| l.session_id().as_deref() == Some(tab))
+    } else {
+        this.chat_tab().as_deref() == Some(tab)
+    };
+    let shown = rail_mounted(this) && bound && this.state.effective_focus() != FocusLevel::Zen;
     this.goal_view()
         .filter(|_| shown)
         .map(|g| g.into_any_element())
@@ -418,9 +434,10 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
     // The bound session's transcript (U05): over the fixture always (a
     // session it doesn't hold shows the splash), over a live chat when the
     // transcripts' source has it, over the composer (U07). Its prompt
-    // cards (U08a): the plan-mode banner above, the live ask below the
-    // transcript (MessageList's last row); the modal cards are the
-    // window's ([`prompt_layer`]).
+    // cards (U08a): the plan-mode banner above, the live ask in the
+    // transcript as its last item (MessageList's last row, the shell's
+    // `sync_chat_tail`, T07b2b); the modal cards are the window's
+    // ([`prompt_layer`]).
     if draws_transcript(this, &tab.id) {
         let transcript = this.chat_view(&tab.id);
         let prompts = this.chat_prompts(&tab.id);
@@ -494,7 +511,6 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
             )
             // ChatSurface.tsx:2821-2853: session errors + session-ended-hint.
             .children(crate::chat_surface_banners::error_list_el(this, &tab.id))
-            .children(prompts.as_ref().map(|p| p.inline.clone()))
             // ChatSurface.tsx:2867: TabClaimBanner when read-only.
             .children(crate::chat_surface_banners::tab_claim_el(this, &tab.id, cx))
             // CapBreachBanner (U07g) over the composer, then
@@ -804,8 +820,9 @@ pub(crate) fn pane_title(this: &Shell, session_id: Option<&str>) -> String {
     crate::tabs::short_id(id)
 }
 
-/// The secondary (right-hand) split pane's chat body: its own transcript,
-/// search bar, inline prompts, and composer.
+/// The secondary (right-hand) split pane's chat body: its own transcript
+/// (the live ask as its last item, T07b2b), search bar, inline prompts, and
+/// composer.
 fn split_chat(
     this: &Shell,
     c: &Colors,
@@ -854,7 +871,6 @@ fn split_chat(
                     ))
                     .children(transcript),
             )
-            .children(prompts.as_ref().map(|p| p.inline.clone()))
             .children(composer)
             .into_any_element();
     }

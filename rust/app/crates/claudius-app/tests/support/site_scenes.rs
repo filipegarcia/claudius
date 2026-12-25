@@ -10,8 +10,8 @@
 //! the `localStorage` it seeds, the data it stubs and what it clicks before
 //! its snap. The shell under every scene is `main.rs`'s over the bundled
 //! fixture ([`fixtures`], [`install`]), with fixed clocks where the fixtures
-//! have them. T07b3 (the Customize shots) adds rows; a row the native app
-//! has no page for yet sets [`Scene::missing`].
+//! have them. The Customize shots (T07b3) are rows too; a row the native
+//! app has no page for yet sets [`Scene::missing`].
 //!
 //! The chat shots (T07b2) are the spec's chat states, which
 //! `chat-screenshots.spec.ts` snaps from hand-built dev previews and the
@@ -170,13 +170,16 @@ fn chat_shot(name: &'static str, chat: fn() -> Chat, shows: &'static str) -> Sce
 /// cosmetic); the shot's rolls are a fixed 0, so it shows the rotation's
 /// first tip on every run. The status line's timers run on
 /// [`STATUS_NOW`], for the same reason (its times in local time, as the
-/// transcript's).
+/// transcript's), and the Activity rail's (T07b2a) on [`SHOT_NOW`].
 fn steady_tips(shell: &mut Shell, cx: &mut Context<Shell>) {
     if let Some(view) = shell.chat_tab().and_then(|tab| shell.chat_view(&tab)) {
         view.update(cx, |v, _| v.set_tip_rng(Box::new(|| 0.)));
     }
     if let Some(status) = shell.status_view() {
         status.update(cx, |v, cx| v.set_now_local(STATUS_NOW, cx));
+    }
+    if let Some(rail) = shell.rail_view() {
+        rail.update(cx, |r, cx| r.set_now(SHOT_NOW, cx));
     }
 }
 
@@ -194,6 +197,11 @@ fn steady_greeting(shell: &mut Shell, cx: &mut Context<Shell>) {
         view.update(cx, |v, cx| v.set_now(T0, cx));
     }
 }
+
+/// The Activity rail's clock (T07b2a): 3m 41s after the workflow's task
+/// started (its log's seventh event, a second apart), as its progress
+/// reads.
+pub const SHOT_NOW: f64 = T0 + 7_000. + 221_000.;
 
 /// Every shot, in the spec's order ("site screenshots — static routes",
 /// then "— community").
@@ -240,6 +248,92 @@ pub fn scenes() -> Vec<Scene> {
             data: stub_community,
             ..page("community", "/community", "community-message-m1")
         },
+        // ---- the Customize shots (T07b3): the spec's "customize feature"
+        // block (its last; here before the chat shots), then the
+        // customizations gallery in site/index.html's order
+        // (customization-showcase.spec.ts's previews and the
+        // per-customization specs). Only the closed drawer is drawn: see
+        // the section's docs.
+        // The management page, its guided tour dismissed.
+        Scene {
+            store: &[CUSTOMIZE_HELP_SEEN],
+            missing: Some(NO_CUSTOMIZE_PAGE),
+            ..page("customize-list", "/customize", "customize-screen")
+        },
+        // The rail's wand tile, closed, beside a feature request in
+        // progress (the spec's overlay over the stale tab's transcript).
+        Scene {
+            act: pin_pipeline_clock,
+            ..chat_shot(
+                "customize-drawer-closed",
+                chat_pipeline_request,
+                "customizations-drawer-button",
+            )
+        },
+        // The tile clicked: the drawer's popover.
+        Scene {
+            missing: Some(NO_DRAWER),
+            ..page("customize-drawer-open", "/", "customizations-drawer")
+        },
+        // `graph.screenshot()`: the DAG alone, at the spec's 1600 x 1000.
+        Scene {
+            missing: Some(NO_CUSTOMIZATION_PAGE),
+            ..page(
+                "customization-pipeline-graph",
+                "/pipeline",
+                "pipeline-graph",
+            )
+        },
+        // 1600 x 1000.
+        Scene {
+            missing: Some(NO_CUSTOMIZATION_PAGE),
+            ..page("customization-database", "/database", "database-tabs")
+        },
+        // 1600 x 1000.
+        Scene {
+            missing: Some(NO_CUSTOMIZATION_PAGE),
+            ..page("customization-notebooks", "/notebooks", "notebooks-page")
+        },
+        // Its preview's `/`, on a new session tab.
+        Scene {
+            missing: Some(NO_PREVIEW),
+            ..page("customization-clippy", "/", "clippy")
+        },
+        // Its preview's Cost page over the showcase's cost fixture.
+        Scene {
+            missing: Some(NO_PREVIEW),
+            ..page("customization-doom-hud", "/cost", "doom-hud")
+        },
+        // The management page in the Synthwave theme (ported:
+        // `ThemeName::Synthwave`).
+        Scene {
+            store: &[("claudius.theme", "synthwave"), CUSTOMIZE_HELP_SEEN],
+            missing: Some(NO_CUSTOMIZE_PAGE),
+            ..page("customization-synthwave", "/customize", "customize-screen")
+        },
+        // A turn with the customized Thinking block open.
+        Scene {
+            missing: Some(NO_MINECRAFT),
+            ..page(
+                "customization-minecraft",
+                "/dev/minecraft-preview",
+                "minecraft-thinking-block",
+            )
+        },
+        // `/api/docker/containers` stubbed with the spec's containers.
+        Scene {
+            missing: Some(NO_CUSTOMIZATION_PAGE),
+            ..page("customization-docker", "/docker", "docker-containers-table")
+        },
+        // Its preview's `/`, the code typed, the banner up.
+        Scene {
+            missing: Some(NO_PREVIEW),
+            ..page("customization-konami", "/", "konami")
+        },
+        Scene {
+            missing: Some(NO_CUSTOMIZATION_PAGE),
+            ..page("customization-tracker", "/tracker", "tracker-page")
+        },
         // ---- the chat shots (T07b2), chat-screenshots.spec.ts's order,
         // then focus-mode.spec.ts's and goal-showcase.spec.ts's.
         // "chat — empty surface": a fresh session, nothing sent: the
@@ -271,11 +365,6 @@ pub fn scenes() -> Vec<Scene> {
         Scene {
             frames: &GOAL_FRAMES,
             crop: Some(Crop::SessionHeader),
-            missing: Some(
-                "the session header's goal row mounts only over a live chat \
-                 (screens.rs's `goal_banner` wants `live_mounted`, as the Activity rail \
-                 does), and the fixture shell's chats are replayed transcripts with none",
-            ),
             ..chat_shot("goal-states", chat_goal, "goal-banner")
         },
     ]
@@ -443,6 +532,9 @@ pub fn install(shell: &mut Shell, scene: &Scene, pages: Pages, cx: &mut Context<
     if let Some(sessions) = shell.sessions_screen().cloned() {
         sessions.update(cx, |s, cx| s.set_clock(DEMO_NOW, cx));
     }
+    // The Activity rail and the session header's goal row over the chat
+    // shots' replayed chats, as over a live chat (T07b2a).
+    shell.set_fixture_rail(cx);
     (scene.data)(shell, cx);
 }
 
@@ -845,7 +937,10 @@ fn chat_ask() -> Chat {
     .text(
         "msg_Q1",
         "Two quick choices \u{2014} I\u{2019}ll wait for your answer before scaffolding anything.",
-    );
+    )
+    // The stream's ask, as a live chat's transcript holds it: the turn
+    // waits on it, so no working row shows over it (T07b2b).
+    .event(ask_event());
     Chat {
         log: s.lines(),
         prompt: Some((ask_event(), ASK_LABEL)),
@@ -1384,4 +1479,131 @@ pub fn to_viewport(image: image::RgbaImage) -> image::RgbaImage {
         return image;
     }
     image::imageops::resize(&image, w, h, image::imageops::FilterType::CatmullRom)
+}
+
+// ---- the Customize shots (T07b3) -------------------------------------------
+//
+// The Customize UI (the `/customize` page, the customizations drawer, a
+// customization's chat and preview) stays web-only: a customization is a
+// mirror of the React/Next source previewed with `next dev`, and the user
+// deferred a native model for it (U17, 2026-12-04), with the pages
+// customizations publish (U14g). So the native app draws one of these
+// shots, the rail's closed wand tile (no count badge: the spec's run had
+// no customizations, as the bundled fixture has none), and the rest are
+// marked [`Scene::missing`] with their owner.
+
+/// The Customize page's guided tour, seen (`claudius.customize.help-seen`):
+/// the spec seeds it so the shot shows the list.
+pub const CUSTOMIZE_HELP_SEEN: (&str, &str) = ("claudius.customize.help-seen", "1");
+
+const NO_CUSTOMIZE_PAGE: &str = "the native app has no Customize page (`/customize` draws the \
+     placeholder): the Customize UI stays web-only, deferred by the user (U17)";
+
+const NO_DRAWER: &str = "the rail's customizations tile takes no click and opens no drawer: the \
+     drawer is the Customize UI's, which stays web-only, deferred by the user (U17)";
+
+const NO_CUSTOMIZATION_PAGE: &str = "the pages customizations publish (Pipeline, Database, \
+     Notebooks, Docker, Tracker) stay web-only with the Customize UI (U14g, deferred with \
+     U17); the route draws the placeholder";
+
+const NO_PREVIEW: &str = "a customization kept only on the machine that made it \
+     (`~/.claude/.claudius/customizations/`), shot from its own `next dev` preview: the native \
+     app has no customization model (U17, deferred by the user)";
+
+const NO_MINECRAFT: &str = "the Minecraft Thinking customization, through `/dev/minecraft-preview` \
+     (a React mock of its edited ThinkingBlock): the native app has no customization model \
+     (U17, deferred by the user) and the route draws the placeholder";
+
+/// customize-drawer-closed.png's tab: the session the spec finds on `/`
+/// (a stale one: its overlay covers the transcript), under the saved
+/// title React's shot shows on it.
+pub const PIPELINE_SESSION: &str = "e4b9c2a7-3f18-4d6e-9a05-7c2d1f8b6e30";
+pub const PIPELINE_TITLE: &str = "Today at 10:13 AM";
+
+/// The overlay's request, its `<strong>` and `<code>` as markdown.
+pub const PIPELINE_REQUEST: &str = "Hey \u{2014} let's build a new customization called \
+     **\"Build a data pipeline\"**. Add a `/pipeline` route that renders our data pipeline as \
+     a DAG: sources (Kafka, Postgres CDC, S3) flowing into ingest, then Bronze \u{2192} dbt \
+     \u{2192} Silver \u{2192} Gold marts, and a Feature store. Each node should show \
+     throughput, p95 latency, and a sparkline. Curved gradient edges with throughput labels on \
+     them. Add a \"recent runs\" strip at the bottom \u{2014} last 24 runs per stage as \
+     green/amber/red chips. Make it look really nice.";
+
+/// The overlay's two lines of the model's.
+pub const PIPELINE_PLAN: &str = "I'll mirror the Docker customization layout \u{2014} top \
+     aggregate cards, the DAG, then a run-history strip. Self-contained fixture data so the \
+     screenshot stays deterministic. Starting with a survey of the existing customizations to \
+     match the visual language.";
+pub const PIPELINE_NEXT: &str = "Good \u{2014} the Docker page has the radial-gauge + sparkline \
+     pattern I want to rhyme with. Now scaffolding the route\u{2026}";
+
+/// The overlay's tool rows: each tool, the path (the Glob's pattern) the
+/// overlay's row shows, and whether it has answered (the Write is still
+/// running).
+pub const PIPELINE_TOOLS: [(&str, &str, bool); 3] = [
+    ("Glob", "app/docker/page.tsx", true),
+    ("Read", "app/docker/page.tsx", true),
+    ("Write", "app/pipeline/page.tsx", false),
+];
+
+/// How long the Write has run at the snap: the chat's clock is pinned
+/// there ([`pin_pipeline_clock`]), so its timer reads the same on every
+/// run (the overlay's row has none, only the pulsing dot).
+pub const PIPELINE_WRITE_MS: f64 = 3_000.;
+
+/// The head of the Docker page, as the Read returns it.
+const DOCKER_HEAD: &str = "     1\t\"use client\";\n     2\t\n     3\timport { useMemo } from \"react\";\n     4\timport Link from \"next/link\";\n";
+
+/// The start of the route the Write lays down.
+const PIPELINE_PAGE: &str = "\"use client\";\n\nimport { PipelineGraph } from \"./graph\";\nimport { RecentRuns } from \"./runs\";\n";
+
+/// site-screenshots.spec.ts's overlay, replayed: the request, the plan, a
+/// Glob and a Read of the Docker page, the next line, and the Write of the
+/// new route still running, its turn with it ("Claude is working…"). The
+/// Read and the Write name their files relative to the workspace, so their
+/// rows show the overlay's paths (a row shows the path as given); a
+/// Glob's row shows no pattern, the overlay's hand-written one does.
+fn chat_pipeline_request() -> Chat {
+    let docker = "app/docker/page.tsx";
+    let mut s = fresh(PIPELINE_SESSION);
+    s.user(PIPELINE_REQUEST)
+        .running(true)
+        .text("msg_K1", PIPELINE_PLAN)
+        .tool("msg_K1", "toolu_K1", "Glob", json!({ "pattern": docker }))
+        .tool_result("toolu_K1", &format!("{W1_ROOT}/{docker}"), false)
+        .tool("msg_K1", "toolu_K2", "Read", json!({"file_path": docker}))
+        .tool_result("toolu_K2", DOCKER_HEAD, false)
+        .text("msg_K2", PIPELINE_NEXT)
+        .tool(
+            "msg_K2",
+            "toolu_K3",
+            "Write",
+            json!({"file_path": "app/pipeline/page.tsx", "content": PIPELINE_PAGE}),
+        );
+    Chat {
+        log: s.lines(),
+        ..Chat::new(
+            vec![(PIPELINE_SESSION, Some(PIPELINE_TITLE))],
+            PIPELINE_SESSION,
+        )
+    }
+}
+
+/// When the Write started: the log's last event.
+pub fn pipeline_write_at() -> f64 {
+    chat_pipeline_request()
+        .log
+        .last()
+        .map(|l| l.at)
+        .expect("the Write")
+}
+
+/// [`steady_tips`], and the chat's clock [`PIPELINE_WRITE_MS`] into the
+/// Write (the stamps' "today" with it).
+fn pin_pipeline_clock(shell: &mut Shell, cx: &mut Context<Shell>) {
+    steady_tips(shell, cx);
+    if let Some(view) = shell.chat_view(PIPELINE_SESSION) {
+        let now = pipeline_write_at() + PIPELINE_WRITE_MS;
+        view.update(cx, |v, cx| v.set_now(now, cx));
+    }
 }

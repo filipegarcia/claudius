@@ -29,6 +29,7 @@ use crate::tabs::{
     TabPlacement, TabView, VERTICAL_CHROME_PX, close_tab_label, number_chord, short_id,
     shortcut_for_tab_index, tab_description,
 };
+use crate::traffic_lights::TitleBarStyle;
 
 /// The claudius version the rail shows (`CLAUDIUS_VERSION_DISPLAY`: the
 /// SDK's version from `package.json`, then the release, `0` locally).
@@ -175,10 +176,15 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
             })
         })
         .child(main_column(this, &c, window, cx));
+    // The title bar's window buttons (off macOS) are first in the TS's Tab
+    // order (its DOM's first): they take the place of the body's first
+    // stop, though painted after it (U21c2w2).
+    let first_stop = claudius_a11y::tab_order::TabSlot::default();
+    let body = claudius_a11y::tab_order::tab_anchor(&first_stop, body);
     // z-100 (U21c2w): the title bar keeps its 32 px at the top of the
     // column; only its paint and hit-test layer moves, over every layer
     // below.
-    let bar = title_bar(this, &c, cx);
+    let bar = title_bar(this, &c, &first_stop, cx);
     let bar = if browser_dialog_up(this, cx) {
         bar
     } else {
@@ -446,13 +452,20 @@ fn drag_clone(
 
 /// `TitleBar.tsx`: 32px, `bg-[var(--panel-2)]`, "Claudius" centered, the
 /// traffic lights in the left 78px. The native shell adds back / forward
-/// (the browser's) and the appearance toggle.
+/// (the browser's) and the appearance toggle. Off macOS
+/// ([`TitleBarStyle`], U21c2w2) it is `pl-3 pr-0` and ends in
+/// `TrafficLights`' Minimize / Maximize / Close (`crate::traffic_lights`),
+/// 8 px after the toggle, as macOS's `pr-2` leaves it from the edge, and
+/// its own buttons occlude its drag area ([`own_press`]).
 ///
 /// Its buttons are the native shell's own (the browser's back and forward,
 /// the appearance toggle; on macOS `TitleBar.tsx` draws none): Buttons
 /// named by their tooltip, with their chord (U22d). They come after the
 /// page in Tab order (`tab_index(1)`), as a browser's own controls follow
-/// the page, so Tab starts on the workspace rail as in the React app.
+/// the page, so Tab starts on the workspace rail as in the React app. Off
+/// macOS Tab starts on `TrafficLights`' Minimize, as there (the TitleBar is
+/// first in the layout's DOM): they sort at `first_stop`, the body's first
+/// stop.
 ///
 /// Drawn at [`TITLE_BAR_PRIORITY`] (U21c2w), its buttons are also last in
 /// the accessibility tree, after the page and its layers (GPUI adds a
@@ -460,7 +473,13 @@ fn drag_clone(
 /// VoiceOver reads them where Tab reaches them. The TS's DOM puts the
 /// TitleBar first, which on macOS VoiceOver reads as the text "Claudius"
 /// alone (no node here: the label has no id).
-fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
+fn title_bar(
+    this: &Shell,
+    c: &Colors,
+    first_stop: &claudius_a11y::tab_order::TabSlot,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let style = TitleBarStyle::of(cx);
     let nav_button =
         |id: &'static str, glyph: IconName, enabled: bool, name: String, key: Option<String>| {
             div()
@@ -498,6 +517,7 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
     )
     .on_click(cx.listener(|this, _, _, cx| this.go_back(cx)))
     .map(|d| press_keeps_focus(d, cx))
+    .map(|d| own_press(d, style, cx))
     .a11y();
     let forward = nav_button(
         "history-forward",
@@ -508,6 +528,7 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
     )
     .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.forward())))
     .map(|d| press_keeps_focus(d, cx))
+    .map(|d| own_press(d, style, cx))
     .a11y();
     let theme_icon = match this.appearance() {
         crate::shell::Appearance::System => IconName::Monitor,
@@ -526,7 +547,12 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
         this.set_appearance(next, window, cx);
     }))
     .map(|d| press_keeps_focus(d, cx))
+    .map(|d| own_press(d, style, cx))
     .a11y();
+    // Over a window button the bar's move listener sees nothing (the
+    // button occludes it): the button forwards the moves too.
+    let lights =
+        crate::traffic_lights::element(style, c, |b| b.on_mouse_move(cx.listener(pointer_moved)));
     div()
         .id("titlebar")
         .debug_selector(|| "titlebar".into())
@@ -546,8 +572,8 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
         .flex_none()
         .items_center()
         .h(px(TITLE_BAR_PX))
-        .pl(px(78.))
-        .pr(px(8.))
+        .pl(px(style.padding_left()))
+        .pr(px(style.padding_right()))
         .gap(px(4.))
         .border_b_1()
         .border_color(c.border)
@@ -565,7 +591,21 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
                 .child("Claudius"),
         )
         .child(appearance)
+        .children(lights.map(|l| claudius_a11y::tab_order::at_tab_anchor(first_stop, l.ml(px(4.)))))
         .into_any_element()
+}
+
+/// A control of the bar's own, off macOS: it occludes the bar's drag area
+/// ([`TitleBarStyle::controls_occlude`]) and forwards the pointer's moves
+/// to the strip's drags, as the bar does.
+fn own_press(
+    el: gpui_kit::Stateful<Div>,
+    style: TitleBarStyle,
+    cx: &Context<Shell>,
+) -> gpui_kit::Stateful<Div> {
+    el.when(style.controls_occlude(), |d| {
+        d.occlude().on_mouse_move(cx.listener(pointer_moved))
+    })
 }
 
 // ---- the workspace rail ---------------------------------------------------
@@ -803,6 +843,7 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
             // The customizations drawer (U17): its tile, no drawer yet.
             div()
                 .id("customizations")
+                .debug_selector(|| "customizations-drawer-button".into())
                 .flex()
                 .flex_none()
                 .items_center()

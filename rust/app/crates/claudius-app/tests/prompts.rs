@@ -1,7 +1,7 @@
 //! The chat route mounts the bound session's prompt cards (U08a) as
 //! ChatSurface does: the plan-mode banner above the transcript, the live
-//! ask below it, the modal cards over the window (U21c2q), and its Escape
-//! reaching them. macOS (the CoreText text system).
+//! ask as its last item (T07b2b), the modal cards over the window (U21c2q),
+//! and its Escape reaching them. macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -107,10 +107,12 @@ fn the_chat_route_shows_the_permission_card_and_escape_denies_it() {
     assert!(!drawn(cx, "permission-modal"));
 }
 
+/// The live ask is the transcript's last item, after its rows
+/// (MessageList's last row, T07b2b): in the scroller, not docked under it.
 #[test]
-fn the_banner_sits_above_the_transcript_and_the_live_ask_below_it() {
+fn the_banner_sits_above_the_transcript_and_the_live_ask_ends_it() {
     let mut app = app();
-    let (_, _, cx) = open(&mut app, "plan-mode,ask");
+    let (shell, _, cx) = open(&mut app, "plan-mode,ask");
     let banner = cx.debug_bounds("plan-mode-banner").expect("drawn");
     let transcript = cx.debug_bounds("transcript").expect("drawn");
     let ask = cx.debug_bounds("ask-user-question-inline").expect("drawn");
@@ -119,9 +121,16 @@ fn the_banner_sits_above_the_transcript_and_the_live_ask_below_it() {
         "{banner:?} {transcript:?}"
     );
     assert!(
-        ask.top() >= transcript.bottom() - px(1.),
+        ask.top() >= transcript.top() && ask.bottom() <= transcript.bottom(),
         "{ask:?} {transcript:?}"
     );
+    let view = cx
+        .read(|cx| shell.read(cx).chat_view(ids::DEMO))
+        .expect("the transcript");
+    let (rows, items) = view.read_with(cx, |v, _| {
+        (v.transcript().rows.len(), v.list_state().item_count())
+    });
+    assert_eq!(items, rows + 1, "the ask follows the rows");
 }
 
 #[test]

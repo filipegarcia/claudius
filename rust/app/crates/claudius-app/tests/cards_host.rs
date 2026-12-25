@@ -2,7 +2,8 @@
 //! the Files route in the route's workspace, "Open" opens the saved
 //! editor's URL, `claudius.showPreviews` hides the file previews, and an
 //! answered AskUserQuestion's pill resurrects its question (or toasts
-//! when its input has none), as `MessageList` / `ChatSurface` wire them.
+//! when its input has none) and the live one's scrolls to the inline ask,
+//! as `MessageList` / `ChatSurface` wire them.
 //! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
@@ -18,8 +19,10 @@ use claudius_chat::TranscriptSource;
 use claudius_chat::fixture::{DEMO_START_MS, EventLine, FixtureTranscripts, ids};
 use claudius_chat::script::Script;
 use claudius_gpui_theme::ThemeName;
-use claudius_prompts::{FixturePromptSource, PromptSource};
-use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use claudius_prompts::{FixturePromptSource, FixturePrompts, PromptSource};
+use gpui::{
+    Entity, ListOffset, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+};
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
 
@@ -77,6 +80,20 @@ fn open<'a>(
     lines: &[EventLine],
     saved: &[(&str, &str)],
 ) -> (Entity<Shell>, &'a mut VisualTestContext) {
+    let (shell, _, cx) = open_with_prompts(app, lines, saved);
+    (shell, cx)
+}
+
+/// [`open`], with the demo's prompt cards' fixture.
+fn open_with_prompts<'a>(
+    app: &'a mut TestAppContext,
+    lines: &[EventLine],
+    saved: &[(&str, &str)],
+) -> (
+    Entity<Shell>,
+    Arc<FixturePrompts>,
+    &'a mut VisualTestContext,
+) {
     app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
     let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
     let src = FixtureTranscripts::new();
@@ -87,7 +104,7 @@ fn open<'a>(
         store.set(k, v);
     }
     let prompts = FixturePromptSource::new();
-    prompts.session(ids::DEMO);
+    let demo = prompts.session(ids::DEMO);
     let prompts: Arc<dyn PromptSource> = prompts;
     let (shell, cx) = app.add_window_view(|window, cx| {
         let mut shell = Shell::with_parts(
@@ -103,7 +120,7 @@ fn open<'a>(
     });
     cx.simulate_resize(size(px(1440.), px(900.)));
     settle(cx);
-    (shell, cx)
+    (shell, demo, cx)
 }
 
 fn route(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Route {
@@ -221,6 +238,67 @@ fn an_answered_questions_pill_resurrects_it() {
     assert!(!drawn(cx, "ask-user-question"));
     click(cx, "tool-call-answer-pill");
     assert!(drawn(cx, "ask-user-question"));
+}
+
+/// The live question's pill scrolls the transcript to the inline ask, its
+/// last item (T07b2b), as ChatSurface scrolls `ask-user-question-inline`
+/// into view. (The transcript's own state doesn't hold the ask here, so
+/// the row keeps its pill; prompts after it make the list scroll.)
+#[test]
+fn the_live_questions_pill_scrolls_to_the_inline_ask() {
+    let mut app = app();
+    let questions = json!([{
+        "question": "Which database?",
+        "header": "DB",
+        "options": [
+            {"label": "SQLite", "description": "One file"},
+            {"label": "Postgres", "description": "A server"}
+        ],
+        "multiSelect": false
+    }]);
+    let mut s = Script::new(ids::DEMO, DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Go.");
+    s.tool(
+        "msg_1",
+        "toolu_1",
+        "AskUserQuestion",
+        json!({ "questions": questions }),
+    );
+    for i in 0..40 {
+        s.user(&format!("And {i}."));
+    }
+    let (shell, demo, cx) = open_with_prompts(&mut app, &s.lines(), &[]);
+    demo.event(json!({
+        "type": "ask_user_question",
+        "requestId": "req-1",
+        "toolUseId": "toolu_1",
+        "questions": questions,
+    }));
+    settle(cx);
+    assert!(drawn(cx, "ask-user-question-inline"));
+    let view = cx
+        .read(|cx| shell.read(cx).chat_view(ids::DEMO))
+        .expect("the transcript");
+    let following = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.following());
+    view.update(cx, |v, _| {
+        v.list_state().scroll_to(ListOffset {
+            item_ix: 0,
+            offset_in_item: px(0.),
+        })
+    });
+    settle(cx);
+    assert!(!following(cx), "scrolled up");
+    click(cx, "tool-call-answer-pill");
+    assert!(following(cx), "the pill scrolls to the ask");
+    assert!(
+        cx.read(|cx| {
+            let p = shell.read(cx).chat_prompts(ids::DEMO)?;
+            Some(p.overlays.read(cx).resurrected().is_none())
+        })
+        .unwrap_or(false),
+        "the live ask isn't resurrected"
+    );
 }
 
 #[test]

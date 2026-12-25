@@ -1,12 +1,15 @@
-//! The marketing gallery's shots (T07b1, T07b2): the scenes
+//! The marketing gallery's shots (T07b1, T07b2, T07b3): the scenes
 //! `examples/site_shots.rs` draws (`support/site_scenes.rs`) are the PNGs
 //! `site/index.html` shows, each opens the page the spec shoots and draws
 //! it (headless, without a placeholder), the cost stub is the spec's
 //! `buildCostFixture()`, each chat shot's chat is in the state its spec
 //! snaps (the todos at 1/3, the ask waiting, the peer reply's tooltip
 //! resolved, the workflow running, zen mode, the goal set then achieved),
-//! the shots come out at the spec's viewport (goal-states.png at the
-//! spec's composite), and the example needs an out dir that isn't
+//! each chat shot but zen draws the Activity rail on its session and
+//! goal-states' frames the session header's goal row (T07b2a), the shots
+//! come out at the spec's viewport (goal-states.png at the spec's
+//! composite), the Customize shots the native app can't draw say which
+//! deferred task owns them, and the example needs an out dir that isn't
 //! `site/screenshots`.
 
 #[path = "support/site_scenes.rs"]
@@ -16,14 +19,14 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use claudius_app::route::{self, Route, WorkspacePage, Workspaces};
+use claudius_app::route::{self, DevPage, Route, WorkspacePage, Workspaces};
 
 use site_scenes::{USAGE, W1, parse_args, scenes};
 
-/// The shots of `site/index.html`'s gallery (its `screenshots/*.png` but
-/// the Customize ones, T07b3), copied 2026-12-21: the page shots (T07b1),
-/// then the chat shots (T07b2).
-const GALLERY: [&str; 17] = [
+/// The shots of `site/index.html`'s gallery (its `screenshots/*.png`),
+/// copied 2026-12-21: the page shots (T07b1), the chat shots (T07b2), then
+/// the Customize shots (T07b3, 2026-12-22).
+const GALLERY: [&str; 30] = [
     "sessions",
     "skills",
     "agents",
@@ -41,6 +44,19 @@ const GALLERY: [&str; 17] = [
     "workflow",
     "peer-message",
     "focus-mode",
+    "customize-list",
+    "customize-drawer-closed",
+    "customize-drawer-open",
+    "customization-pipeline-graph",
+    "customization-database",
+    "customization-notebooks",
+    "customization-clippy",
+    "customization-doom-hud",
+    "customization-synthwave",
+    "customization-minecraft",
+    "customization-docker",
+    "customization-konami",
+    "customization-tracker",
 ];
 
 #[test]
@@ -107,6 +123,22 @@ fn every_route_opens_the_page_the_spec_shoots() {
             // stand-ins for it; focus-mode and goal-showcase open `/`).
             "chat" | "todos" | "ask-user-question" | "peer-message" | "workflow" | "focus-mode"
             | "goal-states" => Route::chat(W1),
+            // The Customize shots: the management page (in Synthwave too),
+            // the chat behind the rail's tile, and the pages customizations
+            // publish. Clippy's, DOOM HUD's and Konami's routes are their
+            // previews' (another server's `/` and `/cost`).
+            "customize-list" | "customization-synthwave" => Route::Customize,
+            "customize-drawer-closed"
+            | "customize-drawer-open"
+            | "customization-clippy"
+            | "customization-konami" => Route::chat(W1),
+            "customization-pipeline-graph" => ws(WorkspacePage::Pipeline),
+            "customization-database" => ws(WorkspacePage::Database),
+            "customization-notebooks" => ws(WorkspacePage::Notebooks),
+            "customization-doom-hud" => ws(WorkspacePage::Cost),
+            "customization-minecraft" => ws(WorkspacePage::Dev(DevPage::MinecraftPreview)),
+            "customization-docker" => ws(WorkspacePage::Docker),
+            "customization-tracker" => ws(WorkspacePage::Tracker),
             other => panic!("{other}: no page to expect"),
         };
         assert_eq!(
@@ -183,6 +215,10 @@ fn every_chat_scene_replays_the_specs_state() {
                     .collect();
                 assert_eq!(headers, ["Styling", "Theme"]);
                 assert!(s.pending, "the turn waits on the answer");
+                // The transcript holds the ask too, as a live chat's does.
+                let asks: Vec<&serde_json::Value> =
+                    s.pending_asks.iter().map(|a| &a.0["requestId"]).collect();
+                assert_eq!(asks, [&ask["requestId"]], "the transcript's pending ask");
             }
             "peer-message" => {
                 let peer = s
@@ -256,10 +292,100 @@ fn every_chat_scene_replays_the_specs_state() {
                 assert_eq!(fx.held.left(), 0);
                 assert!(!fx.held.play(1), "nothing more held back");
             }
+            // The overlay's conversation: the request, then the Glob and
+            // the Read answered and the Write still running, its turn too.
+            "customize-drawer-closed" => {
+                use claudius_client::types::{DisplayBlock, Role};
+                let first = s.messages.first().expect("the request");
+                assert_eq!(first.role, Role::User);
+                assert!(
+                    matches!(&first.blocks[..], [DisplayBlock::Text { text }] if text == PIPELINE_REQUEST),
+                    "{:?}",
+                    first.blocks
+                );
+                let tools: Vec<(String, String, bool)> = s
+                    .messages
+                    .iter()
+                    .flat_map(|m| &m.blocks)
+                    .filter_map(|b| match b {
+                        DisplayBlock::ToolUse {
+                            name,
+                            input,
+                            result,
+                            ..
+                        } => {
+                            let path = input
+                                .get("pattern")
+                                .or_else(|| input.get("file_path"))
+                                .and_then(|p| p.as_str())
+                                .unwrap_or_default()
+                                .to_owned();
+                            Some((name.clone(), path, result.is_some()))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                let want: Vec<(String, String, bool)> = PIPELINE_TOOLS
+                    .iter()
+                    .map(|(t, p, done)| ((*t).into(), (*p).into(), *done))
+                    .collect();
+                assert_eq!(tools, want);
+                assert!(s.pending, "the turn is still running");
+            }
             other => panic!("{other}: no state to expect"),
         }
     }
-    assert_eq!(chats, 7);
+    assert_eq!(chats, 8);
+}
+
+/// The Customize shots (T07b3): the native app draws the closed drawer's
+/// tile; the rest wait on the Customize UI (U17) or the pages
+/// customizations publish (U14g), both deferred by the user, and each
+/// says which. (`every_scene_draws_its_page` checks a marked one really
+/// isn't drawn.)
+#[test]
+fn the_customize_shots_name_what_they_wait_on() {
+    let all = scenes();
+    let scene = |name: &str| {
+        all.iter()
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("no {name} scene"))
+    };
+    assert_eq!(scene("customize-drawer-closed").missing, None);
+    for (name, owner) in [
+        ("customize-list", "U17"),
+        ("customize-drawer-open", "U17"),
+        ("customization-pipeline-graph", "U14g"),
+        ("customization-database", "U14g"),
+        ("customization-notebooks", "U14g"),
+        ("customization-clippy", "U17"),
+        ("customization-doom-hud", "U17"),
+        ("customization-synthwave", "U17"),
+        ("customization-minecraft", "U17"),
+        ("customization-docker", "U14g"),
+        ("customization-konami", "U17"),
+        ("customization-tracker", "U14g"),
+    ] {
+        let why = scene(name)
+            .missing
+            .unwrap_or_else(|| panic!("{name}: drawn natively?"));
+        assert!(why.contains(owner), "{name}: {why}");
+    }
+    // The spec dismisses the management page's guided tour before both
+    // of its snaps, and paints the second in Synthwave.
+    for name in ["customize-list", "customization-synthwave"] {
+        assert!(
+            scene(name)
+                .store
+                .contains(&site_scenes::CUSTOMIZE_HELP_SEEN),
+            "{name}"
+        );
+    }
+    assert!(
+        scene("customization-synthwave")
+            .store
+            .contains(&("claudius.theme", "synthwave"))
+    );
 }
 
 /// Each chat shot's status line and tab strip follow the shown session
@@ -346,6 +472,14 @@ fn every_chat_scene_shows_its_sessions_status_and_title() {
                 vec![s("Migrate checkout to the new payments API")],
             ),
             "goal-states" => (s("Idle"), None, opus, None, vec![s("c3e1a7d5")]),
+            // T07b3: the Write is still running, under React's tab title.
+            "customize-drawer-closed" => (
+                s("Working"),
+                Some(s("14s")),
+                opus,
+                Some((s("$0.0010"), Some(s("10 tok")))),
+                vec![s("Today at 10:13 AM")],
+            ),
             other => panic!("{other}: no status to expect"),
         }
     };
@@ -724,11 +858,45 @@ fn every_scene_draws_its_page() {
             at.size
         );
         if let Some(chat) = scene.chat {
+            let active = chat().active;
             assert_eq!(
                 cx.read(|cx| shell.read(cx).chat_tab()).as_deref(),
-                Some(chat().active),
+                Some(active),
                 "{name}: not on the scene's tab"
             );
+            // The Activity rail beside the chat (T07b2a), on the shown
+            // session, as React draws it but in zen; its card bound as the
+            // shot is taken, on the shots' clock.
+            let rail = cx.read(|cx| {
+                let rail = shell.read(cx).rail_view()?;
+                let m = rail.read(cx).model()?;
+                Some((
+                    m.session_id.clone(),
+                    m.todos.body.rows.len(),
+                    m.card.elapsed.clone(),
+                ))
+            });
+            if name == "focus-mode" {
+                assert!(
+                    cx.debug_bounds("right-rail").is_none(),
+                    "{name}: a rail in zen"
+                );
+            } else {
+                assert!(
+                    cx.debug_bounds("right-rail").is_some(),
+                    "{name}: no Activity rail"
+                );
+                let todos = if name == "todos" {
+                    site_scenes::TODOS.len()
+                } else {
+                    0
+                };
+                assert_eq!(
+                    rail,
+                    Some((Some(active.to_owned()), todos, "0s".into())),
+                    "{name}"
+                );
+            }
         }
         let drawn = |cx: &mut VisualTestContext, sel: &'static str| cx.debug_bounds(sel).is_some();
         let probed = |cx: &mut VisualTestContext, id: &'static str| {
@@ -793,8 +961,84 @@ fn every_scene_draws_its_page() {
                     tip.status
                 );
             }
-            // The card open on its rolling status.
-            "workflow" => assert!(drawn(&mut cx, "workflow-body"), "workflow: card closed"),
+            // The ask is the transcript's last item, under the model's line
+            // (MessageList's last row), not a card docked under a scroller
+            // it squeezes (T07b2b); the waiting turn shows no working row.
+            "ask-user-question" => {
+                let transcript = cx.debug_bounds("transcript").expect("the transcript");
+                let ask = cx
+                    .debug_bounds("ask-user-question-inline")
+                    .expect("the inline ask");
+                assert!(
+                    transcript.size.height > px(400.),
+                    "ask-user-question: the transcript is squeezed to {transcript:?}"
+                );
+                assert!(
+                    ask.top() < transcript.bottom() && ask.bottom() <= transcript.bottom(),
+                    "ask-user-question: the ask {ask:?} isn't in the transcript {transcript:?}"
+                );
+                let view = cx
+                    .read(|cx| shell.read(cx).chat_view(site_scenes::SESSION_98))
+                    .expect("the transcript view");
+                let (rows, items) = view.read_with(&cx, |v, _| {
+                    (v.transcript().rows.clone(), v.list_state().item_count())
+                });
+                assert_eq!(
+                    items,
+                    rows.len() + 1,
+                    "ask-user-question: no item after the rows"
+                );
+                assert!(
+                    !rows.iter().any(|r| matches!(r, Row::Working { .. })),
+                    "ask-user-question: a working row over the waiting turn"
+                );
+            }
+            // The card open on its rolling status; the rail's row for its
+            // task on the shots' clock, as long as its progress reads.
+            "workflow" => {
+                assert!(drawn(&mut cx, "workflow-body"), "workflow: card closed");
+                let row = cx.read(|cx| {
+                    let rail = shell.read(cx).rail_view()?;
+                    let tasks = rail.read(cx).model()?.tasks.clone()?;
+                    let t = tasks.body.into_iter().find(|t| t.task_id == "ws9wwsm3s")?;
+                    Some((t.status.text.clone(), t.elapsed))
+                });
+                assert_eq!(row, Some(("running".into(), Some("3m 41s".into()))));
+            }
+            // The wand tile in the workspace rail, under the workspace and
+            // over "New workspace", its drawer closed; beside it the
+            // request's tool rows (the Write running) and the working row.
+            "customize-drawer-closed" => {
+                let bounds = |cx: &mut VisualTestContext, sel: &'static str| {
+                    cx.debug_bounds(sel)
+                        .unwrap_or_else(|| panic!("{name}: no `{sel}`"))
+                };
+                let rail = bounds(&mut cx, "workspace-rail");
+                let tile = bounds(&mut cx, "customizations-drawer-button");
+                let new = bounds(&mut cx, "new-workspace");
+                assert!(rail.contains(&tile.center()), "{tile:?} not in {rail:?}");
+                assert!(tile.bottom() <= new.top(), "{tile:?} not over {new:?}");
+                assert!(
+                    !drawn(&mut cx, "customizations-drawer"),
+                    "{name}: drawer open"
+                );
+                for sel in [
+                    "tool-call:Glob",
+                    "tool-call:Read",
+                    "tool-call:Write",
+                    "tool-call-running",
+                    "working-row",
+                ] {
+                    assert!(drawn(&mut cx, sel), "{name}: no `{sel}`");
+                }
+                // The Write's timer on the pinned clock, not the wall's.
+                let view = cx
+                    .read(|cx| shell.read(cx).chat_view(site_scenes::PIPELINE_SESSION))
+                    .expect("the transcript");
+                let at = site_scenes::pipeline_write_at();
+                let label = view.read_with(&cx, |v, _| v.elapsed_label(Some(at)));
+                assert_eq!(label.as_deref(), Some("3s"));
+            }
             // Zen: only the tabs, the toggle (relabelled) and the chat.
             "focus-mode" => {
                 assert_eq!(

@@ -194,8 +194,12 @@ impl RailPanel {
     }
 
     /// Fixes the clock (each tick then moves it a second) and shows clock
-    /// times in UTC: the tests and the screenshots.
+    /// times in UTC: the tests and the screenshots. A `boundAt` the card
+    /// took on the wall clock starts again on the fixed one.
     pub fn set_now(&mut self, now_ms: f64, cx: &mut Context<Self>) {
+        if self.fixed_now.is_none() {
+            self.bound_at = None;
+        }
         self.fixed_now = Some(now_ms);
         self.usage_now = now_ms;
         self.refresh(cx);
@@ -214,6 +218,23 @@ impl RailPanel {
             self.message_wired = on;
             cx.notify();
         }
+    }
+
+    /// Re-reads on the target's own feed too, not only when the status
+    /// line does: for a host whose status line reads another feed than the
+    /// rail (the fixture shell's, whose rail reads the transcripts).
+    pub fn follow_target(&mut self, cx: &mut Context<Self>) {
+        if self._listen.is_some() {
+            return;
+        }
+        let mut changes = self.target.changes();
+        self._listen = Some(cx.spawn(async move |this, cx| {
+            while changes.next().await.is_some() {
+                if this.update(cx, |this, cx| this.refresh(cx)).is_err() {
+                    break;
+                }
+            }
+        }));
     }
 
     /// The rail as it draws now (`None`: no chat).

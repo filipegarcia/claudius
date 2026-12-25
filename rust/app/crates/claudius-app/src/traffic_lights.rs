@@ -1,0 +1,287 @@
+//! The title bar's window buttons off macOS (U21c2w2; `TrafficLights.tsx`).
+//!
+//! The desktop TS's `TitleBar` (TitleBar.tsx:76-120) is two bars. On darwin
+//! it is `pl-[78px] pr-2`, padded past the traffic lights the OS draws in
+//! the `hiddenInset` title bar (`trafficLightPosition { x: 12, y: 10 }`,
+//! electron/main.ts:580-584), and `TrafficLights` renders nothing. On win32
+//! and linux it is `pl-3 pr-0` and ends in `TrafficLights`
+//! (TrafficLights.tsx:37-56): `flex h-full shrink-0 items-stretch`, then
+//! Minimize, Maximize and Close. Each is a `<button>`, `flex h-full w-11
+//! items-center justify-center text-[var(--muted)]`, named by its
+//! `aria-label`, drawing lucide's `Minus` (`h-3.5 w-3.5`), `Square` (`h-3
+//! w-3`) or `X` (`h-3.5 w-3.5`) at `strokeWidth={1.5}`. Hovered, Minimize
+//! and Maximize are `bg-[var(--panel-2)] text-[var(--foreground)]` (the
+//! bar's own background) and Close is `bg-red-600 text-white`.
+//!
+//! [`TitleBarStyle`] picks the bar. [`TitleBarStyle::native`] follows the
+//! platform the app is built for, and a test sets the [`Global`] to draw
+//! either bar on any platform.
+//!
+//! Each button is also its window control area (`WindowControlArea::Min`,
+//! `Max`, `Close`), and occludes the bar's drag area under it, which GPUI
+//! would otherwise find first. On Windows the area is the press: GPUI's hit
+//! test answers `HTMINBUTTON` / `HTMAXBUTTON` / `HTCLOSE`, gpui-pre-windows'
+//! non-client mouse-up minimizes, maximizes or restores, or closes the
+//! window, and Windows 11 shows its snap layouts over Maximize. Elsewhere
+//! GPUI ignores the areas, so a click dispatches the window menu's action
+//! (`Minimize`, `ZoomWindow`, `CloseWindow`), which the shell and the
+//! detached chat window handle. Enter or Space on a focused button does that
+//! on every platform.
+//!
+//! The TS buttons send `window:minimize` / `window:maximize` /
+//! `window:close` (preload.ts:93-95), and electron/ has no `ipcMain`
+//! handler for them, so they do nothing there. On Windows the
+//! `titleBarOverlay`'s caption buttons (electron/main.ts:589-591) are drawn
+//! over them and take the press; on Linux the native frame (`frame: true`)
+//! has its own. Natively they do what they are named for.
+
+use std::sync::LazyLock;
+
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_gpui_theme::icons::IconAssets;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    Action, App, AssetSource as _, Div, ElementId, Global, InteractiveElement as _,
+    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, WindowControlArea,
+    div, px, svg,
+};
+
+use crate::menu_bar::{CloseWindow, Minimize, ZoomWindow};
+use crate::ui::Colors;
+
+/// Which title bar a window draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TitleBarStyle {
+    /// macOS: the OS's traffic lights in the bar's left 78 px, no buttons
+    /// of the bar's own.
+    MacTrafficLights,
+    /// Windows and Linux: `pl-3`, and Minimize, Maximize and Close at the
+    /// bar's right edge.
+    WindowButtons,
+}
+
+impl Global for TitleBarStyle {}
+
+impl TitleBarStyle {
+    /// The bar for the platform the app is built for.
+    pub const fn native() -> TitleBarStyle {
+        if cfg!(target_os = "macos") {
+            TitleBarStyle::MacTrafficLights
+        } else {
+            TitleBarStyle::WindowButtons
+        }
+    }
+
+    /// The bar the app's windows draw: the [`Global`] when one is set (set
+    /// it before the windows open), else [`native`](Self::native).
+    pub fn of(cx: &App) -> TitleBarStyle {
+        cx.try_global::<TitleBarStyle>()
+            .copied()
+            .unwrap_or(TitleBarStyle::native())
+    }
+
+    /// The bar's left padding: past the OS's lights (`pl-[78px]`), or
+    /// `pl-3`.
+    pub fn padding_left(self) -> f32 {
+        match self {
+            TitleBarStyle::MacTrafficLights => 78.,
+            TitleBarStyle::WindowButtons => 12.,
+        }
+    }
+
+    /// The bar's right padding: `pr-2`, or `pr-0` with the buttons at the
+    /// edge.
+    pub fn padding_right(self) -> f32 {
+        match self {
+            TitleBarStyle::MacTrafficLights => 8.,
+            TitleBarStyle::WindowButtons => 0.,
+        }
+    }
+
+    /// Whether the bar's own controls (Back, Forward, the appearance toggle,
+    /// the window buttons) occlude its drag area. Off macOS they must: on
+    /// Windows the bar's `WindowControlArea::Drag` answers the hit test
+    /// with `HTCAPTION` wherever nothing occluding is over it, and the OS
+    /// takes a press there as the start of a window drag, so Back would
+    /// never be clicked. On macOS GPUI ignores the areas, and the bar is
+    /// left as it was.
+    pub fn controls_occlude(self) -> bool {
+        self == TitleBarStyle::WindowButtons
+    }
+
+    /// The buttons the bar draws at its right edge, in order.
+    pub fn buttons(self) -> &'static [WindowButton] {
+        match self {
+            TitleBarStyle::MacTrafficLights => &[],
+            TitleBarStyle::WindowButtons => &WindowButton::ALL,
+        }
+    }
+}
+
+/// One of `TrafficLights`' buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowButton {
+    Minimize,
+    Maximize,
+    Close,
+}
+
+/// A button's width (`w-11`).
+pub const BUTTON_WIDTH_PX: f32 = 44.;
+
+/// Whether the OS takes a pointer's press on a control area itself
+/// (gpui-pre-windows' `handle_nc_mouse_up_msg`), so the click must leave it
+/// alone, or the window would be maximized and restored again by one press.
+const OS_PRESSES_CONTROL_AREAS: bool = cfg!(target_os = "windows");
+
+impl WindowButton {
+    /// The buttons in `TrafficLights`' order.
+    pub const ALL: [WindowButton; 3] = [
+        WindowButton::Minimize,
+        WindowButton::Maximize,
+        WindowButton::Close,
+    ];
+
+    /// Its `aria-label`.
+    pub fn label(self) -> &'static str {
+        match self {
+            WindowButton::Minimize => "Minimize",
+            WindowButton::Maximize => "Maximize",
+            WindowButton::Close => "Close",
+        }
+    }
+
+    /// Its debug selector and a11y id.
+    pub fn selector(self) -> &'static str {
+        match self {
+            WindowButton::Minimize => "window-minimize",
+            WindowButton::Maximize => "window-maximize",
+            WindowButton::Close => "window-close",
+        }
+    }
+
+    /// The window control area it is.
+    pub fn control_area(self) -> WindowControlArea {
+        match self {
+            WindowButton::Minimize => WindowControlArea::Min,
+            WindowButton::Maximize => WindowControlArea::Max,
+            WindowButton::Close => WindowControlArea::Close,
+        }
+    }
+
+    /// The window menu's action it dispatches.
+    pub fn action(self) -> Box<dyn Action> {
+        match self {
+            WindowButton::Minimize => Box::new(Minimize),
+            WindowButton::Maximize => Box::new(ZoomWindow),
+            WindowButton::Close => Box::new(CloseWindow),
+        }
+    }
+
+    /// Its icon's side: `h-3.5` (`Minus`, `X`) or `h-3` (`Square`).
+    pub fn icon_px(self) -> f32 {
+        match self {
+            WindowButton::Maximize => 12.,
+            WindowButton::Minimize | WindowButton::Close => 14.,
+        }
+    }
+
+    /// Its lucide icon's path in the app's [`IconAssets`].
+    fn icon_path(self) -> &'static str {
+        match self {
+            WindowButton::Minimize => "icons/minus.svg",
+            WindowButton::Maximize => "icons/square.svg",
+            WindowButton::Close => "icons/x.svg",
+        }
+    }
+
+    /// Its icon as `TrafficLights` draws it: see [`thin_drawing`].
+    pub fn drawing(self) -> &'static [u8] {
+        static DRAWINGS: LazyLock<[Vec<u8>; 3]> =
+            LazyLock::new(|| WindowButton::ALL.map(|b| thin_drawing(b.icon_path())));
+        &DRAWINGS[self as usize]
+    }
+}
+
+/// lucide-react's `strokeWidth={1.5}`: the app's drawing of the icon
+/// (lucide-react 1.14's, `claudius_gpui_theme::icons`) with the root's
+/// `stroke-width="2"` set to 1.5, as lucide-react sets the attribute.
+pub fn thin_drawing(path: &str) -> Vec<u8> {
+    let svg = IconAssets
+        .load(path)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| panic!("{path} is one of the app's icons"));
+    let svg = std::str::from_utf8(&svg).expect("an SVG is text");
+    assert_eq!(
+        svg.matches("stroke-width=\"2\"").count(),
+        1,
+        "{path} draws at lucide's default stroke"
+    );
+    svg.replacen("stroke-width=\"2\"", "stroke-width=\"1.5\"", 1)
+        .into_bytes()
+}
+
+/// `TrafficLights` for `style` (nothing for the macOS bar): the buttons,
+/// each passed through `each` (the shell forwards the pointer's moves to
+/// the strip's drags there). They are the first Tab stops of the window's
+/// page, as the `TitleBar` is first in the layout's DOM (app/layout.tsx:115):
+/// painted where the bar is first, or at the place of the page's first stop
+/// when the bar is drawn over the page (the shell's).
+pub(crate) fn element(
+    style: TitleBarStyle,
+    c: &Colors,
+    each: impl Fn(Stateful<Div>) -> Stateful<Div>,
+) -> Option<Div> {
+    let buttons = style.buttons();
+    if buttons.is_empty() {
+        return None;
+    }
+    let red = Colors::step("red-600");
+    let white = Colors::step("white");
+    Some(
+        div()
+            .debug_selector(|| "traffic-lights".into())
+            .flex()
+            .h_full()
+            .flex_none()
+            .items_stretch()
+            .children(buttons.iter().map(|&b| {
+                let (hover_bg, hover_fg) = if b == WindowButton::Close {
+                    (red, white)
+                } else {
+                    (c.panel_2, c.foreground)
+                };
+                let group = b.selector();
+                div()
+                    .id(ElementId::Name(group.into()))
+                    .debug_selector(move || group.into())
+                    .group(group)
+                    .flex()
+                    .h_full()
+                    .w(px(BUTTON_WIDTH_PX))
+                    .items_center()
+                    .justify_center()
+                    .hover(move |s| s.bg(hover_bg))
+                    .window_control_area(b.control_area())
+                    .occlude()
+                    .child(
+                        svg()
+                            .data(b.drawing())
+                            .flex_none()
+                            .size(px(b.icon_px()))
+                            .text_color(c.muted)
+                            .group_hover(group, move |s| s.text_color(hover_fg)),
+                    )
+                    .pressable(Role::Button, b.label(), c.accent)
+                    .on_click(move |ev, window, cx| {
+                        if OS_PRESSES_CONTROL_AREAS && !ev.is_keyboard() {
+                            return;
+                        }
+                        window.dispatch_action(b.action(), cx);
+                    })
+                    .map(&each)
+                    .a11y()
+            })),
+    )
+}

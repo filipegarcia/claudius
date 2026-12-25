@@ -803,7 +803,8 @@ impl Render for PromptAskLayer {
 }
 
 /// The live ask at the end of the transcript (MessageList's
-/// `pendingAsk`), one card per request.
+/// `pendingAsk`), one card per request: the host draws it as the
+/// transcript list's last item (`TranscriptView::set_tail`, T07b2b).
 pub struct InlineAsk {
     target: Arc<dyn PromptTarget>,
     colors: Colors,
@@ -910,7 +911,15 @@ impl InlineAsk {
 
 impl Render for InlineAsk {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().w_full().children(self.view.clone())
+        // The transcript's last item (T07b2b). MessageList's `space-y-4`
+        // leaves 16 px over it (the row above keeps 8: the rows split the
+        // gap) and 16 under it before `endRef`, over the list's `py-6`.
+        // The card's wrapper has 8 over it and 12 under it, so: 8 more
+        // over, 4 more under. Nothing while no ask waits.
+        let Some(view) = self.view.clone() else {
+            return div().w_full();
+        };
+        div().w_full().pt(px(8.)).pb(px(4.)).child(view)
     }
 }
 

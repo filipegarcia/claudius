@@ -237,10 +237,10 @@ impl TranscriptView {
                     .text_color(h(fg))
             })
             .tooltip(tip(splash::CHIP_TITLE.into()))
-            .child(div().flex_1().min_w_0().child(text.to_owned()))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.row_action(RowAction::RunCommand(prompt.clone()), Some(window), cx)
             }))
+            .child(div().flex_1().min_w_0().child(text.to_owned()))
             .a11y()
     }
 }

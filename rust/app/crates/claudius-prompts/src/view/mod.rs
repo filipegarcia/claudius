@@ -1,6 +1,6 @@
 //! The cards on screen (GPUI), mounted in the chat route the way
 //! ChatSurface mounts them: [`ChatPrompts`] is one chat's set, the plan-mode
-//! banner above the transcript, the live ask below it, and the modal layer
+//! banner above the transcript, the live ask at its end, and the modal layer
 //! over the window (U21c2q).
 
 mod ask;
@@ -36,7 +36,7 @@ use crate::target::PromptTarget;
 pub struct ChatPrompts {
     /// `PlanModeBanner`: above the transcript.
     pub banner: Entity<PlanBanner>,
-    /// The live ask: below the transcript.
+    /// The live ask: the transcript's last item, after its rows (T07b2b).
     pub inline: Entity<InlineAsk>,
     /// Docked non-blocking auto-mode permission card: above the composer
     /// (CC 2.1.347).

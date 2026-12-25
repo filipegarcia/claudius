@@ -6,11 +6,14 @@
 //! workflow, focus-mode and goal-states), the chat states
 //! `chat-screenshots.spec.ts`, `focus-mode.spec.ts` and
 //! `goal-showcase.spec.ts` snap, here from the real chat surface over
-//! replayed event logs (no CLI, no API key). All from the native shell over
-//! the bundled fixtures, in the default (dark) theme, drawn offscreen by
-//! gpui's headless Metal renderer (no window on screen, no Screen Recording
-//! grant). The scenes are `tests/support/site_scenes.rs`, shared with
-//! `tests/site_shots.rs`.
+//! replayed event logs (no CLI, no API key), and the Customize shots
+//! (T07b3: site-screenshots.spec.ts's customize block and the
+//! customizations gallery, of which the native app draws the closed
+//! drawer's tile; the Customize UI stays web-only, U17). All from the
+//! native shell over the bundled fixtures, in the default (dark) theme,
+//! drawn offscreen by gpui's headless Metal renderer (no window on screen,
+//! no Screen Recording grant). The scenes are
+//! `tests/support/site_scenes.rs`, shared with `tests/site_shots.rs`.
 //!
 //! `cargo run -p claudius-app --example site_shots -- <out-dir> [scene]`
 //! (from rust/app) writes `<name>.png` under `site/index.html`'s names at
@@ -54,6 +57,10 @@ mod shots {
 
     /// The spec's fresh HOME draws the default theme.
     const THEME: ThemeName = ThemeName::DEFAULT;
+
+    /// Longer than a scrollbar's fade-in, idle hold and fade-out
+    /// (gpui-component's theme: 0.3 s, 2 s and 0.5 s).
+    const SCROLLBAR_SETTLE: Duration = Duration::from_millis(3000);
 
     fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
         // The tab strip measures on one frame and fits on the next.
@@ -130,6 +137,13 @@ mod shots {
         }
         // The pages' debounces, on the simulated clock.
         cx.advance_clock(Duration::from_millis(400));
+        // A transcript that scrolled to its tail (the ask's) fades its
+        // scrollbar in, and with the system's "when scrolling" setting out
+        // again after a hold, on the wall clock: wait both out, so the shot
+        // never catches it mid-fade and runs stay byte-identical (T07b2b).
+        if scene.chat.is_some() {
+            std::thread::sleep(SCROLLBAR_SETTLE);
+        }
         draw(&mut cx, handle)?;
         Ok((cx, handle, held))
     }

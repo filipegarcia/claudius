@@ -611,6 +611,10 @@ pub struct TranscriptView {
     pending_center: Option<PendingCenter>,
     /// The new-session splash's chips and greeting (T07b2d).
     splash: splash_view::Splash,
+    /// The live ask the host draws after the rows, as the list's last
+    /// item ([`Self::set_tail`], T07b2b), and the observation that
+    /// remeasures it when it changes.
+    tail: Option<(AnyView, Subscription)>,
     _listen: Task<()>,
     _escape: Subscription,
 }
@@ -721,6 +725,7 @@ impl TranscriptView {
             pending_ask: false,
             pending_center: None,
             splash: Default::default(),
+            tail: None,
             _listen: listen,
             _escape: escape,
         };
@@ -793,6 +798,44 @@ impl TranscriptView {
 
     pub fn list_state(&self) -> &ListState {
         &self.list
+    }
+
+    /// Draws `tail` as the list's last item, after the rows: where
+    /// MessageList draws the live ask (`ask-user-question-inline`,
+    /// MessageList.tsx:779-791), so it scrolls with the transcript and the
+    /// jump pill lands on it (T07b2b). Like the rows, it shows only while
+    /// the list does (not over the splash). `None` takes it out.
+    pub fn set_tail<V: Render>(&mut self, tail: Option<Entity<V>>, cx: &mut Context<Self>) {
+        let same = match (&self.tail, &tail) {
+            (Some((shown, _)), Some(t)) => shown.entity_id() == t.entity_id(),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        let (rows, old) = (self.transcript.rows.len(), self.tail_len());
+        self.tail = tail.map(|t| {
+            // Drawn, the list measures it each frame; scrolled away, it
+            // keeps the size it had, so a change is measured again.
+            let sub = cx.observe(&t, |this, _, cx| {
+                let ix = this.transcript.rows.len();
+                this.list.remeasure_items(ix..ix + this.tail_len());
+                cx.notify();
+            });
+            (AnyView::from(t), sub)
+        });
+        if self.list.item_count() == rows + old {
+            self.list.splice(rows..rows + old, self.tail_len());
+        } else {
+            self.list.reset(rows + self.tail_len());
+        }
+        cx.notify();
+    }
+
+    /// The list's items after the rows: 1 with a [`Self::set_tail`].
+    fn tail_len(&self) -> usize {
+        usize::from(self.tail.is_some())
     }
 
     /// Whether the list follows the tail (sticks to the bottom).
@@ -2195,9 +2238,11 @@ impl TranscriptView {
                     .iter()
                     .map(|s| s.inserted as isize - s.removed as isize)
                     .sum();
+                // The tail (the live ask) stays after the rows.
+                let tail = self.tail_len();
                 let before = self.transcript.rows.len() as isize - net;
-                if self.list.item_count() as isize != before {
-                    self.list.reset(self.transcript.rows.len());
+                if self.list.item_count() as isize != before + tail as isize {
+                    self.list.reset(self.transcript.rows.len() + tail);
                 } else {
                     for s in &splices {
                         self.list.splice(s.at..s.at + s.removed, s.inserted);
@@ -2275,9 +2320,9 @@ impl TranscriptView {
     }
 
     fn splice(&mut self, old: &[Row]) {
-        let new = &self.transcript.rows;
-        if self.list.item_count() != old.len() {
-            self.list.reset(new.len());
+        let (new, tail) = (&self.transcript.rows, self.tail_len());
+        if self.list.item_count() != old.len() + tail {
+            self.list.reset(new.len() + tail);
             return;
         }
         let prefix = old.iter().zip(new).take_while(|(a, b)| a.same(b)).count();
@@ -2400,7 +2445,7 @@ impl TranscriptView {
 
     fn render_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(row) = self.transcript.rows.get(ix).cloned() else {
-            return div().into_any_element();
+            return self.render_tail(ix);
         };
         let c = Colors::of(self.theme);
         let (col, text) = self.chat_column(window);
@@ -2524,6 +2569,26 @@ impl TranscriptView {
         match self.pin.filter(|g| self.pin_stuck && ix >= g.row) {
             Some(_) => tab_anchor(&self.tab_slot, row).into_any_element(),
             None => row.into_any_element(),
+        }
+    }
+
+    /// The item after the rows ([`Self::set_tail`]): the host's view as it
+    /// draws itself, its column and the gaps around it included (nothing
+    /// while no ask waits). Below a stuck prompt it may be the first item
+    /// painted from the pinned one on, so it can take the sticky copy's
+    /// Tab place as a row does.
+    fn render_tail(&self, ix: usize) -> AnyElement {
+        let Some((tail, _)) = self
+            .tail
+            .as_ref()
+            .filter(|_| ix == self.transcript.rows.len())
+        else {
+            return div().into_any_element();
+        };
+        let tail = div().w_full().child(tail.clone());
+        match self.pin.filter(|_| self.pin_stuck) {
+            Some(_) => tab_anchor(&self.tab_slot, tail).into_any_element(),
+            None => tail.into_any_element(),
         }
     }
 

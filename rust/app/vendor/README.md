@@ -238,6 +238,13 @@ except for its own handle. This includes cached paint and bare controls.
 The Chromium replay in `claudius-a11y/tests/scroller.rs` covers negative
 Tab indices and changes to a child's Tab stop.
 
+U21c2w2 moves the window-control hit test (the loop the window hands
+`on_hit_test_window_control`, which Windows' `WM_NCHITTEST` runs) into
+`Window::window_control_area`, and the callback calls it. A test on any
+platform then reads the control area under the pointer as Windows does:
+`crates/claudius-app/tests/traffic_lights.rs` checks the title bar's
+Minimize / Maximize / Close and drag areas through it.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.

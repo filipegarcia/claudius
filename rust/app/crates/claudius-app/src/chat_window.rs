@@ -500,6 +500,11 @@ impl DetachedChatWindow {
             prompts.set_chat_size(self.chat_size, cx);
             self.prompts = Some(prompts);
         }
+        // The live ask after the transcript's rows (T07b2b).
+        if let Some(view) = &self.transcript {
+            let inline = self.prompts.as_ref().map(|p| p.inline.clone());
+            view.update(cx, |v, cx| v.set_tail(inline, cx));
+        }
     }
 
     fn has_transcript(&self) -> bool {
@@ -534,6 +539,11 @@ impl Render for DetachedChatWindow {
             .as_ref()
             .is_some_and(|slot| slot.chat.state().read_only());
 
+        // The window's own `TitleBar` (app/layout.tsx:115), with
+        // `TrafficLights` off macOS (U21c2w2): `pl-3`, the buttons at the
+        // right edge.
+        let style = crate::traffic_lights::TitleBarStyle::of(cx);
+        let lights = crate::traffic_lights::element(style, &c, |b| b);
         let titlebar = div()
             .id("chat-window-titlebar")
             .debug_selector(|| "chat-window-titlebar".into())
@@ -548,8 +558,8 @@ impl Render for DetachedChatWindow {
             .flex_none()
             .items_center()
             .h(px(TITLE_BAR_PX))
-            .pl(px(78.))
-            .pr(px(12.))
+            .pl(px(style.padding_left()))
+            .pr(px(if lights.is_some() { 0. } else { 12. }))
             .border_b_1()
             .border_color(c.border)
             .bg(c.panel_2)
@@ -561,7 +571,8 @@ impl Render for DetachedChatWindow {
                     .min_w_0()
                     .truncate()
                     .child(self.title.clone()),
-            );
+            )
+            .children(lights);
 
         let dock_btn = div()
             .id("chat-window-dock")
@@ -673,7 +684,6 @@ impl Render for DetachedChatWindow {
                         .min_h_0()
                         .children(self.transcript.clone()),
                 )
-                .children(prompts.map(|p| p.inline.clone()))
                 .children(tab_claim_banner)
                 .children(composer)
                 .children(prompts.map(|p| p.ask_overlay.clone()))

@@ -207,6 +207,8 @@ pub struct Shell {
     /// Over a live chat, the rail's and the goal banner's target (U09b),
     /// and their views, made with the status line's.
     live_rail: Option<Arc<LiveRail>>,
+    /// Without a live chat, their target (T07b2a: the fixture's).
+    rail_target: Option<Arc<dyn claudius_panels::RailTarget>>,
     rail_view: Option<Entity<claudius_panels::RailPanel>>,
     goal_view: Option<Entity<claudius_panels::GoalBannerView>>,
     _rail_subs: Vec<gpui_kit::Subscription>,
@@ -528,6 +530,7 @@ impl Shell {
             status_target: None,
             status_view: None,
             live_rail,
+            rail_target: None,
             rail_view: None,
             goal_view: None,
             _rail_subs: Vec::new(),
@@ -705,6 +708,18 @@ impl Shell {
         }
     }
 
+    /// The bound tab's live ask as its transcript's last item, after the
+    /// rows (MessageList's `ask-user-question-inline`, T07b2b); none while
+    /// the tab has no prompt cards (a resting tab, U23d).
+    fn sync_chat_tail(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.chat_tab() else { return };
+        let Some(view) = self.chat_view(&tab) else {
+            return;
+        };
+        let inline = self.chat_prompts(&tab).map(|p| p.inline);
+        view.update(cx, |v, cx| v.set_tail(inline, cx));
+    }
+
     /// A key the window saw: the shown chat's prompt cards answer Escape
     /// (and the resurrected ask its shortcuts), as their `window` listeners.
     fn prompt_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -872,14 +887,52 @@ impl Shell {
         self.live_rail.as_ref().map(|r| r.waiting())
     }
 
-    /// The rail and the goal banner over the live chat, once the status
-    /// line is (the card opens its model picker): their prefs read from
-    /// the store and written back, "Message" drafting into the composer;
-    /// their theme follows the shell's.
+    /// The rail's and the goal banner's target without a live chat
+    /// (T07b2a: the fixture's, [`crate::rail::FixtureShellRail`]); a live
+    /// chat's is its own. Without either they don't mount.
+    pub fn set_rail_target(
+        &mut self,
+        target: Arc<dyn claudius_panels::RailTarget>,
+        cx: &mut Context<Self>,
+    ) {
+        self.rail_target = Some(target);
+        if self.live_rail.is_none() {
+            self.rail_view = None;
+            self.goal_view = None;
+            self._rail_subs.clear();
+        }
+        cx.notify();
+    }
+
+    /// [`Self::set_rail_target`] over the fixture: the rail and the goal
+    /// row read the shown tab's transcript from the shell's transcripts,
+    /// their requests going to the status line's target (set that first;
+    /// without one they get no answers).
+    pub fn set_fixture_rail(&mut self, cx: &mut Context<Self>) {
+        let status = self.status_target.clone().unwrap_or_else(|| {
+            claudius_status::FixtureStatus::with_state(None)
+                as Arc<dyn claudius_status::StatusTarget>
+        });
+        let target = crate::rail::FixtureShellRail::new(self.transcripts.clone(), status);
+        self.set_rail_target(target, cx);
+    }
+
+    /// The rail and the goal banner over the live chat, or over the
+    /// fixture's target ([`Self::set_rail_target`]) reading the shown tab,
+    /// once the status line is (the card opens its model picker): their
+    /// prefs read from the store and written back, "Message" drafting into
+    /// the composer; their theme follows the shell's.
     fn sync_rail_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(target) = self.live_rail.clone() else {
-            return;
-        };
+        let target: Arc<dyn claudius_panels::RailTarget> =
+            match (&self.live_rail, &self.rail_target) {
+                (Some(live), _) => live.clone(),
+                (None, Some(t)) => {
+                    t.show(self.chat_tab().as_deref());
+                    t.clone()
+                }
+                (None, None) => return,
+            };
+        let fixture = self.live_rail.is_none();
         let theme = self.theme;
         let viewport = f32::from(window.viewport_size().width);
         if let Some(r) = &self.rail_view {
@@ -907,12 +960,16 @@ impl Shell {
             .store
             .get(claudius_panels::goal::GOAL_HIDDEN_KEY)
             .map(str::to_owned);
-        let target: Arc<dyn claudius_panels::RailTarget> = target;
         let t = target.clone();
         let rail = cx.new(|cx| {
             let mut r = claudius_panels::RailPanel::new(t, Some(status), theme, prefs, cx);
             r.set_message_wired(true, cx);
             r.set_viewport_width(viewport);
+            // The fixture's status line reads its rows, not the
+            // transcripts the rail reads.
+            if fixture {
+                r.follow_target(cx);
+            }
             r
         });
         let goal =
@@ -2429,6 +2486,7 @@ impl Render for Shell {
         crate::overlays::sync(self, window, cx);
         crate::rail_links::sync(self, cx);
         self.sync_chat_prompts(cx);
+        self.sync_chat_tail(cx);
         self.sync_split_views(window, cx);
         crate::chrome::sync(self, window, cx);
         crate::close_all::sync(self, window, cx);
