@@ -186,11 +186,13 @@ pub fn host(shell: &Shell) -> StatusHost {
 
 /// The rail's SessionCard is on screen (`with_rail`'s rule: a live chat
 /// on the shown workspace with a tab open, focus off, the rail made), so
-/// the model picker opens under its header (U09p).
+/// the model picker opens under its header (U09p). Over the fixture the
+/// rail, when made, is the shown tab's (T07b2a3, `screens.rs`'s
+/// `rail_mounted`).
 pub fn card_shown(shell: &Shell) -> bool {
     let state = shell.state();
-    shell.shown_live_chat().is_some_and(|l| !l.is_resting())
-        && shell.chat_tab().is_some()
+    let chat = !state.is_live_chat() || shell.shown_live_chat().is_some_and(|l| !l.is_resting());
+    chat && shell.chat_tab().is_some()
         && state.effective_focus() == FocusLevel::Off
         && shell.rail_view().is_some()
 }

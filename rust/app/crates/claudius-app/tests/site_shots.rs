@@ -6,11 +6,11 @@
 //! snaps (the todos at 1/3, the ask waiting, the peer reply's tooltip
 //! resolved, the workflow running, zen mode, the goal set then achieved),
 //! each chat shot but zen draws the Activity rail on its session and
-//! goal-states' frames the session header's goal row (T07b2a), the shots
-//! come out at the spec's viewport (goal-states.png at the spec's
-//! composite), the Customize shots the native app can't draw say which
-//! deferred task owns them, and the example needs an out dir that isn't
-//! `site/screenshots`.
+//! goal-states' frames the session header's goal row (T07b2a) at React's
+//! sizes (T07b2a1), the shots come out at the spec's viewport
+//! (goal-states.png at the spec's composite), the Customize shots the
+//! native app can't draw say which deferred task owns them, and the
+//! example needs an out dir that isn't `site/screenshots`.
 
 #[path = "support/site_scenes.rs"]
 mod site_scenes;
@@ -727,6 +727,131 @@ fn the_cost_stub_is_the_specs_cost_fixture() {
     );
 }
 
+/// No chat shot shows a scrollbar (T07b2e), as none of the spec's does,
+/// however long after its last scroll it is taken: `install` pins the
+/// theme's scrollbars still (`still_scrollbars`). gpui-component's showed
+/// for 2 s after its list scrolled and then faded out, on the wall clock,
+/// so the shots caught the thumb whole, fading or gone with the machine's
+/// load. Here each overflowing transcript scrolls a wheel's worth just
+/// before its last frames, which showed the thumb on any machine, and the
+/// long ones must overflow. macOS (the CoreText text system).
+#[cfg(target_os = "macos")]
+#[test]
+fn no_chat_shot_shows_a_scrollbar() {
+    use std::sync::Arc;
+
+    use claudius_app::shell::{Appearance, Shell};
+    use claudius_gpui_theme::ThemeName;
+    use gpui::{
+        AppContext as _, Bounds, Entity, TestAppContext, TestDispatcher, VisualTestContext,
+        WindowOptions, point, px, size,
+    };
+    use gpui_apple::AppleTextSystem;
+
+    fn settle(cx: &mut VisualTestContext) {
+        for _ in 0..4 {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        cx.run_until_parked();
+    }
+
+    let (w, h) = site_scenes::VIEWPORT;
+    let mut overflowing = Vec::new();
+    for scene in scenes().into_iter().filter(|s| s.chat.is_some()) {
+        let app = TestAppContext::build_with_text_system(
+            TestDispatcher::new(0),
+            None,
+            Arc::new(AppleTextSystem::new()),
+        );
+        app.update(|cx| claudius_app::init(ThemeName::DEFAULT, cx));
+        let site_scenes::Fixtures {
+            data,
+            transcripts,
+            sessions,
+            store,
+            pages,
+            ..
+        } = site_scenes::fixtures(&scene);
+        let (handle, shell): (_, Entity<Shell>) = app
+            .update(|cx| {
+                gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                    cx.new(|cx| {
+                        Shell::with_parts(
+                            data,
+                            transcripts,
+                            Appearance::Fixed(ThemeName::DEFAULT),
+                            store,
+                            window,
+                            cx,
+                        )
+                        .with_sessions(sessions, window, cx)
+                    })
+                })
+            })
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(handle, &app);
+        cx.simulate_resize(size(px(w as f32), px(h as f32)));
+        cx.update(|_, cx| shell.update(cx, |s, cx| site_scenes::install(s, &scene, pages, cx)));
+        settle(&mut cx);
+        cx.update(|_, cx| shell.update(cx, |s, cx| site_scenes::open(s, &scene, cx)));
+        settle(&mut cx);
+        cx.update(|_, cx| shell.update(cx, |s, cx| (scene.act)(s, cx)));
+        settle(&mut cx);
+
+        let name = scene.name;
+        let active = scene.chat.map(|chat| chat().active).unwrap_or_default();
+        let view = cx
+            .read(|cx| shell.read(cx).chat_view(active))
+            .unwrap_or_else(|| panic!("{name}: no transcript"));
+        let list = view.read_with(&cx, |v, _| v.list_state().clone());
+        if list.max_offset_for_scrollbar().y > px(0.) {
+            overflowing.push(name);
+            list.scroll_by(px(-40.));
+            view.update(&mut cx, |_, cx| cx.notify());
+            settle(&mut cx);
+        }
+        // What paints with any colour in the scrollbar's track, gpui-base's
+        // 16 px down the list's right edge: its track and its thumb, at the
+        // opacity they show at.
+        let shown: Vec<_> = cx.update(|window, _| {
+            let list = list.viewport_bounds();
+            let track = Bounds::new(
+                point(list.right() - px(16.), list.top()),
+                size(px(16.), list.size.height),
+            )
+            .scale(window.scale_factor());
+            window
+                .painted_quads()
+                .into_iter()
+                .filter(|q| {
+                    q.bounds.left() >= track.left()
+                        && q.bounds.right() <= track.right()
+                        && q.bounds.top() >= track.top()
+                        && q.bounds.bottom() <= track.bottom()
+                        && !q.background.is_transparent()
+                })
+                .map(|q| (q.bounds, q.background))
+                .collect()
+        });
+        assert!(shown.is_empty(), "{name}: a scrollbar shows: {shown:?}");
+    }
+    for name in [
+        "todos",
+        "ask-user-question",
+        "workflow",
+        "customize-drawer-closed",
+    ] {
+        assert!(
+            overflowing.contains(&name),
+            "{name}: the transcript doesn't overflow ({overflowing:?})"
+        );
+    }
+}
+
 /// Every scene drawn headless at the spec's viewport, as the example draws
 /// it: what it must show is on screen with a size, and no placeholder card
 /// (or, for a scene the native app can't draw yet, not what it must show).
@@ -746,8 +871,8 @@ fn every_scene_draws_its_page() {
     use claudius_chat::rows::Row;
     use claudius_gpui_theme::ThemeName;
     use gpui::{
-        AppContext as _, Entity, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions,
-        px, size,
+        AppContext as _, Entity, Pixels, TestAppContext, TestDispatcher, VisualTestContext,
+        WindowOptions, px, size,
     };
     use gpui_apple::AppleTextSystem;
 
@@ -820,6 +945,7 @@ fn every_scene_draws_its_page() {
         // A stacked shot's frames: each lands its events and crops a band
         // (the session header is drawn either way).
         let mut frames_drawn = Vec::new();
+        let mut bands = Vec::new();
         for frame in scene.frames {
             assert!(held.play(frame.events), "{name}: frame {}", frame.badge);
             settle(&mut cx);
@@ -833,6 +959,32 @@ fn every_scene_draws_its_page() {
                 frame.badge
             );
             frames_drawn.push((frame.shows, cx.debug_bounds(frame.shows).is_some()));
+            bands.push(band.size);
+        }
+        if name == "goal-states" {
+            // T07b2a1: the session header as React's two snaps draw it:
+            // 880 x 57 (the title row 26, the goal row 30, one border),
+            // then the achieved goal's row with its summary's two 11 px
+            // lines. React's lines are 14.67 (`text-xs`'s 4/3 leading), a
+            // box 84.33 tall that Playwright's clip rounds out to 85 rows;
+            // gpui snaps each line to the device pixel (14.5 at 2x), so
+            // the native box is 84.
+            let line = cx.update(|window, _| window.pixel_snap(px(11. * 4. / 3.)));
+            assert_eq!(line, px(14.5), "{name}: at 2x");
+            assert_eq!(
+                bands,
+                [
+                    size(px(880.), px(26. + 30. + 1.)),
+                    size(px(880.), px(26. + 2. + 16. + 2.) + line * 2. + px(8. + 1.)),
+                ],
+                "{name}"
+            );
+            // The composite (16 + 48 + 57 + 20 + 48 + 84 + 16) as
+            // `examples/site_shots.rs` crops at 2x and scales to 1x.
+            let at_1x = |v: Pixels| ((f32::from(v) * 2.).round() / 2.).round() as u32;
+            let (cap, gap, pad) = (48, 20, 16);
+            let h = pad + cap + at_1x(bands[0].height) + gap + cap + at_1x(bands[1].height) + pad;
+            assert_eq!(h, 289, "{name}: React's 290 less the clip's row");
         }
 
         let placeholder = cx.debug_bounds("placeholder").is_some();

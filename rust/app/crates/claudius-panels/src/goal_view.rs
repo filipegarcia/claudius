@@ -1,7 +1,10 @@
 //! [`GoalBannerView`]: `GoalBanner` on screen, as `ChatSurface` mounts it
-//! (`embedded`, in the session header: `border-b
-//! border-[var(--border)] bg-[var(--panel-2)]/40`, the row centered in the
-//! chat column, `px-4 text-xs pt-0.5 pb-2`).
+//! (`embedded`, ChatSurface.tsx:3413): a row of the session header, whose
+//! panel (`border-b border-[var(--border)] bg-[var(--panel-2)]/40`,
+//! :3390, the host's `session_header_el`) owns the frame. Embedded, the
+//! banner draws none of its own (GoalBanner.tsx:106, :164, :207 apply
+//! theirs only `!embedded`, and nothing mounts it standalone): only its
+//! row, centered in the chat column, `px-4 text-xs pt-0.5 pb-2`.
 //!
 //! It reads the bound session's goal from its [`RailTarget`] and keeps
 //! the banner's own state: editing (the inline editor), and the hidden
@@ -13,7 +16,7 @@
 //! The editor is a plain one-line input (the React editor is the chat's
 //! `PromptInput`: images and @-mentions are not here). The session
 //! header's title row (`RecapBanner`, its "show the goal" affordance) is
-//! not drawn: the frame draws only around a goal row.
+//! the host's (`session_header_el`, above this row in the same panel).
 
 use std::sync::Arc;
 
@@ -28,7 +31,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, EventEmitter, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px,
+    StatefulInteractiveElement as _, StrikethroughStyle, Styled as _, Subscription, Task, Window,
+    div, px,
 };
 
 use crate::goal::{self, Banner, GOAL_HIDDEN_KEY};
@@ -272,14 +276,11 @@ impl Render for GoalBannerView {
                 edit_label,
             } => goal_row(&text, achieved, summary.as_deref(), edit_label, &c, cx),
         };
+        // No frame: the session header's panel draws the border and the
+        // background around the title row and this one.
         div()
-            .debug_selector(|| "session-header".into())
             .flex_none()
             .w_full()
-            .border_b_1()
-            .border_color(c.border())
-            .bg(c.at(Paint::Panel2, 40.))
-            .pt(px(4.))
             .child(
                 div()
                     .debug_selector(|| "session-header-column".into())
@@ -476,7 +477,14 @@ fn goal_row(
                                 .min_w_0()
                                 .truncate()
                                 .text_color(c.at(Paint::Foreground, 90.))
-                                .when(achieved, |d| d.line_through())
+                                // `line-through decoration-emerald-400/40`.
+                                .when(achieved, |mut d| {
+                                    d.text_style().strikethrough = Some(StrikethroughStyle {
+                                        thickness: px(1.),
+                                        color: Some(step_a("emerald-400", 40.)),
+                                    });
+                                    d
+                                })
                                 .child(text.to_owned()),
                         )
                         .when(achieved, |d| {
@@ -499,6 +507,9 @@ fn goal_row(
                     div()
                         .debug_selector(|| "goal-banner-summary".into())
                         .text_size(px(11.))
+                        // `text-[11px]` keeps `text-xs`'s unitless leading
+                        // (`calc(1 / 0.75)`): 11 x 4/3.
+                        .line_height(px(11. * 4. / 3.))
                         .italic()
                         .text_color(c.muted())
                         .child(s.to_owned())

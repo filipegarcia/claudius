@@ -4,6 +4,8 @@
 // U21c2t1. Measure actual glyph pixels, since scrollHeight alone cannot
 // distinguish a fixed content clip from padding that scrolls out of view.
 // U43a (below). The feedback row's geometry and the body it shares.
+// U43a1, U43b (last). The feedback boxes' insides, and the permission
+// card's deny panel around its box.
 import assert from "node:assert/strict";
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
@@ -131,9 +133,15 @@ const globals = await compileGlobals(readFileSync(globalsPath, "utf8"), {
   base: dirname(globalsPath),
   onDependency: () => {},
 });
-const overlays = realpathSync(fileURLToPath(new URL("../../components/overlays", import.meta.url)));
+const components = realpathSync(fileURLToPath(new URL("../../components", import.meta.url)));
+// U43b adds the permission card's classes (its deny panel, below).
 const globalsCss = globals.build(
-  new Scanner({ sources: [{ base: overlays, pattern: "{Overlay,PlanOverlay}.tsx", negated: false }] }).scan(),
+  new Scanner({
+    sources: [
+      { base: components, pattern: "overlays/{Overlay,PlanOverlay}.tsx", negated: false },
+      { base: components, pattern: "chat/PermissionPrompt.tsx", negated: false },
+    ],
+  }).scan(),
 );
 const fonts = new URL("../app/crates/claudius-gpui-theme/assets/fonts/", import.meta.url).href;
 const FACES = [["Geist", "Geist"], ["Geist Mono", "GeistMono"]]
@@ -288,4 +296,237 @@ test("the plan card's feedback row and the body it shares (U43a)", async (t) => 
   // 1371 px.
   assert.equal(result.scrollsBelow, 1371);
   assert.deepEqual(await withPage(measureCard, launch), result);
+});
+
+// ---- U43a1, U43b: the feedback boxes' insides and the deny panel ----------
+//
+// The plan card's feedback textarea (PlanOverlay.tsx:165-180) and the
+// permission card's deny feedback (PermissionPrompt.tsx:670-704) have the
+// same classes and `rows={2}`, under the same label classes, so
+// claudius-prompts draws both with one helper (`view::feedback`). Read
+// here: each box's type, padding, border and colours (blurred and with the
+// focus, off a 2x screenshot), its placeholder's colour, the width of a
+// sample in its font, the label's tracking; and the deny panel around its
+// box, on the permission card's static page (PermissionPrompt.tsx:412-707,
+// the modal's classes, the footer's buttons row and the panel), at a
+// 1280 px window (the card's 620 px) and a 500 px one (92vw, 460 px).
+
+const permissionSource = readFileSync(new URL("../../components/chat/PermissionPrompt.tsx", import.meta.url), "utf8");
+// The modal's footer: the docked card above it has Allow / Deny buttons of
+// its own.
+const footerSource = permissionSource.slice(permissionSource.indexOf('<div className="shrink-0">'));
+const DENY = {
+  layer: pick(permissionSource, /className="(fixed inset-0 z-50[^"]+)"\s+data-permission-modal/),
+  card: pick(permissionSource, /data-testid="permission-card"\s+className="([^"]+)"/),
+  scroll: pick(permissionSource, /data-testid="permission-scroll" className="([^"]+)"/),
+  buttons: pick(footerSource, /<div className="shrink-0">\s*<div className="([^"]+)"/),
+  allow: pick(footerSource, /kind: "allow_once" \}\)\}\s+className="([^"]+)"/),
+  toggleBox: pick(footerSource, /<div className="(ml-auto [^"]+)">\s*<button\s+onClick=\{\(\) => setShowDeny/),
+  toggle: pick(footerSource, /setShowDeny\(\(s\) => !s\)\}\s+className="([^"]+)"/),
+  panel: pick(footerSource, /\{showDeny && \(\s*<div className="([^"]+)"/),
+  label: pick(footerSource, /<label className="([^"]+)">\s*Optional feedback/),
+  textarea: pick(footerSource, /placeholder="Why are you denying[^"]*"\s+rows=\{2\}\s+className="([^"]+)"/),
+  rows: Number(pick(footerSource, /placeholder="Why are you denying[^"]*"\s+rows=\{(\d+)\}/)),
+  row: pick(footerSource, /<div className="(mt-2 [^"]+)">/),
+  plain: pick(footerSource, /onClick=\{\(\) => onResolve\(\{ kind: "deny" \}\)\}[^]*?className="([^"]+)"/),
+  withFeedback: pick(footerSource, /message: feedback \|\| undefined \}\)\}\s+className="([^"]+)"/),
+};
+
+function denyHtml() {
+  const D = DENY;
+  return `<div class="${D.layer}">
+  <div data-testid="permission-card" class="${D.card}">
+    <div class="${D.scroll}"><div style="height: 120px"></div></div>
+    <div class="shrink-0">
+      <div class="${D.buttons}"><button class="${D.allow}">Allow once</button><div class="${D.toggleBox}"><button class="${D.toggle}">Cancel deny</button></div></div>
+      <div class="${D.panel}" id="deny-panel">
+        <label class="${D.label}">Optional feedback for Claude</label>
+        <textarea id="deny-feedback" rows="${D.rows}" class="${D.textarea}" placeholder="Why are you denying this? (sent back to Claude as the deny message)"></textarea>
+        <div class="${D.row}" id="deny-row"><button class="${D.plain}" id="deny-plain">Deny without feedback</button><button class="${D.withFeedback}" id="deny-with">Deny with feedback</button></div>
+      </div>
+    </div>
+  </div>
+</div>`;
+}
+
+// The text the native tests type into the boxes.
+const SAMPLE = "Keep the old API";
+
+// A feedback textarea and the label over it, in `box`'s parent.
+async function inside(page, box) {
+  const read = await page.evaluate(([box, sample]) => {
+    const el = document.querySelector(box);
+    const cs = getComputedStyle(el);
+    const probe = document.createElement("span");
+    probe.style.color = `color-mix(in oklab, ${cs.color} 50%, transparent)`;
+    document.body.append(probe);
+    const half = getComputedStyle(probe).color;
+    probe.style.color = "var(--muted)";
+    const muted = getComputedStyle(probe).color;
+    // The sample's advance in the box's font.
+    probe.style.color = "";
+    probe.style.font = cs.font;
+    probe.style.whiteSpace = "pre";
+    probe.textContent = sample;
+    const sampleWidth = probe.getBoundingClientRect().width;
+    probe.remove();
+    const label = el.parentElement.querySelector("label");
+    const ls = getComputedStyle(label);
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const row = el.parentElement.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return {
+      box: [r.left - row.left, r.top - row.top, r.width, r.height],
+      parentContent: row.width - parseFloat(getComputedStyle(el.parentElement).paddingLeft) * 2,
+      display: cs.display,
+      boxSizing: cs.boxSizing,
+      padding: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft],
+      border: [cs.borderTopWidth, cs.borderTopStyle, cs.borderTopLeftRadius],
+      type: [cs.fontFamily.split(",")[0], cs.fontSize, cs.lineHeight, cs.fontWeight, cs.letterSpacing],
+      colors: [cs.color, cs.backgroundColor, cs.borderTopColor],
+      outline: getComputedStyle(el).outlineStyle,
+      placeholderIsHalf: getComputedStyle(el, "::placeholder").color === half,
+      placeholderIsMuted: getComputedStyle(el, "::placeholder").color === muted,
+      sampleWidth,
+      label: [ls.fontSize, ls.lineHeight, ls.letterSpacing, ls.textTransform, ls.color],
+      labelWidth: range.getBoundingClientRect().width,
+    };
+  }, [box, SAMPLE]);
+  // The border's and the inside's colours at 2x: the top border's middle,
+  // and the padding by the bottom right corner.
+  const shot = async () => {
+    const png = await page.locator(box).screenshot({ caret: "hide", scale: "device" });
+    return page.evaluate(async (data) => {
+      const image = new Image();
+      image.src = "data:image/png;base64," + data;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      const at = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3));
+      const mid = Math.floor(image.width / 2);
+      return { border: [at(mid, 0), at(mid, 1), at(0, 50), at(1, 50)], inside: at(image.width - 6, image.height - 6) };
+    }, png.toString("base64"));
+  };
+  const blurred = await shot();
+  await page.focus(box);
+  const focused = await shot();
+  await page.evaluate(() => document.activeElement.blur());
+  return { ...read, blurred, focused };
+}
+
+async function measureFeedback(page, version) {
+  await page.addStyleTag({ content: `${FACES}\n${globalsCss}\n${NEXT_FONTS}` });
+  const out = { version, sameClasses: [CARD.textarea === DENY.textarea, CARD.label === DENY.label], rows: DENY.rows, themes: {} };
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+    await card(page, { width: 1280, height: 800 });
+    const plan = await inside(page, '[data-testid="plan-feedback"]');
+    const deny = [];
+    for (const [width, height] of [[1280, 800], [500, 700]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate((html) => {
+        document.body.innerHTML = html;
+      }, denyHtml());
+      await page.evaluate(() => document.fonts.ready);
+      const panel = await page.evaluate(() => {
+        const q = (s) => document.querySelector(s);
+        const p = q("#deny-panel").getBoundingClientRect();
+        const at = (s) => {
+          const r = q(s).getBoundingClientRect();
+          return [r.left - p.left, r.top - p.top, r.width, r.height];
+        };
+        const textarea = q("#deny-feedback");
+        textarea.style.display = "block";
+        const ifBlock = q("#deny-panel").getBoundingClientRect().height;
+        textarea.style.display = "";
+        const line = getComputedStyle(q("#deny-panel"));
+        return {
+          card: q('[data-testid="permission-card"]').getBoundingClientRect().width,
+          panel: [p.width, p.height],
+          labelAt: at("#deny-panel label"),
+          row: at("#deny-row"),
+          plain: at("#deny-plain"),
+          with: at("#deny-with"),
+          ifBlock,
+          font: [line.fontSize, line.lineHeight],
+        };
+      });
+      deny.push({ width, height, ...panel, ...(await inside(page, "#deny-feedback")) });
+    }
+    out.themes[theme] = { plan, deny };
+  }
+  return out;
+}
+
+// The numbers claudius-prompts' feedback_fields.rs holds the native boxes
+// and the deny panel to.
+test("the feedback boxes' insides and the deny panel (U43a1, U43b)", async (t) => {
+  const launch = { ignoreDefaultArgs: ["--hide-scrollbars"] };
+  const result = await withPage(measureFeedback, launch);
+  t.diagnostic(JSON.stringify(result));
+  // One helper draws both: the same textarea and label classes.
+  assert.deepEqual(result.sameClasses, [true, true]);
+  assert.equal(result.rows, 2);
+  const rgb = ([r, g, b]) => `rgb(${r}, ${g}, ${b})`;
+  // --foreground, --panel-2, --border, `--accent` at 60% over --panel-2,
+  // --muted.
+  const COLORS = {
+    dark: { text: [231, 231, 234], panel2: [26, 26, 31], border: [42, 42, 49], focus: [140, 81, 64], muted: [154, 154, 163] },
+    light: { text: [26, 26, 31], panel2: [241, 239, 233], border: [216, 212, 204], focus: [211, 146, 109], muted: [107, 107, 113] },
+  };
+  for (const [theme, { plan, deny }] of Object.entries(result.themes)) {
+    const c = COLORS[theme];
+    const boxes = [["plan 1280x800", plan, 982], ...deny.map((d) => [`deny ${d.width}x${d.height}`, d, d.card - 2 - 32])];
+    for (const [where, box, width] of boxes) {
+      const at = `${theme} ${where}`;
+      // `w-full rounded-md border p-2 text-xs` with `rows={2}`: 16 px in
+      // and 32 down in its row (U43a), the row's content wide, 50 tall:
+      // 1 + 8 + 2 x 16 + 8 + 1. Its text starts 9 px in from each edge.
+      assert.deepEqual(box.box, [16, 32, width, 50], at);
+      assert.equal(box.parentContent, width, at);
+      assert.deepEqual([box.display, box.boxSizing], ["inline-block", "border-box"], at);
+      assert.deepEqual(box.padding, ["8px", "8px", "8px", "8px"], at);
+      assert.deepEqual(box.border, ["1px", "solid", "6px"], at);
+      // Preflight's `font: inherit` (the page's Geist) at `text-xs`.
+      assert.deepEqual(box.type, ["Geist", "12px", "16px", "400", "normal"], at);
+      assert.equal(box.sampleWidth, 90.234375, at);
+      // `color: inherit` (--foreground), `bg-[var(--panel-2)]`, `border-[var(--border)]`;
+      // `focus:outline-none`, and `focus:border-[var(--accent)]/60` drawn
+      // over the box's own background.
+      assert.deepEqual(box.colors, [rgb(c.text), rgb(c.panel2), rgb(c.border)], at);
+      assert.equal(box.outline, "none", at);
+      assert.deepEqual(box.blurred, { border: Array(4).fill(c.border), inside: c.panel2 }, at);
+      assert.deepEqual(box.focused, { border: Array(4).fill(c.focus), inside: c.panel2 }, at);
+      // Preflight's placeholder: the text colour at 50%, not --muted.
+      assert.deepEqual([box.placeholderIsHalf, box.placeholderIsMuted], [true, false], at);
+      // `text-[10px] uppercase tracking-wide`: 0.025em is 0.25 px after
+      // every character.
+      assert.deepEqual(box.label, ["10px", "15px", "0.25px", "uppercase", rgb(c.muted)], at);
+    }
+    // "TELL CLAUDE WHAT TO CHANGE (OPTIONAL)", 37 characters, and
+    // "OPTIONAL FEEDBACK FOR CLAUDE", 28: 9.25 and 7 px of it.
+    assert.equal(plan.labelWidth, 218.734375, theme);
+    for (const d of deny) {
+      const at = `${theme} deny ${d.width}x${d.height}`;
+      assert.equal(d.card, d.width === 1280 ? 620 : 460, at);
+      assert.equal(d.labelWidth, 173.734375, at);
+      // `border-t px-4 py-3`: the label 13 px down, 15 tall, `mb-1`; the
+      // box 32 down, 50 tall; the 7 px the panel's line (16 px Geist at
+      // 1.5) descends below the inline-block box, as in the plan's row
+      // (as a block the panel is 132); the `mt-2` row 97 down, its
+      // `px-3 py-1.5 text-xs` buttons 30 tall; `pb-3`: 139.
+      assert.deepEqual(d.font, ["16px", "24px"], at);
+      assert.deepEqual(d.panel, [d.card - 2, 139], at);
+      assert.deepEqual(d.labelAt, [16, 13, d.card - 34, 15], at);
+      assert.deepEqual(d.row, [16, 97, d.card - 34, 30], at);
+      assert.deepEqual([d.plain[1], d.plain[3], d.with[1], d.with[3]], [97, 30, 97, 30], at);
+      assert.deepEqual([d.plain[2], d.with[2]], [153.21875, 133.34375], at);
+      assert.equal(d.ifBlock, 132, at);
+    }
+  }
+  assert.deepEqual(await withPage(measureFeedback, launch), result);
 });

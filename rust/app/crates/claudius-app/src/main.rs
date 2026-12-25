@@ -19,9 +19,10 @@
 //! bundled one). Over the fixture the notifications center (U15a) is
 //! claudius-notifications' demo inbox plus that sessions fixture's unread
 //! rows, which badge the Sessions page (U15a1a). Its drawer sits in the
-//! chat's right rail, which only a live chat has (`Shell::sync_rail_view`
-//! needs its status target): over the fixture the drawer is never shown,
-//! and only the badges show that inbox (U15a1d). Over the fixture the
+//! chat's right rail: over the fixture that rail (and the session header's
+//! goal row) reads the shown tab's transcript (`Shell::set_fixture_rail`,
+//! T07b2a4), so the drawer shows there as over a live chat, besides the
+//! badges (U15a1d). Over the fixture the
 //! transcripts are claudius-chat's bundled ones
 //! (`FixtureTranscripts::builtin`), and
 //! the composer sends into them through `FixtureComposer` (a scripted
@@ -591,6 +592,9 @@ fn main() -> anyhow::Result<()> {
                     }
                     if let Some(status) = status {
                         s.set_status_target(status, cx);
+                        // The rail and the goal row over the fixture
+                        // chats, their requests to that target (T07b2a4).
+                        s.set_fixture_rail(cx);
                     }
                     s.set_files_data(files, cx);
                     s.set_git_data(git, cx);

@@ -16,6 +16,7 @@ use gpui_kit::{
     Window, deferred, div, font, point, px, relative,
 };
 
+use super::feedback;
 use super::style::{
     Colors, Look, PAGE_LEADING, PANEL_RADIUS, TEXT_SM_LINE, a, caps, clickable, clipped_fill, h,
     icon, icon_button, panel, step, tint,
@@ -94,17 +95,6 @@ impl PlanView {
     /// (PlanOverlay.tsx:91), 12 px at 1.625, 19.5 px lines.
     pub const EDITOR_TEXT: f32 = 12.;
     pub const EDITOR_LEADING: f32 = 1.625;
-    /// The feedback textarea's height (PlanOverlay.tsx:165-180): `rows={2}`
-    /// of `text-xs` (16 px lines) inside `p-2` and a 1 px `border`, 50 px
-    /// in Chromium (U43a, `rust/scripts/plan-editor-clip.test.mjs`).
-    pub const FEEDBACK_TEXTAREA_H: f32 = 50.;
-    /// What the feedback row's line box adds under its textarea: the
-    /// textarea is `inline-block` with its baseline at its bottom edge, so
-    /// the row's line (the page's 16 px Geist at 1.5) descends 7 px below
-    /// it, before the hint or the row's end (the row has no bottom
-    /// padding). Chromium: the textarea at 32 px in the row, 50 tall, the
-    /// row 89 px, the hint at 89 (U43a).
-    pub const FEEDBACK_LINE_DESCENT: f32 = 7.;
     /// gpui-component's input pads its rows by its size (`Size::input_px`
     /// / `input_py`, inside its scroll box), and no size pads 16 px: the
     /// largest (12 / 10 px) is the textarea's, the box the rest.
@@ -693,21 +683,16 @@ impl Render for PlanView {
                         .h(px(1.))
                         .child(clipped_fill(h(c.border), PANEL_RADIUS)),
                 )
-                .child(
-                    caps("Tell Claude what to change (optional)", &c)
-                        .debug_selector(|| "plan-feedback-label".into())
-                        .text_size(px(10.))
-                        .mb(px(4.)),
-                )
-                // The textarea's line box: padding, not a margin, which
-                // would collapse through the row's bottom.
-                .child(
-                    div().pb(px(Self::FEEDBACK_LINE_DESCENT)).child(
-                        tab_leaves(div())
-                            .debug_selector(|| "plan-feedback".into())
-                            .child(Textarea::new(&input).h(px(Self::FEEDBACK_TEXTAREA_H))),
-                    ),
-                )
+                // The label and the 50 px box, the permission card's deny
+                // feedback's (U43a1): the box at 32 px in the row, then the
+                // 7 px its line descends below it, before the hint or the
+                // row's end (the row has no bottom padding).
+                .child(feedback::label(
+                    "Tell Claude what to change (optional)",
+                    "plan-feedback-label",
+                    &c,
+                ))
+                .child(feedback::textarea(&input, "plan-feedback", &c, window, cx))
                 // `pb-1 text-[10px]` (PlanOverlay.tsx:182): 15 px lines,
                 // 4 px under them.
                 .when(has_feedback, |d| {

@@ -1253,7 +1253,9 @@ fn a_click_on_the_active_tab_marks_it_read() {
         ]
     );
     assert_eq!(unread_of(&fixture, LEAK), 0);
-    assert_eq!(description(cx, LEAK).as_deref(), Some("background"));
+    // Bound now, its dot reads its transcript (T07b2f: the recorded hooks
+    // session, mid-turn), no longer its row's (none: "background").
+    assert_eq!(description(cx, LEAK).as_deref(), Some("running"));
     assert_eq!(node(cx, &format!("tab-{LEAK}")).selected(), Some(true));
     assert_eq!(node(cx, &format!("tab-{RUNNING}")).selected(), Some(false));
 }

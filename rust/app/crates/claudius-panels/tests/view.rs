@@ -1504,6 +1504,26 @@ fn the_goal_banner_s_column_is_the_chat_column() {
     assert_eq!(notified.get(), 2, "once per new size");
 }
 
+/// T07b2a1: embedded, as ChatSurface mounts it (its only mount), the
+/// banner draws no frame of its own (GoalBanner.tsx:106, :164, :207 frame
+/// only `!embedded`): the host's session header draws the border and the
+/// background. Here (no header) its row starts right under the status line
+/// and is the whole view: no padding above it, no border under it.
+#[gpui::test]
+fn the_goal_banner_draws_no_frame_of_its_own() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let cx = o.cx;
+    let status = cx.debug_bounds("status-line").expect("the status line");
+    let column = cx.debug_bounds("session-header-column").expect("the row");
+    let row = cx.debug_bounds("goal-banner-empty").expect("the prompt");
+    assert_eq!(column.top(), status.bottom(), "no padding above");
+    assert_eq!(column, row, "the column is the row");
+    assert_eq!(row.size.height, px(30.), "pt-0.5, its 20 px ×, pb-2");
+    assert!(!drawn(cx, "session-header"), "the header is the host's");
+}
+
 #[gpui::test]
 fn the_goal_banner_shows_hides_edits_and_clears() {
     let mut app = app();
@@ -1511,12 +1531,12 @@ fn the_goal_banner_shows_hides_edits_and_clears() {
     let o = open(&mut app, &chat, Prefs::new());
     let goal = o.goal.clone();
     assert!(drawn(o.cx, "goal-banner-empty"));
-    assert!(drawn(o.cx, "session-header"));
+    assert!(drawn(o.cx, "session-header-column"));
 
     // The ×: hidden, and remembered.
     click(o.cx, "goal-banner-hide");
     assert!(!drawn(o.cx, "goal-banner-empty"));
-    assert!(!drawn(o.cx, "session-header"));
+    assert!(!drawn(o.cx, "session-header-column"));
     assert!(o.events.lock().unwrap().contains(&RailEvent::Pref {
         key: "claudius.goalBannerHidden".into(),
         value: "1".into()

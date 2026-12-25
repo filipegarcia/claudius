@@ -2,9 +2,9 @@
 //! request (ChatSurface keys it by `requestId`), reporting the user's
 //! choice as a [`PermissionEvent`].
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use gpui_kit::Focusable as _;
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, FocusHandle, FontWeight,
@@ -12,6 +12,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
+use super::feedback;
 use super::style::{
     Colors, Look, PANEL_RADIUS, TEXT_SM_LINE, a, backdrop, button, caps, clickable, h, icon,
     inner_radius, panel, pill, step, tint,
@@ -20,6 +21,10 @@ use crate::permission::{
     AUTO_MODE_UNCHECKED_TEXT, AlwaysRule, Decision, PermissionAction, PermissionCard,
     PermissionForm, docked_hidden_chars_text, hidden_chars_text,
 };
+
+/// The deny panel's buttons' padding (`px-3 py-1.5`).
+const DENY_BUTTON_PX: f32 = 12.;
+const DENY_BUTTON_PY: f32 = 6.;
 
 /// What the user chose.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -853,19 +858,28 @@ impl Render for PermissionView {
                     .rounded_b(inner_radius(PANEL_RADIUS))
                     .px(px(16.))
                     .py(px(12.))
-                    .child(
-                        caps("Optional feedback for Claude", &c)
-                            .debug_selector(|| "permission-deny-label".into())
-                            .text_size(px(10.))
-                            .mb(px(4.)),
-                    )
-                    .child(
-                        tab_leaves(div())
-                            .debug_selector(|| "permission-deny-feedback".into())
-                            .child(Textarea::new(&feedback).h(px(56.))),
-                    )
+                    // The plan card's feedback field (U43b): the label 13 px
+                    // down, the 50 px box 32 down, then the 7 px its line
+                    // descends below it before the `mt-2` row (97 px down,
+                    // Chromium's 139 px panel).
+                    .child(feedback::label(
+                        "Optional feedback for Claude",
+                        "permission-deny-label",
+                        &c,
+                    ))
+                    .child(feedback::textarea(
+                        &feedback,
+                        "permission-deny-feedback",
+                        &c,
+                        window,
+                        cx,
+                    ))
+                    // `px-3 py-1.5 text-xs` (PermissionPrompt.tsx:693, :699):
+                    // the small buttons' type at the full ones' padding, 30
+                    // px tall.
                     .child(
                         div()
+                            .debug_selector(|| "permission-deny-row".into())
                             .mt(px(8.))
                             .flex()
                             .justify_end()
@@ -879,6 +893,8 @@ impl Render for PermissionView {
                                     false,
                                     &c,
                                 )
+                                .px(px(DENY_BUTTON_PX))
+                                .py(px(DENY_BUTTON_PY))
                                 .track_focus(&self.decline)
                                 .when(decline_focused, |b| b.border_color(h(c.accent)))
                                 .on_click(cx.listener(
@@ -894,6 +910,8 @@ impl Render for PermissionView {
                                     false,
                                     &c,
                                 )
+                                .px(px(DENY_BUTTON_PX))
+                                .py(px(DENY_BUTTON_PY))
                                 .on_click(cx.listener(
                                     |this, _, _, cx| {
                                         let d = Decision::deny_with(&this.form.feedback);

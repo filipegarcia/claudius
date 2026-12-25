@@ -5,6 +5,7 @@
 
 mod ask;
 mod elicitation;
+pub mod feedback;
 mod overlays;
 mod permission;
 mod plan;

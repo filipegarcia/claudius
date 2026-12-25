@@ -1226,7 +1226,9 @@ pub(crate) fn session_header_el(
         .items_center()
         .gap(px(8.))
         .px(px(16.))
+        // `text-xs`: 12 px on a 16 px line.
         .text_size(px(12.))
+        .line_height(px(16.))
         .when(goal_row_below, |d| d.pt(px(8.)).pb(px(2.)))
         .when(!goal_row_below, |d| d.py(px(8.)))
         .child(
@@ -1423,6 +1425,8 @@ pub(crate) fn session_header_el(
                     .py(px(2.))
                     .font_family(fonts::MONO)
                     .text_size(px(10.))
+                    // `leading-none`: the chip is as tall as the pencil (16).
+                    .line_height(px(10.))
                     .text_color(c.muted)
                     .opacity(chip_opacity)
                     .test_text(chord.clone())

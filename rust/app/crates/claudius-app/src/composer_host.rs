@@ -438,9 +438,10 @@ impl Shell {
 
     /// Whether the rail's SessionCard is mounted, its picker wired
     /// (`pickerEnabled`): its window listeners for `requestOpenModelPicker`
-    /// and `OPEN_ADVISOR_PICKER_EVENT` are.
+    /// and `OPEN_ADVISOR_PICKER_EVENT` are. Over the fixture the rail, when
+    /// made, is the shown tab's (T07b2a3, `screens.rs`'s `rail_mounted`).
     fn card_mounted(&self, cx: &gpui_kit::App) -> bool {
-        self.shown_live_chat().is_some()
+        (!self.state.is_live_chat() || self.shown_live_chat().is_some())
             && self.chat_tab().is_some()
             && self.state.effective_focus() == FocusLevel::Off
             && self

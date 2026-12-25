@@ -66,7 +66,16 @@ mod shots {
                         .flex_1()
                         .min_w_0()
                         .child(self.status.clone())
-                        .child(self.goal.clone()),
+                        // The session header's panel (ChatSurface.tsx:3390):
+                        // the embedded banner draws no frame of its own.
+                        .child(
+                            div()
+                                .flex_none()
+                                .border_b_1()
+                                .border_color(hsla(p.border))
+                                .bg(hsla(claudius_theme::color::with_opacity(p.panel_2, 40.)))
+                                .child(self.goal.clone()),
+                        ),
                 )
                 .child(self.rail.clone())
         }

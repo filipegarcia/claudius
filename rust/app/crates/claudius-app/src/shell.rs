@@ -1185,10 +1185,13 @@ impl Shell {
 
     /// The bound session's state for the active tab's dot: the live
     /// chat's (`starting` while it isn't bound to the strip's session
-    /// yet), else the data source's.
+    /// yet), else over the fixture the bound tab's transcript's
+    /// ([`Self::fixture_bound_state`]), else the data source's.
     pub fn bound_state(&self, workspace: &str) -> Option<ActiveSessionState> {
         let Some(slot) = self.chat.as_ref().filter(|c| c.workspace == workspace) else {
-            return self.data.active_session_state(workspace);
+            return self
+                .fixture_bound_state(workspace)
+                .or_else(|| self.data.active_session_state(workspace));
         };
         // A resting chat's tab isn't held by the server (U23): its row's
         // dot ("background").
@@ -1224,6 +1227,23 @@ impl Shell {
             title = s.session_title.as_str().map(str::to_owned);
         });
         Some((bound, title?))
+    }
+
+    /// Over the fixture (no live chat), the bound tab's session as its
+    /// transcript holds it: what the chat route draws, which the tab's dot
+    /// reads as [`Self::bound_state`] reads a live chat's (T07b2f). `None`
+    /// for a session the transcripts don't hold (the data source's state,
+    /// else its row, as before).
+    pub fn fixture_bound_state(&self, workspace: &str) -> Option<ActiveSessionState> {
+        if self.state.is_live_chat() {
+            return None;
+        }
+        let bound = self.state.strip(workspace)?.bound()?;
+        let mut state = None;
+        self.transcripts.read(bound, &mut |s| {
+            state = Some(crate::chat::tab_state(s));
+        });
+        state
     }
 
     /// The chat's workspace's tabs as the strip draws them

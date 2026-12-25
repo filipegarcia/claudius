@@ -2020,10 +2020,13 @@ mod shell {
         assert_eq!(route(cx, &shell), Route::chat(W2));
         let nonce = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).title_edit_nonce());
 
-        // ── listed: rust-port's chat, its status line with its chip
+        // ── listed: rust-port's chat, its status line with its chip; the
+        // bound tab's dot reads its transcript (T07b2f: the recorded
+        // stream, at rest), over the fixture's bound-session map (an
+        // error, working), which the nav glyph still reads
         let listed = ChatRoute {
             strip: ids(&[ACTIVE, CLIPPY, NO_ROW]),
-            active_dot: Some(TabStatus::Error),
+            active_dot: Some(TabStatus::Idle),
             tab: Some(ACTIVE.into()),
             status_line: Some(ACTIVE.into()),
             composer: Some(ACTIVE.into()),
@@ -2071,9 +2074,12 @@ mod shell {
             assert!(!st.is_loaded(W1), "never loaded");
             assert_eq!(st.chat_workspace().unwrap().name, "rust-port");
         });
-        // The chat stays rust-port's, its status line without a chip.
+        // The chat stays rust-port's, its status line without a chip (the
+        // bound tab's dot its transcript's: the compaction recording's
+        // failed turns).
         let kept = ChatRoute {
             strip: ids(&[ACTIVE, CLIPPY, NO_ROW, FOREIGN]),
+            active_dot: Some(TabStatus::Error),
             tab: Some(FOREIGN.into()),
             status_line: Some(FOREIGN.into()),
             composer: Some(FOREIGN.into()),
@@ -2105,7 +2111,9 @@ mod shell {
         );
         settle(cx);
         click(cx, "tab-1");
+        // (Its dot: the tools recording's, finished.)
         let clicked = ChatRoute {
+            active_dot: Some(TabStatus::Idle),
             tab: Some(CLIPPY.into()),
             status_line: Some(CLIPPY.into()),
             composer: Some(CLIPPY.into()),

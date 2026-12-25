@@ -58,10 +58,6 @@ mod shots {
     /// The spec's fresh HOME draws the default theme.
     const THEME: ThemeName = ThemeName::DEFAULT;
 
-    /// Longer than a scrollbar's fade-in, idle hold and fade-out
-    /// (gpui-component's theme: 0.3 s, 2 s and 0.5 s).
-    const SCROLLBAR_SETTLE: Duration = Duration::from_millis(3000);
-
     fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
         // The tab strip measures on one frame and fits on the next.
         for _ in 0..4 {
@@ -135,15 +131,10 @@ mod shots {
             // The tooltip's delay.
             cx.advance_clock(Duration::from_millis(600));
         }
-        // The pages' debounces, on the simulated clock.
+        // The pages' debounces, on the simulated clock. Nothing waits on
+        // the wall clock: no scrollbar shows (`install` pins them still,
+        // `site_scenes::still_scrollbars`), so runs are byte-identical.
         cx.advance_clock(Duration::from_millis(400));
-        // A transcript that scrolled to its tail (the ask's) fades its
-        // scrollbar in, and with the system's "when scrolling" setting out
-        // again after a hold, on the wall clock: wait both out, so the shot
-        // never catches it mid-fade and runs stay byte-identical (T07b2b).
-        if scene.chat.is_some() {
-            std::thread::sleep(SCROLLBAR_SETTLE);
-        }
         draw(&mut cx, handle)?;
         Ok((cx, handle, held))
     }

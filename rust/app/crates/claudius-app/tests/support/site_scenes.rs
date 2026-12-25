@@ -10,8 +10,9 @@
 //! the `localStorage` it seeds, the data it stubs and what it clicks before
 //! its snap. The shell under every scene is `main.rs`'s over the bundled
 //! fixture ([`fixtures`], [`install`]), with fixed clocks where the fixtures
-//! have them. The Customize shots (T07b3) are rows too; a row the native
-//! app has no page for yet sets [`Scene::missing`].
+//! have them and no scrollbar shown ([`still_scrollbars`]). The Customize
+//! shots (T07b3) are rows too; a row the native app has no page for yet
+//! sets [`Scene::missing`].
 //!
 //! The chat shots (T07b2) are the spec's chat states, which
 //! `chat-screenshots.spec.ts` snaps from hand-built dev previews and the
@@ -60,6 +61,7 @@ use claudius_status::StatusTarget;
 use claudius_workspace_page::fixture::FixtureWorkspacePageData;
 use claudius_workspaces_ui::fixture::FixtureWorkspacesData;
 use futures::channel::{mpsc, oneshot};
+use gpui_kit::base::{ScrollbarMode, ScrollbarMotion, Theme as BaseTheme};
 use gpui_kit::{App, Bounds, Context, Pixels, Window};
 use serde_json::{Value, json};
 
@@ -535,7 +537,44 @@ pub fn install(shell: &mut Shell, scene: &Scene, pages: Pages, cx: &mut Context<
     // The Activity rail and the session header's goal row over the chat
     // shots' replayed chats, as over a live chat (T07b2a).
     shell.set_fixture_rail(cx);
+    still_scrollbars(cx);
     (scene.data)(shell, cx);
+}
+
+/// No shot shows a scrollbar, as none of the spec's does (headless
+/// Chromium draws none), and none waits on the wall clock for one to go
+/// (T07b2e). gpui-component shows a scrollbar for 2 s after its list
+/// scrolls (a transcript's first draw at its tail counts), then fades it
+/// out over 0.5 s, timed by `Instant::now()`. The shots run on the
+/// simulated clock and draw nothing while they wait, so the fade only
+/// starts on the frame drawn after the hold, which still shows the thumb
+/// almost whole: a shot caught it whole, fading or gone with the
+/// machine's load (after T07b2b's 3 s wait, whole). Its mode follows the
+/// platform's "Show scroll bars" (gpui-component's
+/// `system_scrollbar_mode`; gpui's headless platform says "always",
+/// `Hover` on macOS). Here every scrollbar the theme drives is pinned to
+/// `Scrolling` with no hold and no fade, so only a drag would show one
+/// (the shots drag none; a scroll or a hover shows nothing); one that
+/// sets its own mode (a thin scroller's `Always`) still shows. The pin is
+/// on Base's copy of the theme, which gpui-component rebuilds on every
+/// theme change (the shell applies its theme before this, a scene may
+/// again), so it is put back after each.
+pub fn still_scrollbars(cx: &mut App) {
+    fn pin(cx: &mut App) {
+        // Base's default motion, which has no fades, without its hold.
+        let motion = ScrollbarMotion::default().with_idle(std::time::Duration::ZERO);
+        // Read without `global_mut`, which would notify this observer again.
+        let scrollbar = BaseTheme::global(cx).scrollbar;
+        if scrollbar.mode() == ScrollbarMode::Scrolling && scrollbar.motion() == motion {
+            return;
+        }
+        BaseTheme::global_mut(cx).scrollbar = scrollbar
+            .with_mode(ScrollbarMode::Scrolling)
+            .with_motion(motion);
+        cx.refresh_windows();
+    }
+    pin(cx);
+    cx.observe_global::<BaseTheme>(pin).detach();
 }
 
 /// Opens `scene`'s URL as a link would.

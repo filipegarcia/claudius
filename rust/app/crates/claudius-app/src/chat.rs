@@ -231,6 +231,12 @@ pub fn bound_tab_state(chat: &ChatState, bound: Option<&str>) -> ActiveSessionSt
     if chat.session_id.as_deref() != bound {
         return ActiveSessionState::default();
     }
+    tab_state(chat)
+}
+
+/// A session's state as its tab's dot reads it (`activeTabStatus`'s
+/// input: `ready`, `pending`, `errors.length > 0`, `needsInput`).
+pub fn tab_state(chat: &ChatState) -> ActiveSessionState {
     ActiveSessionState {
         ready: chat.ready,
         pending: chat.pending,
