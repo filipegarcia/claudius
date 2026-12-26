@@ -1,5 +1,7 @@
 # Native UI parity: the Playwright specs against the native app
 
+U21p6b9 and U21p11c1 (2026-12-26) cover Git workspace switches and Find inside inline-code file links. Native tests check retained choices, draft and diff reloads, list scroll reset and the pixels of two separate matches. Partial selection remains open under U21p11c2. All 11 Rust Chromium tests passed across the Git slow-poll, behind-base, file-window and both transcript-find specs. The app gate passed with 6,547 tests and 12 ignored.
+
 U21c2w2a (2026-12-26) connects Electron’s title bar controls to the sending window. A preload test covers minimize, maximize, restore, close and stale senders. The native test checks two successive zoom actions. Both title bar and bridge smoke tests passed on macOS with `CLAUDIUS_REMOTE_URL` pointing to the isolated local Next server so the splash would not become Playwright’s first window. Windows and Linux smoke checks remain open under U21c2w2c.
 
 U21c2w2b and U36c2k4 (2026-12-26) cover Linux title bar gestures and shared GPUI line breaks. The native tests check drag cancellation, double-click zoom and UTF-8 break offsets. Linux desktop verification remains open under U21c2w2c. All three Rust Chromium checks in `cc-parity-2.1.300-plan-chat-size` and `cc-parity-2.1.350-chat-size-full` passed with fallback fonts. Separately, two local Chromium recordings matched `clamp_text_golden.json` and `pre_wrap_text_golden.json` byte for byte.

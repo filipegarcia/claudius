@@ -3291,7 +3291,9 @@ impl Paragraph {
                         object_style.underline = Some(link_underline(&node_cx.style));
                     }
                 }
-                let rendered_node = node.clone();
+                let mut rendered_node = node.clone();
+                rendered_node.backgrounds =
+                    slice_backgrounds(backgrounds, consumed, consumed + inline_node.text.len());
                 let extensions = node_cx.markdown_extensions.clone();
                 items.push(InlineFlowItem::Object {
                     text: node.shared_text(),

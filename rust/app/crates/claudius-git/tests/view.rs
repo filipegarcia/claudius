@@ -1049,3 +1049,57 @@ fn coming_back_to_the_page_opens_the_changes_list_at_the_top() {
     ui.settle();
     assert_eq!(offsets(&mut ui).0, -200.);
 }
+
+#[test]
+fn active_workspace_switch_keeps_page_choices_and_reloads_repo_data() {
+    use claudius_git::changes::GroupKey;
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.check("worktree", LIST);
+    ui.click(&format!("change-row-worktree-{LIST}"));
+    ui.data.clear_calls();
+    ui.data.set_draft(Some("second draft"));
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.act(
+                |p| {
+                    p.console.prompt.running = true;
+                    p.toggle_check("gone", true);
+                    p.toggle_group(GroupKey::Staged);
+                    p.op_error = Some("previous error".into());
+                    p.console.push("git log", ConsoleStatus::Ok, "first");
+                    p.draft_message = "old".into();
+                    p.base_divergence = Some(Default::default());
+                    vec![]
+                },
+                cx,
+            );
+            let mut next = scope(None);
+            next.id = "second".into();
+            next.root_path = "/tmp/second".into();
+            s.sync(Some(next), ThemeName::Dark, cx);
+            let p = s.page().unwrap();
+            assert!(p.checked.contains("gone"));
+            assert!(p.draft_message.is_empty());
+            assert!(p.base_divergence.is_none() && p.pr_badge.is_none());
+            assert!(p.diff.loading && p.diff.payload.is_none());
+        });
+    });
+    ui.settle();
+    ui.page(|p| {
+        assert_eq!(p.scope().id, "second");
+        assert!(!p.console.prompt.running);
+        assert_eq!(p.console.cwd.as_deref(), Some("/tmp/second"));
+        assert_eq!(p.console.last().unwrap().output, "first");
+        assert_eq!(p.op_error.as_deref(), Some("previous error"));
+        assert!(p.collapsed_groups.contains(&GroupKey::Staged));
+        assert!(p.checked.contains(LIST) && !p.checked.contains("gone"));
+        assert_eq!(p.selected.as_ref().unwrap().path, LIST);
+        assert_eq!(p.commit_box.message(), "second draft");
+    });
+    assert!(ui.data.calls().contains(&Call::Diff {
+        path: LIST.into(),
+        mode: DiffMode::Worktree
+    }));
+}

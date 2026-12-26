@@ -7,7 +7,7 @@
 //! paragraph, a heading, a code block, a table cell), which paint it as a
 //! background behind their glyphs, so a highlight never changes layout. Text
 //! outside every leaf (the separators between blocks and cells, custom blocks,
-//! HTML blocks, inline objects) is left unpainted.
+//! HTML blocks) is left unpainted. Inline plugins may paint their own ranges.
 //!
 //! An application that keeps ranges of the Markdown source instead, such as
 //! those [`TextViewState::selected_source_range`] returns, converts them with
@@ -247,7 +247,7 @@ struct LeafSpan {
     range: Range<usize>,
     key: TextLeafKey,
     /// Inline objects in the leaf's text, in leaf offsets. They paint as
-    /// objects rather than as text, so no highlight paints them.
+    /// objects, so reveal continues to target the surrounding text.
     objects: Vec<Range<usize>>,
 }
 
@@ -294,7 +294,11 @@ impl RenderedIndex {
 
     /// The leaf ranges `range` paints over, which are none when it covers no
     /// leaf text, or `None` when it is not a range of the text.
-    fn resolve(&self, range: &Range<usize>) -> Option<Vec<(TextLeafKey, Range<usize>)>> {
+    fn resolve(
+        &self,
+        range: &Range<usize>,
+        include_objects: bool,
+    ) -> Option<Vec<(TextLeafKey, Range<usize>)>> {
         if range.start > range.end
             || range.end > self.text.len()
             || !self.text.is_char_boundary(range.start)
@@ -313,6 +317,12 @@ impl RenderedIndex {
             }
             let end = range.end.min(leaf.range.end) - leaf.range.start;
             let mut cursor = range.start.max(leaf.range.start) - leaf.range.start;
+            if include_objects {
+                if cursor < end {
+                    pieces.push((leaf.key, cursor..end));
+                }
+                continue;
+            }
             for object in &leaf.objects {
                 if object.start >= end {
                     break;
@@ -337,7 +347,7 @@ impl RenderedIndex {
     /// start or last before it in its top-level block, or else that whole
     /// block. `None` when it is not a range of the text, or there is none.
     fn locate(&self, range: &Range<usize>) -> Option<RevealTarget> {
-        if let Some((key, leaf_range)) = self.resolve(range)?.into_iter().next() {
+        if let Some((key, leaf_range)) = self.resolve(range, false)?.into_iter().next() {
             return Some(RevealTarget::Line {
                 key,
                 offset: leaf_range.start,
@@ -643,7 +653,7 @@ impl RangeHighlightFrame {
         for (ix, highlight) in highlights.into_iter().enumerate() {
             let leaf_ranges = text
                 .index()
-                .resolve(&highlight.range)
+                .resolve(&highlight.range, true)
                 .ok_or(RangeHighlightError::InvalidRange(ix))?;
             pieces.extend(
                 leaf_ranges

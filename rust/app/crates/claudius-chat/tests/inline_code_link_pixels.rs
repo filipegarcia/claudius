@@ -361,3 +361,34 @@ fn the_link_is_gpui_bases_code_chip_in_the_accent_underlined_on_hover() {
     let away = stage.frame("away");
     assert_eq!(away.extent(area, accent, 40).map(|(_, n)| n), Some(glyphs));
 }
+
+#[test]
+fn find_paints_only_the_matching_glyphs_inside_a_file_link() {
+    if !metal() {
+        return;
+    }
+    let mut stage = Stage::open();
+    stage.link_workspace();
+    let chip = stage.chip().expect("link chip");
+    let yellow = [255, 225, 77];
+    let mut find = |query: Option<&str>| {
+        let view = stage.view.clone();
+        stage.cx.update(|cx| {
+            view.update(cx, |v, cx| {
+                v.set_find_highlight(
+                    query.map(|q| claudius_chat::FindHighlight::literal(q, true, None, 0)),
+                    cx,
+                );
+            });
+        });
+        stage.draw();
+        assert_eq!(stage.chip(), Some(chip));
+        stage
+            .frame(query.unwrap_or("clear"))
+            .extent(chip, yellow, 3)
+    };
+    let (left, _) = find(Some("READ")).expect("prefix highlighted");
+    let (right, _) = find(Some("84")).expect("line number highlighted");
+    assert!(left.2 < right.0, "disjoint hits {left:?} {right:?}");
+    assert_eq!(find(None), None);
+}

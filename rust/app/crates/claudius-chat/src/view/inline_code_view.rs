@@ -201,6 +201,17 @@ impl MarkdownPlugin for InlineCodeLinks {
         let shaped = window
             .text_system()
             .shape_line(text.clone(), size, &[run], None);
+        let text = gpui_kit::StyledText::new(text).with_highlights(
+            node.range_backgrounds().iter().map(|(range, color)| {
+                (
+                    range.clone(),
+                    gpui_kit::HighlightStyle {
+                        background_color: Some(*color),
+                        ..Default::default()
+                    },
+                )
+            }),
+        );
         let font_id = window.text_system().resolve_font(&font);
         let cap = window.text_system().cap_height(font_id, size);
         let b = chip_box(shaped.width(), shaped.ascent, shaped.descent, cap, size);

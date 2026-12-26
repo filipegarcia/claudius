@@ -314,6 +314,14 @@ claudius-prompts' plan overlay puts the note under its preview too (I45b).
 Since I45a the app's markdown-rs carries PR #267 (`markdown-1.0.0/` below),
 so only the rarer link-definition texts still reach this fallback.
 
+U21p11c1: inline Markdown plugins can read range highlights over their own
+text via `MarkdownNode::range_backgrounds`. The paint pass includes inline
+objects while reveal still targets surrounding text (`range_highlight.rs`).
+The render copy of each custom node receives the clipped UTF-8 byte ranges
+(`node.rs`, `markdown_ext.rs`). The inline file link paints them on its
+styled label. Other plugins can continue to ignore them. Covered by
+`claudius-chat/tests/inline_code_link_pixels.rs`.
+
 ### Files
 
 - `gpui-base-0.10.0/`: the published crate's `src/`, `README.md`,

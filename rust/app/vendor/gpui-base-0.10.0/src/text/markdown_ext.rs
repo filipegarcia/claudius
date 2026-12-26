@@ -113,6 +113,7 @@ pub struct MarkdownNode {
     text: SharedString,
     markdown: SharedString,
     accessibility_label: Option<SharedString>,
+    pub(super) backgrounds: Vec<(Range<usize>, gpui::Hsla)>,
     data: Arc<dyn Any + Send + Sync>,
     pub(crate) span: Option<Span>,
 }
@@ -128,6 +129,7 @@ impl MarkdownNode {
             text: SharedString::default(),
             markdown: SharedString::default(),
             accessibility_label: None,
+            backgrounds: Vec::new(),
             data: Arc::new(data),
             span: None,
         }
@@ -141,6 +143,12 @@ impl MarkdownNode {
     /// Text representation of this custom node.
     pub fn as_text(&self) -> &str {
         &self.text
+    }
+
+    /// Range highlights clipped to this inline renderer's plain text, in
+    /// local UTF-8 bytes. Non-text renderers may ignore them.
+    pub fn range_backgrounds(&self) -> &[(Range<usize>, gpui::Hsla)] {
+        &self.backgrounds
     }
 
     /// Markdown representation of this custom node.

@@ -828,13 +828,15 @@ impl GitScreen {
     }
 
     /// The route showed (`Some`) or left (`None`) the Git page of a
-    /// workspace: a new workspace mounts a new page, the same one keeps it.
+    /// workspace. Switching active workspaces keeps the mounted page’s UI state.
     pub fn sync(&mut self, scope: Option<Scope>, theme: ThemeName, cx: &mut Context<Self>) {
         let theme_changed = self.theme != theme;
         self.theme = theme;
         match (scope, self.mounted.as_mut()) {
             (None, None) => {}
-            (None, Some(_)) => self.unmount(),
+            (None, Some(_)) => {
+                self.unmount();
+            }
             (Some(s), Some(m)) if m.page.scope().id == s.id => {
                 if m.page.scope() != &s {
                     m.page.set_scope(s);
@@ -842,27 +844,40 @@ impl GitScreen {
                 }
             }
             (Some(s), _) => {
-                self.unmount();
+                // Invalidate outstanding replies and timers even when the page
+                // stays mounted. Draft, status, editor and PR data belong to the id.
+                let previous = self.unmount();
                 self.generation += 1;
-                let (mut page, outs) = GitPage::new(s);
+                let (mut page, mut outs) = GitPage::new(s);
                 self.apply_prefs(&mut page);
+                // The new repository's changes list starts at the top (U21p6f).
+                self.changes_scroll = ScrollHandle::new();
+                if let Some(old) = previous {
+                    // page.tsx keeps these until the next status prunes missing
+                    // paths. Re-selecting also reads the diff under the new id.
+                    page.checked = old.checked;
+                    page.collapsed_groups = old.collapsed_groups;
+                    page.collapsed_dirs = old.collapsed_dirs;
+                    page.op_error = old.op_error;
+                    page.console.entries = old.console.entries;
+                    page.console.clock = old.console.clock;
+                    page.console.prompt = old.console.prompt;
+                    // The previous command's completion belongs to the old generation.
+                    page.console.prompt.running = false;
+                    outs.extend(page.select_change(old.selected));
+                } else {
+                    self.focus_arrival = true;
+                    self.console_scroll = ScrollHandle::new();
+                    self.console_scrolled = None;
+                    let p = self.prefs.clone();
+                    self.store(CONSOLE_OPEN_KEY, flag(p.console_open), cx);
+                    self.store(CONSOLE_HEIGHT_KEY, js_number(p.console_height), cx);
+                }
                 self.mounted = Some(Mounted {
                     page,
                     generation: self.generation,
                 });
                 self.shown_revision = None;
-                self.focus_arrival = true;
-                // A new page is new DOM (U21p6f): the changes list's
-                // `overflow-y-auto` box opens at the top, and the console's
-                // body is scrolled to its end by the mount's layout effect
-                // (GitConsole.tsx:102-107). A page that stays keeps both.
-                self.changes_scroll = ScrollHandle::new();
-                self.console_scroll = ScrollHandle::new();
-                self.console_scrolled = None;
-                // The page's effects write the console's state on mount.
-                let p = self.prefs.clone();
-                self.store(CONSOLE_OPEN_KEY, flag(p.console_open), cx);
-                self.store(CONSOLE_HEIGHT_KEY, js_number(p.console_height), cx);
                 self.run(outs, cx);
             }
         }
@@ -871,10 +886,9 @@ impl GitScreen {
         }
     }
 
-    fn unmount(&mut self) {
-        if let Some(mut m) = self.mounted.take() {
-            m.page.dispose();
-        }
+    fn unmount(&mut self) -> Option<GitPage> {
+        let mut m = self.mounted.take()?;
+        m.page.dispose();
         self.poll_timer = None;
         self.pr_poll_timer = None;
         self.view_options_open = false;
@@ -882,6 +896,7 @@ impl GitScreen {
         self.old_view = None;
         self.console_shown = None;
         self.menu_focused = false;
+        Some(m.page)
     }
 
     /// The toggles from the host's `localStorage` (U12f): read once, as the
