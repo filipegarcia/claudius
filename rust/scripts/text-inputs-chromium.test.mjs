@@ -25,6 +25,7 @@ import { withPage } from "./clamp-chromium.mjs";
 
 const SOURCES = {
   agents: "app/[workspaceId]/agents/page.tsx",
+  memory: "app/[workspaceId]/memory/page.tsx",
   skills: "app/[workspaceId]/skills/page.tsx",
   hooks: "app/[workspaceId]/hooks/page.tsx",
   limits: "components/cost/LimitsPanel.tsx",
@@ -68,6 +69,10 @@ const searchBox = (aria) => new RegExp(`aria-label="${aria}"\\s+className="([^"]
 const placeholder = (text) => new RegExp(`placeholder="${text}"[\\s\\S]*?className="([^"]+)"`);
 const mcpForm = after(S.mcp, "function AddServerForm(");
 
+// A page's search icon and clear button (U21p13n3).
+const searchIcon = (source) => pick(source, /<Search className="(pointer-events-none absolute left-2\.5 [^"]+)"/);
+const clearButton = (source) => pick(source, /aria-label="Clear search"\s+className="([^"]+)"/);
+
 const C = {
   agents: pick(S.agents, searchBox("Search agents")),
   skills: pick(S.skills, searchBox("Search skills")),
@@ -75,6 +80,12 @@ const C = {
   // page.tsx:612 (the matcher) and :776 (the timeout).
   hooksMono: pick(S.hooks, /placeholder=\{HOOK_EVENTS\.find[^\n]*\n\s*className="([^"]+)"/),
   hooksSans: pick(after(S.hooks, '<Field label="Timeout (seconds)">'), /className="([^"]+)"/),
+  // page.tsx:588-619, :658-677: the form's Event, Handler type and Method
+  // selects, the URL beside the Method.
+  hooksEvent: pick(after(S.hooks, '<Field label="Event">'), /className="([^"]+)"/),
+  hooksType: pick(after(S.hooks, '<Field label="Handler type">'), /className="([^"]+)"/),
+  hooksUrl: pick(after(S.hooks, '<Field label="URL">'), /className="([^"]+)"/),
+  hooksMethod: pick(after(S.hooks, '<Field label="Method">'), /className="([^"]+)"/),
   limits: pick(S.limits, placeholder("0 \\(disabled\\)")),
   // usage page.tsx:946 (a label) and :1023 (a mono field).
   usageSans: pick(S.usage, /className="(w-full rounded-md border border-\[var\(--border\)\] bg-\[var\(--panel\)\] px-2 py-1 text-xs [^"]+)"/),
@@ -103,6 +114,14 @@ const C = {
   pluginOption: pick(S.plugins, /type="number"[\s\S]*?className="([^"]+)"/),
   pluginInstall: pick(S.plugins, placeholder("frontend-design@claude-plugins-official")),
   pluginMarketplace: pick(S.plugins, /data-testid="marketplace-name-input"[\s\S]*?className="([^"]+)"/),
+  // page.tsx:1366-1408: the marketplace add form, its kind select, its
+  // source and Add.
+  marketForm: pick(after(S.plugins, "if (!name.trim() || !ref.trim() || refLint || nameLint) return;"), /className="([^"]+)"/),
+  marketKind: pick(S.plugins, /data-testid="marketplace-kind-select"\s+className="([^"]+)"/),
+  marketSource: pick(S.plugins, /data-testid="marketplace-source-input"\s+className="([^"]+)"/),
+  marketAdd: pick(S.plugins, /data-testid="marketplace-add-button"\s+className="([^"]+)"/),
+  // page.tsx:1095-1100: an enum option's select.
+  pluginEnum: pick(after(S.plugins, '} else if (o.type === "enum") {'), /className="([^"]+)"/),
   pluginCatalog: pick(S.plugins, placeholder("Search by name, description, marketplace\u2026")),
   releaseNotes: pick(S.releaseNotes, /data-testid="release-notes-search"\s+className="([^"]+)"/),
   scheduleName: pick(S.schedule, placeholder("Daily build status")),
@@ -118,6 +137,11 @@ const C = {
   wsSearch: pick(S.workspace, searchBox("Search settings")),
   formName: pick(S.wsForm, placeholder("Claudius")),
   formRoot: pick(S.wsForm, placeholder("/Users/you/projects/claudius")),
+  // WorkspaceForm.tsx:510, :532-535, :551-554: the Model button and the
+  // mode and agent selects.
+  formModel: pick(S.wsForm, /aria-expanded=\{showModelPicker\}\s+className="([^"]+)"/),
+  formMode: pick(after(S.wsForm, '<Field label="Permission mode">'), /className="([^"]+)"/),
+  formAgent: pick(after(S.wsForm, '<Field label="Agent">'), /className="([^"]+)"/),
   formBudget: pick(S.wsForm, placeholder("no cap")),
   formFallback: pick(S.wsForm, placeholder("none \\(e\\.g\\. claude-haiku-4-5\\)")),
   letter: pick(S.wsForm, /setLetter\(e\.target\.value\.slice\(0, 2\)\)\}\s*className="([^"]+)"/),
@@ -154,7 +178,8 @@ const header = (name, cls) =>
   `<header class="flex h-9 items-center gap-3 px-4 text-xs"><div class="flex-1 px-3"><div class="relative mx-auto max-w-md">` +
   `<svg class="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2"></svg>${input(name, cls)}</div></div></header>`;
 const svg = (cls) => `<svg class="${cls}"></svg>`;
-const select = (name, cls, option) => `<select data-m="${name}" class="${cls}"><option>${option}</option></select>`;
+const select = (name, cls, option, ...more) =>
+  `<select data-m="${name}" class="${cls}">${[option, ...more].map((o) => `<option>${o}</option>`).join("")}</select>`;
 const field = (child) => `<label class="block"><div class="mb-1 text-[10px] uppercase tracking-wide">L</div>${child}</label>`;
 
 const CASES = [
@@ -184,7 +209,19 @@ const CASES = [
   `<div class="mb-1 flex flex-col gap-1 rounded-md border p-2"><ul class="space-y-1"><li class="flex items-center gap-1"><span class="text-[10px]">1.</span>${input("todos", C.todos)}</li></ul></div>`,
   `<form class="flex items-center gap-1 pt-1">${input("permissions", C.permissions)}<button class="rounded-md p-1">${svg("h-3.5 w-3.5")}</button></form>`,
   `<div class="border-t px-3 py-2 text-[11px]"><div class="space-y-2"><div class="flex items-start justify-between gap-2"><div class="min-w-0">o</div>${input("pluginOption", C.pluginOption)}</div></div></div>`,
-  `<div class="flex flex-wrap items-center gap-2">${input("pluginInstall", C.pluginInstall)}${input("pluginMarketplace", C.pluginMarketplace)}</div>`,
+  `<div class="flex flex-wrap items-center gap-2">${input("pluginInstall", C.pluginInstall)}</div>`,
+  // The marketplace add form: the name, the kind, the source and Add
+  // (U21p13n1).
+  `<div class="w-[600px]"><form class="${C.marketForm}">${input("pluginMarketplace", C.pluginMarketplace)}${select("marketKind", C.marketKind, "github", "url")}` +
+    `${input("marketSource", C.marketSource)}<button data-m="marketAdd" class="${C.marketAdd}">${svg("h-3 w-3")}</button></form></div>`,
+  `<div class="border-t px-3 py-2 text-[11px]"><div class="space-y-2"><div class="flex items-start justify-between gap-2"><div class="min-w-0">o</div>${select("pluginEnum", C.pluginEnum, "(default)", "fast", "safe")}</div></div></div>`,
+  // The hooks form's selects beside its fields (U21p13n1).
+  `<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">${field(select("hooksEvent", C.hooksEvent, "PreToolUse", "UserPromptSubmit"))}${field(input("hooksMatcher", C.hooksMono))}` +
+    `${field(select("hooksType", C.hooksType, "command", "http", "mcp_tool"))}</div>`,
+  `<div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">${field(input("hooksUrl", C.hooksUrl))}${field(select("hooksMethod", C.hooksMethod, "POST", "GET"))}</div>`,
+  // The workspace form's mode and agent selects (U21p13n1).
+  `<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${field(`<button data-m="formModel" class="${C.formModel}">${svg("h-3 w-3 shrink-0")}<span class="truncate">m</span></button>`)}` +
+    `${field(select("formMode", C.formMode, "(auto \u2014 Claudius default)", "default", "acceptEdits", "plan", "bypassPermissions"))}</div>${field(select("formAgent", C.formAgent, "(default agent)"))}`,
   `<div class="relative min-w-[220px] flex-1">${svg("absolute left-2 top-1/2 h-3 w-3")}${input("pluginCatalog", C.pluginCatalog)}</div>`,
   `<div class="flex flex-col gap-4"><div class="relative">${svg("absolute left-2.5 top-1/2 h-3.5 w-3.5")}<input data-m="releaseNotes" type="search" value="x" class="${C.releaseNotes}"></div></div>`,
   `<label class="block">${input("scheduleName", C.scheduleName)}</label><label class="block">${input("scheduleCwd", C.scheduleCwd)}</label>`,
@@ -196,6 +233,27 @@ const CASES = [
     `<div class="flex items-center gap-3"><div class="flex flex-col gap-1">${input("letter", C.letter)}</div></div>`,
   `<div class="flex items-center gap-2">${input("newFolder", C.newFolder)}<button class="rounded-md px-2.5 py-1 text-[11px]">Create</button></div>`,
   `<div class="flex gap-2">${input("welcome", C.welcome)}</div>`,
+  // The searches' icons and clear buttons, class for class (U21p13n3):
+  // the header's (a `relative mx-auto max-w-md` wrapper), find in folder's
+  // (`relative flex-1`) and release notes' icon (`relative`).
+  ...[
+    ["agents", S.agents, "Search agents"],
+    ["skills", S.skills, "Search skills"],
+    ["hooks", S.hooks, "Search hooks"],
+    ["memory", S.memory, "Search memory files"],
+    ["sessions", S.sessions, "Search sessions"],
+    ["files", S.files, "Search files"],
+    ["ws", S.workspace, "Search settings"],
+  ].map(
+    ([name, source, aria]) =>
+      `<header class="flex h-9 items-center gap-3 px-4 text-xs"><div class="flex-1 px-3"><div class="relative mx-auto max-w-md">` +
+      `<svg data-m="${name}Icon" class="${searchIcon(source)}"></svg>${input(`${name}Box`, pick(source, searchBox(aria)))}` +
+      `<button data-m="${name}Clear" class="${clearButton(source)}"><svg class="h-3 w-3"></svg></button></div></div></header>`,
+  ),
+  `<div class="flex h-9 items-center gap-2 px-3 text-xs"><div class="relative flex-1"><svg data-m="findFolderIcon" class="${searchIcon(S.findFolder)}"></svg>` +
+    `${input("findFolderBox", C.findFolder)}<button data-m="findFolderClear" class="${clearButton(S.findFolder)}"><svg class="h-3 w-3"></svg></button></div></div>`,
+  `<div class="flex flex-col gap-4"><div class="relative"><svg data-m="releaseNotesIcon" class="${searchIcon(S.releaseNotes)}"></svg>` +
+    `<input data-m="releaseNotesBox" type="search" value="x" class="${C.releaseNotes}"></div></div>`,
 ].join("");
 
 // Each `[data-m]` box: its border box, padding, border, radius, face, size,
@@ -221,6 +279,7 @@ async function measure(pg) {
       const s = getComputedStyle(el);
       const bg = s.backgroundColor;
       out[el.dataset.m] = {
+        left: r.left,
         top: r.top,
         width: r.width,
         height: r.height,
@@ -278,7 +337,10 @@ const EXPECT = {
   usageMono: box(26, [4, 8, 4, 8], 6, MONO, 12, 16, "panel"),
   permissions: box(26, [4, 8, 4, 8], 6, MONO, 12, 16, "panel-2"),
   pluginInstall: box(26, [4, 8, 4, 8], 6, MONO, 12, 16, "panel-2"),
-  pluginMarketplace: box(26, [4, 8, 4, 8], 6, MONO, 12, 16, "panel-2"),
+  // The marketplace name: `px-2 py-1 font-mono text-xs`, stretched by its
+  // row (no `items-*`) to the kind select's 28 px (U21p13n1).
+  pluginMarketplace: box(28, [4, 8, 4, 8], 6, MONO, 12, 16, "panel-2"),
+  marketSource: box(28, [4, 8, 4, 8], 6, MONO, 12, 16, "panel-2"),
   letter: box(26, [4, 8, 4, 8], 6, MONO, 12, 16, "panel-2"),
   // `rounded-sm ... px-2 py-1 font-mono text-xs` on panel: 26 px.
   newFolder: box(26, [4, 8, 4, 8], 4, MONO, 12, 16, "panel"),
@@ -327,6 +389,8 @@ test("the boxes drawn around a bare input", () => {
   // text-[11px]` and the page's 1.5 line.
   assert.deepEqual([m.consoleForm.height, m.consoleSubmit.height], [33, 20]);
   assert.deepEqual([m.consoleInput.height, m.consoleInput.line, m.consoleInput.size, m.consoleInput.family], [16.5, 16.5, 11, MONO]);
+  // Its `$` is a span on the same 16.5 px line, beside the input (U21p13n3).
+  assert.deepEqual([m.consoleDollar.height, m.consoleDollar.top], [16.5, m.consoleInput.top]);
   // The model search: a `rounded px-2 py-1` label around a `text-[11px]`
   // line on the panel's `text-[12px]` (no line of its own): 26.5 px.
   assert.deepEqual([m.modelsLabel.height, m.modelsLabel.padding, m.modelsLabel.radius], [26.5, [4, 8, 4, 8], 4]);
@@ -342,6 +406,55 @@ test("a form's selects are 2 px taller than its fields", () => {
     assert.deepEqual([m[sel].height, m[beside].height, m[sel].top], [h, h - 2, m[beside].top], sel);
   }
   assert.deepEqual([m.usageKind.height, m.usageLabel.height, m.usageKind.padding], [28, 26, [4, 8, 4, 8]]);
+});
+
+test("the other selects: 2 px over their fields, on Geist's normal line", () => {
+  // U21p13n1. A `<select>`'s line is the face's `normal` whatever
+  // `line-height` says (computed `normal`: no px), and Chromium adds a
+  // pixel above and below it: `px-2 py-1.5 text-xs` is 32 px (16 px line),
+  // `px-1.5 py-1 text-xs` 28, `px-1.5 py-1 text-[11px]` 26 (Geist's 14 px
+  // line at 11 px, not the page's 16.5). The native pages' tests pin these
+  // with `TextBox::select_height()` / `select_line()`.
+  for (const name of ["hooksEvent", "hooksType", "hooksMethod", "formMode", "formAgent", "marketKind", "pluginEnum"]) {
+    assert.ok(Number.isNaN(m[name].line), `${name}: line-height normal`);
+  }
+  for (const [sel, beside] of [["hooksEvent", "hooksMatcher"], ["hooksType", "hooksMatcher"], ["hooksMethod", "hooksUrl"], ["formMode", "formModel"]]) {
+    assert.deepEqual([m[sel].height, m[beside].height, m[sel].top, m[sel].padding], [32, 30, m[beside].top, [6, 8, 6, 8]], sel);
+  }
+  assert.deepEqual([m.formAgent.height, m.formAgent.padding], [32, [6, 8, 6, 8]]);
+  assert.deepEqual([m.pluginEnum.height, m.pluginEnum.width, m.pluginEnum.size, m.pluginEnum.padding], [26, 160, 11, [4, 6, 4, 6]]);
+  // The marketplace row stretches to its select: the name, the source and
+  // Add are all 28 px on one line; Add is `p-1` around its 12 px icon.
+  assert.deepEqual([m.marketKind.height, m.marketKind.padding], [28, [4, 6, 4, 6]]);
+  for (const name of ["pluginMarketplace", "marketSource", "marketAdd"]) {
+    assert.deepEqual([m[name].height, m[name].top], [28, m.marketKind.top], name);
+  }
+  assert.equal(m.marketAdd.width, 20);
+  // Without `w-full` a select is as wide as its widest option, 4 px before
+  // its text and 16 px for the arrow, and the padding: "github" at `px-1.5`
+  // and "POST" at `px-2` are both 69 px.
+  assert.deepEqual([m.marketKind.width, m.hooksMethod.width], [69, 69]);
+});
+
+test("the searches' icons and clear buttons", () => {
+  // U21p13n3. The icon is `absolute left-2.5 top-1/2 h-3.5 w-3.5
+  // -translate-y-1/2` and the clear button `absolute right-1.5 top-1/2 h-5
+  // w-5 -translate-y-1/2`, both on the box's wrapper, not inside its
+  // border: in a 26 px box the icon is 10 px in and 6 down, the button 6 px
+  // from the right edge and 3 down. The native pages pin these.
+  for (const name of ["agents", "skills", "hooks", "memory", "sessions", "files", "ws", "findFolder"]) {
+    const [box, icon, clear] = [m[`${name}Box`], m[`${name}Icon`], m[`${name}Clear`]];
+    assert.equal(box.height, 26, `${name} box`);
+    assert.deepEqual([icon.left - box.left, icon.top - box.top, icon.width, icon.height], [10, 6, 14, 14], `${name} icon`);
+    assert.deepEqual(
+      [box.left + box.width - (clear.left + clear.width), clear.top - box.top, clear.width, clear.height],
+      [6, 3, 20, 20],
+      `${name} clear`,
+    );
+  }
+  // Release notes: a 34 px box, its icon 10 px in and 10 down.
+  const [box, icon] = [m.releaseNotesBox, m.releaseNotesIcon];
+  assert.deepEqual([box.height, icon.left - box.left, icon.top - box.top], [34, 10, 10]);
 });
 
 test("the fixed-width boxes", () => {

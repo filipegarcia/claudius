@@ -678,6 +678,10 @@ pub struct A11yStats {
     /// `parsed`, U22f2c), an open fence's opening line only and an open
     /// part with its opening lines.
     pub parsed: usize,
+    /// AccessKit nodes encoded into plans, whole builds and what deltas
+    /// replace (U22f2d: a delta in a long list or quote encodes its open
+    /// item or child, not the closed ones before it).
+    pub encoded: usize,
 }
 
 /// The accessibility nodes of the text blocks near the viewport (U22f): one
@@ -702,6 +706,7 @@ pub struct A11yCache {
     reused: usize,
     extended: usize,
     parsed: usize,
+    encoded: usize,
     /// The inline-code file links' base (U21p11): its markdown plans hold
     /// the links the view draws.
     links: Option<InlineLinkBase>,
@@ -717,6 +722,7 @@ impl Default for A11yCache {
             reused: 0,
             extended: 0,
             parsed: 0,
+            encoded: 0,
             links: None,
         }
     }
@@ -730,6 +736,7 @@ impl A11yCache {
             reused: self.reused,
             extended: self.extended,
             parsed: self.parsed,
+            encoded: self.encoded,
         }
     }
 
@@ -781,7 +788,13 @@ impl A11yCache {
                     }
                     Update::Append(_) => {
                         if let Shown::Markdown { math } = shown
-                            && Self::extend(e, text, math, self.links.as_ref(), &mut self.parsed)
+                            && Self::extend(
+                                e,
+                                text,
+                                math,
+                                self.links.as_ref(),
+                                (&mut self.parsed, &mut self.encoded),
+                            )
                         {
                             self.extended += 1;
                             return e.plan.clone();
@@ -809,6 +822,7 @@ impl A11yCache {
         };
         let plan = Arc::new(markdown_a11y::encode(&nodes));
         self.built += 1;
+        self.encoded += plan.len();
         let agent_cwd = self.agent_cwd().map(str::to_owned);
         self.entries.insert(
             key.to_owned(),
@@ -827,19 +841,20 @@ impl A11yCache {
     /// Brings `e`'s plan up to `text`, `e.text` grown, by parsing again its
     /// open part from `open.at` (U22f2), inside the lists and quotes it
     /// starts in (U22f2b): the plan drops the open part's nodes and takes
-    /// the new ones, its closed blocks' are left as they are. `false` when
+    /// the new ones, its closed blocks' are left as they are, and so are
+    /// those containers' closed items and children (U22f2d). `false` when
     /// it has no open part, or the grown text has to be parsed whole (the
-    /// open part now holds a definition, or a `|` after a line that may
-    /// leave markdown-rs's table state stale, [`markdown_a11y::Path`]).
-    /// `links`: the inline-code links' base (U21p11). `parsed` counts the
-    /// bytes parsed (U22f2c).
+    /// open part now holds a definition).
+    /// `links`: the inline-code links' base (U21p11). `counts` add the
+    /// bytes parsed (U22f2c) and the nodes encoded (U22f2d).
     fn extend(
         e: &mut A11yEntry,
         text: &Arc<str>,
         math: bool,
         links: Option<&InlineLinkBase>,
-        parsed: &mut usize,
+        counts: (&mut usize, &mut usize),
     ) -> bool {
+        let (parsed, encoded) = counts;
         let Some(open) = e.open.take() else {
             return false;
         };
@@ -854,8 +869,22 @@ impl A11yCache {
         // In the app the last frame's elements are dropped by now and the
         // plan is changed in place; a plan still shared is copied first.
         let plan = Arc::make_mut(&mut e.plan);
-        plan.truncate(open.closed);
-        plan.extend(&split.nodes);
+        let mut new = node_count(&split.nodes);
+        match &split.splice {
+            // Grown inside its lists and quotes: their closed items and
+            // children are left as they are (U22f2d).
+            Some(levels) => {
+                if !plan.splice(open.closed, levels, &split.nodes) {
+                    return false;
+                }
+                new += levels.iter().map(|l| node_count(&l.after)).sum::<usize>();
+            }
+            None => {
+                plan.truncate(open.closed);
+                plan.extend(&split.nodes);
+            }
+        }
+        *encoded += new;
         e.open = Some(Open {
             at: open.at + split.open,
             closed: open.closed + split.closed,
@@ -898,6 +927,16 @@ impl A11yCache {
     }
 }
 
+/// How many AccessKit nodes [`markdown_a11y::encode`] makes of `nodes`: a
+/// formula is none (the view's math plugin draws its own).
+fn node_count(nodes: &[markdown_a11y::A11yNode]) -> usize {
+    nodes
+        .iter()
+        .filter(|n| !matches!(n.kind, markdown_a11y::Kind::Math { .. }))
+        .map(|n| 1 + node_count(&n.children))
+        .sum()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -934,6 +973,7 @@ mod tests {
                 live: 1,
                 built: 1,
                 parsed: 7,
+                encoded: 1,
                 ..Default::default()
             }
         );
@@ -952,6 +992,7 @@ mod tests {
                 built: 1,
                 reused: 2,
                 parsed: 7,
+                encoded: 1,
                 ..Default::default()
             }
         );
@@ -971,6 +1012,8 @@ mod tests {
                 reused: 2,
                 extended: 1,
                 parsed: 7 + 14,
+                // The heading again, the paragraph and its text.
+                encoded: 1 + 3,
             }
         );
         // Now the paragraph is the open part: the heading is parsed no
@@ -1011,6 +1054,7 @@ mod tests {
                 reused: 2,
                 extended: 3,
                 parsed: 7 + 14 + 11 + 17 + 7 + 7 + 7,
+                encoded: 1 + 3 + 2 + 2 + 2 + 4 + 4 + 1,
             }
         );
         assert!(cache.plan("t:a:1").is_some() && cache.plan("t:b:0").is_none());

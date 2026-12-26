@@ -1012,3 +1012,41 @@ fn the_search_is_the_ts_s_box() {
     let mut ui = open(&mut app, FixtureSkillsData::demo());
     ui.assert_text_box("skills-search", 26., 33., 5., 16.);
 }
+
+/// U21p13n3: the search's icon and clear button sit where Chromium draws
+/// the TS's (`rust/scripts/text-inputs-chromium.test.mjs`): the 14 px
+/// `Search` `absolute left-2.5 top-1/2 -translate-y-1/2`, 10 px from the
+/// box's outer edge and 6 down; the 20 px clear `absolute right-1.5
+/// top-1/2 -translate-y-1/2`, 6 px from its right edge and 3 down. Both sit
+/// on the box's wrapper, so not a pixel further in for this box's 1 px
+/// border.
+#[test]
+fn the_search_icon_and_clear_button_sit_where_the_ts_s_do() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureSkillsData::demo());
+    ui.screen(|s, w, cx| s.search("webfetch", w, cx));
+    ui.settle();
+    let at = |v: gpui::Pixels| f32::from(v);
+    let field = ui.cx.debug_bounds("skills-search").unwrap();
+    let icon = ui.cx.debug_bounds("skills-search-icon").unwrap();
+    let clear = ui.cx.debug_bounds("skills-search-clear").unwrap();
+    assert_eq!(
+        (
+            at(icon.left() - field.left()),
+            at(icon.top() - field.top()),
+            at(icon.size.width),
+        ),
+        (10., 6., 14.),
+        "the icon"
+    );
+    assert_eq!(
+        (
+            at(field.right() - clear.right()),
+            at(clear.top() - field.top()),
+            at(clear.size.width),
+            at(clear.size.height),
+        ),
+        (6., 3., 20., 20.),
+        "the clear button"
+    );
+}

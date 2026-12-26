@@ -24,12 +24,17 @@
 //! a whole pixel (`TextStyle::line_height_in_pixels`): a 16.5 px line is 17,
 //! centred in the box's 16.5.
 //!
-//! A `<select>` beside a box is 2 px taller and draws its text 4 px further
-//! in ([`SELECT_INNER_Y`], [`SELECT_INNER_X`], [`TextBox::select_height`]),
-//! for the pages' `claudius_select::Look`s.
+//! A `<select>` with a box's classes draws its text on Geist's `normal`
+//! line whatever `line-height` says, a pixel above and below it, and 4 px
+//! further in ([`TextBox::select_line`], [`SELECT_INNER_Y`],
+//! [`SELECT_INNER_X`], [`TextBox::select_height`]), for the pages'
+//! `claudius_select::Look`s: at `text-xs` 2 px taller than the box.
 //!
-//! (The Settings page's boxes are claudius-app's `settings::text_box`,
-//! U21p13l.)
+//! A disabled box (`disabled:opacity-*`) dims as a whole
+//! ([`TextBox::framed_or_disabled`]).
+//!
+//! The Settings page's boxes (claudius-app's `settings::text_box`, U21p13l)
+//! are drawn through this model too (U21p13n2).
 
 use gpui_kit::component::input::Input;
 use gpui_kit::{Hsla, Styled, px};
@@ -75,6 +80,12 @@ impl TextBox {
         line: 16.5,
         ..TextBox::XS
     };
+    /// `text-[10px]`: 10 px on the page's 1.5 line, 15 px.
+    pub const PX10: TextBox = TextBox {
+        size: 10.,
+        line: 15.,
+        ..TextBox::XS
+    };
 
     /// The same box in `font-mono`.
     pub const fn mono(self) -> TextBox {
@@ -100,10 +111,20 @@ impl TextBox {
         2. * BORDER + 2. * self.pad_y + self.line
     }
 
-    /// The height of a `<select>` with this box's classes: Chromium adds
-    /// [`SELECT_INNER_Y`] above and below its line.
+    /// The line of a `<select>` with this box's classes: Chromium draws a
+    /// menu list's text on the face's `normal` line whatever `line-height`
+    /// says, its ascent and its descent each rounded to a pixel. Geist and
+    /// Geist Mono are 1005 / 295 units in 1000 with no gap: 16 px at 12 px
+    /// (as `text-xs`'s line), 14 at 11, 13 at 10, 18 at 14.
+    pub const fn select_line(self) -> f32 {
+        round(self.size * GEIST_ASCENT) + round(self.size * GEIST_DESCENT)
+    }
+
+    /// The height of a `<select>` with this box's classes: its border, its
+    /// padding, its [`line`](Self::select_line) and [`SELECT_INNER_Y`] above
+    /// and below the line.
     pub const fn select_height(self) -> f32 {
-        self.height() + 2. * SELECT_INNER_Y
+        2. * BORDER + 2. * self.pad_y + self.select_line() + 2. * SELECT_INNER_Y
     }
 
     /// `input` alone, for a box the page draws: no frame (its appearance
@@ -132,10 +153,55 @@ impl TextBox {
         self.face(input)
     }
 
+    /// [`Self::framed`] as `disabled={disabled}` with `disabled:opacity-*`
+    /// (`opacity`, T07b2d6h), its text `fg`. Disabled, the `Input` takes its
+    /// own flag: no typing, no paste, no Enter, no mouse press (it sets the
+    /// state's flag from it on every draw, so `InputState::set_disabled`
+    /// alone doesn't hold). It stays a Tab stop (T07b2d6f), and its editor's
+    /// AccessKit node isn't marked disabled. The box dims as a whole: its
+    /// fill and border at `opacity`, and its text, which the `Input` already
+    /// draws at half its alpha, made up to `opacity`. (GPUI has no group
+    /// opacity: each part is drawn at `opacity` over what is under it, as a
+    /// dimmed `div().opacity(..)` button's are. The placeholder stays the
+    /// `Input`'s muted colour at half, U43a2; a prefix the `Input` draws is
+    /// halved by gpui-component, so a page draws its icon outside the box.)
+    pub fn framed_or_disabled(
+        self,
+        input: Input,
+        border: Hsla,
+        bg: Hsla,
+        fg: Hsla,
+        disabled: bool,
+        opacity: f32,
+    ) -> Input {
+        let input = self.framed(input, border, bg).disabled(disabled);
+        if !disabled {
+            return input;
+        }
+        input
+            .bg(bg.opacity(opacity))
+            .border_color(border.opacity(opacity))
+            .text_color(fg.opacity(opacity / DISABLED_TEXT))
+    }
+
     fn face(self, input: Input) -> Input {
         input.font_family(if self.mono { fonts::MONO } else { fonts::SANS })
     }
 }
+
+/// `v` to the nearest pixel (halves up; `v` is positive).
+const fn round(v: f32) -> f32 {
+    (v + 0.5) as i32 as f32
+}
+
+/// Geist's (and Geist Mono's) ascent and descent per pixel of font size
+/// (`hhea`: 1005 and -295 in 1000 units, no line gap).
+const GEIST_ASCENT: f32 = 1.005;
+const GEIST_DESCENT: f32 = 0.295;
+
+/// How much of its text colour's alpha gpui-base's input keeps while
+/// disabled (`base/element.rs`: `color.opacity(0.5)`).
+const DISABLED_TEXT: f32 = 0.5;
 
 /// `border`: 1 px.
 const BORDER: f32 = 1.;
@@ -143,7 +209,8 @@ const BORDER: f32 = 1.;
 /// What Chromium adds inside a `<select>`'s padding above and below its
 /// line (U13f5): `px-2 py-1.5 text-xs` is 32 px against an `<input>`'s 30,
 /// the text a pixel lower. Its line is `normal` whatever `line-height`
-/// says: 16 px for Geist at 12 px (`claudius_select::Spec::line_height`).
+/// says ([`TextBox::select_line`]: 16 px for Geist at 12 px,
+/// `claudius_select::Spec::line_height`).
 pub const SELECT_INNER_Y: f32 = 1.;
 
 /// What Chromium adds before a `<select>`'s text inside its padding
@@ -182,5 +249,26 @@ mod tests {
     fn a_select_is_two_pixels_taller_than_its_field() {
         assert_eq!(TextBox::XS.pad(8., 6.).select_height(), 32.);
         assert_eq!(TextBox::XS.pad(8., 4.).select_height(), 28.);
+        // `px-1.5 py-1 text-xs` (the plugins' marketplace kind).
+        assert_eq!(TextBox::XS.pad(6., 4.).select_height(), 28.);
+    }
+
+    /// A select's line is Geist's `normal` whatever the box's line, as
+    /// Chromium draws one at each size (`text-inputs-chromium.test.mjs`):
+    /// `px-1.5 py-1 text-[11px]` (a plugin's enum option) is 26 px on a
+    /// 14 px line, not its `<input>` twin's 26.5 plus 2.
+    #[test]
+    fn a_select_s_line_is_the_face_s_normal_line() {
+        let lines = [9., 10., 11., 12., 13., 14., 16.].map(|size| {
+            TextBox {
+                size,
+                ..TextBox::XS
+            }
+            .select_line()
+        });
+        assert_eq!(lines, [12., 13., 14., 16., 17., 18., 21.]);
+        assert_eq!(TextBox::PX11.pad(6., 4.).select_height(), 26.);
+        assert_eq!(TextBox::SM.pad(8., 6.).select_height(), 34.);
+        assert_eq!(TextBox::PX10.mono().pad(6., 4.).height(), 25.);
     }
 }

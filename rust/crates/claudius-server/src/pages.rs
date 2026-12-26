@@ -49,6 +49,12 @@
 //!   included, and a redirect keeps the suffix
 //!   ([`crate::static_ui::split_payload`]). The matcher drops them otherwise;
 //! - `/api/**` that no route took still goes to the proxy (a 404 without one).
+//!
+//! **With neither** a static UI nor Next (the native app's in-process engine,
+//! `--no-next --no-ui`), `/release-notes.json` is answered from the copy
+//! built into the binary ([`crate::AppState::release_notes`], U14e3) instead
+//! of the proxy's 404. A static UI serves its own file, and Next its
+//! `public/` one, as before.
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
@@ -56,7 +62,7 @@ use axum::response::{IntoResponse, Response};
 use claudius_core::{customizations, workspaces as store};
 
 use crate::AppState;
-use crate::static_ui::{StaticUi, reattach, split_payload};
+use crate::static_ui::{Payload, RELEASE_NOTES, StaticUi, reattach, split_payload};
 use crate::workspaces::{COOKIE, MAX_AGE, read_active_cookie, utc_string};
 
 /// The top-level segments that live under `app/[workspaceId]/`. A bare one
@@ -295,7 +301,7 @@ pub async fn handler(State(app): State<AppState>, req: Request) -> Response {
         }
     };
     let mut res = match decision.action {
-        Action::Pass => crate::proxy::handler(State(app), req).await,
+        Action::Pass => pass(app, req).await,
         Action::Redirect(location) => redirect(&location),
     };
     if let Some(set) = decision.set_cookie
@@ -304,6 +310,19 @@ pub async fn handler(State(app): State<AppState>, req: Request) -> Response {
         res.headers_mut().append(header::SET_COOKIE, v);
     }
     res
+}
+
+/// What the rules let through without a static UI: Next's, when there is
+/// one. With no Next either, the release notes built into the binary answer
+/// their URL (U14e3); the rest is the proxy's 404.
+async fn pass(app: AppState, req: Request) -> Response {
+    if app.proxy.is_none()
+        && req.uri().path() == RELEASE_NOTES
+        && let Some(notes) = app.release_notes.clone()
+    {
+        return notes.serve(req, RELEASE_NOTES, &Payload::Plain).await;
+    }
+    crate::proxy::handler(State(app), req).await
 }
 
 /// A rule's 307.

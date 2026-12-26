@@ -3,7 +3,11 @@
 // TS pipeline builds for the texts markdown-rs 1.0.0 panics on, and for a
 // sample of markdown_panic.rs's generated texts, so the native parse
 // (markdown-rs 1.0.0 with upstream PR wooorm/markdown-rs#267, vendored in
-// rust/app/vendor/markdown-1.0.0) is checked against it.
+// rust/app/vendor/markdown-1.0.0) is checked against it. And (U22f2e) the
+// tables after a head row that ends in `|` and a lazy or container-opening
+// line, which 1.0.0 read as paragraphs (issue wooorm/markdown-rs#298, fixed
+// in the vendored copy), with generated texts of table and container
+// pieces.
 //
 // The parser is what components/chat/Markdown.tsx hands react-markdown:
 // unified + remark-parse with remark-gfm `{ singleTilde: false }` and
@@ -26,6 +30,11 @@
 // `generated_texts_never_panic_through_the_fixed_paths` (the same xorshift,
 // seed and pieces; each step draws a text and a tail, only the text is
 // kept).
+// `tables` (U22f2e): `texts` are handwritten, each case also with `cells`,
+// its tables' rows' cells as text (mdast-util-to-string's), what the
+// native view draws and the accessibility nodes name; `cases` are the first
+// `count` texts of TABLE_PIECES drawn by the same xorshift from `seed`
+// (the Rust tests read them from here, not drawing them again).
 // The file is ASCII, every other code unit written as a `\u` escape.
 //
 // Written to rust/app/crates/claudius-chat/tests/fixtures/markdown_structure_golden.json
@@ -65,7 +74,8 @@ if (!process.env.MARKDOWN_STRUCTURE_GOLDEN_CHILD) {
   const fixture = JSON.parse(runs[0]);
   console.log(
     `wrote ${out.slice(repo.length + 1)}: ${fixture.texts.length} texts, ` +
-      `${fixture.generated.cases.length} generated (stable)`,
+      `${fixture.generated.cases.length} generated, ${fixture.tables.texts.length} table texts, ` +
+      `${fixture.tables.cases.length} generated table texts (stable)`,
   );
   process.exit(0);
 }
@@ -171,9 +181,73 @@ for (let i = 0; i < COUNT; i++) {
   generated(); // the tail
 }
 
+// U22f2e: a head row that ends in `|`, then a lazy line or one that opens a
+// container (or a blank line after a quote or an item: lazy too), then a
+// table whose head row starts with `|`: micromark makes it a table,
+// markdown-rs 1.0.0 a paragraph.
+const TABLE_TEXTS = [
+  // A quote's last line, a blank line.
+  "> x |\n\n| a |\n|-",
+  // A lazy line in a quote.
+  "> x\n| a |\n\n| a |\n|-",
+  // A line before one that opens a quote, or a list.
+  "a |\n> # q\n\n| b |\n|-",
+  "a |\n- b\n\n| c |\n|-",
+  // A heading between, a body row.
+  "> x |\n\n# h\n\n| b |\n|-|\n| 1 |\n",
+  // In an item: a quote's last line, a rule between.
+  "1. a\n\n   > b |\n\n   ---\n\n   | c |\n   |-",
+  // A nested quote's lazy line, two columns.
+  "> > x |\n> y\n\n| a | b |\n|---|---|\n| 1 | 2 |",
+  // A lazy line in an item; the next item's line.
+  "- a |\nb\n\n| c |\n|-",
+  "- a |\n- b\n\n| c |\n|-",
+  // The table after it in a quote, in an item.
+  "> x |\n\n> | a |\n> |-",
+  "- x |\n\n- | a |\n  |-",
+  // A table between (1.0.0 made the second one a table, not the first).
+  "> x |\n\n| a |\n|-|\n\n| b |\n|-|\n",
+  // Deep in a list (the a11y split's random texts' first find, U22f2b).
+  "- > 1. nested\n\n- > a $b$ c\n  > [link\n  > [ ] task\n| a |\n- > $$\n  >\n  > *emph\n  >\n  >\n\n- > ~~~\n- > | a |\n  > |---|\n[ ] task",
+];
+
+/** Text of a node's leaves, as mdast-util-to-string joins them. */
+function plain(n) {
+  if (typeof n.value === "string") return n.value;
+  return (n.children || []).map(plain).join("");
+}
+
+/** Each table's rows' cells as text, in document order. */
+function cells(n, out = []) {
+  if (n.type === "table") out.push(n.children.map((row) => row.children.map(plain)));
+  else for (const c of n.children || []) cells(c, out);
+  return out;
+}
+
+const TABLE_PIECES = [
+  "| a |", "| a | b |", "a |", "| a", "a | b", "|", "|-|", "|---|---|", "| - |", "-|-",
+  ":-", "> ", "- ", "1. ", "   ", "  ", "\n", "\n", "\n\n", "x", "# ", "---", "\n> ",
+  "\n- ", "\n| a |\n|-|",
+];
+const TABLE_SEED = 0x022f2e5eed000001n;
+const TABLE_COUNT = 2000;
+state = TABLE_SEED;
+const tableCorpus = [];
+for (let i = 0; i < TABLE_COUNT; i++) {
+  const len = 1 + Number(next() % 14n);
+  let s = "";
+  for (let k = 0; k < len; k++) s += TABLE_PIECES[Number(next() % BigInt(TABLE_PIECES.length))];
+  tableCorpus.push(s);
+}
+
 const fixture = {
   texts: texts.map(parse),
   generated: { seed: `0x${SEED.toString(16)}`, cases: corpus.map(parse) },
+  tables: {
+    texts: TABLE_TEXTS.map((text) => ({ ...parse(text), cells: cells(processor.parse(text)) })),
+    seed: `0x${TABLE_SEED.toString(16)}`,
+    cases: tableCorpus.map(parse),
+  },
 };
 
 // ASCII only: every other code unit (all inside strings) as a \u escape.

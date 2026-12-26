@@ -1890,6 +1890,10 @@ fn the_refresh_interval_is_disabled_without_a_command() {
     );
 }
 
+/// The auto-compact field's add button's `title`, its name (page.tsx:2531,
+/// U21p13q).
+const ADD_TITLE: &str = "Add a per-model window";
+
 /// T07b2d6h: the auto-compact field's add button is `disabled={newModel.trim()
 /// === "" || parseAutoCompactWindowInput(newWindow).kind !== "set"}`
 /// (page.tsx:2522): marked, no Tab stop and no click while the model is
@@ -1901,13 +1905,13 @@ fn the_auto_compact_add_is_disabled_until_a_model_and_a_window_are_typed() {
     let mut ui = open(&mut app, fixture(json!({})));
     ui.query("autocompact");
     let (model, window) = (ui.editor("acw:new-model"), ui.editor("acw:new-window"));
-    ui.disabled_button("auto-compact-window-add", "Add");
+    ui.disabled_button("auto-compact-window-add", ADD_TITLE);
     ui.set_text(&window, "200k");
-    ui.disabled_button("auto-compact-window-add", "Add");
+    ui.disabled_button("auto-compact-window-add", ADD_TITLE);
     ui.set_text(&model, "   ");
-    ui.disabled_button("auto-compact-window-add", "Add");
+    ui.disabled_button("auto-compact-window-add", ADD_TITLE);
     ui.set_text(&model, " claude-x ");
-    button(&ui.find("auto-compact-window-add"), "Add");
+    button(&ui.find("auto-compact-window-add"), ADD_TITLE);
     for (text, why) in [("soon", "ignored"), ("", "remove")] {
         ui.set_text(&window, text);
         let add = ui.find("auto-compact-window-add");
@@ -1924,14 +1928,43 @@ fn the_auto_compact_add_is_disabled_until_a_model_and_a_window_are_typed() {
         );
     }
     ui.set_text(&window, "auto");
-    button(&ui.find("auto-compact-window-add"), "Add");
+    button(&ui.find("auto-compact-window-add"), ADD_TITLE);
     ui.click("auto-compact-window-add");
     assert_eq!(
         ui.user_draft(),
         Some(json!({ "modelSettings": { "claude-x": { "autoCompactWindow": "auto" } } }))
     );
     // The row emptied: disabled again.
-    ui.disabled_button("auto-compact-window-add", "Add");
+    ui.disabled_button("auto-compact-window-add", ADD_TITLE);
+}
+
+/// U21p13q: the auto-compact field's buttons are icons (page.tsx:2519-2534,
+/// :2595-2603): a lucide `Plus` and a `Trash2`, `aria-hidden`, so each
+/// button is named by its `title` ("Add a per-model window", "Remove this
+/// model's window"), with no description repeating it. Not "Add" and
+/// "Remove" text buttons described by the title.
+#[test]
+fn the_auto_compact_icon_buttons_are_named_by_their_titles() {
+    let mut app = app();
+    let mut ui = open(
+        &mut app,
+        fixture(json!({ "modelSettings": { "claude-x": { "autoCompactWindow": 200000 } } })),
+    );
+    ui.query("autocompact");
+    let remove = ui.find("acw-remove-0");
+    button(&remove, "Remove this model's window");
+    assert_eq!(remove.description(), None);
+    let add = ui.find("auto-compact-window-add");
+    assert_eq!(
+        (add.role(), add.name(), add.description()),
+        (Some(Role::Button), Some(ADD_TITLE), None)
+    );
+    ui.click("acw-remove-0");
+    assert_eq!(
+        ui.user_draft().map(|d| d.get("modelSettings").cloned()),
+        Some(None),
+        "the press removed the window"
+    );
 }
 
 /// T07b2d6h: the collision's rename box is `disabled={busy}`

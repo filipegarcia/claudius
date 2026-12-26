@@ -21,6 +21,10 @@
 //! background, Resume, the file preview's toggle and zoom, and the native
 //! "Show more" fold).
 //!
+//! A card's `my-2` isn't on the card: CSS collapses it with what is next
+//! to it, so the column it sits in puts the space ([`super::block_flow`],
+//! U21p11j).
+//!
 //! The card texts that set a size and no line height (`text-[10px]`,
 //! `text-[11px]`, `text-[9px]`) take the message column's
 //! (`leading-7 2xl:leading-8`, `TranscriptView::reply_leading`) below a
@@ -40,6 +44,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div, img, px,
 };
 
+use super::block_flow::{self, Flow};
 use super::frames::{Frames, animated};
 use super::pre_wrap::PreWrapText;
 use super::{Colors, TranscriptView, a, h, icon, kb, key_scroll, step, text_px, tip};
@@ -66,10 +71,6 @@ pub enum CardAction {
     ReopenAsk { tool_use_id: String },
 }
 
-/// A card's `my-2`: CSS collapses the 8px margins of neighbouring cards
-/// (and adds the message column's 4px gap to none of them), so two cards
-/// sit 8px apart; flex doesn't collapse, so each side takes 2px of it.
-const CARD_MY: f32 = 2.;
 /// The plan preview's line height (`leading-7 2xl:leading-8`,
 /// ToolCall.tsx:403), the replies' own: 28 px, and 32 px from a 1536 px
 /// window.
@@ -785,7 +786,6 @@ impl TranscriptView {
             .role(AxRole::Group)
             .aria_label(t.title.clone())
             .debug_selector(move || format!("tool-call:{name}"))
-            .my(px(CARD_MY))
             .rounded(px(8.))
             .border_1()
             .border_color(h(c.border))
@@ -1939,7 +1939,6 @@ impl TranscriptView {
             .role(AxRole::Group)
             .aria_label(t.agent.clone())
             .debug_selector(|| "task-block".into())
-            .my(px(CARD_MY))
             .rounded(px(8.))
             .border_1()
             .border_color(a(c.accent, 30.))
@@ -2019,8 +2018,32 @@ impl TranscriptView {
                     .into_any_element()
             }
             SubMessage::Assistant { uuid, blocks } => {
-                let mut col = div().flex().flex_col().gap(px(6.));
-                for b in blocks {
+                // `space-y-1.5` under the label's `mb-0.5`, the blocks'
+                // margins collapsed (U21p11j); a trailing block's stays in
+                // the message, above its `py-1`.
+                let kinds: Vec<Flow> = blocks
+                    .iter()
+                    .map(|b| match b {
+                        SubBlock::Text(_) => Flow::Text,
+                        SubBlock::Thinking { .. } | SubBlock::Tool(_) => Flow::Block,
+                    })
+                    .collect();
+                let (gaps, trailing) = block_flow::gaps(&kinds, 6., 2.);
+                let mut col = div()
+                    .debug_selector(|| "subagent-message-column".into())
+                    .flex()
+                    .flex_col()
+                    .mt(px(gaps.first().copied().unwrap_or(2.)))
+                    .mb(px(trailing));
+                for (i, b) in blocks.iter().enumerate() {
+                    if i > 0 {
+                        col = col.child(
+                            div()
+                                .debug_selector(move || format!("trail-gap:{i}"))
+                                .flex_none()
+                                .h(px(gaps[i])),
+                        );
+                    }
                     col = col.child(match b {
                         SubBlock::Text(md) => div()
                             .text_size(px(12.))
@@ -2055,7 +2078,6 @@ impl TranscriptView {
                     .child(
                         text_px(div(), 10., leading)
                             .debug_selector(|| "subagent-message-label".into())
-                            .mb(px(2.))
                             .flex()
                             .items_center()
                             .gap(px(6.))
@@ -2460,7 +2482,6 @@ impl TranscriptView {
             .role(AxRole::Group)
             .aria_label(format!("Workflow {}", w.name))
             .debug_selector(|| "workflow-block".into())
-            .my(px(CARD_MY))
             .rounded(px(8.))
             .border_1()
             .border_color(a(c.accent, 30.))
@@ -2631,7 +2652,6 @@ fn goal(
         .role(AxRole::Group)
         .aria_label("Proposed goal")
         .debug_selector(|| "propose-goal-block".into())
-        .my(px(CARD_MY))
         .rounded(px(8.))
         .border_1()
         .border_color(a(c.accent, 30.))

@@ -16,6 +16,11 @@
 //! `rust/scripts/markdown-structure-golden.mjs`), and format. Fuzzing's
 //! link-definition texts still panic, and still fall back.
 //!
+//! U22f2e: the vendored copy also resets the table construct's `seen` on a
+//! lazy or container-opening line (issue wooorm/markdown-rs#298), so a table
+//! after a head row ending in `|` there is a table, drawn and read as one
+//! (the fixture's `tables`).
+//!
 //! `I45_FUZZ_COUNT` scales the generated texts of
 //! `generated_texts_never_panic_through_the_fixed_paths` (default 3000).
 //! macOS (the CoreText text system).
@@ -33,6 +38,7 @@ use claudius_chat::script::{self, Script};
 use claudius_gpui_theme::ThemeName;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, px, size};
 use gpui_apple::AppleTextSystem;
+use gpui_kit::accesskit::Role;
 use gpui_kit::component::text::TextViewState;
 use markdown::ParseOptions;
 use markdown::mdast::Node;
@@ -368,6 +374,160 @@ fn native_trees_are_the_ts_pipeline_s() {
     }
     assert_eq!(tree_differences, TREE_DIFFERENCES);
     assert_eq!(spread_differences, SPREAD_DIFFERENCES);
+}
+
+/// The fixture's `tables` (U22f2e): its handwritten `texts` or generated
+/// `cases`, as `(in, tree)`.
+fn table_cases(fixture: &serde_json::Value, key: &str) -> Vec<(String, String)> {
+    fixture["tables"][key]
+        .as_array()
+        .expect("table cases")
+        .iter()
+        .map(|c| {
+            (
+                c["in"].as_str().expect("in").to_owned(),
+                c["tree"].as_str().expect("tree").to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// The fixture's generated table texts whose tree isn't micromark's beyond
+/// `spread`, by index (U22f2e): markdown-rs's other differences, those
+/// [`TREE_DIFFERENCES`] pins, none in a table. `# # a`'s content loses its
+/// `#` (138, 535, 1498, 1690); a `-` under a paragraph is a list, not a
+/// setext underline (192, 214, 1005, 1941); an empty item after indented
+/// code, or in a quote opened right after a paragraph, is a list where
+/// micromark keeps it text (893, 1163); indented code in a quote opened
+/// right after a paragraph is a paragraph (401). With 1.0.0's table
+/// construct 5 more differed, a table read as a paragraph (40, 885, 1331,
+/// 1887, 1919).
+const TABLE_TREE_DIFFERENCES: &[usize] =
+    &[138, 192, 214, 401, 535, 893, 1005, 1163, 1498, 1690, 1941];
+
+/// The fixture's generated table texts whose tree differs from micromark's
+/// only in `spread` (as [`SPREAD_DIFFERENCES`]).
+const TABLE_SPREAD_DIFFERENCES: usize = 26;
+
+/// U22f2e: after a head row that ends in `|` and a line that is lazy or
+/// opens a container, a table whose head row starts with `|` is a table,
+/// as micromark makes it (markdown-rs 1.0.0 left the table construct's
+/// `seen` set there and read it as a paragraph, issue
+/// wooorm/markdown-rs#298; the vendored copy resets it): the handwritten
+/// texts' trees are the TS pipeline's exactly, and the generated texts of
+/// table and container pieces' but for markdown-rs's pinned differences.
+#[test]
+fn tables_after_a_row_ending_in_a_pipe_are_the_ts_pipeline_s() {
+    let fixture: serde_json::Value = serde_json::from_str(STRUCTURE).expect("the fixture");
+    let texts = table_cases(&fixture, "texts");
+    assert!(texts.len() > 10, "re-record the fixture");
+    for (text, ts) in &texts {
+        assert!(ts.contains("table["), "{text:?}: {ts}");
+        assert_eq!(native_tree(text).as_deref(), Some(ts.as_str()), "{text:?}");
+    }
+    let cases = table_cases(&fixture, "cases");
+    let (mut tree_differences, mut spread_differences, mut tables) = (Vec::new(), 0, 0);
+    for (n, (text, ts)) in cases.iter().enumerate() {
+        tables += usize::from(ts.contains("table["));
+        let native = native_tree(text).unwrap_or_else(|| "panicked".to_owned());
+        if native == *ts {
+            continue;
+        }
+        if shape(&native) == shape(ts) {
+            spread_differences += 1;
+        } else {
+            eprintln!("{n} {text:?}\n  ts     {ts}\n  native {native}");
+            tree_differences.push(n);
+        }
+    }
+    assert!(
+        tables * 20 > cases.len(),
+        "{tables} of {} make a table",
+        cases.len()
+    );
+    assert_eq!(tree_differences, TABLE_TREE_DIFFERENCES);
+    assert_eq!(spread_differences, TABLE_SPREAD_DIFFERENCES);
+}
+
+/// The fixture's handwritten table texts (U22f2e), each with its tables'
+/// rows' cells as the TS pipeline has them.
+type Cells = Vec<Vec<Vec<String>>>;
+
+fn table_texts(fixture: &serde_json::Value) -> Vec<(String, Cells)> {
+    fixture["tables"]["texts"]
+        .as_array()
+        .expect("table texts")
+        .iter()
+        .map(|c| {
+            let cells = serde_json::from_value(c["cells"].clone()).expect("cells");
+            (c["in"].as_str().expect("in").to_owned(), cells)
+        })
+        .collect()
+}
+
+/// U22f2e: those tables are drawn and read as tables. Each handwritten text
+/// as a reply: gpui-base's text has each of the TS's tables, a line per row
+/// of its cells (1.0.0 drew the head row's source in a paragraph), and the
+/// block's nodes are a whole build's, with the TS's rows and cells.
+#[test]
+fn tables_after_a_row_ending_in_a_pipe_draw_and_read_as_tables() {
+    let fixture: serde_json::Value = serde_json::from_str(STRUCTURE).expect("the fixture");
+    let cases = table_texts(&fixture);
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Show me.");
+    for (n, (text, _)) in cases.iter().enumerate() {
+        s.text(&format!("msg_t{n}"), text);
+    }
+    let mut app = app();
+    let (view, cx) = open(&mut app, &s.lines(), 6000.);
+    cx.update(|_, cx| view.update(cx, |v, cx| v.set_a11y_always(true, cx)));
+    settle(cx);
+    let texts = cx.update(|_, cx| reply_texts(view.read(cx)));
+    assert_eq!(texts.len(), cases.len(), "{texts:?}");
+    for ((uuid, index, shown), (text, ts)) in texts.iter().zip(&cases) {
+        // The reply's pre-passes may touch its math (`$b$`), not a table.
+        let (failed, drawn, plan) = cx.update(|_, cx| {
+            let v = view.read(cx);
+            let state = v.markdown_state(uuid, *index).expect("a drawn block");
+            let state = state.read(cx);
+            let plan = v.a11y_plan(&format!("t:{uuid}:{index}"));
+            (
+                state.parse_failed(),
+                state.rendered_text().as_str().to_owned(),
+                plan,
+            )
+        });
+        assert!(!failed, "{text:?}");
+        // Drawn: each table's rows, in order, a line each.
+        let lines: Vec<&str> = drawn.lines().collect();
+        let mut from = 0;
+        for table in ts {
+            let rows: Vec<String> = table.iter().map(|r| r.join(" ")).collect();
+            let at = (from..lines.len())
+                .find(|&i| lines.get(i..i + rows.len()).is_some_and(|l| l == rows))
+                .unwrap_or_else(|| panic!("{text:?}: no table {rows:?} in {drawn:?}"));
+            from = at + rows.len();
+        }
+        // Read: a whole build's nodes, with the TS's tables.
+        let plan = plan.expect("the block's nodes");
+        assert_eq!(*plan, encode(&blocks(shown, true)), "{text:?}");
+        let role = |r: Role| plan.nodes().iter().filter(|n| n.role() == r).count();
+        assert_eq!(role(Role::Table), ts.len(), "{text:?}");
+        assert_eq!(
+            role(Role::Row),
+            ts.iter().map(Vec::len).sum::<usize>(),
+            "{text:?}"
+        );
+        let named: Vec<&str> = plan
+            .nodes()
+            .iter()
+            .filter(|n| matches!(n.role(), Role::ColumnHeader | Role::Cell))
+            .map(|n| n.label().unwrap_or_default())
+            .collect();
+        let want: Vec<&str> = ts.iter().flatten().flatten().map(String::as_str).collect();
+        assert_eq!(named, want, "{text:?}");
+    }
 }
 
 /// The accessibility and find layers' parse takes a panic as a text that

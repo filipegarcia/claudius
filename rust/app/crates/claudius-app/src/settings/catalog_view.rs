@@ -14,7 +14,9 @@ use claudius_settings::auto_compact::{self, Parsed};
 use claudius_settings::catalog::{
     self, AttributionState, BoolChoice, CatalogType, NumberEdit, SettingMeta,
 };
+use gpui_kit::assets::IconName;
 use gpui_kit::base::TestTextExt as _;
+use gpui_kit::component::Icon;
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
@@ -25,7 +27,7 @@ use serde_json::{Map, Value};
 use claudius_a11y::{A11yExt as _, Pressable as _, Role, scroll};
 
 use super::{EditKind, SettingsScreen, TextBox, card_plain, section_title};
-use crate::ui::Colors;
+use crate::ui::{Colors, tooltip};
 
 /// The subtitle every catalog section carries (page.tsx:791).
 pub(crate) const CATALOG_SUBTITLE: &str = "Claude Code settings from the SDK. Blank / “Default” means the key is absent and Claude Code's built-in default applies.";
@@ -238,6 +240,38 @@ fn small_button(id: String, label: &str, c: &Colors) -> Stateful<Div> {
         .cursor_pointer()
         .child(SharedString::from(label.to_owned()))
 }
+
+/// The auto-compact field's add button's `title` (page.tsx:2531): its name
+/// and tooltip.
+pub const AUTO_COMPACT_ADD_TITLE: &str = "Add a per-model window";
+/// A per-model row's remove button's `title` (page.tsx:2600).
+pub const AUTO_COMPACT_REMOVE_TITLE: &str = "Remove this model's window";
+
+/// An icon button (page.tsx:2519-2534, :2595-2603): `shrink-0 rounded-md
+/// border border-[var(--border)] bg-[var(--panel-2)] p-1` around a 12 px
+/// lucide icon (`h-3 w-3`), 22 px square, the icon in the button's colour.
+/// Its `title` is its tooltip; it names the button too (the svg is
+/// `aria-hidden`), which the caller sets with the button's state.
+fn icon_button(id: String, glyph: IconName, title: &'static str, c: &Colors) -> Stateful<Div> {
+    let selector = id.clone();
+    div()
+        .id(SharedString::from(id))
+        .debug_selector(move || selector.clone())
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(ICON_BUTTON))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(c.border)
+        .bg(c.panel_2)
+        .tooltip(tooltip(title.to_owned()))
+        .child(Icon::new(glyph).size(px(12.)))
+}
+
+/// An icon button's side: its border, `p-1` and the 12 px icon.
+const ICON_BUTTON: f32 = 22.;
 
 impl SettingsScreen {
     /// Makes the catalog's editors for `scope`'s draft (before the frame
@@ -687,6 +721,7 @@ impl SettingsScreen {
             };
             let current = (window.is_number() || window.as_str() == Some("auto")).then_some(window);
             let remove_model = model.clone();
+            let red_400 = Colors::step("red-400");
             let mut row = div().flex().flex_col().gap(px(4.)).child(
                 div()
                     .flex()
@@ -709,13 +744,22 @@ impl SettingsScreen {
                         c,
                     )))
                     .child(
-                        small_button(format!("acw-remove-{i}"), "Remove", c)
-                            .pressable(Role::Button, "Remove", c.accent)
-                            .aria_description("Remove this model's window")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.commit_model_window(scope, &remove_model, None, cx);
-                            }))
-                            .a11y(),
+                        // PerModelAutoCompactRow (page.tsx:2595-2603): a
+                        // `Trash2`, muted, `hover:text-red-400`.
+                        icon_button(
+                            format!("acw-remove-{i}"),
+                            IconName::Trash,
+                            AUTO_COMPACT_REMOVE_TITLE,
+                            c,
+                        )
+                        .text_color(c.muted)
+                        .hover(move |d| d.text_color(red_400))
+                        .cursor_pointer()
+                        .pressable(Role::Button, AUTO_COMPACT_REMOVE_TITLE, c.accent)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.commit_model_window(scope, &remove_model, None, cx);
+                        }))
+                        .a11y(),
                     ),
             );
             if let Some(w) = warning {
@@ -738,10 +782,20 @@ impl SettingsScreen {
         let add_disabled = claudius_agent::js::trim(&typed("acw:new-model").unwrap_or_default())
             .is_empty()
             || !matches!(auto_compact::parse_input(&new_window, true), Parsed::Set(_));
-        let add = small_button("auto-compact-window-add".into(), "Add", c)
-            .text_color(c.accent)
-            .aria_description("Add a per-model window");
-        let add = if add_disabled { add.opacity(0.4) } else { add };
+        // page.tsx:2519-2534: a `Plus` in the accent, `hover:bg-[var(--panel)]`.
+        let panel = c.panel;
+        let add = icon_button(
+            "auto-compact-window-add".into(),
+            IconName::Plus,
+            AUTO_COMPACT_ADD_TITLE,
+            c,
+        )
+        .text_color(c.accent);
+        let add = if add_disabled {
+            add.opacity(0.4)
+        } else {
+            add.cursor_pointer().hover(move |d| d.bg(panel))
+        };
         field = field.child(
             div()
                 .flex()
@@ -767,7 +821,7 @@ impl SettingsScreen {
                 .child(add.clickable_or_disabled(
                     add_disabled,
                     Role::Button,
-                    "Add",
+                    AUTO_COMPACT_ADD_TITLE,
                     c.accent,
                     cx.listener(move |this, _, window, cx| {
                         this.add_model_window(scope, window, cx);

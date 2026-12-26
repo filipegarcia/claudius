@@ -1,8 +1,10 @@
-//! U05z7: ink KaTeX draws past a formula's box is drawn whole. The line
-//! (or the display block) holds only the box, and the raster paints past
-//! it, over the lines around it, as KaTeX's spans do; nothing may clip it,
-//! not the formula's own element, not a display block's scroller (GPUI's
-//! scroll mask clips both axes), not the paragraph or the row around it.
+//! U05z7: ink KaTeX draws past an inline formula's box is drawn whole. The
+//! line holds only the box, and the raster paints past it, over the lines
+//! around it, as KaTeX's spans do; nothing may clip it, not the formula's
+//! own element, not the paragraph or the row around it. A display block
+//! clips it at its edge (U05z7b): the browser's `.katex-display` has
+//! `overflow-y: hidden`, and the block is Chromium's line (the struts on
+//! it) and its padding.
 //!
 //! The formulas are 2 em rules with an empty box (`\smash` zeroes it,
 //! KaTeX's `smash.js`): one reaching up from its baseline over the
@@ -263,11 +265,13 @@ fn inline_ink_past_the_box_is_drawn_whole() {
     }
 }
 
-/// Display: the block is the box and its padding, and the rules reach far
-/// past both, over the text around the block; the scroller reaches over
-/// them, so they aren't cut at the block's edge.
+/// Display (U05z7b): the block is Chromium's line, KaTeX_Main's strut (15
+/// px above the baseline and 5.3125 below at 16.94 px per em: the 0 / 0
+/// box adds nothing), and its padding. The rules are drawn up to the
+/// block's edge and cut there, as `overflow-y: hidden` cuts them; until
+/// U05z7b they were drawn whole.
 #[test]
-fn display_ink_past_the_block_is_drawn_whole() {
+fn display_ink_past_the_block_is_clipped() {
     if !metal() {
         return;
     }
@@ -275,18 +279,30 @@ fn display_ink_past_the_block_is_drawn_whole() {
     let f = stage.frame();
     for (tex, up) in [(UP, true), (DOWN, false)] {
         let b = stage.bounds("math-block-", tex);
+        let h = f32::from(b.size.height);
         assert!(
-            f32::from(b.size.height) <= 1. + 2. * PAD + 0.5,
-            "{tex}: the block is the 0 / 0 box and its padding: {b:?}"
+            (h - (20.3125 + 2. * PAD)).abs() <= 1.,
+            "{tex}: the block is the strut and its padding: {b:?}"
         );
-        // Centered; the box's top, the baseline, is the block's less the
-        // padding.
+        // Centered; the baseline is the strut's, under the padding.
         let (x, _) = mid(b);
-        let y = f32::from(b.origin.y) + PAD;
-        rule_is_drawn(&stage, &f, tex, x, y, up);
-        // Beside the rule is the page, not ink: the column is the rule's.
+        let y = f32::from(b.origin.y) + PAD + 15.;
         let dir = if up { -1. } else { 1. };
-        assert!(!stage.is_ink(&f, x + EM, y + dir * EM), "{tex}: beside it");
+        assert!(stage.is_ink(&f, x, y + dir * 3.), "{tex}: by its baseline");
+        // The block's edge the rule reaches past, and just inside it.
+        let edge = f32::from(if up { b.origin.y } else { b.bottom() });
+        assert!(
+            stage.is_ink(&f, x, edge - dir * 2.),
+            "{tex}: inside the edge"
+        );
+        let past: Vec<f32> = [2., 6., 12.]
+            .into_iter()
+            .filter(|d| stage.is_ink(&f, x, edge + dir * d))
+            .collect();
+        assert!(
+            past.is_empty(),
+            "{tex}: ink {past:?} px past the block's edge at ({x}, {edge})"
+        );
     }
 }
 

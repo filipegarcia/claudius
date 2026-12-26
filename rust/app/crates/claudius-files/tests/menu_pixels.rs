@@ -191,3 +191,56 @@ fn the_keyboard_s_focus_draws_its_ring_on_the_focused_item() {
     // The label is still drawn inside the ring.
     assert!(ink(&f, part(reveal, LABEL.0, LABEL.1)).0 >= 60);
 }
+
+/// `a` over `under` at `alpha`, as the renderer blends it.
+fn over(under: [u8; 3], a: [u8; 3], alpha: f32) -> [u8; 3] {
+    let mix = |u: u8, c: u8| (f32::from(u) + (f32::from(c) - f32::from(u)) * alpha).round() as u8;
+    [
+        mix(under[0], a[0]),
+        mix(under[1], a[1]),
+        mix(under[2], a[2]),
+    ]
+}
+
+/// U21p13n3: with no workspace the header's search is `disabled={!wsId}`
+/// with `disabled:opacity-40` (page.tsx:376-379): the box, its fill and its
+/// border, at 40 % over the header; the `Search` icon is the box's sibling
+/// (`pointer-events-none absolute`, :372), so it keeps its full muted
+/// colour. Not the box at full strength with gpui-component's prefix icon
+/// halved.
+#[test]
+fn the_search_box_without_a_workspace_dims_to_40_percent_but_not_its_icon() {
+    if !metal() {
+        return;
+    }
+    let mut s = stage(THEME);
+    s.without_workspace(THEME);
+    // The box: its text 33 px in and 5 down (`pl-8`, `py-1`, the border).
+    let line = s.field("Search files");
+    let (left, top) = (f32::from(line.left()) - 33., f32::from(line.top()) - 5.);
+    let f = s.frame();
+    let p = Tokens::of(THEME).palette;
+    // Between the icon and the text, on the top border and above the box.
+    let x = left + 28.;
+    let under = f.at(x, top - 3.);
+    assert!(is(under, panel()), "the header: {under:?}");
+    let surface = f.at(x, top + 13.);
+    let want = over(under, rgb(hsla(p.panel_2)), 0.4);
+    assert!(off(surface, want) <= 2, "the fill: {surface:?} vs {want:?}");
+    let border = f.at(x, top);
+    let want = over(under, rgb(hsla(p.border)), 0.4);
+    assert!(off(border, want) <= 2, "the border: {border:?} vs {want:?}");
+    // The icon: 14 px, 10 px in and 6 down; its strokes reach the muted
+    // colour.
+    let icon = Bounds::new(point(px(left + 10.), px(top + 6.)), size(px(14.), px(14.)));
+    let strongest = f
+        .pixels(icon)
+        .into_iter()
+        .max_by_key(|c| off(*c, surface))
+        .unwrap();
+    let muted = rgb(hsla(p.muted));
+    assert!(
+        off(strongest, muted) <= 12,
+        "the icon is muted: {strongest:?} vs {muted:?}"
+    );
+}

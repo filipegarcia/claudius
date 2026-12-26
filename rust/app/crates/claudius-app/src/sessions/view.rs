@@ -933,6 +933,9 @@ fn tw(name: &str, pct: f64) -> Hsla {
     }
 }
 
+/// The search box: `py-1 text-xs` (page.tsx:333).
+const SEARCH_BOX: TextBox = TextBox::XS.pad(0., 4.);
+
 fn icon(name: IconName, size: f32, color: Hsla) -> Icon {
     Icon::new(name).size(px(size)).text_color(color)
 }
@@ -1054,6 +1057,38 @@ impl Render for SessionsScreen {
 }
 
 impl SessionsScreen {
+    /// The search's clear button (page.tsx:336-345): `absolute right-1.5
+    /// top-1/2 flex h-5 w-5 -translate-y-1/2 rounded`, 6 px from the box's
+    /// right edge and 3 down, named by its `aria-label`, its `title` the
+    /// tooltip; its `X` (`h-3 w-3`) takes the button's colour, muted, the
+    /// foreground on hover. `setFilter("")`. Not gpui-component's
+    /// `cleanable` button on the box's own 10 px end padding (U21p13n3).
+    fn search_clear(&self, c: &Colors, cx: &mut Context<Self>) -> impl IntoElement {
+        let fg = c.foreground;
+        div()
+            .id("sessions-search-clear")
+            .debug_selector(|| "sessions-search-clear".into())
+            .pressable(Role::Button, "Clear search", c.accent)
+            .absolute()
+            .right(px(6.))
+            .top(px((SEARCH_BOX.height() - 20.) / 2.))
+            .size(px(20.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(4.))
+            .text_color(c.muted)
+            .hover(move |d| d.text_color(fg))
+            .cursor_pointer()
+            .tooltip(tooltip("Clear search".into()))
+            .child(Icon::new(IconName::X).size(px(12.)))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.type_query("", window, cx);
+                cx.notify();
+            }))
+            .a11y()
+    }
+
     fn render_list(&self, c: &Colors, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Page::List(l) = &self.page else {
             return div().into_any_element();
@@ -1196,26 +1231,37 @@ impl SessionsScreen {
                     .child(
                         div()
                             .debug_selector(|| "sessions-search".into())
+                            .relative()
                             .w_full()
                             .max_w(px(448.))
                             // `py-1 pl-8 pr-7 text-xs` (page.tsx:333): the
-                            // icon `left-2.5`, 10 px from the box's edge, the
-                            // text 33 px in (U21p13n).
+                            // text 33 px in (U21p13n), clear of the `pr-7`.
                             .child(
-                                TextBox::XS
-                                    .pad(0., 4.)
+                                SEARCH_BOX
                                     .framed(
-                                        Input::new(&self.search)
-                                            .aria_label("Search sessions")
-                                            .prefix(icon(IconName::Search, 14., c.muted))
-                                            .cleanable(true),
+                                        Input::new(&self.search).aria_label("Search sessions"),
                                         c.border,
                                         c.panel_2,
                                     )
-                                    .pl(px(9.))
-                                    .pr(px(28.))
-                                    .gap(px(9.)),
-                            ),
+                                    .pl(px(32.))
+                                    .pr(px(28.)),
+                            )
+                            // page.tsx:321: `pointer-events-none absolute
+                            // left-2.5 top-1/2 -translate-y-1/2`, 10 px from
+                            // the box's edge and 6 down; no hitbox, so a
+                            // press on it reaches the box (U21p13n3).
+                            .child(
+                                div()
+                                    .debug_selector(|| "sessions-search-icon".into())
+                                    .absolute()
+                                    .left(px(10.))
+                                    .top(px((SEARCH_BOX.height() - 14.) / 2.))
+                                    .size(px(14.))
+                                    .child(icon(IconName::Search, 14., c.muted)),
+                            )
+                            .when(!self.search.read(cx).value().is_empty(), |d| {
+                                d.child(self.search_clear(c, cx))
+                            }),
                     )
                     .child(self.transcripts_toggle(l.search_transcripts(), c, cx)),
             )

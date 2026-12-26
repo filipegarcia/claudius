@@ -480,8 +480,9 @@ fn main() -> anyhow::Result<()> {
                 None => Arc::new(FixtureAssetsData::demo()),
             };
             // The Release notes page (U14e): the engine's
-            // `/release-notes.json` (404 in-process: no static UI), or the
-            // demo history over the fixture.
+            // `/release-notes.json` (in-process: the copy built into the
+            // binary, U14e3; 404 when the build had none), or the demo
+            // history over the fixture.
             let release_notes: Arc<dyn ReleaseNotesData> = match &backend {
                 Some(b) => Arc::new(TransportReleaseNotesData::new(
                     b.transport(Arc::new(CookieJar::new())),

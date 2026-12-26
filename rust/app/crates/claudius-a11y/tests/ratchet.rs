@@ -14,8 +14,9 @@
 //!    ([`CONTROLS`]), or a helper `name(` allowlisted for that crate in
 //!    [`PRESSABLE_HELPERS`].
 //! 4. The site is raw unless that constructor is a gpui-base control or
-//!    allowlisted pressable helper, or `.pressable(` appears between the
-//!    constructor and the `.on_click(`.
+//!    allowlisted pressable helper, or `.pressable(` (or
+//!    `.pressable_or_disabled(`, whose caller wires the click only while it
+//!    is enabled) appears between the constructor and the `.on_click(`.
 //!
 //! So `div().id(..).pressable(..).on_click(..)` counts 0 and
 //! `div().id(..).on_click(..)` counts 1. A helper that builds the pressable
@@ -84,7 +85,11 @@ const CONTROLS: &[&str] = &[
 /// verifying that every returned element sets `.pressable(` (or
 /// `.pressable_or_disabled(`, when its callers add the click only while it
 /// is enabled); never allowlist a plain layout helper.
-const PRESSABLE_HELPERS: &[(&str, &[&str])] = &[("claudius-prompts", &["button", "icon_button"])];
+const PRESSABLE_HELPERS: &[(&str, &[&str])] = &[
+    // `view.rs` `clear_button`: the search boxes' clear buttons (U21p13n3).
+    ("claudius-files", &["clear_button"]),
+    ("claudius-prompts", &["button", "icon_button"]),
+];
 
 /// Look up the allowlisted pressable helper names for `krate`.
 fn helpers_for<'a>(allowlist: &'a [(&str, &'a [&'a str])], krate: &str) -> &'a [&'a str] {
@@ -166,7 +171,10 @@ fn raw_on_clicks_with_helpers(source: &str, helpers: &[&str]) -> usize {
     text.match_indices(".on_click(")
         .filter(|(at, _)| match ctors.iter().rev().find(|(c, _)| c < at) {
             Some((_, true)) => false,
-            Some((c, false)) => !text[*c..*at].contains(".pressable("),
+            Some((c, false)) => {
+                let chain = &text[*c..*at];
+                !(chain.contains(".pressable(") || chain.contains(".pressable_or_disabled("))
+            }
             None => true,
         })
         .count()
@@ -270,6 +278,18 @@ fn a_pressable_does_not() {
             .id("x")
             .pressable(Role::Button, "X", theme)
             .on_click(|_, _, _| {})
+    "#;
+    assert_eq!(raw_on_clicks(src), 0);
+}
+
+#[test]
+fn a_pressable_or_disabled_does_not() {
+    // `<button disabled>`: the click is wired only while it is enabled.
+    let src = r#"
+        div()
+            .id("x")
+            .pressable_or_disabled(!ok, Role::Button, "X", theme)
+            .when(ok, |d| d.on_click(|_, _, _| {}))
     "#;
     assert_eq!(raw_on_clicks(src), 0);
 }

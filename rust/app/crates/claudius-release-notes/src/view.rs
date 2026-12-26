@@ -672,10 +672,17 @@ impl ReleaseNotesScreen {
             .pl(px(32.))
             .pr(px(12.))
             .py(px(6.))
+            // page.tsx:83: `pointer-events-none absolute left-2.5 top-1/2
+            // h-3.5 w-3.5 -translate-y-1/2` on the box's wrapper, 10 px from
+            // its outer edge and 10 down; this box draws the border, and an
+            // absolute child's insets start inside it (U21p13n3).
             .child(
                 div()
+                    .debug_selector(|| "release-notes-search-icon".into())
                     .absolute()
-                    .left(px(10.))
+                    .left(px(9.))
+                    .top(px(9.))
+                    .size(px(14.))
                     .child(icon("Search", 14., muted)),
             )
             .when_some(self.search.as_ref().map(|(s, _)| s.clone()), |d, s| {

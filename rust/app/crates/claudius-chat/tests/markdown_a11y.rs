@@ -1545,21 +1545,11 @@ fn random_texts_grow_into_whole_builds() {
         // part the one before left.
         let step = [1, 1, 1, 2, 3, 5][n % 6];
         let stats = stream_into_cache(text, math, step, n % 2);
-        if !text.contains("]:") && text.len() > 1 && !may_go_stale(text) {
+        if !text.contains("]:") && text.len() > 1 {
             assert_eq!(stats.built, 1, "{text:?}: {stats:?}");
         }
     }
     assert!(skipped * 5 < count, "{skipped} of {count} panic the parser");
-}
-
-/// Whether a line of `text` before its last ends in `|`: one that may leave
-/// markdown-rs's table state stale, after which the cache builds a text
-/// whole again once its open part has a `|` (U22f2b).
-fn may_go_stale(text: &str) -> bool {
-    let lines: Vec<&str> = text.split(['\n', '\r']).collect();
-    lines[..lines.len() - 1]
-        .iter()
-        .any(|l| l.trim_end_matches([' ', '\t']).ends_with('|'))
 }
 
 /// U22f2: markdown-rs panics on these texts, whole (1.0.0 with PR #267,
@@ -2197,6 +2187,35 @@ fn lists_and_quotes_streamed_at_random_cuts_are_whole_builds_at_every_delta() {
     );
 }
 
+/// U22f2b, found by U22f2e's stress run: from every cut of [`CONTAINERS`],
+/// a delta of up to 6 characters brings the plan to a whole build's. In a
+/// quote markdown-rs ends an item past a blank line's `>`, so the blank line
+/// before a last item whose line hadn't ended went unseen from the item's
+/// end, and `> - e\n> - f\n>\n> -` then ` - -` (the item a rule) kept the
+/// list's items drawn loose.
+#[test]
+fn from_every_cut_a_short_delta_extends_into_a_whole_build() {
+    let math = Shown::Markdown { math: true };
+    for text in CONTAINERS {
+        let mut cuts: Vec<usize> = text.char_indices().map(|(i, _)| i).skip(1).collect();
+        cuts.push(text.len());
+        for (n, &a) in cuts.iter().enumerate() {
+            for &b in cuts[n + 1..].iter().take(6) {
+                let mut cache = A11yCache::default();
+                cache.get("t:m:0", &Arc::from(&text[..a]), math);
+                let plan = cache.get("t:m:0", &Arc::from(&text[..b]), math);
+                assert_eq!(
+                    *plan,
+                    encode(&blocks(&text[..b], true)),
+                    "{:?} then {:?}",
+                    &text[..a],
+                    &text[a..b]
+                );
+            }
+        }
+    }
+}
+
 /// U22f2b: when the open part's last block is a list or a quote, it starts
 /// inside it: on its last item's line once that line has ended, after a
 /// blank line inside an item or a quote (on its next child's line), deeper
@@ -2281,7 +2300,9 @@ fn a_list_or_a_quote_is_split_inside() {
 /// item holding it all, as one quote, and as a list in a quote, is built
 /// once and then only extended, and no delta parses more than about one
 /// block and its opening lines, where before U22f2b a delta in it parsed
-/// all of it (the bench's `BENCH_ONE_BLOCK=list` and `=quote`).
+/// all of it (the bench's `BENCH_ONE_BLOCK=list` and `=quote`). Nor does
+/// one encode more than that block's nodes (U22f2d), where before a delta
+/// encoded the whole list or quote again.
 #[test]
 fn a_long_list_or_quote_parses_only_its_open_block_on_each_delta() {
     let section = |n: usize| {
@@ -2340,6 +2361,7 @@ fn a_long_list_or_quote_parses_only_its_open_block_on_each_delta() {
     for (name, text, merge) in shapes {
         let mut cache = A11yCache::default();
         let (mut so_far, mut parsed, mut most, mut whole) = (String::new(), 0, 0, 0);
+        let (mut encoded, mut most_encoded) = (0, 0);
         let words = script::word_chunks(&text);
         let words = if merge { merged(words) } else { words };
         for (n, word) in words.iter().enumerate() {
@@ -2350,6 +2372,10 @@ fn a_long_list_or_quote_parses_only_its_open_block_on_each_delta() {
             most = most.max(now - parsed);
             parsed = now;
             whole += so_far.len();
+            if n > 0 {
+                most_encoded = most_encoded.max(cache.stats().encoded - encoded);
+            }
+            encoded = cache.stats().encoded;
             if n % 97 == 0 {
                 assert_eq!(*plan, encode(&blocks(&so_far, true)), "{name}: {so_far:?}");
             }
@@ -2362,6 +2388,11 @@ fn a_long_list_or_quote_parses_only_its_open_block_on_each_delta() {
             "{name}"
         );
         assert!(most < 200, "{name}: a delta parsed {most} bytes");
+        // About 10 to 15 nodes; the plans hold 1,500 to 2,000.
+        assert!(
+            most_encoded < 60,
+            "{name}: a delta encoded {most_encoded} nodes"
+        );
         assert!(
             stats.parsed * 50 < whole,
             "{name}: {} bytes parsed in all, {whole} for a whole build per delta",
@@ -2410,46 +2441,75 @@ fn the_cache_counts_the_bytes_markdown_rs_parsed() {
     assert_eq!(cache.stats().built, 1);
 }
 
-/// U22f2b: markdown-rs's table construct leaves scratch state set after a
-/// head row that ends in `|` when the next line is lazy or opens a
-/// container, and the next head row that starts with `|` is then no table
-/// (alone, it is one). A text split past such a line is parsed whole once
-/// its open part has a `|`, at the top level too (where U22f2 split it
-/// wrongly), and split as before while it has none, or when no such line
-/// came (tables after lists and quotes, tables in items).
+/// The TS pipeline's trees (`rust/scripts/markdown-structure-golden.mjs`,
+/// compared with markdown-rs's in `markdown_panic.rs`): its `tables`.
+const STRUCTURE: &str = include_str!("fixtures/markdown_structure_golden.json");
+
+/// Each table's rows' cells' names, in document order.
+fn table_cells(nodes: &[A11yNode]) -> Vec<Vec<Vec<String>>> {
+    fn walk(n: &A11yNode, out: &mut Vec<Vec<Vec<String>>>) {
+        if matches!(n.kind, Kind::Table { .. }) {
+            out.push(
+                n.children
+                    .iter()
+                    .map(|row| row.children.iter().map(|c| c.text.clone()).collect())
+                    .collect(),
+            );
+        } else {
+            n.children.iter().for_each(|c| walk(c, out));
+        }
+    }
+    let mut out = Vec::new();
+    nodes.iter().for_each(|n| walk(n, &mut out));
+    out
+}
+
+/// U22f2e: after a head row that ends in `|` and a line that is lazy or
+/// opens a container, a table whose head row starts with `|` is a table,
+/// as micromark makes it (the vendored markdown-rs resets the table
+/// construct's `seen` there; 1.0.0 read a paragraph, which U22f2b worked
+/// around by parsing such a text whole once its open part had a `|`). The
+/// nodes have the TS's tables and cells (the fixture's `tables.texts`),
+/// and a text streamed in is built once and only extended, a whole build
+/// at every delta, its generated table texts too.
 #[test]
-fn a_table_after_a_stale_table_state_is_a_whole_builds() {
-    let tables = |nodes: &[A11yNode]| dump(nodes).matches("table ").count();
-    let stale: &[(&str, usize)] = &[
-        // A lazy line in a quote, a blank line: a paragraph, alone a table.
-        ("> x\n| a |\n\n| a |\n|-", 0),
-        // A quote's last line, a heading between.
-        ("> x |\n\n# h\n\n| b |\n|-|\n| 1 |\n", 0),
-        // A line before a quote that opens on the next one.
-        ("a |\n> # q\n\n| b |\n|-", 0),
-        // Inside an item: a quote's last line, a rule between.
-        ("1. a\n\n   > b |\n\n   ---\n\n   | c |\n   |-", 0),
-        // Deep in a list (the random texts' first find).
-        (
-            "- > 1. nested\n\n- > a $b$ c\n  > [link\n  > [ ] task\n| a |\n- > $$\n  >\n  > \
-             *emph\n  >\n  >\n\n- > ~~~\n- > | a |\n  > |---|\n[ ] task",
-            0,
-        ),
-        // A table between resets it: the second one is a table.
-        ("> x |\n\n| a |\n|-|\n\n| b |\n|-|\n", 1),
-    ];
-    for &(text, n) in stale {
-        assert_eq!(tables(&blocks(text, true)), n, "{text:?}");
+fn a_table_after_a_row_ending_in_a_pipe_is_a_table_and_split() {
+    let fixture: serde_json::Value = serde_json::from_str(STRUCTURE).expect("the fixture");
+    let texts = fixture["tables"]["texts"].as_array().expect("table texts");
+    assert!(texts.len() > 10, "re-record the fixture");
+    for case in texts {
+        let text = case["in"].as_str().expect("in");
+        let ts: Vec<Vec<Vec<String>>> =
+            serde_json::from_value(case["cells"].clone()).expect("cells");
+        assert!(!ts.is_empty(), "{text:?}");
         for math in [true, false] {
+            assert_eq!(table_cells(&blocks(text, math)), ts, "{text:?}");
             for (step, from) in [(1, 0), (2, 1), (5, 0), (9, 3)] {
-                stream_into_cache(text, math, step, from);
+                let stats = stream_into_cache(text, math, step, from);
+                assert_eq!(stats.built, 1, "{text:?}: {stats:?}");
             }
         }
     }
+    let mut rng = Rng(0x022f_2e5e_ed00_0002);
+    let cases = fixture["tables"]["cases"].as_array().expect("table cases");
+    let mut skipped = 0;
+    for case in cases {
+        let text = case["in"].as_str().expect("in");
+        if some_prefix_panics(text) {
+            skipped += 1;
+            continue;
+        }
+        let math = rng.below(2) == 0;
+        let most = 1 + rng.below(6);
+        let stats = stream_at_random_cuts(text, math, &mut rng, most);
+        assert_eq!(stats.built, 1, "{text:?}: {stats:?}");
+    }
+    assert!(
+        skipped * 20 < cases.len(),
+        "{skipped} texts panic the parser"
+    );
     for text in [
-        // No `|` after the line: split as before.
         "> x |\n\n# h\n\n- a\n- b\n\nSome text.\n\n- c\n",
-        // No such line.
         "| a |\n|-|\n| 1 |\n\n- x\n- y\n\n> q\n\n| b |\n|-|\n| 2 |\n",
         "- x\n\n  | a |\n  |-|\n  | 1 |\n\n- y\n\n  | b |\n  |-|\n",
     ] {

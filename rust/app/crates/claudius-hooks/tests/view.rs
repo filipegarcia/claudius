@@ -1527,3 +1527,97 @@ fn the_form_s_fields_are_the_ts_s_boxes() {
         ui.assert_text_box(sel, 30., 9., 7., 16.);
     }
 }
+
+// ---- U21p13n1: the form's selects ----------------------------------------------
+
+impl Ui {
+    /// U21p13n1: the select `trigger` is the TS's `<select>` as headless
+    /// Chromium draws it (`rust/scripts/text-inputs-chromium.test.mjs`):
+    /// `height` tall and on `beside`'s line, its text `left` px in, on a
+    /// `line` px line `top` px down.
+    #[track_caller]
+    fn assert_select(
+        &mut self,
+        trigger: &str,
+        beside: &str,
+        (height, left, top, line): (f32, f32, f32, f32),
+    ) {
+        let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+        let t = self.cx.debug_bounds(leak(trigger.to_owned())).unwrap();
+        let b = self.cx.debug_bounds(leak(beside.to_owned())).unwrap();
+        let text = self
+            .cx
+            .debug_bounds(leak(format!("{trigger}-text")))
+            .unwrap();
+        let at = |v: gpui::Pixels| f32::from(v);
+        let drawn = (
+            at(t.size.height),
+            at(t.top() - b.top()),
+            at(text.left() - t.left()),
+            at(text.top() - t.top()),
+            at(text.size.height),
+        );
+        assert_eq!(drawn, (height, 0., left, top, line), "{trigger}");
+    }
+}
+
+/// U21p13n1: the form's selects are the TS's `px-2 py-1.5 text-xs`
+/// `<select>`s (page.tsx:598, :619, :673) as Chromium draws them: 32 px
+/// beside the 30 px Matcher and URL, on their line, the text 13 px in on
+/// Geist's 16 px `normal` line 8 px down (not gpui-kit's default line,
+/// about 33 px tall with the text 8 px in). The Method's column is `auto`:
+/// as wide as Chromium draws it, 69 px ("POST", the arrow's 20 px and the
+/// padding), not 96.
+#[test]
+fn the_form_s_selects_are_the_ts_s() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hooks-add");
+    for sel in ["hook-form-event", "hook-form-type"] {
+        ui.assert_select(sel, "hook-form-matcher", (32., 13., 8., 16.));
+    }
+    ui.click("hook-form-type");
+    ui.click("hook-form-type-option-http");
+    ui.assert_select("hook-form-method", "hook-form-url", (32., 13., 8., 16.));
+    let method = ui.cx.debug_bounds("hook-form-method").unwrap();
+    let width = f32::from(method.size.width);
+    assert!((width - 69.).abs() <= 1., "the Method is {width} px wide");
+}
+
+/// U21p13n3: the search's icon and clear button sit where Chromium draws
+/// the TS's (`rust/scripts/text-inputs-chromium.test.mjs`): the 14 px
+/// `Search` `absolute left-2.5 top-1/2 -translate-y-1/2`, 10 px from the
+/// box's outer edge and 6 down; the 20 px clear `absolute right-1.5
+/// top-1/2 -translate-y-1/2`, 6 px from its right edge and 3 down. Both sit
+/// on the box's wrapper, so not a pixel further in for this box's 1 px
+/// border.
+#[test]
+fn the_search_icon_and_clear_button_sit_where_the_ts_s_do() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.screen(|s, w, cx| s.search("compact", w, cx));
+    ui.settle();
+    let at = |v: gpui::Pixels| f32::from(v);
+    let field = ui.cx.debug_bounds("hooks-search").unwrap();
+    let icon = ui.cx.debug_bounds("hooks-search-icon").unwrap();
+    let clear = ui.cx.debug_bounds("hooks-search-clear").unwrap();
+    assert_eq!(
+        (
+            at(icon.left() - field.left()),
+            at(icon.top() - field.top()),
+            at(icon.size.width),
+        ),
+        (10., 6., 14.),
+        "the icon"
+    );
+    assert_eq!(
+        (
+            at(field.right() - clear.right()),
+            at(clear.top() - field.top()),
+            at(clear.size.width),
+            at(clear.size.height),
+        ),
+        (6., 3., 20., 20.),
+        "the clear button"
+    );
+}

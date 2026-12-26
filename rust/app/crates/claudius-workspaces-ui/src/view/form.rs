@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
-use claudius_gpui_theme::text_box::TextBox;
+use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::frame::FrameProps;
 use claudius_overlays::{Dismiss, Overlay};
@@ -74,6 +74,10 @@ impl FormSelect {
         }
     }
 }
+
+/// The selects' classes: `px-2 py-1.5 text-xs` (WorkspaceForm.tsx:535,
+/// :554).
+const SELECT_BOX: TextBox = TextBox::XS.pad(8., 6.);
 
 /// The model list's state (`GET /api/models`, ModelPicker.tsx `source="global"`).
 #[derive(Default)]
@@ -242,6 +246,16 @@ impl WorkspaceForm {
                 FormSelect::Agent => "Agent",
             })
             .open(open == Some(which))
+            // `px-2 py-1.5 text-xs` (WorkspaceForm.tsx:535, :554): Chromium
+            // draws them 32 px tall, 2 px over the fields with those
+            // classes, their 16 px line centred and their text 13 px in
+            // (U21p13n1).
+            .look(select::Look {
+                height: Some(SELECT_BOX.select_height()),
+                ..select::Look::default()
+            })
+            .line_height(SELECT_BOX.select_line())
+            .text_inset(text_box::SELECT_INNER_X)
         };
         let mode_labels = std::iter::once(MODE_UNSET_LABEL.to_owned())
             .chain(PERMISSION_MODES.iter().map(|m| m.to_string()))
@@ -1040,7 +1054,10 @@ impl WorkspaceForm {
             .px(px(8.))
             .py(px(6.))
             .font_family(fonts::MONO)
+            // `text-xs`: 12 px on its 16 px line, the button 30 px, 2 px
+            // under the Permission mode `<select>` beside it (U21p13n1).
             .text_size(px(12.))
+            .line_height(px(SELECT_BOX.line))
             .cursor_pointer()
             .hover(move |d| d.bg(panel))
             .child(icon("CircuitBoard", 12., h(c.accent)))

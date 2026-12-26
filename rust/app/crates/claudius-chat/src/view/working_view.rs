@@ -478,7 +478,6 @@ impl TranscriptView {
                             .flex_none()
                             .font_family(fonts::MONO)
                             .text_color(h(c.accent))
-                            .cursor_pointer()
                             .hover(|s| s.underline())
                             .child(cmd)
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -496,7 +495,6 @@ impl TranscriptView {
                             .rounded(px(4.))
                             .p(px(2.))
                             .opacity(0.5)
-                            .cursor_pointer()
                             .text_color(h(c.muted))
                             .hover(|s| s.bg(h(c.panel)).text_color(h(c.foreground)).opacity(1.))
                             .tooltip(tip(DISMISS_TIP_NAME.into()))

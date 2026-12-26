@@ -442,7 +442,12 @@ pub fn head_delimiter_start(tokenizer: &mut Tokenizer) -> State {
     tokenizer.interrupt = false;
 
     if tokenizer.lazy || tokenizer.pierce {
+        // Claudius U22f2e: reset `seen` too, as the other refusals do
+        // (issue wooorm/markdown-rs#298): a head row ending in `|` left it
+        // set, and the next head row starting with `|` counted a cell more.
+        tokenizer.tokenize_state.seen = false;
         tokenizer.tokenize_state.size = 0;
+        tokenizer.tokenize_state.size_b = 0;
         State::Nok
     } else {
         tokenizer.enter(Name::GfmTableDelimiterRow);

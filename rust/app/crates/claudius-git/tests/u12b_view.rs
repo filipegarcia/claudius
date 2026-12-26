@@ -1167,3 +1167,19 @@ fn the_branch_filter_and_the_prompt_are_the_ts_s_rows() {
     // `$` is 6.6 px of Geist Mono at 11 px.
     ui.assert_text_box("git-console-prompt", 33., 26.6, 8.75, 16.5);
 }
+
+/// U21p13n3: the console prompt's `$` is a `<span>` in the form's
+/// `font-mono text-[11px]` on the page's 1.5 (GitConsole.tsx:408-416): a
+/// 16.5 px line, on the input's line, not a 14 px one.
+#[test]
+fn the_prompt_s_dollar_is_on_the_input_s_line() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.click("git-console-toggle");
+    let (_, editor) = ui.text_box("git-console-prompt");
+    let dollar = ui.cx.debug_bounds("git-console-dollar").unwrap();
+    assert_eq!(
+        (f32::from(dollar.size.height), dollar.top()),
+        (16.5, editor.top())
+    );
+}

@@ -77,6 +77,11 @@ const C = {
   acwNewWindow: pick(acw, /data-testid="auto-compact-window-new-window"[\s\S]*?className="([^"]+)"/),
   acwModelRow: pick(perModel, /<li>\s*<div className="([^"]+)">/),
   acwModel: pick(perModel, /data-testid="auto-compact-window-model-input"[\s\S]*?className="([^"]+)"/),
+  // The add and remove icon buttons and their icons (U21p13q).
+  acwAdd: pick(acw, /data-testid="auto-compact-window-add"[\s\S]*?className="([^"]+)"/),
+  acwAddIcon: pick(between(acw, 'data-testid="auto-compact-window-add"', "</button>"), /<Plus className="([^"]+)" \/>/),
+  acwRemove: pick(perModel, /data-testid="auto-compact-window-model-remove"[\s\S]*?className="([^"]+)"/),
+  acwRemoveIcon: pick(between(perModel, 'data-testid="auto-compact-window-model-remove"', "</button>"), /<Trash2 className="([^"]+)" \/>/),
   rateRow: pick(rate, /<div className="([^"]+)">\s*<label className="[^"]+" htmlFor="rate-limit-threshold-input"/),
   rateInput: pick(rate, /id="rate-limit-threshold-input"[\s\S]*?className="([^"]+)"/),
   rename: pick(heal, /data-testid="import-collision-rename-input"\s+className="([^"]+)"/),
@@ -143,8 +148,10 @@ const CASES = section(
     `<div class="${C.catalogBox}"><ul class="space-y-1.5"><li class="${C.pickerRow}">${input("pickerId", C.pickerId)}${input("pickerLabel", C.pickerLabel)}</li></ul></div>`,
     `<div class="${C.catalogBox}"><div class="${C.pricingCellWrap}"><span>Pricing multiplier:</span><div class="w-20">${input("pricingCell", C.pricingCell)}</div></div>` +
       `<ul class="space-y-2"><li class="rounded border p-2"><div class="mb-1.5 flex items-center gap-1.5">${input("pricingKey", C.pricingKey)}</div></li></ul></div>`,
-    `<div class="${C.acwBox}">${input("acwTop", C.acwInput)}<ul class="mt-2 space-y-1.5"><li><div class="${C.acwModelRow}"><span class="min-w-0 flex-1 truncate font-mono text-[11px]">m</span>${input("acwModel", C.acwModel)}</div></li></ul>` +
-      `<div class="${C.acwAddRow}">${input("acwNewModel", C.acwNewModel, "")}${input("acwNewWindow", C.acwNewWindow, "")}<button class="shrink-0 rounded-md border p-1">+</button></div></div>`,
+    `<div class="${C.acwBox}">${input("acwTop", C.acwInput)}<ul class="mt-2 space-y-1.5"><li><div class="${C.acwModelRow}"><span class="min-w-0 flex-1 truncate font-mono text-[11px]">m</span>${input("acwModel", C.acwModel)}` +
+      `<button data-m="acwRemove" class="${C.acwRemove}">${icon("acwRemoveIcon", C.acwRemoveIcon)}</button></div></li></ul>` +
+      `<div class="${C.acwAddRow}">${input("acwNewModel", C.acwNewModel, "")}${input("acwNewWindow", C.acwNewWindow, "")}` +
+      `<button data-m="acwAdd" disabled class="${C.acwAdd}">${icon("acwAddIcon", C.acwAddIcon)}</button></div></div>`,
   ].join(""),
 ) +
   `<section class="${C.section}"><div class="${C.rateRow}"><label class="text-[11px]">Custom threshold</label>${input("rate", C.rateInput, "80")}</div></section>` +
@@ -293,4 +300,21 @@ test("the header's search box, its icon and its clear button", () => {
   assert.equal(i.color, b.color, "both text-[var(--muted)]");
   assert.notEqual(i.color, s.color);
   assert.match(s.placeholder, /^oklab\(.* \/ 0\.5\)$/, "currentcolor at 50%");
+});
+
+// U21p13q: the auto-compact field's add and remove are `p-1` icon buttons
+// (page.tsx:2519-2534, :2595-2603): a 1 px border and `p-1` around a 12 px
+// lucide icon, 22 px square, `rounded-md`, centred on their row's 26.5 px
+// boxes; the add's Plus in the accent, at 40 % while disabled; the remove's
+// Trash2 muted.
+test("the auto-compact field's icon buttons", () => {
+  for (const [b, i, beside] of [["acwAdd", "acwAddIcon", "acwNewWindow"], ["acwRemove", "acwRemoveIcon", "acwModel"]]) {
+    const [button, glyph, box] = [m[b], m[i], m[beside]];
+    assert.deepEqual([button.width, button.height, button.border, button.radius, button.padding], [22, 22, 1, 6, [4, 4, 4, 4]], b);
+    assert.deepEqual([glyph.width, glyph.height, glyph.x - button.x, glyph.y - button.y], [12, 12, 5, 5], i);
+    assert.equal(button.y - box.y, (box.height - button.height) / 2, `${b} centred`);
+    assert.equal(button.background, m.rename.background, `${b}: bg-[var(--panel-2)]`);
+  }
+  assert.equal(m.acwRemove.color, m.searchIcon.color, "the remove is text-[var(--muted)]");
+  assert.notEqual(m.acwAdd.color, m.acwRemove.color, "the add is text-[var(--accent)]");
 });

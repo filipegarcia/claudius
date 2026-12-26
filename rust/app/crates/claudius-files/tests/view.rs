@@ -1723,3 +1723,89 @@ fn the_text_boxes_are_the_ts_s() {
     s.keys("cmd-shift-f");
     s.assert_text_box("files-folder-find-input", 26., 33., 5., 16.);
 }
+
+/// U21p13n3: the search boxes' icon and clear button sit where Chromium
+/// draws the TS's (page.tsx:372-390, FindInFolder.tsx:161-186;
+/// `rust/scripts/text-inputs-chromium.test.mjs`): the icon 10 px from the
+/// box's edge and 6 down, the 20 px clear button `absolute right-1.5
+/// top-1/2`, 6 px from the box's right edge and 3 down, named "Clear
+/// search" (find in folder's `title="Clear"` its description), a Tab stop;
+/// a press empties the box and the button goes. Not gpui-component's
+/// `cleanable` button on the box's own 10 px end padding.
+#[test]
+fn the_search_boxes_clear_button_sits_where_the_ts_s_does() {
+    use claudius_a11y::{Role, probe};
+    probe::enable();
+    let mut page = app();
+    let mut s = open(&mut page, demo());
+    let place = |s: &mut Screen<'_>, frame: &str, icon: &str, clear: &str| {
+        let at = |v: gpui::Pixels| f32::from(v);
+        let (f, i, c) = (s.bounds(frame), s.bounds(icon), s.bounds(clear));
+        (
+            (
+                at(i.left() - f.left()),
+                at(i.top() - f.top()),
+                at(i.size.width),
+            ),
+            (
+                at(f.right() - c.right()),
+                at(c.top() - f.top()),
+                at(c.size.width),
+                at(c.size.height),
+            ),
+        )
+    };
+    assert!(!s.drawn("files-search-clear"), "no text, no button");
+    s.view
+        .update_in(s.cx, |v, window, cx| v.type_search("README", window, cx));
+    s.wait();
+    assert_eq!(
+        place(
+            &mut s,
+            "files-search",
+            "files-search-icon",
+            "files-search-clear"
+        ),
+        ((10., 6., 14.), (6., 3., 20., 20.))
+    );
+    let node =
+        s.cx.update(|window, _| probe::find(window, "files-search-clear"))
+            .expect("the clear button's node");
+    assert_eq!(
+        (node.role(), node.name(), node.description()),
+        (Some(Role::Button), Some("Clear search"), None)
+    );
+    assert!(node.focusable() && node.clickable());
+    s.click("files-search-clear");
+    assert_eq!(s.page(|p| p.query.clone()), "");
+    assert!(!s.drawn("files-search-clear"));
+
+    let mut folder = app();
+    let mut s = open(&mut folder, demo());
+    s.view.update_in(s.cx, |v, window, cx| {
+        v.type_find_in_folder("main", window, cx)
+    });
+    s.wait();
+    assert_eq!(
+        place(
+            &mut s,
+            "files-folder-find-input",
+            "files-folder-find-box-icon",
+            "files-folder-find-clear"
+        ),
+        ((10., 6., 14.), (6., 3., 20., 20.))
+    );
+    let node =
+        s.cx.update(|window, _| probe::find(window, "files-folder-find-clear"))
+            .expect("the clear button's node");
+    assert_eq!(
+        (node.role(), node.name(), node.description()),
+        (Some(Role::Button), Some("Clear search"), Some("Clear"))
+    );
+    s.click("files-folder-find-clear");
+    assert!(!s.drawn("files-folder-find-clear"));
+    assert_eq!(
+        s.page(|p| p.folder_find.as_ref().map(|f| f.query.clone())),
+        Some(String::new())
+    );
+}

@@ -21,6 +21,7 @@
 //! when nothing it draws changes any more).
 
 mod block_a11y;
+mod block_flow;
 mod card_view;
 mod frames;
 mod ghost;
@@ -36,6 +37,7 @@ mod splash_view;
 mod working_view;
 
 pub use block_a11y::{Pushed, link_click, link_menu};
+use block_flow::Flow;
 pub use card_view::{
     CardAction, FEEDBACK_LEADING, FEEDBACK_TEXT, PLAN_LEADING, PLAN_LEADING_2XL, PREVIEW_MAX_H,
     content_name, found_toggle_strut,
@@ -3034,7 +3036,6 @@ impl TranscriptView {
                     .border_color(a(amber, 20.))
                     .bg(a(amber, 5.))
                     .text_color(h(step("amber-300")))
-                    .cursor_pointer()
                     .children(icon("Terminal", 12., h(step("amber-300"))))
                     .child(cmd_text)
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -3315,7 +3316,6 @@ impl TranscriptView {
                         .border_color(h(c.border))
                         .bg(h(c.panel_2))
                         .text_color(h(c.muted))
-                        .cursor_pointer()
                         .hover(|s| s.text_color(h(c.foreground)))
                         .child(match fold {
                             Fold::Folded { hidden_bytes, .. } => {
@@ -3393,8 +3393,10 @@ impl TranscriptView {
         } else {
             dot.into_any_element()
         };
+        // Its `mb-1` collapses with a leading block's margin: the column
+        // below puts the space (U21p11j, [`block_flow`]).
         let header = text_px(div(), 11., 16.)
-            .mb(px(4.))
+            .debug_selector(|| "assistant-header".into())
             .flex()
             .items_center()
             .gap(px(8.))
@@ -3438,10 +3440,11 @@ impl TranscriptView {
                         .child(self.stamp_el(&row_key, stamp, "assistant-stamp")),
                 )
             });
+        // `space-y-1`, its blocks' margins collapsed (U21p11j).
         let mut body = div()
+            .debug_selector(|| "assistant-column".into())
             .flex()
             .flex_col()
-            .gap(px(4.))
             .text_size(px(text))
             .line_height(px(self.reply_leading()))
             .text_color(h(c.foreground))
@@ -3453,6 +3456,7 @@ impl TranscriptView {
                     .pl(px(12.))
             });
         let mut row_occ = 0usize;
+        let mut blocks: Vec<(Flow, AnyElement)> = Vec::with_capacity(m.blocks.len() + 2);
         for b in &m.blocks {
             let el = match b {
                 AssistantBlock::Text {
@@ -3491,15 +3495,38 @@ impl TranscriptView {
                 ),
                 AssistantBlock::Tool(t) => self.tool_card(t, &m.uuid, &mut row_occ, c, cx),
             };
-            body = body.child(el);
+            let flow = match b {
+                AssistantBlock::Text { .. } => Flow::Text,
+                AssistantBlock::Thinking { .. } | AssistantBlock::Tool(_) => Flow::Block,
+            };
+            blocks.push((flow, el));
         }
         // `AssistantMessage.tsx:269-279`: the hard hit's panel, then the
         // high-demand banner, under the blocks.
         if let Some(hit) = &m.rate_limit_hit {
-            body = body.child(self.rate_limit_hit_panel(&m.uuid, hit, cx));
+            let el = self.rate_limit_hit_panel(&m.uuid, hit, cx);
+            blocks.push((Flow::Panel, el.into_any_element()));
         }
         if m.opus_high_demand {
-            body = body.child(self.opus_high_demand_panel(&m.uuid));
+            let el = self.opus_high_demand_panel(&m.uuid);
+            blocks.push((Flow::Panel, el.into_any_element()));
+        }
+        // The header's `mb-1` and the column's `space-y-1`; a trailing
+        // block's margin leaves the column into the rows' gaps (at least
+        // 8px, the row's own `py`), where it takes no room.
+        let kinds: Vec<Flow> = blocks.iter().map(|(k, _)| *k).collect();
+        let (gaps, _) = block_flow::gaps(&kinds, 4., 4.);
+        body = body.mt(px(gaps.first().copied().unwrap_or(4.)));
+        for (i, (_, el)) in blocks.into_iter().enumerate() {
+            if i > 0 {
+                body = body.child(
+                    div()
+                        .debug_selector(move || format!("reply-gap:{i}"))
+                        .flex_none()
+                        .h(px(gaps[i])),
+                );
+            }
+            body = body.child(el);
         }
         div()
             .debug_selector(|| "assistant-message".into())
@@ -3678,6 +3705,7 @@ impl TranscriptView {
                                         d.child(
                                             text_px(div(), 10., 14.)
                                                 .id(toggle_id.clone())
+                                                .debug_selector(|| "compact-summary-toggle".into())
                                                 // SystemPill.tsx:396-404 (the
                                                 // ▸ / ▾ is `expanded`'s).
                                                 .pressable(
@@ -3697,7 +3725,6 @@ impl TranscriptView {
                                                 .bg(h(c.panel_2))
                                                 .px(px(6.))
                                                 .py(px(2.))
-                                                .cursor_pointer()
                                                 .child(toggle_label)
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.toggle(key.clone(), cx)
@@ -3898,6 +3925,7 @@ impl TranscriptView {
                     .child(
                         div()
                             .id(toggle_id)
+                            .debug_selector(|| "reminder-toggle".into())
                             // SystemPill.tsx:277-288: named by its text, its
                             // `title` the description, `aria-expanded`.
                             .pressable(
@@ -3921,7 +3949,6 @@ impl TranscriptView {
                             .px(px(4.))
                             .py(px(2.))
                             .rounded(px(4.))
-                            .cursor_pointer()
                             .hover(|s| s.bg(a(c.panel_2, 40.)))
                             .children(icon("Bell", 12., h(c.muted)))
                             .child(div().opacity(0.9).child("System reminder"))
@@ -4017,6 +4044,7 @@ impl TranscriptView {
                     .child(
                         div()
                             .id(toggle_id)
+                            .debug_selector(|| "hook-failure-toggle".into())
                             .flex()
                             .items_center()
                             .gap(px(8.))
@@ -4030,7 +4058,6 @@ impl TranscriptView {
                                     "Show all of the hook output"
                                 })
                                 .disclosure(*expanded)
-                                .cursor_pointer()
                                 .hover(|s| s.bg(a(step("red-500"), 10.)))
                             })
                             .children(icon("AlertCircle", 12., h(step("red-400"))))
@@ -4349,9 +4376,9 @@ fn thinking(
     let id = SharedString::from(format!("thinking-{key}"));
     let body_key = format!("{key}/body");
     let redacted = label.starts_with("Redacted");
+    // `my-2`: its column puts the collapsed margins (U21p11j).
     div()
         .debug_selector(|| "thinking-card".into())
-        .my(px(8.))
         .rounded(px(8.))
         .border_1()
         .border_color(h(c.border))
@@ -4365,13 +4392,14 @@ fn thinking(
                 // native one also says whether it is open.
                 .pressable(AxRole::Button, label, c.accent)
                 .disclosure(open)
+                .debug_selector(|| "thinking-toggle".into())
+                // `px-3 py-1.5 text-xs`: 28px under the border.
                 .flex()
                 .items_center()
                 .gap(px(8.))
                 .px(px(12.))
-                .py(px(8.))
+                .py(px(6.))
                 .text_color(h(c.muted))
-                .cursor_pointer()
                 .children(icon(
                     if open { "ChevronDown" } else { "ChevronRight" },
                     14.,
@@ -4518,7 +4546,6 @@ impl Render for TranscriptView {
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(h(step("white")))
                                 .hover(|s| s.opacity(0.9))
-                                .cursor_pointer()
                                 .map(|d| {
                                     if pending_ask {
                                         let dot =

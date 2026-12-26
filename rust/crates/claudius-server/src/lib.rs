@@ -85,6 +85,11 @@ pub struct AppState {
     /// The static UI (N05): pages and assets come from it instead of the
     /// Next proxy ([`pages`], [`static_ui`]). `None` (the default) proxies.
     pub ui: Option<Arc<static_ui::StaticUi>>,
+    /// What answers `/release-notes.json` when no static UI and no Next
+    /// serve it ([`pages`], U14e3): the copy built into the binary
+    /// ([`static_ui::bundled_release_notes`]) by default, `None` (a 404)
+    /// when the build had none.
+    pub release_notes: Option<Arc<static_ui::StaticUi>>,
 }
 
 impl AppState {
@@ -103,6 +108,7 @@ impl AppState {
             profile_info,
             access_token: None,
             ui: None,
+            release_notes: static_ui::bundled_release_notes_ui(),
         }
     }
 
@@ -115,6 +121,13 @@ impl AppState {
     /// Serve pages from a static UI ([`static_ui`]); `None` keeps the proxy.
     pub fn with_ui(mut self, ui: Option<static_ui::StaticUi>) -> AppState {
         self.ui = ui.map(Arc::new);
+        self
+    }
+
+    /// Answer `/release-notes.json` with `notes` instead of the built-in
+    /// copy when no UI and no Next serve it; `None` answers the 404.
+    pub fn with_release_notes(mut self, notes: Option<bytes::Bytes>) -> AppState {
+        self.release_notes = notes.map(|data| Arc::new(static_ui::release_notes_ui(data, None)));
         self
     }
 }

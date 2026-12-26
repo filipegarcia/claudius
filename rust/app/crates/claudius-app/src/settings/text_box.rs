@@ -12,10 +12,16 @@
 //! Headless Chromium over the TS's markup and the compiled globals.css
 //! (`rust/scripts/settings-inputs-chromium.test.mjs`) gives each height
 //! below.
+//!
+//! The box model is the app's shared one (U21p13n2): each look is a
+//! [`claudius_gpui_theme::text_box::TextBox`] preset with this page's
+//! padding, and [`TextBox::input`] / [`TextBox::input_or_disabled`] draw it
+//! through that type's `framed` / `framed_or_disabled`. What is the page's
+//! own is the presets and the fill (`--panel` or `--panel-2`).
 
-use claudius_gpui_theme::fonts;
+use claudius_gpui_theme::text_box::TextBox as Shared;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::{Entity, Hsla, Styled, px};
+use gpui_kit::{Entity, Hsla};
 
 use crate::ui::Colors;
 
@@ -41,59 +47,50 @@ impl TextBox {
     /// `px-2 py-1.5 font-mono text-xs`: 30 px. Model & UI, Memory and
     /// Worktree's fields (page.tsx:617-785), "Other"'s number and text rows
     /// (:1702, :1717) and the catalog's text and number fields (:1866).
-    pub const MONO_XS: TextBox = TextBox {
-        mono: true,
-        size: 12.,
-        line: 16.,
-        pad_x: 8.,
-        pad_y: 6.,
-        on_panel: false,
-    };
+    pub const MONO_XS: TextBox = TextBox::of(Shared::XS.mono().pad(8., 6.));
     /// `px-2 py-1 font-mono text-[11px]`: 26.5 px. The Environment boxes
     /// (page.tsx:1024-1051), "Other"'s add row (:1805), the model picker's
     /// ids (:2098), the pricing rates' models (:2282) and the auto-compact
     /// field (:2417, :2510-2517, :2593).
-    pub const MONO_11: TextBox = TextBox {
-        mono: true,
-        size: 11.,
-        line: 16.5,
-        pad_x: 8.,
-        pad_y: 4.,
-        on_panel: false,
-    };
+    pub const MONO_11: TextBox = TextBox::of(Shared::PX11.mono().pad(8., 4.));
     /// `px-2 py-1 text-[11px]`: 26.5 px. The model picker's labels
     /// (page.tsx:2105).
-    pub const SANS_11: TextBox = TextBox {
-        mono: false,
-        ..TextBox::MONO_11
-    };
+    pub const SANS_11: TextBox = TextBox::of(Shared::PX11.pad(8., 4.));
     /// `px-1.5 py-1 font-mono text-[10px]`: 25 px. The pricing multiplier
     /// and the rates' prices (page.tsx:2192, :2245).
-    pub const MONO_10: TextBox = TextBox {
-        mono: true,
-        size: 10.,
-        line: 15.,
-        pad_x: 6.,
-        pad_y: 4.,
-        on_panel: false,
-    };
+    pub const MONO_10: TextBox = TextBox::of(Shared::PX10.mono().pad(6., 4.));
     /// `px-2 py-1 font-mono text-xs`: 26 px. The custom thresholds
     /// (RateLimitWarningSection.tsx:94, ContextWarningSection.tsx:88).
-    pub const MONO_XS_TIGHT: TextBox = TextBox {
-        mono: true,
-        size: 12.,
-        line: 16.,
-        pad_x: 8.,
-        pad_y: 4.,
-        on_panel: false,
-    };
+    pub const MONO_XS_TIGHT: TextBox = TextBox::of(Shared::XS.mono().pad(8., 4.));
     /// `px-2 py-1 text-xs`: 26 px. The import's rename box
     /// (ImportHealDialog.tsx:282), and the header's search box with its own
     /// `pl-8 pr-7` (page.tsx:301, U21p13o).
-    pub const SANS_XS_TIGHT: TextBox = TextBox {
-        mono: false,
-        ..TextBox::MONO_XS_TIGHT
-    };
+    pub const SANS_XS_TIGHT: TextBox = TextBox::of(Shared::XS.pad(8., 4.));
+
+    /// The page's look of a shared box, on `bg-[var(--panel-2)]`.
+    const fn of(b: Shared) -> TextBox {
+        TextBox {
+            mono: b.mono,
+            size: b.size,
+            line: b.line,
+            pad_x: b.pad_x,
+            pad_y: b.pad_y,
+            on_panel: false,
+        }
+    }
+
+    /// The shared box this look is: its face, size, line and padding, and
+    /// `rounded-md`.
+    pub const fn shared(self) -> Shared {
+        Shared {
+            mono: self.mono,
+            size: self.size,
+            line: self.line,
+            pad_x: self.pad_x,
+            pad_y: self.pad_y,
+            radius: RADIUS,
+        }
+    }
 
     /// The same box on `bg-[var(--panel)]`.
     pub const fn panel(self) -> TextBox {
@@ -105,42 +102,22 @@ impl TextBox {
 
     /// The border box's height: border, padding and line.
     pub fn height(self) -> f32 {
-        2. * BORDER + 2. * self.pad_y + self.line
+        self.shared().height()
     }
 
-    /// `state`'s `Input` as this box. Its line is GPUI's, rounded to a whole
-    /// pixel (`TextStyle::line_height_in_pixels`): 16.5 px draws as 17,
-    /// centred in the box's 16.5, so the text sits a quarter pixel higher
-    /// than Chromium's.
+    /// `state`'s `Input` as this box ([`Shared::framed`]). Its line is
+    /// GPUI's, rounded to a whole pixel (`TextStyle::line_height_in_pixels`):
+    /// 16.5 px draws as 17, centred in the box's 16.5, so the text sits a
+    /// quarter pixel higher than Chromium's.
     pub fn input(self, state: &Entity<InputState>, c: &Colors) -> Input {
-        // `Input::h` is the multi-line height: a single-line box takes its
-        // height from the style, as the size's `input_h` does.
-        let input = Styled::h(Input::new(state), px(self.height()))
-            .px(px(self.pad_x))
-            .py(px(self.pad_y))
-            .text_size(px(self.size))
-            .line_height(px(self.line))
-            .rounded(px(RADIUS))
-            .border_color(c.border)
-            .bg(self.surface(c));
-        if self.mono {
-            input.font_family(fonts::MONO)
-        } else {
-            input
-        }
+        self.shared()
+            .framed(Input::new(state), c.border, self.surface(c))
     }
 
     /// [`Self::input`] as `disabled={disabled}` with `disabled:opacity-*`
-    /// (`opacity`, T07b2d6h). Disabled, the `Input` takes its own flag: no
-    /// typing, no paste, no Enter, no mouse press (it sets the state's flag
-    /// from it on every draw, so `InputState::set_disabled` alone doesn't
-    /// hold). It stays a Tab stop (T07b2d6f), and its editor's AccessKit
-    /// node isn't marked disabled. The box dims as a whole: its surface
-    /// and border at `opacity`, and its text, which the `Input` already
-    /// draws at half its alpha, made up to `opacity`. (GPUI has no group
-    /// opacity: each part is drawn at `opacity` over what is under it, as a
-    /// dimmed `div().opacity(..)` button's are. The placeholder stays the
-    /// `Input`'s muted colour at half, U43a2.)
+    /// (`opacity`, T07b2d6h), [`Shared::framed_or_disabled`]: no typing,
+    /// paste, Enter or press; still a Tab stop (T07b2d6f); the fill, the
+    /// border and the text at `opacity`.
     pub fn input_or_disabled(
         self,
         state: &Entity<InputState>,
@@ -148,14 +125,14 @@ impl TextBox {
         disabled: bool,
         opacity: f32,
     ) -> Input {
-        let input = self.input(state, c).disabled(disabled);
-        if !disabled {
-            return input;
-        }
-        input
-            .bg(self.surface(c).opacity(opacity))
-            .border_color(c.border.opacity(opacity))
-            .text_color(c.foreground.opacity(opacity / DISABLED_TEXT))
+        self.shared().framed_or_disabled(
+            Input::new(state),
+            c.border,
+            self.surface(c),
+            c.foreground,
+            disabled,
+            opacity,
+        )
     }
 
     /// `bg-[var(--panel)]` or `bg-[var(--panel-2)]`.
@@ -164,12 +141,6 @@ impl TextBox {
     }
 }
 
-/// How much of its text colour's alpha gpui-base's input keeps while
-/// disabled (`base/element.rs`: `color.opacity(0.5)`).
-const DISABLED_TEXT: f32 = 0.5;
-
-/// `border`: 1 px.
-const BORDER: f32 = 1.;
 /// `rounded-md`: 6 px.
 const RADIUS: f32 = 6.;
 
@@ -189,5 +160,25 @@ mod tests {
         assert_eq!(TextBox::SANS_XS_TIGHT.height(), 26.);
         const { assert!(!TextBox::SANS_11.mono && !TextBox::SANS_XS_TIGHT.mono) };
         assert!(TextBox::MONO_11.panel().on_panel);
+    }
+
+    /// U21p13n2: each look is the app's shared box (the same model the
+    /// other pages' boxes are drawn through), with this page's padding and
+    /// `rounded-md`; its fill stays the page's.
+    #[test]
+    fn each_look_is_a_shared_box() {
+        let looks = [
+            (TextBox::MONO_XS, Shared::XS.mono().pad(8., 6.)),
+            (TextBox::MONO_11, Shared::PX11.mono().pad(8., 4.)),
+            (TextBox::SANS_11, Shared::PX11.pad(8., 4.)),
+            (TextBox::MONO_10, Shared::PX10.mono().pad(6., 4.)),
+            (TextBox::MONO_XS_TIGHT, Shared::XS.mono().pad(8., 4.)),
+            (TextBox::SANS_XS_TIGHT, Shared::XS.pad(8., 4.)),
+        ];
+        for (look, shared) in looks {
+            assert_eq!(look.shared(), shared.radius(6.), "{look:?}");
+            assert_eq!(look.panel().shared(), look.shared(), "{look:?}");
+            assert_eq!(look.height(), shared.height(), "{look:?}");
+        }
     }
 }

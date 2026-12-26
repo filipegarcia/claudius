@@ -41,7 +41,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-pub use claudius_a11y::block::{A11yNode, Kind, Plan, code_name, encode};
+pub use claudius_a11y::block::{A11yNode, Kind, Level, Plan, code_name, encode};
 use markdown::ParseOptions;
 use markdown::mdast::Node as Md;
 
@@ -133,8 +133,7 @@ pub struct Split {
     pub closed: usize,
     /// Where the open part starts, a line start: the text from here on,
     /// grown or not, parses alone (after `path`'s opening lines) to the
-    /// nodes from `nodes[closed]` on (merged into `path`'s frames); but
-    /// not once it has a `|` if the path is stale ([`Path`], [`split_open`]).
+    /// nodes from `nodes[closed]` on (merged into `path`'s frames).
     pub open: usize,
     /// The text has to be parsed whole when it grows: it has a link or
     /// footnote definition, or a top-level node whose place counts its
@@ -149,6 +148,14 @@ pub struct Split {
     /// The containers the open part starts inside of (U22f2b), with their
     /// closed children's nodes: the next [`split_open`]'s.
     pub path: Path,
+    /// U22f2d: for a text that grew inside the containers of the path it
+    /// was split with ([`split_open`]), the change to the last split's
+    /// plan from its top container on ([`Plan::splice`] at that container,
+    /// the last split's `closed`): each container keeps its closed children
+    /// (the frames', which the plan has, not copied or encoded again) and
+    /// takes what follows them. `nodes` then leaves that container out
+    /// (`closed` counts it). `None`: `nodes` are all of them.
+    pub splice: Option<Vec<Level>>,
 }
 
 /// [`blocks`] of `text`, with its open part (U22f2).
@@ -167,14 +174,15 @@ pub fn split_linked(text: &str, math: bool, links: Option<&InlineLinkBase>) -> S
 /// the last split's [`Split::open`] on and `path` its [`Split::path`]. The
 /// tail is parsed after the lines that open `path`'s containers, and its
 /// tree merged into them: the nodes are those of the text from the last
-/// split's `closed` top-level node on, as a whole build makes them. `open`
-/// is relative to `tail`. With no path, [`split_linked`] of `tail`.
+/// split's `closed` top-level node on, as a whole build makes them, the
+/// first one (the path's top container) as a [`Split::splice`] of the last
+/// split's (U22f2d). `open` is relative to `tail`. With no path,
+/// [`split_linked`] of `tail`.
 ///
 /// `whole`, with no nodes, when the tail doesn't parse alone as it does
-/// after the text before it: the tree doesn't fit the path's frames, or
-/// the path is [`stale`](Path) and the tail has a `|`.
+/// after the text before it: the tree doesn't fit the path's frames.
 pub fn split_open(tail: &str, path: Path, math: bool, links: Option<&InlineLinkBase>) -> Split {
-    let Path { frames, stale } = path;
+    let Path { mut frames } = path;
     let cx = Cx {
         source: tail,
         math,
@@ -190,21 +198,8 @@ pub fn split_open(tail: &str, path: Path, math: bool, links: Option<&InlineLinkB
             open: 0,
             whole: false,
             parsed,
-            // A fence's lines never start a table.
-            path: Path {
-                frames: Vec::new(),
-                stale,
-            },
-        };
-    }
-    if stale && tail.contains('|') {
-        return Split {
-            nodes: Vec::new(),
-            closed: 0,
-            open: 0,
-            whole: true,
-            parsed: 0,
             path: Path::default(),
+            splice: None,
         };
     }
     let lines = Path::opening_lines(&frames);
@@ -221,6 +216,7 @@ pub fn split_open(tail: &str, path: Path, math: bool, links: Option<&InlineLinkB
         whole: true,
         parsed: source.len(),
         path: Path::default(),
+        splice: None,
     };
     // markdown-rs 1.0.0 panics on some texts (a list item opening a fence,
     // then a line of another kind of list item: `1. ```diff\n- a`): taken
@@ -239,19 +235,23 @@ pub fn split_open(tail: &str, path: Path, math: bool, links: Option<&InlineLinkB
     };
     definitions(&tree, &mut cx.defs);
     let blocks = &root.children;
-    // Each top-level block's nodes, the first one merged into the frames.
+    // Each top-level block's nodes, the first one merged into the frames:
+    // as a splice of the last split's plan (U22f2d), so not in `nodes`.
     let mut nodes = Vec::new();
     let mut ends = Vec::with_capacity(blocks.len());
+    let mut splice = None;
     for (n, b) in blocks.iter().enumerate() {
         if n == 0 && !frames.is_empty() {
-            match spine(&frames, b, &cx) {
-                Some(node) => nodes.push(node),
-                None => return all_open(Vec::new()),
+            let mut levels = Vec::with_capacity(frames.len());
+            if splice_spine(&frames, b, &cx, &mut levels).is_none() {
+                return all_open(Vec::new());
             }
+            mark_drawn(&mut frames, b);
+            splice = Some(levels);
         } else {
             block(b, &cx, &mut nodes);
         }
-        ends.push(nodes.len());
+        ends.push(nodes.len() + usize::from(splice.is_some()));
     }
     let whole = has_definition(&tree)
         || nodes.iter().any(|n| {
@@ -279,93 +279,22 @@ pub fn split_open(tail: &str, path: Path, math: bool, links: Option<&InlineLinkB
         })
     } else if let [only] = blocks.as_slice() {
         // The frames' container is all the tree: further inside it, maybe.
-        advance(&frames, only, &nodes[0], &t).map(|(frames, at)| (0, at, frames))
+        advance(&mut frames, only, &t).map(|(frames, at)| (0, at, frames))
     } else {
         // It is open with the blocks after it (a list a line may still
         // join): where it was.
         None
     };
-    // Past a line that may leave the table construct's state stale, only
-    // while what is open has no `|` ([`Path`]); else where it was, which
-    // still parses alone.
-    let moved = moved.and_then(|(closed, at, frames)| {
-        let stale = stale || stale_table(blocks, &source, plen, at);
-        (!stale || !source[at..].contains('|')).then_some((closed, at, frames, stale))
-    });
-    let (closed, at, frames, stale) = moved.unwrap_or((0, plen, frames, stale));
+    let (closed, at, frames) = moved.unwrap_or((0, plen, frames));
     Split {
         nodes,
         closed,
         open: at.saturating_sub(plen),
         whole,
         parsed: source.len(),
-        path: Path { frames, stale },
+        path: Path { frames },
+        splice,
     }
-}
-
-/// Whether a line of `text` from `from` to `to` (a line start) may leave
-/// markdown-rs's table construct with `seen` set ([`Path`]): one the
-/// construct may take for a head row (a paragraph's or a heading's), that
-/// ends in `|` and has a line after it that may be lazy (inside a quote or
-/// an item) or open a container (the last line of a top-level block right
-/// before a list or a quote, `pierced` that one's line). More lines than
-/// do: a line that the next one continues resets it, and so does the next
-/// row the construct reads.
-fn stale_table(blocks: &[Md], text: &str, from: usize, to: usize) -> bool {
-    fn piped(
-        node: &Md,
-        inside: bool,
-        pierced: Option<usize>,
-        text: &str,
-        from: usize,
-        to: usize,
-    ) -> bool {
-        match node {
-            Md::Paragraph(_) | Md::Heading(_) => {
-                let Some(p) = node.position() else {
-                    return true;
-                };
-                let bytes = text.as_bytes();
-                let mut s = p.start.offset;
-                loop {
-                    let e = bytes[s..]
-                        .iter()
-                        .position(|&b| matches!(b, b'\n' | b'\r'))
-                        .map_or(bytes.len(), |i| s + i);
-                    let last = e >= p.end.offset;
-                    let line = &bytes[s..e.min(p.end.offset)];
-                    let pipe = line.iter().rev().find(|&&b| !matches!(b, b' ' | b'\t'));
-                    let next = e + 1 + usize::from(bytes.get(e..e + 2) == Some(b"\r\n"));
-                    if pipe == Some(&b'|')
-                        && s >= from
-                        && e < to
-                        && (inside || (last && pierced == Some(next)))
-                    {
-                        return true;
-                    }
-                    if last {
-                        return false;
-                    }
-                    s = next;
-                }
-            }
-            _ => node.children().is_some_and(|c| {
-                let inside = inside || matches!(node, Md::Blockquote(_) | Md::ListItem(_));
-                c.iter().any(|c| piped(c, inside, None, text, from, to))
-            }),
-        }
-    }
-    blocks.iter().enumerate().any(|(n, b)| {
-        let pierced = match blocks.get(n + 1) {
-            Some(c @ (Md::Blockquote(_) | Md::List(_))) => {
-                c.position().map(|p| line_start(text, p.start.offset))
-            }
-            _ => None,
-        };
-        b.position()
-            .is_none_or(|p| p.end.offset >= from && p.start.offset < to)
-            && piped(b, false, pierced, text, from, to)
-    })
 }
 
 /// The open part of a text whose top-level blocks are `blocks`: its first
@@ -617,21 +546,13 @@ fn blank_before(text: &str, at: usize) -> bool {
 /// items keep their paragraphs), so a list frame keeps its closed items
 /// drawn both ways, and what decides it.
 ///
-/// One thing reaches past a closed block in markdown-rs, at the top level
-/// too: its table construct counts a row's cells in scratch state that a
-/// head row ending in `|` leaves set when the next line is lazy or opens a
-/// container (`gfm_table.rs`, `head_delimiter_start` resets the count but
-/// not `seen`). The next head row that starts with `|` then counts a cell
-/// too many and is no table (`> x |\n\n| a |\n|-` is a quote and a
-/// paragraph; `| a |\n|-` alone a table; micromark, the TS's parser, keeps
-/// no such state and makes both tables). So a path past such a line is
-/// `stale` ([`stale_table`]): its open part is parsed alone only while it
-/// has no `|`, and the text whole after.
+/// markdown-rs carries no state past a closed block but the parser's. Its
+/// table construct did (`seen` left set by a head row that ends in `|`
+/// when the next line is lazy or opens a container): fixed in the vendored
+/// copy (U22f2e, `rust/app/vendor/README.md`), on which this relies.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Path {
     frames: Vec<Frame>,
-    /// The closed text may have left the table construct's `seen` set.
-    stale: bool,
 }
 
 impl Path {
@@ -695,6 +616,10 @@ enum FrameKind {
         /// The closed items as a tight list draws them (left empty once
         /// `fixed`: never drawn then).
         tight: Vec<A11yNode>,
+        /// How the split's nodes draw the list: loose or not (U22f2d: a
+        /// splice keeps its closed items as the plan has them, so only
+        /// while the next split draws it the same).
+        drawn: bool,
     },
     /// A list's last item, which the open part is inside of.
     Item {
@@ -741,6 +666,7 @@ fn spine(frames: &[Frame], node: &Md, cx: &Cx) -> Option<A11yNode> {
                 start,
                 fixed,
                 tight,
+                ..
             },
             Md::List(l),
         ) if l.ordered == *ordered => {
@@ -767,6 +693,128 @@ fn spine(frames: &[Frame], node: &Md, cx: &Cx) -> Option<A11yNode> {
     }
 }
 
+/// U22f2d: [`spine`] as a change to the last split's plan, which drew the
+/// frames' containers with their closed children: one [`Level`] per
+/// container from `frames[0]`'s down, keeping those children (not copied
+/// or encoded again) and holding what follows them (after the next
+/// container, but on the last level). A list the plan drew loose and the
+/// tree now draws tight, or the other way, is the last level, keeping none
+/// of its items. `None` where [`spine`] is.
+fn splice_spine(frames: &[Frame], node: &Md, cx: &Cx, levels: &mut Vec<Level>) -> Option<()> {
+    let (frame, deeper) = frames.split_first()?;
+    let at = levels.len();
+    let keep = |f: &Frame| Level {
+        keep: f.closed.len(),
+        after: Vec::new(),
+    };
+    match (&frame.kind, node) {
+        (FrameKind::Quote, Md::Blockquote(q)) => {
+            levels.push(keep(frame));
+            splice_rest(deeper, &q.children, None, cx, levels, at)
+        }
+        (
+            FrameKind::List {
+                ordered,
+                start,
+                fixed,
+                drawn,
+                ..
+            },
+            Md::List(l),
+        ) if l.ordered == *ordered => {
+            let (item_frame, below) = item_frame(deeper)?;
+            let loose = *fixed || item_frame.is_some_and(Frame::spread) || list_loose(l);
+            if loose != *drawn {
+                let list = spine(frames, node, cx)?;
+                levels.push(Level {
+                    keep: 0,
+                    after: list.children,
+                });
+                return Some(());
+            }
+            levels.push(keep(frame));
+            let mut rest = l.children.as_slice();
+            let mut n = frame.closed.len();
+            if let Some(item_frame) = item_frame {
+                // [`merged_item`]'s.
+                let (Md::ListItem(i), others) = rest.split_first()? else {
+                    return None;
+                };
+                if i.checked.is_some() {
+                    return None;
+                }
+                levels.push(keep(item_frame));
+                splice_rest(below, &i.children, Some(loose), cx, levels, at + 1)?;
+                rest = others;
+                n += 1;
+            }
+            for c in rest {
+                let mark = marker(*ordered, start + n as u32);
+                levels[at].after.push(item(c, mark, loose, cx));
+                n += 1;
+            }
+            Some(())
+        }
+        _ => None,
+    }
+}
+
+/// [`render`] for [`splice_spine`]: a container's children `blocks`, the
+/// first into `frames` (further levels) when there are any, the others
+/// pushed to level `at`'s `after`.
+fn splice_rest(
+    frames: &[Frame],
+    blocks: &[Md],
+    loose: Option<bool>,
+    cx: &Cx,
+    levels: &mut Vec<Level>,
+    at: usize,
+) -> Option<()> {
+    let rest = if frames.is_empty() {
+        blocks
+    } else {
+        let (first, rest) = blocks.split_first()?;
+        splice_spine(frames, first, cx, levels)?;
+        rest
+    };
+    let mut after = Vec::new();
+    for b in rest {
+        match loose {
+            Some(loose) => item_child(b, loose, cx, &mut after),
+            None => block(b, cx, &mut after),
+        }
+    }
+    levels[at].after.extend(after);
+    Some(())
+}
+
+/// Sets each list frame's `drawn` to how this split draws its list
+/// (U22f2d), down the tree as [`spine`] merges it.
+fn mark_drawn(frames: &mut [Frame], node: &Md) {
+    let Some((frame, deeper)) = frames.split_first_mut() else {
+        return;
+    };
+    match (&mut frame.kind, node) {
+        (FrameKind::Quote, Md::Blockquote(q)) => {
+            if let Some(first) = q.children.first() {
+                mark_drawn(deeper, first);
+            }
+        }
+        (FrameKind::List { fixed, drawn, .. }, Md::List(l)) => {
+            let spread = deeper.first().is_some_and(Frame::spread);
+            *drawn = *fixed || spread || list_loose(l);
+            if let Some((item, below)) = deeper.split_first_mut()
+                && matches!(item.kind, FrameKind::Item { .. })
+                && let Some(Md::ListItem(i)) = l.children.first()
+                && let Some(first) = i.children.first()
+            {
+                mark_drawn(below, first);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// A list frame's next frames, `deeper`, split into its last item's frame
 /// (when the open part is inside that item) and the ones below it. `None`
 /// when the next frame isn't an item's.
@@ -782,6 +830,34 @@ fn item_frame(deeper: &[Frame]) -> Option<(Option<&Frame>, &[Frame])> {
         )) => Some((Some(f), below)),
         Some(_) => None,
     }
+}
+
+/// [`item_frame`], to change them ([`advance`]).
+fn item_frame_mut(deeper: &mut [Frame]) -> Option<(Option<&mut Frame>, &mut [Frame])> {
+    match deeper
+        .first()
+        .map(|f| matches!(f.kind, FrameKind::Item { .. }))
+    {
+        None => Some((None, deeper)),
+        Some(true) => {
+            let (f, below) = deeper.split_first_mut()?;
+            Some((Some(f), below))
+        }
+        Some(false) => None,
+    }
+}
+
+/// `frame`, moved out (U22f2d: [`advance`] moves the frames it keeps into
+/// the next path rather than copying their closed children; what it leaves
+/// is never read again).
+fn take_frame(frame: &mut Frame) -> Frame {
+    std::mem::replace(
+        frame,
+        Frame {
+            kind: FrameKind::Quote,
+            closed: Vec::new(),
+        },
+    )
 }
 
 /// The item `node` (the tree's first item, which the opening lines made),
@@ -883,6 +959,7 @@ fn descend(node: &Md, t: &Tail) -> Option<(Vec<Frame>, usize)> {
                     start,
                     fixed,
                     tight,
+                    drawn: list_loose(l),
                 },
                 closed,
             };
@@ -978,7 +1055,12 @@ fn items_closed(items: &[Md], s: &str) -> (usize, bool) {
         let Some(p) = items[last - 1].position() else {
             return (0, false);
         };
-        (last - 1, blank_line_before(s, p.end.offset, at))
+        // The line before the last item's: the item before may take in its
+        // container marks (in a quote markdown-rs ends it past the blank
+        // line's `>`), so not from its end. A blank line inside that item
+        // (a quote's `>` in it) counts too: the caller then closes no more
+        // than it may (U22f2e's stress, `> - e\n> - f\n>\n> -`).
+        (last - 1, blank_line_before(s, p.start.offset, at))
     };
     // markdown-rs drops a byte order mark that starts the text it parses:
     // the open part can't start with one.
@@ -1149,34 +1231,30 @@ fn blank_line_before(text: &str, end: usize, open: usize) -> bool {
 }
 
 /// The next frames of a tail parsed after `frames`' opening lines
-/// (U22f2b), `node` being the tree's container for `frames[0]` and
-/// `rendered` its merged node, and where the open part starts in `t.s`: the
-/// frames kept, their closed children grown by the tree's that closed, and
-/// new ones where it now starts further in. `None` when it starts no
-/// further on than before.
-fn advance(
-    frames: &[Frame],
-    node: &Md,
-    rendered: &A11yNode,
-    t: &Tail,
-) -> Option<(Vec<Frame>, usize)> {
-    let (frame, deeper) = frames.split_first()?;
+/// (U22f2b), `node` being the tree's container for `frames[0]`, and where
+/// the open part starts in `t.s`: the frames kept, their closed children
+/// grown by the tree's that closed, and new ones where it now starts
+/// further in. `None` when it starts no further on than before, `frames`
+/// then as they were; else what they kept is moved out of them (U22f2d),
+/// once nothing can fail.
+fn advance(frames: &mut [Frame], node: &Md, t: &Tail) -> Option<(Vec<Frame>, usize)> {
+    let (frame, deeper) = frames.split_first_mut()?;
     match (&frame.kind, node) {
         (FrameKind::Quote, Md::Blockquote(q)) => {
-            advance_children(frame, deeper, &q.children, rendered, None, t)
+            advance_children(frame, deeper, &q.children, None, t)
         }
         (
-            FrameKind::List {
+            &FrameKind::List {
                 ordered,
                 start,
                 fixed,
-                tight,
+                ..
             },
             Md::List(l),
         ) => {
             let items = &l.children;
-            let (item_frame, below) = item_frame(deeper)?;
-            let loose = *fixed || item_frame.is_some_and(Frame::spread) || list_loose(l);
+            let (item_frame, below) = item_frame_mut(deeper)?;
+            let loose = fixed || item_frame.as_deref().is_some_and(Frame::spread) || list_loose(l);
             let done = frame.closed.len();
             let (f, gap) = items_closed(items, t.s);
             if f == 0 {
@@ -1189,26 +1267,18 @@ fn advance(
                         let Md::ListItem(i) = only else {
                             return None;
                         };
-                        let merged = rendered.children.get(done)?;
-                        let (kept, at) = advance_children(
-                            item_frame,
-                            below,
-                            &i.children,
-                            merged,
-                            Some(loose),
-                            t,
-                        )?;
-                        (kept, at)
+                        advance_children(item_frame, below, &i.children, Some(loose), t)?
                     }
-                    None => descend_item(only, marker(*ordered, start + done as u32), loose, t)?,
+                    None => descend_item(only, marker(ordered, start + done as u32), loose, t)?,
                 };
-                return Some((prepend(frame.clone(), below), at));
+                return Some((prepend(take_frame(frame), below), at));
             }
             // The items before the open part's (the last, or the last two)
             // closed: drawn both ways (the merged one too) unless that makes
             // the list loose for good (as in [`descend`]).
+            let item_frame = item_frame.as_deref();
             let spine_spread = item_frame.is_some_and(Frame::spread) || item_spread(&items[0]);
-            let fixed = *fixed
+            let fixed = fixed
                 || spine_spread
                 || items[1..f].iter().any(item_spread)
                 || if gap {
@@ -1219,36 +1289,52 @@ fn advance(
             if gap && !fixed {
                 return None;
             }
-            let mut closed = frame.closed.clone();
-            let mut tight = if fixed { Vec::new() } else { tight.clone() };
+            let (mut closed, mut tight) = (Vec::with_capacity(f), Vec::new());
             for (k, c) in items[..f].iter().enumerate() {
                 let n = start + (done + k) as u32;
                 let draw = |loose| match item_frame.filter(|_| k == 0) {
                     Some(item_frame) => merged_item(item_frame, below, c, loose, t.cx),
-                    None => Some(item(c, marker(*ordered, n), loose, t.cx)),
+                    None => Some(item(c, marker(ordered, n), loose, t.cx)),
                 };
                 closed.push(draw(true)?);
                 if !fixed {
                     tight.push(draw(false)?);
                 }
             }
-            let kept = Frame {
-                kind: FrameKind::List {
-                    ordered: *ordered,
-                    start: *start,
-                    fixed,
-                    tight,
-                },
-                closed,
-            };
             let open = &items[f];
-            let mark = marker(*ordered, start + (done + f) as u32);
+            let line = line_start(t.s, open.position()?.start.offset);
+            let mark = marker(ordered, start + (done + f) as u32);
             let found = (f + 1 == items.len())
                 .then(|| descend_item(open, mark, loose, t))
                 .flatten();
+            // The frame's closed items, and the ones that closed now.
+            let Frame {
+                kind,
+                closed: mut kept,
+            } = take_frame(frame);
+            kept.extend(closed);
+            let tight = match kind {
+                FrameKind::List {
+                    tight: mut before, ..
+                } if !fixed => {
+                    before.extend(tight);
+                    before
+                }
+                _ => Vec::new(),
+            };
+            let kept = Frame {
+                kind: FrameKind::List {
+                    ordered,
+                    start,
+                    fixed,
+                    tight,
+                    drawn: loose,
+                },
+                closed: kept,
+            };
             Some(match found {
                 Some((below, at)) => (prepend(kept, below), at),
-                None => (vec![kept], line_start(t.s, open.position()?.start.offset)),
+                None => (vec![kept], line),
             })
         }
         _ => None,
@@ -1256,19 +1342,16 @@ fn advance(
 }
 
 /// [`advance`] at a quote's or an item's children `ch` (`loose`: an item's,
-/// in a list that loose or not), `frame` being the container's and
-/// `rendered` its merged node.
+/// in a list that loose or not), `frame` being the container's.
 fn advance_children(
-    frame: &Frame,
-    deeper: &[Frame],
+    frame: &mut Frame,
+    deeper: &mut [Frame],
     ch: &[Md],
-    rendered: &A11yNode,
     loose: Option<bool>,
     t: &Tail,
 ) -> Option<(Vec<Frame>, usize)> {
     let item = loose.is_some();
     let f = open_child(ch, t.s, item);
-    let done = frame.closed.len();
     if f == 0 {
         // Further inside its one child, maybe.
         let [only] = ch else {
@@ -1277,18 +1360,18 @@ fn advance_children(
         let (below, at) = if deeper.is_empty() {
             descend(only, t)?
         } else {
-            advance(deeper, only, rendered.children.get(done)?, t)?
+            advance(deeper, only, t)?
         };
-        return Some((prepend(frame.clone(), below), at));
+        return Some((prepend(take_frame(frame), below), at));
     }
     if loose == Some(false) {
         return None;
     }
-    let mut closed = frame.closed.clone();
+    let mut closed = Vec::new();
     let mut rest = &ch[..f];
     if !deeper.is_empty() {
         // The child the frames below were for closed: its merged node.
-        closed.push(rendered.children.get(done)?.clone());
+        closed.push(spine(deeper, &ch[0], t.cx)?);
         rest = &rest[1..];
     }
     for c in rest {
@@ -1297,16 +1380,22 @@ fn advance_children(
             None => block(c, t.cx, &mut closed),
         }
     }
-    let kind = match &frame.kind {
+    let (below, at) = inside(ch, f, item, t)?;
+    // The frame's closed children, and the ones that closed now.
+    let Frame {
+        kind,
+        closed: mut kept,
+    } = take_frame(frame);
+    let kind = match kind {
         FrameKind::Item { size, opener, .. } => FrameKind::Item {
-            size: *size,
-            opener: opener.clone(),
+            size,
+            opener,
             spread: true,
         },
-        other => other.clone(),
+        other => other,
     };
-    let (below, at) = inside(ch, f, item, t)?;
-    Some((prepend(Frame { kind, closed }, below), at))
+    kept.extend(closed);
+    Some((prepend(Frame { kind, closed: kept }, below), at))
 }
 
 /// Whether `node` is or holds a link or footnote definition.

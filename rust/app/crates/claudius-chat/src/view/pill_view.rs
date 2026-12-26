@@ -206,7 +206,7 @@ impl TranscriptView {
     /// A "Slow your burn:" chip (`rounded border border-current/30
     /// bg-current/10 px-1.5 py-0.5 font-medium`): a `<button>`, or for the
     /// threshold a `<Link>` (SystemPill.tsx:719-745), named by its text,
-    /// its `title` the description.
+    /// its `title` the description. Only the link has the pointer.
     #[allow(clippy::too_many_arguments)]
     fn pill_chip(
         &mut self,
@@ -234,7 +234,9 @@ impl TranscriptView {
             .px(px(6.))
             .py(px(2.))
             .font_weight(FontWeight::MEDIUM)
-            .cursor_pointer()
+            // The `<Link>` shows the pointer, the `<button>`s the arrow
+            // (U21p11k).
+            .when(role == AxRole::Link, |d| d.cursor_pointer())
             .hover(move |s| s.bg(faded(fg, 20.)))
             .tooltip(super::tip(title.into()))
             .child(label)

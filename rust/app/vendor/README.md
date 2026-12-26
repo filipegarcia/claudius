@@ -407,6 +407,28 @@ link-definition texts (`[a]: b\n- \na\n=`: "Cannot push to non-parent",
 "mismatched (non-jsx): document / Paragraph"; about 5 in 1M generated texts)
 still panic, so I45's fallback stays.
 
+U22f2e: `src/construct/gfm_table.rs` `head_delimiter_start` refused a lazy
+or container-opening line after a head row (`lazy || pierce`) resetting the
+cell count but not `seen`, unlike the file's other refusals; a head row
+ending in `|` left it set, and the next head row starting with `|` counted
+a cell more and was no table (`> x |\n\n| a |\n|-` was a quote and a
+paragraph; micromark makes a table). The patch resets `seen` (and `size_b`)
+there, under a `Claudius U22f2e` comment. Upstream issue
+wooorm/markdown-rs#298 describes it (and the same leak ending an HTML
+`<script>` block at a blank line, `html_flow.rs` reading `seen`; raw HTML
+is off in the transcript); its reporter closed it on 2026-12-15 without a
+fix, and `main` (1506572, the 1.0.0 release) is unchanged.
+`markdown_panic.rs`'s `tables_after_a_row_ending_in_a_pipe_are_the_ts_pipeline_s`
+compares 13 handwritten texts and 2,000 generated ones of table and
+container pieces with the TS pipeline (the fixture's `tables`): the
+handwritten ones exactly (1.0.0 alone makes none of their tables), the
+generated ones but for markdown-rs's pinned differences elsewhere (1.0.0
+alone: 5 more, tables read as paragraphs); and
+`tables_after_a_row_ending_in_a_pipe_draw_and_read_as_tables` checks the
+transcript draws and reads them as tables. With it `claudius-chat`'s
+accessibility split no longer parses such a text whole (U22f2b's
+`Path::stale` is gone).
+
 ### Files
 
 - `markdown-1.0.0/`: the published crate's `src/`, `README.md`, `license` and
@@ -417,12 +439,15 @@ still panic, so I45's fallback stays.
   and it builds without warnings.
 - `markdown-1.0.0.patch`: the patch, pristine to vendored
   (`patch -p1 -d markdown-1.0.0 < markdown-1.0.0.patch` on a fresh copy of the
-  published crate).
+  published crate): `src/construct/gfm_table.rs` (U22f2e) and
+  `src/construct/list_item.rs` (I45a).
 
 ### Updating or dropping it
 
 Drop the `[patch.crates-io]` entry and this directory once a markdown-rs
-release has PR #267 (or another fix for #299): pin `crates/claudius-chat`'s
+release has PR #267 (or another fix for #299) and resets `seen` (#298;
+`tables_after_a_row_ending_in_a_pipe_are_the_ts_pipeline_s` fails without
+it, and so does `markdown_a11y.rs`'s split): pin `crates/claudius-chat`'s
 `markdown` to it (gpui-base asks for `1.0.0`, a caret requirement; check
 `cargo tree -i markdown` shows one copy) and run `cargo test -p
 claudius-chat --test markdown_panic` (the fixture is the TS's and stays;

@@ -595,60 +595,58 @@ fn ink_past_the_box_does_not_make_the_line_taller() {
     }
 }
 
-/// U05z7: a display block is its formula's box and the padding
-/// (`.katex-display`'s `0.25em`); ink past the box is drawn over the
-/// margins around it. The scroller (GPUI's scroll mask clips both axes)
-/// reaches over that ink, so none of it is cut off, while the block keeps
-/// its height.
+/// U05z7b: a display block is Chromium's line and the padding
+/// (`.katex-display`'s `0.25em`): `.katex-html` is a block, so its line is
+/// at least the struts on it and reaches past them where KaTeX's box does
+/// (`math_display_line` holds the line to headless Chromium's). Ink past
+/// the block is cut at its edge (`overflow-y: hidden`): the scroller is
+/// the block. Until U05z7b the block was the box and its padding, and the
+/// scroller reached over the ink (U05z7).
 #[test]
-fn a_display_block_is_its_box_and_its_ink_is_drawn_past_it() {
+fn a_display_block_is_chromiums_line_and_clips_its_ink() {
     let mut app = app();
-    // (tex, KaTeX's height and depth, the raster's), display style.
+    // (tex, the raster's height and depth in em, display style; Chromium's
+    // baseline from the line's top and the line in px).
     let cases = [
-        (r"\smash{x^2}", 0.0, 0.0, 0.8641, 0.0),
-        (r"\coloneqq", 0.4306, 0.0, 0.4653, 0.0),
-        (r"\mathop{\Huge x}", 1.0712, 0.0, 1.0712, 0.2856),
-        (r"\cancel{x}", 0.4306, 0.0, 0.6306, 0.2),
-        (r"\smash{\rule{0.5em}{2em}}", 0.0, 0.0, 2.0, 0.0),
-        (r"\smash[b]{\rule[-2em]{0.5em}{2em}}", 0.0, 0.0, 0.0, 2.0),
-        (r"\frac{a}{b}", 1.1076, 0.686, 1.1076, 0.686),
+        ("x=1", 0.6444, 0.0, 15., 21.3125),
+        (r"\smash{x^2}", 0.8641, 0.0, 15., 20.3125),
+        (r"\coloneqq", 0.4653, 0.0, 15., 20.3125),
+        (r"\mathop{\Huge x}", 1.0712, 0.2856, 35., 50.5625),
+        (r"\cancel{x}", 0.6306, 0.2, 15., 20.3125),
+        // Chromium's is 33 / 38.3125: KaTeX 0.16's `\smash` is a `.vlist`
+        // table, which grows to a rule's CSS height (not a glyph's).
+        (r"\smash{\rule{0.5em}{2em}}", 2.0, 0.0, 15., 20.3125),
+        (
+            r"\smash[b]{\rule[-2em]{0.5em}{2em}}",
+            0.0,
+            2.0,
+            15.,
+            20.3125,
+        ),
+        (r"\frac{a}{b}", 1.1076, 0.686, 18.765625, 30.375),
     ];
     let reply = cases
         .map(|c| format!("$$\n{}\n$$", c.0))
         .join("\n\nBetween the blocks.\n\n");
     let (_, cx) = open(&mut app, "q", &reply);
     let pad = 14. * 0.25;
-    for (tex, kh, kd, ih, id) in cases {
+    for (tex, ih, id, baseline, line) in cases {
         let block = at(cx, "math-block", tex).unwrap_or_else(|| panic!("{tex} is drawn"));
         let scroll = at(cx, "math-scroll", tex).expect("its scroller");
         let img = image(cx, tex);
-        let box_h = ((kh + kd) * EM).max(1.);
         near(
             block.size.height,
-            box_h + 2. * pad,
+            line + 2. * pad,
             &format!("{tex}'s block"),
         );
-        // The box's top is the block's less the padding.
-        let top = f32::from(block.origin.y) + pad;
-        near(
-            img.origin.y,
-            top - (ih - kh) * EM,
-            &format!("{tex}'s raster top"),
-        );
+        // The baseline is the line's, under the padding, and the raster's
+        // top is its ink above it.
+        let base = f32::from(block.origin.y) + pad + baseline;
+        near(img.origin.y, base - ih * EM, &format!("{tex}'s raster top"));
         near(img.size.height, (ih + id) * EM, &format!("{tex}'s raster"));
-        // The scroller holds the block and the raster, no more.
-        let y = |p: Pixels| f32::from(p);
-        near(
-            scroll.origin.y,
-            y(block.origin.y).min(y(img.origin.y)),
-            &format!("{tex}'s scroller top"),
-        );
-        near(
-            scroll.bottom(),
-            y(block.bottom()).max(y(img.bottom())),
-            &format!("{tex}'s scroller bottom"),
-        );
-        assert_eq!(scroll.size.width, block.size.width, "{tex}");
+        // The scroller is the block, so GPUI's scroll mask cuts the ink
+        // at the block's edge.
+        assert_eq!(scroll, block, "{tex}");
     }
 }
 

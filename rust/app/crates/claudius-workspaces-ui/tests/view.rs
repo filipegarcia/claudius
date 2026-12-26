@@ -1365,12 +1365,13 @@ fn the_mode_and_agent_selects_take_the_browsers_keys() {
     for i in 0..5 {
         assert!(ui.drawn(&format!("ws-form-mode-{i}")), "{i}");
     }
-    // As tall as the Model button beside it, and on its line.
+    // On the Model button's line, 2 px taller than it, as Chromium draws
+    // a `<select>` beside a `<button>` with its classes (U21p13n1).
     let trigger = ui.cx.debug_bounds("ws-form-mode").unwrap();
     let model = ui.cx.debug_bounds("ws-form-model").unwrap();
     assert_eq!(
         (trigger.top(), trigger.size.height),
-        (model.top(), model.size.height)
+        (model.top(), model.size.height + px(2.))
     );
     // Escape closes the list, not the form.
     ui.cx.simulate_keystrokes("escape");
@@ -1868,4 +1869,39 @@ fn the_sign_in_code_field_is_the_ts_s_box() {
     let mut ui = welcome(app, false);
     ui.click("welcome-login-btn");
     ui.assert_text_box("welcome-oauth-code", 34., 13., 7., 20.);
+}
+
+/// U21p13n1: the Permission mode and Agent selects are the TS's `px-2
+/// py-1.5 text-xs` `<select>`s (WorkspaceForm.tsx:535, :554) as headless
+/// Chromium draws them (`rust/scripts/text-inputs-chromium.test.mjs`):
+/// 32 px, the text 13 px in on Geist's 16 px `normal` line 8 px down; the
+/// mode on the Model button's line, the button 30 px. Not gpui-kit's
+/// default line (about 33 px, the text 8 px in) beside a 33.5 px button.
+#[test]
+fn the_mode_and_agent_selects_are_the_ts_s() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = form(app, FixtureWorkspacesData::demo(), None);
+    let model = ui.cx.debug_bounds("ws-form-model").unwrap();
+    for sel in ["ws-form-mode", "ws-form-agent"] {
+        let t = ui.cx.debug_bounds(sel).unwrap();
+        let text_sel: &'static str = Box::leak(format!("{sel}-text").into_boxed_str());
+        let text = ui.cx.debug_bounds(text_sel).unwrap();
+        let at = |v: gpui::Pixels| f32::from(v);
+        assert_eq!(
+            (
+                at(t.size.height),
+                at(text.left() - t.left()),
+                at(text.top() - t.top()),
+                at(text.size.height),
+            ),
+            (32., 13., 8., 16.),
+            "{sel}"
+        );
+    }
+    let mode = ui.cx.debug_bounds("ws-form-mode").unwrap();
+    assert_eq!(mode.top(), model.top(), "the mode is on the Model's line");
+    // The Model button is `px-2 py-1.5 font-mono text-xs`, 30 px on
+    // `text-xs`'s 16 px line (WorkspaceForm.tsx:512), not the page's.
+    assert_eq!(f32::from(model.size.height), 30.);
 }

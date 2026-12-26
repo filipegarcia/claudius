@@ -244,11 +244,13 @@ fn hover_explains_peer_message_and_open_link_navigates_to_transcript() {
     settle(cx);
     assert_eq!(src.requests().len(), 1, "cached lookup reused");
 
-    // Accessibility check on the `↗` open-sender link.
+    // Accessibility check on the `↗` open-sender button: a `<button>` named
+    // by its `aria-label` (PeerMessageHeader.tsx:145-153), not a link
+    // (T07b2d6g).
     let link_node = cx
         .update(|window, _| probe::find(window, "peer-open-peer-1"))
         .expect("peer-open a11y node");
-    assert_eq!(link_node.role(), Some(AxRole::Link));
+    assert_eq!(link_node.role(), Some(AxRole::Button));
     assert_eq!(link_node.name(), Some("Open afrexim-99's session"));
     assert!(link_node.focusable());
     assert!(link_node.clickable());
@@ -409,6 +411,8 @@ fn open_link_hidden_when_unlookupable_and_disabled_when_missing() {
     let node = cx2
         .update(|window, _| probe::find(window, "peer-open-peer-missing"))
         .expect("disabled peer-open node");
-    assert_eq!(node.role(), Some(AxRole::Link));
+    assert_eq!(node.role(), Some(AxRole::Button));
     assert!(node.disabled(), "missing sender disables ↗");
+    // A `<button disabled>`: nothing to focus or click (T07b2d6g).
+    assert!(!node.focusable() && !node.clickable());
 }

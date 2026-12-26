@@ -171,7 +171,8 @@ gpui-pre = { path = "vendor/gpui-pre-0.3.12" }
 # A run's triple-click unit set by its caller (U36c2y1, vendor/README.md).
 gpui-base = { path = "vendor/gpui-base-0.10.0" }
 # Lists after an item that ends in an unclosed fence parse (and no longer
-# panic), upstream PR wooorm/markdown-rs#267 (I45a, vendor/README.md); drop
-# it when a release has the fix.
+# panic), upstream PR wooorm/markdown-rs#267 (I45a), and a table after a row
+# ending in `|` and a lazy line is a table, issue #298 (U22f2e;
+# vendor/README.md); drop it when a release has both fixes.
 markdown = { path = "vendor/markdown-1.0.0" }
 ratex-layout = { path = "vendor/ratex-layout-0.1.16" }

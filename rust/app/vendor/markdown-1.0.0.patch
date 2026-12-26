@@ -1,3 +1,18 @@
+--- a/src/construct/gfm_table.rs
++++ b/src/construct/gfm_table.rs
+@@ -442,7 +442,12 @@
+     tokenizer.interrupt = false;
+ 
+     if tokenizer.lazy || tokenizer.pierce {
++        // Claudius U22f2e: reset `seen` too, as the other refusals do
++        // (issue wooorm/markdown-rs#298): a head row ending in `|` left it
++        // set, and the next head row starting with `|` counted a cell more.
++        tokenizer.tokenize_state.seen = false;
+         tokenizer.tokenize_state.size = 0;
++        tokenizer.tokenize_state.size_b = 0;
+         State::Nok
+     } else {
+         tokenizer.enter(Name::GfmTableDelimiterRow);
 --- a/src/construct/list_item.rs
 +++ b/src/construct/list_item.rs
 @@ -383,7 +383,21 @@

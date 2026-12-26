@@ -1224,10 +1224,15 @@ impl MemoryScreen {
                 .rounded(px(6.))
                 .border_color(h(c.border))
                 .bg(panel_2)
+                // `absolute left-2.5 top-1/2 -translate-y-1/2` on the box's
+                // wrapper: 10 px from the box's outer edge, 6 down. This box
+                // draws the border, and an absolute child's insets start
+                // inside it (U21p13n3).
                 .child(
                     div()
+                        .debug_selector(|| "memory-search-icon".into())
                         .absolute()
-                        .left(px(10.))
+                        .left(px(9.))
                         .top(px(5.))
                         .child(icon("Search", 14., muted)),
                 )
@@ -1246,7 +1251,10 @@ impl MemoryScreen {
                             // page.tsx:56-63: `aria-label`.
                             .pressable(Role::Button, "Clear search", c.accent)
                             .absolute()
-                            .right(px(6.))
+                            // `absolute right-1.5 top-1/2 -translate-y-1/2`: 6 px
+                            // from the box's outer edge, 3 down, inside its
+                            // 1 px border (U21p13n3).
+                            .right(px(5.))
                             .top(px(2.))
                             .flex()
                             .items_center()

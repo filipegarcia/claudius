@@ -51,7 +51,7 @@ use claudius_a11y::{
 };
 use claudius_dialog::{Ids as DialogIds, PageDialog, Spec as DialogSpec};
 use claudius_gpui_theme::clamp::clamped_text;
-use claudius_gpui_theme::text_box::TextBox;
+use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_select::{self as select, Answer, Ids, Look, PageSelect, Spec};
@@ -173,13 +173,23 @@ pub const SOURCE_TITLE: &str =
 /// The marketplace add form's `<select>`.
 pub const MARKET_KIND_SELECT: &str = "marketplace-kind";
 
-/// Its look: `px-1.5 py-1 text-xs`, as wide as its options
-/// (page.tsx:1210), as tall as the fields beside it.
+/// Its classes: `px-1.5 py-1 text-xs` (page.tsx:1386).
+const MARKET_BOX: TextBox = TextBox::XS.pad(6., 4.);
+
+/// The marketplace row's height: Chromium draws the select 28 px tall
+/// (2 px over an `<input>` with its classes, U21p13n1), and the row
+/// (`flex flex-wrap gap-1`, no `items-*`) stretches its fields and Add to
+/// it.
+const MARKET_ROW_HEIGHT: f32 = MARKET_BOX.select_height();
+
+/// Its look: `px-1.5 py-1 text-xs`, as wide as its options plus Chromium's
+/// 4 px before the text and the arrow's 16 (page.tsx:1386), as tall as
+/// Chromium draws it.
 const MARKET_SELECT: Look = Look {
     mono: false,
-    pad_x: 6.,
-    pad_y: 4.,
-    height: Some(26.),
+    pad_x: MARKET_BOX.pad_x,
+    pad_y: MARKET_BOX.pad_y,
+    height: Some(MARKET_ROW_HEIGHT),
     list_min_width: 72.,
     list_max_height: 280.,
     priority: select::DEFAULT_PRIORITY,
@@ -195,12 +205,18 @@ pub fn option_selector(plugin_id: &str, name: &str) -> String {
     format!("plugin-option-{name}-{plugin_id}")
 }
 
-/// The enum select's look: `w-40 px-1.5 py-1 text-[11px]` (page.tsx:986).
+/// The enum select's classes: `w-40 px-1.5 py-1 text-[11px]`
+/// (page.tsx:1099).
+const OPTION_BOX: TextBox = TextBox::PX11.pad(6., 4.);
+
+/// The enum select's look: Chromium draws it 26 px tall, its text on
+/// Geist's 14 px `normal` line (not the page's 16.5) and 11 px in
+/// (U21p13n1).
 const OPTION_SELECT: Look = Look {
     mono: false,
-    pad_x: 6.,
-    pad_y: 4.,
-    height: None,
+    pad_x: OPTION_BOX.pad_x,
+    pad_y: OPTION_BOX.pad_y,
+    height: Some(OPTION_BOX.select_height()),
     list_min_width: 160.,
     list_max_height: 280.,
     priority: select::DEFAULT_PRIORITY,
@@ -612,6 +628,8 @@ impl PluginsScreen {
             )
             .label("Marketplace source kind")
             .look(MARKET_SELECT)
+            .line_height(MARKET_BOX.select_line())
+            .text_inset(text_box::SELECT_INNER_X)
             .open(self.market_select_open)
         });
         select::sync(&mut self.market_select, spec, cx);
@@ -791,6 +809,8 @@ impl PluginsScreen {
             .keys(keys)
             .label(label)
             .look(OPTION_SELECT)
+            .line_height(OPTION_BOX.select_line())
+            .text_inset(text_box::SELECT_INNER_X)
             .open(self.select_open.as_ref() == Some(&key));
             let slot = self
                 .option_selects
@@ -2896,6 +2916,7 @@ impl PluginsScreen {
                 scroll::field(
                     field_box("marketplace-name-input", name, None, c)
                         .id("marketplace-name-input")
+                        .h(px(MARKET_ROW_HEIGHT))
                         .flex_none()
                         .w(px(112.))
                         .when(invalid, |d| d.role(Role::Group))
@@ -2907,14 +2928,18 @@ impl PluginsScreen {
                 // page.tsx:1215-1221: no name but its placeholder.
                 scroll::field(
                     field_box("marketplace-source-input", reference, None, c)
+                        .h(px(MARKET_ROW_HEIGHT))
                         .flex_1()
                         .min_w_0(),
                 ),
             )
             .child(
+                // `p-1` around its 12 px Plus: 20 px wide, stretched to the
+                // row's height.
                 accent_button("marketplace-add-button", can, c)
                     .justify_center()
-                    .size(px(26.))
+                    .w(px(20.))
+                    .h(px(MARKET_ROW_HEIGHT))
                     .tooltip(tooltip(marketplaces::ADD_TITLE))
                     .child(icon("Plus", 12., h(step("white"))))
                     // page.tsx:1222-1230: an icon button named by its

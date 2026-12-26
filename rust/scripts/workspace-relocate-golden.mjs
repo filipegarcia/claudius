@@ -621,7 +621,9 @@ const CORE = [
         // S7: a link, nothing in the way.
         T("/wsrel/side/old", S7),
         LN(`${PD("/wsrel/side/old")}/${S7}`, "$ROOT/outside"),
-        // S8: a FIFO in a merged directory.
+        // S8: a FIFO in a merged directory. What is copied before the FIFO
+        // follows the folder's listing order (APFS lists `pipe` first); the
+        // replay expects its own disk's order.
         T("/wsrel/side/old", S8),
         W(`${PD("/wsrel/side/old")}/${S8}/a.txt`, "a\n"),
         FIFO(`${PD("/wsrel/side/old")}/${S8}/pipe`),

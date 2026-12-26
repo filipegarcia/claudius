@@ -320,7 +320,6 @@ impl TranscriptView {
             .items_center()
             .justify_end()
             .gap(px(4.))
-            .cursor_pointer()
             .text_size(px(12.))
             .text_color(h(c.muted))
             .hover(|s| s.text_color(h(c.foreground)))
@@ -365,17 +364,24 @@ impl TranscriptView {
                 .text_color(h(c.muted))
                 .when(disabled, |d| d.opacity(0.4))
                 .when(!disabled, |d| {
-                    d.cursor_pointer()
-                        .hover(|s| s.bg(h(c.panel)).text_color(h(c.accent)))
+                    d.hover(|s| s.bg(h(c.panel)).text_color(h(c.accent)))
                 })
                 .children(lead)
-                // `disabled={opening || lookup.state === "missing"}`
-                // (PeerMessageHeader.tsx:149): no Tab stop meanwhile.
-                .clickable_or_disabled(disabled, AxRole::Link, aria_label, ring, move |e, w, cx| {
-                    if let Some(on) = &on {
-                        on(e, w, cx)
-                    }
-                })
+                // A `<button>` named by its `aria-label`, `disabled={opening
+                // || lookup.state === "missing"}` (PeerMessageHeader.tsx:
+                // 145-153): no Tab stop meanwhile. No `cursor-pointer`: the
+                // arrow, as the toggle beside it (U21p11k).
+                .clickable_or_disabled(
+                    disabled,
+                    AxRole::Button,
+                    aria_label,
+                    ring,
+                    move |e, w, cx| {
+                        if let Some(on) = &on {
+                            on(e, w, cx)
+                        }
+                    },
+                )
                 .when_some(open_focus, |d, f| d.track_focus(&f.tab_stop(!disabled)))
         });
 

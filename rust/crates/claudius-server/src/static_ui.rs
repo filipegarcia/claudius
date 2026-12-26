@@ -11,7 +11,11 @@
 //!   rust-embed recorded one, `If-None-Match` / `If-Modified-Since` → 304 and
 //!   `HEAD`, no ranges.
 //!
-//! Without one, pages are proxied to Next as before.
+//! Without one, pages are proxied to Next as before. With neither a UI nor
+//! Next (the native app's in-process engine, `--no-next --no-ui`),
+//! [`RELEASE_NOTES`] alone is still answered, from the copy of
+//! `public/release-notes.json` built into the binary (U14e3, build.rs),
+//! through a one-file memory UI, so with the memory UI's headers.
 //!
 //! **URL → file**, in the layout `next build` exports with
 //! `trailingSlash: false` (`export/index.js`):
@@ -71,7 +75,8 @@
 //! rules).
 
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::body::Body;
 use axum::extract::Request;
@@ -608,6 +613,49 @@ pub fn embedded() -> Option<StaticUi> {
     }
     #[cfg(not(feature = "embed-ui"))]
     None
+}
+
+/// Where the release notes are fetched (`public/release-notes.json`, which
+/// `scripts/release-notes.mjs` writes; `loadReleaseNotes` reads it).
+pub const RELEASE_NOTES: &str = "/release-notes.json";
+
+/// The repo's `public/release-notes.json` as this build found it (build.rs,
+/// U14e3), byte for byte, or `None` when the tree had none.
+pub fn bundled_release_notes() -> Option<&'static [u8]> {
+    #[cfg(claudius_release_notes)]
+    {
+        Some(include_bytes!(env!("CLAUDIUS_RELEASE_NOTES_FILE")))
+    }
+    #[cfg(not(claudius_release_notes))]
+    None
+}
+
+/// The file's mtime when it was built in, for `Last-Modified` (as rust-embed
+/// records one for the `embed-ui` files).
+fn bundled_release_notes_mtime() -> Option<SystemTime> {
+    let secs = option_env!("CLAUDIUS_RELEASE_NOTES_MTIME")?.parse().ok()?;
+    Some(UNIX_EPOCH + Duration::from_secs(secs))
+}
+
+/// A UI that holds one file, `release-notes.json`: what answers
+/// [`RELEASE_NOTES`] when no static UI and no Next do ([`crate::pages`]), so
+/// with the memory export's status and headers.
+pub fn release_notes_ui(data: impl Into<Bytes>, last_modified: Option<SystemTime>) -> StaticUi {
+    let mut files = MemoryUi::new();
+    files.insert(RELEASE_NOTES.trim_start_matches('/'), data, last_modified);
+    StaticUi::from_memory(files)
+}
+
+/// [`bundled_release_notes`] as a [`release_notes_ui`], hashed once per
+/// process: every [`crate::AppState::new`] starts with it.
+pub fn bundled_release_notes_ui() -> Option<Arc<StaticUi>> {
+    static UI: OnceLock<Option<Arc<StaticUi>>> = OnceLock::new();
+    UI.get_or_init(|| {
+        let data = bundled_release_notes()?;
+        let ui = release_notes_ui(Bytes::from_static(data), bundled_release_notes_mtime());
+        Some(Arc::new(ui))
+    })
+    .clone()
 }
 
 #[cfg(test)]

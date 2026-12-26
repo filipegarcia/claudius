@@ -191,15 +191,73 @@ fn sel(s: impl Into<String>) -> impl Fn() -> String {
 }
 
 /// A search box, `py-1 pl-8 pr-7 [font-mono] text-xs` on `bg` (page.tsx:380,
-/// FindInFolder.tsx:174): `input` with its `Search` prefix drawn as the TS's
-/// `<input>`, the icon `left-2.5` (10 px from the box's edge) and the text
-/// `pl-8` (33 px in) (U21p13n).
-fn search_box(input: Input, look: TextBox, bg: Hsla, c: &Colors) -> Input {
-    look.pad(0., 4.)
-        .framed(input, c.border, bg)
-        .pl(px(9.))
-        .pr(px(28.))
-        .gap(px(9.))
+/// FindInFolder.tsx:174), in its `relative` wrapper (U21p13n, U21p13n3):
+/// `input` drawn as the TS's `<input>`, the text `pl-8` (33 px in) and
+/// clear of the `pr-7`; its `Search` icon a sibling, `pointer-events-none
+/// absolute left-2.5 top-1/2 -translate-y-1/2` (10 px from the box's edge,
+/// 6 down, no hitbox, so a press reaches the box). `disabled` is the page's
+/// `disabled={!wsId}` with `disabled:opacity-40`: the box dims as a whole,
+/// the icon outside it doesn't. The clear button, while the box holds text,
+/// is the page's ([`clear_button`]).
+fn search_box(
+    selector: &'static str,
+    input: Input,
+    look: TextBox,
+    bg: Hsla,
+    disabled: bool,
+    c: &Colors,
+) -> Div {
+    let look = look.pad(0., 4.);
+    div()
+        .debug_selector(sel(selector))
+        .relative()
+        .w_full()
+        .child(
+            look.framed_or_disabled(input, c.border, bg, c.foreground, disabled, 0.4)
+                .pl(px(32.))
+                .pr(px(28.)),
+        )
+        .child(
+            div()
+                .debug_selector(sel(format!("{selector}-icon")))
+                .absolute()
+                .left(px(10.))
+                .top(px((look.height() - SEARCH_ICON) / 2.))
+                .size(px(SEARCH_ICON))
+                .child(icon("Search", SEARCH_ICON, c.muted)),
+        )
+}
+
+/// The search icon: `h-3.5 w-3.5`.
+const SEARCH_ICON: f32 = 14.;
+
+/// A search box's clear button (page.tsx:381-390, FindInFolder.tsx:177-186):
+/// `absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 rounded`, 6 px
+/// from the box's right edge and 3 down, named by its `aria-label` ("Clear
+/// search"), its `title` the tooltip (and the description where it says
+/// otherwise); its `X` (`h-3 w-3`) takes the button's colour, muted, the
+/// foreground on hover. Not gpui-component's `cleanable` button, which
+/// sits on the box's own 10 px end padding.
+fn clear_button(id: &'static str, title: &'static str, c: &Colors) -> gpui_kit::Stateful<Div> {
+    let fg = c.foreground;
+    div()
+        .id(id)
+        .debug_selector(sel(id))
+        .pressable(Role::Button, "Clear search", c.accent)
+        .when(title != "Clear search", |d| d.aria_description(title))
+        .absolute()
+        .right(px(6.))
+        .top(px((TextBox::XS.pad(0., 4.).height() - 20.) / 2.))
+        .size(px(20.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .text_color(c.muted)
+        .hover(move |d| d.text_color(fg))
+        .cursor_pointer()
+        .tooltip(tooltip(title.into()))
+        .child(Icon::new(icons::icon("X").expect("X is a mapped icon")).size(px(12.)))
 }
 
 /// An icon button (`h-6 w-6 rounded`).
@@ -958,21 +1016,26 @@ impl FilesScreen {
             })
             .child(
                 div().flex().flex_1().justify_center().px(px(12.)).child(
-                    div()
-                        .debug_selector(sel("files-search"))
-                        .w_full()
-                        .max_w(px(448.))
-                        .child(search_box(
-                            Input::new(&self.search)
-                                // page.tsx:347.
-                                .aria_label("Search files")
-                                .prefix(icon("Search", 14., muted))
-                                .cleanable(true)
-                                .disabled(ws.is_none()),
+                    div().w_full().max_w(px(448.)).child(
+                        search_box(
+                            "files-search",
+                            // page.tsx:378.
+                            Input::new(&self.search).aria_label("Search files"),
                             TextBox::XS,
                             c.panel_2,
+                            ws.is_none(),
                             c,
-                        )),
+                        )
+                        .when(!self.page.query.is_empty(), |d| {
+                            d.child(
+                                clear_button("files-search-clear", "Clear search", c)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.type_search("", window, cx);
+                                    }))
+                                    .a11y(),
+                            )
+                        }),
+                    ),
                 ),
             )
             .child(
@@ -2022,16 +2085,30 @@ impl FilesScreen {
                         this.page.close_folder_find();
                         cx.notify();
                     }))
-                    .child(search_box(
-                        Input::new(&self.folder_input)
+                    .child(
+                        search_box(
+                            "files-folder-find-box",
                             // FindInFolder.tsx:173.
-                            .aria_label("Find in folder")
-                            .prefix(icon("Search", 14., muted))
-                            .cleanable(true),
-                        TextBox::XS.mono(),
-                        c.background,
-                        c,
-                    )),
+                            Input::new(&self.folder_input).aria_label("Find in folder"),
+                            TextBox::XS.mono(),
+                            c.background,
+                            false,
+                            c,
+                        )
+                        .when(!f.query.is_empty(), |d| {
+                            d.child(
+                                // FindInFolder.tsx:177-186: `title="Clear"`.
+                                clear_button("files-folder-find-clear", "Clear", c)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.folder_input
+                                            .update(cx, |s, cx| s.set_value("", window, cx));
+                                        let fx = this.page.set_folder_query("");
+                                        this.run(fx, cx);
+                                    }))
+                                    .a11y(),
+                            )
+                        }),
+                    ),
             )
             .child(
                 div()

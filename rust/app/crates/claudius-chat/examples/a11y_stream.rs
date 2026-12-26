@@ -16,7 +16,9 @@
 //! the parser read whole on each delta until U22f2b split the open part
 //! inside lists and quotes. The stats' `parsed` counts the bytes
 //! markdown-rs was handed (U22f2c): an open fence's opening line, an open
-//! part with the lines that open its containers.
+//! part with the lines that open its containers; `encoded` the AccessKit
+//! nodes encoded (U22f2d: a delta inside a list or quote splices its open
+//! item or child into the plan, its closed ones not encoded again).
 
 use std::sync::Arc;
 

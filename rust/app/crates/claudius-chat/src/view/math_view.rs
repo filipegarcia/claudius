@@ -18,15 +18,16 @@
 //!   `TextView`'s text color), centered, and
 //!   scrolls sideways when wider than the bubble (`globals.css`'s
 //!   `.katex-display { overflow-x: auto; padding: 0.25em 0 }`).
-//! - The line (or the display block) holds KaTeX's box, not the ink (U05z7):
+//! - An inline formula's line holds KaTeX's box, not the ink (U05z7):
 //!   where the raster reaches past the box (`\smash`'s body, a one-symbol
 //!   `\mathop` moved by CSS `top`, `\cancel`'s stroke) it paints over the
-//!   neighbouring lines, unclipped, as KaTeX's spans do. The browser's
-//!   display block also has `overflow-y: hidden`, which clips ink past its
-//!   padding, but its line is at least the `.katex` strut tall
-//!   (`line-height: 1.2`); the native block has no strut, so it draws all
-//!   of the ink instead of cutting off what the browser's strut leaves room
-//!   for.
+//!   neighbouring lines, unclipped, as KaTeX's spans do.
+//! - A display block is Chromium's line and `.katex-display`'s `0.25em`
+//!   padding (U05z7b): `.katex-html` is a block, so its line is at least
+//!   the struts on it (`.katex`'s KaTeX_Main at `line-height: 1.2`, and
+//!   the font of each glyph on the line, [`Metrics::display_line`]) and
+//!   reaches past them where KaTeX's box does. Its `overflow-y: hidden`
+//!   clips the ink past the padding box, as the block's scroller does.
 //! - TeX RaTeX rejects shows as its source in the muted color, titled with
 //!   the error (`throwOnError: false`, `errorColor: var(--muted)`, the
 //!   global theme's `muted_foreground`), in the text's font, not the math
@@ -208,14 +209,15 @@ fn overhang(m: &Metrics, em: f32) -> (f32, f32) {
 }
 
 /// The formula drawn at `em` logical px per em of the math font: an element
-/// the size of KaTeX's box, which is all the line (or the display block)
-/// holds, with the raster painted from the box's top-left less its ink
-/// overhang above (`ink_height - height`, U05z7) and to the left
-/// (`ink_left`, U05z7a). The raster is an absolutely placed child, so it
-/// takes no room in the layout, and nothing clips it: like KaTeX's spans,
-/// ink past the box (`\smash`'s body, `\mathllap` / `\mathrlap` /
+/// the size of KaTeX's box, which is all an inline formula's line holds,
+/// with the raster painted from the box's top-left less its ink overhang
+/// above (`ink_height - height`, U05z7) and to the left (`ink_left`,
+/// U05z7a). The raster is an absolutely placed child, so it takes no room
+/// in the layout, and the element doesn't clip it: like KaTeX's spans, ink
+/// past the box (`\smash`'s body, `\mathllap` / `\mathrlap` /
 /// `\mathclap`, a `\mathop` glyph moved by CSS `top`, `\cancel`'s stroke)
-/// paints over the text and lines around it.
+/// paints over the text and lines around it (a display block's scroller
+/// clips it at the block's edge, U05z7b).
 fn image(
     images: &MathImages,
     p: &Parsed,
@@ -411,17 +413,24 @@ impl MarkdownPlugin for BlockMath {
         let pad = text_px * 0.25;
         let drawn = p.metrics.as_ref().map_err(String::clone).and_then(|m| {
             let el = image(&self.images, p, m, (em, color), window, cx)?;
-            Ok((el, overhang(m, em)))
+            Ok((el, m))
         });
         match drawn {
-            // The block is the box and its padding. GPUI's scroll mask
-            // clips both axes, so the scroller reaches over the ink past
-            // the padding (pulled back by as much margin, so the block
-            // keeps its height) and that ink isn't cut off (U05z7).
+            // The block is Chromium's line (the struts on it, or KaTeX's
+            // box where it reaches further) and the padding (U05z7b): the
+            // scroller's padding holds the room the struts add around the
+            // box. GPUI's scroll mask clips both axes at the scroller, the
+            // block, as `overflow-y: hidden` clips at the padding box.
             // Auto margins center the formula while it fits and pin it
             // left once it scrolls, so its start stays reachable.
-            Ok((el, (above, below))) => {
-                let (above, below) = ((above - pad).max(0.), (below - pad).max(0.));
+            Ok((el, m)) => {
+                let (above, below) = m.display_line(f64::from(em));
+                // The element's extent above the baseline and below it
+                // (`image`'s 1 px floor hangs below a 0-tall box).
+                let up = m.height as f32 * em;
+                let down = ((m.height + m.depth) as f32 * em).max(1.) - up;
+                let top = pad + (above as f32 - up).max(0.);
+                let bottom = pad + (below as f32 - down).max(0.);
                 div()
                     .id(SharedString::from(format!(
                         "math-block-{:x}",
@@ -447,10 +456,8 @@ impl MarkdownPlugin for BlockMath {
                             .flex()
                             .overflow_x_scroll()
                             .restrict_scroll_to_axis()
-                            .mt(px(-above))
-                            .mb(px(-below))
-                            .pt(px(pad + above))
-                            .pb(px(pad + below))
+                            .pt(px(top))
+                            .pb(px(bottom))
                             .child(div().flex_none().mx_auto().child(el))
                             .a11y()
                             .keyboard_scroll(cx.theme().ring),

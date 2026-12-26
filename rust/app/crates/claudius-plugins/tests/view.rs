@@ -2403,3 +2403,79 @@ fn the_text_boxes_are_the_ts_s() {
     ui.click(&format!("plugin-row-head-{OPTBOT}"));
     ui.assert_text_box(&option_selector(OPTBOT, "prototype"), 26.5, 9., 5., 16.5);
 }
+
+// ---- U21p13n1: the selects ------------------------------------------------------
+
+impl Ui {
+    /// U21p13n1: the bounds `selector` draws, in px: (left, top, width,
+    /// height).
+    fn frame(&mut self, selector: &str) -> (f32, f32, f32, f32) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't drawn"));
+        let at = |v: gpui::Pixels| f32::from(v);
+        (
+            at(b.left()),
+            at(b.top()),
+            at(b.size.width),
+            at(b.size.height),
+        )
+    }
+
+    /// U21p13n1: the select `trigger`'s text, against its trigger: (left,
+    /// top, line).
+    fn select_text(&mut self, trigger: &str) -> (f32, f32, f32) {
+        let (l, t, _, _) = self.frame(trigger);
+        let (tl, tt, _, th) = self.frame(&format!("{trigger}-text"));
+        (tl - l, tt - t, th)
+    }
+}
+
+/// U21p13n1: the marketplace kind is the TS's `px-1.5 py-1 text-xs`
+/// `<select>` (page.tsx:1382-1390) as headless Chromium draws it
+/// (`rust/scripts/text-inputs-chromium.test.mjs`): 28 px, its text 11 px in
+/// on Geist's 16 px `normal` line 6 px down, 69 px wide ("github", the
+/// arrow's 20 px and the padding). The row is `flex flex-wrap gap-1` with
+/// no `items-*`, so Chromium stretches the name, the source and Add to the
+/// select's 28 px; Add is its `p-1` around a 12 px Plus, 20 px wide. Not
+/// 26 px fields beside a 26 px select and a 26 px square.
+#[test]
+fn the_marketplace_row_is_as_tall_as_its_select() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = open(&mut app, market_backend());
+    let (_, top, width, height) = ui.frame(MARKET_KIND_SELECT);
+    assert_eq!(height, 28.);
+    assert!((width - 69.).abs() <= 1., "the select is {width} px wide");
+    assert_eq!(ui.select_text(MARKET_KIND_SELECT), (11., 6., 16.));
+    for sel in ["marketplace-name-input", "marketplace-source-input"] {
+        let (_, t, _, h) = ui.frame(sel);
+        assert_eq!((t, h), (top, 28.), "{sel}");
+    }
+    ui.assert_text_box("marketplace-name-input", 28., 9., 6., 16.);
+    let (_, t, w, h) = ui.frame("marketplace-add-button");
+    assert_eq!((t, w, h), (top, 20., 28.), "Add");
+}
+
+/// U21p13n1: an enum option is the TS's `w-40 px-1.5 py-1 text-[11px]`
+/// `<select>` (page.tsx:1095-1100) as Chromium draws it: 26 px and 160 px,
+/// its text 11 px in on Geist's 14 px `normal` line (the select ignores the
+/// page's 1.5) 6 px down. Not gpui-kit's default line with the text 6 px
+/// in.
+#[test]
+fn an_enum_option_is_the_ts_s_select() {
+    let mut app = app();
+    let mut ui = open(
+        &mut app,
+        optbot(json!([
+            {"name": "mode", "type": "enum", "title": "Mode", "default": "fast", "options": ["fast", "safe"]}
+        ])),
+    );
+    ui.click(&format!("plugin-row-head-{OPTBOT}"));
+    let sel = option_selector(OPTBOT, "mode");
+    let (_, _, width, height) = ui.frame(&sel);
+    assert_eq!((width, height), (160., 26.));
+    assert_eq!(ui.select_text(&sel), (11., 6., 14.));
+}

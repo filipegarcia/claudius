@@ -2,8 +2,11 @@
 //! process (a temporary HOME and config dir, the fake CLI, the updater
 //! off). The page only reads `GET /release-notes.json`, a static file:
 //! - the in-process engine has no static UI and no Next to proxy to, so it
-//!   answers 404 and the page says the build has no notes (the TS's
-//!   unavailable state), with the GitHub link;
+//!   answers the copy built into the binary (U14e3), or 404 when the build
+//!   found none (a fresh clone, CI);
+//! - the same engine with nothing built in answers 404 and the page says
+//!   the build has no notes (the TS's unavailable state), with the GitHub
+//!   link;
 //! - the same engine's router with a static UI holding a
 //!   `release-notes.json` (what `--ui-dir` / `embed-ui` serve, N05)
 //!   answers the file, and the page lists it as parsed, newest first,
@@ -115,11 +118,8 @@ fn the_release_notes_page_runs_over_the_in_process_engine() {
         std::thread::sleep(Duration::from_millis(20));
     }
 
-    // ── the engine as main.rs builds it: no static UI, so a 404
-    let plain = Arc::new(TransportReleaseNotesData::new(
-        w.backend.transport(Arc::new(CookieJar::new())),
-        w.backend.handle(),
-    ));
+    // ── the engine as main.rs builds it: no static UI and no Next, so the
+    // notes built into the binary (U14e3), or a 404 without them
     let res = w
         .backend
         .handle()
@@ -129,7 +129,27 @@ fn the_release_notes_page_runs_over_the_in_process_engine() {
                 .fetch(claudius_release_notes::data::request()),
         )
         .unwrap();
+    match claudius_server::static_ui::bundled_release_notes() {
+        Some(file) => {
+            assert_eq!(res.status, 200);
+            assert!(&res.body[..] == file, "not the built-in copy");
+        }
+        None => assert_eq!(res.status, 404, "{}", res.text()),
+    }
+
+    // ── the same engine with nothing built in: a 404
+    let engine = w.backend.engine().expect("in-process");
+    let bare: Arc<dyn Transport> = Arc::new(
+        InProcessTransport::new(engine.state().clone().with_release_notes(None))
+            .with_cookie_jar(Arc::new(CookieJar::new())),
+    );
+    let res = w
+        .backend
+        .handle()
+        .block_on(bare.fetch(claudius_release_notes::data::request()))
+        .unwrap();
     assert_eq!(res.status, 404, "{}", res.text());
+    let plain = Arc::new(TransportReleaseNotesData::new(bare, w.backend.handle()));
     show(cx, &shell, plain.clone());
     wait(cx, &shell, "the 404", |p| {
         (p.notes == Notes::Unavailable).then_some(())
@@ -140,7 +160,6 @@ fn the_release_notes_page_runs_over_the_in_process_engine() {
     assert!(!drawn(cx, "placeholder"));
 
     // ── the same router with a static UI that holds the file
-    let engine = w.backend.engine().expect("in-process");
     let mut files = MemoryUi::new();
     files.insert("release-notes.json", FILE.as_bytes().to_vec(), None);
     let state = engine

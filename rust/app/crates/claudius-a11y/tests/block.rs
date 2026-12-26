@@ -3,7 +3,7 @@
 //! kinds are covered by claudius-chat's `markdown_a11y` tests.
 
 use claudius_a11y::Role;
-use claudius_a11y::block::{A11yNode, Kind, encode};
+use claudius_a11y::block::{A11yNode, Kind, Level, encode};
 
 #[test]
 fn a_pre_is_a_section_holding_its_text_and_a_title_is_a_description() {
@@ -135,5 +135,192 @@ fn an_extended_plan_is_the_plan_of_both() {
         plan.extend(&other);
         let want: Vec<A11yNode> = d[..k].iter().chain(&other).cloned().collect();
         assert_eq!(plan, encode(&want), "the first {k}, then another tail");
+    }
+}
+
+/// The tree a [`Plan::splice`] makes of `old`: the block keeps its first
+/// `top` children, then the path's first container, then `rest`; each
+/// container on the path keeps its first `keep` children, then the next
+/// container (but the last), then its level's `after`.
+fn spliced(old: &[A11yNode], top: usize, levels: &[Level], rest: &[A11yNode]) -> Vec<A11yNode> {
+    fn container(node: &A11yNode, levels: &[Level]) -> A11yNode {
+        let (level, deeper) = levels.split_first().expect("a level");
+        let mut children = node.children[..level.keep].to_vec();
+        if !deeper.is_empty() {
+            children.push(container(&node.children[level.keep], deeper));
+        }
+        children.extend(level.after.iter().cloned());
+        A11yNode {
+            children,
+            ..node.clone()
+        }
+    }
+    let mut out = old[..top].to_vec();
+    out.push(container(&old[top], levels));
+    out.extend(rest.iter().cloned());
+    out
+}
+
+/// A streaming list's tree (U22f2d): a paragraph, then a list whose last
+/// item holds a quote with a paragraph, a formula and a nested list, then
+/// a formula and a paragraph after the list; links and formulas in the
+/// items before the path and in what follows it.
+fn streaming() -> Vec<A11yNode> {
+    let text = |t: &str| A11yNode::new(Kind::Text, t);
+    let math = |t: &str, display| A11yNode::new(Kind::Math { display }, t);
+    let link = |t: &str, url: &str| A11yNode::new(Kind::Link { url: url.into() }, t);
+    let para = |t: &str| A11yNode::new(Kind::Paragraph, t).with(vec![text(t)]);
+    let item = |n: usize, children: Vec<A11yNode>| {
+        let mut c = vec![A11yNode::new(Kind::Marker, format!("{n}."))];
+        c.extend(children);
+        A11yNode::new(Kind::ListItem, "").with(c)
+    };
+    let list = |items| {
+        A11yNode::new(
+            Kind::List {
+                ordered: true,
+                start: 1,
+            },
+            "",
+        )
+        .with(items)
+    };
+    vec![
+        para("intro"),
+        list(vec![
+            item(1, vec![text("one "), math("a", false)]),
+            item(2, vec![link("two", "https://two")]),
+            item(
+                3,
+                vec![
+                    para("three"),
+                    A11yNode::new(Kind::Quote, "").with(vec![
+                        para("q1"),
+                        math("b", true),
+                        link("q2", "https://q2"),
+                        list(vec![item(1, vec![text("x")]), item(2, vec![text("y")])]),
+                    ]),
+                ],
+            ),
+        ]),
+        math("c", true),
+        para("end"),
+    ]
+}
+
+/// U22f2d: a spliced plan is the plan of the spliced tree, at every depth,
+/// whatever it keeps (none of a container's children to all of them) and
+/// whatever replaces the rest: more or fewer list items (each counts
+/// them), formulas (their slots) and links (their nodes) dropped and
+/// added; and a path the plan doesn't have leaves it as it was.
+#[test]
+fn a_spliced_plan_is_the_plan_of_the_spliced_tree() {
+    let old = streaming();
+    let whole = encode(&old);
+    let item = |n: usize, t: &str| {
+        A11yNode::new(Kind::ListItem, "").with(vec![
+            A11yNode::new(Kind::Marker, format!("{n}.")),
+            A11yNode::new(
+                Kind::Link {
+                    url: format!("https://{t}"),
+                },
+                t,
+            ),
+        ])
+    };
+    let blocks = |t: &str| {
+        vec![
+            A11yNode::new(Kind::Math { display: true }, t),
+            A11yNode::new(Kind::Paragraph, t).with(vec![A11yNode::new(Kind::Text, t)]),
+        ]
+    };
+    let rests: [Vec<A11yNode>; 3] = [Vec::new(), old[2..].to_vec(), blocks("r")];
+    // Each path and the children its containers have: the list (3 items),
+    // its last item (marker, paragraph, quote), the quote (4), the nested
+    // list (2).
+    let paths: &[&[usize]] = &[&[3], &[2, 3], &[2, 2, 4], &[2, 2, 3, 2]];
+    let mut checked = 0;
+    for path in paths {
+        let depth = path.len();
+        // Every keep at the deepest level, the containers above kept to the
+        // path; afters of each kind.
+        for keep in 0..=path[depth - 1] {
+            for (a, after) in [
+                Vec::new(),
+                vec![item(9, "n")],
+                vec![item(8, "m"), item(9, "n")],
+                blocks("z"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                for rest in &rests {
+                    let levels: Vec<Level> = (0..depth)
+                        .map(|i| Level {
+                            keep: if i + 1 == depth { keep } else { path[i] },
+                            after: if i + 1 == depth || a % 2 == 0 {
+                                after.clone()
+                            } else {
+                                Vec::new()
+                            },
+                        })
+                        .collect();
+                    let want = encode(&spliced(&old, 1, &levels, rest));
+                    let mut plan = whole.clone();
+                    assert!(plan.splice(1, &levels, rest), "{path:?} keep {keep}");
+                    assert_eq!(plan, want, "{path:?} keep {keep} after {a}");
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert!(checked > 100, "{checked}");
+    // Spliced again: the plan of the tree spliced twice.
+    let levels = [Level {
+        keep: 2,
+        after: vec![item(3, "t"), item(4, "u")],
+    }];
+    let once = spliced(&old, 1, &levels, &[]);
+    let mut plan = whole.clone();
+    assert!(plan.splice(1, &levels, &[]));
+    let again = [Level {
+        keep: 3,
+        after: vec![item(4, "v")],
+    }];
+    assert!(plan.splice(1, &again, &old[3..]));
+    assert_eq!(plan, encode(&spliced(&once, 1, &again, &old[3..])));
+    // No such path: a formula, a child past the end, keeping more than a
+    // container has. The plan is left as it was.
+    for (top, levels) in [
+        (2, vec![Level::default()]),
+        (4, vec![Level::default()]),
+        (
+            1,
+            vec![Level {
+                keep: 4,
+                after: Vec::new(),
+            }],
+        ),
+        (
+            1,
+            vec![
+                Level {
+                    keep: 5,
+                    ..Level::default()
+                },
+                Level::default(),
+            ],
+        ),
+        (
+            0,
+            vec![Level {
+                keep: 2,
+                ..Level::default()
+            }],
+        ),
+    ] {
+        let mut plan = whole.clone();
+        assert!(!plan.splice(top, &levels, &[]), "{top} {levels:?}");
+        assert_eq!(plan, whole);
     }
 }

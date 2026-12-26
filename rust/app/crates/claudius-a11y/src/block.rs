@@ -169,8 +169,25 @@ pub fn encode(nodes: &[A11yNode]) -> Plan {
 /// `nodes` (siblings) and their subtrees appended to `plan`; their child slots.
 /// `in_row`: the table row their parent is, or is in (its cells read it).
 fn encode_into(nodes: &[A11yNode], in_row: Option<usize>, plan: &mut Plan) -> Vec<Child> {
-    let items = nodes.iter().filter(|n| n.kind == Kind::ListItem).count();
-    let (mut item, mut row, mut column) = (0, 0, 0);
+    let items = list_items(nodes);
+    encode_siblings(nodes, in_row, (0, items), plan)
+}
+
+/// How many of `nodes` are list items.
+fn list_items(nodes: &[A11yNode]) -> usize {
+    nodes.iter().filter(|n| n.kind == Kind::ListItem).count()
+}
+
+/// [`encode_into`] for siblings that come after `items.0` list items of
+/// their parent's, which has `items.1` in all (U22f2d, [`Plan::splice`]).
+fn encode_siblings(
+    nodes: &[A11yNode],
+    in_row: Option<usize>,
+    items: (usize, usize),
+    plan: &mut Plan,
+) -> Vec<Child> {
+    let (mut item, items) = items;
+    let (mut row, mut column) = (0, 0);
     let mut ids = Vec::new();
     for n in nodes {
         // 1-based place among the list's items; the table row; the column.
@@ -442,6 +459,147 @@ impl Plan {
         let top = encode_into(nodes, None, self);
         self.top.extend(top);
     }
+
+    /// Replaces the end of the block's tree below a path of containers,
+    /// keeping their nodes and the children before the path (U22f2d: a
+    /// streaming list or quote, whose closed items or children aren't
+    /// encoded again on each delta). The path starts at the block's child
+    /// `top`; each of `levels` is a container on it, the next one being
+    /// its child number `keep`. The plan becomes the one [`encode`] makes
+    /// of the tree in which the block keeps its first `top` children, then
+    /// the path's first container, then `rest`, and each container keeps
+    /// its first `keep` children, then the next container (but the last),
+    /// then its level's `after`. The work is the dropped nodes' and the new
+    /// ones', and a list's kept items' when its item count changes (each
+    /// item has it).
+    ///
+    /// The caller keeps the rest in step: the kept children are the new
+    /// tree's, and the containers are quotes, lists and list items (a
+    /// container's node counts only its list items, no rows or cells).
+    /// `false`, the plan untouched, when it has no such path.
+    pub fn splice(&mut self, top: usize, levels: &[Level], rest: &[A11yNode]) -> bool {
+        let Some(path) = self.path(top, levels) else {
+            return false;
+        };
+        let depth = levels.len();
+        // Where each container's (and the block's) replaced children start:
+        // the deepest one's first, in document order.
+        let from = |i: usize| levels[i].keep + usize::from(i + 1 < depth);
+        let tails: Vec<(Option<usize>, usize)> = (0..depth)
+            .rev()
+            .map(|i| (Some(path[i]), from(i)))
+            .chain([(None, top + 1)])
+            .collect();
+        let dropped: Vec<Child> = tails
+            .iter()
+            .flat_map(|&(parent, from)| {
+                let l = match parent {
+                    Some(n) => &self.children[n],
+                    None => &self.top,
+                };
+                l[from..].iter().copied()
+            })
+            .collect();
+        // A parent comes before its children and a subtree before what
+        // follows it: the dropped nodes are those from the first one on.
+        let first = dropped
+            .iter()
+            .find_map(|&c| match c {
+                Child::Node(i) => Some(i),
+                Child::Formula(_) => None,
+            })
+            .unwrap_or(self.nodes.len());
+        self.formulas -= dropped
+            .iter()
+            .chain(self.children[first..].iter().flatten())
+            .filter(|c| matches!(c, Child::Formula(_)))
+            .count();
+        while self.links.last().is_some_and(|&(i, _)| i >= first) {
+            self.links.pop();
+        }
+        self.nodes.truncate(first);
+        self.children.truncate(first);
+        for (i, &x) in path.iter().enumerate() {
+            self.children[x].truncate(from(i));
+        }
+        self.top.truncate(top + 1);
+        for i in (0..depth).rev() {
+            self.append(path[i], &levels[i].after);
+        }
+        let top = encode_into(rest, None, self);
+        self.top.extend(top);
+        true
+    }
+
+    /// The nodes of a [`Self::splice`]'s containers: the block's child
+    /// `top`, then each one's child `keep`, each with at least as many
+    /// children as the splice keeps.
+    fn path(&self, top: usize, levels: &[Level]) -> Option<Vec<usize>> {
+        let mut node = match self.top.get(top)? {
+            Child::Node(n) => *n,
+            Child::Formula(_) => return None,
+        };
+        let mut path = Vec::with_capacity(levels.len());
+        for (i, level) in levels.iter().enumerate() {
+            path.push(node);
+            let children = &self.children[node];
+            if i + 1 == levels.len() {
+                (children.len() >= level.keep).then_some(())?;
+            } else {
+                node = match children.get(level.keep)? {
+                    Child::Node(n) => *n,
+                    Child::Formula(_) => return None,
+                };
+            }
+        }
+        (!path.is_empty()).then_some(path)
+    }
+
+    /// Appends `nodes` to the children of container `parent` (a
+    /// [`Self::splice`]'s), and brings its counts up to date: a list's
+    /// size, and its items' places when it has a new number of them.
+    fn append(&mut self, parent: usize, nodes: &[A11yNode]) {
+        // Its last list item's place is how many come before the new ones;
+        // its size, how many it had.
+        let last = self.children[parent].iter().rev().find_map(|&c| match c {
+            Child::Node(i) if self.nodes[i].role() == Role::ListItem => Some(i),
+            _ => None,
+        });
+        let (before, had) = last.map_or((0, 0), |i| {
+            let n = &self.nodes[i];
+            (
+                n.position_in_set().unwrap_or(0),
+                n.size_of_set().unwrap_or(0),
+            )
+        });
+        let items = before + list_items(nodes);
+        let new = encode_siblings(nodes, None, (before, items), self);
+        self.children[parent].extend(new);
+        if items != had && before > 0 {
+            let children = std::mem::take(&mut self.children[parent]);
+            for &c in &children {
+                if let Child::Node(i) = c
+                    && self.nodes[i].role() == Role::ListItem
+                {
+                    self.nodes[i].set_size_of_set(items);
+                }
+            }
+            self.children[parent] = children;
+        }
+        if self.nodes[parent].role() == Role::List {
+            let size = self.children[parent].len();
+            self.nodes[parent].set_size_of_set(size);
+        }
+    }
+}
+
+/// One container of a [`Plan::splice`]'s path: how many of its children
+/// stay, and the nodes that follow them (and the next container, but on
+/// the last level).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Level {
+    pub keep: usize,
+    pub after: Vec<A11yNode>,
 }
 
 /// Callback invoked when an assistive technology activates a synthetic link.

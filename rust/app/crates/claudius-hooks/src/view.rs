@@ -35,7 +35,7 @@
 use std::sync::Arc;
 
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
-use claudius_gpui_theme::text_box::TextBox;
+use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -648,6 +648,10 @@ impl HooksScreen {
     }
 }
 
+/// The form's selects' classes: `px-2 py-1.5 text-xs` (page.tsx:598,
+/// :619, :673), as the fields beside them.
+const SELECT_BOX: TextBox = TextBox::XS.pad(8., 6.);
+
 /// The form's three selects as the model has them: the Event select
 /// (page.tsx:542, every `HOOK_EVENTS` name), the Handler type (page.tsx:569,
 /// `agent` only where it can run) and, for an `http` handler, the Method
@@ -662,6 +666,17 @@ fn select_specs(f: &AddForm) -> [Option<select::Spec>; 3] {
         .open(f.open_select == Some(s))
         // The `Field`'s `<label>` (page.tsx:797-803) names its select.
         .label(select_label(f, s))
+        // Chromium draws them 32 px tall beside the 30 px Matcher and URL,
+        // their 16 px line centred, their text 13 px in against the
+        // fields' 9 (U21p13n1). The Method has no `w-full`: its `auto`
+        // column (`sm:grid-cols-[1fr_auto]`) is as wide as its options.
+        .look(select::Look {
+            height: Some(SELECT_BOX.select_height()),
+            fit: s == Select::Method,
+            ..select::Look::default()
+        })
+        .line_height(SELECT_BOX.select_line())
+        .text_inset(text_box::SELECT_INNER_X)
     };
     let events: Vec<&'static str> = HOOK_EVENTS.iter().map(|e| e.name).collect();
     let at = events.iter().position(|e| *e == f.event);
@@ -1088,10 +1103,15 @@ impl HooksScreen {
                 .bg(panel_2)
                 .pl(px(32.))
                 .pr(px(28.))
+                // `absolute left-2.5 top-1/2 -translate-y-1/2` on the box's
+                // wrapper: 10 px from the box's outer edge, 6 down. This box
+                // draws the border, and an absolute child's insets start
+                // inside it (U21p13n3).
                 .child(
                     div()
+                        .debug_selector(|| "hooks-search-icon".into())
                         .absolute()
-                        .left(px(10.))
+                        .left(px(9.))
                         .top(px(5.))
                         .child(icon("Search", 14., muted)),
                 )
@@ -1110,7 +1130,10 @@ impl HooksScreen {
                             // page.tsx:122-129: `aria-label`.
                             .pressable(Role::Button, "Clear search", c.accent)
                             .absolute()
-                            .right(px(6.))
+                            // `absolute right-1.5 top-1/2 -translate-y-1/2`: 6 px
+                            // from the box's outer edge, 3 down, inside its
+                            // 1 px border (U21p13n3).
+                            .right(px(5.))
                             .top(px(2.))
                             .flex()
                             .items_center()
@@ -1776,7 +1799,7 @@ impl HooksScreen {
                         .items_start()
                         .gap(px(8.))
                         .child(field("URL", line("url", &i.url, true, "URL"), c))
-                        .child(div().flex_none().w(px(96.)).child(field(
+                        .child(div().flex_none().child(field(
                             "Method",
                             self.select(Select::Method, cx),
                             c,

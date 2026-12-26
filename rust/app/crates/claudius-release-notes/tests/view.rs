@@ -608,3 +608,25 @@ fn the_search_is_the_ts_s_box() {
     let mut ui = open(app, FixtureReleaseNotesData::demo());
     ui.assert_text_box("release-notes-search", 34., 33., 7., 20.);
 }
+
+/// U21p13n3: the search's 14 px icon sits where Chromium draws the TS's
+/// `absolute left-2.5 top-1/2 -translate-y-1/2` (page.tsx:83,
+/// `rust/scripts/text-inputs-chromium.test.mjs`): on the box's wrapper, so
+/// 10 px from the box's outer edge and centred in its 34 px, 10 down.
+#[test]
+fn the_search_icon_sits_where_the_ts_s_does() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureReleaseNotesData::demo());
+    let field = ui.cx.debug_bounds("release-notes-search").unwrap();
+    let icon = ui.cx.debug_bounds("release-notes-search-icon").unwrap();
+    let at = |v: gpui::Pixels| f32::from(v);
+    assert_eq!(
+        (
+            at(icon.left() - field.left()),
+            at(icon.top() - field.top()),
+            at(icon.size.width),
+            at(icon.size.height),
+        ),
+        (10., 10., 14., 14.)
+    );
+}

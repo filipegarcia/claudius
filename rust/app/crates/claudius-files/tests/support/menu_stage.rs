@@ -200,6 +200,42 @@ impl Stage {
         self.draw();
     }
 
+    /// The page with no workspace (the route's `wsId` gone).
+    pub fn without_workspace(&mut self, theme: ThemeName) {
+        let screen = self.screen.clone();
+        self.cx
+            .update_window(self.handle, |_, window, cx| {
+                screen.update(cx, |s, cx| {
+                    let info = RouteInfo {
+                        on_files: true,
+                        workspace: None,
+                        list: 0,
+                        root: None,
+                        path: None,
+                        line: None,
+                        last_open: None,
+                        theme,
+                    };
+                    s.sync_route(info, window, cx);
+                })
+            })
+            .expect("the window");
+        self.draw();
+    }
+
+    /// Where the text field named `name` draws its line.
+    pub fn field(&mut self, name: &str) -> Bounds<Pixels> {
+        self.cx
+            .update_window(self.handle, |_, window, _| {
+                probe::fields(window)
+                    .into_iter()
+                    .find(|f| f.name() == Some(name))
+                    .map(|f| f.bounds)
+            })
+            .expect("the window")
+            .unwrap_or_else(|| panic!("no text field {name}"))
+    }
+
     /// Where the control with this element id is drawn.
     pub fn bounds(&mut self, id: &str) -> Bounds<Pixels> {
         self.cx

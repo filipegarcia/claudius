@@ -220,11 +220,14 @@ fn assert_control(s: &probe::Snapshot, role: Role, name: &str) {
     assert!(s.focusable() && s.clickable() && !s.disabled(), "{name}");
 }
 
-/// A `<button disabled>`: named, disabled, with no click.
+/// A `<button disabled>`: named, disabled, with no click, and not offered
+/// to assistive technology as focusable (no Focus action, T07b2d6g),
+/// though it keeps its focus handle to hold its place.
 fn assert_disabled(s: &probe::Snapshot, role: Role, name: &str) {
     assert_eq!(s.role(), Some(role), "{name}");
     assert_eq!(s.name(), Some(name));
     assert!(s.disabled() && !s.clickable(), "{name}");
+    assert!(!s.focusable(), "{name}: a disabled control offers no Focus");
 }
 
 // ---- roles, names, descriptions, states ----------------------------------

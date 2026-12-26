@@ -36,10 +36,10 @@ fn faded(c: Hsla, pct: f32) -> Hsla {
     }
 }
 
-/// The panels' box: `my-1 rounded-md border px-3 py-2 text-[11px] leading-5`.
+/// The panels' box: `my-1 rounded-md border px-3 py-2 text-[11px] leading-5`
+/// (the reply's column puts the `my-1`, collapsed: U21p11j).
 fn panel_box(border: Hsla, bg: Hsla, fg: Hsla) -> Div {
     text_px(div(), 11., 20.)
-        .mb(px(4.))
         .rounded(px(6.))
         .border_1()
         .border_color(border)

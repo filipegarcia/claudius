@@ -38,6 +38,10 @@ use ratex_types::{Color, DisplayList, MathStyle};
 
 use crate::prepass::{index_of, map_prose_segments, space};
 
+mod line;
+
+pub use line::LineFonts;
+
 /// KaTeX's `.katex { font-size: 1.21em }`.
 pub const KATEX_SCALE: f32 = 1.21;
 
@@ -629,6 +633,19 @@ pub struct Metrics {
     /// the formula without making its line taller.
     pub ink_height: f64,
     pub ink_depth: f64,
+    /// The fonts of the glyphs on the formula's own line, at their sizes:
+    /// each brings its strut to a display block's line (U05z7b).
+    pub line_fonts: LineFonts,
+}
+
+impl Metrics {
+    /// A display formula's line in Chromium at `px` px per em of the math
+    /// font: px above the baseline and below, KaTeX's box or the struts on
+    /// its line, whichever reaches further (U05z7b, [`line`]).
+    pub fn display_line(&self, px: f64) -> (f64, f64) {
+        let (above, below) = line::struts(&self.line_fonts, px);
+        ((self.height * px).max(above), (self.depth * px).max(below))
+    }
 }
 
 /// The environments KaTeX 0.19 allows only in display mode
@@ -731,6 +748,7 @@ fn display_list(tex: &str, display: bool, color: Color) -> Result<(DisplayList, 
             ink_width: list.width,
             ink_height: list.height,
             ink_depth: list.depth,
+            line_fonts: line::line_fonts(&lbox),
         };
         let finite = [
             m.width,

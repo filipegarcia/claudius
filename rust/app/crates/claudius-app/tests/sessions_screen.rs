@@ -1605,3 +1605,58 @@ fn the_search_and_the_rename_box_are_the_ts_s() {
     ui.click("session-rename");
     ui.assert_text_box("session-rename-input", 22., 9., 3., 16.);
 }
+
+/// U21p13n3: the search's icon and clear button sit where Chromium draws
+/// the TS's (page.tsx:320-345, `rust/scripts/text-inputs-chromium.test.mjs`):
+/// the 14 px icon 10 px from the box's edge and 6 down, the 20 px clear
+/// button `absolute right-1.5 top-1/2`, 6 px from the box's right edge and
+/// 3 down, named "Clear search", a Tab stop; a press empties the box and
+/// the list, and the button goes. Not gpui-component's `cleanable` button
+/// on the box's own 10 px end padding, with the text clear of `pr-7`.
+#[test]
+fn the_search_s_clear_button_sits_where_the_ts_s_does() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = on_list(&mut app);
+    assert!(!ui.drawn("sessions-search-clear"), "no text, no button");
+    ui.click("sessions-search");
+    ui.type_text("login");
+    let at = |v: gpui::Pixels| f32::from(v);
+    let frame = ui.cx.debug_bounds("sessions-search").unwrap();
+    let icon = ui.cx.debug_bounds("sessions-search-icon").unwrap();
+    let clear = ui.cx.debug_bounds("sessions-search-clear").unwrap();
+    assert_eq!(
+        (
+            at(icon.left() - frame.left()),
+            at(icon.top() - frame.top()),
+            at(icon.size.width),
+        ),
+        (10., 6., 14.)
+    );
+    assert_eq!(
+        (
+            at(frame.right() - clear.right()),
+            at(clear.top() - frame.top()),
+            at(clear.size.width),
+            at(clear.size.height),
+        ),
+        (6., 3., 20., 20.)
+    );
+    let node = ui
+        .cx
+        .update(|window, _| probe::find(window, "sessions-search-clear"))
+        .expect("the clear button's node");
+    assert_eq!(
+        (node.role(), node.name(), node.description()),
+        (Some(Role::Button), Some("Clear search"), None)
+    );
+    assert!(node.focusable() && node.clickable());
+    // The text keeps clear of the `pr-7`: its line ends 29 px from the
+    // box's right edge (the border and `pr-7`), not 10 px before the
+    // `cleanable` button.
+    let (frame, editor) = ui.text_box("sessions-search");
+    assert_eq!(at(frame.right() - editor.right()), 29.);
+    ui.click("sessions-search-clear");
+    assert!(!ui.drawn("sessions-search-clear"));
+    assert!(ui.listed().len() > 2, "the whole list again");
+}

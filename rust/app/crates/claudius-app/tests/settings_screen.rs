@@ -4016,6 +4016,100 @@ mod page_pixels {
         let ink = blend(fg, surface, 0.4);
         assert!(off(text, ink) <= 6, "the text at 40%: {text:?} vs {ink:?}");
     }
+
+    /// The probed control `id`'s icon as drawn: its ink's `(left, top,
+    /// right, bottom)` against the control's box, and its strongest pixel,
+    /// over `surface` (the button's fill 2 px in at mid-height).
+    fn icon_ink(stage: &mut Stage, id: &str) -> ([f32; 4], [u8; 3], [u8; 3]) {
+        let b = stage.node(id);
+        let (l, t) = (f32::from(b.left()), f32::from(b.top()));
+        let (r, bt) = (f32::from(b.right()), f32::from(b.bottom()));
+        let shot = stage.screenshot();
+        let surface = shot.at(l + 2., (t + bt) / 2.);
+        let (ink, strongest) = shot
+            .ink(area(l + 1., t + 1., r - 1., bt - 1.), surface)
+            .unwrap_or_else(|| panic!("{id}: no icon"));
+        (
+            [ink[0] - l, ink[1] - t, ink[2] - l, ink[3] - t],
+            strongest,
+            surface,
+        )
+    }
+
+    /// U21p13q: the auto-compact field's buttons draw their lucide icons
+    /// (page.tsx:2519-2534, :2595-2603): each icon's ink inside the middle
+    /// 12 px of its 22 px button (`p-1` and the border), on `panel-2`; the
+    /// remove's `Trash2` muted and red-400 on hover; the add's `Plus` in the
+    /// accent, at 40 % while it is disabled. Not "Add" / "Remove" text.
+    #[test]
+    fn the_auto_compact_buttons_draw_their_icons() {
+        let Some(mut stage) = Stage::open_with(
+            json!({ "modelSettings": { "claude-x": { "autoCompactWindow": 200000 } } }),
+        ) else {
+            return;
+        };
+        let p = Tokens::of(ThemeName::Dark).palette;
+        let (panel_2, muted, accent) = (rgb(p.panel_2), rgb(p.muted), rgb(p.accent));
+        let red_400 = rgb(claudius_theme::tailwind::color("red-400").expect("red-400"));
+        let away = point(px(SIZE.0 - 40.), px(SIZE.1 - 40.));
+        stage.pointer(away);
+        stage.query("autocompact");
+        let inside = |ink: [f32; 4], id: &str| {
+            assert!(
+                ink[0] >= 5. && ink[1] >= 5. && ink[2] <= 17. && ink[3] <= 17.,
+                "{id}: the icon's ink {ink:?} is inside the middle 12 px"
+            );
+            assert!(
+                ink[2] - ink[0] >= 8. && ink[3] - ink[1] >= 8.,
+                "{id}: the icon is drawn whole: {ink:?}"
+            );
+        };
+
+        // The remove: a muted Trash2, red-400 under the pointer.
+        let (ink, strongest, surface) = icon_ink(&mut stage, "acw-remove-0");
+        assert!(off(surface, panel_2) <= 1, "panel-2: {surface:?}");
+        inside(ink, "remove");
+        assert!(off(strongest, muted) <= 12, "muted: {strongest:?}");
+        let remove = stage.node("acw-remove-0");
+        stage.pointer(remove.center());
+        let (_, hovered, _) = icon_ink(&mut stage, "acw-remove-0");
+        assert!(
+            off(hovered, red_400) < off(hovered, muted),
+            "hovered, red-400: {hovered:?} vs {red_400:?}"
+        );
+        stage.pointer(away);
+
+        // The add, enabled by a model and a window: the accent's Plus.
+        let screen = stage.screen();
+        let editor = |stage: &mut Stage, key: &str| {
+            stage
+                .cx
+                .update(|cx| screen.read(cx).text_input(Scope::User, key))
+                .unwrap_or_else(|| panic!("no editor {key}"))
+        };
+        let disabled = icon_ink(&mut stage, "auto-compact-window-add");
+        let (model, window) = (
+            editor(&mut stage, "acw:new-model"),
+            editor(&mut stage, "acw:new-window"),
+        );
+        stage.set_text(&model, "claude-y");
+        stage.set_text(&window, "auto");
+        let (ink, strongest, surface) = icon_ink(&mut stage, "auto-compact-window-add");
+        assert!(off(surface, panel_2) <= 1, "panel-2: {surface:?}");
+        inside(ink, "add");
+        assert!(
+            off(strongest, accent) <= 12,
+            "the accent: {strongest:?} vs {accent:?}"
+        );
+        // Disabled (both boxes blank): the same Plus at 40 %.
+        let (ink, dim, surface) = disabled;
+        inside(ink, "disabled add");
+        let want = blend(accent, surface, 0.4);
+        assert!(
+            off(dim, want) <= 12,
+            "disabled, the accent at 40 %: {dim:?} vs {want:?}"
+        );
+    }
 }
 
 // ---- U21p13l: the text boxes --------------------------------------------------
@@ -4349,4 +4443,41 @@ fn the_search_box_is_the_ts_s_box() {
     let (empty, _) = ui.text_box("settings-search");
     assert_eq!(at(empty.size.height), 26.);
     assert!(ui.drawn("settings-search-icon"));
+}
+
+/// U21p13q: the auto-compact field's buttons are the TS's `p-1` icon
+/// buttons (page.tsx:2519-2534, :2595-2603; `settings-inputs-chromium.
+/// test.mjs`): 22 px squares (the border, `p-1` and a 12 px icon), each
+/// centred on its row's 26.5 px boxes (`items-center`). Not "Add" /
+/// "Remove" text buttons.
+#[test]
+fn the_auto_compact_buttons_are_22_px_icon_squares() {
+    let mut app = app();
+    let mut ui = open(
+        &mut app,
+        fixture(json!({ "modelSettings": { "claude-x": { "autoCompactWindow": 200000 } } })),
+    );
+    ui.query("autocompact");
+    let at = |v: gpui::Pixels| f32::from(v);
+    for (button, beside) in [
+        ("acw-remove-0", "catalog-input-acw:model:claude-x"),
+        ("auto-compact-window-add", "catalog-input-acw:new-window"),
+    ] {
+        let b = ui.bounds(button);
+        let row = ui.bounds(beside);
+        assert_eq!(
+            (at(b.size.width), at(b.size.height)),
+            (22., 22.),
+            "{button}"
+        );
+        // Chromium's 2.25 px; GPUI places the button on a device pixel.
+        let (top, centred) = (
+            at(b.top() - row.top()),
+            at(row.size.height - b.size.height) / 2.,
+        );
+        assert!(
+            (top - centred).abs() <= 0.25,
+            "{button} is {top} px under {beside}'s top, centred is {centred}"
+        );
+    }
 }

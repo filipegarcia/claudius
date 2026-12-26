@@ -77,6 +77,14 @@ cargo build --release -p claudius-server --features embed-ui
   (with `--no-ui` if the binary was built with `embed-ui`).
 - `make up` always starts Next behind the front door; it has no static-UI
   mode yet.
+- `public/release-notes.json` (gitignored; `scripts/release-notes.mjs`
+  writes it whenever Next builds or starts) is built into every
+  `claudius-server` build whose tree has it (U14e3). With neither a UI nor
+  Next (`--no-next --no-ui`, and the native app's in-process engine),
+  `/release-notes.json` still answers from that copy; a tree without the
+  file builds without it, and the route stays a 404. A build that runs no
+  Next (the native app's) gets the notes by running
+  `node scripts/release-notes.mjs` before `cargo build`.
 
 ## What still needs Node
 
