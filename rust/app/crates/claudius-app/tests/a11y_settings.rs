@@ -20,7 +20,7 @@ use claudius_app::shell::{Appearance, Shell};
 use claudius_core::settings_patch::SettingsPatch;
 use claudius_gpui_theme::ThemeName;
 use claudius_settings::fixture::FixtureSettingsData;
-use claudius_settings::{Scope, SettingsData, SettingsFuture};
+use claudius_settings::{SaveFuture, Scope, SettingsData, SettingsFuture};
 use gpui::{
     AppContext as _, Entity, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
     TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px, size,
@@ -993,7 +993,7 @@ impl SettingsData for Stuck {
     fn settings(&self, scope: Scope, cwd: &str) -> SettingsFuture<Value> {
         self.0.settings(scope, cwd)
     }
-    fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SettingsFuture<()> {
+    fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SaveFuture {
         self.0.save(scope, cwd, settings)
     }
     fn export_bundle(&self) -> SettingsFuture<Vec<u8>> {
@@ -1002,7 +1002,7 @@ impl SettingsData for Stuck {
     fn import_bundle(&self, text: String) -> SettingsFuture<Value> {
         self.0.import_bundle(text)
     }
-    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SettingsFuture<()> {
+    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SaveFuture {
         self.0.save_patch(scope, cwd, patch)
     }
     fn resolve_import(&self, _: &str, _: i64, _: Value) -> SettingsFuture<Value> {

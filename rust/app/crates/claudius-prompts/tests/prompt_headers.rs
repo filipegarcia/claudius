@@ -261,3 +261,76 @@ fn the_ask_s_caps_labels_are_15_px_lines() {
     let input = bounds(cx, "ask-other-input");
     assert_eq!(f32::from(input.top() - header.top()), 23.);
 }
+
+/// U43a3: the caps' `tracking-wide`, 0.025em after each letter in lines
+/// that wrap, as Chromium sets them (`rust/scripts/tracking-chromium.test.mjs`,
+/// the TS's markup): the permission card's "PERMISSION REQUIRED" is
+/// 128.66 px (123.43 untracked) and the elicitation card's "MCP SERVER
+/// REQUEST" 125.55 (120.6), each box that rounded up; a long option's
+/// "Preview · {label}" is 432.52 px tracked (414.02 untracked), so in the
+/// preview pane's 427.5 px it wraps before "FILTERS": two 15 px lines.
+/// The cards under the app's root text style (claudius-app's `ui.rs`:
+/// Geist, the body's `font-family: var(--font-sans)`).
+struct GeistHost {
+    prompts: ChatPrompts,
+}
+
+impl Render for GeistHost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .relative()
+            .flex()
+            .flex_col()
+            .font_family(claudius_gpui_theme::fonts::SANS)
+            .child(div().flex_1())
+            .child(self.prompts.inline.clone())
+            .child(self.prompts.overlays.clone())
+    }
+}
+
+/// [`open`] in Geist.
+fn open_in_geist<'a>(app: &'a mut TestAppContext, events: &[Value]) -> &'a mut VisualTestContext {
+    let t = FixturePrompts::new("s1");
+    t.update(|s| s.permission_mode = Some(json!("plan")));
+    for e in events {
+        t.event(e.clone());
+    }
+    let target: Arc<dyn PromptTarget> = t;
+    let (_, cx) = app.add_window_view(|_, cx| GeistHost {
+        prompts: ChatPrompts::new(target, ThemeName::Dark, cx),
+    });
+    cx.simulate_resize(size(px(1280.), px(800.)));
+    settle(cx);
+    cx
+}
+
+#[test]
+fn the_caps_are_tracked_wide_in_lines_that_wrap() {
+    let mut app = app();
+    let cx = open_in_geist(&mut app, &[samples::permission_bash("p1")]);
+    let caps = bounds(cx, "permission-caps");
+    assert_eq!(
+        (f32::from(caps.size.width), f32::from(caps.size.height)),
+        (129., 16.5)
+    );
+
+    let mut app = self::app();
+    let cx = open_in_geist(&mut app, &[samples::elicitation_form("e1")]);
+    let caps = bounds(cx, "mcp-elicitation-caps");
+    assert_eq!(
+        (f32::from(caps.size.width), f32::from(caps.size.height)),
+        (126., 16.5)
+    );
+
+    let mut ask = samples::ask_preview("a1");
+    ask["questions"][0]["options"][0]["label"] =
+        json!("Compact table with sortable columns, a pinned header and filters");
+    let mut app = self::app();
+    let cx = open_in_geist(&mut app, &[ask]);
+    let label = bounds(cx, "ask-preview-label");
+    assert_eq!(
+        (f32::from(label.size.width), f32::from(label.size.height)),
+        (427.5, 30.)
+    );
+}

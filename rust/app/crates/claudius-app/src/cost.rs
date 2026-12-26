@@ -2,9 +2,13 @@
 //! area on `/<ws>/cost`, once [`Shell::set_cost_data`] gave it data (the
 //! route draws its placeholder without). The screen is made on the first
 //! frame, told the route each frame (the workspace and its `rootPath`, as
-//! `useActiveCwd` reads it; leaving the route unmounts the page), and its
-//! links run here: app routes through the shell's history, the Anthropic
-//! dashboard in the browser.
+//! `useActiveCwd` reads it; leaving the route unmounts the page, and so
+//! does a workspace the list doesn't hold while `WorkspaceIdGuard` renders
+//! nothing for it), and its links run here: app routes through the shell's
+//! history, the Anthropic dashboard in the browser. On a workspace the
+//! guard keeps once the list drops it (another client's delete, U21p6i6)
+//! the page stays and reads the active workspace's costs, as
+//! `useActiveCwd` follows `activeId` (U21p6b7).
 
 use std::sync::Arc;
 
@@ -61,17 +65,17 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         }
     };
     let state = shell.state();
+    // The route's page over `useActiveCwd()` (never `null` here: the list
+    // has loaded once a page renders): on a workspace the list dropped
+    // that the guard keeps, the active workspace's root (U21p6b7). Nothing
+    // while the guard renders nothing.
     let info = match state.route() {
         Route::Workspace {
-            id,
             page: WorkspacePage::Cost,
-        } => Some(RouteInfo {
-            workspace: id.clone(),
-            cwd: state
-                .workspaces()
-                .iter()
-                .find(|w| &w.id == id)
-                .map(|w| w.root_path.clone()),
+            ..
+        } => state.page_workspace().map(|p| RouteInfo {
+            workspace: p.route.to_owned(),
+            cwd: Some(p.cwd()),
         }),
         _ => None,
     };

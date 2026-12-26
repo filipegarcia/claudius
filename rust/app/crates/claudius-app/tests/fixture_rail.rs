@@ -11,14 +11,17 @@
 //! picker hangs under the card's header (T07b2a3), the notifications
 //! drawer shows in the rail (T07b2a4: `main.rs` installs the rail), and
 //! the bound tab's dot reads that tab's transcript, as a live chat's
-//! reads the chat (T07b2f). macOS (the CoreText text system).
+//! reads the chat (T07b2f), and so does the nav glyph's `running`
+//! (T07b2f1). macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use claudius_app::data::{ActiveSessionState, ShellChange, ShellData, TabStatus};
 use claudius_app::fixture::FixtureShellData;
+use claudius_app::motion::C_INDEX;
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::state::{Effect, ShellState};
 use claudius_app::status::FixtureShellStatus;
@@ -539,6 +542,65 @@ fn without_a_transcript_the_dot_reads_the_row() {
         active_dot(&shell, cx),
         Some((ids::BUBBLES.to_owned(), TabStatus::NeedsInput))
     );
+}
+
+// ---- T07b2f1: the nav glyph ----------------------------------------------------
+
+/// The nav glyph's `running` is `session.pending` (`SideNav
+/// running={session.pending}`, ChatSurface.tsx:3847), and over the fixture
+/// the session is the bound tab's transcript, as for its dot: the glyph
+/// steps while the held turn runs, rests while the turn waits on a prompt
+/// (`pending` is a `running` turn status), steps again, and snaps back to
+/// 𐌂 when the turn ends. The fixture's bound-session map (at rest here)
+/// still decides it for a bound session the transcripts don't hold.
+#[test]
+fn the_nav_glyph_runs_with_the_bound_tabs_transcript() {
+    let mut app = app();
+    let held = running_demo();
+    let (shell, fixture, cx) = open_dots(&mut app, held.clone(), Some(ERROR));
+    let glyph = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).glyph());
+    let wait = |cx: &mut VisualTestContext, ms: u64| {
+        cx.executor().advance_clock(Duration::from_millis(ms));
+        settle(cx);
+    };
+    // Mid-turn: a step every 350 ms.
+    assert_eq!(glyph(cx), (C_INDEX, true));
+    assert!(drawn(cx, "nav-glyph-running-2"));
+    wait(cx, 350);
+    assert_eq!(glyph(cx), (3, true));
+    // Blocked on a prompt: at rest.
+    assert!(held.advance(ids::DEMO));
+    settle(cx);
+    assert_eq!(glyph(cx), (C_INDEX, false));
+    assert!(drawn(cx, "nav-glyph"));
+    // Working again, then done: back to 𐌂, and no step comes.
+    assert!(held.advance(ids::DEMO));
+    settle(cx);
+    assert_eq!(glyph(cx), (C_INDEX, true));
+    while held.advance(ids::DEMO) {}
+    settle(cx);
+    assert_eq!(glyph(cx), (C_INDEX, false));
+    wait(cx, 2000);
+    assert_eq!(glyph(cx), (C_INDEX, false));
+    // A tab the transcripts don't hold reads the map.
+    act(&shell, cx, |s| s.select_tab(ids::BUBBLES));
+    assert_eq!(glyph(cx), (C_INDEX, false));
+    fixture.change(
+        ShellChange::Sessions {
+            workspace_id: W1.into(),
+        },
+        |f| {
+            f.active_session.insert(
+                W1.into(),
+                ActiveSessionState {
+                    pending: true,
+                    ..ERROR
+                },
+            );
+        },
+    );
+    settle(cx);
+    assert!(glyph(cx).1);
 }
 
 /// T07b2a1: the goal row is a row of the session header's panel, not a

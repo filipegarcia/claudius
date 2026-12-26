@@ -524,6 +524,18 @@ struct A11yEntry {
     shown: Shown,
     plan: Arc<Plan>,
     used: u64,
+    /// A markdown block's open part, while it can grow without being
+    /// parsed whole (U22f2).
+    open: Option<Open>,
+}
+
+/// Where a markdown block's open part starts ([`markdown_a11y::Split`]):
+/// when the block grows, its text from `at` on is parsed again and the
+/// plan keeps its first `closed` top-level nodes (U22f2).
+#[derive(Clone, Copy, Debug)]
+struct Open {
+    at: usize,
+    closed: usize,
 }
 
 /// What the accessibility cache did, for the tests and the bench.
@@ -531,18 +543,28 @@ struct A11yEntry {
 pub struct A11yStats {
     /// Plans alive now.
     pub live: usize,
-    /// Plans built (each a parse of the block's whole text).
+    /// Plans built (each a parse of the block's whole text, for markdown).
     pub built: usize,
     /// Renders that found their block's plan current.
     pub reused: usize,
+    /// Plans of a grown markdown block brought up to date by parsing again
+    /// only its open part (U22f2).
+    pub extended: usize,
+    /// Bytes of markdown parsed, whole texts and open parts (U22f2: what a
+    /// delta costs).
+    pub parsed: usize,
 }
 
 /// The accessibility nodes of the text blocks near the viewport (U22f): one
 /// [`Plan`] per block, built again only when the block's text changed, so a
 /// row that is drawn again (a hover, a tick, another row's delta) parses
-/// nothing. Kept like the parsed states: the least recently used are
-/// dropped past the capacity. The text drawn without markdown (U22f4,
-/// [`Shown::Plain`]) is kept here too, one plan per text.
+/// nothing. A markdown block that grew (a streaming reply's delta) parses
+/// again only its open part, its last top-level block on, and keeps the
+/// closed blocks' nodes (U22f2, [`markdown_a11y::Split`]): the plan is the
+/// one a whole build makes, for the cost of the open block. Kept like the
+/// parsed states: the least recently used are dropped past the capacity.
+/// The text drawn without markdown (U22f4, [`Shown::Plain`]) is kept here
+/// too, one plan per text.
 ///
 /// The view asks only while an assistive technology is connected
 /// (`Window::is_a11y_active`), so a transcript nobody reads with one builds
@@ -553,6 +575,8 @@ pub struct A11yCache {
     capacity: usize,
     built: usize,
     reused: usize,
+    extended: usize,
+    parsed: usize,
 }
 
 impl Default for A11yCache {
@@ -563,6 +587,8 @@ impl Default for A11yCache {
             capacity: CAPACITY,
             built: 0,
             reused: 0,
+            extended: 0,
+            parsed: 0,
         }
     }
 }
@@ -573,6 +599,8 @@ impl A11yCache {
             live: self.entries.len(),
             built: self.built,
             reused: self.reused,
+            extended: self.extended,
+            parsed: self.parsed,
         }
     }
 
@@ -582,22 +610,44 @@ impl A11yCache {
     }
 
     /// The plan for block `key` showing `text`, built when the block is new
-    /// or its text or the way it is shown changed.
+    /// or its text or the way it is shown changed; a markdown block that
+    /// grew is extended instead, by parsing again only its open part.
     pub fn get(&mut self, key: &str, text: &Arc<str>, shown: Shown) -> Arc<Plan> {
         self.tick += 1;
         let tick = self.tick;
         if let Some(e) = self.entries.get_mut(key) {
             e.used = tick;
-            if e.shown == shown && update(&e.text, text) == Update::Same {
-                self.reused += 1;
-                return e.plan.clone();
+            if e.shown == shown {
+                match update(&e.text, text) {
+                    Update::Same => {
+                        self.reused += 1;
+                        return e.plan.clone();
+                    }
+                    Update::Append(_) => {
+                        if let (Shown::Markdown { math }, Some(open)) = (shown, e.open)
+                            && Self::extend(e, open, text, math, &mut self.parsed)
+                        {
+                            self.extended += 1;
+                            return e.plan.clone();
+                        }
+                    }
+                    Update::Replace => {}
+                }
             }
         }
-        let nodes = match shown {
-            Shown::Markdown { math } => markdown_a11y::blocks(text, math),
-            Shown::TooDeep => markdown_a11y::plain(text, Some(TOO_DEEP_NOTE)),
-            Shown::TooCostly => markdown_a11y::plain(text, Some(TOO_COSTLY_NOTE)),
-            Shown::Plain(shape) => text_a11y::text_nodes(text, shape),
+        let (nodes, open) = match shown {
+            Shown::Markdown { math } => {
+                self.parsed += text.len();
+                let split = markdown_a11y::split(text, math);
+                let open = (!split.whole).then_some(Open {
+                    at: split.open,
+                    closed: split.closed,
+                });
+                (split.nodes, open)
+            }
+            Shown::TooDeep => (markdown_a11y::plain(text, Some(TOO_DEEP_NOTE)), None),
+            Shown::TooCostly => (markdown_a11y::plain(text, Some(TOO_COSTLY_NOTE)), None),
+            Shown::Plain(shape) => (text_a11y::text_nodes(text, shape), None),
         };
         let plan = Arc::new(markdown_a11y::encode(&nodes));
         self.built += 1;
@@ -608,9 +658,43 @@ impl A11yCache {
                 shown,
                 plan: plan.clone(),
                 used: tick,
+                open,
             },
         );
         plan
+    }
+
+    /// Brings `e`'s plan up to `text`, `e.text` grown, by parsing again its
+    /// open part from `open.at` (U22f2): the plan drops the open part's
+    /// nodes and takes the new ones, its closed blocks' are left as they
+    /// are. `false` when the grown text has to be parsed whole (the open
+    /// part now holds a definition). `parsed` counts the bytes parsed.
+    fn extend(
+        e: &mut A11yEntry,
+        open: Open,
+        text: &Arc<str>,
+        math: bool,
+        parsed: &mut usize,
+    ) -> bool {
+        let Some(tail) = text.get(open.at..) else {
+            return false;
+        };
+        *parsed += tail.len();
+        let split = markdown_a11y::split(tail, math);
+        if split.whole {
+            return false;
+        }
+        // In the app the last frame's elements are dropped by now and the
+        // plan is changed in place; a plan still shared is copied first.
+        let plan = Arc::make_mut(&mut e.plan);
+        plan.truncate(open.closed);
+        plan.extend(&split.nodes);
+        e.open = Some(Open {
+            at: open.at + split.open,
+            closed: open.closed + split.closed,
+        });
+        e.text = text.clone();
+        true
     }
 
     /// [`Self::get`] for a text the caller holds as a `&str` (U22f4): it
@@ -681,7 +765,8 @@ mod tests {
             A11yStats {
                 live: 1,
                 built: 1,
-                reused: 0
+                parsed: 7,
+                ..Default::default()
             }
         );
         // The same text, in the same allocation or another: the same plan.
@@ -697,10 +782,13 @@ mod tests {
             A11yStats {
                 live: 1,
                 built: 1,
-                reused: 2
+                reused: 2,
+                parsed: 7,
+                ..Default::default()
             }
         );
-        // A grown text (a delta) builds again.
+        // A grown text (a delta) parses again its open part: here all of
+        // it, the heading being its last block.
         let grown = cache.get(
             "t:a:0",
             &Arc::from("# Hello\n\nworld"),
@@ -711,21 +799,40 @@ mod tests {
             cache.stats(),
             A11yStats {
                 live: 1,
-                built: 2,
-                reused: 2
+                built: 1,
+                reused: 2,
+                extended: 1,
+                parsed: 7 + 14,
             }
         );
-        // So does the same text shown another way: without math (the
-        // formula is its source again), or plain under the too-deep note.
+        // Now the paragraph is the open part: the heading is parsed no
+        // more.
+        for (text, parsed) in [
+            ("# Hello\n\nworld\nagain", "world\nagain".len()),
+            ("# Hello\n\nworld\nagain, more", "world\nagain, more".len()),
+        ] {
+            let before = cache.stats().parsed;
+            let plan = cache.get("t:a:0", &Arc::from(text), Shown::Markdown { math: true });
+            let want = markdown_a11y::blocks(text, true);
+            assert_eq!(*plan, markdown_a11y::encode(&want), "{text:?}");
+            assert_eq!(cache.stats().parsed - before, parsed, "{text:?}");
+        }
+        assert_eq!(cache.stats().extended, 3);
+        // Any other change builds again, and so does the same text shown
+        // another way: without math (the formula is its source again), or
+        // plain under the too-deep note.
         let formula: Arc<str> = Arc::from("$$\nx\n$$");
         let math = cache.get("t:a:0", &formula, Shown::Markdown { math: true });
         assert!(math.is_empty());
         let code = cache.get("t:a:0", &formula, Shown::Markdown { math: false });
         assert_eq!(code.len(), 2);
-        assert_eq!(cache.stats().built, 4);
+        assert_eq!(cache.stats().built, 3);
         let noted = cache.get("t:a:0", &formula, Shown::TooDeep);
         assert_eq!(noted.len(), 4);
         assert_eq!(noted.nodes()[2].value(), Some(TOO_DEEP_NOTE));
+        // The too-deep text grown is built again: only markdown extends.
+        let grown_note: Arc<str> = Arc::from("$$\nx\n$$ more");
+        cache.get("t:a:0", &grown_note, Shown::TooDeep);
         // Another block has its own plan.
         cache.get("t:a:1", &hello, Shown::Markdown { math: true });
         assert_eq!(
@@ -733,7 +840,9 @@ mod tests {
             A11yStats {
                 live: 2,
                 built: 6,
-                reused: 2
+                reused: 2,
+                extended: 3,
+                parsed: 7 + 14 + 11 + 17 + 7 + 7 + 7,
             }
         );
         assert!(cache.plan("t:a:1").is_some() && cache.plan("t:b:0").is_none());

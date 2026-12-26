@@ -261,6 +261,8 @@ pub struct FilesScreen {
     data: Arc<dyn FilesData>,
     page: FilesPage,
     mounted: bool,
+    /// The route's workspace the page was mounted under (its key).
+    route: Option<String>,
     theme: ThemeName,
     focus: FocusHandle,
     search: Entity<InputState>,
@@ -338,6 +340,7 @@ impl FilesScreen {
             data,
             page: FilesPage::new(),
             mounted: false,
+            route: None,
             theme: ThemeName::Dark,
             focus: cx.focus_handle(),
             search,
@@ -388,6 +391,25 @@ impl FilesScreen {
     /// the URL, the last-open entry), passes later URL changes, unmounts on
     /// leaving.
     pub fn sync_route(&mut self, info: RouteInfo, window: &mut Window, cx: &mut Context<Self>) {
+        let route = info.workspace.as_ref().map(|(id, _)| id.clone());
+        self.sync_route_under(route, info, window, cx);
+    }
+
+    /// [`Self::sync_route`] for a route whose workspace (`route`, the
+    /// `[workspaceId]` segment) may not be the active one the page reads,
+    /// `info.workspace` (U21p6b7: the list dropped the route's, which the
+    /// guard keeps). The route keys the page and makes its pathname:
+    /// another id mounts a new page, while the active workspace moving to
+    /// another id under the same route changes the mounted one in place
+    /// ([`FilesPage::set_workspace`]), as React keeps the page and only
+    /// its `wsId` changes.
+    pub fn sync_route_under(
+        &mut self,
+        route: Option<String>,
+        info: RouteInfo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if info.theme != self.theme {
             self.theme = info.theme;
             cx.notify();
@@ -395,6 +417,7 @@ impl FilesScreen {
         if !info.on_files {
             if self.mounted {
                 self.mounted = false;
+                self.route = None;
                 self.page = FilesPage::new();
                 self.editor = None;
                 self.editor_sub = None;
@@ -405,7 +428,11 @@ impl FilesScreen {
             }
             return;
         }
-        if !self.mounted || self.page.workspace != info.workspace {
+        let same_id = self.page.ws() == info.workspace.as_ref().map(|(id, _)| id.as_str());
+        if !self.mounted
+            || self.route != route
+            || (same_id && self.page.workspace != info.workspace)
+        {
             self.mounted = true;
             // A new page's aside opens at the top: the browser mounts
             // `files/page.tsx` afresh on arriving, and on another
@@ -426,8 +453,18 @@ impl FilesScreen {
                 info.line,
                 info.last_open.as_deref(),
             );
+            // `usePathname()`: the route's, whichever workspace is active
+            // (no effect of the mount carries it yet).
+            if let Some(r) = &route {
+                self.page.pathname = format!("/{r}/files");
+            }
+            self.route = route;
             self.run(fx, cx);
             return;
+        }
+        if !same_id {
+            let fx = self.page.set_workspace(info.workspace);
+            self.run(fx, cx);
         }
         if self.page.url_root != info.root
             || self.page.url_path != info.path

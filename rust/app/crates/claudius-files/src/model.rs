@@ -514,6 +514,9 @@ pub struct FilesPage {
     pub image: Option<(Vec<u8>, String)>,
     /// The last-open memory as read when the page mounted.
     last_open: Option<LastOpenFile>,
+    /// The deep link ran (`didDeepLink`, page.tsx:195): once a workspace
+    /// is known, at the mount or later ([`Self::set_workspace`]).
+    deep_linked: bool,
     mount: u64,
     next_tree: u64,
 }
@@ -552,6 +555,7 @@ impl FilesPage {
             linked_line: None,
             image: None,
             last_open: None,
+            deep_linked: false,
             mount: 0,
             next_tree: 0,
         }
@@ -625,6 +629,43 @@ impl FilesPage {
         self.url_path = url_path;
         self.url_line = url_line.filter(|&l| (1..=rules::MAX_LINE).contains(&l));
         self.sync_trees()
+    }
+
+    /// page.tsx:63-123 `activeId` moved under the mounted page while its
+    /// route stayed (U21p6b7: the list dropped the route's workspace, which
+    /// another client deleted, and the store's other one is active): `wsId`
+    /// changes and the page doesn't remount. Another id drops the roots
+    /// (`lastWsId`, :100-104) and remounts every tree, whose keys carry
+    /// `active.id` (:431, :497); either way the roots are read again (the
+    /// effect's `[wsId, active]`, :109-123). Nothing else moves: the open
+    /// file, its draft and `dirty`, the search, the open groups and the
+    /// linked line stay, and a deep link that ran doesn't run again
+    /// (`didDeepLink`, :195-199), so Save, Delete and Rename write the open
+    /// file's path under the new workspace (:201-208). A page that knew no
+    /// workspace until now runs its deep link. The pathname stays the
+    /// route's.
+    pub fn set_workspace(&mut self, workspace: Option<(String, String)>) -> Vec<Effect> {
+        if self.workspace == workspace {
+            return Vec::new();
+        }
+        if self.ws() != workspace.as_ref().map(|(id, _)| id.as_str()) {
+            self.roots = None;
+            self.trees.clear();
+            self.menu = None;
+        }
+        self.workspace = workspace;
+        let mut fx = Vec::new();
+        if self.workspace.is_some() {
+            fx.push(Effect::Send(
+                Call::Roots { mount: self.mount },
+                Request::Roots,
+            ));
+        }
+        fx.extend(self.sync_trees());
+        if !self.deep_linked {
+            fx.extend(self.deep_link());
+        }
+        fx
     }
 
     /// CC 2.1.335 (page.tsx:227-230): highlight the linked line only while its
@@ -774,6 +815,7 @@ impl FilesPage {
         if self.workspace.is_none() {
             return Vec::new();
         }
+        self.deep_linked = true;
         let (path, root, highlight) = match (&self.url_path, &self.last_open) {
             (Some(p), _) if !p.is_empty() => (
                 p.clone(),

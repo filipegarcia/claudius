@@ -1807,11 +1807,12 @@ mod shell {
         }
         assert!(!drawn(cx, "ws-2"));
 
-        // ── the user moves (claudius's tile), then Back: the guard asks,
-        // and its 404 replaces the entry with `/`
+        // ── the user moves (claudius's tile: the page kept was remembered
+        // under the active workspace, `setLastPath(activeId, …)`, U21p6b7),
+        // then Back: the guard asks, and its 404 replaces the entry with `/`
         let home = Route::page(W1, WorkspacePage::Chat { session: None });
         click(cx, "ws-0");
-        assert_eq!(route(cx, &shell), home);
+        assert_eq!(route(cx, &shell), Route::page(W1, WorkspacePage::Schedule));
         shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
         settle(cx);
         assert_eq!(route(cx, &shell), home);
@@ -2023,7 +2024,10 @@ mod shell {
         // ── listed: rust-port's chat, its status line with its chip; the
         // bound tab's dot reads its transcript (T07b2f: the recorded
         // stream, at rest), over the fixture's bound-session map (an
-        // error, working), which the nav glyph still reads
+        // error, working). The nav glyph reads the same session (T07b2f1:
+        // `running={session.pending}`, the transcript's), so it rests too:
+        // the map's `pending` no longer makes it step, which left it
+        // working beside an idle dot.
         let listed = ChatRoute {
             strip: ids(&[ACTIVE, CLIPPY, NO_ROW]),
             active_dot: Some(TabStatus::Idle),
@@ -2031,7 +2035,7 @@ mod shell {
             status_line: Some(ACTIVE.into()),
             composer: Some(ACTIVE.into()),
             label_width: 160.,
-            running: true,
+            running: false,
         };
         assert_eq!(chat_route(cx, &shell), listed);
         for sel in ["session-tabs", "tab-2", "chat-session", "status-line"] {
@@ -2076,13 +2080,15 @@ mod shell {
         });
         // The chat stays rust-port's, its status line without a chip (the
         // bound tab's dot its transcript's: the compaction recording's
-        // failed turns).
+        // failed turns; the glyph steps, as its last turn status is
+        // `running`).
         let kept = ChatRoute {
             strip: ids(&[ACTIVE, CLIPPY, NO_ROW, FOREIGN]),
             active_dot: Some(TabStatus::Error),
             tab: Some(FOREIGN.into()),
             status_line: Some(FOREIGN.into()),
             composer: Some(FOREIGN.into()),
+            running: true,
             ..listed
         };
         assert_eq!(chat_route(cx, &shell), kept);
@@ -2111,12 +2117,13 @@ mod shell {
         );
         settle(cx);
         click(cx, "tab-1");
-        // (Its dot: the tools recording's, finished.)
+        // (Its dot and the glyph: the tools recording's, finished.)
         let clicked = ChatRoute {
             active_dot: Some(TabStatus::Idle),
             tab: Some(CLIPPY.into()),
             status_line: Some(CLIPPY.into()),
             composer: Some(CLIPPY.into()),
+            running: false,
             ..kept
         };
         assert_eq!(chat_route(cx, &shell), clicked);

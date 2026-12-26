@@ -1,17 +1,18 @@
-//! The Permissions route (U13g): claudius-permissions'
-//! [`PermissionsScreen`] as the content area on `/<ws>/permissions`, once
+//! The Permissions route (U13g): claudius-permissions' [`PermissionsScreen`]
+//! as the content area on `/<ws>/permissions`, once
 //! [`Shell::set_permissions_data`] gave it data (the route draws its
-//! placeholder without). Each frame the screen is told the route's
-//! workspace and its root (`useActiveCwd`, which the page uses to find the
-//! live session whose denials it shows): another workspace is a new page,
-//! even over the same root (U21p6i1), and a new root under the same
-//! workspace (its `rootPath` moved by another client, seen at the shell's
-//! next list read) keeps the page and looks the session up again
-//! (U21p6i2). `None` elsewhere unmounts the page, as leaving the React
-//! route does, and so does a workspace the list doesn't hold, for which
-//! `WorkspaceIdGuard` renders nothing
-//! (components/nav/WorkspaceRedirects.tsx:183). Its "Chat" link goes
-//! through the shell's router.
+//! placeholder without). Each frame the screen is told the route's workspace
+//! and its root (`useActiveCwd`, which the page uses to find the live session
+//! whose denials it shows): another workspace is a new page, even over the
+//! same root (U21p6i1), and a new root under the same workspace (its
+//! `rootPath` moved by another client, seen at the shell's next list read)
+//! keeps the page and looks the session up again (U21p6i2). `None` elsewhere
+//! unmounts the page, as leaving the React route does, and so does a
+//! workspace the list doesn't hold while `WorkspaceIdGuard` renders nothing
+//! for it (components/nav/WorkspaceRedirects.tsx:183). One the guard keeps
+//! once the list drops it (another client's delete, U21p6i6) keeps the page,
+//! which then reads the active workspace's root, as `useActiveCwd` follows
+//! `activeId` (U21p6b7). Its "Chat" link goes through the shell's router.
 
 use std::sync::Arc;
 
@@ -55,18 +56,16 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         return;
     };
     let state = shell.state();
+    // The route's page over `useActiveCwd()`: on a workspace the list
+    // dropped that the guard keeps, the active workspace's root (U21p6b7).
     let route = match state.route() {
         Route::Workspace {
-            id,
             page: WorkspacePage::Permissions,
-        } => state
-            .workspaces()
-            .iter()
-            .find(|w| &w.id == id)
-            .map(|w| RouteInfo {
-                workspace: id.clone(),
-                cwd: w.root_path.clone(),
-            }),
+            ..
+        } => state.page_workspace().map(|p| RouteInfo {
+            workspace: p.route.to_owned(),
+            cwd: p.cwd(),
+        }),
         _ => None,
     };
     let theme = shell.theme;

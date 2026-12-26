@@ -1051,6 +1051,24 @@ fn demo_url() -> String {
     FixtureWorkspacesData::demo_flow().auth_url
 }
 
+/// T07b2d2: the title's `tracking-tight` (-0.025em), against Chromium's
+/// WelcomeSplash (`rust/scripts/tracking-chromium.test.mjs`): 288.78125 px
+/// on one line (303.03 untracked), its box that rounded up and centred, so
+/// the text starts where Chromium's does (495.609375 in a 1280 px window).
+#[test]
+fn the_welcome_title_is_tracked_tight() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = welcome(app, true);
+    let title = ui.cx.debug_bounds("welcome-title").expect("the title");
+    assert_eq!(
+        (f32::from(title.size.width), f32::from(title.size.height)),
+        (289., 36.)
+    );
+    let start = f32::from(title.origin.x) + (289. - 288.78125) / 2.;
+    assert!((start - 495.60938).abs() < 0.02, "{start}");
+}
+
 #[test]
 fn welcome_with_an_account() {
     let mut app = app();

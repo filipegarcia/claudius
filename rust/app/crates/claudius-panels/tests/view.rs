@@ -1846,6 +1846,48 @@ fn spec_banner(goal: &Entity<GoalBannerView>, cx: &mut VisualTestContext) -> Opt
     goal.read_with(cx, |g, _| g.banner().cloned())
 }
 
+/// T07b2a1b: the "Goal achieved" badge as Chromium draws it in the goal
+/// row's `text-xs` (`rust/scripts/tracking-chromium.test.mjs`, the TS's
+/// markup): the Sparkles icon, `gap-1`, then the letters `tracking-wide`,
+/// 0.25 px apart (82.80 px; 79.55 untracked), on the 13.33 px line
+/// `text-[10px]` takes from `text-xs`'s unitless `calc(1 / 0.75)` (it was
+/// the row's 16 px). Chromium's badge is 98.80 x 13.33; natively the
+/// text's box is rounded up and the line snapped to the device pixel.
+#[gpui::test]
+fn the_goal_achieved_badge_is_tracked_wide_on_a_13_px_line() {
+    /// The goal row under the app's root text style (claudius-app's
+    /// `ui.rs`: Geist).
+    struct GoalHost {
+        goal: Entity<GoalBannerView>,
+    }
+    impl Render for GoalHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .font_family(claudius_gpui_theme::fonts::SANS)
+                .child(self.goal.clone())
+        }
+    }
+    let mut app = app();
+    let chat = chat();
+    let target: Arc<dyn RailTarget> = chat.clone();
+    let (_, cx) = app.add_window_view(move |_, cx| GoalHost {
+        goal: cx.new(|cx| GoalBannerView::new(target, ThemeName::Dark, None, cx)),
+    });
+    cx.simulate_resize(size(px(1280.), px(900.)));
+    goal_changed(&chat, true, json!(SPEC_SUMMARY));
+    settle(cx);
+    let badge = cx
+        .debug_bounds("goal-banner-achieved")
+        .expect("the badge is drawn");
+    let line = cx.update(|window, _| window.pixel_snap(px(10. * 4. / 3.)));
+    assert_eq!(badge.size.width, px(12. + 4. + 83.));
+    assert_eq!(badge.size.height, line);
+    assert!((f32::from(line) - 13.328125).abs() <= 0.5, "{line:?}");
+}
+
 /// goal.spec.ts "goal state: set, show achievement, persist across
 /// reload, and clear" (:28-99).
 #[gpui::test]

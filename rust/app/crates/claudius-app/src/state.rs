@@ -86,6 +86,29 @@ impl Guard {
     }
 }
 
+/// A page of the route's workspace and the workspace it reads
+/// ([`ShellState::page_workspace`], U21p6b7).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageWorkspace<'a> {
+    /// The route's workspace id (`pathSegment(pathname, 0)`): the
+    /// `[workspaceId]` segment, which keys the page (another id is another
+    /// page) and is its URL's.
+    pub route: &'a str,
+    /// What the page reads as `activeId`: the route's list entry while the
+    /// list holds it, else the active workspace; `None` when the list
+    /// holds none.
+    pub active: Option<&'a Workspace>,
+}
+
+impl PageWorkspace<'_> {
+    /// `useActiveCwd()` (lib/client/useActiveCwd.ts:30-35): the active
+    /// workspace's `rootPath`, `""` without one (the server then reads its
+    /// own `process.cwd()`).
+    pub fn cwd(&self) -> String {
+        self.active.map(|w| w.root_path.clone()).unwrap_or_default()
+    }
+}
+
 /// A workspace the guard let through that no list held (U21p6i3's 200):
 /// its id, no name and no root. The TS's `ChatSurface` has no entry for it
 /// either (`activeWorkspace` is `null`, ChatSurface.tsx:391-392).
@@ -290,6 +313,36 @@ impl ShellState {
             .iter()
             .find(|w| w.id == id)
             .or_else(|| self.guard.as_ref()?.kept(id))
+    }
+
+    /// A page of the route's workspace, as the TS's pages read it
+    /// (U21p6b7): `None` while no page of it renders, that is off workspace
+    /// routes and for an id the list doesn't hold that the guard hasn't let
+    /// through, the one it asks about included (`WorkspaceIdGuard` renders
+    /// `null` unless `known || seenId === id || checkedId === id || error`,
+    /// WorkspaceRedirects.tsx:183; it only asks while none holds).
+    ///
+    /// The pages read `activeId` (`useActiveCwd`, `useWorkspaces`), not the
+    /// route: the route's workspace while the list holds it (`urlMatch`,
+    /// useWorkspaces.ts:72-75), else the active one, the cookie's, the
+    /// server's hint or the first ([`Self::active_workspace`]). So on a
+    /// kept workspace another client deleted, or an unlisted one the
+    /// guard's ask let through, the page reads and writes the store's
+    /// other workspace while the URL still names the route's.
+    pub fn page_workspace(&self) -> Option<PageWorkspace<'_>> {
+        let id = self.route().workspace()?;
+        if let Some(w) = self.workspaces.iter().find(|w| w.id == id) {
+            return Some(PageWorkspace {
+                route: id,
+                active: Some(w),
+            });
+        }
+        let let_through =
+            self.workspaces_error || self.guard.as_ref().is_some_and(|g| g.id == id && g.keeps());
+        let_through.then(|| PageWorkspace {
+            route: id,
+            active: self.active_workspace(),
+        })
     }
 
     /// The guard's entry (U21p6i8) follows the list while the list holds

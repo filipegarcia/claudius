@@ -10,7 +10,7 @@ use claudius_settings::auto_memory::{
     auto_memory_value_for, effective_auto_memory, is_auto_memory_on,
 };
 use claudius_settings::catalog::{CatalogType, SDK_SETTINGS_CATALOG, catalog_sections};
-use claudius_settings::data::{format_transport_save_error, read_save};
+use claudius_settings::data::{SaveFailure, file_for, read_save};
 use claudius_settings::model_picker::{
     MODEL_PICKER_REPLACE_EMPTY_WARNING, ModelPickerOption, NormalizedModelPicker,
     curated_picker_options, drop_blank_model_picker_rows, is_replace_empty_for_editor,
@@ -198,35 +198,41 @@ fn read_save_returns_server_error_or_status_fallback() {
             500,
             r#"{"error":"Not saved: couldn't write /repo/.claude/settings.json (EACCES)."}"#
         )),
-        Err("Not saved: couldn't write /repo/.claude/settings.json (EACCES).".into())
+        Err(SaveFailure::Route(
+            "Not saved: couldn't write /repo/.claude/settings.json (EACCES).".into()
+        ))
     );
+    // U21p13: `settingsRequestFailedMessage(fileFor(scope), { status })`.
+    let empty = read_save(&res(500, r#"{"error":""}"#)).unwrap_err();
+    assert_eq!(empty, SaveFailure::Status(500));
     assert_eq!(
-        read_save(&res(500, r#"{"error":""}"#)),
-        Err("save failed: 500".into())
+        empty.message("/repo/.claude/settings.json"),
+        "Not saved: couldn't update /repo/.claude/settings.json (HTTP 500)."
     );
+    let gateway = read_save(&res(502, "bad gateway")).unwrap_err();
     assert_eq!(
-        read_save(&res(502, "bad gateway")),
-        Err("save failed: 502".into())
+        gateway.message(&file_for(Scope::User, None)),
+        "Not saved: couldn't update the user settings file (HTTP 502)."
     );
 }
 
 #[test]
 fn transport_save_error_names_file_or_scope_fallback() {
     assert_eq!(
-        format_transport_save_error(
+        SaveFailure::Unreachable("connection refused".into()).message(&file_for(
             Scope::Project,
-            Some("/repo/.claude/settings.json"),
-            "connection refused"
-        ),
+            Some("/repo/.claude/settings.json")
+        )),
         "Not saved: couldn't reach Claudius to update /repo/.claude/settings.json (connection refused)."
     );
     assert_eq!(
-        format_transport_save_error(Scope::Local, None, "offline"),
+        SaveFailure::Unreachable("offline".into()).message(&file_for(Scope::Local, None)),
         "Not saved: couldn't reach Claudius to update the local settings file (offline)."
     );
+    // `fileFor`'s `??`: a reported path is named even when empty.
     assert_eq!(
-        format_transport_save_error(Scope::User, Some(""), "timeout"),
-        "Not saved: couldn't reach Claudius to update the user settings file (timeout)."
+        SaveFailure::Unreachable("timeout".into()).message(&file_for(Scope::User, Some(""))),
+        "Not saved: couldn't reach Claudius to update  (timeout)."
     );
 }
 

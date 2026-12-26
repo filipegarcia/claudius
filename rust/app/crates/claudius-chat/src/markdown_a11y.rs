@@ -72,6 +72,162 @@ pub fn blocks(text: &str, math: bool) -> Vec<A11yNode> {
     }
 }
 
+/// A markdown text's nodes ([`blocks`]'s), with the part that text appended
+/// to it may change told apart (U22f2: a streaming reply grows a delta at a
+/// time, and parsing it whole on each one cost +3 ms a frame at 48 KB).
+///
+/// Markdown's blocks close as the lines after them come: once a top-level
+/// block is followed by another one, no text appended later reaches back
+/// into it (but for a list, below). So only the last top-level block (a fence
+/// still open, a list still growing, a paragraph a `---` would make a
+/// heading) and what follows it are parsed again, from the start of its
+/// line: after a blank line outside any container the parser starts as
+/// it does at the top of a text, so that text parses alone as it does
+/// after the blocks before it. Two cases take in the block before too:
+///
+/// - no blank line comes between them: a line right after a paragraph's is
+///   parsed as one that would interrupt it, even inside a container it
+///   opens (`p\n> 1.` quotes a paragraph `1.`, `> 1.` alone quotes a list);
+/// - the block before is a list: its last item takes in the blank lines
+///   after it, so it closes on the next block's first line, and closing
+///   it lets that block's next line interrupt it (after a list, `p\n1.` is
+///   a paragraph and a list; alone, one paragraph). A list is also the one
+///   block a line past a blank one can still join (`1. a\n\n2` is a list
+///   and a paragraph, `1. a\n\n2.` one list).
+///
+/// A definition is the one thing that reaches across blocks (a reference
+/// before or after it links only with it, and the parser decides that), so
+/// a text with one is parsed whole.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Split {
+    /// The text's nodes: [`blocks`]'s.
+    pub nodes: Vec<A11yNode>,
+    /// How many of `nodes`, from the first, are the closed blocks'.
+    pub closed: usize,
+    /// Where the open part starts, a line start: the text from here on,
+    /// grown or not, parses alone to the nodes from `nodes[closed]` on.
+    pub open: usize,
+    /// The text has to be parsed whole when it grows: it has a link or
+    /// footnote definition, or a top-level node whose place counts its
+    /// siblings (a list item outside a list: never from the parser), or
+    /// the parser panicked on it (its nodes are then its source as one
+    /// paragraph).
+    pub whole: bool,
+}
+
+/// [`blocks`] of `text`, with its open part (U22f2).
+pub fn split(text: &str, math: bool) -> Split {
+    let all_open = |nodes| Split {
+        nodes,
+        closed: 0,
+        open: 0,
+        whole: true,
+    };
+    // markdown-rs 1.0.0 panics on some texts (a list item opening a fence,
+    // then a line of another kind of list item: `1. ```diff\n- a`): taken
+    // as a text that didn't parse, as `math` takes a panic in RaTeX, so an
+    // open part parsed alone never panics where its whole text wouldn't.
+    let Some(tree) = std::panic::catch_unwind(|| parse(text)).ok().flatten() else {
+        return all_open(plain(text, None));
+    };
+    let Md::Root(root) = &tree else {
+        return all_open(markdown_a11y(&tree, text, math));
+    };
+    let mut cx = Cx {
+        source: text,
+        math,
+        defs: HashMap::new(),
+    };
+    definitions(&tree, &mut cx.defs);
+    let (first, open) = open_part(&root.children, text);
+    let mut nodes = Vec::new();
+    root.children[..first]
+        .iter()
+        .for_each(|c| block(c, &cx, &mut nodes));
+    let closed = nodes.len();
+    root.children[first..]
+        .iter()
+        .for_each(|c| block(c, &cx, &mut nodes));
+    let whole = has_definition(&tree)
+        || nodes.iter().any(|n| {
+            matches!(
+                n.kind,
+                Kind::ListItem | Kind::Row | Kind::ColumnHeader | Kind::Cell
+            )
+        });
+    Split {
+        nodes,
+        closed,
+        open,
+        whole,
+    }
+}
+
+/// The open part of a text whose top-level blocks are `blocks`: its first
+/// block and where its line starts. The last block is open, and so is each
+/// block before an open one, unless it isn't a list and a blank line comes
+/// between them ([`Split`]). Without blocks, or without positions, the
+/// whole text is open.
+fn open_part(blocks: &[Md], text: &str) -> (usize, usize) {
+    let Some(mut first) = blocks.len().checked_sub(1) else {
+        return (0, 0);
+    };
+    let Some(mut open) = blocks[first]
+        .position()
+        .map(|p| line_start(text, p.start.offset))
+    else {
+        return (0, 0);
+    };
+    while first > 0 {
+        let Some(p) = blocks[first - 1].position() else {
+            return (0, 0);
+        };
+        if p.end.offset <= open
+            && blank_before(text, open)
+            && !matches!(blocks[first - 1], Md::List(_))
+        {
+            break;
+        }
+        first -= 1;
+        open = open.min(line_start(text, p.start.offset));
+    }
+    (first, open)
+}
+
+/// The start of the line `at` is on (after a `\n`, a `\r` or both).
+fn line_start(text: &str, at: usize) -> usize {
+    text.get(..at)
+        .and_then(|t| t.rfind(['\n', '\r']))
+        .map_or(0, |i| i + 1)
+}
+
+/// Whether the line before the one starting at `at` is blank: nothing but
+/// spaces and tabs (a list's last item takes in the blank lines after it,
+/// so the text between two blocks can't tell).
+fn blank_before(text: &str, at: usize) -> bool {
+    let Some(before) = text.get(..at) else {
+        return false;
+    };
+    let Some(before) = before
+        .strip_suffix('\n')
+        .map(|b| b.strip_suffix('\r').unwrap_or(b))
+        .or_else(|| before.strip_suffix('\r'))
+    else {
+        return false;
+    };
+    before[line_start(before, before.len())..]
+        .bytes()
+        .all(|b| b == b' ' || b == b'\t')
+}
+
+/// Whether `node` is or holds a link or footnote definition.
+fn has_definition(node: &Md) -> bool {
+    matches!(node, Md::Definition(_) | Md::FootnoteDefinition(_))
+        || node
+            .children()
+            .is_some_and(|c| c.iter().any(has_definition))
+}
+
 /// A block shown without markdown (`PlainMarkdownFallback`,
 /// `Markdown.tsx:389-398`): the text as one paragraph, then the note under
 /// it.

@@ -4103,7 +4103,12 @@ impl TranscriptView {
         }
     }
 
-    fn placeholder(&mut self, c: &Colors, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn placeholder(
+        &mut self,
+        c: &Colors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if self.transcript.placeholder != Placeholder::Splash {
             self.splash_gone();
         }

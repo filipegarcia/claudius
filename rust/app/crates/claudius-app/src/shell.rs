@@ -1882,46 +1882,60 @@ impl Shell {
     }
 
     /// After every state change: the Git page follows the route (mounted on
-    /// `/<ws>/git`, unmounted elsewhere), as the sessions browser does.
+    /// `/<ws>/git`, unmounted elsewhere), as the sessions browser does. It
+    /// scopes to `activeId` (git/page.tsx:115-117): on a workspace the list
+    /// dropped that the guard keeps, the active one (U21p6b7).
     fn sync_git(&mut self, cx: &mut Context<Self>) {
         let Some(screen) = self.git.clone() else {
             return;
         };
         let state = &self.state;
-        let scope =
-            match state.route() {
-                Route::Workspace {
-                    id,
-                    page: WorkspacePage::Git,
-                } => state.workspaces().iter().find(|w| &w.id == id).map(|w| {
-                    claudius_git::page::Scope {
-                        id: w.id.clone(),
-                        name: w.name.clone(),
-                        root_path: w.root_path.clone(),
-                        commit_prefix: w
-                            .extra
-                            .get("commitPrefix")
-                            .and_then(claudius_git::types::CommitPrefixConfig::from_value),
-                    }
+        let scope = match state.route() {
+            Route::Workspace {
+                page: WorkspacePage::Git,
+                ..
+            } => state
+                .page_workspace()
+                .and_then(|p| p.active)
+                .map(|w| claudius_git::page::Scope {
+                    id: w.id.clone(),
+                    name: w.name.clone(),
+                    root_path: w.root_path.clone(),
+                    commit_prefix: w
+                        .extra
+                        .get("commitPrefix")
+                        .and_then(claudius_git::types::CommitPrefixConfig::from_value),
                 }),
-                _ => None,
-            };
+            _ => None,
+        };
         let theme = self.theme;
         screen.update(cx, |s, cx| s.sync(scope, theme, cx));
     }
 
     /// Focus mode and the route memory into the store (`useFocusMode`'s
-    /// write, `WorkspaceSwitcher`'s `setLastPath` on each pathname). No
-    /// `WorkspaceSwitcher` is mounted while the guard asks about the
-    /// route's workspace (U21p6i3).
+    /// write, `WorkspaceSwitcher`'s `setLastPath(activeId, pathname)`,
+    /// WorkspaceSwitcher.tsx:160-163). No `WorkspaceSwitcher` is mounted
+    /// while the guard asks about the route's workspace (U21p6i3). The
+    /// path goes under `activeId`: the route's workspace while the list
+    /// holds it, else the active one, so a kept, deleted workspace's page
+    /// is remembered as the active workspace's, whose tile then opens it
+    /// (U21p6b7).
     pub(crate) fn persist_ui(&mut self) {
         self.store.set_focus(self.state.focus());
-        if let Some(id) = self.state.route().workspace().map(str::to_owned)
-            && !self.state.route().is_git_file()
-            && !self.state.is_checking_workspace()
+        if !self.state.route().is_git_file()
+            && let Some(id) = self
+                .state
+                .page_workspace()
+                .and_then(|p| p.active)
+                .map(|w| w.id.clone())
         {
-            let pathname = self.state.route().pathname();
-            self.store.set_last_path(&id, &pathname);
+            let route = self.state.route().clone();
+            self.store.set_last_path(&id, &route.pathname());
+            if let Route::Workspace { id: at, page } = route
+                && at != id
+            {
+                self.state.remember_page(&id, page);
+            }
         }
     }
 

@@ -8,11 +8,19 @@
 //! conventions are `flow_permissions.rs`'s (U21g); the shared `/settings`
 //! helpers live in `tests/support/flow.rs` (U21i3).
 //!
-//! Three tests are one spec each, named after it. The fourth,
+//! Five tests are one spec each, named after it (U21p added
+//! `cc_parity_2_1_345_auto_memory_off` and `cc_parity_2_1_327_settings`,
+//! whose Auto mode test is `flow_permissions.rs`'s). The sixth,
 //! `settings_catalog_keys`, is table-driven: one case per settings-catalog
 //! spec (thirteen specs, seventeen keys), each with its spec's steps. Three
 //! of them are switches (U21k): hand-written rows of the Chat and Plugins
 //! cards (`flag-<key>`), on unless the file says `false`.
+//!
+//! `cc_parity_2_1_327_settings` mocks the settings routes as its spec does:
+//! the page's reads and saves go to a canned page (`support/canned.rs`)
+//! whose fallback is the engine. So does the seventh test,
+//! `settings_save_fallbacks_name_the_file_the_page_read` (U21p13), which
+//! no spec covers: the strip's wording when the route gives no message.
 //!
 //! What differs from the specs everywhere:
 //! - A text field applies on Enter natively (catalog_view.rs's module
@@ -42,15 +50,21 @@ mod world;
 #[path = "support/world_extra.rs"]
 mod world_extra;
 
+use std::sync::Arc;
+
+use canned::{CannedTransport, Reply};
 use claudius_a11y::probe;
+use claudius_app::data::ShellData;
 use claudius_app::settings::SettingsScreen;
+use claudius_app::shell::Shell;
 use claudius_settings::Scope as SettingsScope;
 use claudius_settings::catalog::{CatalogType, SDK_SETTINGS_CATALOG, SettingMeta};
-use claudius_transport::Request;
-use claudius_ui_driver::{Drive as _, app};
+use claudius_transport::{Request, Transport as _};
+use claudius_ui_driver::{Drive as _, Role as A11yRole, app};
 use flow::{
-    LIMIT, api, click_at, close, save_settings, search_settings, settings_page, user_draft,
-    user_settings, user_settings_file,
+    LIMIT, api, click_at, click_role_at, close, fill_label_at, goto_settings_over, page, reveal,
+    reveal_label, save_settings, search_settings, settings_page, user_draft, user_settings,
+    user_settings_file,
 };
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
@@ -1348,5 +1362,364 @@ fn settings_catalog_keys_shard(shard: usize) {
         );
         run_case(&mut app, &w, n, case);
     }
+    w.shutdown();
+}
+
+// ---- cc-parity-2.1.345-auto-memory-off -------------------------------------------
+
+#[test]
+fn cc_parity_2_1_345_auto_memory_off() {
+    own_process("cc_parity_2_1_345_auto_memory_off", auto_memory_off_flow);
+}
+
+/// `clearAutoMemoryKey` and the second test's write (:31-35, :87-89): `PUT
+/// /api/settings/full` with a user-scope patch.
+fn patch_user_settings(w: &World, set: Value, unset: &[&str]) {
+    let ws = w.workspaces[0].id.clone();
+    let body = json!({"scope": "user", "patch": {"set": set, "unset": unset}}).to_string();
+    let (status, v) = api(w, &ws, Request::new("PUT", "/api/settings/full").json(body));
+    assert_eq!(status, 200, "{v}");
+}
+
+/// `getByTestId("settings-auto-memory-enabled")` checked: the Memory card's
+/// switch row (`flag-autoMemoryEnabled`), scrolled into view.
+fn auto_memory_box(cx: &mut VisualTestContext) -> Option<bool> {
+    reveal(cx, "flag-autoMemoryEnabled");
+    switch_state(cx, "autoMemoryEnabled")
+}
+
+/// `getByRole("button", {name: /^Save$/})` disabled: the header's Save,
+/// from its AccessKit node.
+fn save_disabled(cx: &mut VisualTestContext) -> bool {
+    cx.settle();
+    let node = cx
+        .update(|window, _| probe::find(window, "save-draft"))
+        .expect("Save is drawn");
+    assert_eq!(node.role(), Some(claudius_a11y::Role::Button));
+    assert_eq!(node.name(), Some("Save"));
+    node.disabled()
+}
+
+fn auto_memory_off_flow() {
+    // `activateClaudiusWorkspace` (:39): the world's workspace.
+    let w = world_env(test_bins::fake_claude(), &["Claudius"], false, &[]);
+    let mut app = app();
+    probe::enable();
+
+    // ── "is checked by default and unchecking saves autoMemoryEnabled:
+    // false" (:46-84)
+    // `beforeEach` (:40)
+    patch_user_settings(&w, json!({}), &["autoMemoryEnabled"]);
+    // :47
+    assert_eq!(user_settings(&w).get("autoMemoryEnabled"), None);
+    // :49-53: the key absent is auto-memory on, so the box is checked.
+    let (_shell, cx, screen) = settings_page(&mut app, &w, "store-1.json");
+    assert_eq!(auto_memory_box(cx), Some(true));
+    assert_eq!(user_draft(&screen, cx).get("autoMemoryEnabled"), None);
+    // :55-56
+    click_at(cx, "flag-autoMemoryEnabled");
+    assert_eq!(auto_memory_box(cx), Some(false));
+    assert_eq!(
+        user_draft(&screen, cx)["autoMemoryEnabled"],
+        json!(false),
+        "unchecking writes false, not a removed key"
+    );
+    // :58-62
+    save_settings(&screen, cx);
+    wait_saved(
+        &screen,
+        cx,
+        &w,
+        &[("autoMemoryEnabled", Some(json!(false)))],
+    );
+    // :64-66: after the refetch the box still reads off, and Save is off.
+    assert_eq!(auto_memory_box(cx), Some(false));
+    assert!(save_disabled(cx));
+    // :76-83: checking it again at User scope removes the key.
+    click_at(cx, "flag-autoMemoryEnabled");
+    assert_eq!(auto_memory_box(cx), Some(true));
+    assert!(!save_disabled(cx));
+    save_settings(&screen, cx);
+    wait_saved(&screen, cx, &w, &[("autoMemoryEnabled", None)]);
+    assert!(
+        user_settings_file()
+            .as_object()
+            .is_some_and(|o| !o.contains_key("autoMemoryEnabled")),
+        "the key is removed, not written true"
+    );
+    assert_eq!(auto_memory_box(cx), Some(true));
+    close(cx);
+    // `afterEach` (:42-44)
+    patch_user_settings(&w, json!({}), &["autoMemoryEnabled"]);
+
+    // ── "the Project tab shows the user file's false when it doesn't set
+    // the key" (:86-98)
+    // :87-89
+    patch_user_settings(&w, json!({"autoMemoryEnabled": false}), &[]);
+    // :91-94
+    let (_shell, cx, screen) = settings_page(&mut app, &w, "store-2.json");
+    assert_eq!(auto_memory_box(cx), Some(false));
+    // :96-97: the project file doesn't set the key; the box shows the
+    // user file's false.
+    click_role_at(cx, A11yRole::Button, "Project");
+    cx.wait_until_real("the project settings", LIMIT, |cx| {
+        cx.read(|cx| {
+            let s = screen.read(cx);
+            s.active_scope() == SettingsScope::Project && s.saved(SettingsScope::Project).is_some()
+        })
+    });
+    let project = cx.read(|cx| screen.read(cx).saved(SettingsScope::Project).cloned());
+    assert_eq!(
+        project.as_ref().and_then(|p| p.get("autoMemoryEnabled")),
+        None,
+        "{project:?}"
+    );
+    assert_eq!(auto_memory_box(cx), Some(false));
+    close(cx);
+    // `afterEach` (:42-44)
+    patch_user_settings(&w, json!({}), &["autoMemoryEnabled"]);
+    w.shutdown();
+}
+
+// ---- cc-parity-2.1.327-settings ------------------------------------------------------
+
+/// `CWD` and `PATHS` (cc-parity-2.1.327-settings.spec.ts:30-35).
+const CWD_327: &str = "/Users/me/project";
+const PATHS_327: [(&str, &str); 3] = [
+    ("user", "/Users/me/.claude/settings.json"),
+    ("project", "/Users/me/project/.claude/settings.json"),
+    ("local", "/Users/me/project/.claude/settings.local.json"),
+];
+
+/// A PUT handler of [`mock_settings`]: `route.fulfill(…)` for the request.
+type OnPut = Box<dyn Fn(&canned::Seen) -> Reply + Send + Sync>;
+
+/// `mockSettings(page, scopes, onPut)` (:39-59): `scopes` is the files by
+/// scope name, a missing one `{}`. The page reads the three files with one
+/// `GET /api/settings/full`, as the TS page does (U21p13), answered as the
+/// spec does. A PUT goes to `on_put`, or on to the engine
+/// (`route.fallback()`).
+fn mock_settings(t: &CannedTransport, scopes: Value, on_put: Option<OnPut>) {
+    let file = move |scope: &str| scopes.get(scope).cloned().unwrap_or_else(|| json!({}));
+    let full = json!({
+        "cwd": CWD_327,
+        "scopes": PATHS_327
+            .iter()
+            .map(|(scope, path)| json!({"scope": scope, "path": path, "settings": file(scope)}))
+            .collect::<Vec<_>>(),
+    })
+    .to_string();
+    t.route("**/api/settings/full**", move |r| match r.method.as_str() {
+        "GET" => Some(Reply::json(full.clone())),
+        "PUT" => on_put.as_ref().map(|put| put(r)),
+        _ => None,
+    });
+}
+
+/// `page.goto("/settings")` with the page's settings requests on the canned
+/// page `t` (the spec's `page.route`), the rest of the shell on the engine.
+fn canned_settings_page<'a>(
+    app: &'a mut TestAppContext,
+    w: &World,
+    t: &CannedTransport,
+    store: &str,
+) -> (
+    Entity<Shell>,
+    &'a mut VisualTestContext,
+    Entity<SettingsScreen>,
+) {
+    let data: Arc<dyn ShellData> = w.data.clone();
+    let (shell, cx) = page(app, w, data, store);
+    let screen = goto_settings_over(&shell, cx, w, t.shared());
+    (shell, cx, screen)
+}
+
+/// `getByLabel("Model", {exact: true})`'s value: the Model & UI card's
+/// Model input, scrolled into view.
+fn model_value(cx: &mut VisualTestContext) -> Option<String> {
+    reveal_label(cx, "Model");
+    cx.field_value_by_label("Model")
+}
+
+#[test]
+fn cc_parity_2_1_327_settings() {
+    own_process("cc_parity_2_1_327_settings", settings_327_flow);
+}
+
+fn settings_327_flow() {
+    // `activateClaudiusWorkspace` (:63, :106): the world's workspace.
+    let w = world_env(test_bins::fake_claude(), &["Claudius"], false, &[]);
+    let ws = w.workspaces[0].id.clone();
+    let mut app = app();
+    probe::enable();
+
+    // ── "a save that couldn't be written shows a red strip and keeps the
+    // draft" (:66-101)
+    // :67-72
+    let message = format!(
+        "Not saved: couldn't write {} \u{2014} permission denied (EACCES).",
+        PATHS_327[0].1
+    );
+    let t = CannedTransport::new(Some(w.data.page(&ws)));
+    let body = json!({"error": message}).to_string();
+    mock_settings(
+        &t,
+        json!({"user": {"model": "sonnet"}}),
+        Some(Box::new(move |_| Reply {
+            status: 500,
+            headers: vec![("content-type", "application/json".into())],
+            body: body.clone(),
+        })),
+    );
+    let puts = |t: &CannedTransport| t.count(Some("PUT"), "**/api/settings/full**");
+    // :74-76
+    let (_shell, cx, screen) = canned_settings_page(&mut app, &w, &t, "store-1.json");
+    assert_eq!(model_value(cx).as_deref(), Some("sonnet"));
+    // :78-80
+    fill_label_at(cx, "Model", "opus");
+    cx.press("enter");
+    assert_eq!(user_draft(&screen, cx)["model"], json!("opus"));
+    save_settings(&screen, cx);
+    // :82-86: the strip says the route's message, nothing added.
+    cx.wait_until_real("the save-error strip", LIMIT, |cx| {
+        cx.drawn("settings-save-error")
+    });
+    assert_eq!(cx.drawn_text("settings-save-error"), message);
+    assert!(cx.contains_text("settings-save-error", PATHS_327[0].1));
+    let strip = cx
+        .update(|window, _| probe::find(window, "settings-save-error"))
+        .expect("the strip's node");
+    assert_eq!(strip.role(), Some(claudius_a11y::Role::Alert));
+    assert_eq!(strip.name(), Some(message.as_str()));
+    assert_eq!(puts(&t), 1);
+    // :88-92: the draft is kept and still dirty, so Save can be retried.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    cx.settle();
+    assert_eq!(model_value(cx).as_deref(), Some("opus"));
+    assert!(cx.read(|cx| screen.read(cx).is_dirty(SettingsScope::User)));
+    assert!(!save_disabled(cx));
+    assert!(cx.drawn("settings-save-error"));
+    assert_eq!(puts(&t), 1);
+    close(cx);
+
+    // ── "the User tab says Project's model takes precedence" (:109-136)
+    // :110-113
+    let t = CannedTransport::new(Some(w.data.page(&ws)));
+    mock_settings(
+        &t,
+        json!({
+            "user": {"model": "opus", "theme": "dark", "cleanupPeriodDays": 30, "claudeMdExcludes": ["vendor/**"]},
+            "project": {"model": "sonnet", "claudeMdExcludes": ["dist/**"]},
+        }),
+        None,
+    );
+    // :115-117
+    let (_shell, cx, screen) = canned_settings_page(&mut app, &w, &t, "store-2.json");
+    cx.wait_until_real("the project settings", LIMIT, |cx| {
+        cx.read(|cx| screen.read(cx).saved(SettingsScope::Project).is_some())
+    });
+    assert_eq!(model_value(cx).as_deref(), Some("opus"));
+    // :119-120
+    reveal(cx, "setting-override-model");
+    assert_eq!(
+        cx.drawn_text("setting-override-model"),
+        "Project (.claude/settings.json) takes precedence"
+    );
+    // :121-124: only where a higher file sets the key, never on a merged
+    // list.
+    for key in ["theme", "cleanupPeriodDays", "claudeMdExcludes"] {
+        assert!(
+            cx.hidden(&format!("setting-override-{key}")),
+            "{key} has no override note"
+        );
+    }
+    // :132-135: on the Project tab nothing above it sets model.
+    click_role_at(cx, A11yRole::Button, "Project");
+    cx.wait_until_real("the Project tab", LIMIT, |cx| {
+        cx.read(|cx| screen.read(cx).active_scope() == SettingsScope::Project)
+    });
+    assert_eq!(model_value(cx).as_deref(), Some("sonnet"));
+    assert!(cx.hidden("setting-override-model"));
+    close(cx);
+    w.shutdown();
+}
+
+/// U21p13, beyond the spec: the strip when the route gives no message of
+/// its own. `useSettings` words it with `settingsRequestFailedMessage`,
+/// naming the file as the page's read reported it (`fileFor`,
+/// useSettings.ts:63, :75-85): a 503 without a JSON `error`, then a
+/// rejected PUT (`route.abort()`), whose `err.message` is `Failed to
+/// fetch`. The strip stays through an edit (only a save that lands clears
+/// it, :88).
+#[test]
+fn settings_save_fallbacks_name_the_file_the_page_read() {
+    own_process(
+        "settings_save_fallbacks_name_the_file_the_page_read",
+        save_fallbacks_flow,
+    );
+}
+
+fn save_fallbacks_flow() {
+    let w = world_env(test_bins::fake_claude(), &["Claudius"], false, &[]);
+    let ws = w.workspaces[0].id.clone();
+    let mut app = app();
+    probe::enable();
+
+    let t = CannedTransport::new(Some(w.data.page(&ws)));
+    let replies = std::sync::Mutex::new(std::collections::VecDeque::from([
+        Reply {
+            status: 503,
+            headers: vec![("content-type", "text/plain".into())],
+            body: "Service Unavailable".into(),
+        },
+        Reply::abort("failed"),
+    ]));
+    mock_settings(
+        &t,
+        json!({"user": {"model": "sonnet"}}),
+        Some(Box::new(move |_| {
+            replies
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("a reply for each PUT")
+        })),
+    );
+    let puts = |t: &CannedTransport| t.count(Some("PUT"), "**/api/settings/full**");
+    let (_shell, cx, screen) = canned_settings_page(&mut app, &w, &t, "store-1.json");
+    assert_eq!(model_value(cx).as_deref(), Some("sonnet"));
+    fill_label_at(cx, "Model", "opus");
+    cx.press("enter");
+    save_settings(&screen, cx);
+    let status = format!("Not saved: couldn't update {} (HTTP 503).", PATHS_327[0].1);
+    cx.wait_until_real("the save-error strip", LIMIT, |cx| {
+        cx.drawn("settings-save-error")
+    });
+    assert_eq!(cx.drawn_text("settings-save-error"), status);
+    assert_eq!(puts(&t), 1);
+
+    let rejected = format!(
+        "Not saved: couldn't reach Claudius to update {} (Failed to fetch).",
+        PATHS_327[0].1
+    );
+    save_settings(&screen, cx);
+    cx.wait_until_real("the rejection's strip", LIMIT, |cx| {
+        cx.drawn("settings-save-error") && cx.drawn_text("settings-save-error") != status
+    });
+    assert_eq!(cx.drawn_text("settings-save-error"), rejected);
+    assert_eq!(puts(&t), 2);
+
+    // An edit leaves the strip.
+    fill_label_at(cx, "Model", "haiku");
+    cx.press("enter");
+    assert_eq!(user_draft(&screen, cx)["model"], json!("haiku"));
+    cx.settle();
+    // (The field's reveal may have wheeled the strip out of the viewport.)
+    assert!(cx.drawn("settings-save-error"));
+    assert_eq!(
+        cx.read(|cx| screen.read(cx).notice().map(str::to_owned)),
+        Some(rejected)
+    );
+    close(cx);
     w.shutdown();
 }

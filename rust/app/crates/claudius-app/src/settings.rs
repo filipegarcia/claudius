@@ -24,7 +24,9 @@ use claudius_settings::catalog;
 use claudius_settings::other::NewKeyType;
 use claudius_settings::save::{Baselines, SavePlan};
 use claudius_settings::search::{MemoryRows, ModelUiRows, Visibility};
-use claudius_settings::{Scope, SettingsData, auto_memory, chat, model_picker, override_note};
+use claudius_settings::{
+    Scope, ScopedSettings, SettingsData, auto_memory, chat, model_picker, override_note,
+};
 use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -304,8 +306,14 @@ pub struct SettingsScreen {
     /// Each scope's whole file as a multi-line editor (the React page's
     /// "Raw JSON"), made the first time the page shows that scope.
     raw: HashMap<Scope, Entity<TextareaState>>,
-    /// The last save's failure, shown above the cards until the next save.
+    /// Why the last save didn't land, shown above the cards until a later
+    /// save lands (`saveError`, useSettings.ts:19-22): an edit, a save that
+    /// sends nothing, a read or a Refresh leave it.
     notice: Option<String>,
+    /// Each scope's file as the last good read reported it (`scopes[].path`,
+    /// useSettings.ts:8): what a failed save names (`fileFor`). A failed
+    /// read or a workspace switch keeps them until a read lands.
+    paths: HashMap<Scope, String>,
     /// The palette the app is on, outlined in "Web app theme" (`None` when the
     /// app follows the system).
     current_theme: Option<ThemeName>,
@@ -369,9 +377,9 @@ pub struct SettingsScreen {
     force_reseed: HashSet<Scope>,
     /// Reads in flight: the header's "loading…" (`useSettings().loading`).
     reads_in_flight: usize,
-    /// Each scope's last failed read, in the header until it reads again
+    /// The last read's failure, in the header until a read lands
     /// (`useSettings().error`).
-    read_errors: HashMap<Scope, String>,
+    read_error: Option<String>,
     /// Saves in flight: Save reads "Saving…" and is disabled (page.tsx:321).
     saves_in_flight: usize,
     /// "Other" (U29b): the JSON rows' text boxes and their parse errors.
@@ -413,6 +421,7 @@ impl SettingsScreen {
             active: Scope::User,
             raw: HashMap::new(),
             notice: None,
+            paths: HashMap::new(),
             current_theme: None,
             show_previews: true,
             editor: "vscode".to_owned(),
@@ -443,7 +452,7 @@ impl SettingsScreen {
             raw_dirty: HashSet::new(),
             force_reseed: HashSet::new(),
             reads_in_flight: 0,
-            read_errors: HashMap::new(),
+            read_error: None,
             saves_in_flight: 0,
             json_rows: HashMap::new(),
             new_key_types: HashMap::new(),
@@ -488,7 +497,6 @@ impl SettingsScreen {
             self.baselines.forget(scope);
             self.drop_raw(scope);
             self.force_reseed.remove(&scope);
-            self.read_errors.remove(&scope);
             self.drop_editors(scope, "");
             self.loaded.retain(|(s, _)| *s != scope);
         }
@@ -734,15 +742,11 @@ impl SettingsScreen {
         &self.updater_card.0
     }
 
+    /// Reads the three scopes with one request (`useSettings`' fetch of
+    /// `GET /api/settings/full`, useSettings.ts:25-47).
     fn reload(&mut self, cx: &mut Context<Self>) {
-        for scope in Scope::ALL {
-            self.read_scope(scope, cx);
-        }
-    }
-
-    fn read_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let cwd = self.cwd.clone();
-        let fut = self.data.settings(scope, &cwd);
+        let fut = self.data.scopes(&cwd);
         self.reads_in_flight += 1;
         cx.spawn(async move |this, cx| {
             let reply = fut.await;
@@ -750,7 +754,7 @@ impl SettingsScreen {
                 this.reads_in_flight = this.reads_in_flight.saturating_sub(1);
                 // A read for a workspace the page has left is stale.
                 if this.cwd == cwd {
-                    this.read_landed(scope, reply);
+                    this.scopes_landed(reply);
                 }
                 cx.notify();
             })
@@ -759,22 +763,33 @@ impl SettingsScreen {
         .detach();
     }
 
+    /// The read's answer (useSettings.ts:35-43): the scopes and their paths
+    /// replace the last ones and the error clears; a failure is the
+    /// header's error, and the page keeps what it shows.
+    fn scopes_landed(&mut self, reply: Result<Vec<ScopedSettings>, String>) {
+        let scopes = match reply {
+            Ok(scopes) => scopes,
+            Err(message) => {
+                self.read_error = Some(message);
+                return;
+            }
+        };
+        self.read_error = None;
+        self.paths = scopes
+            .iter()
+            .filter_map(|s| s.path.clone().map(|path| (s.scope, path)))
+            .collect();
+        for scoped in scopes {
+            self.read_landed(scoped.scope, scoped.settings);
+        }
+    }
+
     /// A read of `scope` landed (page.tsx:115). A file that differs from
     /// what the page shows re-seeds the scope (its baseline, its editors and
     /// its Raw JSON text, and drops the unsaved edit) unless an edit is in
     /// progress that no Refresh asked to drop; the baseline is seeded on
-    /// every read while nothing is being edited. A failed read keeps what
-    /// the page shows and puts the error in the header
-    /// (`useSettings`, useSettings.ts:35).
-    fn read_landed(&mut self, scope: Scope, reply: Result<Value, String>) {
-        let value = match reply {
-            Ok(value) => value,
-            Err(message) => {
-                self.read_errors.insert(scope, message);
-                return;
-            }
-        };
-        self.read_errors.remove(&scope);
+    /// every read while nothing is being edited.
+    fn read_landed(&mut self, scope: Scope, value: Value) {
         let before = self.settings_of(scope);
         let dirty = self.is_dirty(scope);
         let forced = self.force_reseed.contains(&scope);
@@ -832,12 +847,11 @@ impl SettingsScreen {
 
     /// Saves `next` as `scope`'s file, sending only the keys that differ
     /// from its baseline (U33): nothing at all when none do (that counts as
-    /// saved). The page shows it at once; a successful save makes `next`
-    /// the baseline and reads the file back (`useSettings`' refetch); a
-    /// failed one keeps the edit as the draft, reads the file back and says
-    /// why.
+    /// saved, and leaves the strip as it is). The page shows it at once; a
+    /// successful save clears the strip, makes `next` the baseline and reads
+    /// the scopes back (`useSettings`' refetch); a failed one says why,
+    /// keeps the edit as the draft and reads the scopes back.
     fn save(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
-        self.notice = None;
         if self.raw_error.as_ref().is_some_and(|(s, _)| *s == scope) {
             self.raw_error = None;
         }
@@ -854,6 +868,10 @@ impl SettingsScreen {
             cx.notify();
             return;
         };
+        // `fileFor(scope)` (useSettings.ts:63), from the scopes as read when
+        // the save started.
+        let file =
+            claudius_settings::data::file_for(scope, self.paths.get(&scope).map(String::as_str));
         let fut = self.data.save_patch(scope, &self.cwd, patch);
         let cwd = self.cwd.clone();
         self.saves_in_flight += 1;
@@ -861,20 +879,22 @@ impl SettingsScreen {
             let reply = fut.await;
             this.update(cx, |this, cx| {
                 this.saves_in_flight = this.saves_in_flight.saturating_sub(1);
+                // useSettings.ts:69-88: the strip is the route's `error` as
+                // is (it names the file), else a message naming `file`; only
+                // a save that lands clears it, whichever workspace shows.
+                this.notice = reply.as_ref().err().map(|f| f.message(&file));
+                cx.notify();
                 if this.cwd != cwd {
                     // The page moved to another workspace meanwhile.
                     return;
                 }
                 match reply {
                     Ok(()) => this.baselines.saved(scope, &next),
-                    Err(message) => {
-                        this.notice =
-                            Some(format!("Could not save {}: {message}", scope_title(scope)));
+                    Err(_) => {
                         this.drafts.entry(scope).or_insert(next);
                     }
                 }
-                this.read_scope(scope, cx);
-                cx.notify();
+                this.reload(cx);
             })
             .ok();
         })
@@ -893,7 +913,6 @@ impl SettingsScreen {
     /// Replaces `scope`'s draft; nothing is written until Save. A fresh
     /// edit supersedes a Refresh whose read never differed (page.tsx:174).
     fn edit(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
-        self.notice = None;
         self.drafts.insert(scope, next);
         self.force_reseed.remove(&scope);
         cx.notify();
@@ -1365,14 +1384,6 @@ fn scope_label(scope: Scope) -> &'static str {
         Scope::User => "User",
         Scope::Project => "Project",
         Scope::Local => "Local",
-    }
-}
-
-fn scope_title(scope: Scope) -> &'static str {
-    match scope {
-        Scope::User => "User settings",
-        Scope::Project => "Project settings",
-        Scope::Local => "Local settings",
     }
 }
 

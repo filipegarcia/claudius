@@ -228,9 +228,13 @@ fn a_blocks_nodes_are_built_when_its_text_changes_and_not_otherwise() {
     assert_eq!((idle.live, idle.built), (3, 3));
     assert!(idle.reused >= first.reused + 15, "{idle:?} after {first:?}");
 
-    // The reply streams: a delta that changes its text builds that block's
-    // nodes, once, and no other block's.
-    let (mut deltas, mut built) = (0, idle.built);
+    // The reply streams: a delta that changes its text brings that block's
+    // nodes up to date, once, and no other block's: built as it first
+    // shows (empty, then with its first words: growing from nothing is a
+    // new text, as for the parsed states), then extended, its open part
+    // parsed again (U22f2), each time to the plan a whole build makes.
+    let work = |s: A11yStats| s.built + s.extended;
+    let (mut deltas, mut done) = (0, work(idle));
     let mut last_text: Option<Arc<str>> = None;
     while src.advance("s") {
         draw(vcx);
@@ -239,15 +243,21 @@ fn a_blocks_nodes_are_built_when_its_text_changes_and_not_otherwise() {
         let grew = reply.as_ref().map(|r| &r.1) != last_text.as_ref();
         if grew {
             deltas += 1;
-            assert_eq!(now.built, built + 1, "one build for a grown reply");
+            assert_eq!(work(now), done + 1, "one build for a grown reply");
         } else {
-            assert_eq!(now.built, built, "no build without new text");
+            assert_eq!(work(now), done, "no build without new text");
         }
-        built = now.built;
+        done = work(now);
         last_text = reply.map(|r| r.1);
         assert_plans_current(&view, vcx);
     }
     assert!(deltas > 15, "the reply streamed in {deltas} deltas");
+    let streamed = block_stats(&view, vcx);
+    assert_eq!(
+        (streamed.built, streamed.extended),
+        (idle.built + 2, idle.extended + deltas - 2),
+        "built as it shows, then extended"
+    );
     assert_eq!(chrome_plans(&view, vcx), 3, "and its \"streaming…\"");
     assert_eq!(block_stats(&view, vcx).live, 4);
     assert_eq!(assert_plans_current(&view, vcx), 4);

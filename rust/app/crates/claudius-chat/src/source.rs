@@ -29,6 +29,8 @@ use claudius_client::state::ChatState;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::channel::oneshot;
 
+use crate::splash::SplashSave;
+
 /// A session's transcript changed: read it again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TranscriptChange {
@@ -307,6 +309,22 @@ pub trait TranscriptSource: Send + Sync + 'static {
     /// the hook's `catch` does. A separate call from [`Self::fetch`], so a
     /// source whose requests a test answers in order doesn't see it.
     fn splash_examples(&self) -> Option<oneshot::Receiver<FetchOutcome>> {
+        None
+    }
+
+    /// The splash editor's Save: `PUT /api/splash-examples` with `save`'s
+    /// body (T07b2d1; [`crate::splash::save_request`]), as
+    /// [`Self::splash_examples`]. `None` (the default): the request fails
+    /// as a fetch with no server does, and the editor stays open.
+    fn splash_save(&self, save: &SplashSave) -> Option<oneshot::Receiver<FetchOutcome>> {
+        let _ = save;
+        None
+    }
+
+    /// The splash editor's "Reset to defaults": `DELETE
+    /// /api/splash-examples` (T07b2d1; [`crate::splash::reset_request`]),
+    /// as [`Self::splash_save`].
+    fn splash_reset(&self) -> Option<oneshot::Receiver<FetchOutcome>> {
         None
     }
 }

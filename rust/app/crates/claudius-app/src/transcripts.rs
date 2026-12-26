@@ -31,6 +31,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use claudius_chat::source::{Changed, Revision, changed_between, new_epoch};
+use claudius_chat::splash::SplashSave;
 use claudius_chat::{TranscriptChange, TranscriptSource};
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
@@ -247,6 +248,17 @@ impl TranscriptSource for LiveTranscripts {
     /// The splash's `GET /api/splash-examples` (T07b2d), as [`Self::fetch`].
     fn splash_examples(&self) -> Option<oneshot::Receiver<FetchOutcome>> {
         self.fetch(claudius_chat::splash::examples_request())
+    }
+
+    /// The splash editor's Save, `PUT /api/splash-examples` (T07b2d1).
+    fn splash_save(&self, save: &SplashSave) -> Option<oneshot::Receiver<FetchOutcome>> {
+        self.fetch(claudius_chat::splash::save_request(save))
+    }
+
+    /// The splash editor's "Reset to defaults", `DELETE
+    /// /api/splash-examples` (T07b2d1).
+    fn splash_reset(&self) -> Option<oneshot::Receiver<FetchOutcome>> {
+        self.fetch(claudius_chat::splash::reset_request())
     }
 
     /// Pages older history on the mounted live chat (`loadOlder()`, U10b2a).

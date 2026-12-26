@@ -24,6 +24,7 @@ use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
 use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_theme::chat::{ChatSize, chat_column_with};
 use futures::StreamExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -488,6 +489,11 @@ fn goal_row(
                                 .child(text.to_owned()),
                         )
                         .when(achieved, |d| {
+                            // `flex shrink-0 items-center gap-1 text-[10px]
+                            // font-semibold uppercase tracking-wide`: the
+                            // letters 0.25 px apart, on the 13.33 px line
+                            // `text-xs`'s unitless `calc(1 / 0.75)` gives
+                            // 10 px (T07b2a1b).
                             d.child(
                                 div()
                                     .debug_selector(|| "goal-banner-achieved".into())
@@ -496,10 +502,11 @@ fn goal_row(
                                     .items_center()
                                     .gap(px(4.))
                                     .text_size(px(10.))
+                                    .line_height(px(10. * 4. / 3.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(step("emerald-300"))
                                     .children(icon("Sparkles", 12., step("emerald-300")))
-                                    .child("GOAL ACHIEVED"),
+                                    .child(tracked("GOAL ACHIEVED", TRACKING_WIDE)),
                             )
                         }),
                 )

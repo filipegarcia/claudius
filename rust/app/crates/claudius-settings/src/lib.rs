@@ -1,5 +1,5 @@
 //! The Settings page (U13, U29): the settings the React page reads from
-//! `GET /api/settings?scope=<scope>&cwd=<cwd>` (`app/api/settings/route.ts`,
+//! `GET /api/settings/full?cwd=<cwd>` (`app/api/settings/full/route.ts`,
 //! served by the engine's `claudius-server` settings routes), as a model over
 //! the [`SettingsData`] trait, and the page's pure rules: the SDK settings
 //! catalog ([`catalog`]), the search box ([`search`]), saves that send what
@@ -24,4 +24,7 @@ pub mod override_note;
 pub mod save;
 pub mod search;
 
-pub use data::{Scope, SettingsData, SettingsFuture, TransportSettingsData};
+pub use data::{
+    SaveFailure, SaveFuture, Scope, ScopedSettings, SettingsData, SettingsFuture,
+    TransportSettingsData,
+};

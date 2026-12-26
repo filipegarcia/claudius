@@ -2138,3 +2138,123 @@ fn config_dir_tilde_shows_warning_and_locks_user_editor() {
         assert!(!p.claude_md.can_save());
     });
 }
+
+/// cc-parity-2.1.335-claudemd-encoding.spec.ts (:111-147) over the spec's
+/// own `GET /api/claudemd` answer (:61-84), read as the transport reads it
+/// (`read_claude_md`): the project CLAUDE.md in Windows-1252 is the
+/// Workspace scope's first tab, its reason shows over the editor, typed
+/// keys don't reach the editor or the draft, and Save stays off; the
+/// Local tab is editable with no notice, and the notice is back on
+/// Project. The notice's text is the model's (the view draws it).
+#[test]
+fn the_spec_s_windows_1252_project_file_opens_read_only_and_local_stays_editable() {
+    use claudius_memory::data::read_claude_md;
+    use claudius_transport::Response;
+    use serde_json::json;
+
+    // :26-31
+    const CWD: &str = DEMO_CWD;
+    const CONTENT: &str = "# Caf\u{e9} conventions\n\n- Keep r\u{e9}sum\u{e9} exports in docs/\n- Use the na\u{ef}ve parser only for tests\n";
+    const REASON: &str = "This CLAUDE.md isn't saved as UTF-8 (likely Windows-1252, Shift-JIS or GBK). Claudius opens it read-only so saving can't corrupt it.";
+    let res = |body: serde_json::Value| Response {
+        status: 200,
+        headers: Default::default(),
+        body: body.to_string().into_bytes().into(),
+    };
+    // :61-84
+    let fresh = |scope: &str, path: String| {
+        json!({
+            "scope": scope, "path": path, "exists": false, "content": "", "writable": true,
+            "encoding": "utf-8", "encodingLabel": "UTF-8", "editable": true,
+        })
+    };
+    let mut user = fresh("user", "~/.claude/CLAUDE.md".into());
+    user["displayPath"] = json!("~/.claude/CLAUDE.md");
+    let scopes = json!({
+        "cwd": CWD,
+        "scopes": [
+            user,
+            {
+                "scope": "project",
+                "path": format!("{CWD}/CLAUDE.md"),
+                "exists": true,
+                "content": CONTENT,
+                "writable": true,
+                "encoding": "unsupported",
+                "encodingLabel": "non-UTF-8",
+                "editable": false,
+                "readOnlyReason": REASON,
+            },
+            fresh("project-claude", format!("{CWD}/.claude/CLAUDE.md")),
+            fresh("local", format!("{CWD}/CLAUDE.local.md")),
+        ],
+    });
+    // :40-59, the `resolved=1` answer.
+    let resolved = json!({
+        "cwd": CWD,
+        "scopes": [
+            {"scope": "user", "path": "~/.claude/CLAUDE.md", "exists": false, "segments": []},
+            {
+                "scope": "project",
+                "path": format!("{CWD}/CLAUDE.md"),
+                "exists": true,
+                "segments": [{"scope": "import", "source": "(inline)", "content": CONTENT, "depth": 0}],
+            },
+            {"scope": "project-claude", "path": format!("{CWD}/.claude/CLAUDE.md"), "exists": false, "segments": []},
+            {"scope": "local", "path": format!("{CWD}/CLAUDE.local.md"), "exists": false, "segments": []},
+        ],
+        "totalChars": CONTENT.chars().count(),
+    });
+    let read = read_claude_md(&res(scopes), &res(resolved)).expect("the spec's answer reads");
+    assert_eq!(read.scopes.len(), 4);
+    let data = FixtureMemoryData::demo();
+    data.set_scopes(read.scopes);
+
+    let mut app = app();
+    let mut ui = open(&mut app, data);
+    // :126-127: Project CLAUDE.md is the Workspace scope's first tab.
+    assert!(ui.drawn("claudemd-tab-project"));
+    assert_eq!(ui.page(|p| p.claude_md.active), Scope::Project);
+    // :129-131
+    assert!(ui.drawn("claudemd-encoding-notice"));
+    assert_eq!(
+        ui.page(|p| p.claude_md.encoding_notice()).as_deref(),
+        Some(REASON)
+    );
+    // :133-135
+    assert_eq!(ui.field(Slot::ClaudeMd).as_deref(), Some(CONTENT));
+    assert!(ui.page(|p| p.claude_md.encoding_locked()));
+    // :136-140: a key typed into the focused editor changes neither it nor
+    // the draft, so Save never enables.
+    ui.click("claudemd-editor");
+    ui.keys("x");
+    assert_eq!(ui.field(Slot::ClaudeMd).as_deref(), Some(CONTENT));
+    ui.page(|p| {
+        assert_eq!(p.claude_md.draft, CONTENT);
+        assert!(!p.claude_md.dirty);
+        assert!(!p.claude_md.can_save());
+    });
+    assert!(ui.drawn("claudemd-save"));
+    // :142-145: other scopes stay editable and show no notice.
+    ui.click("claudemd-tab-local");
+    assert_eq!(ui.page(|p| p.claude_md.active), Scope::Local);
+    assert!(!ui.drawn("claudemd-encoding-notice"));
+    assert!(!ui.page(|p| p.claude_md.encoding_locked()));
+    ui.click("claudemd-editor");
+    ui.keys("x");
+    assert_eq!(ui.field(Slot::ClaudeMd).as_deref(), Some("x"));
+    ui.page(|p| {
+        assert_eq!(p.claude_md.draft, "x");
+        assert!(p.claude_md.can_save());
+    });
+    // :146-147
+    ui.click("claudemd-tab-project");
+    assert!(ui.drawn("claudemd-encoding-notice"));
+    assert_eq!(ui.field(Slot::ClaudeMd).as_deref(), Some(CONTENT));
+    assert!(
+        ui.data
+            .calls()
+            .iter()
+            .all(|c| !matches!(c, Call::SaveClaudeMd { .. }))
+    );
+}

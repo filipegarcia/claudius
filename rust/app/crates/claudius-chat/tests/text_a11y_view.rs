@@ -1159,15 +1159,17 @@ fn a_texts_nodes_are_built_when_it_changes_and_not_otherwise() {
         }
         built
     };
-    let mut prev = stats(&view, vcx).built;
+    // Built, or for a grown markdown text extended (U22f2).
+    let work = |s: A11yStats| s.built + s.extended;
+    let mut prev = work(stats(&view, vcx));
     frame(&view, vcx);
     while src.advance("s") {
         draw(vcx);
         let built = frame(&view, vcx);
-        let now = stats(&view, vcx).built;
-        // Each pushed text that changed (or appeared) was built this
-        // frame. (A block with nothing to say, an empty reply's text so
-        // far, builds an empty plan that isn't pushed.)
+        let now = work(stats(&view, vcx));
+        // Each pushed text that changed (or appeared) was built or
+        // extended this frame. (A block with nothing to say, an empty
+        // reply's text so far, builds an empty plan that isn't pushed.)
         assert!(
             now - prev >= built,
             "{} builds for {built} new plans",
@@ -1177,7 +1179,7 @@ fn a_texts_nodes_are_built_when_it_changes_and_not_otherwise() {
         // Drawn again with nothing new: nothing is built.
         draw(vcx);
         assert_eq!(frame(&view, vcx), 0);
-        assert_eq!(stats(&view, vcx).built, prev);
+        assert_eq!(work(stats(&view, vcx)), prev);
     }
     // The thinking body grew delta by delta, the tool's input `<pre>` too.
     let body = grew

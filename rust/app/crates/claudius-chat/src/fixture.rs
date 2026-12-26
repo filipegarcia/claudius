@@ -17,14 +17,17 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use claudius_client::FixedEnv;
+use claudius_client::effect::FetchOutcome;
 use claudius_client::state::ChatState;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures::channel::oneshot;
 use serde_json::Value;
 
 use crate::script;
 use crate::source::{
     Changed, Revision, TranscriptChange, TranscriptSource, changed_between, new_epoch,
 };
+use crate::splash::{SplashMemory, SplashSave};
 
 /// One recorded SSE message: when it arrived and its `data`.
 #[derive(Clone, Debug, PartialEq)]
@@ -193,11 +196,20 @@ impl Session {
     }
 }
 
-/// Recorded sessions by id, with change notifications.
+/// Recorded sessions by id, with change notifications, and the splash's
+/// settings answered from memory ([`SplashMemory`], T07b2d1).
 #[derive(Default)]
 pub struct FixtureTranscripts {
     sessions: Mutex<HashMap<String, Session>>,
     subscribers: Mutex<Vec<UnboundedSender<TranscriptChange>>>,
+    splash: Mutex<SplashMemory>,
+}
+
+/// An answer that is already in.
+fn answered(body: String) -> Option<oneshot::Receiver<FetchOutcome>> {
+    let (tx, rx) = oneshot::channel();
+    let _ = tx.send(FetchOutcome::Response { status: 200, body });
+    Some(rx)
 }
 
 /// The builtin shell fixture's session ids (`claudius-app`'s
@@ -506,6 +518,19 @@ impl TranscriptSource for FixtureTranscripts {
         let (tx, rx) = unbounded();
         self.subscribers.lock().unwrap().push(tx);
         rx
+    }
+
+    /// The splash's settings, from memory (one store for every tab).
+    fn splash_examples(&self) -> Option<oneshot::Receiver<FetchOutcome>> {
+        answered(self.splash.lock().unwrap().get())
+    }
+
+    fn splash_save(&self, save: &SplashSave) -> Option<oneshot::Receiver<FetchOutcome>> {
+        answered(self.splash.lock().unwrap().put(save))
+    }
+
+    fn splash_reset(&self) -> Option<oneshot::Receiver<FetchOutcome>> {
+        answered(self.splash.lock().unwrap().delete())
     }
 }
 

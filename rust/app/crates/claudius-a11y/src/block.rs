@@ -400,6 +400,48 @@ impl Plan {
             .map(|(i, url)| (ids[*i], url.clone()))
             .collect()
     }
+
+    /// Keeps the block's first `top` children and their subtrees: the plan
+    /// [`encode`] makes of the first `top` nodes it was given (U22f2: a
+    /// streaming block drops its open tail, then [`Self::extend`]s it with
+    /// the tail's new nodes). The work is the dropped part's.
+    pub fn truncate(&mut self, top: usize) {
+        if top >= self.top.len() {
+            return;
+        }
+        // A parent comes before its children, and a subtree before its
+        // next sibling: the dropped nodes are those from the first dropped
+        // top-level node on, and their formulas the last slots.
+        let first = self.top[top..]
+            .iter()
+            .find_map(|&c| match c {
+                Child::Node(i) => Some(i),
+                Child::Formula(_) => None,
+            })
+            .unwrap_or(self.nodes.len());
+        let dropped = self.top[top..]
+            .iter()
+            .chain(self.children[first..].iter().flatten())
+            .filter(|c| matches!(c, Child::Formula(_)))
+            .count();
+        self.formulas -= dropped;
+        while self.links.last().is_some_and(|&(i, _)| i >= first) {
+            self.links.pop();
+        }
+        self.nodes.truncate(first);
+        self.children.truncate(first);
+        self.top.truncate(top);
+    }
+
+    /// Appends `nodes` and their subtrees as the block's next children: a
+    /// plan [`encode`] made of `a`, extended by `b`, is the plan it makes
+    /// of `a` then `b` (U22f2), as long as neither has a top-level list
+    /// item, row or cell (their places count their siblings). The work is
+    /// `nodes`'.
+    pub fn extend(&mut self, nodes: &[A11yNode]) {
+        let top = encode_into(nodes, None, self);
+        self.top.extend(top);
+    }
 }
 
 /// Callback invoked when an assistive technology activates a synthetic link.

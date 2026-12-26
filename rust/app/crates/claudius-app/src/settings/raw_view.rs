@@ -78,12 +78,10 @@ impl SettingsScreen {
         self.reads_in_flight > 0
     }
 
-    /// The header's read error: the first scope's whose last read failed.
+    /// The header's read error: the last read's failure, until a read
+    /// lands.
     pub fn read_error(&self) -> Option<&str> {
-        Scope::ALL
-            .iter()
-            .find_map(|s| self.read_errors.get(s))
-            .map(String::as_str)
+        self.read_error.as_deref()
     }
 
     /// Whether a save is in flight (Save reads "Saving…").

@@ -13,12 +13,14 @@
 //! rewrites both; read the diff.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use claudius_chat::fixture;
+use claudius_chat::markdown::{A11yCache, A11yStats, Shown};
 use claudius_chat::markdown_a11y::{
-    A11yNode, Kind, Plan, blocks, code_name, dump, encode, markdown_a11y, parse, plain,
+    A11yNode, Kind, Plan, blocks, code_name, dump, encode, markdown_a11y, parse, plain, split,
 };
 use claudius_chat::rows::{AssistantBlock, Row, UserSegment, ViewOptions, rows};
+use claudius_chat::{fixture, script};
 use gpui_kit::accesskit::{Action, NodeId, Rect, Role, Toggled};
 
 /// Every block kind `markdown-rs` makes with the transcript's options, with
@@ -1138,4 +1140,445 @@ fn table_indices_and_counts_handle_ragged_rows_and_multiple_tables() {
             .collect::<Vec<_>>(),
         [("q", 1, 0)]
     );
+}
+
+/// Texts that grow in the ways markdown makes hard to follow a delta at a
+/// time (U22f2): a block that changes kind as lines come (a setext
+/// heading, a table, a list turning loose), blocks that swallow what
+/// follows (an open fence or `$$`, lazy lines), definitions that reach
+/// back, line endings, and characters of every width.
+const GROWING: &[&str] = &[
+    "A paragraph\nthat continues\n===\n\nAnother\n---\n\nthen\n\n---\n\nend",
+    "Intro line\n| a | b |\n| - | :-: |\n| 1 | 2 |\nloose row\n\nafter",
+    "- one\n- two\nlazy\n\n- three\n\n  inner para\n  1. deep\n  2. deeper\n\nout\n\n2. not interrupting\n1. ordered\n3) paren\n- [ ] task\n- [x] done",
+    "```rust\nfn a() {}\n````\nstill code\n`````\n\n~~~\ntilde\n~~~\n\n    indented\n    code\n\npara\n    lazy, not code\n\n```\nopen to the end\n\n# not a heading",
+    "> quoted\nlazy\n> - item\n>   more\n\n> second\n>\n> > nested\n\nplain\n> 1. in a quote\n>\n>    loose",
+    "Price $5 and $10, $$x^2$$ inline and $y$.\n\n$$\n\\frac{1}{2}\n$$\n\n```math\ne^x\n```\n\n- item $$z$$\n\n$$\nopen",
+    "# Title\r\n\r\npara one  \r\nhard break\r\n\r\n- a\r\n- b\r\rlone cr\r\n\tindented by a tab\r\n\r\n    code\r\n",
+    "Some *emph\nacross* lines, a [link](https://e.com \"t\"), <https://auto.link>, www.example.com, [unclosed and `code\nspans` &amp; caf\u{e9} \u{65e5}\u{672c} \u{1f600}.\n\n[undefined ref] and [^nofoot], ~~gone~~ and 3~5.",
+    "# h1 #\n## h2\n###### h6\n####### seven\n***\n___\n* * *\n<div>html</div>\n\n<!-- comment -->\n\n#hashtag\n\n![alt](a.png) and ![ref][r]",
+    "See [the docs][d] and a note[^n].\n\nMore text.\n\n[d]: https://example.com/d\n\n[^n]: The note.\n\nAfter [d] and [d][].",
+    "\n\n   \n  para after spaces\n\n#",
+    "Term\n\n1. one\n\n   ```\n   code in an item\n   ```\n2. two\n\n| x |\n|---|\n\n> quote\n---\n- a\n---",
+    "Text.\n\n  - indented item\n\n          code in the item\n\n  - next\n\n   1. deep\n\n          code\n\n   > quoted\n   >     code in the quote\n\n\t- tabbed\n\n\t\tcode?\n\n  ```\n  fence\n    kept\n  ```",
+];
+
+/// `text` handed to an [`A11yCache`] block `step` characters at a time,
+/// from its first `from` characters on: at every step the plan is the one
+/// a whole build of the text so far makes. The cache's stats at the end.
+fn stream_into_cache(text: &str, math: bool, step: usize, from: usize) -> A11yStats {
+    let mut cuts: Vec<usize> = text.char_indices().map(|(i, _)| i).skip(1).collect();
+    cuts.push(text.len());
+    let mut cache = A11yCache::default();
+    let mut at = from.min(cuts.len() - 1);
+    loop {
+        let so_far = &text[..cuts[at]];
+        let shown: Arc<str> = Arc::from(so_far);
+        let plan = cache.get("t:m:0", &shown, Shown::Markdown { math });
+        assert_eq!(
+            *plan,
+            encode(&blocks(so_far, math)),
+            "after {so_far:?} (math {math}, {step} at a time)\n{}",
+            dump(&blocks(so_far, math))
+        );
+        if at == cuts.len() - 1 {
+            return cache.stats();
+        }
+        at = (at + step).min(cuts.len() - 1);
+    }
+}
+
+/// U22f2: a growing block's plan is extended, its open part parsed again,
+/// and at every delta it is the plan a whole build makes: the same nodes,
+/// names, roles, child lists, formula slots (spliced in reading order, as
+/// U22f3 does) and link nodes, so VoiceOver reads the same tree. Deltas of
+/// one character to many, from several starts.
+#[test]
+fn a_growing_texts_plan_is_a_whole_builds_at_every_delta() {
+    for (n, text) in GROWING.iter().chain([&EVERY_KIND]).enumerate() {
+        for math in [true, false] {
+            for (step, from) in [(1, 0), (2, 1), (3, 0), (7, 2), (16, 5), (64, 0)] {
+                let stats = stream_into_cache(text, math, step, from);
+                // Built as it first shows, then only extended; but a text
+                // with a definition is built whole once it has one.
+                if !text.contains("]:") {
+                    assert_eq!(stats.built, 1, "text {n}: {stats:?}");
+                    assert!(stats.extended > 0, "text {n}: {stats:?}");
+                }
+            }
+        }
+    }
+}
+
+/// U22f2: every text block of the fixture transcripts, streamed a word at
+/// a time as a reply streams, is at every delta a whole build's plan.
+#[test]
+fn the_fixture_messages_streamed_are_whole_builds_at_every_delta() {
+    let mut texts = 0;
+    for (id, log) in fixture::logs() {
+        if id == "synthetic" {
+            continue;
+        }
+        let state = fixture::replay(&id, &log);
+        for row in rows(&state, &ViewOptions::default()).rows {
+            let mut stream = |text: &str, math: bool| {
+                texts += 1;
+                let mut cache = A11yCache::default();
+                let mut so_far = String::new();
+                for word in script::word_chunks(text) {
+                    so_far.push_str(&word);
+                    let shown: Arc<str> = Arc::from(so_far.as_str());
+                    let plan = cache.get("t:m:0", &shown, Shown::Markdown { math });
+                    assert_eq!(*plan, encode(&blocks(&so_far, math)), "{id}: {so_far:?}");
+                }
+            };
+            match row {
+                Row::User(u) => {
+                    for seg in &u.body {
+                        if let UserSegment::Markdown {
+                            text,
+                            too_deep: false,
+                            ..
+                        } = seg
+                        {
+                            stream(text, false);
+                        }
+                    }
+                }
+                Row::Assistant(m) => {
+                    for b in &m.blocks {
+                        if let AssistantBlock::Text {
+                            text,
+                            too_deep: false,
+                            math,
+                            ..
+                        } = b
+                        {
+                            stream(text, *math);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(texts > 30, "the fixtures have text blocks: {texts}");
+}
+
+/// U22f2: the work a delta costs is bounded by the block it lands in, not
+/// the reply: a 24 KB reply of 150 sections, streamed a word at a time,
+/// is built once and then only extended, and no delta parses more than
+/// about one block (the reply's longest is under 90 bytes), where a whole
+/// build per delta parsed the whole text so far (12 KB on average).
+#[test]
+fn a_long_streaming_reply_parses_only_its_open_block_on_each_delta() {
+    let section = |n: usize| {
+        format!(
+            "## Part {n}\n\nPart {n} says *why*, with a [link](https://example.com/{n}).\n\n\
+             - first point\n- second point, with `code`\n\n\
+             ```rust\nfn part_{n}() -> usize {{\n    {n}\n}}\n```\n\n"
+        )
+    };
+    let reply: String = (0..150).map(section).collect();
+    let mut cache = A11yCache::default();
+    let (mut text, mut parsed, mut most, mut whole) = (String::new(), 0, 0, 0);
+    let words = script::word_chunks(&reply);
+    for word in &words {
+        text.push_str(word);
+        let shown: Arc<str> = Arc::from(text.as_str());
+        cache.get("t:m:0", &shown, Shown::Markdown { math: true });
+        let now = cache.stats().parsed;
+        most = most.max(now - parsed);
+        parsed = now;
+        whole += text.len();
+    }
+    let stats = cache.stats();
+    assert!(text.len() > 24_000, "{}", text.len());
+    assert_eq!((stats.built, stats.extended), (1, words.len() - 1));
+    assert!(most < 120, "a delta parsed {most} bytes");
+    assert!(
+        stats.parsed * 50 < whole,
+        "{} bytes parsed in all, {whole} for a whole build per delta",
+        stats.parsed
+    );
+    assert_eq!(
+        *cache.plan("t:m:0").expect("the plan"),
+        encode(&blocks(&text, true))
+    );
+}
+
+/// U22f2: a definition reaches back (the reference before it becomes a
+/// link as it comes), so once a text has one it is parsed whole on every
+/// delta; until then it is extended.
+#[test]
+fn a_text_with_a_definition_is_parsed_whole() {
+    let text = "See [the docs][d] first.\n\nThen more.\n\n[d]: https://example.com/d\n\nAnd after.";
+    let mut cache = A11yCache::default();
+    let mut so_far = String::new();
+    let mut linked = None;
+    for (n, word) in script::word_chunks(text).iter().enumerate() {
+        so_far.push_str(word);
+        let before = cache.stats();
+        let plan = cache.get(
+            "t:m:0",
+            &Arc::from(so_far.as_str()),
+            Shown::Markdown { math: false },
+        );
+        assert_eq!(*plan, encode(&blocks(&so_far, false)), "{so_far:?}");
+        let after = cache.stats();
+        let defined = so_far.contains("[d]: https://");
+        if defined && linked.is_none() {
+            // The first paragraph's reference is a link now.
+            assert_eq!(plan.links().len(), 1, "{so_far:?}");
+            linked = Some(n);
+        }
+        if n > 0 {
+            let (built, extended) = (after.built - before.built, after.extended - before.extended);
+            assert_eq!(
+                (built, extended),
+                if defined { (1, 0) } else { (0, 1) },
+                "{so_far:?}"
+            );
+        }
+    }
+    assert!(linked.is_some());
+}
+
+/// U22f2: [`split`] tells the closed blocks from the open part, which
+/// starts on the last top-level block's line, or earlier when that block
+/// comes right after the one before or after a list.
+#[test]
+fn a_texts_open_part_is_its_last_block_from_its_line_start() {
+    let check = |text: &str, closed: usize, open: usize, whole: bool| {
+        let s = split(text, true);
+        assert_eq!(s.nodes, blocks(text, true), "{text:?}");
+        assert_eq!(
+            (s.closed, s.open, s.whole),
+            (closed, open, whole),
+            "{text:?}"
+        );
+    };
+    // A heading and a paragraph closed, the list open.
+    check("# A\n\npara\n\n- x\n- y", 2, 11, false);
+    // An indented paragraph: its line, not its first character.
+    check("# A\n\n   para\nmore", 1, 5, false);
+    check("# A\n\n   para", 1, 5, false);
+    // Without a blank line before it, the block before is open too: a line
+    // right after a paragraph's parses as one that would interrupt it.
+    check("plain\n> 1.\n", 0, 0, false);
+    check("# A\npara\n\n- x\n- y\n> q\n", 2, 10, false);
+    // After a list, even past a blank line: the list closes on the next
+    // block's first line, which changes how its second parses, and that
+    // line may yet join it.
+    check("1. a\n\n2", 0, 0, false);
+    check("- a\n\np\n1.", 0, 0, false);
+    check("# A\n\n- a\n\np\n1.", 1, 5, false);
+    check("a\n \t \nb\n", 1, 6, false);
+    // One block that changed kind: all of it is open.
+    check("one\ntwo\n---", 0, 0, false);
+    // A fence still open takes the rest of the text.
+    check("a\n\n```\ncode\n\n# no", 1, 3, false);
+    // Nothing but blank lines: all of it, nothing closed.
+    check("", 0, 0, false);
+    check("\n \n", 0, 0, false);
+    // CRLF and lone CR line endings.
+    check("a\r\n\r\nb", 1, 5, false);
+    check("a\r\rb", 1, 3, false);
+    // A formula block closes as any block does.
+    check("$$\nx\n$$\n\nend", 1, 9, false);
+    // Definitions reach across blocks: parsed whole. (A definition has
+    // no node.)
+    check("[x]: /u\n\ntext", 0, 9, true);
+    check("a[^1]\n\n[^1]: note", 1, 7, true);
+    // A `]:` that isn't a definition doesn't.
+    check("`a[0]: b` and x]: y", 0, 0, false);
+}
+
+/// The lines markdown's block structure turns on: list markers of every
+/// kind (empty, ordered from 1 or not, nested, tab-indented), quotes,
+/// fences and tables in and out of containers, `$$`, setext underlines and
+/// rules, headings, indented code, definitions, blank and whitespace-only
+/// lines, and plain text.
+const LINES: &[&str] = &[
+    "",
+    "",
+    " ",
+    "text",
+    "more text",
+    "- a",
+    "* b",
+    "+ c",
+    "-",
+    "1.",
+    "1. one",
+    "2. two",
+    "3) three",
+    "  - nested",
+    "   1. deep",
+    "    code",
+    "\tcode",
+    "> quote",
+    ">",
+    "> - q",
+    "> > deep",
+    "> 1.",
+    "- > x",
+    "```",
+    "```rust",
+    "~~~",
+    "````",
+    "$$",
+    "$$x$$",
+    "---",
+    "===",
+    "***",
+    "# h",
+    "## h ##",
+    "#",
+    "| a | b |",
+    "|---|---|",
+    "| - |",
+    "a | b",
+    "[x]: /u",
+    "see [x]",
+    "[^1]: note",
+    "a[^1]",
+    "<div>",
+    "  text",
+    "- [ ] task",
+    "-  ",
+    "1.  x",
+    "*emph",
+    "emph*",
+    "`code",
+    "line  ",
+    "www.x.com",
+    "$y$ and $$z$$",
+    "- ```",
+    "> ```",
+    "  ```",
+    "1. ```",
+    "> | a |",
+    "- | a |",
+    "\t- tab",
+    "-\ttab",
+    "*",
+    "* * *",
+    "1)",
+    "  >",
+    "- # h",
+    "> ---",
+    "    - not a list",
+    "10.",
+    "  2.",
+    "> $$",
+    "\t",
+];
+
+/// `count` texts of up to `lines` [`LINES`] each, from `seed`: a fixed
+/// xorshift, so a failure is the same on every run.
+fn random_texts(mut seed: u64, count: usize, lines: usize) -> Vec<String> {
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    (0..count)
+        .map(|_| {
+            let n = 1 + (next() % lines as u64) as usize;
+            let mut text = String::new();
+            for i in 0..n {
+                if i > 0 {
+                    text.push_str(match next() % 16 {
+                        0 | 1 => "\r\n",
+                        2 => "\r",
+                        _ => "\n",
+                    });
+                }
+                text.push_str(LINES[(next() % LINES.len() as u64) as usize]);
+            }
+            text
+        })
+        .collect()
+}
+
+/// U22f2: random texts of those lines, grown a few characters at a time,
+/// are whole builds at every delta. `A11Y_RANDOM_TEXTS=n` runs `n` of them
+/// (the default keeps the test quick) and `A11Y_RANDOM_SEED` draws others.
+#[test]
+fn random_texts_grow_into_whole_builds() {
+    let env = |name: &str, default: u64| {
+        std::env::var(name)
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(default)
+    };
+    let count = env("A11Y_RANDOM_TEXTS", 150) as usize;
+    let seed = env("A11Y_RANDOM_SEED", 0x5eed_022f2);
+    let mut skipped = 0;
+    for (n, text) in random_texts(seed, count, 14).iter().enumerate() {
+        // markdown-rs panics on some of them, whole (a list item opening a
+        // fence, then another kind of list item, is enough): no plan to
+        // compare with, but the cache takes them as plain text, and no
+        // panic gets out of it.
+        let cuts = text.char_indices().map(|(i, _)| i).skip(1);
+        if cuts
+            .chain([text.len()])
+            .any(|c| std::panic::catch_unwind(|| parse(&text[..c])).is_err())
+        {
+            let mut cache = A11yCache::default();
+            for (c, _) in text.char_indices().skip(1) {
+                cache.get(
+                    "t:m:0",
+                    &Arc::from(&text[..c]),
+                    Shown::Markdown { math: true },
+                );
+            }
+            skipped += 1;
+            continue;
+        }
+        let math = n % 2 == 0;
+        // A character at a time mostly: each delta starts from the open
+        // part the one before left.
+        let step = [1, 1, 1, 2, 3, 5][n % 6];
+        let stats = stream_into_cache(text, math, step, n % 2);
+        if !text.contains("]:") && text.len() > 1 {
+            assert_eq!(stats.built, 1, "{text:?}: {stats:?}");
+        }
+    }
+    assert!(skipped * 5 < count, "{skipped} of {count} panic the parser");
+}
+
+/// U22f2: markdown-rs 1.0.0 panics on these texts, whole (the first a
+/// numbered step with a diff); the cache takes each as one that didn't
+/// parse, its source as a paragraph, parsed whole on each change, so
+/// neither a whole build nor an open part panics.
+#[test]
+fn a_text_the_parser_panics_on_is_its_plain_text() {
+    for text in [
+        "1. Apply this:\n\n   ```diff\n- a\n+ b\n   ```",
+        "*emph\n-\n---\n  text\n-",
+    ] {
+        assert!(std::panic::catch_unwind(|| parse(text)).is_err());
+        let s = split(text, true);
+        assert_eq!(
+            (s.nodes, s.closed, s.open, s.whole),
+            (plain(text, None), 0, 0, true)
+        );
+        let mut cache = A11yCache::default();
+        let mut so_far = String::new();
+        for c in text.chars() {
+            so_far.push(c);
+            cache.get(
+                "t:m:0",
+                &Arc::from(so_far.as_str()),
+                Shown::Markdown { math: true },
+            );
+        }
+        assert_eq!(
+            *cache.plan("t:m:0").expect("a plan"),
+            encode(&plain(text, None))
+        );
+    }
 }

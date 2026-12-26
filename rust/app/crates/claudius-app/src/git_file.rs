@@ -43,17 +43,22 @@ impl Shell {
 
 /// The route's workspace (as the Git page scopes it), `?path=` and
 /// `?mode=` (`parseMode`, page.tsx:23), when it's the file page of a
-/// listed workspace.
+/// listed workspace, or of one the guard keeps: the page reads the route's
+/// id (`pathSegment(usePathname(), 0)`, git/file/page.tsx:28), not
+/// `activeId`, so on a workspace another client deleted it stays on it,
+/// its status poll failing into the error banner over the last status
+/// (GitFileWindow.tsx:72-77; U21p6b7). The guard keeps the id's last list
+/// entry ([`crate::state::ShellState::chat_workspace`]).
 fn wanted(shell: &Shell) -> Option<(Scope, String, Option<DiffMode>)> {
     let state = shell.state();
     let Route::Workspace {
-        id,
         page: WorkspacePage::GitFile { path, mode },
+        ..
     } = state.route()
     else {
         return None;
     };
-    let w = state.workspaces().iter().find(|w| &w.id == id)?;
+    let w = state.chat_workspace()?;
     let scope = Scope {
         id: w.id.clone(),
         name: w.name.clone(),

@@ -1,18 +1,19 @@
 //! The Assets route (U12d): claudius-assets' [`AssetsScreen`] as the content
-//! area on `/<ws>/assets`, once [`Shell::set_assets_data`] gave it data
-//! (the route draws its placeholder without). Each frame the screen is told
-//! the route's workspace and its root (`useActiveCwd`): another workspace is
-//! a new page, even over the same root, and a new root under the same
-//! workspace (its `rootPath` moved by another client, seen at the shell's
-//! next list read) keeps the page and runs its `[cwd]` code again
-//! (U21p6i4). `None` elsewhere unmounts the page, as leaving the React route
-//! does, and so does a workspace the list doesn't hold, for which
-//! `WorkspaceIdGuard` renders nothing
-//! (components/nav/WorkspaceRedirects.tsx:183). Its links ("Chat", a use's
-//! `/?session=…&at=…`) go through the shell's router. The detail's "Open"
-//! for a file that isn't an image (a new browser tab on the route in the
-//! TS) writes the bytes to `<tmp>/claudius-assets/<hash>.<ext>` and opens
-//! that with the system.
+//! area on `/<ws>/assets`, once [`Shell::set_assets_data`] gave it data (the
+//! route draws its placeholder without). Each frame the screen is told the
+//! route's workspace and its root (`useActiveCwd`): another workspace is a
+//! new page, even over the same root, and a new root under the same workspace
+//! (its `rootPath` moved by another client, seen at the shell's next list
+//! read) keeps the page and runs its `[cwd]` code again (U21p6i4). `None`
+//! elsewhere unmounts the page, as leaving the React route does, and so does
+//! a workspace the list doesn't hold while `WorkspaceIdGuard` renders nothing
+//! for it (components/nav/WorkspaceRedirects.tsx:183). One the guard keeps
+//! once the list drops it (another client's delete, U21p6i6) keeps the page,
+//! which then reads the active workspace's root, as `useActiveCwd` follows
+//! `activeId` (U21p6b7). Its links ("Chat", a use's `/?session=…&at=…`) go
+//! through the shell's router. The detail's "Open" for a file that isn't an
+//! image (a new browser tab on the route in the TS) writes the bytes to
+//! `<tmp>/claudius-assets/<hash>.<ext>` and opens that with the system.
 
 use std::sync::Arc;
 
@@ -107,18 +108,16 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         return;
     };
     let state = shell.state();
+    // The route's page over `useActiveCwd()`: on a workspace the list
+    // dropped that the guard keeps, the active workspace's root (U21p6b7).
     let route = match state.route() {
         Route::Workspace {
-            id,
             page: WorkspacePage::Assets,
-        } => state
-            .workspaces()
-            .iter()
-            .find(|w| &w.id == id)
-            .map(|w| RouteInfo {
-                workspace: id.clone(),
-                cwd: w.root_path.clone(),
-            }),
+            ..
+        } => state.page_workspace().map(|p| RouteInfo {
+            workspace: p.route.to_owned(),
+            cwd: p.cwd(),
+        }),
         _ => None,
     };
     let theme = shell.theme;

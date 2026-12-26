@@ -440,10 +440,21 @@ pub fn goto_settings(
     cx: &mut VisualTestContext,
     w: &World,
 ) -> Entity<SettingsScreen> {
-    let data: Arc<dyn SettingsData> = Arc::new(TransportSettingsData::new(
-        w.backend.transport(Arc::new(CookieJar::new())),
-        w.backend.handle(),
-    ));
+    let engine = w.backend.transport(Arc::new(CookieJar::new()));
+    goto_settings_over(shell, cx, w, engine)
+}
+
+/// [`goto_settings`] with the page's settings reads and saves sent to
+/// `transport` (a spec's mocked page: a `CannedTransport` whose fallback
+/// is the engine).
+pub fn goto_settings_over(
+    shell: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    w: &World,
+    transport: Arc<dyn claudius_transport::Transport>,
+) -> Entity<SettingsScreen> {
+    let data: Arc<dyn SettingsData> =
+        Arc::new(TransportSettingsData::new(transport, w.backend.handle()));
     let launch = w.root.path().display().to_string();
     shell.update(cx, |s, cx| s.set_settings_data(data, launch, cx));
     cx.wait_until_real("the workspace", LIMIT, |cx| {

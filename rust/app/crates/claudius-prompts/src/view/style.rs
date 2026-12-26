@@ -2,6 +2,7 @@
 //! the modal backdrop), after the React cards' Tailwind classes.
 
 use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked_text};
 use claudius_gpui_theme::{ThemeName, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -259,14 +260,16 @@ pub fn panel(c: &Colors, width: f32) -> Div {
 /// `text-[11px] uppercase tracking-wide text-[var(--muted)]`. The class sets
 /// no line height, so the line is the page's 1.5 of the size: 16.5 px, and
 /// 15 px for the callers that make it `text-[10px]` (the relative height
-/// follows their size, as the inherited `1.5` does).
+/// follows their size, as the inherited `1.5` does). The letters are
+/// `0.025em` apart in lines that wrap (U43a3, `tracking::tracked_text`):
+/// the ask's question header and "Preview · {label}" can be long.
 pub fn caps(text: impl Into<SharedString>, c: &Colors) -> Div {
     let t: SharedString = text.into();
     div()
         .text_size(px(11.))
         .line_height(relative(PAGE_LEADING))
         .text_color(h(c.muted))
-        .child(SharedString::from(t.to_uppercase()))
+        .child(tracked_text(t.to_uppercase(), TRACKING_WIDE))
 }
 
 #[cfg(test)]

@@ -36,6 +36,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use canned::{CannedTransport, Reply, init_event, mock_chat_backend, user_text};
+use claudius_a11y::probe;
 use claudius_app::data::ShellData;
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::Shell;
@@ -1960,6 +1961,217 @@ fn auto_mode_settings_flow() {
     let file = user_settings_file();
     assert_eq!(file["skipAutoPermissionPrompt"], json!(true));
     assert_eq!(file["useAutoModeDuringPlan"], json!(false));
+    close(cx);
+    w.shutdown();
+}
+
+// ---- cc-parity-2.1.327-settings (Auto mode) --------------------------------
+
+/// The spec's third test, "Auto mode save failure stays on screen"; its
+/// two /settings tests are `flow_settings.rs::cc_parity_2_1_327_settings`.
+#[test]
+fn cc_parity_2_1_327_auto_mode_save_error() {
+    own_process(
+        "cc_parity_2_1_327_auto_mode_save_error",
+        auto_mode_save_error_flow,
+    );
+}
+
+/// The Auto mode tab's save error as drawn: the strip's Alert node
+/// (`auto-mode-save-error`) and its value, `None` while it isn't drawn.
+fn auto_mode_strip(cx: &mut VisualTestContext) -> Option<String> {
+    if !cx.drawn("auto-mode-save-error") {
+        return None;
+    }
+    let node = cx.update(|window, _| probe::find(window, "auto-mode-save-error"))?;
+    assert_eq!(node.role(), Some(claudius_a11y::Role::Alert));
+    node.value().map(str::to_owned)
+}
+
+fn auto_mode_save_error_flow() {
+    let w = world_env(test_bins::fake_claude(), &["Claudius"], false, &[]);
+    let mut app = app();
+    probe::enable();
+
+    // ── "the error names the file and survives the rollback refetch"
+    // (cc-parity-2.1.327-settings.spec.ts:140-204)
+    // :141
+    let message = "Not saved: couldn't write /Users/me/.claude/settings.json \u{2014} permission denied (EACCES).";
+    let t = permissions_routes(&w);
+    // :144-152
+    empty_rules_route(&t, json!({"allow": [], "ask": [], "deny": []}));
+    // :153-171
+    let gets = Arc::new(AtomicUsize::new(0));
+    let fail_next = Arc::new(AtomicBool::new(true));
+    let (seen, failing) = (gets.clone(), fail_next.clone());
+    t.route("**/api/settings/auto-mode**", move |r| {
+        match r.method.as_str() {
+            "GET" => {
+                seen.fetch_add(1, Ordering::SeqCst);
+                Some(Reply::json(r#"{"autoMode":{}}"#))
+            }
+            "POST" if failing.swap(false, Ordering::SeqCst) => Some(Reply {
+                status: 500,
+                headers: vec![("content-type", "application/json".into())],
+                body: json!({"error": message}).to_string(),
+            }),
+            "POST" => Some(Reply::json(
+                json!({"ok": true, "autoMode": {"classifyAllShell": true}}).to_string(),
+            )),
+            _ => None,
+        }
+    });
+    // :172-177
+    no_sessions_route(&t);
+    // :179-185
+    let (shell, cx) = permissions_page(&mut app, &w, &t, "store-1.json");
+    loaded_permissions(&shell, cx);
+    let auto = open_auto_mode_tab(&shell, cx);
+    // :187-188
+    assert!(cx.drawn("auto-mode-classify-all-shell"));
+    assert!(!classify_all_shell(&auto.config), "not checked");
+    // :189-190
+    let gets_before = gets.load(Ordering::SeqCst);
+    click_at(cx, "auto-mode-classify-all-shell");
+    // :192-193: the strip says the route's message.
+    let shown = cx.wait_until_real("the auto-mode save error", LIMIT, auto_mode_strip);
+    assert_eq!(shown, message);
+    // :194-198: rolled back by the refetch, and the message outlived it.
+    cx.wait_until_real("the rollback read", LIMIT, |_| {
+        gets.load(Ordering::SeqCst) > gets_before
+    });
+    let auto = auto_mode(&shell, cx, "the rolled-back config", |a| !a.loading);
+    assert!(!classify_all_shell(&auto.config), "rolled back");
+    std::thread::sleep(Duration::from_millis(300));
+    cx.settle();
+    assert_eq!(auto_mode_strip(cx).as_deref(), Some(message));
+    let p = permissions(&shell, cx).expect("the page");
+    assert_eq!(p.auto_mode_save_error.as_deref(), Some(message));
+    // :201-203: the next save that lands clears it.
+    click_at(cx, "auto-mode-classify-all-shell");
+    cx.wait_until_real("the strip to clear", LIMIT, |cx| {
+        let p = permissions(&shell, cx)?;
+        (p.auto_mode_save_error.is_none() && cx.hidden("auto-mode-save-error")).then_some(())
+    });
+    assert!(!fail_next.load(Ordering::SeqCst));
+    close(cx);
+    w.shutdown();
+}
+
+// ---- cc-parity-2.1.352-mcp-param-rules -------------------------------------
+
+/// `RULE` (cc-parity-2.1.352-mcp-param-rules.spec.ts:25).
+const MCP_PARAM_RULE: &str = "mcp__github__create_pull_request(repo:acme*)";
+
+#[test]
+fn cc_parity_2_1_352_mcp_param_rules() {
+    own_process("cc_parity_2_1_352_mcp_param_rules", mcp_param_rules_flow);
+}
+
+/// `getByTestId("permission-rule-refused")`: each column's refusal as
+/// drawn, its Alert node's value (`None` for a column with none).
+fn refusals(cx: &mut VisualTestContext) -> Vec<(RuleKind, Option<String>)> {
+    RuleKind::ALL
+        .into_iter()
+        .map(|k| {
+            let id = format!("permission-rule-refused-{}", k.as_str());
+            if !cx.drawn(&id) {
+                return (k, None);
+            }
+            let node = cx
+                .update(|window, _| probe::find(window, &id))
+                .unwrap_or_else(|| panic!("{id} has no node"));
+            assert_eq!(node.role(), Some(claudius_a11y::Role::Alert));
+            (k, Some(node.value().unwrap_or_default().to_owned()))
+        })
+        .collect()
+}
+
+fn mcp_param_rules_flow() {
+    let w = world_env(test_bins::fake_claude(), &["Claudius"], false, &[]);
+    let mut app = app();
+    probe::enable();
+
+    // ── "/permissions adds a deny rule on one MCP tool's parameter" (:27-83)
+    let t = permissions_routes(&w);
+    // :28-48
+    let posts = Posted::default();
+    let log = posts.clone();
+    t.route("**/api/settings/permissions**", move |r| {
+        let empty = json!({"allow": [], "ask": [], "deny": []});
+        match r.method.as_str() {
+            "GET" => Some(Reply::json(
+                json!({
+                    "user": empty,
+                    "project": {"allow": [], "ask": ["mcp__linear__create_issue(team:ENG)"], "deny": []},
+                    "local": empty,
+                })
+                .to_string(),
+            )),
+            "POST" => {
+                let body = serde_json::from_str(r.body.as_deref().unwrap_or("null"));
+                log.lock().unwrap().push(body.unwrap_or(Value::Null));
+                Some(Reply::json(r#"{"ok":true}"#))
+            }
+            _ => None,
+        }
+    });
+    // :49-54
+    no_sessions_route(&t);
+    // :56
+    let (shell, cx) = permissions_page(&mut app, &w, &t, "store-1.json");
+    // :58-60: the ask rule in the file shows, and isn't flagged skipped.
+    cx.wait_until_real("the project's ask rule", LIMIT, |cx| {
+        let p = permissions(&shell, cx)?;
+        (p.list(RuleKind::Ask) == &["mcp__linear__create_issue(team:ENG)"]
+            && cx.drawn("permission-rule-ask-0"))
+        .then_some(())
+    });
+    assert!(cx.hidden("permission-rule-skipped-icon-ask-0"));
+    for k in RuleKind::ALL {
+        assert!(cx.hidden(&format!("permission-rule-skipped-icon-{}-0", k.as_str())));
+    }
+    // :62-69: an allow rule with parentheses is still refused, with the
+    // reason, and nothing is posted.
+    fill_field(cx, "permission-rule-input-allow", MCP_PARAM_RULE);
+    cx.press("enter");
+    let refused = cx.wait_until_real("the allow refusal", LIMIT, |cx| {
+        refusals(cx)
+            .into_iter()
+            .find_map(|(k, r)| (k == RuleKind::Allow).then_some(r).flatten())
+    });
+    assert!(
+        refused.contains("Parentheses in an MCP rule work only in deny and ask rules on one tool"),
+        "{refused}"
+    );
+    assert_eq!(
+        cx.field_value("permission-rule-input-allow").as_deref(),
+        Some(MCP_PARAM_RULE),
+        "the refused draft is kept"
+    );
+    assert!(posted(&posts).is_empty());
+    // :70
+    fill_field(cx, "permission-rule-input-allow", "");
+    // :72-75: the third box is Deny; the rule is fine there.
+    fill_field(cx, "permission-rule-input-deny", MCP_PARAM_RULE);
+    assert!(
+        refusals(cx).iter().all(|(_, r)| r.is_none()),
+        "{:?}",
+        refusals(cx)
+    );
+    // :76-79
+    cx.press("enter");
+    cx.wait_until_real("the POST", LIMIT, |_| posted(&posts).len() == 1);
+    let body = posted(&posts).remove(0);
+    assert_eq!(body["scope"], json!("project"), "{body}");
+    assert_eq!(body["ruleDelta"]["kind"], json!("deny"), "{body}");
+    assert_eq!(body["ruleDelta"]["add"], json!([MCP_PARAM_RULE]), "{body}");
+    cx.wait_until_real("the deny box to clear", LIMIT, |cx| {
+        cx.field_value("permission-rule-input-deny").as_deref() == Some("")
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    cx.settle();
+    assert_eq!(posted(&posts).len(), 1);
     close(cx);
     w.shutdown();
 }

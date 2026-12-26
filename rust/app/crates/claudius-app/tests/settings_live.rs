@@ -25,7 +25,9 @@ use claudius_app::shell::{Appearance, Shell};
 use claudius_app::store::LocalStore;
 use claudius_core::settings_patch::SettingsPatch;
 use claudius_gpui_theme::ThemeName;
-use claudius_settings::{Scope, SettingsData, SettingsFuture, TransportSettingsData};
+use claudius_settings::{
+    SaveFuture, Scope, ScopedSettings, SettingsData, SettingsFuture, TransportSettingsData,
+};
 use claudius_transport::CookieJar;
 use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use gpui_apple::AppleTextSystem;
@@ -51,7 +53,11 @@ impl SettingsData for Recording {
         self.inner.settings(scope, cwd)
     }
 
-    fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SettingsFuture<()> {
+    fn scopes(&self, cwd: &str) -> SettingsFuture<Vec<ScopedSettings>> {
+        self.inner.scopes(cwd)
+    }
+
+    fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SaveFuture {
         self.inner.save(scope, cwd, settings)
     }
 
@@ -63,7 +69,7 @@ impl SettingsData for Recording {
         self.inner.import_bundle(text)
     }
 
-    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SettingsFuture<()> {
+    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SaveFuture {
         self.patches
             .lock()
             .unwrap()

@@ -6,9 +6,11 @@
 //! (its `rootPath` moved by another client, seen at the shell's next list
 //! read) keeps the page and runs its `[cwd]` effects again (U21p6i4). `None`
 //! elsewhere unmounts the page, as leaving the React route does, and so does
-//! a workspace the list doesn't hold, for which `WorkspaceIdGuard` renders
-//! nothing (components/nav/WorkspaceRedirects.tsx:183). Its "Chat" link goes
-//! through the shell's router.
+//! a workspace the list doesn't hold while `WorkspaceIdGuard` renders nothing
+//! for it (components/nav/WorkspaceRedirects.tsx:183). One the guard keeps
+//! once the list drops it (another client's delete, U21p6i6) keeps the page,
+//! which then reads the active workspace's root, as `useActiveCwd` follows
+//! `activeId` (U21p6b7). Its "Chat" link goes through the shell's router.
 
 use std::sync::Arc;
 
@@ -64,18 +66,16 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         return;
     };
     let state = shell.state();
+    // The route's page over `useActiveCwd()`: on a workspace the list
+    // dropped that the guard keeps, the active workspace's root (U21p6b7).
     let route = match state.route() {
         Route::Workspace {
-            id,
             page: WorkspacePage::Memory,
-        } => state
-            .workspaces()
-            .iter()
-            .find(|w| &w.id == id)
-            .map(|w| RouteInfo {
-                workspace: id.clone(),
-                cwd: w.root_path.clone(),
-            }),
+            ..
+        } => state.page_workspace().map(|p| RouteInfo {
+            workspace: p.route.to_owned(),
+            cwd: p.cwd(),
+        }),
         _ => None,
     };
     let theme = shell.theme;

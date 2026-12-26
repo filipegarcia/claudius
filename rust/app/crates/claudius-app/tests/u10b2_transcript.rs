@@ -1318,6 +1318,16 @@ mod inline_find_highlights {
             assert_eq!(tv.read(cx).painted_find_hits(cx).len(), 0);
             assert_eq!(tv.read(cx).search_highlight(), None);
         });
+
+        // transcript-find.spec.ts:147-149: re-opening remembers the last
+        // query, the miss.
+        cx.simulate_keystrokes("cmd-f");
+        settle(cx);
+        cx.read(|cx| {
+            let search = shell.read(cx).transcript_search_view().unwrap();
+            assert_eq!(search.read(cx).input_value(cx), "zzz-not-in-transcript");
+            assert_eq!(search.read(cx).model().status_text(), "No matches");
+        });
     }
 }
 

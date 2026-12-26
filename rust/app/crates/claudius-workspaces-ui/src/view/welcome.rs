@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::tracking::{TRACKING_TIGHT, tracked_text};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -581,12 +582,13 @@ impl Render for WelcomeScreen {
                     .child(img(mark).w(px(96.)).h(px(120.))),
             )
             .child(
+                // `mb-2 text-3xl font-semibold tracking-tight` (T07b2d2).
                 tag(div(), "welcome-title")
                     .mb(px(8.))
                     .text_size(px(30.))
                     .line_height(px(36.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(TITLE),
+                    .child(tracked_text(TITLE, TRACKING_TIGHT)),
             )
             .child(
                 div()

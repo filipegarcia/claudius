@@ -21,12 +21,13 @@ use claudius_chat::view::RowAction;
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
 use claudius_client::{DisplayBlock, DisplayMessage};
-use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::{ThemeName, fonts};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::channel::oneshot;
 use gpui::{
-    Bounds, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, TestAppContext,
-    TestDispatcher, VisualTestContext, px, size,
+    AppContext as _, Bounds, Context, Entity, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke,
+    Modifiers, ParentElement as _, Pixels, Render, Styled as _, TestAppContext, TestDispatcher,
+    VisualTestContext, Window, div, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -141,6 +142,44 @@ fn open<'a>(
     cx.simulate_resize(size(px(w), px(h)));
     settle(cx);
     (view, cx)
+}
+
+/// The view under the app's root text style (`ui.rs`: Geist), as
+/// `splash_edit.rs` hosts it.
+struct Host {
+    view: Entity<TranscriptView>,
+}
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .font_family(fonts::SANS)
+            .child(self.view.clone())
+    }
+}
+
+/// [`open`] in Geist (the app's font), the clock at `now`.
+fn open_in_geist<'a>(
+    app: &'a mut TestAppContext,
+    src: &Arc<Source>,
+    w: f32,
+    h: f32,
+    now: f64,
+) -> &'a mut VisualTestContext {
+    let source: Arc<dyn TranscriptSource> = src.clone();
+    let (_, cx) = app.add_window_view(|_, cx| {
+        let view = cx.new(|cx| {
+            let mut v = TranscriptView::new(source, "tab", ThemeName::Dark, cx);
+            v.set_now(now, cx);
+            v
+        });
+        Host { view }
+    });
+    cx.simulate_resize(size(px(w), px(h)));
+    settle(cx);
+    cx
 }
 
 fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
@@ -270,10 +309,69 @@ fn the_splash_is_laid_out_as_the_ts() {
     assert_eq!(chips[1].size.height, chips[0].size.height);
     assert_eq!(f(chips[2].size.height), 12. * 2. + 20. + 2.);
     assert_eq!(chips[3].size.height, chips[2].size.height);
-    // The block sits in the middle of the view (`justify-center`).
-    let top = f(mark.origin.y);
-    let bottom = 700. - (f(grid.origin.y) + f(grid.size.height));
-    assert!((top - bottom).abs() <= 1., "{top} / {bottom}");
+    // The toolbar under the grid (T07b2d1): `mt-3`, the 28 px pencil
+    // centered (`p-1.5` around a 14 px icon, a transparent border).
+    let bar = bounds(cx, "splash-toolbar");
+    let pencil = bounds(cx, "splash-edit");
+    assert_eq!(
+        f(bar.origin.y),
+        f(grid.origin.y) + f(grid.size.height) + 12.
+    );
+    assert_eq!((f(pencil.size.width), f(pencil.size.height)), (28., 28.));
+    assert_eq!(pencil.origin, bar.origin);
+    assert!((mid(pencil) - 400.).abs() <= 0.5, "{pencil:?}");
+    // The block sits in the middle of the view (`justify-center`): where
+    // Chromium puts SplashScreen's markup in an 800 x 700 column (Geist,
+    // headless; the mark a 96 x 120 box): the mark at 170, the greeting at
+    // 306, the grid at 366 (66 + 12 + 46 tall), the pencil at 502.
+    assert_eq!(
+        (
+            f(mark.origin.y),
+            f(greeting.origin.y),
+            f(grid.origin.y),
+            f(grid.size.height),
+            f(pencil.origin.y)
+        ),
+        (170., 306., 366., 124., 502.)
+    );
+    assert_eq!(f(pencil.origin.x), 386.);
+}
+
+/// The 10-minute bucket whose greeting (no name) is the same at every
+/// hour, so in every time zone: "What are we building today?".
+const BUILDING_BUCKET: i64 = 2_833_913;
+const BUILDING: &str = "What are we building today?";
+
+/// T07b2d2: the greeting's `tracking-tight` (-0.025em), in lines that wrap
+/// where Chromium's do (`rust/scripts/tracking-chromium.test.mjs`, the
+/// `<h1>` in SplashScreen's `px-8 text-center` column): 386.375 px on one
+/// line (406.625 untracked), its box that rounded up and centred, so the
+/// text starts where Chromium's does; at 459 px the 395 px column still
+/// holds it on one line; at 360 px it breaks after "building" and the box
+/// is the column's 296 px (`fit-content`), 72 tall.
+#[test]
+fn the_greeting_is_tracked_tight_and_wraps_as_chromium() {
+    assert!(
+        (0..24).all(|h| splash::greeting_for(None, h, BUILDING_BUCKET) == BUILDING),
+        "the bucket's greeting doesn't depend on the hour"
+    );
+    let now = BUILDING_BUCKET as f64 * splash::ROTATION_MS + 60_000.;
+    for (w, want) in [
+        (800., (206.5, 387., 36.)),
+        (459., (36., 387., 36.)),
+        (360., (32., 296., 72.)),
+    ] {
+        let mut app = app();
+        let src = Arc::new(Source::default());
+        let cx = open_in_geist(&mut app, &src, w, 800., now);
+        assert_eq!(named(cx, Role::Heading, BUILDING).len(), 1, "{w}");
+        let g = bounds(cx, "splash-greeting");
+        assert_eq!(
+            (f(g.origin.x), f(g.size.width), f(g.size.height)),
+            want,
+            "the greeting at {w} px"
+        );
+    }
 }
 
 #[test]

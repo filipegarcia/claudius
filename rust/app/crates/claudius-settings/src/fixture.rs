@@ -11,7 +11,7 @@ use claudius_core::settings_patch::{SettingsPatch, apply_settings_patch};
 use futures::future::FutureExt as _;
 use serde_json::{Value, json};
 
-use crate::data::{Scope, SettingsData, SettingsFuture};
+use crate::data::{SaveFuture, Scope, SettingsData, SettingsFuture};
 
 pub struct FixtureSettingsData {
     scopes: Mutex<HashMap<Scope, Value>>,
@@ -141,7 +141,7 @@ impl SettingsData for FixtureSettingsData {
         async move { Ok(text.into_bytes()) }.boxed()
     }
 
-    fn save(&self, scope: Scope, _cwd: &str, settings: Value) -> SettingsFuture<()> {
+    fn save(&self, scope: Scope, _cwd: &str, settings: Value) -> SaveFuture {
         self.scopes
             .lock()
             .expect("fixture settings lock")
@@ -149,7 +149,7 @@ impl SettingsData for FixtureSettingsData {
         async move { Ok(()) }.boxed()
     }
 
-    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SettingsFuture<()> {
+    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SaveFuture {
         let mut scopes = self.scopes.lock().expect("fixture settings lock");
         let current = scopes.get(&scope).cloned().unwrap_or_else(|| json!({}));
         let next = apply_settings_patch(&current, &patch);

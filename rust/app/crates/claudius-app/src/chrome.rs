@@ -296,8 +296,12 @@ impl Shell {
         )
     }
 
-    /// `SideNav`'s `running`: the chat page passes `session.pending`;
-    /// every other page, `false`.
+    /// `SideNav`'s `running`: the chat page passes `session.pending`
+    /// (ChatSurface.tsx:3847); every other page, `false`. Over a live chat
+    /// that is the chat's own; without one on that workspace, the bound
+    /// session as the tab's dot reads it ([`Self::bound_state`]): over the
+    /// fixture the bound tab's transcript, so the glyph steps while its
+    /// turn runs (T07b2f1), else the data source's.
     fn chat_pending(&self) -> bool {
         if !self.state.on_chat() {
             return false;
@@ -307,10 +311,7 @@ impl Shell {
         };
         match &self.chat {
             Some(slot) if slot.workspace == ws.id => slot.chat.state().pending,
-            _ => self
-                .data
-                .active_session_state(&ws.id)
-                .is_some_and(|s| s.pending),
+            _ => self.bound_state(&ws.id).is_some_and(|s| s.pending),
         }
     }
 

@@ -31,13 +31,88 @@ impl Scope {
 
 pub type SettingsFuture<T> = BoxFuture<'static, Result<T, String>>;
 
+/// A save's answer: `Err` says why it didn't land, for the page to word
+/// with the file it names ([`SaveFailure::message`]).
+pub type SaveFuture = BoxFuture<'static, Result<(), SaveFailure>>;
+
+/// One scope of `GET /api/settings/full`'s answer (`ScopedSettings`,
+/// useSettings.ts:8): the file's path as the route reports it (`None` from a
+/// source that reports none) and its settings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScopedSettings {
+    pub scope: Scope,
+    pub path: Option<String>,
+    pub settings: Value,
+}
+
+/// Why a settings save didn't land (useSettings.ts:69-87).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaveFailure {
+    /// The route answered with a non-empty `error` string: shown as is.
+    Route(String),
+    /// The route answered `status` without one.
+    Status(u16),
+    /// The request got no answer: the rejection's `err.message`.
+    Unreachable(String),
+}
+
+impl SaveFailure {
+    /// The save-error strip's text, naming `file` where the route gave no
+    /// message (`settingsRequestFailedMessage`, settings-load-error.ts:74-81).
+    pub fn message(&self, file: &str) -> String {
+        match self {
+            SaveFailure::Route(error) => error.clone(),
+            SaveFailure::Status(status) => {
+                format!("Not saved: couldn't update {file} (HTTP {status}).")
+            }
+            SaveFailure::Unreachable(detail) => {
+                format!("Not saved: couldn't reach Claudius to update {file} ({detail}).")
+            }
+        }
+    }
+}
+
+/// The file a failed save names (`fileFor`, useSettings.ts:63): `scope`'s
+/// path as the page's last good read reported it, else `the <scope>
+/// settings file`. Only a missing path falls back (`??`).
+pub fn file_for(scope: Scope, path: Option<&str>) -> String {
+    path.map_or_else(
+        || format!("the {} settings file", scope.as_str()),
+        str::to_owned,
+    )
+}
+
+/// A rejected fetch's `err.message`: the transport's page text without its
+/// `TypeError: ` (`String(err)` has it, `err.message` doesn't).
+pub fn fetch_message(text: &str) -> String {
+    text.strip_prefix("TypeError: ").unwrap_or(text).to_owned()
+}
+
 /// The Settings page's reads. `Err` carries the message the page shows.
 pub trait SettingsData: Send + Sync + 'static {
     /// The settings file of `scope` for the workspace at `cwd`, as the
     /// route's `settings` object (an empty object when the file is absent).
     fn settings(&self, scope: Scope, cwd: &str) -> SettingsFuture<Value>;
+    /// The three scopes for the workspace at `cwd`, with their files' paths,
+    /// as the page reads them (`GET /api/settings/full`, useSettings.ts:29-34).
+    /// By default each scope's [`SettingsData::settings`], with no path.
+    fn scopes(&self, cwd: &str) -> SettingsFuture<Vec<ScopedSettings>> {
+        let reads: Vec<_> = Scope::ALL
+            .into_iter()
+            .map(|scope| {
+                self.settings(scope, cwd).map(move |r| {
+                    r.map(|settings| ScopedSettings {
+                        scope,
+                        path: None,
+                        settings,
+                    })
+                })
+            })
+            .collect();
+        futures::future::try_join_all(reads).boxed()
+    }
     /// Replaces `scope`'s settings file with `settings` (`PUT /api/settings/full`).
-    fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SettingsFuture<()>;
+    fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SaveFuture;
     /// The backup bundle as the route sends it (`GET /api/settings/export`):
     /// the JSON text, ready to save as `claudius-backup-<date>.json`.
     fn export_bundle(&self) -> SettingsFuture<Vec<u8>>;
@@ -46,7 +121,7 @@ pub trait SettingsData: Send + Sync + 'static {
     fn import_bundle(&self, text: String) -> SettingsFuture<Value>;
     /// Merges `patch` into a fresh read of `scope`'s file (`PUT
     /// /api/settings/full` with `{scope, cwd, patch}`, CC 2.1.323).
-    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SettingsFuture<()>;
+    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SaveFuture;
     /// Answers the import paused on workspace `ws_index` (`POST
     /// /api/settings/import/<id>/resolve`); the answer is the next progress.
     fn resolve_import(
@@ -63,7 +138,7 @@ pub trait SettingsData: Send + Sync + 'static {
     fn advisor_access(&self) -> SettingsFuture<(bool, bool)>;
 }
 
-/// `GET /api/settings?scope=<scope>&cwd=<cwd>`, read through a `Transport`.
+/// The settings routes, sent through a `Transport`.
 pub struct TransportSettingsData {
     transport: Arc<dyn Transport>,
     rt: tokio::runtime::Handle,
@@ -82,6 +157,31 @@ impl TransportSettingsData {
             .spawn(async move { t.fetch(req).await.map_err(|e| e.page_text().to_owned()) });
         async move { task.await.map_err(|e| e.to_string())? }.boxed()
     }
+
+    /// Sends a save: its answer read by [`read_save`], a rejection as its
+    /// `err.message` (useSettings.ts:69-77).
+    fn send_save(&self, req: Request) -> SaveFuture {
+        let res = self.send(req);
+        async move {
+            let res = res
+                .await
+                .map_err(|err| SaveFailure::Unreachable(fetch_message(&err)))?;
+            read_save(&res)
+        }
+        .boxed()
+    }
+}
+
+/// `GET /api/settings/full`, with `?cwd=<cwd>` unless `cwd` is empty
+/// (useSettings.ts:28-29).
+pub fn full_request(cwd: &str) -> Request {
+    if cwd.is_empty() {
+        return Request::get("/api/settings/full");
+    }
+    Request::get(format!(
+        "/api/settings/full?cwd={}",
+        encode_uri_component(cwd)
+    ))
 }
 
 /// The request for `scope` at `cwd`.
@@ -149,28 +249,61 @@ pub fn read_progress(res: &Response) -> Result<Value, String> {
     Ok(body)
 }
 
-/// The save's answer: `Ok` when the route said `ok`, else its non-empty
-/// `error` string, or `"save failed: <status>"` (CC 2.1.327, `useSettings.ts`).
-pub fn read_save(res: &Response) -> Result<(), String> {
+/// The save's answer (useSettings.ts:79-87): `Ok` when the route answered
+/// ok, else its non-empty `error` string, or its status when it gave none
+/// (a body that isn't JSON included).
+pub fn read_save(res: &Response) -> Result<(), SaveFailure> {
     if res.ok() {
         return Ok(());
     }
     let text = res.text();
-    let error = serde_json::from_str::<Value>(&text)
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let error = serde_json::from_str::<Value>(text)
         .ok()
         .and_then(|b| b.get("error").and_then(Value::as_str).map(str::to_owned))
         .filter(|s| !s.is_empty());
-    Err(error.unwrap_or_else(|| format!("save failed: {}", res.status)))
+    Err(error.map_or(SaveFailure::Status(res.status), SaveFailure::Route))
 }
 
-/// Formats a transport-level save rejection naming the settings file
-/// (CC 2.1.327, `useSettings.ts`).
-pub fn format_transport_save_error(scope: Scope, path: Option<&str>, err: &str) -> String {
-    let target = path
-        .filter(|p| !p.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("the {} settings file", scope.as_str()));
-    format!("Not saved: couldn't reach Claudius to update {target} ({err}).")
+/// Reads `GET /api/settings/full`'s `{ cwd, scopes }` answer
+/// (useSettings.ts:30-37): each scope's path and settings (a missing or
+/// `null` `settings` is `{}`, as the page reads `active?.settings ?? {}`),
+/// the first entry of a scope only (`scopes.find`). A failure reads `HTTP
+/// <status>` for the header.
+pub fn read_full(res: &Response) -> Result<Vec<ScopedSettings>, String> {
+    if !res.ok() {
+        return Err(format!("HTTP {}", res.status));
+    }
+    let text = res.text();
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let body: Value = serde_json::from_str(text).map_err(|e| format!("JSON.parse: {e}"))?;
+    let entries = body
+        .get("scopes")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "the settings route answered without `scopes`".to_owned())?;
+    let mut out: Vec<ScopedSettings> = Vec::new();
+    for entry in entries {
+        let Some(scope) = entry
+            .get("scope")
+            .and_then(Value::as_str)
+            .and_then(|name| Scope::ALL.into_iter().find(|s| s.as_str() == name))
+        else {
+            continue;
+        };
+        if out.iter().any(|s| s.scope == scope) {
+            continue;
+        }
+        let settings = match entry.get("settings") {
+            None | Some(Value::Null) => serde_json::json!({}),
+            Some(v) => v.clone(),
+        };
+        out.push(ScopedSettings {
+            scope,
+            path: entry.get("path").and_then(Value::as_str).map(str::to_owned),
+            settings,
+        });
+    }
+    Ok(out)
 }
 
 /// Reads the route's `{ scope, settings }` answer: its `settings`. A
@@ -194,16 +327,8 @@ impl SettingsData for TransportSettingsData {
         async move { read_progress(&res.await?) }.boxed()
     }
 
-    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SettingsFuture<()> {
-        let path = crate::override_note::default_scope_path(scope, cwd);
-        let res = self.send(patch_request(scope, cwd, &patch));
-        async move {
-            let res = res
-                .await
-                .map_err(|err| format_transport_save_error(scope, Some(&path), &err))?;
-            read_save(&res)
-        }
-        .boxed()
+    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SaveFuture {
+        self.send_save(patch_request(scope, cwd, &patch))
     }
 
     fn resolve_import(
@@ -256,16 +381,14 @@ impl SettingsData for TransportSettingsData {
         async move { read_settings(&res.await?) }.boxed()
     }
 
-    fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SettingsFuture<()> {
-        let path = crate::override_note::default_scope_path(scope, cwd);
-        let res = self.send(save_request(scope, cwd, &settings));
-        async move {
-            let res = res
-                .await
-                .map_err(|err| format_transport_save_error(scope, Some(&path), &err))?;
-            read_save(&res)
-        }
-        .boxed()
+    fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SaveFuture {
+        self.send_save(save_request(scope, cwd, &settings))
+    }
+
+    fn scopes(&self, cwd: &str) -> SettingsFuture<Vec<ScopedSettings>> {
+        // A rejection is its `err.message` in the header (useSettings.ts:39-42).
+        let res = self.send(full_request(cwd));
+        async move { read_full(&res.await.map_err(|e| fetch_message(&e))?) }.boxed()
     }
 }
 
@@ -363,5 +486,123 @@ mod tests {
     fn the_scopes_are_the_routes_three() {
         let names: Vec<&str> = Scope::ALL.iter().map(|s| s.as_str()).collect();
         assert_eq!(names, ["user", "project", "local"]);
+    }
+
+    fn res(status: u16, body: &str) -> Response {
+        Response {
+            status,
+            headers: Default::default(),
+            body: body.as_bytes().to_vec().into(),
+        }
+    }
+
+    const USER_FILE: &str = "/Users/me/.claude/settings.json";
+
+    /// U21p13 (a): a refusal with no `error` of its own reads as
+    /// `settingsRequestFailedMessage(fileFor(scope), { status })`
+    /// (useSettings.ts:79-85, settings-load-error.ts:78).
+    #[test]
+    fn a_save_refused_without_an_error_names_the_file_and_the_status() {
+        let failure = read_save(&res(500, "Internal Server Error")).unwrap_err();
+        assert_eq!(failure, SaveFailure::Status(500));
+        assert_eq!(
+            failure.message(USER_FILE),
+            "Not saved: couldn't update /Users/me/.claude/settings.json (HTTP 500)."
+        );
+        // `typeof body?.error === "string" && body.error`: an empty, a
+        // non-string or a missing `error`, or a body that isn't an object.
+        for body in [r#"{"error":""}"#, r#"{"error":5}"#, "{}", "null", "[]", ""] {
+            assert_eq!(
+                read_save(&res(503, body)),
+                Err(SaveFailure::Status(503)),
+                "{body}"
+            );
+        }
+        // The route's own message is the strip, the file named by it.
+        let error =
+            "Not saved: couldn't write /w/.claude/settings.json \u{2014} disk full (ENOSPC).";
+        let body = json!({ "error": error }).to_string();
+        let failure = read_save(&res(500, &body)).unwrap_err();
+        assert_eq!(failure.message(USER_FILE), error);
+        assert_eq!(read_save(&res(200, r#"{"ok":true}"#)), Ok(()));
+        assert_eq!(read_save(&res(204, "")), Ok(()));
+    }
+
+    /// U21p13: a rejected save names the file too, with the rejection's
+    /// `err.message` (`Failed to fetch`, not `String(err)`).
+    #[test]
+    fn a_rejected_save_names_the_file_and_the_error_message() {
+        let detail = fetch_message(claudius_transport::FAILED_TO_FETCH);
+        assert_eq!(detail, "Failed to fetch");
+        assert_eq!(
+            fetch_message(claudius_transport::BODY_NETWORK_ERROR),
+            "network error"
+        );
+        assert_eq!(
+            SaveFailure::Unreachable(detail).message(USER_FILE),
+            "Not saved: couldn't reach Claudius to update /Users/me/.claude/settings.json (Failed to fetch)."
+        );
+    }
+
+    /// U21p13 (b): `fileFor` (useSettings.ts:63) names the path the read
+    /// reported, never a guessed `~/.claude/settings.json`; with none, the
+    /// scope's words. Only a missing path falls back (`??`).
+    #[test]
+    fn the_file_named_is_the_reported_path_else_the_scopes_words() {
+        assert_eq!(file_for(Scope::User, Some(USER_FILE)), USER_FILE);
+        assert_eq!(file_for(Scope::User, None), "the user settings file");
+        assert_eq!(file_for(Scope::Project, None), "the project settings file");
+        assert_eq!(file_for(Scope::Local, None), "the local settings file");
+        assert_eq!(file_for(Scope::Local, Some("")), "");
+    }
+
+    #[test]
+    fn the_page_reads_every_scope_with_one_get() {
+        let req = full_request("/Users/me/my repo");
+        assert_eq!(req.method, "GET");
+        assert_eq!(req.url, "/api/settings/full?cwd=%2FUsers%2Fme%2Fmy%20repo");
+        // `cwd ? `?cwd=…` : ""`.
+        assert_eq!(full_request("").url, "/api/settings/full");
+    }
+
+    #[test]
+    fn the_full_read_gives_each_scopes_path_and_settings() {
+        let body = json!({
+            "cwd": "/Users/me/project",
+            "scopes": [
+                { "scope": "user", "path": USER_FILE, "settings": { "model": "opus" } },
+                { "scope": "project", "path": "/Users/me/project/.claude/settings.json", "settings": null },
+                { "scope": "local", "settings": {} },
+                { "scope": "user", "path": "/elsewhere", "settings": {} },
+                { "scope": "managed", "path": "/x", "settings": {} },
+            ],
+        });
+        let read = read_full(&res(200, &format!("\u{feff}{body}"))).unwrap();
+        assert_eq!(
+            read,
+            vec![
+                ScopedSettings {
+                    scope: Scope::User,
+                    path: Some(USER_FILE.into()),
+                    settings: json!({ "model": "opus" }),
+                },
+                ScopedSettings {
+                    scope: Scope::Project,
+                    path: Some("/Users/me/project/.claude/settings.json".into()),
+                    settings: json!({}),
+                },
+                ScopedSettings {
+                    scope: Scope::Local,
+                    path: None,
+                    settings: json!({}),
+                },
+            ]
+        );
+        assert_eq!(read_full(&res(500, "{}")), Err("HTTP 500".into()));
+        assert_eq!(
+            read_full(&res(400, r#"{"error":"unknown cwd"}"#)),
+            Err("HTTP 400".into())
+        );
+        assert!(read_full(&res(200, "{}")).is_err());
     }
 }

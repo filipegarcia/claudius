@@ -25,7 +25,9 @@ use claudius_gpui_theme::ThemeName;
 use claudius_settings::fixture::FixtureSettingsData;
 use claudius_settings::import::ImportProgress;
 use claudius_settings::other::NewKeyType;
-use claudius_settings::{Scope, SettingsData, SettingsFuture};
+use claudius_settings::{
+    SaveFailure, SaveFuture, Scope, ScopedSettings, SettingsData, SettingsFuture,
+};
 use futures::FutureExt as _;
 use gpui::{
     AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
@@ -209,13 +211,18 @@ fn patch(set: Value, unset: &[&str]) -> SettingsPatch {
 }
 
 /// Settings per `(scope, cwd)`, logging each read; saves merge their patch
-/// (or fail with "disk full" while `fail` is set).
+/// (or fail with "disk full" while `fail` is set, or as `fail_with` says).
 #[derive(Default)]
 struct PerCwd {
     files: Mutex<HashMap<(Scope, String), Value>>,
     reads: Mutex<Vec<(Scope, String)>>,
     patches: Mutex<Vec<(Scope, String, SettingsPatch)>>,
     fail: AtomicBool,
+    /// While set, saves fail this way (U21p13).
+    fail_with: Mutex<Option<SaveFailure>>,
+    /// The file paths its reads report, as `GET /api/settings/full` does
+    /// (none by default).
+    paths: Mutex<Vec<(Scope, String)>>,
     /// While set, reads wait until [`PerCwd::release`].
     hold: AtomicBool,
     held: Mutex<Vec<futures::channel::oneshot::Sender<()>>>,
@@ -302,8 +309,29 @@ impl SettingsData for PerCwd {
         async move { Ok(value) }.boxed()
     }
 
-    fn save(&self, _: Scope, _: &str, _: Value) -> SettingsFuture<()> {
-        async { Err("a whole-file save".to_owned()) }.boxed()
+    fn scopes(&self, cwd: &str) -> SettingsFuture<Vec<ScopedSettings>> {
+        let paths = self.paths.lock().unwrap().clone();
+        let reads: Vec<_> = Scope::ALL
+            .into_iter()
+            .map(|scope| {
+                let path = paths
+                    .iter()
+                    .find(|(s, _)| *s == scope)
+                    .map(|(_, p)| p.clone());
+                self.settings(scope, cwd).map(move |r| {
+                    r.map(|settings| ScopedSettings {
+                        scope,
+                        path,
+                        settings,
+                    })
+                })
+            })
+            .collect();
+        futures::future::try_join_all(reads).boxed()
+    }
+
+    fn save(&self, _: Scope, _: &str, _: Value) -> SaveFuture {
+        async { Err(SaveFailure::Route("a whole-file save".to_owned())) }.boxed()
     }
 
     fn export_bundle(&self) -> SettingsFuture<Vec<u8>> {
@@ -314,9 +342,12 @@ impl SettingsData for PerCwd {
         async { Err("no import here".to_owned()) }.boxed()
     }
 
-    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SettingsFuture<()> {
+    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SaveFuture {
+        if let Some(failure) = self.fail_with.lock().unwrap().clone() {
+            return async move { Err(failure) }.boxed();
+        }
         if self.fail.load(Ordering::SeqCst) {
-            return async { Err("disk full".to_owned()) }.boxed();
+            return async { Err(SaveFailure::Route("disk full".to_owned())) }.boxed();
         }
         let mut files = self.files.lock().unwrap();
         let key = (scope, cwd.to_owned());
@@ -766,9 +797,10 @@ fn a_failed_save_keeps_the_draft_and_says_why() {
     ui.click("catalog-effortLevel");
     ui.click("catalog-effortLevel-3");
     ui.click("save-draft");
+    // The strip is the save's message as is (useSettings.ts:79-86).
     assert_eq!(
         ui.read(|s| s.notice().map(str::to_owned)).as_deref(),
-        Some("Could not save User settings: disk full")
+        Some("disk full")
     );
     let draft = json!({ "model": "opus", "effortLevel": "high", "theme": "dark" });
     assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), Some(draft));
@@ -804,6 +836,156 @@ fn a_failed_save_keeps_the_draft_and_says_why() {
         ui.read(|s| s.saved(Scope::User).cloned()),
         Some(json!({ "model": "haiku", "effortLevel": "high", "theme": "dark" }))
     );
+}
+
+/// The user file as the route reports it (cc-parity-2.1.327-settings.spec.ts
+/// `PATHS.user`): absolute, never `~/.claude/settings.json`.
+const USER_PATH: &str = "/Users/me/.claude/settings.json";
+
+impl Ui {
+    fn notice(&mut self) -> Option<String> {
+        self.read(|s| s.notice().map(str::to_owned))
+    }
+
+    /// Picks `effortLevel`'s option `index` (Default, low, medium, high,
+    /// …), with the search showing it.
+    fn pick_effort(&mut self, index: usize) {
+        self.click("catalog-effortLevel");
+        self.click(&format!("catalog-effortLevel-{index}"));
+    }
+}
+
+/// U21p13 (a, b): a save refused without an `error` of its own names the
+/// file the page's read reported and the status
+/// (`settingsRequestFailedMessage(fileFor(scope), { status })`,
+/// useSettings.ts:79-85); a rejected one names it with the rejection's
+/// message (useSettings.ts:75-77). A failed read keeps the paths the last
+/// good one reported (`scopes` changes only on a read that lands).
+#[test]
+fn a_failed_save_names_the_file_the_read_reported() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    *data.paths.lock().unwrap() = vec![
+        (Scope::User, USER_PATH.to_owned()),
+        (Scope::Project, format!("{W1_ROOT}/.claude/settings.json")),
+    ];
+    let mut ui = open(&mut app, data.clone());
+    *data.fail_with.lock().unwrap() = Some(SaveFailure::Status(500));
+    ui.query("effortlevel");
+    ui.pick_effort(3);
+    ui.click("save-draft");
+    assert_eq!(
+        ui.notice().as_deref(),
+        Some("Not saved: couldn't update /Users/me/.claude/settings.json (HTTP 500).")
+    );
+    assert!(ui.drawn("settings-save-error"));
+    assert!(ui.read(|s| s.draft(Scope::User).is_some()));
+
+    *data.read_fail.lock().unwrap() = Some("Failed to fetch".to_owned());
+    ui.click("settings-refresh");
+    assert_eq!(
+        ui.read(|s| s.read_error().map(str::to_owned)).as_deref(),
+        Some("Failed to fetch")
+    );
+    *data.fail_with.lock().unwrap() = Some(SaveFailure::Unreachable("Failed to fetch".into()));
+    ui.click("save-draft");
+    assert_eq!(
+        ui.notice().as_deref(),
+        Some(
+            "Not saved: couldn't reach Claudius to update /Users/me/.claude/settings.json (Failed to fetch)."
+        )
+    );
+
+    // The route's own message is the strip as is.
+    *data.read_fail.lock().unwrap() = None;
+    let route =
+        format!("Not saved: couldn't write {USER_PATH} \u{2014} permission denied (EACCES).");
+    *data.fail_with.lock().unwrap() = Some(SaveFailure::Route(route.clone()));
+    ui.click("save-draft");
+    assert_eq!(ui.notice(), Some(route));
+}
+
+/// U21p13 (b): until a read reports the file, a failed save names the
+/// scope's file in words, as `fileFor` does with no `scopes` yet
+/// (useSettings.ts:63); the next read's path is named from then on.
+#[test]
+fn a_failed_save_names_the_scopes_file_in_words_until_a_read_reports_it() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    *data.fail_with.lock().unwrap() = Some(SaveFailure::Status(503));
+    ui.query("effortlevel");
+    ui.pick_effort(3);
+    ui.click("save-draft");
+    assert_eq!(
+        ui.notice().as_deref(),
+        Some("Not saved: couldn't update the user settings file (HTTP 503).")
+    );
+    *data.fail_with.lock().unwrap() = Some(SaveFailure::Unreachable("Failed to fetch".into()));
+    ui.click("save-draft");
+    assert_eq!(
+        ui.notice().as_deref(),
+        Some(
+            "Not saved: couldn't reach Claudius to update the user settings file (Failed to fetch)."
+        )
+    );
+
+    // The draft is still unsaved; the Refresh reads the same file.
+    *data.paths.lock().unwrap() = vec![(Scope::User, USER_PATH.to_owned())];
+    ui.click("settings-refresh");
+    assert!(ui.read(|s| s.draft(Scope::User).is_some()));
+    *data.fail_with.lock().unwrap() = Some(SaveFailure::Status(503));
+    ui.click("save-draft");
+    assert_eq!(
+        ui.notice().as_deref(),
+        Some("Not saved: couldn't update /Users/me/.claude/settings.json (HTTP 503).")
+    );
+}
+
+/// U21p13 (c): the strip stays through an edit, a Refresh and a save that
+/// sends nothing, and clears only when a save lands (`setSaveError(null)`
+/// after `res.ok`, useSettings.ts:88; the empty patch returns before it,
+/// :67).
+#[test]
+fn the_save_error_strip_stays_until_a_save_lands() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    data.fail.store(true, Ordering::SeqCst);
+    ui.query("effortlevel");
+    ui.pick_effort(3);
+    ui.click("save-draft");
+    assert_eq!(ui.notice().as_deref(), Some("disk full"));
+
+    // An edit leaves it.
+    ui.pick_effort(2);
+    assert_eq!(
+        ui.draft_key(Scope::User, "effortLevel"),
+        Some(json!("medium"))
+    );
+    assert_eq!(ui.notice().as_deref(), Some("disk full"));
+    assert!(ui.drawn("settings-save-error"));
+
+    // So does a Refresh.
+    ui.click("settings-refresh");
+    assert_eq!(ui.notice().as_deref(), Some("disk full"));
+
+    // And a save with nothing to send: the draft is the file again.
+    ui.pick_effort(1);
+    ui.click("save-draft");
+    assert!(data.patches().is_empty());
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert_eq!(ui.notice().as_deref(), Some("disk full"));
+    assert!(ui.drawn("settings-save-error"));
+
+    // A save that lands clears it.
+    data.fail.store(false, Ordering::SeqCst);
+    ui.pick_effort(3);
+    assert_eq!(ui.notice().as_deref(), Some("disk full"));
+    ui.click("save-draft");
+    assert_eq!(data.patches().len(), 1);
+    assert_eq!(ui.notice(), None);
+    assert!(!ui.drawn("settings-save-error"));
 }
 
 #[test]
