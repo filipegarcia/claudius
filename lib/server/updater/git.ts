@@ -269,6 +269,16 @@ export async function clearInProgressMergeState(cwd: string): Promise<void> {
   }
 }
 
+// Git 2.56 also returns 128 for ordinary stash failures. Only accept
+// known diagnostics at that status, since recovery can drop the entry.
+function recoverableStashFailure(err: unknown): err is UpdaterGitError {
+  if (!(err instanceof UpdaterGitError) || /^fatal:/m.test(err.stderr)) return false;
+  return err.exitCode === 1 || (err.exitCode === 128 && (
+    err.stderr.includes("could not restore untracked files from stash") ||
+    err.stderr.includes("Your local changes to the following files would be overwritten by merge")
+  ));
+}
+
 /**
  * Find all stash entries labeled `claudius-updater-stash`, apply their tracked
  * changes back into the working tree, then drop them. Called before each new
@@ -290,10 +300,10 @@ async function recoverUpdaterStashes(cwd: string): Promise<void> {
   for (const ref of entries) {
     try {
       // Apply tracked changes only (no -u). Exit 0 = clean apply.
-      // Exit 1 with no unmerged files = already applied (or nothing to apply).
-      // Exit 1 with unmerged files = real conflict — leave this entry alone.
+      // Recoverable failure with no unmerged files = already applied (or nothing to apply).
+      // Recoverable failure with unmerged files = real conflict — leave this entry alone.
       await git(["stash", "apply", ref], cwd, DEFAULT_TIMEOUT_MS * 2).catch(async (e) => {
-        if (e instanceof UpdaterGitError && e.exitCode === 1) {
+        if (recoverableStashFailure(e)) {
           if (await hasUnmergedFiles(cwd).catch(() => true)) {
             // Real tracked-file conflict — skip this entry; don't drop it.
             throw e;
@@ -315,7 +325,7 @@ async function recoverUpdaterStashes(cwd: string): Promise<void> {
  * True when the index contains unmerged entries (i.e. real merge-conflict
  * markers from a `git merge` or `git stash pop`). Used to distinguish a
  * genuine pop conflict from a "file already exists, no checkout" error —
- * the latter also exits 1 but leaves no unmerged index entries.
+ * the latter also fails but leaves no unmerged index entries.
  */
 export async function hasUnmergedFiles(cwd: string): Promise<boolean> {
   const { stdout } = await git(["ls-files", "-u"], cwd);
@@ -386,7 +396,7 @@ export async function hasConflicts(cwd: string): Promise<boolean> {
  * succeeded. Returns `{ ok: false, conflicts: true, output }` only when there
  * are genuine merge conflict markers in the index. Other failures throw.
  *
- * Background: `git stash pop` exits 1 for two distinct situations:
+ * Background: `git stash pop` can fail for two distinct situations:
  *
  *   1. Real merge conflict — content markers in the index, git ls-files -u
  *      is non-empty. The tree needs human (or Claude) resolution.
@@ -412,7 +422,7 @@ export async function stashPop(
     await git(["stash", "pop"], cwd, DEFAULT_TIMEOUT_MS * 2);
     return { ok: true };
   } catch (err) {
-    if (err instanceof UpdaterGitError && err.exitCode === 1) {
+    if (recoverableStashFailure(err)) {
       // Distinguish a real content conflict from the "file already exists"
       // false-conflict. Fall back to conflict=true if the check itself fails.
       const actual = await hasUnmergedFiles(cwd).catch(() => true);
@@ -443,30 +453,25 @@ export async function stashPop(
  *     drop the stash entry, return ok.
  *   - If apply itself produces merge conflicts in tracked files → real conflict,
  *     leave the stash entry for the user to resolve, return conflicts.
- *   - If apply exits 1 but leaves NO unmerged entries → tracked changes were
- *     already in the working tree (git applied them before failing on the
- *     untracked files — version-dependent behaviour); drop the stash and return ok.
- *   - Any other failure → best-effort drop, return ok (HEAD is still correct,
- *     the only loss is potentially untracked build artifacts that upstream now
- *     owns anyway).
+ *   - Only known stash failures with a clean index allow a drop.
+ *     Preserve the entry on fatal errors or an unreadable index.
  */
 async function recoverFalseConflictPop(
   cwd: string,
   originalOutput: string,
 ): Promise<{ ok: true } | { ok: false; conflicts: true; output: string }> {
-  let applyFailed = false;
   try {
     await git(["stash", "apply"], cwd, DEFAULT_TIMEOUT_MS * 2);
-  } catch {
-    applyFailed = true;
+  } catch (err) {
+    if (!recoverableStashFailure(err)) throw err;
   }
 
   // After `git stash apply`, check whether there are real merge conflicts in
   // tracked files. This distinguishes a genuine content conflict (unmerged
-  // entries, needs resolution) from "apply exited 1 but nothing to merge"
+  // entries, needs resolution) from "apply failed but nothing to merge"
   // (changes were already in the tree — git applied them before the untracked-
   // file failure).
-  const conflictsAfterApply = await hasUnmergedFiles(cwd).catch(() => false);
+  const conflictsAfterApply = await hasUnmergedFiles(cwd);
   if (conflictsAfterApply) {
     // Tracked files have real conflict markers. Leave the stash entry for the
     // user/Claude to resolve; surface both the original pop error and the apply
@@ -478,12 +483,6 @@ async function recoverFalseConflictPop(
         ? `${originalOutput}\n(tracked changes also conflicted during recovery apply)`
         : "tracked changes conflict during stash recovery",
     };
-  }
-
-  if (applyFailed) {
-    // Apply exited non-zero but left no unmerged entries — the tracked changes
-    // were already present in the working tree (git had applied them before
-    // failing on the untracked files). Nothing further to do.
   }
 
   // Clean state: tracked changes are in the working tree (either just applied

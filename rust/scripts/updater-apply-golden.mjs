@@ -1308,6 +1308,15 @@ phase("front door: no cargo");
   claudiusdScenario(FD_CURRENT);
   await apply("front door, no cargo: a current binary: build-rust exits 0, then the restart");
 }
+// Exercise Git 2.56 diagnostics even on older recorder hosts.
+for (const [dir, fatal] of [["i9004", false], ["i9005", true]]) {
+  const diagnostic = "error: could not restore untracked files from stash";
+  const failure = `echo '${diagnostic}' >&2; ${fatal ? "echo 'fatal: index failure' >&2; " : ""}exit 128`;
+  const repoDir = begin({ dir, mode: "ff-only", gitOver: [["stash pop", failure]] });
+  git(repoDir, "reset", "-q", "--hard", "HEAD~1");
+  write(`${repoDir}/a.txt`, "local edit\n");
+  await apply(`stash-ff: exit 128 ${fatal ? "with fatal error keeps stash" : "recovers untracked collision"}`);
+}
 // The scheduler runs without them.
 for (const k of phaseExtra) delete process.env[k];
 phaseExtra = [];

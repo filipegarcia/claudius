@@ -401,6 +401,17 @@ fn off_macos_a_click_dispatches_the_window_s_action() {
     assert_eq!(seen.borrow().len(), 3);
 }
 
+/// U21c2w2a: both presses must reach the window so it can restore on
+/// the second one, as Electron does in its maximize handler.
+#[test]
+fn pressing_maximize_twice_dispatches_two_zoom_actions() {
+    let mut app = app(Some(TitleBarStyle::WindowButtons));
+    let (seen, mut cx) = open_spied(&mut app);
+    cx.click(WindowButton::Maximize.selector());
+    cx.click(WindowButton::Maximize.selector());
+    assert_eq!(*seen.borrow(), ["zoom", "zoom"]);
+}
+
 /// The real `CloseWindow` handler: Close closes the window.
 #[test]
 fn off_macos_close_closes_the_window() {

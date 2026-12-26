@@ -28,12 +28,10 @@
 //! detached chat window handle. Enter or Space on a focused button does that
 //! on every platform.
 //!
-//! The TS buttons send `window:minimize` / `window:maximize` /
-//! `window:close` (preload.ts:93-95), and electron/ has no `ipcMain`
-//! handler for them, so they do nothing there. On Windows the
-//! `titleBarOverlay`'s caption buttons (electron/main.ts:589-591) are drawn
-//! over them and take the press; on Linux the native frame (`frame: true`)
-//! has its own. Natively they do what they are named for.
+//! Electron routes each press to the sending window and toggles maximize
+//! and restore in `electron/ipc/window.ts`. On Windows the title bar
+//! overlay draws its caption buttons over these controls. On Linux the
+//! native frame has its own buttons too.
 
 use std::sync::LazyLock;
 

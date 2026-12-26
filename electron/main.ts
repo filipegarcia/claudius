@@ -37,6 +37,7 @@ import {
 import { registerNotificationHandlers } from "./ipc/notifications";
 import { registerPermissionPrimingHandlers } from "./ipc/permission-priming";
 import { registerUpdaterHandlers } from "./ipc/updater";
+import { registerWindowHandlers } from "./ipc/window";
 import { installAppMenu, type MenuAccelerators } from "./menu";
 import { startHttp2Proxy, type EmbeddedProxy } from "./proxy";
 import { backendChoice, startEmbeddedBackend, type BackendOptions } from "./rust-server";
@@ -776,6 +777,7 @@ app.whenReady().then(async () => {
     registerNotificationHandlers(bus);
     registerBadgeHandlers();
     registerUpdaterHandlers();
+    registerWindowHandlers();
     registerDialogHandlers();
     // First-run macOS TCC file-permission priming — lets the renderer
     // front-load the Files & Folders consent prompts from an explanatory

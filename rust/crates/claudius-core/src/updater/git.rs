@@ -335,11 +335,20 @@ pub async fn clear_in_progress_merge_state(cwd: &str) {
     }
 }
 
-/// `recoverUpdaterStashes(cwd)`: for each `claudius-updater-stash` entry,
-/// highest index first, `git stash apply` it and drop it. An apply that
-/// exits 1 with unmerged entries left (a real conflict, or a check that
-/// failed) keeps its entry; any other failed apply keeps it too, and a
-/// failed drop is ignored. `Err` is a `stash list` that failed.
+/// Git 2.56 also returns 128 for ordinary stash failures. Only accept
+/// known diagnostics at that status, since recovery can drop the entry.
+fn recoverable_stash_failure(code: Option<i32>, stderr: &str) -> bool {
+    !stderr.lines().any(|line| line.starts_with("fatal:"))
+        && (code == Some(1)
+            || (code == Some(128)
+                && (stderr.contains("could not restore untracked files from stash")
+                    || stderr.contains(
+                        "Your local changes to the following files would be overwritten by merge",
+                    ))))
+}
+
+/// `recoverUpdaterStashes(cwd)`: apply oldest first. Keep the entry on
+/// unexpected failures, unmerged files or a failed index check.
 async fn recover_updater_stashes(cwd: &str) -> Result<(), UpdaterGitError> {
     let out = run(&["stash", "list", "--format=%gd %s"], cwd).await?;
     let mut entries: Vec<&str> = out
@@ -353,8 +362,10 @@ async fn recover_updater_stashes(cwd: &str) -> Result<(), UpdaterGitError> {
     for reference in entries {
         let applied = match git(&["stash", "apply", reference], cwd, DEFAULT_TIMEOUT_MS * 2).await {
             Ok(_) => true,
-            // Exit 1 and nothing unmerged: the changes were already there.
-            Err(e) if e.exit_code == Some(1) => !has_unmerged_files(cwd).await.unwrap_or(true),
+            // Recoverable failure and nothing unmerged: the changes were already there.
+            Err(e) if recoverable_stash_failure(e.exit_code, &e.stderr) => {
+                !has_unmerged_files(cwd).await.unwrap_or(true)
+            }
             Err(_) => false,
         };
         if applied {
@@ -374,16 +385,16 @@ pub enum StashPop {
     },
 }
 
-/// `stashPop(cwd)`. Exit 1 with unmerged entries (or a check that fails) is
+/// `stashPop(cwd)`. A recoverable failure with unmerged entries (or a check that fails) is
 /// a real conflict, with git's stderr (else the error's message), trimmed.
-/// Exit 1 with none is the "already exists, no checkout" false conflict
+/// A recoverable failure with none is the "already exists, no checkout" false conflict
 /// that `recoverFalseConflictPop` repairs. Any other failure is `Err`.
 pub async fn stash_pop(cwd: &str) -> Result<StashPop, UpdaterGitError> {
     match git(&["stash", "pop"], cwd, DEFAULT_TIMEOUT_MS * 2).await {
         Ok(_) => Ok(StashPop::Ok),
-        Err(e) if e.exit_code == Some(1) => {
+        Err(e) if recoverable_stash_failure(e.exit_code, &e.stderr) => {
             if !has_unmerged_files(cwd).await.unwrap_or(true) {
-                return Ok(recover_false_conflict_pop(cwd, &e.stderr).await);
+                return recover_false_conflict_pop(cwd, &e.stderr).await;
             }
             let output = if e.stderr.is_empty() {
                 &e.message
@@ -398,21 +409,26 @@ pub async fn stash_pop(cwd: &str) -> Result<StashPop, UpdaterGitError> {
     }
 }
 
-/// `recoverFalseConflictPop(cwd, originalOutput)`: re-apply the stash (its
-/// tracked part comes back; a failed apply is fine), then, unless that left
-/// unmerged entries, drop the entry.
-async fn recover_false_conflict_pop(cwd: &str, original_output: &str) -> StashPop {
-    let _ = git(&["stash", "apply"], cwd, DEFAULT_TIMEOUT_MS * 2).await;
-    if has_unmerged_files(cwd).await.unwrap_or(false) {
+/// Retry the tracked changes and preserve the entry on unexpected errors.
+async fn recover_false_conflict_pop(
+    cwd: &str,
+    original_output: &str,
+) -> Result<StashPop, UpdaterGitError> {
+    if let Err(e) = git(&["stash", "apply"], cwd, DEFAULT_TIMEOUT_MS * 2).await
+        && !recoverable_stash_failure(e.exit_code, &e.stderr)
+    {
+        return Err(e);
+    }
+    if has_unmerged_files(cwd).await? {
         let output = if original_output.is_empty() {
             "tracked changes conflict during stash recovery".to_owned()
         } else {
             format!("{original_output}\n(tracked changes also conflicted during recovery apply)")
         };
-        return StashPop::Conflicts { output };
+        return Ok(StashPop::Conflicts { output });
     }
     let _ = git(&["stash", "drop"], cwd, DEFAULT_TIMEOUT_MS).await;
-    StashPop::Ok
+    Ok(StashPop::Ok)
 }
 
 /// Which pipe a [`spawn_streamed`] line came from.
@@ -541,6 +557,24 @@ fn flush_lines(buf: &mut String, stream: Stream, on_line: &mut impl FnMut(&str, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stash_recovery_requires_known_nonfatal_failures() {
+        let collision = "error: could not restore untracked files from stash";
+        let overwrite =
+            "error: Your local changes to the following files would be overwritten by merge:";
+        for code in [1, 128] {
+            assert!(recoverable_stash_failure(Some(code), collision));
+            assert!(recoverable_stash_failure(Some(code), overwrite));
+            assert!(!recoverable_stash_failure(
+                Some(code),
+                &format!("{collision}\nfatal: broken index")
+            ));
+        }
+        assert!(!recoverable_stash_failure(Some(128), "error: unknown"));
+        assert!(!recoverable_stash_failure(None, collision));
+        assert!(!recoverable_stash_failure(Some(2), collision));
+    }
 
     /// A script without a shebang runs through `/bin/sh`, as Node's
     /// `spawn` runs it off Apple (`git::spawn_like_libuv`; TODO I44e). On
