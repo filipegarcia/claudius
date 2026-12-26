@@ -160,6 +160,28 @@ pub enum FieldId {
     Effort,
 }
 
+/// The job and run the page opens on (`?job=<id>&run=<id>`, U15a4): a
+/// finished run's notification lands there (`notificationPath`,
+/// lib/shared/notification-jump.ts). `ScheduleFocus`
+/// (lib/shared/schedule-focus.ts).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Focus {
+    pub job: String,
+    pub run: Option<String>,
+}
+
+impl Focus {
+    /// `readScheduleFocus(searchParams)`: none without a `job` (a `run`
+    /// alone names nothing); an empty value is none.
+    pub fn read(job: Option<&str>, run: Option<&str>) -> Option<Focus> {
+        let job = job.filter(|j| !j.is_empty())?;
+        Some(Focus {
+            job: job.to_owned(),
+            run: run.filter(|r| !r.is_empty()).map(str::to_owned),
+        })
+    }
+}
+
 /// The run's live stream: which run it is for, and whether it is still
 /// open (closed by the server's done event, it stays closed for that run
 /// key, as the TS effect doesn't re-run until the run's id or status
@@ -199,12 +221,26 @@ pub struct SchedulePage {
     jobs_generation: u64,
     runs_generation: u64,
     form_generation: u64,
+    /// The focus the URL named, until the first jobs reply consumes it
+    /// (`focusRef`, schedule/page.tsx:125, :155-165).
+    focus: Option<Focus>,
+    /// The focused run, until its row shows and is scrolled into view (the
+    /// row's `ref`, schedule/page.tsx:620-622, :723); dropped with its job.
+    scroll_to_run: Option<String>,
 }
 
 impl SchedulePage {
     /// The page mounted at `now`: the jobs and the session loops are
     /// fetched.
     pub fn mount(now: f64) -> (SchedulePage, Vec<Out>) {
+        SchedulePage::mount_focused(now, None)
+    }
+
+    /// The page mounted at `now` on `/schedule?job=&run=` (U15a4): the first
+    /// jobs reply selects the focused job when it holds it, and its detail
+    /// opens the focused run (scrolled into view once its row shows); an id
+    /// the reply doesn't hold just shows the page.
+    pub fn mount_focused(now: f64, focus: Option<Focus>) -> (SchedulePage, Vec<Out>) {
         let page = SchedulePage {
             jobs: Vec::new(),
             active_id: None,
@@ -227,6 +263,8 @@ impl SchedulePage {
             jobs_generation: 1,
             runs_generation: 0,
             form_generation: 0,
+            focus,
+            scroll_to_run: None,
         };
         (page, vec![Out::Jobs { generation: 1 }, Out::Loops])
     }
@@ -323,6 +361,16 @@ impl SchedulePage {
                 let first = jobs.first().map(|j| j.id.clone());
                 self.jobs = jobs;
                 self.error = None;
+                // The first reply consumes the focus (`applyScheduleFocus`).
+                let focus = self.focus.take();
+                if let Some(f) = focus.filter(|f| self.jobs.iter().any(|j| j.id == f.job)) {
+                    let mut outs = self.set_active(Some(f.job));
+                    // `JobDetail`'s `initialRunId`.
+                    self.active_run_id = f.run.clone();
+                    self.scroll_to_run = f.run;
+                    outs.extend(self.reconcile());
+                    return outs;
+                }
                 if self.active_id.is_none() {
                     return self.set_active(first);
                 }
@@ -348,6 +396,7 @@ impl SchedulePage {
         }
         self.active_id = id;
         self.active_run_id = None;
+        self.scroll_to_run = None;
         let mut outs = Vec::new();
         match self.active_id.clone() {
             None => self.runs.clear(),
@@ -584,6 +633,21 @@ impl SchedulePage {
         let mut outs = self.refresh();
         outs.extend(self.refresh_runs());
         outs
+    }
+
+    /// The focused run's place in the runs list once its row shows, for the
+    /// view to scroll into view (`scrollIntoView({ block: "nearest" })`);
+    /// asked once, as the row's `ref` runs when the row first mounts.
+    pub fn take_scroll_to_run(&mut self) -> Option<usize> {
+        let id = self.scroll_to_run.as_deref()?;
+        let ix = self.runs.iter().position(|r| r.id == id)?;
+        self.scroll_to_run = None;
+        Some(ix)
+    }
+
+    /// The focused run while its row hasn't been scrolled to.
+    pub fn scroll_to_run(&self) -> Option<&str> {
+        self.scroll_to_run.as_deref()
     }
 
     /// A run in the runs list was clicked (page.tsx:668).

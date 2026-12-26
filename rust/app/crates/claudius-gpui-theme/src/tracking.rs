@@ -121,6 +121,8 @@ impl Element for Tracked {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, TrackedLayout) {
+        // A keyboard scroller's name from contents (U22k2d1m10).
+        window.record_laid_out_text(&self.text);
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
         // As GPUI's text element sizes its lines.
@@ -349,6 +351,8 @@ impl Element for TrackedText {
         window: &mut Window,
         _cx: &mut App,
     ) -> (LayoutId, ()) {
+        // A keyboard scroller's name from contents (U22k2d1m10).
+        window.record_laid_out_text(&self.text);
         let mut style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
         // As GPUI's text element sizes its lines.

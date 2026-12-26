@@ -1327,6 +1327,8 @@ pub struct Window {
     pending_tab_focus: bool,
     /// Claudius T07b2d6b: see [`FocusPlace`].
     focus_place: Option<FocusPlace>,
+    /// Claudius U22k2d1m10: see [`Window::collect_text`].
+    text_sinks: Vec<Vec<SharedString>>,
     pending_input: Option<PendingInput>,
     pending_modifier: ModifierState,
     pub(crate) pending_input_observers: SingleSubscriberSet<AnyObserver>,
@@ -2444,6 +2446,7 @@ impl Window {
             focus_generation: 0,
             pending_tab_focus: false,
             focus_place: None,
+            text_sinks: Vec::new(),
             pending_input: None,
             pending_modifier: ModifierState::default(),
             pending_input_observers: SingleSubscriberSet::new(),
@@ -2738,6 +2741,47 @@ impl Window {
         if let Some(handle) = prev {
             self.focus(&handle, cx);
             self.pending_tab_focus = true;
+        }
+    }
+
+    /// Claudius U22k2d1m11: makes the place just after `after`'s node in the
+    /// rendered frame's Tab order the start of the next traversal, as
+    /// Chromium's sequential focus navigation starting point after a click
+    /// inside an element a click doesn't focus (a keyboard-focusable
+    /// scroller): Tab goes to the first stop after it, Shift-Tab to it when it
+    /// is a stop, else to the last stop before it. Kept while the focus stays
+    /// where it is now (as a [`FocusPlace`]): any other focus or a traversal
+    /// ends it.
+    pub fn set_focus_start(&mut self, after: &FocusHandle) {
+        self.focus_place = Some(FocusPlace {
+            departed: after.id,
+            holder: self.focus,
+            after: Some(after.id),
+            ancestors: SmallVec::new(),
+        });
+    }
+
+    /// Claudius U22k2d1m10: runs `f`, returning with its result the text of
+    /// every text element laid out inside it (`StyledText`, strings,
+    /// `InteractiveText`), in layout order: a container's text contents, as
+    /// Chromium names a keyboard-focusable scroller from them. Text a cached
+    /// view reuses without laying it out again isn't seen.
+    pub fn collect_text<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> (R, Vec<SharedString>) {
+        self.text_sinks.push(Vec::new());
+        let result = f(self);
+        let text = self.text_sinks.pop().unwrap_or_default();
+        if let Some(outer) = self.text_sinks.last_mut() {
+            outer.extend(text.iter().cloned());
+        }
+        (result, text)
+    }
+
+    /// Claudius U22k2d1m10: a text element laid out `text`
+    /// ([`Self::collect_text`]). GPUI's own text elements say so; a text
+    /// element of an app's own calls it from its `request_layout`.
+    pub fn record_laid_out_text(&mut self, text: &SharedString) {
+        if let Some(sink) = self.text_sinks.last_mut() {
+            sink.push(text.clone());
         }
     }
 

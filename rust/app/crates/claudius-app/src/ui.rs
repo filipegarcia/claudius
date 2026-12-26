@@ -48,6 +48,8 @@ pub(crate) struct Colors {
     pub border: Hsla,
     pub muted: Hsla,
     pub accent: Hsla,
+    /// The palette's theme (for a class's `light-theme:` step).
+    pub theme: ThemeName,
     raw: [Rgba; 7],
 }
 
@@ -62,6 +64,7 @@ impl Colors {
             border: hsla(p.border),
             muted: hsla(p.muted),
             accent: hsla(p.accent),
+            theme: name,
             raw: [
                 p.background,
                 p.foreground,
@@ -201,6 +204,9 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .text_color(c.foreground)
         .font_family(fonts::SANS)
         .child(bar)
+        // The update banner (U30): under the title bar, over the page
+        // (`app/layout.tsx`: `<TitleBar />` then `<UpdaterBanner />`).
+        .children(crate::updater::banner_element(this))
         .child(body)
         // ---- z-40 (DOM order: ChatSurface before PaneLabelsHost) ----
         // Resurrected ask modal (`AskUserQuestionPrompt.tsx:332`, `z-40`),
@@ -218,6 +224,10 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .children(crate::pane_labels::element(this, cx))
         // ---- z-50 (DOM order: layout before children → WorkspaceSwitcher →
         // ChatSurface → layout after children) ----
+        // The update modal (`UpdateModal.tsx`, `Overlay` `z-50`), inside
+        // `UpdaterBanner`, which `app/layout.tsx` mounts before
+        // `WhatsNewWindow` (U30).
+        .children(crate::updater::modal_element(this, cx))
         // What's new (`WhatsNewWindow.tsx:114`, `Overlay` `z-50`,
         // `app/layout.tsx:116`).
         .children(crate::release_notes::whats_new_element(this, cx))
@@ -2200,8 +2210,16 @@ fn tab(
         .children(pin)
         .children(close)
         .children(handle)
-        .tooltip(tooltip(format!("{name}\n{}{hint}", t.status.as_str())))
-        .pressable(Role::Tab, name.clone(), accent)
+        .tooltip(tooltip(format!(
+            "{name}\n{}{}{hint}",
+            t.status.as_str(),
+            if t.split {
+                format!("\n{}", crate::tabs::SPLIT_TAB_NOTE)
+            } else {
+                String::new()
+            }
+        )))
+        .pressable(Role::Tab, t.strip_a11y_name(), accent)
         .when_some(focus, |d, f| d.track_focus(&f))
         .focus_visible(ring)
         .aria_selected(t.active)

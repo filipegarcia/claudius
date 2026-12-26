@@ -2404,7 +2404,13 @@ fn advisor_block(
                 .pressable(Role::Link, advisor::ADVISOR_LEARN_MORE_LABEL, c.accent)
                 .child(advisor::ADVISOR_LEARN_MORE_LABEL)
                 .children(icon("ExternalLink", 10., hsla(c.accent)))
-                .on_click(|_, _, cx| cx.open_url(advisor::ADVISOR_LEARN_MORE_URL))
+                .on_click(|_, _, cx| {
+                    claudius_context_menu::open_app_url(
+                        advisor::ADVISOR_LEARN_MORE_URL,
+                        &["https"],
+                        cx,
+                    );
+                })
                 .a11y(),
         )
         .into_any_element()

@@ -17,6 +17,17 @@
 @source "../components";
 @source "../lib";
 
+/* The three light palettes as a variant. A tinted panel's pale text
+   (`text-red-100` / `-200` / `text-emerald-300` …, on a `bg-red-500/10`
+   tint) only reads on the dark themes: on these it is close to the
+   background, so such a site adds the 800 step of its hue beside it
+   (`text-red-100 light-theme:text-red-800`), 5:1 or more on every light
+   surface; a control whose own fill takes that under 4.5:1 hovered takes
+   the 900 step. Per site, not a rule over `.text-*-100`: the same classes
+   also sit on solid fills, where they read. `:where()` keeps the base
+   class's specificity; the variant wins by coming after it. */
+@custom-variant light-theme (&:where([data-theme="light"] *, [data-theme="paper"] *, [data-theme="tui-light"] *));
+
 :root,
 :root[data-theme="dark"] {
   --background: #0b0b0c;

@@ -68,7 +68,10 @@ impl TranscriptSearchView {
         let query = query.into();
         let model = TranscriptSearchModel::with_options(query.clone(), match_case, false, &entries);
         let input = cx.new(|cx| {
-            let state = InputState::new(window, cx).placeholder(PLACEHOLDER);
+            // `spellCheck={false}` (TranscriptSearch.tsx:275).
+            let state = InputState::new(window, cx)
+                .placeholder(PLACEHOLDER)
+                .spellcheck(false);
             if query.is_empty() {
                 state
             } else {
@@ -113,6 +116,11 @@ impl TranscriptSearchView {
     /// Current text inside the find input widget.
     pub fn input_value(&self, cx: &App) -> String {
         self.input.read(cx).value().to_string()
+    }
+
+    /// Whether the find input spellchecks (never: `spellCheck={false}`).
+    pub fn input_spellcheck(&self, cx: &App) -> bool {
+        self.input.read(cx).spellcheck_enabled()
     }
 
     pub fn colors(&self) -> Colors {

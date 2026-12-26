@@ -324,7 +324,12 @@ impl KeybindingsScreen {
                 }
                 None => {
                     let text = want.clone();
-                    let state = cx.new(|cx| TextareaState::new(window, cx).default_value(text));
+                    // `spellCheck={false}` (keybindings/page.tsx:155).
+                    let state = cx.new(|cx| {
+                        TextareaState::new(window, cx)
+                            .default_value(text)
+                            .spellcheck(false)
+                    });
                     let sub =
                         cx.subscribe(&state, |this: &mut Self, input, ev: &InputEvent, cx| {
                             if let InputEvent::Change = ev {

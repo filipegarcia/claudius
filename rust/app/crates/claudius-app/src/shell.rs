@@ -79,10 +79,7 @@ use crate::transcripts::LiveTranscripts;
 pub const PAGE_ORIGIN: &str = claudius_transport::in_process::IN_PROCESS_ORIGIN;
 
 /// Stored under `claudius.chatColRem` for the fill-the-pane column (CC 2.1.349).
-pub const CHAT_COL_FULL: &str = "full";
-/// Sentinel rem width for Full mode (`max_w(160_000px)` fills any pane and
-/// tracks resizes without introducing non-finite layout values).
-pub const CHAT_COL_FULL_REM: f64 = 10_000.0;
+pub use claudius_theme::chat::CHAT_COL_FULL;
 
 /// The mounted chat of the workspace on screen.
 pub(crate) struct ChatSlot {
@@ -1301,8 +1298,10 @@ impl Shell {
     /// the mounted chat drops so it remounts even on the same route, the
     /// composer remounts on the next frame (`page_gone`), the window tab
     /// renews its page load (`tab.reload()`, `performance.timeOrigin` for
-    /// the boot guard), and the Workspace settings page stops any save or
-    /// delete it left in flight (`workspace_page::document_loaded`).
+    /// the boot guard), the Workspace settings page stops any save or
+    /// delete it left in flight (`workspace_page::document_loaded`), and the
+    /// Schedule page mounts anew, reading the new URL's `?job=&run=`
+    /// (`schedule::document_loaded`, U15a4).
     ///
     /// Called by the hard navigations in the TS:
     /// - the chat's `location.assign` ("Open anyway", `ChatEffect::AssignUrl`)
@@ -1327,6 +1326,7 @@ impl Shell {
         self.page_gone();
         self.tab.reload();
         crate::workspace_page::document_loaded(self, cx);
+        crate::schedule::document_loaded(self, cx);
     }
 
     /// Opens a URL as a link would (the redirect rules apply).
@@ -1761,16 +1761,13 @@ impl Shell {
     ///
     /// The store is read as `readSnapshot` reads `localStorage`
     /// (`lib/client/chat-size.ts`, [`claudius_theme::chat::read_chat_size`]):
-    /// `"full"` fills the pane (`CHAT_COL_FULL_REM`), `""` and a missing key
+    /// `"full"` fills the pane (`col_full`, laid out at
+    /// [`claudius_theme::chat::CHAT_COL_FULL_REM`]), `""` and a missing key
     /// are automatic, anything else goes through `Number()` (so `" "` is 0
     /// and `"0x14"` is 20), a non-finite result is automatic, and the rest
     /// is clamped to `CHAT_SIZE_BOUNDS`.
     pub(crate) fn chat_size(&self) -> claudius_theme::chat::ChatSize {
-        let mut size = claudius_theme::chat::read_chat_size(&mut StoreHost(&self.store));
-        if self.chat_col_full() {
-            size.col_rem = Some(CHAT_COL_FULL_REM);
-        }
-        size
+        claudius_theme::chat::read_chat_size(&mut StoreHost(&self.store))
     }
 
     /// The Settings page follows the shell's theme.
@@ -1825,11 +1822,14 @@ impl Shell {
         });
         // U29c: the page re-probes `/api/models` each time it's shown.
         let shown = matches!(self.state.route(), Route::Settings);
+        // U30: `#self-update` (where `/updater` goes) scrolls to the card.
+        let hash = self.state.hash().filter(|_| shown).map(str::to_owned);
         screen.update(cx, |s, cx| {
             if let Some(cwd) = cwd {
                 s.set_cwd(cwd, cx);
             }
             s.set_shown(shown, cx);
+            s.sync_hash(hash.as_deref(), cx);
             s.set_shortcut_overrides(overrides, cx);
             s.set_theme(theme, cx);
             s.set_current_theme(current, cx);
@@ -1883,31 +1883,33 @@ impl Shell {
 
     /// After every state change: the Git page follows the route (mounted on
     /// `/<ws>/git`, unmounted elsewhere), as the sessions browser does. It
-    /// scopes to `activeId` (git/page.tsx:115-117): on a workspace the list
-    /// dropped that the guard keeps, the active one (U21p6b7).
+    /// scopes to the route's workspace, never `activeId` (`routeWorkspace`,
+    /// git/page.tsx:116-123, U21p6b11): on a workspace the list dropped
+    /// that the guard keeps, none, so "No active workspace." shows and no
+    /// git request goes to the store's other workspace.
     fn sync_git(&mut self, cx: &mut Context<Self>) {
         let Some(screen) = self.git.clone() else {
             return;
         };
         let state = &self.state;
-        let scope = match state.route() {
-            Route::Workspace {
-                page: WorkspacePage::Git,
-                ..
-            } => state
-                .page_workspace()
-                .and_then(|p| p.active)
-                .map(|w| claudius_git::page::Scope {
-                    id: w.id.clone(),
-                    name: w.name.clone(),
-                    root_path: w.root_path.clone(),
-                    commit_prefix: w
-                        .extra
-                        .get("commitPrefix")
-                        .and_then(claudius_git::types::CommitPrefixConfig::from_value),
+        let scope =
+            match state.route() {
+                Route::Workspace {
+                    page: WorkspacePage::Git,
+                    ..
+                } => state.page_workspace().and_then(|p| p.listed()).map(|w| {
+                    claudius_git::page::Scope {
+                        id: w.id.clone(),
+                        name: w.name.clone(),
+                        root_path: w.root_path.clone(),
+                        commit_prefix: w
+                            .extra
+                            .get("commitPrefix")
+                            .and_then(claudius_git::types::CommitPrefixConfig::from_value),
+                    }
                 }),
-            _ => None,
-        };
+                _ => None,
+            };
         let theme = self.theme;
         screen.update(cx, |s, cx| s.sync(scope, theme, cx));
     }

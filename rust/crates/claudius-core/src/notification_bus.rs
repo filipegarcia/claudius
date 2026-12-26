@@ -461,8 +461,12 @@ pub fn map_event_to_kind(
         }
         Some("run_finished") => {
             let status = field("status");
+            // CC 2.1.347: a run that ended on a question isn't done, and
+            // there is nowhere to answer it (`notification-bus.ts:786-794`).
             let title = if string_is(status, "success") {
                 "Scheduled run finished".to_owned()
+            } else if string_is(status, "needs_input") {
+                "Scheduled run stopped on a question".to_owned()
             } else {
                 format!("Scheduled run {}", js::to_string(status))
             };

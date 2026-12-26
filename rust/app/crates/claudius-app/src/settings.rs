@@ -49,6 +49,7 @@ mod other_view;
 mod raw_view;
 mod search_view;
 mod select_view;
+mod self_update_anchor;
 mod shortcuts_card;
 mod text_box;
 
@@ -386,10 +387,18 @@ pub struct SettingsScreen {
     raw_subscriptions: HashMap<Scope, Subscription>,
     /// The scopes with an unsaved edit (the page's `dirty`, page.tsx:89):
     /// an edit of the Form's draft or typing in Raw JSON (page.tsx:189,
-    /// :593) sets it; a re-seed (:139), a scope-tab switch (U21p13f) or a
-    /// save that lands or sends nothing (:173) clears it. A save in flight
-    /// leaves it (U21p13c).
+    /// :593) sets it; a re-seed (:139), a scope-tab switch (U21p13f), a
+    /// workspace switch for Project and Local (U21p13g) or a save that
+    /// lands or sends nothing (:173) clears it, the save only while the
+    /// draft and the Raw JSON text are still the ones it saved (U21p13e).
+    /// A save in flight leaves it (U21p13c).
     dirty: HashSet<Scope>,
+    /// Each scope's draft's version, bumped each time an edit replaces the
+    /// draft or a re-seed or switch drops it: how a save that lands tells
+    /// whether the draft is still the one it saved (the TS compares the
+    /// draft object's identity, `update` making a new one on each edit,
+    /// U21p13e). Never reset, so a version is never reused.
+    draft_versions: HashMap<Scope, u64>,
     /// The scopes a Refresh asked to re-seed even over an unsaved edit
     /// (`forceReseed`, page.tsx:84); an edit there drops the ask.
     force_reseed: HashSet<Scope>,
@@ -428,6 +437,8 @@ pub struct SettingsScreen {
     /// The page's scroll handle, refreshed from `scroll::area_handle` on render
     /// so shell-level screenshot harnesses can scroll to off-screen cards (U29a1).
     scroll: Option<ScrollHandle>,
+    /// U30: `#self-update` (the `/updater` redirect) scrolls to the card.
+    self_update_anchor: self_update_anchor::SelfUpdateAnchor,
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -474,6 +485,7 @@ impl SettingsScreen {
             show_raw: false,
             raw_subscriptions: HashMap::new(),
             dirty: HashSet::new(),
+            draft_versions: HashMap::new(),
             force_reseed: HashSet::new(),
             reads_in_flight: 0,
             read_error: None,
@@ -488,6 +500,7 @@ impl SettingsScreen {
             select_open: None,
             updater_card: updater_card(cx),
             scroll: None,
+            self_update_anchor: Default::default(),
         };
         screen.reload(cx);
         screen
@@ -509,29 +522,20 @@ impl SettingsScreen {
 
     /// The active workspace changed (`useActiveCwd()` re-renders the page
     /// and `useSettings` refetches): the project and local files are
-    /// another workspace's, so their drafts, baselines and editors go and
-    /// every scope is read again. The user file is the same one, so an
-    /// edit in progress there stays.
+    /// another workspace's, so their drafts, baselines, editors and Raw
+    /// JSON boxes go, with what "Other" and the auto-compact field hold
+    /// (the TS re-seeds a Project or Local tab and bumps `seedGen`,
+    /// U21p13g), and every scope is read again. The user file is the same
+    /// one, so an edit in progress there stays.
     pub fn set_cwd(&mut self, cwd: String, cx: &mut Context<Self>) {
         if self.cwd == cwd {
             return;
         }
         self.cwd = cwd;
         for scope in [Scope::Project, Scope::Local] {
-            self.drafts.remove(&scope);
-            self.dirty.remove(&scope);
+            self.drop_edit(scope);
             self.baselines.forget(scope);
-            self.drop_raw(scope);
-            self.force_reseed.remove(&scope);
-            self.drop_editors(scope, "");
             self.loaded.retain(|(s, _)| *s != scope);
-        }
-        if self
-            .raw_error
-            .as_ref()
-            .is_some_and(|(s, _)| *s != Scope::User)
-        {
-            self.raw_error = None;
         }
         self.reload(cx);
         cx.notify();
@@ -594,11 +598,12 @@ impl SettingsScreen {
     /// typed in Raw JSON, is gone, and coming back shows the file as read.
     /// The tab shown starts from its file as last read: draft, baseline,
     /// Raw JSON text and editors (the "Other" and auto-compact ones are
-    /// keyed by `activeKey`, :852, :898), with `dirty`, a Refresh's pending
-    /// re-seed and the Raw JSON refusal cleared. The mode, the query, a save
-    /// in flight, the save-error strip (`useSettings`' state) and the
-    /// Environment add row's text (`EnvEditor` isn't keyed, :864) stay. The
-    /// tab already showing changes nothing (React keeps the same state).
+    /// keyed by scope and `seedGen`, :852, :898), with `dirty`, a Refresh's
+    /// pending re-seed and the Raw JSON refusal cleared. The mode, the
+    /// query, a save in flight, the save-error strip (`useSettings`' state)
+    /// and the Environment add row's text (`EnvEditor` isn't keyed, :864)
+    /// stay. The tab already showing changes nothing (React keeps the same
+    /// state).
     pub fn show_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         if self.active == scope {
             return;
@@ -619,11 +624,13 @@ impl SettingsScreen {
     /// Drops `scope`'s draft and everything made from it: `dirty`, a
     /// pending Refresh's re-seed, its editors and Raw JSON box (made again,
     /// from the file, on the next frame), the refusal under that box,
-    /// "Other"'s JSON rows and its add row's type. The baseline is the
+    /// "Other"'s JSON rows and its add row's type: what the TS's re-seed
+    /// sets, and its `seedGen` remounts (U21p13m). The baseline is the
     /// caller's.
     fn drop_edit(&mut self, scope: Scope) {
         self.force_reseed.remove(&scope);
         self.drafts.remove(&scope);
+        self.bump_draft_version(scope);
         self.dirty.remove(&scope);
         self.drop_editors(scope, "");
         self.drop_raw(scope);
@@ -631,28 +638,29 @@ impl SettingsScreen {
         self.new_key_types.remove(&scope);
     }
 
-    /// What the TS keys by `activeKey` (`${scope}:${JSON.stringify(active
-    /// ?.settings ?? {})}`, page.tsx:129) remounts when the tab showing
-    /// reads differently, even over an edit that blocks the re-seed
-    /// (U21p13i): "Other" (`<OtherEditor key={activeKey}>`, :898) and the
-    /// auto-compact field (`key={`${m.key}:${activeKey}`}`, :852). So
-    /// "Other"'s JSON rows take their text from the draft again with no
-    /// error (and their default height), its add row's name empties and its
-    /// type is "string" again; the auto-compact inputs (top-level,
-    /// per-model, the add row's model and window) start from the draft, the
-    /// add row empty. "Other"'s number and text rows keep their boxes: the
-    /// TS rows hold no text of their own (each keystroke is the draft's), so
-    /// a remount shows what was typed. A scope-tab switch, which changes
-    /// `activeKey` too, re-seeds instead ([`Self::show_scope`]).
-    fn remount_keyed(&mut self, scope: Scope) {
-        self.unmount_other(scope);
-        self.unmount_auto_compact(scope);
+    /// `scope`'s draft's version (see `draft_versions`).
+    fn draft_version(&self, scope: Scope) -> u64 {
+        self.draft_versions.get(&scope).copied().unwrap_or(0)
+    }
+
+    /// `scope`'s draft was replaced or dropped.
+    fn bump_draft_version(&mut self, scope: Scope) {
+        *self.draft_versions.entry(scope).or_default() += 1;
+    }
+
+    /// The text in `scope`'s Raw JSON box, when it has one (the page's
+    /// `rawDraft`).
+    fn raw_text_of(&self, scope: Scope, cx: &Context<Self>) -> Option<String> {
+        self.raw
+            .get(&scope)
+            .map(|input| input.read(cx).value().to_string())
     }
 
     /// Drops what "Other" holds of its own for `scope` (`JsonRow`'s text,
     /// error and height, `AddKeyRow`'s name and type): what an unmount of
-    /// `<OtherEditor>` loses. Its number and text rows keep their boxes
-    /// (see [`Self::remount_keyed`]).
+    /// `<OtherEditor>` loses. Its number and text rows keep their boxes:
+    /// the TS rows hold no text of their own (each keystroke is the
+    /// draft's), so a remount shows what was typed.
     fn unmount_other(&mut self, scope: Scope) {
         self.json_rows.retain(|(s, _), _| *s != scope);
         self.new_key_types.remove(&scope);
@@ -889,8 +897,9 @@ impl SettingsScreen {
     /// that no Refresh asked to drop; a save in flight changes none of that
     /// (U21p13c). The baseline changes only with a re-seed (page.tsx:136),
     /// so a read that doesn't re-seed keeps the one a save set (:172).
-    /// A read of the tab showing that differs but doesn't re-seed still
-    /// remounts "Other" and the auto-compact field ([`Self::remount_keyed`]).
+    /// A read that doesn't re-seed leaves everything else too: "Other" and
+    /// the auto-compact field are keyed by the re-seeds (`seedGen`,
+    /// :852, :898), so their unsaved text stays (U21p13m).
     fn read_landed(&mut self, scope: Scope, value: Value) {
         let before = self.settings_of(scope);
         let dirty = self.is_dirty(scope);
@@ -898,11 +907,6 @@ impl SettingsScreen {
         let reseed = claudius_settings::header::reseeds(before.as_ref(), &value, dirty, forced);
         if reseed {
             self.drop_edit(scope);
-        } else if scope == self.active
-            && before.as_ref().map(claudius_agent::js::stringify)
-                != Some(claudius_agent::js::stringify(&value))
-        {
-            self.remount_keyed(scope);
         }
         // `Baselines::read` keeps the baseline while told the scope is
         // being edited; here, while the read doesn't re-seed. A scope read
@@ -959,12 +963,17 @@ impl SettingsScreen {
     /// save lands (U21p13c): a read meanwhile re-seeds only as any read
     /// does (a Refresh's forced one drops the edit for good). A save with
     /// nothing to send counts as saved at once (useSettings.ts:67). One that
-    /// lands or sends nothing makes what it sent the baseline and clears
-    /// `dirty` (:171-174), whatever the draft holds by then, and leaves the
-    /// draft as edited; one that lands also clears the strip and reads the
-    /// scopes back (useSettings.ts:88-94), whichever workspace shows. A
-    /// failed one only says why (U21p13a, :69-87): nothing else changes and
-    /// nothing is read.
+    /// lands or sends nothing makes what it sent the baseline and leaves the
+    /// draft as edited (:171-174); it clears `dirty` only while the draft
+    /// and the Raw JSON text are the ones it saved, so an edit made while it
+    /// was in flight stays unsaved and its read-back doesn't re-seed over it
+    /// (U21p13e). That is the saved scope's, whichever tab shows by then
+    /// (the TS applies it only while the saved tab still shows, U21p13j),
+    /// and for Project or Local only while the page reads the workspace it
+    /// saved to. One that lands also clears the strip and reads the scopes
+    /// back (useSettings.ts:88-94), whichever workspace shows. A failed one
+    /// only says why (U21p13a, :69-87): nothing else changes and nothing is
+    /// read.
     fn save(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
         if self.raw_error.as_ref().is_some_and(|(s, _)| *s == scope) {
             self.raw_error = None;
@@ -986,6 +995,9 @@ impl SettingsScreen {
             claudius_settings::data::file_for(scope, self.paths.get(&scope).map(String::as_str));
         let fut = self.data.save_patch(scope, &self.cwd, patch);
         let cwd = self.cwd.clone();
+        // What the page holds as the save starts (U21p13e).
+        let version = self.draft_version(scope);
+        let raw = self.raw_text_of(scope, cx);
         self.saves_in_flight += 1;
         cx.spawn(async move |this, cx| {
             let reply = fut.await;
@@ -1004,7 +1016,9 @@ impl SettingsScreen {
                 // same one from every workspace.
                 if this.cwd == cwd || scope == Scope::User {
                     this.baselines.saved(scope, &next);
-                    this.dirty.remove(&scope);
+                    if this.draft_version(scope) == version && this.raw_text_of(scope, cx) == raw {
+                        this.dirty.remove(&scope);
+                    }
                 }
                 this.reload(cx);
             })
@@ -1026,6 +1040,7 @@ impl SettingsScreen {
     /// edit supersedes a Refresh whose read never differed (page.tsx:174).
     fn edit(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
         self.drafts.insert(scope, next);
+        self.bump_draft_version(scope);
         self.dirty.insert(scope);
         self.force_reseed.remove(&scope);
         cx.notify();
@@ -1564,6 +1579,7 @@ impl Render for SettingsScreen {
         // still lands on this full-size scroller.
         let page_scroll = scroll::area_handle("settings-scroll", window, cx);
         self.scroll = Some(page_scroll.clone());
+        self.self_update_scroll(vis.updater, window);
         let wrap = |page: Div, cx: &mut Context<Self>| {
             div()
                 .id("settings-scroll")
@@ -1821,9 +1837,11 @@ impl Render for SettingsScreen {
         }
         if self.import_editor.is_none() {
             self.import_editor = Some(cx.new(|cx| {
+                // `spellCheck={false}` (BackupSection.tsx:204).
                 TextareaState::new(window, cx)
                     .auto_grow(6, 12)
                     .placeholder(backup_view::PASTE_HINT)
+                    .spellcheck(false)
             }));
         }
         if vis.backup {
@@ -2345,7 +2363,7 @@ impl SettingsScreen {
     /// The React page's "Self-update" (`UpdaterSettingsSection`'s desktop
     /// variant, `ElectronUpdaterSettings`): claudius-updater's card (U19f).
     fn updater_section(&self) -> Div {
-        div().child(self.updater_card.0.clone())
+        self.self_update_section()
     }
 
     /// The React page's "File permissions (macOS)" (`FilePermissionsSection`):

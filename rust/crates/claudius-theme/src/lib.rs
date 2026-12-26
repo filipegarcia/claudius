@@ -22,7 +22,10 @@
 //!   Chromium on an sRGB display) or the unclamped floats.
 //! - Tailwind's `/N` opacity modifier is [`color::with_opacity`] (an
 //!   `oklab` mix with transparent), and the palette steps the UI's
-//!   utilities name are [`tailwind::color`].
+//!   utilities name are [`tailwind::color`]. globals.css's `light-theme:`
+//!   variant (the light palettes, [`ThemeName::is_light`]) is
+//!   [`ThemeName::light_theme`]; [`color::over`] and [`color::contrast`]
+//!   check what a tint and its text come to.
 //! - Sizes in px ([`tailwind::REM_PX`] is 16): [`tailwind::spacing_px`],
 //!   [`tailwind::RADII`], [`tailwind::TEXT`] (size and line height),
 //!   [`tailwind::WEIGHTS`], [`tailwind::TRACKING`], [`tailwind::LEADING`],

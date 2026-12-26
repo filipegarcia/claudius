@@ -3,6 +3,7 @@
 //! (components/updater/UpdaterSettingsSection.tsx L230-398) for one
 //! [`UpdaterStatus`]. [`crate::view`] draws it; the tests read it.
 
+use claudius_gpui_theme::ThemeName;
 use claudius_self_update::UpdaterStatus;
 
 /// The card's title (L236).
@@ -40,6 +41,44 @@ pub enum Tone {
     Accent,
     /// A Tailwind colour step (`emerald-400`, …).
     Step(&'static str),
+    /// A Tailwind step and its `light-theme:` step (`text-emerald-300
+    /// light-theme:text-emerald-800`): the second on the light themes.
+    Steps(&'static str, &'static str),
+}
+
+/// The Tailwind step a tone names in `theme` (a [`Tone::Steps`] pair
+/// resolved); `None` for the palette's colours.
+pub fn tone_step(tone: Tone, theme: ThemeName) -> Option<&'static str> {
+    match tone {
+        Tone::Step(name) => Some(name),
+        Tone::Steps(base, light) => Some(theme.light_theme(base, light)),
+        Tone::Foreground | Tone::Muted | Tone::Accent => None,
+    }
+}
+
+/// A tinted button's colours in `theme`, each a Tailwind step at an
+/// opacity (%): its border, background, hovered background and text.
+/// `None` for the plain button, which takes the palette's.
+///
+/// On the light themes (U19f1) both labels take their hue's 800 step, and
+/// the emerald border goes solid: the focus ring is inset, under the 1 px
+/// border, and a 40% border tinted its outer pixel olive.
+pub fn tinted_look(kind: ButtonKind, theme: ThemeName) -> Option<[(&'static str, f64); 4]> {
+    match kind {
+        ButtonKind::Emerald => Some([
+            ("emerald-500", theme.light_theme(40., 100.)),
+            ("emerald-500", 15.),
+            ("emerald-500", 25.),
+            (theme.light_theme("emerald-100", "emerald-800"), 100.),
+        ]),
+        ButtonKind::Amber => Some([
+            ("amber-500", 40.),
+            ("amber-500", 15.),
+            ("amber-500", 25.),
+            (theme.light_theme("amber-100", "amber-800"), 100.),
+        ]),
+        ButtonKind::Plain => None,
+    }
 }
 
 /// The status's icon (`ElectronStatusIcon`, L310-322): a lucide-react name,
@@ -80,9 +119,10 @@ impl StatusText {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonKind {
     /// `border-emerald-500/40 bg-emerald-500/15 text-emerald-100
-    /// hover:bg-emerald-500/25`.
+    /// hover:bg-emerald-500/25 light-theme:border-emerald-500
+    /// light-theme:text-emerald-800`.
     Emerald,
-    /// The same in amber.
+    /// The same in amber, with only `light-theme:text-amber-800`.
     Amber,
     /// `border-[var(--border)] bg-[var(--panel-2)] hover:bg-[var(--panel)]`.
     Plain,
@@ -164,7 +204,7 @@ pub fn status_text(status: &UpdaterStatus) -> StatusText {
             span(
                 format!("Update ready: Claudius {version}"),
                 true,
-                Tone::Step("emerald-300"),
+                Tone::Steps("emerald-300", "emerald-800"),
             ),
             muted(" — restart to install."),
         ],
@@ -173,7 +213,11 @@ pub fn status_text(status: &UpdaterStatus) -> StatusText {
             plain(" available — download and drag into Applications to update."),
         ],
         S::BlockedAppManagement { .. } => vec![
-            span("macOS blocked the update.", true, Tone::Step("amber-200")),
+            span(
+                "macOS blocked the update.",
+                true,
+                Tone::Steps("amber-200", "amber-800"),
+            ),
             plain(" "),
             muted("Allow Claudius in Privacy & Security → App Management."),
         ],
@@ -182,7 +226,7 @@ pub fn status_text(status: &UpdaterStatus) -> StatusText {
             vec![span(
                 format!("Updater error: {message}"),
                 false,
-                Tone::Step("red-300"),
+                Tone::Steps("red-300", "red-800"),
             )]
         }
         S::FeedUnavailable { message } => {
@@ -191,7 +235,7 @@ pub fn status_text(status: &UpdaterStatus) -> StatusText {
                 span(
                     "Update check couldn't complete.",
                     true,
-                    Tone::Step("amber-200"),
+                    Tone::Steps("amber-200", "amber-800"),
                 ),
                 plain(" "),
                 muted(

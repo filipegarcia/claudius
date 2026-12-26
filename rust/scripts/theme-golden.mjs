@@ -9,9 +9,10 @@
 // dir, twice; both recordings must agree byte for byte. Each run:
 //
 // 1. Compiles app/globals.css with `@tailwindcss/node` (the compiler
-//    `@tailwindcss/postcss` wraps), scanning app/, components/ and lib/ (the
-//    React UI) with `@tailwindcss/oxide`, into the temp dir. The theme
-//    variables Tailwind emits are the ones the UI uses (`themeVars`).
+//    `@tailwindcss/postcss` wraps), scanning the dirs its `@source` lines
+//    name under `source(none)` (app/, components/ and lib/: the React UI)
+//    with `@tailwindcss/oxide`, into the temp dir. The theme variables
+//    Tailwind emits are the ones the UI uses (`themeVars`).
 // 2. Loads a static page that inlines that CSS (a file:// URL in the temp dir:
 //    no dev server, no port) in Playwright's Chromium at 1280x800, with the
 //    two variables next/font sets on <html> (`--font-geist-sans` /
@@ -113,11 +114,17 @@ const { compile } = await import(pathToFileURL(require_.resolve("@tailwindcss/no
 const { Scanner } = await import(pathToFileURL(require_.resolve("@tailwindcss/oxide")).href);
 const tailwindVersion = JSON.parse(readFileSync(require_.resolve("tailwindcss/package.json"), "utf8")).version;
 const cssPath = join(repo, "app/globals.css");
-const compiler = await compile(readFileSync(cssPath, "utf8"), { base: dirname(cssPath), onDependency: () => {} });
-if (compiler.root !== null) throw new Error("globals.css now sets a @source root: update the recorder");
-const sources = ["app", "components", "lib"]
-  .map((d) => ({ base: realpathSync(join(repo, d)), pattern: "**/*", negated: false }))
-  .concat(compiler.sources);
+// The real directory (a par clone links app/ into a snapshot), so the
+// `@source` paths below resolve to real directories as in the checkout.
+const compiler = await compile(readFileSync(cssPath, "utf8"), {
+  base: realpathSync(dirname(cssPath)),
+  onDependency: () => {},
+});
+// globals.css imports tailwindcss with `source(none)` and names app/,
+// components/ and lib/ with `@source` (0cee72ad). @tailwindcss/postcss then
+// scans exactly `compiler.sources` (its `root === "none" ? [] : ...` branch).
+if (compiler.root !== "none") throw new Error("globals.css no longer imports tailwindcss with source(none): update the recorder");
+const sources = compiler.sources;
 const compiled = compiler.build(new Scanner({ sources }).scan());
 writeFileSync(join(ROOT_DIR, "globals.compiled.css"), compiled);
 
@@ -415,7 +422,7 @@ const chatSizePath = join(repo, "lib/client/chat-size.ts");
 const EXTRA = {
   [pathToFileURL(realpathSync(themePath)).href]: "\nexport { readSnapshot, applyTheme, subscribe, STORAGE_KEY, DEFAULT, SAME_TAB_EVENT };\n",
   [pathToFileURL(realpathSync(chatSizePath)).href]:
-    "\nexport { readSnapshot, getSnapshot, clampCol, clampText, applyToDom, subscribe, COL_KEY, TEXT_KEY, SAME_TAB_EVENT };\n",
+    "\nexport { readSnapshot, getSnapshot, clampCol, clampText, applyToDom, subscribe, COL_KEY, TEXT_KEY, SAME_TAB_EVENT, cachedSnapshot };\n",
 };
 const hook = `
 import { existsSync } from "node:fs";
@@ -587,6 +594,8 @@ const SAVED_SIZES = [
   "48.25", "100", "Infinity", "-Infinity", "NaN", "1e400", "-0", "0", "\u00a040", "4e1", ".5e2", "50.", "+45", "1_0",
   "0b101010", "12px", "abc", "\u000b20", "0o17", "0X3c", "-0x10", "1e", "1e+2", ".", "+.5", "Infinityx", "0x",
   "-.5e1", "0B11", "0O7", "45e-1", "\ufeff42", "\u008542", "42\u0085", "\u202842", "1e-7", "0x1g",
+  // CC 2.1.349's Full column: only the exact `CHAT_COL_FULL` counts.
+  "full", "Full", "FULL", " full", "full ",
 ];
 const runBoot = (values, throws, ua) => {
   reset(values, throws);
@@ -619,7 +628,7 @@ const enc = (n) =>
 client.numbers = SAVED_SIZES.filter((v) => v !== null).map((v) => ({ in: v, number: enc(Number(v)), parseFloat: enc(parseFloat(v)) }));
 client.chatSize = {
   bounds: chat.CHAT_SIZE_BOUNDS,
-  keys: [chat.COL_KEY, chat.TEXT_KEY, chat.SAME_TAB_EVENT],
+  keys: [chat.COL_KEY, chat.TEXT_KEY, chat.SAME_TAB_EVENT, chat.CHAT_COL_FULL],
   clampCol: NUMBERS.map((n) => ({ in: n, out: enc(chat.clampCol(num(n))) })),
   clampText: NUMBERS.map((n) => ({ in: n, out: enc(chat.clampText(num(n))) })),
   readNoWindow: chat.readSnapshot(),
@@ -632,14 +641,17 @@ client.chatSize = {
     return { throws, out: withBrowser(() => chat.readSnapshot()) };
   }),
   // getSnapshot hands back the previous object while the key string is the
-  // same. `prev` starts as the module's initial cache (`{null, null}` under
-  // the key ":"), which an empty storage gets back.
+  // same. `prev` starts as the module's initial cache, held under the key
+  // "::" (since CC 2.1.349), which no reading gives: an empty storage's
+  // first snapshot (":") is a new object.
   snapshots: (() => {
     reset();
-    let prev = withBrowser(() => chat.getSnapshot());
+    let prev = chat.cachedSnapshot;
     return [
       [null, null], [null, null], ["50", null], ["50", null], ["50.0", null], ["50", "20"], ["5e1", "2e1"], ["", ""],
       ["abc", "abc"], [null, null], ["36", "13"], ["1", "1"],
+      ["full", null], ["full", null], ["full", "20"], ["full", "2e1"], [" full", "20"], [null, "20"], ["FULL", "20"],
+      ["full", "20"],
     ].map(([c, t]) => {
       reset({ [chat.COL_KEY]: c, [chat.TEXT_KEY]: t });
       const s = withBrowser(() => chat.getSnapshot());
@@ -649,7 +661,9 @@ client.chatSize = {
     });
   })(),
   apply: [
-    { colRem: null, textPx: null }, { colRem: 40, textPx: null }, { colRem: null, textPx: 13.5 }, { colRem: 400, textPx: 48 },
+    { colRem: null, colFull: false, textPx: null }, { colRem: 40, colFull: false, textPx: null },
+    { colRem: null, colFull: false, textPx: 13.5 }, { colRem: 400, colFull: false, textPx: 48 },
+    { colRem: null, colFull: true, textPx: null }, { colRem: 40, colFull: true, textPx: 13.5 },
   ].map((size) => {
     reset();
     withBrowser(() => chat.applyToDom(size));
@@ -659,6 +673,10 @@ client.chatSize = {
     ...NUMBERS.map((n) => ({ op: "setColRem", arg: n, throws: [] })),
     ...NUMBERS.map((n) => ({ op: "setTextPx", arg: n, throws: [] })),
     { op: "setColRem", arg: 50, throws: ["set:claudius.chatColRem"] },
+    { op: "setColFull", arg: true, throws: [] },
+    { op: "setColFull", arg: false, throws: [] },
+    { op: "setColFull", arg: true, throws: ["set:claudius.chatColRem"] },
+    { op: "setColFull", arg: false, throws: ["remove:claudius.chatColRem"] },
     { op: "reset", arg: null, throws: [] },
     { op: "reset", arg: null, throws: ["*"] },
     { op: "reset", arg: null, throws: ["remove:claudius.chatColRem"] },

@@ -2,8 +2,9 @@
 //!
 //! - the welcome page's "Sign in with Claude" in place (WelcomeSplash.tsx):
 //!   the start, the authorize page handed to the platform's `open_url` (the
-//!   test platform records it: no browser), the code box, Confirm and the
-//!   route's refusal (the fixture answers as its checks), Cancel;
+//!   test platform records it: no browser), the code box, Cancel, and
+//!   Confirm with the empty label, which the route takes (U24a2; the
+//!   fixture answers as its checks): signed in;
 //! - the rail's workspace menu opened near the window's edges, clamped by
 //!   its measured size (WorkspaceContextMenu.tsx:86-92).
 //!
@@ -18,7 +19,7 @@ use claudius_app::fixture::FixtureShellData;
 use claudius_app::route::Route;
 use claudius_app::shell::{Appearance, Shell};
 use claudius_gpui_theme::ThemeName;
-use claudius_workspaces_ui::fixture::{DEMO_FLOW_ID, FIELDS_REQUIRED, FixtureWorkspacesData};
+use claudius_workspaces_ui::fixture::{DEMO_FLOW_ID, FixtureWorkspacesData};
 use claudius_workspaces_ui::welcome::{Panel, Phase};
 use gpui::{
     Bounds, Entity, Modifiers, Pixels, TestAppContext, TestDispatcher, VisualTestContext, px, size,
@@ -115,8 +116,17 @@ fn the_welcome_page_signs_in_in_place() {
     // The rail's create tile and the page's own still work alongside.
     assert!(drawn(cx, "welcome-create-workspace"));
 
-    // The code (autofocused), then Confirm: the route refuses the empty
-    // label, back to "Sign in" with its message.
+    // Cancel, then again.
+    click(cx, "welcome-oauth-cancel");
+    assert_eq!(welcome_state(cx, &shell), (Panel::SignIn, Phase::Idle));
+    click(cx, "welcome-login-btn");
+    assert_eq!(
+        welcome_state(cx, &shell),
+        (Panel::Code, Phase::WaitingForCode)
+    );
+
+    // The code (autofocused), then Confirm with the empty label, which the
+    // route takes (U24a2): the sign-in lands, the sign-in step and panel go.
     cx.simulate_input("abc123#state");
     settle(cx);
     click(cx, "welcome-oauth-confirm");
@@ -125,30 +135,10 @@ fn the_welcome_page_signs_in_in_place() {
         sent,
         json!({"action": "complete", "flowId": DEMO_FLOW_ID, "code": "abc123#state", "label": ""})
     );
-    assert_eq!(welcome_state(cx, &shell), (Panel::SignIn, Phase::Failed));
-    assert!(drawn(cx, "welcome-login-error"));
-    let w = cx.read(|cx| shell.read(cx).welcome_screen()).unwrap();
-    assert_eq!(
-        cx.read(|cx| w.read(cx).model().error.clone()).as_deref(),
-        Some(FIELDS_REQUIRED)
-    );
-
-    // Again, then Cancel.
-    click(cx, "welcome-login-btn");
-    assert_eq!(
-        welcome_state(cx, &shell),
-        (Panel::Code, Phase::WaitingForCode)
-    );
-    click(cx, "welcome-oauth-cancel");
-    assert_eq!(welcome_state(cx, &shell), (Panel::SignIn, Phase::Idle));
-
-    // A sign-in that lands: the sign-in step and panel go.
-    ws.set_oauth_complete(Some(Ok(())));
-    click(cx, "welcome-login-btn");
-    cx.simulate_input("abc123#state");
-    cx.simulate_keystrokes("enter");
-    settle(cx);
     assert_eq!(welcome_state(cx, &shell), (Panel::None, Phase::Idle));
+    assert!(!drawn(cx, "welcome-login-error"));
+    let w = cx.read(|cx| shell.read(cx).welcome_screen()).unwrap();
+    assert_eq!(cx.read(|cx| w.read(cx).model().error.clone()), None);
     assert!(!drawn(cx, "welcome-step-3"));
     assert!(drawn(cx, "welcome-step-2"));
 }

@@ -448,6 +448,11 @@ fn only_overflowing_reports_without_actions_take_tab_and_scroll_by_arrow() {
     let start = top(&mut ui);
     ui.tab(3); // Chat, Re-run, report
     ui.press("down");
+    // Past the keyboard scroll's motion (U22k2d1m13).
+    ui.cx
+        .executor()
+        .advance_clock(claudius_a11y::scroller::GLIDE);
+    ui.settle();
     assert_eq!(top(&mut ui), start - px(40.));
 
     ui.data.set_report(Answer::Ready(Ok(fixture::warnings())));

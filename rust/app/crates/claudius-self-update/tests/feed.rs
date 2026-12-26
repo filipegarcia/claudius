@@ -155,11 +155,13 @@ fn files(version: &str) -> Vec<ReleaseFile> {
             url: format!("Claudius-Native-{version}-mac-x64.zip"),
             sha512: Some("eDY0LXNoYTUxMg==".into()),
             size: Some(371_000_000),
+            signature: None,
         },
         ReleaseFile {
             url: format!("Claudius-Native-{version}-mac-arm64.zip"),
             sha512: Some("YXJtNjQtc2hhNTEy".into()),
             size: Some(369_000_000),
+            signature: None,
         },
     ]
 }
@@ -938,37 +940,44 @@ fn manifest_parsing() {
             ReleaseFile {
                 url: "a.zip".into(),
                 sha512: Some("s".into()),
-                size: Some(12)
+                size: Some(12),
+                signature: None,
             },
             ReleaseFile {
                 url: "b.dmg".into(),
                 sha512: None,
-                size: None
+                size: None,
+                signature: None,
             },
             ReleaseFile {
                 url: "c.zip".into(),
                 sha512: None,
-                size: None
+                size: None,
+                signature: None,
             },
             ReleaseFile {
                 url: "d.zip".into(),
                 sha512: None,
-                size: Some(9_007_199_254_740_991)
+                size: Some(9_007_199_254_740_991),
+                signature: None,
             },
             ReleaseFile {
                 url: "e.zip".into(),
                 sha512: None,
-                size: None
+                size: None,
+                signature: None,
             },
             ReleaseFile {
                 url: "f.zip".into(),
                 sha512: None,
-                size: None
+                size: None,
+                signature: None,
             },
             ReleaseFile {
                 url: "g.zip".into(),
                 sha512: None,
-                size: Some(0)
+                size: Some(0),
+                signature: None,
             },
         ]
     );

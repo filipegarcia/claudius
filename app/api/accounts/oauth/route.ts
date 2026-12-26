@@ -23,7 +23,8 @@ type PostBody =
  * signs in on claude.ai, and gets a `<code>#<state>` blob from the
  * success page.
  *
- * `action: "complete"` takes that blob plus a user-chosen label,
+ * `action: "complete"` takes that blob plus a user-chosen label (empty
+ * for "name it after the account's email"),
  * exchanges it for a long-lived OAuth token via the Anthropic token
  * endpoint, and stores it as a new account profile. Returns the
  * updated public accounts state so the UI can re-render without a
@@ -45,7 +46,10 @@ export async function POST(req: Request) {
   }
 
   if (body.action === "complete") {
-    if (!body.flowId || !body.code || !body.label) {
+    // The label may be empty: the welcome page's sign-in sends `label: ""`
+    // and the label falls through to `Claude (<email>)` below. Only a
+    // missing or non-string label is refused.
+    if (!body.flowId || !body.code || typeof body.label !== "string") {
       return NextResponse.json(
         { error: "flowId, code, label required" },
         { status: 400 },

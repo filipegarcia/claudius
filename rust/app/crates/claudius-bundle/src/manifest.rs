@@ -17,6 +17,11 @@
 //!
 //! The `sha512` digest is padded standard base64, identical to Node's
 //! `crypto.createHash('sha512').update(buf).digest('base64')`.
+//!
+//! A file may also carry `signature` (U19g), after `size`: base64 of the
+//! Ed25519 signature over the zip, written by `claudius-bundle sign-update`
+//! ([`crate::update_signature`]) into a manifest this module wrote, which
+//! [`UpdateManifest::parse`] reads back.
 
 use std::fmt::Write as _;
 use std::fs::{self, File};
@@ -111,6 +116,8 @@ pub struct ManifestFile {
     pub sha512: String,
     /// Exact byte length of the asset.
     pub size: u64,
+    /// Base64 Ed25519 signature over the asset (U19g), once signed.
+    pub signature: Option<String>,
 }
 
 impl ManifestFile {
@@ -132,7 +139,12 @@ impl ManifestFile {
                 })?,
         };
         let (sha512, size) = sha512_base64_and_size_file(path)?;
-        Ok(Self { url, sha512, size })
+        Ok(Self {
+            url,
+            sha512,
+            size,
+            signature: None,
+        })
     }
 }
 
@@ -192,6 +204,13 @@ impl UpdateManifest {
             if file.sha512.trim().is_empty() {
                 bail!("manifest file sha512 must not be empty");
             }
+            if file
+                .signature
+                .as_deref()
+                .is_some_and(|s| s.trim().is_empty())
+            {
+                bail!("manifest file signature must not be empty");
+            }
         }
         if self.path.trim().is_empty() {
             bail!("manifest path must not be empty");
@@ -215,6 +234,9 @@ impl UpdateManifest {
             writeln!(out, "  - url: {}", yaml_scalar(&file.url))?;
             writeln!(out, "    sha512: {}", yaml_scalar(&file.sha512))?;
             writeln!(out, "    size: {}", file.size)?;
+            if let Some(signature) = &file.signature {
+                writeln!(out, "    signature: {}", yaml_scalar(signature))?;
+            }
         }
         writeln!(out, "path: {}", yaml_scalar(&self.path))?;
         writeln!(out, "sha512: {}", yaml_scalar(&self.sha512))?;
@@ -240,6 +262,85 @@ impl UpdateManifest {
             .with_context(|| format!("failed to write manifest {}", path.display()))?;
         Ok(())
     }
+}
+
+impl UpdateManifest {
+    /// Reads back a manifest [`UpdateManifest::render_yaml`] wrote (its
+    /// exact shape: the keys in that order, plain or single-quoted
+    /// scalars), so `sign-update` can add a signature to it. Anything else
+    /// (a hand-edited file, the release job's merged multi-arch manifest)
+    /// is an error rather than a guess.
+    pub fn parse(yaml: &str) -> anyhow::Result<Self> {
+        let mut lines = yaml.lines().peekable();
+        let version = expect_field(&mut lines, "version: ")?;
+        if lines.next() != Some("files:") {
+            bail!("expected `files:` on a line of its own in the manifest");
+        }
+        let mut files = Vec::new();
+        while lines.peek().is_some_and(|l| l.starts_with("  - url: ")) {
+            let url = parse_scalar(&lines.next().unwrap()["  - url: ".len()..])?;
+            let sha512 = expect_field(&mut lines, "    sha512: ")?;
+            let size_text = expect_field(&mut lines, "    size: ")?;
+            let size = size_text
+                .parse::<u64>()
+                .with_context(|| format!("manifest size {size_text:?} is not a byte count"))?;
+            let signature = match lines.peek() {
+                Some(l) if l.starts_with("    signature: ") => {
+                    Some(expect_field(&mut lines, "    signature: ")?)
+                }
+                _ => None,
+            };
+            files.push(ManifestFile {
+                url,
+                sha512,
+                size,
+                signature,
+            });
+        }
+        let path = expect_field(&mut lines, "path: ")?;
+        let sha512 = expect_field(&mut lines, "sha512: ")?;
+        let release_date = expect_field(&mut lines, "releaseDate: ")?;
+        if let Some(extra) = lines.find(|l| !l.trim().is_empty()) {
+            bail!("unexpected line after releaseDate in the manifest: {extra:?}");
+        }
+        let manifest = Self {
+            version,
+            files,
+            path,
+            sha512,
+            release_date,
+        };
+        manifest.validate()?;
+        Ok(manifest)
+    }
+}
+
+fn expect_field<'a>(
+    lines: &mut impl Iterator<Item = &'a str>,
+    prefix: &str,
+) -> anyhow::Result<String> {
+    let line = lines
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("manifest ends before `{}`", prefix.trim()))?;
+    let rest = line.strip_prefix(prefix).ok_or_else(|| {
+        anyhow::anyhow!("expected `{}` in the manifest, got {line:?}", prefix.trim())
+    })?;
+    parse_scalar(rest)
+}
+
+/// The scalars [`yaml_scalar`] and [`yaml_single_quoted`] write: plain, or
+/// single-quoted with `''` for a quote.
+fn parse_scalar(text: &str) -> anyhow::Result<String> {
+    if let Some(inner) = text.strip_prefix('\'') {
+        let inner = inner
+            .strip_suffix('\'')
+            .ok_or_else(|| anyhow::anyhow!("unterminated quoted scalar {text:?}"))?;
+        if inner.replace("''", "").contains('\'') {
+            bail!("stray quote in scalar {text:?}");
+        }
+        return Ok(inner.replace("''", "'"));
+    }
+    Ok(text.to_owned())
 }
 
 fn yaml_single_quoted(s: &str) -> String {

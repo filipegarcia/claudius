@@ -391,10 +391,12 @@ impl PlanView {
                 // in 408 at 800 px, so a long plan's end never scrolled
                 // into view).
                 let e = cx.new(|cx| {
+                    // `spellCheck={false}` (PlanOverlay.tsx:141).
                     TextareaState::new(window, cx)
                         .rows(2)
                         .padding(Edges::all(px(Self::EDITOR_INSET)))
                         .default_value(draft)
+                        .spellcheck(false)
                 });
                 let sub = cx.subscribe_in(
                     &e,

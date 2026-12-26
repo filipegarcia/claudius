@@ -91,8 +91,8 @@ fn clamp(n: f64, lo: f64, hi: f64) -> f64 {
 }
 
 /// `app/layout.tsx`'s inline bootstrap, run before hydration: the theme,
-/// the chat-size overrides (`parseFloat`, unlike the hook's `Number()`) and
-/// the Electron marker.
+/// the chat-size overrides (`parseFloat`, unlike the hook's `Number()`; a
+/// Full column, exactly `"full"`, is `100%`) and the Electron marker.
 pub fn bootstrap(host: &mut dyn Host, user_agent: &str) {
     let theme = match host.get_item(THEME_STORAGE_KEY) {
         Ok(saved) => bootstrap_theme_attr(saved.as_deref()),
@@ -100,12 +100,11 @@ pub fn bootstrap(host: &mut dyn Host, user_agent: &str) {
     };
     host.set_dataset("theme", &theme);
     let _ = (|| -> Result<(), StorageError> {
-        let c = js::parse_float(
-            host.get_item(crate::chat::COL_KEY)?
-                .as_deref()
-                .unwrap_or("null"),
-        );
-        if c.is_finite() {
+        let c_raw = host.get_item(crate::chat::COL_KEY)?;
+        let c = js::parse_float(c_raw.as_deref().unwrap_or("null"));
+        if c_raw.as_deref() == Some(crate::chat::CHAT_COL_FULL) {
+            host.set_style_property("--chat-col", "100%");
+        } else if c.is_finite() {
             let v = clamp(c, 36.0, 400.0);
             host.set_style_property("--chat-col", &format!("{}rem", js::number_to_string(v)));
         }

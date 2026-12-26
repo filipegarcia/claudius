@@ -151,7 +151,9 @@ fn mounting_reads_the_rules_the_session_and_its_denials() {
     assert_eq!(
         ui.data.calls(),
         vec![
-            Call::Rules,
+            Call::Rules {
+                cwd: DEMO_CWD.into()
+            },
             Call::Sessions {
                 cwd: DEMO_CWD.into()
             },
@@ -243,6 +245,7 @@ fn typing_a_rule_shows_its_warnings_and_enter_adds_it() {
         ui.saves(),
         [Save::Rule {
             scope: Scope::Project,
+            cwd: DEMO_CWD.into(),
             kind: RuleKind::Allow,
             delta: Delta::Add("Bash(PORT=* npm start)".into()),
         }]
@@ -279,6 +282,7 @@ fn the_plus_button_adds_and_is_disabled_for_a_blank_draft() {
         ui.saves(),
         [Save::Rule {
             scope: Scope::Project,
+            cwd: DEMO_CWD.into(),
             kind: RuleKind::Deny,
             delta: Delta::Add("WebSearch".into()),
         }]
@@ -318,6 +322,7 @@ fn remove_sends_the_delta_and_drops_the_row() {
         ui.saves(),
         [Save::Rule {
             scope: Scope::Project,
+            cwd: DEMO_CWD.into(),
             kind: RuleKind::Deny,
             delta: Delta::Remove("Bash(rm -rf *)".into()),
         }]
@@ -369,7 +374,7 @@ fn a_failed_save_shows_the_banner_through_the_rollback_until_one_lands() {
         ui.data
             .calls()
             .iter()
-            .filter(|c| **c == Call::Rules)
+            .filter(|c| matches!(c, Call::Rules { .. }))
             .count(),
         2
     );
@@ -413,6 +418,7 @@ fn the_flags_are_disabled_until_the_read_lands() {
         ui.saves(),
         [Save::Flag {
             scope: Scope::Project,
+            cwd: DEMO_CWD.into(),
             flag: Flag::BlockReads,
             on: false
         }]
@@ -443,6 +449,7 @@ fn the_account_side_shows_the_user_file_its_deny_flag_and_the_tabs() {
         ui.saves(),
         [Save::Flag {
             scope: Scope::User,
+            cwd: DEMO_CWD.into(),
             flag: Flag::DenyInsteadOfPrompting,
             on: true
         }]
@@ -670,6 +677,7 @@ fn mcp_parameter_rules_load_in_deny_and_ask_and_are_refused_in_allow() {
         ui.saves(),
         [Save::Rule {
             scope: Scope::Project,
+            cwd: DEMO_CWD.into(),
             kind: RuleKind::Deny,
             delta: Delta::Add("mcp__srv__tool(param:val)".into()),
         }]
@@ -684,6 +692,7 @@ fn mcp_parameter_rules_load_in_deny_and_ask_and_are_refused_in_allow() {
         ui.saves(),
         [Save::Rule {
             scope: Scope::Project,
+            cwd: DEMO_CWD.into(),
             kind: RuleKind::Ask,
             delta: Delta::Add("mcp__srv__tool(param:val)".into()),
         }]
@@ -770,7 +779,7 @@ fn leaving_the_route_unmounts_and_coming_back_reads_again() {
         ui.data
             .calls()
             .iter()
-            .filter(|c| **c == Call::Rules)
+            .filter(|c| matches!(c, Call::Rules { .. }))
             .count(),
         1
     );
@@ -786,7 +795,12 @@ fn leaving_the_route_unmounts_and_coming_back_reads_again() {
     ui.cx
         .update(|_, cx| screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx)));
     ui.settle();
-    assert_eq!(ui.data.calls()[0], Call::Rules);
+    assert_eq!(
+        ui.data.calls()[0],
+        Call::Rules {
+            cwd: DEMO_CWD.into()
+        }
+    );
     assert!(ui.page(|p| !p.loading && p.list(RuleKind::Allow).len() == 4));
 }
 
@@ -890,7 +904,7 @@ fn another_workspace_over_the_same_root_is_a_new_page() {
         ui.data
             .calls()
             .iter()
-            .filter(|c| **c == Call::Rules)
+            .filter(|c| matches!(c, Call::Rules { .. }))
             .count()
     };
     let twin = || RouteInfo {
@@ -976,13 +990,13 @@ impl Ui {
 /// client's save or another window's move changes the `rootPath`, and the
 /// TS's page stays mounted once `useWorkspaces`' re-read lands
 /// (useWorkspaces.ts:119-136; `WorkspaceIdGuard` keeps a known id's
-/// children, WorkspaceRedirects.tsx:150-152). Only its `[cwd]` effect runs
-/// again, the session lookup (page.tsx:64-79): the rules
-/// (usePermissions.ts:41-98) and the Auto mode list (useAutoMode.ts:23-44)
-/// aren't keyed on the cwd. The scope, the tab, Auto mode's typed list and
-/// dragged height, a typed rule and the scroll stay; another session's
-/// denials are read, the same session's (a root moved with its sessions)
-/// aren't.
+/// children, WorkspaceRedirects.tsx:150-152). Its `[cwd]` effects run
+/// again: the rules read for the new root (`usePermissions(cwd)`,
+/// usePermissions.ts:66-125, U13g2; no "loading…") and the session lookup
+/// (page.tsx:78-91). The Auto mode list (useAutoMode.ts:23-44) isn't keyed
+/// on the cwd. The scope, the tab, Auto mode's typed list and dragged
+/// height, a typed rule and the scroll stay; another session's denials are
+/// read, the same session's (a root moved with its sessions) aren't.
 #[test]
 fn the_same_workspace_over_a_new_root_keeps_the_page() {
     let mut app = app();
@@ -1009,6 +1023,9 @@ fn the_same_workspace_over_a_new_root_keeps_the_page() {
     assert_eq!(
         ui.data.calls(),
         [
+            Call::Rules {
+                cwd: MOVED_CWD.into()
+            },
             Call::Sessions {
                 cwd: MOVED_CWD.into()
             },
@@ -1050,9 +1067,14 @@ fn the_same_workspace_over_a_new_root_keeps_the_page() {
     ui.sync(Some(moved_route(NEWER_CWD)));
     assert_eq!(
         ui.data.calls(),
-        [Call::Sessions {
-            cwd: NEWER_CWD.into()
-        }]
+        [
+            Call::Rules {
+                cwd: NEWER_CWD.into()
+            },
+            Call::Sessions {
+                cwd: NEWER_CWD.into()
+            }
+        ]
     );
     assert_eq!(top(&mut ui), scrolled);
     assert_eq!(
@@ -1061,8 +1083,9 @@ fn the_same_workspace_over_a_new_root_keeps_the_page() {
     );
     assert_eq!(ui.newest_denial(), "Glob");
     // The frames of the moved page keep it and read nothing.
+    let seen = ui.data.calls().len();
     ui.sync(Some(moved_route(NEWER_CWD)));
-    assert_eq!(ui.data.calls().len(), 1);
+    assert_eq!(ui.data.calls().len(), seen);
     assert_eq!(top(&mut ui), scrolled);
     assert_eq!(ui.page(|p| p.ia_scope), IaScope::Account);
 }
@@ -1088,9 +1111,16 @@ fn a_lookup_for_a_root_the_page_left_is_dropped() {
     ui.data.clear_calls();
     ui.sync(Some(moved_route(MOVED_CWD)));
     ui.sync(Some(moved_route(NEWER_CWD)));
+    // Each root's rules read (U13g2) next to its lookup.
     let lookups = [
+        Call::Rules {
+            cwd: MOVED_CWD.into(),
+        },
         Call::Sessions {
             cwd: MOVED_CWD.into(),
+        },
+        Call::Rules {
+            cwd: NEWER_CWD.into(),
         },
         Call::Sessions {
             cwd: NEWER_CWD.into(),

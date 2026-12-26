@@ -22,11 +22,12 @@
 //!    is `feed-unavailable`, no local feed `idle`, a dropped connection
 //!    `offline`, the rest [`classify_updater_error`].
 //!
-//! **The manifest's file name is still open** (U19a): `latest-native-mac.yml`
-//! (the U19 research's recommendation, a sibling of Electron's manifest in
-//! the same release) or `latest-mac.yml` (Electron's own). It is a parameter
-//! of the client ([`FeedClient::with_manifest`]), [`DEFAULT_MANIFEST`] by
-//! default.
+//! **The manifest** (decided by U19a): `latest-native-mac.yml`, a sibling
+//! of Electron's `latest-mac.yml` in the same GitHub release, listing the
+//! `Claudius-Native-<ver>-mac-<arch>.zip` assets (`claudius-bundle`'s
+//! archive names). Electron's manifest stays Electron's. The name is still a
+//! parameter of the client ([`FeedClient::with_manifest`]), for tests;
+//! [`DEFAULT_MANIFEST`] by default.
 //!
 //! **Where the feed lives.** The owner and repo are fixed
 //! ([`RELEASE_OWNER`] / [`RELEASE_REPO`], updater.ts L66-67; never Cargo's
@@ -90,9 +91,9 @@ use crate::updater::{
 use crate::{js_number, js_trim};
 
 /// The manifest the native app reads: a sibling of Electron's
-/// `latest-mac.yml` in the same release, the U19 research's recommendation.
-/// U19a may still pick `latest-mac.yml`; pass it to
-/// [`FeedClient::with_manifest`] then.
+/// `latest-mac.yml` in the same release (U19a's decision; the release job
+/// attaches it, and `claudius-bundle` writes it as
+/// `DEFAULT_MANIFEST_FILENAME`).
 pub const DEFAULT_MANIFEST: &str = "latest-native-mac.yml";
 
 /// The feed host in every build that isn't a dev or test one.
@@ -584,8 +585,8 @@ fn js_string_of(v: Option<&Value>) -> String {
     }
 }
 
-/// The manifest's `files` entries that have a string `url`; `sha512` when a
-/// string, `size` when a whole non-negative number.
+/// The manifest's `files` entries that have a string `url`; `sha512` and
+/// `signature` (U19g) when strings, `size` when a whole non-negative number.
 pub fn manifest_files(manifest: &Map<String, Value>) -> Vec<ReleaseFile> {
     let Some(Value::Array(items)) = manifest.get("files") else {
         return Vec::new();
@@ -601,6 +602,10 @@ pub fn manifest_files(manifest: &Map<String, Value>) -> Vec<ReleaseFile> {
                     .and_then(Value::as_str)
                     .map(str::to_string),
                 size: item.get("size").and_then(whole_number),
+                signature: item
+                    .get("signature")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
             })
         })
         .collect()

@@ -25,10 +25,36 @@ const EMPTY: ScopedRules = {
 };
 
 /**
- * Load the per-scope permission rules. Pattern matches `useCost`
- * (refetchTrigger + AbortController + setState-in-callback).
+ * `GET /api/settings/permissions` for a workspace root: `?cwd=` names it, as
+ * `useSettings` does; `""` (no workspace) sends none, and the server reads
+ * its own directory.
  */
-export function usePermissions() {
+export function permissionsUrl(cwd: string): string {
+  return `/api/settings/permissions${cwd ? `?cwd=${encodeURIComponent(cwd)}` : ""}`;
+}
+
+/**
+ * A `POST /api/settings/permissions` body: the scope, then the workspace
+ * root the project and local files live under (rust/TODO.md U13g2), then the
+ * change (`ruleDelta` or `patch`).
+ */
+export function permissionsBody(
+  scope: Scope,
+  cwd: string,
+  change: { ruleDelta: { kind: RuleKind; add?: string[]; remove?: string[] } } | { patch: Record<string, unknown> },
+): string {
+  return JSON.stringify({ scope, cwd, ...change });
+}
+
+/**
+ * Load the per-scope permission rules of the workspace whose root is `cwd`
+ * (`useActiveCwd()`), so the Project and Local files are that workspace's,
+ * not the server's own directory's (rust/TODO.md U13g2). `null` (the
+ * workspace list is still loading) waits: nothing is read until it's known,
+ * and a new root reads again. Pattern matches `useCost` (refetchTrigger +
+ * AbortController + setState-in-callback).
+ */
+export function usePermissions(cwd: string | null) {
   const [rules, setRules] = useState<ScopedRules>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -39,9 +65,10 @@ export function usePermissions() {
   const [refetchTrigger, setRefetchTrigger] = useState(0);
 
   useEffect(() => {
+    if (cwd == null) return;
     const controller = new AbortController();
 
-    fetch("/api/settings/permissions", { signal: controller.signal })
+    fetch(permissionsUrl(cwd), { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return (await res.json()) as Record<
@@ -95,7 +122,7 @@ export function usePermissions() {
       });
 
     return () => controller.abort();
-  }, [refetchTrigger]);
+  }, [cwd, refetchTrigger]);
 
   const refresh = useCallback(() => {
     setLoading(true);
@@ -132,11 +159,12 @@ export function usePermissions() {
       // Optimistic local update. We patch onto the latest `rules` via the
       // functional setter so the closure doesn't capture a stale snapshot
       // when called twice in rapid succession.
+      if (cwd == null) return;
       setRules((prev) => ({ ...prev, [scope]: { ...prev[scope], [kind]: next } }));
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(delta ? { scope, ruleDelta: { kind, ...delta } } : { scope, patch: { [kind]: next } }),
+        body: permissionsBody(scope, cwd, delta ? { ruleDelta: { kind, ...delta } } : { patch: { [kind]: next } }),
       });
       if (!(await settle(res))) return;
       if (!delta) return;
@@ -150,7 +178,7 @@ export function usePermissions() {
         setRules((prev) => ({ ...prev, [scope]: { ...prev[scope], [kind]: merged } }));
       }
     },
-    [settle],
+    [cwd, settle],
   );
 
   // CC 2.1.257 parity — same optimistic-update / rollback-on-failure shape
@@ -158,29 +186,31 @@ export function usePermissions() {
   // boolean rather than a rule-kind array.
   const updateBlockReadsOutsideWorkingDirectories = useCallback(
     async (scope: Scope, next: boolean) => {
+      if (cwd == null) return;
       setRules((prev) => ({ ...prev, [scope]: { ...prev[scope], blockReadsOutsideWorkingDirectories: next } }));
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope, patch: { blockReadsOutsideWorkingDirectories: next } }),
+        body: permissionsBody(scope, cwd, { patch: { blockReadsOutsideWorkingDirectories: next } }),
       });
       await settle(res);
     },
-    [settle],
+    [cwd, settle],
   );
 
   // SDK 0.3.314 — write-side twin of the reads toggle above.
   const updateBlockWritesOutsideWorkingDirectories = useCallback(
     async (scope: Scope, next: boolean) => {
+      if (cwd == null) return;
       setRules((prev) => ({ ...prev, [scope]: { ...prev[scope], blockWritesOutsideWorkingDirectories: next } }));
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope, patch: { blockWritesOutsideWorkingDirectories: next } }),
+        body: permissionsBody(scope, cwd, { patch: { blockWritesOutsideWorkingDirectories: next } }),
       });
       await settle(res);
     },
-    [settle],
+    [cwd, settle],
   );
 
   // CC 2.1.319 — `permissions.denyInsteadOfPrompting`. Scope hardcoded to
@@ -188,15 +218,16 @@ export function usePermissions() {
   // `updateAutoMode` is user-only).
   const updateDenyInsteadOfPrompting = useCallback(
     async (next: boolean) => {
+      if (cwd == null) return;
       setRules((prev) => ({ ...prev, user: { ...prev.user, denyInsteadOfPrompting: next } }));
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope: "user", patch: { denyInsteadOfPrompting: next } }),
+        body: permissionsBody("user", cwd, { patch: { denyInsteadOfPrompting: next } }),
       });
       await settle(res);
     },
-    [settle],
+    [cwd, settle],
   );
 
   return {

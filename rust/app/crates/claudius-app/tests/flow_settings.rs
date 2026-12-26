@@ -62,9 +62,9 @@ use claudius_settings::catalog::{CatalogType, SDK_SETTINGS_CATALOG, SettingMeta}
 use claudius_transport::{Request, StreamResponse, Transport, TransportError};
 use claudius_ui_driver::{Drive as _, Role as A11yRole, app};
 use flow::{
-    LIMIT, api, click_at, click_role_at, close, fill_label_at, goto_settings_over, page, reveal,
-    reveal_label, save_settings, search_settings, settings_page, user_draft, user_settings,
-    user_settings_file,
+    LIMIT, api, click_at, click_role_at, close, fill_label_at, goto_settings_over, open_composer,
+    page, reveal, reveal_label, save_settings, search_settings, settings_page, user_draft,
+    user_settings, user_settings_file,
 };
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
@@ -897,9 +897,9 @@ fn cases() -> Vec<Case> {
             ],
         },
         // cc-parity-2.1.237-settings-spellcheck.spec.ts:92-123: the Chat
-        // card's switch, unchecked and saved as `false`. The spec's composer
-        // checks (:84-90, :125-131, the textarea's `spellcheck` attribute)
-        // have no native counterpart: the GPUI composer doesn't spellcheck.
+        // card's switch, unchecked and saved as `false`; its composer checks
+        // (:84-90, :125-131, the textarea's `spellcheck` attribute) are
+        // `composer_spellcheck`'s.
         Case {
             spec: "cc-parity-2.1.237-settings-spellcheck",
             one_save: false,
@@ -1193,11 +1193,36 @@ fn clear_row(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext, w: &Wo
     );
 }
 
+/// `page.goto("/")`, then `expect(getByTestId("prompt-input"))
+/// .toHaveAttribute("spellcheck", want)` (cc-parity-2.1.237-settings-
+/// spellcheck.spec.ts:84-90, :125-131): the composer's editor follows the
+/// user's `spellcheckEnabled` once its read settles.
+fn composer_spellcheck(app: &mut TestAppContext, w: &World, store: &str, want: bool) {
+    let data: Arc<dyn ShellData> = w.data.clone();
+    let (shell, cx) = page(app, w, data, store);
+    open_composer(&shell, cx);
+    cx.wait_until_real("the composer's spellcheck", LIMIT, |cx| {
+        cx.read(|cx| {
+            shell.read(cx).composer().is_some_and(|c| {
+                let c = c.read(cx);
+                !c.model().spellcheck_pending() && c.editor().read(cx).spellcheck_enabled() == want
+            })
+        })
+    });
+    close(cx);
+}
+
 fn run_case(app: &mut TestAppContext, w: &World, n: usize, case: &Case) {
     let store = format!("store-{n}.json");
     let names: Vec<&str> = case.keys.iter().map(|k| k.key).collect();
     // The spec's `beforeEach`: its keys cleared.
     clear_keys(w, &names);
+    // The spellcheck spec's first test: the composer spellchecks while the
+    // setting is unset.
+    let composer = names.contains(&"spellcheckEnabled");
+    if composer {
+        composer_spellcheck(app, w, &format!("store-{n}-composer-a.json"), true);
+    }
 
     // The spec's first test: each row found, unset, set; saved.
     let (_shell, cx, screen) = settings_page(app, w, &store);
@@ -1239,6 +1264,10 @@ fn run_case(app: &mut TestAppContext, w: &World, n: usize, case: &Case) {
         row_shows(&screen, cx, k, k.set.0, Some(&k.set.1));
     }
     close(cx);
+    // Its second test's end: saved `false`, the composer doesn't.
+    if composer {
+        composer_spellcheck(app, w, &format!("store-{n}-composer-b.json"), false);
+    }
 
     // A reload: a new page reads the file, and each row shows the value.
     let (_shell, cx, screen) = settings_page(app, w, &store);

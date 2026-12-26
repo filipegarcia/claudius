@@ -31,9 +31,7 @@ use gpui_kit::{
     Window, div, px,
 };
 
-use crate::card::{
-    self, Button, ButtonKind, OPEN_UPDATER, OPEN_UPDATER_HREF, SUBTITLE, Span, TITLE, Tone,
-};
+use crate::card::{self, Button, OPEN_UPDATER, OPEN_UPDATER_HREF, SUBTITLE, Span, TITLE, Tone};
 use crate::updater::Updater;
 
 /// What the card asks of its host.
@@ -107,6 +105,7 @@ impl UpdaterCard {
 
 /// The palette's colours.
 struct Colors {
+    theme: ThemeName,
     foreground: Rgba,
     panel: Rgba,
     panel_2: Rgba,
@@ -119,6 +118,7 @@ impl Colors {
     fn of(theme: ThemeName) -> Colors {
         let p = Tokens::of(theme).palette;
         Colors {
+            theme,
             foreground: p.foreground,
             panel: p.panel,
             panel_2: p.panel_2,
@@ -129,11 +129,13 @@ impl Colors {
     }
 
     fn tone(&self, tone: Tone) -> Hsla {
+        if let Some(name) = card::tone_step(tone, self.theme) {
+            return step(name, 100.);
+        }
         match tone {
-            Tone::Foreground => hsla(self.foreground),
             Tone::Muted => hsla(self.muted),
             Tone::Accent => hsla(self.accent),
-            Tone::Step(name) => step(name, 100.),
+            _ => hsla(self.foreground),
         }
     }
 }
@@ -218,20 +220,11 @@ fn button(
     theme: ThemeName,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let (border, bg, hover, text) = match b.kind {
-        ButtonKind::Emerald => (
-            step("emerald-500", 40.),
-            step("emerald-500", 15.),
-            step("emerald-500", 25.),
-            step("emerald-100", 100.),
-        ),
-        ButtonKind::Amber => (
-            step("amber-500", 40.),
-            step("amber-500", 15.),
-            step("amber-500", 25.),
-            step("amber-100", 100.),
-        ),
-        ButtonKind::Plain => (
+    let (border, bg, hover, text) = match card::tinted_look(b.kind, theme) {
+        Some([(b, bp), (g, gp), (v, vp), (t, tp)]) => {
+            (step(b, bp), step(g, gp), step(v, vp), step(t, tp))
+        }
+        None => (
             hsla(c.border),
             hsla(c.panel_2),
             hsla(c.panel),

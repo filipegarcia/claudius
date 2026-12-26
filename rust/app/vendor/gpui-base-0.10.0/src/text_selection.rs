@@ -377,6 +377,9 @@ pub struct TextSelectionRun {
     bounds: Bounds<Pixels>,
     /// The boundary a triple-click drag snaps to in this run.
     triple_click: TripleClickSelection,
+    // Claudius U36c2y3a: the run goes on from the run before it, a soft wrap
+    // apart (`with_soft_wrap_before`).
+    soft_wrap_before: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -397,6 +400,7 @@ impl TextSelectionRun {
             layout,
             bounds,
             triple_click: TripleClickSelection::LogicalLine,
+            soft_wrap_before: false,
         }
     }
 
@@ -426,6 +430,16 @@ impl TextSelectionRun {
         end: Bounds<Pixels>,
     ) -> Self {
         self.triple_click = TripleClickSelection::Edges(start, end);
+        self
+    }
+
+    /// Claudius U36c2y3a: marks this run as going on from the run before it
+    /// in the participant's runs, the same line broken across visual rows by
+    /// a soft wrap, with no character between the two texts. A double click
+    /// (or a double-click drag) then takes in a word the wrap broke from
+    /// either part, as a browser does.
+    pub const fn with_soft_wrap_before(mut self) -> Self {
+        self.soft_wrap_before = true;
         self
     }
 
@@ -585,7 +599,9 @@ fn carets_for_multi_click(
     position: Point<Pixels>,
     click_count: usize,
 ) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {
-    let run = runs.iter().find(|run| run.bounds.contains(&position))?;
+    // Claudius U36c2y3a: the run's index, for the runs a soft wrap joins.
+    let index = runs.iter().position(|run| run.bounds.contains(&position))?;
+    let run = &runs[index];
     if run.text.len() != run.layout.len() {
         return None;
     }
@@ -595,7 +611,60 @@ fn carets_for_multi_click(
         Err(nearest) if click_count >= 3 => nearest,
         Err(_) => return None,
     };
-    unit_carets(run, offset, click_count)
+    joined_unit_carets(runs, index, offset, click_count)
+}
+
+/// Claudius U36c2y3a: [`unit_carets`], except that a word a soft wrap broke
+/// across runs (`with_soft_wrap_before`) is taken in whole from either part:
+/// the word is looked up in the joined text of the runs it can reach.
+fn joined_unit_carets(
+    runs: &[TextSelectionRun],
+    index: usize,
+    offset: usize,
+    click_count: usize,
+) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {
+    let run = &runs[index];
+    let joined = run.soft_wrap_before || runs.get(index + 1).is_some_and(|r| r.soft_wrap_before);
+    if click_count != 2 || !joined || offset >= run.text.len() {
+        return unit_carets(run, offset, click_count);
+    }
+    // `word_range_at` looks 128 characters (at most 512 bytes) either way.
+    const REACH: usize = 128 * 4;
+    let laid = |r: &TextSelectionRun| r.text.len() == r.layout.len();
+    let mut first = index;
+    let mut before = 0;
+    while before < REACH && runs[first].soft_wrap_before && first > 0 && laid(&runs[first - 1]) {
+        first -= 1;
+        before += runs[first].text.len();
+    }
+    let mut last = index;
+    let mut after = 0;
+    while after < REACH
+        && runs
+            .get(last + 1)
+            .is_some_and(|r| r.soft_wrap_before && laid(r))
+    {
+        last += 1;
+        after += runs[last].text.len();
+    }
+    let chain = &runs[first..=last];
+    let mut text = String::new();
+    let mut starts = Vec::with_capacity(chain.len());
+    for r in chain {
+        starts.push(text.len());
+        text.push_str(&r.text);
+    }
+    let range = word_range_at(&text, starts[index - first] + offset)?;
+    if range.is_empty() {
+        return None;
+    }
+    let caret = |at: usize, end: bool| {
+        let k = starts.partition_point(|&start| if end { start < at } else { start <= at }) - 1;
+        let r = &chain[k];
+        let position = r.layout.position_for_index(at - starts[k])?;
+        Some(caret_line_box(position, r.layout.line_height()))
+    };
+    Some((caret(range.start, false)?, caret(range.end, true)?))
 }
 
 /// The carets at the two ends of the word (`click_count` 2) or the run's
@@ -2396,7 +2465,9 @@ impl WindowSelectionState {
         }
         let participant = endpoint.participant.as_ref()?.upgrade()?;
         let runs = participant.read(cx).runs.borrow();
-        let run = runs.iter().find(|run| run.bounds.contains(&position))?;
+        // Claudius U36c2y3a: the run's index, for the runs a soft wrap joins.
+        let index = runs.iter().position(|run| run.bounds.contains(&position))?;
+        let run = &runs[index];
         if run.text.len() != run.layout.len() {
             return None;
         }
@@ -2405,7 +2476,7 @@ impl WindowSelectionState {
             .layout
             .index_for_position(position)
             .unwrap_or_else(|closest| closest);
-        let (start, end) = unit_carets(run, offset, click_count)?;
+        let (start, end) = joined_unit_carets(&runs, index, offset, click_count)?;
         let caret = match edge {
             SelectionEdge::Start => start,
             SelectionEdge::End => end,

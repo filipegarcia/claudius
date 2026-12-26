@@ -16,7 +16,8 @@
 import { app, BrowserWindow } from "electron";
 
 const TOPIC_OPEN = "deeplink:open";
-const PROTOCOL = "claudius";
+/** The deep-link scheme; electron-builder.yml `protocols` declares it for the bundle. */
+export const PROTOCOL = "claudius";
 
 type DeepLinkContext = {
   /** Get the active window once one exists. */

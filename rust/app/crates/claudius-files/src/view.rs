@@ -105,7 +105,8 @@ impl Focusable for FilesScreen {
 pub struct RouteInfo {
     /// Whether the route is the Files page.
     pub on_files: bool,
-    /// The active workspace: its id and root path.
+    /// The route's workspace while the list holds it (`routeWorkspace`,
+    /// U21p6b11): its id and root path; `None` once the list drops it.
     pub workspace: Option<(String, String)>,
     /// The workspace list's stamp (U21p6b12): a new one, under the same
     /// workspace, is a new `active` object (any change to any entry swaps
@@ -474,16 +475,18 @@ impl FilesScreen {
         self.sync_route_under(route, info, window, cx);
     }
 
-    /// [`Self::sync_route`] for a route whose workspace (`route`, the
-    /// `[workspaceId]` segment) may not be the active one the page reads,
-    /// `info.workspace` (U21p6b7: the list dropped the route's, which the
-    /// guard keeps). The route keys the page and makes its pathname:
-    /// another id mounts a new page, while the active workspace moving to
-    /// another id under the same route changes the mounted one in place
-    /// ([`FilesPage::set_workspace`]), as React keeps the page and only
-    /// its `wsId` changes. So does a new root of the same workspace
-    /// (U21p6b10: another client moved its `rootPath`), which only changes
-    /// `active` (files/page.tsx:64-65, :110-131): the editor, the search
+    /// [`Self::sync_route`] for a route (`route`, the `[workspaceId]`
+    /// segment) whose workspace the page may not have, `info.workspace`:
+    /// `None` once the list drops the route's (another client deleted it;
+    /// the guard keeps the page, U21p6i6), as the page reads the route's
+    /// entry, never `activeId` (U21p6b11). The route keys the page and
+    /// makes its pathname: another id mounts a new page, while the
+    /// workspace coming or going under the same route changes the mounted
+    /// one in place ([`FilesPage::set_workspace`]: the open file and its
+    /// draft go), as React keeps the page and only its `wsId` changes. So
+    /// does a new root of the same workspace (U21p6b10: another client
+    /// moved its `rootPath`), which only changes `active`
+    /// (files/page.tsx:72, :137-154): the editor, the search
     /// box and the tree column's scroll stay. A new list stamp under the
     /// same workspace (U21p6b12) is a new `active` too: the roots are read
     /// again ([`FilesPage::list_changed`]), and only once when the root

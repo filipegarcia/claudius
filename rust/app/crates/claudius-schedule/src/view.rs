@@ -71,7 +71,7 @@ use claudius_select::{self as select, Answer, PageSelect};
 
 use crate::data::ScheduleData;
 use crate::describe::describe_cron;
-use crate::page::{FieldId, Out, SchedulePage};
+use crate::page::{FieldId, Focus, Out, SchedulePage};
 use crate::types::{self, CRON_PRESETS, Job, LoopItem, Run, RunStatus};
 
 /// What the screen asks its host for.
@@ -205,6 +205,20 @@ impl ScheduleScreen {
     /// confirm, the effort list and the aside's offset start over, and
     /// everything is read again.
     pub fn sync(&mut self, workspace: Option<&str>, theme: ThemeName, cx: &mut Context<Self>) {
+        self.sync_focused(workspace, None, theme, cx);
+    }
+
+    /// [`ScheduleScreen::sync`] on `/schedule?job=&run=` (U15a4): a page
+    /// mounted now opens on `focus` ([`SchedulePage::mount_focused`]). The
+    /// TS reads the query at mount only (the jump is a document load, see
+    /// [`ScheduleScreen::document_loaded`]), so a mounted page ignores it.
+    pub fn sync_focused(
+        &mut self,
+        workspace: Option<&str>,
+        focus: Option<Focus>,
+        theme: ThemeName,
+        cx: &mut Context<Self>,
+    ) {
         if self.theme != theme {
             self.theme = theme;
             cx.notify();
@@ -229,7 +243,7 @@ impl ScheduleScreen {
         self.aside_scroll.set_offset(point(px(0.), px(0.)));
         self.generation += 1;
         let generation = self.generation;
-        let (page, outs) = SchedulePage::mount(self.now());
+        let (page, outs) = SchedulePage::mount_focused(self.now(), focus);
         let clocks = vec![
             // The page's and the detail's 30 s "now" (page.tsx:88, :572).
             self.every(generation, 30_000, cx, |p, now| {
@@ -255,6 +269,17 @@ impl ScheduleScreen {
         self.inputs = None;
         self.run(outs, cx);
         cx.notify();
+    }
+
+    /// The window loads a new document (a finished run's notification,
+    /// `location.assign`; a Back across documents): the page goes, and the
+    /// next [`ScheduleScreen::sync_focused`] on the route mounts a new one,
+    /// with the new URL's focus (U15a4).
+    pub fn document_loaded(&mut self, cx: &mut Context<Self>) {
+        if self.mounted.take().is_some() {
+            self.inputs = None;
+            cx.notify();
+        }
     }
 
     /// A task that calls `f` with the clock every `ms` while this mount
@@ -676,6 +701,8 @@ impl ScheduleScreen {
         };
         let name = line("Daily build status", &f.name, window, cx);
         let cron = line("*/5 * * * *", &f.cron, window, cx);
+        // `spellCheck={false}` (CronEditor.tsx:23).
+        cron.update(cx, |s, cx| s.set_spellcheck(false, cx));
         let cwd = line("(default: server cwd)", &f.cwd, window, cx);
         let model = line("claude-sonnet-4-6", &f.model, window, cx);
         let prompt_value = f.prompt.clone();
@@ -988,6 +1015,17 @@ impl Render for ScheduleScreen {
         self.prompts.get_mut().clear();
         self.ensure_inputs(window, cx);
         self.sync_effort(cx);
+        // The run the page opened on (`?run=`, U15a4) is scrolled into view
+        // once its row shows: the row's `ref` (`scrollIntoView({ block:
+        // "nearest" })`). The runs list's first child is its header.
+        if let Some(ix) = self
+            .mounted
+            .as_mut()
+            .filter(|m| m.page.form.is_none() && m.page.active().is_some())
+            .and_then(|m| m.page.take_scroll_to_run())
+        {
+            scroll::area_handle("schedule-runs-scroll", window, cx).scroll_to_item(ix + 1);
+        }
         let dialog = self
             .page()
             .and_then(|p| p.confirm.as_ref())
@@ -1889,9 +1927,9 @@ impl ScheduleScreen {
                 // bg-blue-500/15 text-blue-200` — blue, distinct from amber
                 // `cancelled` and sky `running`.
                 RunStatus::NeedsInput => (
-                    a(color::oklch_to_srgb(0.707, 0.165, 254.624, 1.0), 50.),
-                    a(color::oklch_to_srgb(0.623, 0.214, 259.815, 1.0), 15.),
-                    h(color::oklch_to_srgb(0.882, 0.059, 254.128, 1.0)),
+                    a(step("blue-400"), 50.),
+                    a(step("blue-500"), 15.),
+                    h(step("blue-200")),
                 ),
                 _ => match r.status.tone() {
                     Some(t) => {

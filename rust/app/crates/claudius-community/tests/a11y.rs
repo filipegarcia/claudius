@@ -1433,9 +1433,18 @@ fn only_overflowing_dm_threads_without_controls_take_tab_and_scroll() {
             ui.press("shift-tab");
             let last = |ui: &mut Ui| ui.cx.debug_bounds("community-dm-x19").unwrap().top();
             let start = last(&mut ui);
+            // Past the keyboard scroll's motion (U22k2d1m13).
+            let glide = |ui: &mut Ui| {
+                ui.cx
+                    .executor()
+                    .advance_clock(claudius_a11y::scroller::GLIDE);
+                ui.settle();
+            };
             ui.press("up");
+            glide(&mut ui);
             assert_eq!(last(&mut ui), start + px(40.));
             ui.press("down");
+            glide(&mut ui);
             assert_eq!(last(&mut ui), start);
         }
     }

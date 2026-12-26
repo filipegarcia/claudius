@@ -6,6 +6,11 @@
 //! - a triple click on a soft-wrapped line of the Git console's output
 //!   selects the whole hard line, not the visual line under it (U36c2y1);
 //! - a double click on a tab's blank span selects the tab;
+//! - in the Git console, a triple click takes in the line's `\n`, the
+//!   output's last line too (U36c2y3), and a double click on a word that
+//!   `break-words` split across visual lines selects the whole word from
+//!   either part (U36c2y3a), as `rust/scripts/git-console-selection.test.mjs`
+//!   records them in headless Chromium;
 //! - a drag's end inside a tab takes it in past the middle of Chromium's tab,
 //!   not of CoreText's 28 px one.
 //!
@@ -346,20 +351,126 @@ fn a_triple_click_on_a_word_broken_across_lines_selects_the_whole_hard_line() {
     stage.clear();
     stage.click(stage.at(1, 5. * SPACE), 3);
     assert_eq!(stage.selected(), format!("{word}\n"));
-    // The next hard line stays its own.
+    // The next hard line stays its own, with its line break: the console's
+    // next entry or prompt follows it (U36c2y3).
     stage.clear();
     stage.click(stage.at(3, SPACE), 3);
-    assert_eq!(stage.selected(), "next");
+    assert_eq!(stage.selected(), "next\n");
 }
 
 #[test]
-fn console_triple_click_includes_internal_but_not_terminal_line_breaks() {
-    let mut stage = Stage::open_with("short\nsecond\nlast\n", Some(120.), true);
-    for (row, expected) in ["short\n", "second\n", "last"].into_iter().enumerate() {
+fn console_triple_click_takes_in_every_line_break_the_last_one_too() {
+    // As the console keeps it: no trailing `\n` (`js_trim_end`).
+    let mut stage = Stage::open_with("short\nsecond\nlast", Some(120.), true);
+    // Chromium's paragraph runs on to the next one's start: the next line,
+    // or after the output's last line, the next entry or the prompt.
+    for (row, expected) in ["short\n", "second\n", "last\n"].into_iter().enumerate() {
         stage.click(stage.at(row, SPACE), 3);
         assert_eq!(stage.selected(), expected);
         stage.clear();
+        // Past the line's end, too.
+        stage.click(stage.at(row, 100.), 3);
+        assert_eq!(stage.selected(), expected);
+        stage.clear();
     }
+    // Held and dragged up, from the last line: the lines and the last break.
+    stage.multi_click_drag(stage.at(2, SPACE), stage.at(1, SPACE), 3);
+    assert_eq!(stage.selected(), "second\nlast\n");
+    // A drag keeps to what it covers: no break at its end, past the last
+    // line's end or below the text.
+    stage.clear();
     stage.drag(stage.at(0, 0.), stage.at(0, 5. * SPACE));
     assert_eq!(stage.selected(), "short");
+    stage.clear();
+    stage.drag(stage.at(2, 0.), stage.at(2, 100.));
+    assert_eq!(stage.selected(), "last");
+    stage.clear();
+    stage.drag(stage.at(1, 0.), stage.at(4, SPACE));
+    assert_eq!(stage.selected(), "second\nlast");
+    // A blank line between two: selected, though the kit's copy drops a
+    // selection of only whitespace (Chromium copies "\n").
+    let mut stage = Stage::open_with("a\n\nb", Some(120.), true);
+    stage.click(stage.at(1, SPACE), 3);
+    assert!(stage.has_selection());
+    assert_eq!(stage.selected(), "");
+    stage.clear();
+    stage.multi_click_drag(stage.at(1, SPACE), stage.at(2, SPACE), 3);
+    assert_eq!(stage.selected(), "\nb\n");
+}
+
+#[test]
+fn console_double_click_selects_a_word_broken_across_visual_lines_whole() {
+    // The console's `break-words`: at 120 px (16 columns) "go " stays on the
+    // first visual line and the 40-letter word breaks over the next three,
+    // its last part followed by " end".
+    let word = "abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+    let mut stage = Stage::open_with(&format!("go {word} end\nnext"), Some(120.), true);
+    // From any of its parts, at either end of a part: the whole word, as
+    // Chromium selects it (U36c2y3a; the kit took the clicked part).
+    for (row, x) in [
+        (1, SPACE / 2.),
+        (1, 15.5 * SPACE),
+        (2, SPACE / 2.),
+        (2, 8. * SPACE),
+        (2, 15.5 * SPACE),
+        (3, SPACE / 2.),
+        (3, 7.5 * SPACE),
+    ] {
+        stage.click(stage.at(row, x), 2);
+        assert_eq!(stage.selected(), word, "row {row}, x {x}");
+        stage.clear();
+    }
+    // The words around it stay their own.
+    stage.click(stage.at(0, SPACE), 2);
+    assert_eq!(stage.selected(), "go");
+    stage.clear();
+    stage.click(stage.at(3, 10. * SPACE), 2);
+    assert_eq!(stage.selected(), "end");
+    stage.clear();
+    stage.click(stage.at(4, SPACE), 2);
+    assert_eq!(stage.selected(), "next");
+    // Held and dragged, the selection grows by whole words from it, and onto
+    // it from another word.
+    stage.clear();
+    stage.double_click_drag(stage.at(2, 4. * SPACE), stage.at(3, 10. * SPACE));
+    assert_eq!(stage.selected(), format!("{word} end"));
+    stage.clear();
+    stage.double_click_drag(stage.at(3, 10. * SPACE), stage.at(2, 4. * SPACE));
+    assert_eq!(stage.selected(), format!("{word} end"));
+    stage.clear();
+    stage.double_click_drag(stage.at(0, SPACE), stage.at(3, 2. * SPACE));
+    assert_eq!(stage.selected(), format!("go {word}"));
+}
+
+#[test]
+fn console_double_click_keeps_tabs_spaces_and_a_soft_wrap_s_words_apart() {
+    // At 120 px (16 columns): "aaaa bbbbbbbbbb " (its trailing space hangs)
+    // and "c\td" are one hard line on two visual lines, broken at a space.
+    let mut stage = Stage::open_with("aaaa bbbbbbbbbb c\td", Some(120.), true);
+    // The words either side of the wrap are not joined.
+    stage.click(stage.at(0, 8. * SPACE), 2);
+    assert_eq!(stage.selected(), "bbbbbbbbbb");
+    stage.clear();
+    stage.click(stage.at(1, SPACE / 2.), 2);
+    assert_eq!(stage.selected(), "c");
+    // A blank selects itself (the kit's copy drops a selection of only
+    // whitespace), and a double-click drag grows from it by words: the
+    // space between two words, the hanging space, the tab.
+    for (from, to, expected) in [
+        (
+            stage.at(0, 4.5 * SPACE),
+            stage.at(0, 8. * SPACE),
+            " bbbbbbbbbb",
+        ),
+        (stage.at(0, 15.5 * SPACE), stage.at(1, SPACE / 2.), " c"),
+        (stage.at(1, 30.), stage.at(1, STOP + SPACE / 2.), "\td"),
+    ] {
+        stage.clear();
+        stage.click(from, 2);
+        assert!(stage.has_selection());
+        assert_eq!(stage.selected(), "");
+        stage.clear();
+        stage.double_click_drag(from, to);
+        assert_eq!(stage.selected(), expected);
+    }
 }

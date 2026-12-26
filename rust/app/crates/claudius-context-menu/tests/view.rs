@@ -1,8 +1,9 @@
 //! The right-click menu in a headless window (`TestAppContext`, CoreText):
 //! a right click on a `TextView` link opens the link menu and a left click
 //! still opens the link; a right press over selected text opens the
-//! selection menu; a right click on an `Input` leaves it to the field's
-//! own menu, whose Cut / Copy / Paste / Select All actions do their job.
+//! selection menu; a right click on an `Input` opens the field's menu
+//! (`field_menu`), whose Cut / Copy / Paste / Select All actions do their
+//! job.
 //! Each item is "picked" by dispatching its action through
 //! `Window::dispatch_action`, as gpui-kit's `NativeMenu` does (the OS menu
 //! itself isn't drawn in a headless window).
@@ -25,6 +26,8 @@ use gpui_kit::component::input::{self, Input, InputState};
 use gpui_kit::component::text::TextView;
 
 const HREF: &str = "https://example.com/docs?a=1&b=\"2\"";
+/// A link whose handler the OS would launch (U18c4: never opened).
+const FILE_HREF: &str = "file:///Applications/Calculator.app";
 const PROSE: &str = "alpha beta gamma delta";
 
 struct Host {
@@ -61,6 +64,16 @@ impl Render for Host {
                     .debug_selector(|| "field".into())
                     .w(px(300.))
                     .child(Input::new(&self.field)),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "file-link".into())
+                    .w(px(400.))
+                    .child(
+                        TextView::markdown("file-link-md", format!("[calculator]({FILE_HREF})"))
+                            .selectable(true)
+                            .on_link_click(on_link_click),
+                    ),
             )
     }
 }
@@ -253,6 +266,30 @@ fn open_link_uses_the_opener_a_left_click_uses() {
 }
 
 #[test]
+fn a_link_in_a_scheme_the_os_would_launch_is_never_opened() {
+    // U18c4: the left click refuses it...
+    let mut ui = open();
+    let at = ui.on_text("file-link");
+    ui.cx.simulate_click(at, Modifiers::none());
+    ui.settle();
+    assert_eq!(ui.opened(), None);
+    // ...the menu offers only "Copy Link Address"...
+    ui.right_click(at);
+    let shown = ui.shown().expect("the link menu");
+    assert_eq!(labels(&shown.entries), ["Copy Link Address"]);
+    ui.pick("Copy Link Address");
+    assert_eq!(ui.clipboard().as_deref(), Some(FILE_HREF));
+    // ...and the opener refuses it however it is reached.
+    ui.dispatch(Command::OpenExternal(FILE_HREF.to_owned()));
+    ui.dispatch(Command::OpenExternal("  javascript:alert(1)".to_owned()));
+    ui.dispatch(Command::OpenExternal("vscode://file/tmp/a.rs".to_owned()));
+    assert_eq!(ui.opened(), None);
+    // An allowed one still goes out.
+    ui.dispatch(Command::OpenExternal("mailto:a@b.test".to_owned()));
+    assert_eq!(ui.opened().as_deref(), Some("mailto:a@b.test"));
+}
+
+#[test]
 fn a_right_click_without_a_selection_or_a_link_shows_nothing() {
     let mut ui = open();
     let at = ui.on_text("prose");
@@ -308,13 +345,18 @@ fn a_right_press_over_selected_text_opens_the_selection_menu() {
 }
 
 #[test]
-fn a_right_click_on_a_field_leaves_it_to_the_field_s_own_menu() {
+fn a_right_click_on_a_field_opens_the_field_menu() {
     let mut ui = open();
     let at = ui.on_text("field");
     ui.right_click(at);
-    // gpui-kit's Input pops up its native Cut / Copy / Paste / Select All
-    // menu itself; the selection hook doesn't add a second one.
-    assert_eq!(ui.shown(), None);
+    // The field's own menu (`field_menu`, in place of gpui-kit's built-in
+    // one), which the selection hook doesn't follow with a second.
+    let shown = ui.shown().expect("the field menu");
+    assert_eq!(shown.position, at);
+    assert_eq!(
+        labels(&shown.entries),
+        ["Cut", "Copy", "Paste", "Select All"]
+    );
 }
 
 #[test]

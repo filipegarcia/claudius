@@ -82,6 +82,23 @@ impl ThemeName {
         )
     }
 
+    /// Whether globals.css's `light-theme:` variant applies: its
+    /// `@custom-variant light-theme` names these three palettes, the ones
+    /// [`is_dark`](Self::is_dark) leaves out.
+    pub fn is_light(self) -> bool {
+        matches!(
+            self,
+            ThemeName::Light | ThemeName::Paper | ThemeName::TuiLight
+        )
+    }
+
+    /// A `base light-theme:light` class pair, as a tinted panel writes its
+    /// text (`text-red-100 light-theme:text-red-800`): `light` on the light
+    /// themes, else `base`.
+    pub fn light_theme<T>(self, base: T, light: T) -> T {
+        if self.is_light() { light } else { base }
+    }
+
     /// The palette's CSS source text.
     pub fn source(self) -> &'static PaletteSource {
         match self {

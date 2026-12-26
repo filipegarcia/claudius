@@ -920,5 +920,10 @@ fn the_run_pane_takes_tab_and_scrolls_only_when_it_overflows() {
     let top = |ui: &mut Ui| ui.cx.debug_bounds("schedule-transcript-pre").unwrap().top();
     let before = top(&mut ui);
     ui.press("down");
+    // Past the keyboard scroll's motion (U22k2d1m13).
+    ui.cx
+        .executor()
+        .advance_clock(claudius_a11y::scroller::GLIDE);
+    ui.settle();
     assert!(top(&mut ui) < before);
 }

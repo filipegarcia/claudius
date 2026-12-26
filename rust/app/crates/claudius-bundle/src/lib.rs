@@ -11,6 +11,7 @@ pub mod cli;
 pub mod manifest;
 pub mod plist;
 pub mod sign;
+pub mod update_signature;
 
 pub use archive::{
     ArchiveConfig, DEFAULT_ARCHIVE_PREFIX, DITTO_BIN, DittoCommand, MacArch, archive_filename,
@@ -32,4 +33,8 @@ pub use sign::{
     ENTITLEMENTS_NATIVE_PLIST, ENV_APPLE_DEVELOPER_ID, ENV_CSC_NAME, EntitlementsKind,
     HelperTarget, SignConfig, SignPlan, SigningIdentity, build_sign_plan, entitlements_cli_plist,
     entitlements_native_plist, write_entitlements_plists,
+};
+pub use update_signature::{
+    SIGNING_KEY_ENV, public_key_base64, sign_bytes, sign_manifest_entry, sign_update,
+    signing_key_from_base64, signing_key_from_env,
 };

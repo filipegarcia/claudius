@@ -1216,6 +1216,7 @@ dependencies = [
  "base64 0.22.1",
  "claudius-core",
  "claudius-self-update",
+ "ring",
  "serde_json",
  "sha2 0.11.0",
  "tempfile",
@@ -1330,6 +1331,7 @@ dependencies = [
  "gpui-pre-apple",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "url",
 ]
 
 [[package]]
@@ -1842,6 +1844,7 @@ dependencies = [
  "claudius-core",
  "regex",
  "reqwest",
+ "ring",
  "rustix",
  "rustls",
  "semver",
@@ -1927,6 +1930,7 @@ dependencies = [
  "claudius-agent",
  "claudius-chat",
  "claudius-client",
+ "claudius-context-menu",
  "claudius-core",
  "claudius-gpui-theme",
  "claudius-theme",
@@ -1979,15 +1983,21 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "claudius-a11y",
+ "claudius-context-menu",
  "claudius-core",
  "claudius-gpui-theme",
+ "claudius-overlays",
+ "claudius-release-notes",
  "claudius-self-update",
  "claudius-theme",
+ "claudius-transport",
  "futures",
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-apple",
  "image",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

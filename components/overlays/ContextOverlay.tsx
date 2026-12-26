@@ -196,7 +196,7 @@ export function ContextOverlay({ sessionId, onClose }: Props) {
           {isContextWindowExceeded(data.percentage) && (
             <div
               data-testid="context-overlay-exceeded"
-              className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-[12px] text-red-100"
+              className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-[12px] text-red-100 light-theme:text-red-800"
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
               <span>

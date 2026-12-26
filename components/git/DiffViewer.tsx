@@ -134,9 +134,9 @@ export function DiffViewer({ diff, binary, loading, error }: Props) {
 function rowClass(l: Line): string {
   switch (l.kind) {
     case "add":
-      return cn("bg-emerald-500/10 text-emerald-100");
+      return cn("bg-emerald-500/10 text-emerald-100 light-theme:text-emerald-800");
     case "del":
-      return cn("bg-red-500/10 text-red-100");
+      return cn("bg-red-500/10 text-red-100 light-theme:text-red-800");
     case "hunk":
       return "bg-[var(--panel-2)]/60 text-[var(--muted)]";
     case "meta":

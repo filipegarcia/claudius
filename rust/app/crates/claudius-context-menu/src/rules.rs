@@ -86,7 +86,7 @@ pub enum Command {
     ReplaceMisspelling(String),
     /// `cb.addToDictionary(word)`.
     AddToDictionary(String),
-    /// `cb.openExternal(url)`: the link opener.
+    /// `cb.openExternal(url)`: the link opener ([`crate::links::open_external`]).
     OpenExternal(String),
     /// `cb.copyText(text)`: the text to the clipboard.
     CopyText(String),
@@ -190,12 +190,17 @@ pub fn build(target: &Target, host: Host) -> Vec<Entry> {
         items.push(Entry::Separator);
     }
 
-    // ── Link items (link target trumps selection), `:160-170`.
+    // ── Link items (link target trumps selection), `:160-170`. "Open Link
+    // in Browser" only for a link the opener takes (U18c4:
+    // `isSafeExternalUrl`, http / https / mailto); any other keeps "Copy
+    // Link Address" alone.
     if is_link {
-        items.push(Entry::item(
-            "Open Link in Browser",
-            Command::OpenExternal(target.link_url.clone()),
-        ));
+        if crate::links::safe_external_url(&target.link_url) {
+            items.push(Entry::item(
+                "Open Link in Browser",
+                Command::OpenExternal(target.link_url.clone()),
+            ));
+        }
         items.push(Entry::item(
             "Copy Link Address",
             Command::CopyText(target.link_url.clone()),

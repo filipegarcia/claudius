@@ -43,7 +43,7 @@ use claudius_client::effect::{Action, Effect};
 use claudius_client::event::JsObject;
 use claudius_client::queue::FeedbackInput;
 use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
-use claudius_gpui_theme::{density, fonts};
+use claudius_gpui_theme::{ThemeName, density, fonts};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{Easing, ReducedMotion, TestTextExt as _, Transition, TransitionState};
 use gpui_kit::component::Sizable as _;
@@ -2554,6 +2554,16 @@ pub(crate) fn long_context_credits_el(
     )
 }
 
+/// `AuthFailedPanel`'s text colours in `theme`: the panel's (`text-red-100
+/// light-theme:text-red-800`) and its "Open accounts" link's, which inherits
+/// it on the dark themes and takes `light-theme:text-red-900` (the 800 step
+/// is under 4.5:1 on its hovered `bg-red-500/30`; U12j1).
+pub(crate) fn auth_failed_text(theme: ThemeName) -> (Hsla, Hsla) {
+    let text = Colors::step(theme.light_theme("red-100", "red-800"));
+    let link = theme.light_theme(text, Colors::step("red-900"));
+    (text, link)
+}
+
 /// 8. `AuthFailedPanel` (`ChatSurface.tsx:2627`).
 pub(crate) fn auth_failed_el(
     this: &Shell,
@@ -2564,6 +2574,7 @@ pub(crate) fn auth_failed_el(
         auth_failed_view(s.auth_failed_nudge.as_ref())
     })??;
     let c = Colors::of(this.theme);
+    let (text, link_text) = auth_failed_text(this.theme);
     let col = chat_col(this);
     let copy_el = if view.oauth_revoked {
         div()
@@ -2588,7 +2599,7 @@ pub(crate) fn auth_failed_el(
             .px(px(16.))
             .py(px(6.))
             .text_size(px(12.))
-            .text_color(Colors::step("red-100"))
+            .text_color(text)
             .child(
                 div()
                     .mx_auto()
@@ -2612,6 +2623,7 @@ pub(crate) fn auth_failed_el(
                             .px(px(8.))
                             .py(px(2.))
                             .text_size(px(11.))
+                            .text_color(link_text)
                             .font_weight(FontWeight::MEDIUM)
                             .hover(|d| d.bg(step_alpha("red-500", 0.3)))
                             .cursor_pointer()
@@ -3029,6 +3041,54 @@ mod tests {
         let p = todos_auto_cleared(&json!({"id": 4, "reason": "stale", "count": 3})).unwrap();
         assert_eq!(p.headline(), "Cleared 3 stale to-dos (24h idle)");
         assert!(todos_auto_cleared(&Value::Null).is_none());
+    }
+
+    /// U12j1: AuthFailedPanel's text is red-800 on the light themes
+    /// (`text-red-100 light-theme:text-red-800`, AuthFailedPanel.tsx:44),
+    /// and its "Open accounts" link red-900 (`light-theme:text-red-900`: the
+    /// 800 step is 4.44:1 on its hovered `bg-red-500/30` on paper); the dark
+    /// themes keep red-100 for both, the link inheriting it.
+    #[test]
+    fn auth_failed_text_takes_its_light_theme_steps() {
+        use claudius_theme::color::{contrast, over, with_opacity};
+        use claudius_theme::{Theme as Tokens, tailwind};
+        let path = format!(
+            "{}/../../../../components/chat/AuthFailedPanel.tsx",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let tsx = std::fs::read_to_string(&path).expect("AuthFailedPanel.tsx");
+        assert!(tsx.contains(
+            "\"border-y border-red-500/40 bg-red-500/10 px-4 py-1.5 text-xs text-red-100 light-theme:text-red-800\""
+        ));
+        assert!(tsx.contains(
+            "bg-red-500/20 px-2 py-0.5 text-[11px] font-medium hover:bg-red-500/30 light-theme:text-red-900\""
+        ));
+        let rgba = |n: &str| tailwind::color(n).expect("a ported step");
+        let red = rgba("red-500");
+        for theme in ThemeName::ALL {
+            let (text, link) = auth_failed_text(theme);
+            let (t, l) = theme.light_theme(("red-100", "red-100"), ("red-800", "red-900"));
+            assert_eq!(
+                (text, link),
+                (Colors::step(t), Colors::step(l)),
+                "{theme:?}"
+            );
+            let page = Tokens::of(theme).palette.background;
+            let panel = over(with_opacity(red, 10.), page);
+            let worst = [
+                contrast(rgba(t), panel),
+                contrast(rgba(l), over(with_opacity(red, 20.), panel)),
+                contrast(rgba(l), over(with_opacity(red, 30.), panel)),
+            ]
+            .into_iter()
+            .fold(f64::INFINITY, f64::min);
+            assert!(worst >= 4.5, "{theme:?}: {worst:.2}");
+        }
+        // Why the link takes the 900 step: the 800 one, hovered, on paper.
+        let page = Tokens::of(ThemeName::Paper).palette.background;
+        let hovered = over(with_opacity(red, 30.), over(with_opacity(red, 10.), page));
+        let c800 = contrast(rgba("red-800"), hovered);
+        assert!(c800 < 4.5, "{c800:.2}");
     }
 
     #[test]

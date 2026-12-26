@@ -572,6 +572,7 @@ mod shots {
         view.set_chat_size(
             claudius_theme::chat::ChatSize {
                 col_rem: None,
+                col_full: false,
                 text_px: Some(20.),
             },
             cx,

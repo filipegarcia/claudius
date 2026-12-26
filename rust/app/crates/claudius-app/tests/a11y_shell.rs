@@ -229,11 +229,16 @@ fn the_helpers_name_tabs_as_the_ts_labels_them() {
         active: false,
     };
     assert_eq!(t("Port the shell").a11y_name(), "Port the shell");
+    assert_eq!(t("Port the shell").strip_a11y_name(), "Port the shell");
+    // U40a: the split pane's tab, in the strip, after its indicator's
+    // `aria-label` (Chromium 147 names the TS select button "In split view
+    // Second pane"); its label elsewhere (pane header, close, menu row).
     let split = TabView {
         split: true,
         ..t("Second pane")
     };
     assert_eq!(split.a11y_name(), "Second pane");
+    assert_eq!(split.strip_a11y_name(), "In split view Second pane");
     // `t.id.slice(0, 8)` while it has no label.
     assert_eq!(t("").a11y_name(), "01234567");
     assert_eq!(
@@ -447,6 +452,47 @@ fn the_tab_strip_is_a_tab_list_with_the_active_tab_selected() {
     assert_eq!(region(&shell, cx), "other");
     assert_eq!(node(cx, &format!("tab-{NEEDS}")).selected(), Some(true));
     assert_eq!(node(cx, &format!("tab-{RUNNING}")).selected(), Some(false));
+}
+
+/// U40a. The tab shown in the split pane keeps its tab role, selection
+/// and chord, and is named as Chromium names the TS select button: the
+/// split indicator's `aria-label`, then the label. Its close button and
+/// the pane's header name it by its label.
+#[test]
+fn the_split_pane_s_tab_is_named_by_its_indicator_then_its_label() {
+    let mut app = app();
+    let (shell, mut cx) = open(&mut app, 1440., false);
+    let cx = &mut cx;
+    let label = "Fix flaky e2e: session tabs";
+    control(&node(cx, &format!("tab-{NEEDS}")), Role::Tab, label);
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.open_in_split(NEEDS, cx)));
+    settle(cx);
+    assert_eq!(
+        cx.read(|cx| shell.read(cx).split_session_id()).as_deref(),
+        Some(NEEDS)
+    );
+    let n = node(cx, &format!("tab-{NEEDS}"));
+    control(&n, Role::Tab, &format!("In split view {label}"));
+    assert_eq!(
+        n.selected(),
+        Some(false),
+        "the primary pane's tab is selected"
+    );
+    assert_eq!(n.keyboard_shortcut(), Some("⌘⇧3"));
+    assert_eq!(n.description(), Some("needs_input"));
+    assert!(cx.debug_bounds("tab-split-indicator-2").is_some());
+    let close = node(cx, &format!("tab-close-{NEEDS}"));
+    control(&close, Role::Button, &format!("Close tab {label}"));
+    // The other tabs keep their labels.
+    control(
+        &node(cx, &format!("tab-{RUNNING}")),
+        Role::Tab,
+        "Port the app shell to GPUI",
+    );
+    // Closing the split view names it by its label again.
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.toggle_split(cx)));
+    settle(cx);
+    control(&node(cx, &format!("tab-{NEEDS}")), Role::Tab, label);
 }
 
 #[test]

@@ -60,17 +60,23 @@
 //! that sticks to its bottom) hears of a reveal through
 //! [`crate::A11yExtra::on_focus_scroll`], and what it then does with its
 //! handle wins: the toolkit only writes the offset once, on the key.
+//!
+//! Each area also keeps what [`crate::scroller`]'s keys need across frames
+//! (`AreaState`): the motion of a keyboard scroll in it (U22k2d1m13; a
+//! reveal or any other write to the handle ends it), and, as the last area
+//! a mouse press was in, where the keys nothing takes go (U22k2d1m11).
 
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    KeyUpEvent, LayoutId, Overflow, Pixels, Point, ScrollHandle, StatefulInteractiveElement,
-    Window, point, px,
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
+    InteractiveElement, IntoElement, KeyUpEvent, LayoutId, Overflow, Pixels, Point, ScrollHandle,
+    StatefulInteractiveElement, Window, point, px,
 };
 
 use crate::extra::A11yExtra;
+use crate::scroller::{self, Glide};
 
 /// What [`crate::A11yExtra::on_focus_scroll`]'s listener gets.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,7 +101,65 @@ pub(crate) struct Area {
     axes: Axes,
     top_inset: Pixels,
     listener: Option<Listener>,
+    /// Its keyboard scrolling in progress ([`crate::scroller`], U22k2d1m13).
+    glide: Rc<Glide>,
     parent: Option<Rc<Area>>,
+}
+
+/// What a scroll area (a [`FocusScroll`] area or a keyboard scroller)
+/// keeps from frame to frame, in its element's state: its keyboard
+/// scrolling in progress and the area its last frame painted, for the keys
+/// a click inside it sends there (U22k2d1m11, [`crate::scroller`]). It
+/// lives as long as frames draw the element.
+#[derive(Default)]
+pub(crate) struct AreaState {
+    glide: Rc<Glide>,
+    current: RefCell<Option<Rc<Area>>>,
+}
+
+impl AreaState {
+    /// The state of the element `id`, made on its first frame; a fresh one
+    /// for an element with no id.
+    pub(crate) fn of(id: Option<&GlobalElementId>, window: &mut Window) -> Rc<AreaState> {
+        let Some(id) = id else {
+            return Rc::default();
+        };
+        window.with_element_state(id, |state: Option<Rc<AreaState>>, _| {
+            let state = state.unwrap_or_default();
+            (state.clone(), state)
+        })
+    }
+
+    pub(crate) fn glide(&self) -> &Rc<Glide> {
+        &self.glide
+    }
+
+    /// The area this frame painted: [`enter`]'s.
+    pub(crate) fn painted(&self, area: Option<Rc<Area>>) {
+        *self.current.borrow_mut() = area;
+    }
+
+    /// The area the last frame painted.
+    pub(crate) fn area(&self) -> Option<Rc<Area>> {
+        self.current.borrow().clone()
+    }
+}
+
+/// Where a scroll area's mouse-down listener, made with the element, finds
+/// the area's [`AreaState`] once the element is drawn.
+pub(crate) type PressSlot = Rc<RefCell<Weak<AreaState>>>;
+
+/// Makes a press inside `element` (any button, in the capture phase, so the
+/// innermost area wins) the place the keys go while nothing takes them
+/// (U22k2d1m11).
+pub(crate) fn on_press<E: InteractiveElement>(element: E, slot: &PressSlot) -> E {
+    let slot = slot.clone();
+    element.capture_any_mouse_down(move |_, window, cx| {
+        let state = slot.borrow().upgrade();
+        if let Some(state) = state {
+            scroller::pressed(&state, window, cx);
+        }
+    })
 }
 
 /// Who Tab's release reached last on its way in.
@@ -125,6 +189,10 @@ impl Area {
         self.axes
     }
 
+    pub(crate) fn glide(&self) -> &Glide {
+        &self.glide
+    }
+
     /// The area around this one.
     pub(crate) fn parent(&self) -> Option<&Rc<Area>> {
         self.parent.as_ref()
@@ -147,6 +215,7 @@ pub(crate) fn enter(
     axes: Axes,
     top_inset: Pixels,
     listener: Option<&Listener>,
+    glide: &Rc<Glide>,
 ) -> Entered {
     CURRENT.with(|c| {
         let mut c = c.borrow_mut();
@@ -156,6 +225,7 @@ pub(crate) fn enter(
             axes,
             top_inset,
             listener: listener.cloned(),
+            glide: glide.clone(),
             parent: parent.clone(),
         }));
         Entered(parent)
@@ -308,7 +378,8 @@ pub trait FocusScroll: StatefulInteractiveElement + Element + Sized {
                 .restrict_scroll_to_axis
                 .get_or_insert(true);
         }
-        A11yExtra::new(self.track_scroll(handle)).scroll_area(handle, axes)
+        let press = PressSlot::default();
+        A11yExtra::new(on_press(self.track_scroll(handle), &press)).scroll_area(handle, axes, press)
     }
 }
 

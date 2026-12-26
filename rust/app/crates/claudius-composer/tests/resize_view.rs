@@ -721,6 +721,7 @@ fn a_pin_holds_across_the_chat_size_and_bash_mode() {
                 v.set_chat_size(
                     ChatSize {
                         col_rem: None,
+                        col_full: false,
                         text_px,
                     },
                     cx,

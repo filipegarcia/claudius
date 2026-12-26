@@ -14,6 +14,9 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
+# `sign-update` (U19g): the Ed25519 signature over a release zip (already in
+# the tree through rustls).
+ring = "0.17"
 serde_json.workspace = true
 sha2 = "0.11"
 

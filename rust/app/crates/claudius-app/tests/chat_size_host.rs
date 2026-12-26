@@ -148,7 +148,11 @@ fn aligned(cx: &mut VisualTestContext) -> Pixels {
 }
 
 fn size_of(col_rem: Option<f64>, text_px: Option<f64>) -> ChatSize {
-    ChatSize { col_rem, text_px }
+    ChatSize {
+        col_rem,
+        col_full: false,
+        text_px,
+    }
 }
 
 #[test]

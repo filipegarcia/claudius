@@ -336,7 +336,7 @@ function DoneView({
         <div className="flex items-start gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
           <div className="text-[12px]">
-            <div className="font-medium text-emerald-200">Settings restored.</div>
+            <div className="font-medium text-emerald-200 light-theme:text-emerald-800">Settings restored.</div>
             <div className="mt-0.5 text-[var(--muted)]">
               {counts.created} created · {counts.updated} updated · {counts.healed} healed ·{" "}
               {counts.renamed} renamed · {counts.skipped} skipped
@@ -372,7 +372,7 @@ function ErrorView({
         <div className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 p-3">
           <X className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
           <div className="text-[12px]">
-            <div className="font-medium text-red-200">{progress.error}</div>
+            <div className="font-medium text-red-200 light-theme:text-red-800">{progress.error}</div>
             <div className="mt-0.5 text-[var(--muted)]">
               Any successful steps before the failure are still applied.
             </div>

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   customizationIdFromPathname,
   pathSegment,
+  routeWorkspace,
   workspaceIdFromPathname,
 } from "@/lib/shared/route-params";
 
@@ -67,5 +68,33 @@ describe("customizationIdFromPathname", () => {
     expect(customizationIdFromPathname("/customize/settings")).toBeNull();
     expect(customizationIdFromPathname("/wks_0123456789ab")).toBeNull();
     expect(customizationIdFromPathname(undefined)).toBeNull();
+  });
+});
+
+/**
+ * U21p6b11 / U21p6b8 — the workspace pages (Files, Workspace, Git) act on the
+ * route's workspace, never the store's `activeId`: once another client
+ * deletes it, the list no longer holds the route's id and the page has no
+ * workspace ("No active workspace."), whichever one is active.
+ */
+describe("routeWorkspace", () => {
+  const x = { id: "wks_0123456789ab", name: "X" };
+  const y = { id: "wks_ba9876543210", name: "Y" };
+
+  test("the list's entry for the route's id, on any page of it", () => {
+    expect(routeWorkspace([x, y], "/wks_0123456789ab/files")).toBe(x);
+    expect(routeWorkspace([x, y], "/wks_ba9876543210/workspace")).toBe(y);
+    expect(routeWorkspace([y, x], "/wks_0123456789ab")).toBe(x);
+  });
+
+  test("null once the list drops the route's id, not another workspace", () => {
+    expect(routeWorkspace([y], "/wks_0123456789ab/files")).toBeNull();
+    expect(routeWorkspace([], "/wks_0123456789ab/git")).toBeNull();
+  });
+
+  test("null with no route id", () => {
+    expect(routeWorkspace([x, y], "/")).toBeNull();
+    expect(routeWorkspace([x, y], null)).toBeNull();
+    expect(routeWorkspace([x, y], undefined)).toBeNull();
   });
 });

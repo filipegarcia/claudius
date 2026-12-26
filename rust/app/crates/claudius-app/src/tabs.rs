@@ -414,7 +414,26 @@ impl TabView {
             self.label.clone()
         }
     }
+
+    /// The tab's accessible name in the strip (U40a): [`Self::a11y_name`],
+    /// after "In split view" on the split pane's tab. Chromium names the
+    /// select button from its content, and the split indicator before the
+    /// label is a `Columns2` icon with that `aria-label` (lucide-react
+    /// leaves it in the tree, SessionTabs.tsx:1420-1426): Chromium 147
+    /// reads "In split view Second pane". The pane header, the close
+    /// button and the hidden-tabs menu row name the tab by its label.
+    pub fn strip_a11y_name(&self) -> String {
+        if self.split {
+            format!("{SPLIT_TAB_NOTE} {}", self.a11y_name())
+        } else {
+            self.a11y_name()
+        }
+    }
 }
+
+/// The split pane's tab's note: its indicator's `aria-label`, and a line
+/// of its tooltip (`t.split ? "\nIn split view" : ""`, SessionTabs.tsx).
+pub const SPLIT_TAB_NOTE: &str = "In split view";
 
 /// What a tab says after its name: its status (the `title`'s second line,
 /// SessionTabs.tsx:782), and its unread count (the badge's `aria-label`,

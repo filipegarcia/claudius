@@ -136,7 +136,7 @@ impl Ui {
 
     fn keys(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
-        self.settle();
+        self.glide();
     }
 
     /// A key's press and release (GPUI clicks on the release).
@@ -148,6 +148,12 @@ impl Ui {
             prefer_character_input: false,
         });
         self.cx.simulate_event(KeyUpEvent { keystroke });
+        self.glide();
+    }
+
+    /// Settles after a key, past a keyboard scroller's motion (U22k2d1m13).
+    fn glide(&mut self) {
+        self.cx.executor().advance_clock(scroller::GLIDE);
         self.settle();
     }
 
@@ -1313,8 +1319,11 @@ fn u50a_conflict_banner_and_config_dir_notices_are_accessible() {
     ui.disabled_button("claudemd-save", "Save");
 }
 
-/// U22k2d1m11. Compare visible motion with keyboard-click-scroll.test.mjs.
-/// Chromium and GPUI can route the same keys with different focus owners.
+/// U22k2d1m11, as `rust/scripts/keyboard-click-scroll.test.mjs` measures
+/// it in Chromium: a click on a segment leaves it unfocused (the page's
+/// root, the body's stand-in, holds the focus) and ArrowRight scrolls the
+/// segment last clicked; Shift-Tab then reaches the segment clicked, and
+/// again the one before it, whose own keys scroll it.
 #[test]
 fn right_arrow_follows_clicks_between_resolved_segments_then_shift_tab() {
     let mut app = app();
@@ -1336,13 +1345,25 @@ fn right_arrow_follows_clicks_between_resolved_segments_then_shift_tab() {
         ]
     };
     assert_eq!(offsets(&mut ui), [12., 12.]);
+    // Which segment holds the focus: a keyboard scroller is named (by its
+    // contents) only then (U22k2d1m10).
+    let at = |ui: &mut Ui| {
+        [user, project]
+            .into_iter()
+            .find(|id| ui.find(id).name().is_some())
+    };
     ui.click(user);
+    assert_eq!(at(&mut ui), None);
     ui.press("right");
     assert_eq!(offsets(&mut ui), [-28., 12.]);
     ui.click(project);
+    assert_eq!(at(&mut ui), None);
     ui.press("right");
     assert_eq!(offsets(&mut ui), [-28., -28.]);
     ui.keys("shift-tab");
+    assert_eq!(at(&mut ui), Some(project));
+    ui.keys("shift-tab");
+    assert_eq!(at(&mut ui), Some(user));
     ui.press("right");
     assert_eq!(offsets(&mut ui), [-68., -28.]);
 }

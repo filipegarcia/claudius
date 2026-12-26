@@ -8,6 +8,7 @@
 
 use std::rc::Rc;
 
+use claudius_gpui_theme::ThemeName;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_settings::import::{
     ImportDecision, ImportPause, ImportProgress, ImportWorkspace, counts_line, log_line,
@@ -916,6 +917,17 @@ fn log_list(log: &[claudius_settings::import::ImportLogEntry], c: &Colors) -> Di
         .child(list)
 }
 
+/// The done box's "Settings restored." and the error box's message:
+/// `text-emerald-200` / `text-red-200` with their `light-theme:` 800 steps
+/// (ImportHealDialog.tsx:339, :375; U22j1b).
+pub(crate) fn result_text(ok: bool, theme: ThemeName) -> Hsla {
+    Colors::step(if ok {
+        theme.light_theme("emerald-200", "emerald-800")
+    } else {
+        theme.light_theme("red-200", "red-800")
+    })
+}
+
 /// `DoneView`: the counts, the audit trail, Close.
 fn done_body(
     log: &[claudius_settings::import::ImportLogEntry],
@@ -942,7 +954,7 @@ fn done_body(
                     .child(
                         div()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(Colors::step("emerald-200"))
+                            .text_color(result_text(true, c.theme))
                             .child("Settings restored."),
                     )
                     .child(
@@ -1000,7 +1012,7 @@ fn error_body(
                         div()
                             .debug_selector(|| "import-error-text".into())
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(Colors::step("red-200"))
+                            .text_color(result_text(false, c.theme))
                             .child(SharedString::from(error.to_owned())),
                     )
                     .child(
@@ -1027,4 +1039,44 @@ fn error_body(
                     .a11y(),
             ),
     )
+}
+
+#[cfg(test)]
+mod result_text_tests {
+    use super::*;
+    use claudius_theme::color::{contrast, over, with_opacity};
+    use claudius_theme::{Theme as Tokens, tailwind};
+
+    /// U22j1b: "Settings restored." and the error take their hue's 800 step
+    /// on the light themes, as the TSX's `light-theme:` classes, 5.7:1 or
+    /// more on the box's `/10` tint over the dialog's `--panel`; the dark
+    /// themes keep the 200 steps.
+    #[test]
+    fn the_result_text_takes_its_light_theme_step() {
+        let path = format!(
+            "{}/../../../../components/settings/ImportHealDialog.tsx",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let tsx = std::fs::read_to_string(&path).expect("ImportHealDialog.tsx");
+        for line in [
+            "<div className=\"font-medium text-emerald-200 light-theme:text-emerald-800\">Settings restored.</div>",
+            "<div className=\"font-medium text-red-200 light-theme:text-red-800\">{progress.error}</div>",
+        ] {
+            assert!(tsx.contains(line), "{line}");
+        }
+        let rgba = |n: &str| tailwind::color(n).expect("a ported step");
+        for theme in ThemeName::ALL {
+            let panel = Tokens::of(theme).palette.panel;
+            for (ok, hue, base, light) in [
+                (true, "emerald-500", "emerald-200", "emerald-800"),
+                (false, "red-500", "red-200", "red-800"),
+            ] {
+                let want = theme.light_theme(base, light);
+                assert_eq!(result_text(ok, theme), Colors::step(want), "{theme:?}");
+                let ratio = contrast(rgba(want), over(with_opacity(rgba(hue), 10.), panel));
+                let bar = if theme.is_light() { 5.7 } else { 7.0 };
+                assert!(ratio >= bar, "{theme:?} {want}: {ratio:.2}");
+            }
+        }
+    }
 }

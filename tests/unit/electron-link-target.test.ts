@@ -20,6 +20,7 @@ import {
   isHttpUrl,
   isInternalAppUrl,
   isLocalhostHttpUrl,
+  isSafeExternalUrl,
   registerLinkTargetHandlers,
   resolveLinkAction,
   TOPIC_SET,
@@ -217,6 +218,74 @@ describe("URL classifiers", () => {
     expect(isHttpUrl("file:///etc/passwd")).toBe(false);
     expect(isHttpUrl("mailto:x@example.com")).toBe(false);
     expect(isHttpUrl("claudius://x")).toBe(false);
+  });
+});
+
+describe("isSafeExternalUrl (U18c4: what a link may hand to the OS)", () => {
+  test("http, https and mailto are allowed", () => {
+    for (const url of [
+      "http://example.com",
+      "https://example.com/docs?a=1#frag",
+      "mailto:someone@example.com",
+      "mailto:",
+      "http://localhost:3000/",
+    ]) {
+      expect(isSafeExternalUrl(url), url).toBe(true);
+    }
+  });
+
+  test("upper- and mixed-case schemes are the same schemes", () => {
+    expect(isSafeExternalUrl("HTTPS://EXAMPLE.COM/")).toBe(true);
+    expect(isSafeExternalUrl("HtTp://example.com")).toBe(true);
+    expect(isSafeExternalUrl("MAILTO:a@b.test")).toBe(true);
+    expect(isSafeExternalUrl("FILE:///etc/passwd")).toBe(false);
+    expect(isSafeExternalUrl("JaVaScRiPt:alert(1)")).toBe(false);
+    expect(isSafeExternalUrl("VSCODE://file/tmp/a.ts")).toBe(false);
+  });
+
+  test("leading whitespace and embedded tabs can't hide the scheme", () => {
+    // WHATWG parsing strips leading/trailing C0 controls and spaces, and
+    // tabs / newlines anywhere, before reading the scheme.
+    expect(isSafeExternalUrl("  https://example.com")).toBe(true);
+    expect(isSafeExternalUrl("\n\thttps://example.com")).toBe(true);
+    expect(isSafeExternalUrl("  javascript:alert(1)")).toBe(false);
+    expect(isSafeExternalUrl("\u0001javascript:alert(1)")).toBe(false);
+    expect(isSafeExternalUrl("java\tscript:alert(1)")).toBe(false);
+    expect(isSafeExternalUrl(" file:///Applications/Calculator.app")).toBe(false);
+    expect(isSafeExternalUrl("fi\nle:///etc/passwd")).toBe(false);
+  });
+
+  test("file, javascript, data and every custom app scheme are refused", () => {
+    for (const url of [
+      "file:///etc/passwd",
+      "file:///Users/me/Downloads/run.command",
+      "javascript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "smb://evil.example/share",
+      "afp://evil.example/share",
+      "vscode://file/tmp/a.ts:12",
+      "cursor://file/tmp/a.ts",
+      "zed://file/tmp/a.ts",
+      "jetbrains://idea/navigate/reference?path=a",
+      "claudius://session/abc",
+      "x-apple.systempreferences:com.apple.preference.security",
+      "ftp://example.com/file",
+      "ssh://host",
+      "tel:+15555550100",
+      "blob:https://example.com/uuid",
+    ]) {
+      expect(isSafeExternalUrl(url), url).toBe(false);
+    }
+  });
+
+  test("anything that doesn't parse as a URL is refused", () => {
+    for (const url of ["", "   ", "not a url", "example.com", "/relative/path", "//example.com", "http://", "https://["]) {
+      expect(isSafeExternalUrl(url), JSON.stringify(url)).toBe(false);
+    }
+    // @ts-expect-error — deliberately passing the wrong type.
+    expect(isSafeExternalUrl(null)).toBe(false);
+    // @ts-expect-error — deliberately passing the wrong type.
+    expect(isSafeExternalUrl(undefined)).toBe(false);
   });
 });
 

@@ -1774,9 +1774,11 @@ fn deny_instead_of_prompting_flow() {
         permissions(&shell, cx).is_some_and(|p| p.flag(flag))
     });
     let last = cx.wait_until_real("the save", LIMIT, |_| posted(&posts).last().cloned());
+    // `cwd: expect.any(String)`: the active workspace's root (U13g2).
+    let root = w.workspaces[0].root_path.clone();
     assert_eq!(
         last,
-        json!({"scope": "user", "patch": {"denyInsteadOfPrompting": true}})
+        json!({"scope": "user", "cwd": root, "patch": {"denyInsteadOfPrompting": true}})
     );
     // :71-72: `uncheck()` clicks a checked box.
     let p = cx.wait_until_real("the save to settle", LIMIT, |cx| {
@@ -1789,7 +1791,7 @@ fn deny_instead_of_prompting_flow() {
     });
     assert_eq!(
         posted(&posts).last(),
-        Some(&json!({"scope": "user", "patch": {"denyInsteadOfPrompting": false}}))
+        Some(&json!({"scope": "user", "cwd": root, "patch": {"denyInsteadOfPrompting": false}}))
     );
     close(cx);
     w.shutdown();

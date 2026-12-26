@@ -1,6 +1,6 @@
 [package]
 name = "claudius-updater"
-description = "The native app's self-updater in the UI (U19f): the Updater entity (lib/client/useElectronUpdater.ts over electron/ipc/updater.ts's IPC handlers: armed only from a .app bundle and never with CLAUDIUS_UPDATER_DISABLED=1, one check on the first window, check / download / apply / the App Management link, the quit after the swap starts) over claudius-self-update, and the Settings page's desktop \"Self-update\" card (components/updater/UpdaterSettingsSection.tsx's ElectronUpdaterSettings)"
+description = "The native app's self-updater in the UI (U19f, U30): the Updater entity (lib/client/useElectronUpdater.ts over electron/ipc/updater.ts's IPC handlers: armed only from a .app bundle on macOS and never with CLAUDIUS_UPDATER_DISABLED=1, one check on the first window, check / download / apply / the App Management link, the quit after the swap starts) over claudius-self-update, the Settings page's desktop \"Self-update\" card (components/updater/UpdaterSettingsSection.tsx's ElectronUpdaterSettings), and the banner under the title bar with its update modal (components/updater/UpdaterBanner.tsx's ElectronUpdaterBanner, UpdateModal.tsx)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,13 +12,24 @@ publish = false
 claudius-a11y.workspace = true
 # `paths::home_dir()` (the marker directory) and `community::package_version()`.
 claudius-core.workspace = true
+# The Releases page's opener (`open_app_url`, U18c4).
+claudius-context-menu.workspace = true
 claudius-gpui-theme.workspace = true
+# The update modal's frame (`Overlay`, U30).
+claudius-overlays.workspace = true
+# The modal's "What's new" lists: `ChangelogGroup` and the
+# `ChangelogGroups` port (U30).
+claudius-release-notes.workspace = true
 # The updater's halves (U19b-U19e): the status, the feed check, the stage,
 # the apply and the markers.
 claudius-self-update.workspace = true
 claudius-theme.workspace = true
+# The modal's `GET /api/updater/changelog` (U30).
+claudius-transport.workspace = true
 futures = "0.3"
 gpui-kit.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
 # The real updater's runtime (reqwest and `exec_file` need one), built only
 # once it is armed.
 tokio.workspace = true

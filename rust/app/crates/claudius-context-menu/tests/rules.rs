@@ -89,6 +89,59 @@ fn a_link_opens_in_the_browser_or_copies_its_raw_address() {
 }
 
 #[test]
+fn a_link_the_os_must_not_launch_keeps_only_copy_link_address() {
+    // U18c4 (`isSafeExternalUrl`): "Open Link in Browser" only for http,
+    // https and mailto, whatever the case or the spaces around it.
+    for href in [
+        "http://e.test",
+        "mailto:a@b.test",
+        "HTTPS://E.TEST/",
+        "  https://e.test",
+    ] {
+        let m = build(&Target::link(href), CHAT);
+        assert_eq!(
+            shape(&m),
+            ["Open Link in Browser", "Copy Link Address"],
+            "{href}"
+        );
+    }
+    for href in [
+        "file:///etc/passwd",
+        "FILE:///Applications/Calculator.app",
+        "javascript:alert(1)",
+        " \tjavascript:alert(1)",
+        "java\tscript:alert(1)",
+        "data:text/html,<b>x</b>",
+        "smb://evil.test/share",
+        "vscode://file/tmp/a.rs:3",
+        "claudius://session/abc",
+        "x-apple.systempreferences:com.apple.preference.security",
+        "not a url",
+        "/relative",
+    ] {
+        let m = build(&Target::link(href), CHAT);
+        assert_eq!(shape(&m), ["Copy Link Address"], "{href}");
+        assert_eq!(
+            command(&m, "Copy Link Address"),
+            &Command::CopyText(href.to_owned())
+        );
+        // A link that is also a selection keeps the selection's items, and
+        // its web searches still go out (https, built by the menu).
+        let t = Target {
+            link_url: href.to_owned(),
+            selection_text: "label".to_owned(),
+            ..Target::default()
+        };
+        let m = build(&t, CHAT);
+        assert!(find(&m, "Open Link in Browser").is_none(), "{href}");
+        assert_eq!(
+            command(&m, "Google"),
+            &Command::OpenExternal("https://www.google.com/search?q=label".into())
+        );
+    }
+}
+
+#[test]
 fn an_editable_field_has_cut_copy_paste_select_all() {
     let m = build(&editable(), CHAT);
     assert_eq!(shape(&m), ["Cut", "Copy", "Paste", "Select All"]);

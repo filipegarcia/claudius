@@ -220,6 +220,35 @@ fn an_unknown_saved_editor_is_vscode() {
     );
 }
 
+/// U18c4: the system default's `file:` link opens a file to read, but
+/// never one the system would run (the path is the model's tool input).
+#[test]
+fn the_system_editor_opens_a_file_but_never_one_that_would_run() {
+    let mut first = app();
+    let (_shell, cx) = open(&mut first, &read_call(), &[("claudius.editor", "system")]);
+    click(cx, "tool-toggle:Read");
+    click(cx, "tool-call-open");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some(format!("file://{ROOT}/src/main.rs").as_str())
+    );
+
+    for path in [
+        "/Users/demo/Downloads/run.command",
+        "/Users/demo/Downloads/install.SH",
+        "/Applications/Calculator.app",
+        "/Users/demo/Downloads/Setup.pkg",
+        "/Users/demo/bin/tool",
+    ] {
+        let mut each = app();
+        let lines = one_call("Read", json!({ "file_path": path }), Some("x"));
+        let (_shell, cx) = open(&mut each, &lines, &[("claudius.editor", "system")]);
+        click(cx, "tool-toggle:Read");
+        click(cx, "tool-call-open");
+        assert_eq!(cx.opened_url(), None, "{path}");
+    }
+}
+
 fn html_write() -> Vec<EventLine> {
     one_call(
         "Write",

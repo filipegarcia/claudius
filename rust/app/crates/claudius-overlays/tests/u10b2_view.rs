@@ -185,6 +185,8 @@ fn transcript_search_view_with_initial_seeds_input_match_case_and_matches() {
         assert_eq!(m.current_message_uuid(), Some("m1"));
         assert!(v.focus(cx).is_focused(window));
     });
+    // `spellCheck={false}` (TranscriptSearch.tsx:275, U18c1b).
+    assert!(!cx.update(|_, cx| view.read(cx).input_spellcheck(cx)));
 }
 
 #[test]

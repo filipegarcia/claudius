@@ -17,6 +17,9 @@ use crate::sign::{
     ClaudeSigningPolicy, EntitlementsKind, HelperTarget, SignConfig, SigningIdentity,
     build_sign_plan, write_entitlements_plists,
 };
+use crate::update_signature::{
+    SIGNING_KEY_ENV, public_key_base64, sign_update, signing_key_from_env,
+};
 
 pub const USAGE: &str = "\
 Usage: claudius-bundle --app-bin <PATH> --out-dir <DIR> (--version <VER> | --package-json <PATH>) [OPTIONS]
@@ -24,6 +27,8 @@ Usage: claudius-bundle --app-bin <PATH> --out-dir <DIR> (--version <VER> | --pac
        claudius-bundle entitlements (native | cli) [--out <PATH>]
        claudius-bundle archive <BUNDLE.app> --out-dir <DIR> (--version <VER> | --package-json <PATH>) [ARCHIVE OPTIONS]
        claudius-bundle manifest <ARCHIVE.zip> (--version <VER> | --package-json <PATH>) [--out <PATH>] [MANIFEST OPTIONS]
+       claudius-bundle sign-update <ARCHIVE.zip> --manifest <PATH> [--url <FILENAME>] [--key-env <NAME>]
+       claudius-bundle update-public-key [--key-env <NAME>]
 
 Assemble required:
   --app-bin <PATH>             Built claudius-app executable
@@ -76,6 +81,17 @@ Manifest options (subcommand `manifest <ARCHIVE.zip>`):
   --url <FILENAME>             Override asset url/path field (default: basename of archive)
   --release-date <ISO8601>     Manifest releaseDate (default: current UTC time)
 
+Update signature (subcommand `sign-update <ARCHIVE.zip>`, U19g):
+  --manifest <PATH>            Single-arch manifest written by `archive --manifest` or
+                               `manifest --out`; its entry for the zip gets `signature`
+  --url <FILENAME>             The entry's url (default: basename of archive)
+  --key-env <NAME>             Variable holding the base64 PKCS#8 Ed25519 private key
+                               (default: CLAUDIUS_UPDATE_SIGNING_KEY)
+
+Public key (subcommand `update-public-key`): prints the base64 public key of the
+signing key (--key-env as above), the value to build claudius-app with as
+CLAUDIUS_UPDATE_PUBKEY.
+
 General:
   --help, -h                   Print this help message
 ";
@@ -114,6 +130,15 @@ pub struct ManifestCliConfig {
     pub out: Option<PathBuf>,
 }
 
+/// Parsed configuration for `claudius-bundle sign-update` (U19g).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignUpdateCliConfig {
+    pub archive_path: PathBuf,
+    pub manifest: PathBuf,
+    pub url: Option<String>,
+    pub key_env: String,
+}
+
 /// Parsed CLI command.
 #[derive(Clone, Debug)]
 pub enum CliAction {
@@ -126,6 +151,10 @@ pub enum CliAction {
     },
     Archive(Box<ArchiveCliConfig>),
     Manifest(Box<ManifestCliConfig>),
+    SignUpdate(Box<SignUpdateCliConfig>),
+    UpdatePublicKey {
+        key_env: String,
+    },
 }
 
 fn next_value(args: &mut impl Iterator<Item = OsString>, flag: &str) -> anyhow::Result<OsString> {
@@ -176,6 +205,14 @@ where
             "manifest" => {
                 iter.next();
                 return parse_manifest_args(&mut iter);
+            }
+            "sign-update" => {
+                iter.next();
+                return parse_sign_update_args(&mut iter);
+            }
+            "update-public-key" => {
+                iter.next();
+                return parse_update_public_key_args(&mut iter);
             }
             _ => {}
         }
@@ -472,6 +509,67 @@ fn parse_manifest_args(iter: &mut impl Iterator<Item = OsString>) -> anyhow::Res
     })))
 }
 
+fn parse_sign_update_args(iter: &mut impl Iterator<Item = OsString>) -> anyhow::Result<CliAction> {
+    let mut archive_path: Option<PathBuf> = None;
+    let mut manifest: Option<PathBuf> = None;
+    let mut url: Option<String> = None;
+    let mut key_env = SIGNING_KEY_ENV.to_owned();
+
+    while let Some(arg) = iter.next() {
+        let Some(flag) = arg.to_str() else {
+            if archive_path.is_none() {
+                archive_path = Some(PathBuf::from(arg));
+                continue;
+            }
+            bail!("non-UTF-8 argument: {arg:?}");
+        };
+        match flag {
+            "-h" | "--help" => return Ok(CliAction::Help),
+            "--manifest" => manifest = Some(PathBuf::from(next_value(iter, flag)?)),
+            "--url" => url = Some(next_string(iter, flag)?),
+            "--key-env" => key_env = next_string(iter, flag)?,
+            other if other.starts_with('-') => {
+                bail!("unknown sign-update argument: {other}\n\n{USAGE}")
+            }
+            _ => {
+                if archive_path.is_some() {
+                    bail!(
+                        "unexpected extra positional argument for sign-update: {flag}\n\n{USAGE}"
+                    );
+                }
+                archive_path = Some(PathBuf::from(arg));
+            }
+        }
+    }
+
+    let archive_path = archive_path
+        .ok_or_else(|| anyhow::anyhow!("sign-update requires an <ARCHIVE.zip> path\n\n{USAGE}"))?;
+    let manifest = manifest.context("sign-update requires --manifest <PATH>")?;
+    Ok(CliAction::SignUpdate(Box::new(SignUpdateCliConfig {
+        archive_path,
+        manifest,
+        url,
+        key_env,
+    })))
+}
+
+fn parse_update_public_key_args(
+    iter: &mut impl Iterator<Item = OsString>,
+) -> anyhow::Result<CliAction> {
+    let mut key_env = SIGNING_KEY_ENV.to_owned();
+    while let Some(arg) = iter.next() {
+        let flag = arg
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("non-UTF-8 argument: {arg:?}"))?;
+        match flag {
+            "-h" | "--help" => return Ok(CliAction::Help),
+            "--key-env" => key_env = next_string(iter, flag)?,
+            other => bail!("unknown update-public-key argument: {other}\n\n{USAGE}"),
+        }
+    }
+    Ok(CliAction::UpdatePublicKey { key_env })
+}
+
 fn resolve_version(
     version: Option<String>,
     package_json: Option<&std::path::Path>,
@@ -518,6 +616,22 @@ where
         }
         CliAction::Archive(cli_cfg) => run_archive(&cli_cfg),
         CliAction::Manifest(cli_cfg) => run_manifest(&cli_cfg),
+        CliAction::SignUpdate(cli_cfg) => {
+            sign_update(
+                &cli_cfg.archive_path,
+                &cli_cfg.manifest,
+                cli_cfg.url.as_deref(),
+                &cli_cfg.key_env,
+                |k| std::env::var(k).ok(),
+            )?;
+            println!("{}", cli_cfg.manifest.display());
+            Ok(())
+        }
+        CliAction::UpdatePublicKey { key_env } => {
+            let pair = signing_key_from_env(&key_env, |k| std::env::var(k).ok())?;
+            println!("{}", public_key_base64(&pair));
+            Ok(())
+        }
     }
 }
 
@@ -841,6 +955,61 @@ mod tests {
             cfg.release_date.as_deref(),
             Some("2026-12-07T04:00:00.000Z")
         );
+    }
+
+    #[test]
+    fn parses_sign_update_and_public_key_subcommands() {
+        let action = parse_args([
+            "claudius-bundle",
+            "sign-update",
+            "/tmp/release/Claudius-Native-0.3.330-mac-arm64.zip",
+            "--manifest",
+            "/tmp/release/latest-native-mac.yml",
+        ])
+        .unwrap();
+        let CliAction::SignUpdate(cfg) = action else {
+            panic!("expected SignUpdate");
+        };
+        assert_eq!(
+            *cfg,
+            SignUpdateCliConfig {
+                archive_path: PathBuf::from("/tmp/release/Claudius-Native-0.3.330-mac-arm64.zip"),
+                manifest: PathBuf::from("/tmp/release/latest-native-mac.yml"),
+                url: None,
+                key_env: SIGNING_KEY_ENV.to_owned(),
+            }
+        );
+        let action = parse_args([
+            "claudius-bundle",
+            "sign-update",
+            "/tmp/a.zip",
+            "--manifest",
+            "/tmp/m.yml",
+            "--url",
+            "b.zip",
+            "--key-env",
+            "MY_KEY",
+        ])
+        .unwrap();
+        let CliAction::SignUpdate(cfg) = action else {
+            panic!("expected SignUpdate");
+        };
+        assert_eq!(cfg.url.as_deref(), Some("b.zip"));
+        assert_eq!(cfg.key_env, "MY_KEY");
+        // The manifest is required, and so is the zip.
+        assert!(parse_args(["claudius-bundle", "sign-update", "/tmp/a.zip"]).is_err());
+        assert!(
+            parse_args(["claudius-bundle", "sign-update", "--manifest", "/tmp/m.yml"]).is_err()
+        );
+
+        assert!(matches!(
+            parse_args(["claudius-bundle", "update-public-key"]).unwrap(),
+            CliAction::UpdatePublicKey { key_env } if key_env == SIGNING_KEY_ENV
+        ));
+        assert!(matches!(
+            parse_args(["claudius-bundle", "update-public-key", "--key-env", "K"]).unwrap(),
+            CliAction::UpdatePublicKey { key_env } if key_env == "K"
+        ));
     }
 
     #[test]

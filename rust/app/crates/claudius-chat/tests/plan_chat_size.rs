@@ -160,6 +160,7 @@ fn paragraph() -> String {
 fn user(text: f64) -> ChatSize {
     ChatSize {
         col_rem: None,
+        col_full: false,
         text_px: Some(text),
     }
 }
@@ -381,6 +382,7 @@ fn the_replies_and_the_column_follow_the_chat_size() {
             cx,
             ChatSize {
                 col_rem: Some(rem),
+                col_full: false,
                 text_px: None,
             },
         );
@@ -467,6 +469,7 @@ fn a_plan_s_code_block_scales_with_the_chat_size_and_a_report_s_does_not() {
 fn pinned() -> ChatSize {
     ChatSize {
         col_rem: Some(48.),
+        col_full: false,
         text_px: Some(20.),
     }
 }

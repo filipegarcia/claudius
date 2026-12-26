@@ -34,8 +34,9 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, InspectorElementId,
-    InteractiveElement, Interactivity, IntoElement, LayoutId, Overflow, ParentElement, Pixels,
-    Role, ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window,
+    InteractiveElement, Interactivity, IntoElement, LayoutId, MouseDownEvent, Overflow,
+    ParentElement, Pixels, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window,
     accesskit::{self, Invalid, Live},
     px,
 };
@@ -162,6 +163,10 @@ struct ScrollArea {
     axes: scroll::Axes,
     top_inset: Pixels,
     listener: Option<scroll::Listener>,
+    /// Where its press listener finds `state` (U22k2d1m11).
+    press: scroll::PressSlot,
+    /// What it keeps from frame to frame, from its prepaint on.
+    state: Option<Rc<scroll::AreaState>>,
 }
 
 /// A keyboard scroller's configuration on [`A11yExtra`]
@@ -170,7 +175,7 @@ struct Keys<E> {
     /// The ways its overflow lets it scroll.
     axes: scroll::Axes,
     /// Makes the element this frame's scroller: [`key_scroller`] for `E`.
-    apply: fn(E, Option<&ScrollHandle>, Option<&FocusHandle>) -> E,
+    apply: fn(E, KeyScroller<'_>) -> E,
     /// Caller-owned focus handle shared across twins (U22e2a2).
     focus: Option<FocusHandle>,
     /// This frame's, from its layout on.
@@ -182,26 +187,56 @@ struct KeyFrame {
     state: Rc<scroller::State>,
     /// Its focus, when it is a stop in this frame.
     focus: Option<FocusHandle>,
+    /// Whether the page gave it a role of its own (no name from contents).
+    named: bool,
+    /// Its name from its contents, while it is a focused `Group`
+    /// (U22k2d1m10).
+    name: Option<String>,
+}
+
+/// What [`key_scroller`] makes a keyboard scroller in one frame.
+struct KeyScroller<'a> {
+    /// Its own handle, when the page gave it none.
+    handle: Option<&'a ScrollHandle>,
+    /// Its own area's press slot, with that handle.
+    press: Option<&'a scroll::PressSlot>,
+    /// Its focus, when it is a stop.
+    focus: Option<&'a FocusHandle>,
 }
 
 /// What a keyboard scroller is in one frame: its own `handle` tracked
 /// (when the page gave it none), and with `focus` a tab stop that is a
 /// node (`Group`: GPUI drops a `GenericContainer`, gpui-pre `div.rs`
 /// ~1955) unless it has a role of its own.
-fn key_scroller<E: StatefulInteractiveElement + Element>(
-    element: E,
-    handle: Option<&ScrollHandle>,
-    focus: Option<&FocusHandle>,
-) -> E {
-    let element = match handle {
-        Some(handle) => element.track_scroll(handle),
-        None => element,
+///
+/// A mouse press in it doesn't focus it (U22k2d1m11): Chromium's
+/// keyboard-focusable scrollers are no mouse focus targets, so the press
+/// blurs whatever had the focus and goes on to the focusable elements
+/// around it (the page's root in the app), and Tab then goes on from just
+/// after it, Shift-Tab to it (Chromium's sequential focus navigation
+/// starting point). Unless something inside it took the press.
+fn key_scroller<E: StatefulInteractiveElement + Element>(element: E, frame: KeyScroller<'_>) -> E {
+    let element = match (frame.handle, frame.press) {
+        (Some(handle), Some(press)) => scroll::on_press(element.track_scroll(handle), press),
+        (Some(handle), None) => element.track_scroll(handle),
+        _ => element,
     };
-    let Some(focus) = focus else {
+    let Some(focus) = frame.focus else {
         return element;
     };
     let named = element.a11y_role().is_some();
-    let element = element.track_focus(focus);
+    let start = focus.clone();
+    let element = element
+        .track_focus(focus)
+        .focus_on_mouse_down(false)
+        .on_any_mouse_down(move |_, window, cx| {
+            if window.default_prevented() {
+                return;
+            }
+            window.blur(cx);
+            let start = start.clone();
+            window.defer(cx, move |window, _| window.set_focus_start(&start));
+        });
     if named {
         element
     } else {
@@ -320,14 +355,22 @@ impl<E> A11yExtra<E> {
     }
 
     /// The element is the scroll area that scrolls through `handle`
-    /// ([`crate::FocusScroll::scroll_focus_into_view`]).
-    pub(crate) fn scroll_area(mut self, handle: &ScrollHandle, axes: scroll::Axes) -> Self {
+    /// ([`crate::FocusScroll::scroll_focus_into_view`]), whose press
+    /// listener reads `press`.
+    pub(crate) fn scroll_area(
+        mut self,
+        handle: &ScrollHandle,
+        axes: scroll::Axes,
+        press: scroll::PressSlot,
+    ) -> Self {
         let prev = self.area.take();
         self.area = Some(ScrollArea {
             handle: handle.clone(),
             axes,
             top_inset: prev.as_ref().map_or(px(0.), |a| a.top_inset),
             listener: prev.and_then(|a| a.listener),
+            press,
+            state: None,
         });
         self
     }
@@ -430,15 +473,44 @@ impl<E: Element> A11yExtra<E> {
                 axes,
                 top_inset: px(0.),
                 listener: None,
+                press: scroll::PressSlot::default(),
+                state: None,
             });
         }
         let was_stop = state.stop() || shared.as_ref().is_some_and(|f| f.is_focused(window));
         let focus = was_stop.then(|| shared.unwrap_or_else(|| state.focus(cx)));
         let handle = own.then(|| state.handle().clone());
-        self.map_inner(|e| apply(e, handle.as_ref(), focus.as_ref()));
+        let press = own
+            .then(|| self.area.as_ref().map(|a| a.press.clone()))
+            .flatten();
+        let named = inner!(&self.inner, e => e.a11y_role()).is_some();
+        self.map_inner(|e| {
+            apply(
+                e,
+                KeyScroller {
+                    handle: handle.as_ref(),
+                    press: press.as_ref(),
+                    focus: focus.as_ref(),
+                },
+            )
+        });
         if let Some(keys) = self.keys.as_mut() {
-            keys.frame = Some(KeyFrame { state, focus });
+            keys.frame = Some(KeyFrame {
+                state,
+                focus,
+                named,
+                name: None,
+            });
         }
+    }
+
+    /// Whether this frame names the keyboard scroller from its contents:
+    /// while it is a focused stop with no role of its own (U22k2d1m10).
+    fn key_named_from_contents(&self, window: &Window) -> bool {
+        self.keys
+            .as_ref()
+            .and_then(|k| k.frame.as_ref())
+            .is_some_and(|f| !f.named && f.focus.as_ref().is_some_and(|h| h.is_focused(window)))
     }
 
     /// An overflowing scroller takes Tab only if no child painted a stop.
@@ -577,7 +649,9 @@ impl<E: Element> Element for A11yExtra<E> {
         }
         #[cfg(feature = "test-support")]
         self.observe();
-        match &mut self.inner {
+        let named = self.key_named_from_contents(window);
+        let inner = &mut self.inner;
+        let mut layout = |window: &mut Window| match inner {
             Inner::Plain(e) => e.request_layout(id, inspector, window, cx),
             #[cfg(feature = "test-support")]
             Inner::Seen(e) => {
@@ -585,7 +659,17 @@ impl<E: Element> Element for A11yExtra<E> {
                 (layout, same(state))
             }
             Inner::Taken => unreachable!("the element is being moved"),
+        };
+        if !named {
+            return layout(window);
         }
+        // Chromium names a focused keyboard scroller from the text inside
+        // it, laid out or not (U22k2d1m10).
+        let (result, text) = window.collect_text(layout);
+        if let Some(frame) = self.keys.as_mut().and_then(|k| k.frame.as_mut()) {
+            frame.name = scroller::name_from_contents(&text);
+        }
+        result
     }
 
     fn prepaint(
@@ -597,6 +681,19 @@ impl<E: Element> Element for A11yExtra<E> {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
+        // A scroll area: its keyboard scrolling in progress moves it before
+        // it lays its content out for the frame (U22k2d1m13).
+        if let Some(area) = self.area.as_mut() {
+            let state = scroll::AreaState::of(id, window);
+            *area.press.borrow_mut() = Rc::downgrade(&state);
+            if state
+                .glide()
+                .step(&area.handle, cx.background_executor().now())
+            {
+                window.request_animation_frame();
+            }
+            area.state = Some(state);
+        }
         let state = match &mut self.inner {
             #[cfg(not(feature = "test-support"))]
             Inner::Plain(e) => e.prepaint(id, inspector, bounds, layout, window, cx),
@@ -636,26 +733,37 @@ impl<E: Element> Element for A11yExtra<E> {
         {
             scroll::listen(own, bounds, area, window);
         }
+        // A scroll area: a press anywhere first forgets the last one, before
+        // the areas it lands in (this one's listener is the element's own,
+        // registered as it paints) say it is theirs (U22k2d1m11).
+        if self.area.is_some() {
+            window.on_mouse_event(|_: &MouseDownEvent, phase, window, cx| {
+                if phase.capture() {
+                    scroller::press_began(window, cx);
+                }
+            });
+        }
+        // This element's own scroll area, for what it paints inside it.
+        let _entered = self.area.as_ref().map(|a| {
+            let state = a.state.clone().unwrap_or_default();
+            let entered = scroll::enter(
+                &a.handle,
+                a.axes,
+                a.top_inset,
+                a.listener.as_ref(),
+                state.glide(),
+            );
+            state.painted(scroll::current());
+            entered
+        });
         // A keyboard scroller that is a stop: its keys, and Tab's reveal of
         // it in the areas around it.
         if let Some(keys) = &self.keys
             && let Some(focus) = keys.frame.as_ref().and_then(|f| f.focus.clone())
-            && let Some(area) = &self.area
+            && let Some(area) = scroll::current().filter(|_| self.area.is_some())
         {
-            scroller::listen(
-                focus,
-                area.handle.clone(),
-                keys.axes,
-                scroll::current(),
-                Element::id(self),
-                window,
-            );
+            scroller::listen(focus, area, Element::id(self), window);
         }
-        // This element's own scroll area, for what it paints inside it.
-        let _entered = self
-            .area
-            .as_ref()
-            .map(|a| scroll::enter(&a.handle, a.axes, a.top_inset, a.listener.as_ref()));
         // GPUI registers actual Tab stops during paint, including controls
         // without an accessibility wrapper and cached children.
         let scan = self.keys.as_ref().and_then(|keys| {
@@ -694,6 +802,17 @@ impl<E: Element> Element for A11yExtra<E> {
 
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
         inner!(&self.inner, e => e.write_a11y_info(node));
+        // A focused keyboard scroller's name from its contents, unless the
+        // page labelled it.
+        if let Some(name) = self
+            .keys
+            .as_ref()
+            .and_then(|k| k.frame.as_ref())
+            .and_then(|f| f.name.as_deref())
+            && node.label().is_none()
+        {
+            node.set_label(name);
+        }
         self.extra.write(node);
         if let Some(url) = &self.url {
             node.set_url(url.to_string());

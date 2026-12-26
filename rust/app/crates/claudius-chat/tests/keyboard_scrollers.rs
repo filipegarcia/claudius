@@ -177,6 +177,8 @@ fn press(cx: &mut VisualTestContext, key: &'static str) {
         prefer_character_input: false,
     });
     cx.simulate_event(KeyUpEvent { keystroke });
+    // Past a keyboard scroller's motion (U22k2d1m13).
+    cx.executor().advance_clock(scroller::GLIDE);
     settle(cx);
 }
 

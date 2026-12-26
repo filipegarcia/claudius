@@ -95,6 +95,26 @@ fn emoji_enabled_of_follows_the_setting() {
 }
 
 #[test]
+fn spellcheck_enabled_of_follows_its_own_setting() {
+    // `data.settings.spellcheckEnabled !== false` (useSpellcheckEnabled.ts).
+    assert_eq!(spellcheck_enabled_of(&json!({"settings": {}})), Some(true));
+    assert_eq!(
+        spellcheck_enabled_of(&json!({"settings": {"spellcheckEnabled": false}})),
+        Some(false)
+    );
+    assert_eq!(
+        spellcheck_enabled_of(&json!({"settings": {"emojiCompletionEnabled": false}})),
+        Some(true)
+    );
+    // The SDK's own `spellcheck` object is another key.
+    assert_eq!(
+        spellcheck_enabled_of(&json!({"settings": {"spellcheck": {"enabled": false}}})),
+        Some(true)
+    );
+    assert_eq!(spellcheck_enabled_of(&json!({"settings": null})), None);
+}
+
+#[test]
 fn count_label_says_matches() {
     assert_eq!(count_label(1), "1 match");
     assert_eq!(count_label(3), "3 matches");

@@ -3,8 +3,8 @@
 //! layout's guard) land where the browser would.
 
 use claudius_app::route::{
-    DevPage, Resolution, Route, SCOPED, WorkspacePage, Workspaces, fragment, is_workspace_id,
-    resolve, resolve_step,
+    DevPage, Resolution, Route, SCOPED, SELF_UPDATE_HASH, UPDATER_REDIRECT, WorkspacePage,
+    Workspaces, fragment, is_workspace_id, resolve, resolve_location, resolve_step,
 };
 
 const A: &str = "wks_3f2a9c81d0e4";
@@ -91,7 +91,15 @@ fn every_route() -> Vec<Route> {
         page(WorkspacePage::Notebooks),
         page(WorkspacePage::Permissions),
         page(WorkspacePage::Pipeline),
-        page(WorkspacePage::Schedule),
+        page(WorkspacePage::SCHEDULE),
+        page(WorkspacePage::Schedule {
+            job: Some("job-1".into()),
+            run: Some("run-1".into()),
+        }),
+        page(WorkspacePage::Schedule {
+            job: Some("job 2".into()),
+            run: None,
+        }),
         page(WorkspacePage::Sessions),
         page(WorkspacePage::Session {
             id: "8c1f2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5".into(),
@@ -114,7 +122,6 @@ fn every_route() -> Vec<Route> {
             section: Some("prompt-audit".into()),
         },
         Route::ReleaseNotes,
-        Route::Updater,
         Route::Customize,
         Route::CustomizeSettings,
         Route::CustomizeDetail { id: "cus_1".into() },
@@ -131,7 +138,7 @@ fn every_route() -> Vec<Route> {
 #[test]
 fn every_page_round_trips_through_its_url() {
     let routes = every_route();
-    assert_eq!(routes.len(), 40 + DevPage::ALL.len());
+    assert_eq!(routes.len(), 41 + DevPage::ALL.len());
     for route in routes {
         let url = route.path();
         assert_eq!(Route::parse(&url), Some(route.clone()), "{url}");
@@ -197,6 +204,86 @@ fn urls_format_as_the_react_links() {
     assert_eq!(
         Route::CustomizeChat { id: "x".into() }.path(),
         "/customize/x/chat"
+    );
+    // A finished run's notification (`notificationPath`, U15a4).
+    assert_eq!(
+        page(WorkspacePage::Schedule {
+            job: Some("j1".into()),
+            run: Some("r1".into()),
+        })
+        .path(),
+        format!("/{A}/schedule?job=j1&run=r1")
+    );
+    assert_eq!(
+        page(WorkspacePage::SCHEDULE).path(),
+        format!("/{A}/schedule")
+    );
+}
+
+#[test]
+fn the_schedule_reads_the_run_a_notification_names() {
+    let run = |job: Option<&str>, run: Option<&str>| {
+        Some(page(WorkspacePage::Schedule {
+            job: job.map(str::to_owned),
+            run: run.map(str::to_owned),
+        }))
+    };
+    assert_eq!(
+        Route::parse(&format!("/{A}/schedule?job=j1&run=r1")),
+        run(Some("j1"), Some("r1"))
+    );
+    // Either order; an empty value is none; another key is dropped.
+    assert_eq!(
+        Route::parse(&format!("/{A}/schedule?run=r1&x=1&job=j1")),
+        run(Some("j1"), Some("r1"))
+    );
+    assert_eq!(
+        Route::parse(&format!("/{A}/schedule?job=&run=r1")),
+        run(None, Some("r1"))
+    );
+    assert_eq!(
+        Route::parse(&format!("/{A}/schedule")),
+        Some(page(WorkspacePage::SCHEDULE))
+    );
+    // The page under `/<id>` a notification's path names
+    // (`jump_route`'s read).
+    assert_eq!(
+        WorkspacePage::from_inner("/schedule?job=j1&run=r1"),
+        Some(WorkspacePage::Schedule {
+            job: Some("j1".into()),
+            run: Some("r1".into()),
+        })
+    );
+    assert_eq!(
+        WorkspacePage::from_inner("/?session=s1"),
+        Some(WorkspacePage::Chat {
+            session: Some("s1".into())
+        })
+    );
+    assert_eq!(
+        WorkspacePage::from_inner("/"),
+        Some(WorkspacePage::Chat { session: None })
+    );
+    assert_eq!(WorkspacePage::from_inner("/schedule/j1/runs/r1"), None);
+    // The bare path keeps its query through the redirect (proxy.ts).
+    assert_eq!(
+        resolve("/schedule?job=j1&run=r1", &two()),
+        Route::page(
+            B,
+            WorkspacePage::Schedule {
+                job: Some("j1".into()),
+                run: Some("r1".into()),
+            }
+        )
+    );
+    // Route memory keeps the pathname only.
+    assert_eq!(
+        WorkspacePage::Schedule {
+            job: Some("j1".into()),
+            run: Some("r1".into()),
+        }
+        .without_query(),
+        WorkspacePage::SCHEDULE
     );
 }
 
@@ -455,6 +542,47 @@ fn the_fragment_is_read_beside_the_page() {
     );
     // Only the first `#` starts it.
     assert_eq!(fragment("/usage#a#b").as_deref(), Some("a#b"));
+}
+
+#[test]
+fn updater_redirects_to_the_self_update_card() {
+    // U30: the native app has no `/updater` page (the git-checkout modes
+    // aren't ported); it goes to Settings' "Self-update" card.
+    assert_eq!(UPDATER_REDIRECT, "/settings#self-update");
+    assert_eq!(SELF_UPDATE_HASH, "self-update");
+    assert_eq!(
+        resolve_step("/updater", &two()),
+        Resolution::Redirect(UPDATER_REDIRECT.into())
+    );
+    assert_eq!(resolve("/updater", &two()), Route::Settings);
+    assert_eq!(resolve("/updater?mode=ff-only", &two()), Route::Settings);
+    // The redirect's fragment is the page's, over the request's.
+    for url in ["/updater", "/updater#log"] {
+        assert_eq!(
+            resolve_location(url, &two()),
+            (Route::Settings, Some(SELF_UPDATE_HASH.into())),
+            "{url}"
+        );
+    }
+    // With no workspace yet, too (a global page).
+    assert_eq!(resolve("/updater", &none()), Route::Settings);
+    // Not a page, nor a workspace id.
+    assert_eq!(Route::parse("/updater"), None);
+    assert_eq!(
+        resolve("/updater/log", &two()),
+        Route::NotFound {
+            path: "/updater/log".into()
+        }
+    );
+    // A redirect without a fragment keeps the request's.
+    assert_eq!(
+        resolve_location("/changelog#x", &two()),
+        (Route::ReleaseNotes, Some("x".into()))
+    );
+    assert_eq!(
+        resolve_location("/usage#accounts", &two()),
+        (Route::Usage, Some("accounts".into()))
+    );
 }
 
 #[test]

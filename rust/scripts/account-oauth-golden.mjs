@@ -596,10 +596,21 @@ add({
     post(JSON.stringify({ action: "complete", flowId: "$FLOW0", code: "c#$STATE0" })),
     post(JSON.stringify({ action: "complete", flowId: "", code: "c", label: "L" })),
     post(JSON.stringify({ action: "complete", flowId: "$FLOW0", code: "", label: "L" })),
-    post(JSON.stringify({ action: "complete", flowId: "$FLOW0", code: "c", label: "" })),
     post(JSON.stringify({ action: "complete", flowId: 0, code: "c", label: "L" })),
     post(JSON.stringify({ action: "complete", flowId: "$FLOW0", code: false, label: "L" })),
     post(JSON.stringify({ action: "complete", flowId: "$FLOW0", code: "c", label: null })),
+  ],
+});
+// U24a2: only a missing (or non-string) label is refused; an empty one, as
+// the welcome page sends, signs in and falls through to `Claude (<email>)`.
+add({
+  name: "complete with a missing label, then an empty one",
+  steps: [
+    start,
+    post(JSON.stringify({ action: "complete", flowId: "$FLOW0", code: "c#$STATE0" })),
+    post(JSON.stringify({ action: "complete", flowId: "$FLOW0", code: "c#$STATE0", label: "" }), [ok(DATA)]),
+    start,
+    post(complete("c#$STATE1", "", "$FLOW1"), [ok({ access_token: TOKEN })]),
   ],
 });
 add({
@@ -686,18 +697,18 @@ add({
   ],
 });
 
-// -- complete: the label
+// -- complete: the label (refused before any exchange unless a string)
 add({
   name: "complete with a label that is not a string",
   steps: [
     start,
-    post(JSON.stringify({ action: "complete", flowId: "$FLOW0", code: "c#$STATE0", label: 5 }), [ok(DATA)]),
+    post(JSON.stringify({ action: "complete", flowId: "$FLOW0", code: "c#$STATE0", label: 5 })),
     start,
-    post(JSON.stringify({ action: "complete", flowId: "$FLOW1", code: "c#$STATE1", label: true }), [ok(DATA)]),
+    post(JSON.stringify({ action: "complete", flowId: "$FLOW1", code: "c#$STATE1", label: true })),
     start,
-    post(JSON.stringify({ action: "complete", flowId: "$FLOW2", code: "c#$STATE2", label: ["a"] }), [ok(DATA)]),
+    post(JSON.stringify({ action: "complete", flowId: "$FLOW2", code: "c#$STATE2", label: ["a"] })),
     start,
-    post(JSON.stringify({ action: "complete", flowId: "$FLOW3", code: "c#$STATE3", label: { a: 1 } }), [ok(DATA)]),
+    post(JSON.stringify({ action: "complete", flowId: "$FLOW3", code: "c#$STATE3", label: { a: 1 } })),
     start,
     post(JSON.stringify({ action: "complete", flowId: "$FLOW4", code: "c#$STATE4", label: "x" }), [CLOSE]),
   ],

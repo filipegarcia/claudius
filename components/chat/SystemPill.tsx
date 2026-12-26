@@ -575,9 +575,9 @@ function RateLimitPill({
 
   const tone =
     status === "rejected"
-      ? "border-red-500/30 bg-red-500/10 text-red-200"
+      ? "border-red-500/30 bg-red-500/10 text-red-200 light-theme:text-red-800"
       : status === "allowed_warning"
-        ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+        ? "border-amber-500/30 bg-amber-500/10 text-amber-200 light-theme:text-amber-800"
         : "border-[var(--border)] bg-[var(--panel)]/40 text-[var(--muted)]";
 
   // SDK reports `utilization` as a 0–1 fraction; the Claude CLI does
@@ -730,7 +730,7 @@ function RateLimitPill({
             <button
               type="button"
               onClick={() => void levers!.onSwitchToSonnet!()}
-              className="rounded border border-current/30 bg-current/10 px-1.5 py-0.5 font-medium hover:bg-current/20"
+              className="rounded border border-current/30 bg-current/10 px-1.5 py-0.5 font-medium hover:bg-current/20 light-theme:text-amber-900"
               title={`Switch this session to ${OPUS_OVERLOAD_NUDGE_SONNET_TARGET}`}
             >
               try /model sonnet
@@ -740,7 +740,7 @@ function RateLimitPill({
             <button
               type="button"
               onClick={() => void levers!.onStepEffortDown!()}
-              className="rounded border border-current/30 bg-current/10 px-1.5 py-0.5 font-medium hover:bg-current/20"
+              className="rounded border border-current/30 bg-current/10 px-1.5 py-0.5 font-medium hover:bg-current/20 light-theme:text-amber-900"
               title="Step reasoning effort down to medium"
             >
               try /effort medium
@@ -749,7 +749,7 @@ function RateLimitPill({
           {showThresholdChip && (
             <Link
               href="/settings#rate-limit-warning"
-              className="rounded border border-current/30 bg-current/10 px-1.5 py-0.5 font-medium hover:bg-current/20"
+              className="rounded border border-current/30 bg-current/10 px-1.5 py-0.5 font-medium hover:bg-current/20 light-theme:text-amber-900"
               title="Change the utilization % at which this warning fires"
             >
               change the threshold

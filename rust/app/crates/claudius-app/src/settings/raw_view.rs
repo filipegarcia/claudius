@@ -139,7 +139,8 @@ impl SettingsScreen {
                 continue;
             };
             let text = header::raw_text(&value);
-            let input = cx.new(|cx| TextareaState::new(window, cx));
+            // `spellCheck={false}` (app/settings/page.tsx:597).
+            let input = cx.new(|cx| TextareaState::new(window, cx).spellcheck(false));
             input.update(cx, |s, cx| s.set_value(text, window, cx));
             let sub = cx.subscribe(&input, move |this: &mut Self, _, ev: &InputEvent, cx| {
                 if let InputEvent::Change = ev {

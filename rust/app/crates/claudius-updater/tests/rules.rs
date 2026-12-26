@@ -7,7 +7,8 @@
 use claudius_self_update::{RELEASES_URL, UpdaterStatus, updater_arming};
 use claudius_updater::Action;
 use claudius_updater::arming::{
-    BAKED_RELEASE, DISABLED_ENV, arming, baked_release, directories, is_packaged, release_counter,
+    BAKED_RELEASE, DISABLED_ENV, arming, arming_on, baked_release, directories, is_packaged,
+    release_counter,
 };
 use claudius_updater::card::{
     self, APP_MANAGEMENT, Button, ButtonKind, CHECK, DOWNLOAD, MANUAL_DOWNLOAD, OPEN_UPDATER,
@@ -97,6 +98,17 @@ fn arming_is_packaged_and_not_disabled() {
     ] {
         assert_eq!(arming(path, disabled), armed, "{path} {disabled:?}");
     }
+}
+
+#[test]
+fn the_updater_arms_on_macos_only() {
+    // U19a(6): no Linux or Windows updater, whatever the path looks like.
+    assert!(arming_on("darwin", BUNDLED, None));
+    assert!(!arming_on("darwin", BUNDLED, Some("1")));
+    for platform in ["linux", "win32", "freebsd", ""] {
+        assert!(!arming_on(platform, BUNDLED, None), "{platform}");
+    }
+    assert_eq!(arming(BUNDLED, None), cfg!(target_os = "macos"), "this OS");
 }
 
 #[test]
@@ -267,7 +279,7 @@ fn table() -> Vec<Row> {
             vec![
                 medium(
                     "Update ready: Claudius 0.3.330.1",
-                    Tone::Step("emerald-300"),
+                    Tone::Steps("emerald-300", "emerald-800"),
                 ),
                 muted(" — restart to install."),
             ],
@@ -283,7 +295,7 @@ fn table() -> Vec<Row> {
             vec![Span {
                 text: s("Updater error: spawn /bin/bash EACCES"),
                 medium: false,
-                tone: Tone::Step("red-300"),
+                tone: Tone::Steps("red-300", "red-800"),
             }],
             Some("spawn /bin/bash EACCES"),
             vec![CHECK],
@@ -295,7 +307,10 @@ fn table() -> Vec<Row> {
             },
             icon("ShieldAlert", amber, false),
             vec![
-                medium("macOS blocked the update.", Tone::Step("amber-200")),
+                medium(
+                    "macOS blocked the update.",
+                    Tone::Steps("amber-200", "amber-800"),
+                ),
                 plain(" "),
                 muted("Allow Claudius in Privacy & Security → App Management."),
             ],
@@ -309,7 +324,10 @@ fn table() -> Vec<Row> {
             },
             icon("TriangleAlert", amber, false),
             vec![
-                medium("Update check couldn't complete.", Tone::Step("amber-200")),
+                medium(
+                    "Update check couldn't complete.",
+                    Tone::Steps("amber-200", "amber-800"),
+                ),
                 plain(" "),
                 muted(
                     "The latest release is missing its update manifest — a newer version may exist but can't be installed yet.",

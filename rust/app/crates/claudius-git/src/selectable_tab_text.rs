@@ -23,16 +23,20 @@
 //! run's glyphs sit where `TabText` drew them. The kit hit-tests them (a
 //! drag's end inside a tab takes it in past the middle of Chromium's tab),
 //! picks the words of a double click in them (on a tab's blank span: the tab,
-//! with the whitespace around it), and copies the selected byte span of the
-//! source text (keeping tabs and hard `\n`s and adding none at soft wraps).
-//! A triple click selects the whole hard line under it, as Chromium selects
-//! a paragraph, including internal console line breaks (U36c2y; in a
-//! wrapping box, as the Git console's, across its visual lines, U36c2y1):
-//! each of its runs carries the carets at the hard line's two ends
-//! (`with_triple_click_edges`, added by the vendored gpui-base, see
-//! `rust/app/vendor/README.md`). The selection is painted under the text
-//! from `TabText`'s own visual lines and x's: a selected tab is lit to its
-//! stop.
+//! with the whitespace around it; a word `break-words` split across visual
+//! lines whole, from either part, U36c2y3a, as each visual line that goes on
+//! from the one before is marked `with_soft_wrap_before`), and copies the
+//! selected byte span of the source text (keeping tabs and hard `\n`s and
+//! adding none at soft wraps). A triple click selects the whole hard line
+//! under it, as Chromium selects a paragraph (U36c2y; in a wrapping box, as
+//! the Git console's, across its visual lines, U36c2y1): each of its runs
+//! carries the carets at the hard line's two ends (`with_triple_click_edges`;
+//! both builders are added by the vendored gpui-base, see
+//! `rust/app/vendor/README.md`). In the console it takes in the line's `\n`,
+//! the output's last line too, where Chromium's runs on to the next entry or
+//! the prompt (U36c2y3, `rust/scripts/git-console-selection.test.mjs`). The
+//! selection is painted under the text from `TabText`'s own visual lines and
+//! x's: a selected tab is lit to its stop.
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -280,9 +284,13 @@ impl Element for SelectableTabText {
                 let first = line.start;
                 let last = line.end - 1;
                 let end = laid.rows[last].text.len();
-                // An internal LF ends at the next row's first caret. A
-                // terminal LF has no following visual row in Chromium.
-                let edges = if self.console && line.end < laid.rows.len() {
+                // In the console, Chromium's paragraph runs on to the next
+                // one's start (U36c2y3): the row after the line's `\n`, or,
+                // after the output's last line, the next entry or the
+                // prompt, which always follow; the selection ends at the
+                // start of the row under the text, and the copy takes in the
+                // line break (below).
+                let edges = if self.console {
                     Some((caret(first, 0), caret(line.end, 0)))
                 } else {
                     (laid.rows[first].start < laid.rows[last].start + end)
@@ -301,6 +309,20 @@ impl Element for SelectableTabText {
                 );
                 let run = TextSelectionRun::new(r.text.clone(), r.layout.clone(), span)
                     .with_document_order(self.order);
+                // A visual line that goes on from the one before it, a soft
+                // wrap apart: a double click takes in a word the wrap broke
+                // (`break-words`) from either part, as Chromium's word does
+                // (U36c2y3a; the kit's word was the run's own part of it).
+                let prev = row.checked_sub(1).map(|p| &laid.rows[p]);
+                let run = match prev {
+                    Some(p)
+                        if p.start + p.text.len() == r.start
+                            && !self.text[..r.start].ends_with('\n') =>
+                    {
+                        run.with_soft_wrap_before()
+                    }
+                    _ => run,
+                };
                 match edges {
                     Some((start, end)) => run.with_triple_click_edges(start, end),
                     // An empty line: as the kit's, nothing to select.
@@ -325,6 +347,7 @@ impl Element for SelectableTabText {
         // Include the intervening LF only when the selection crosses
         // into the next row, never for a drag past the right edge.
         let snapshot = laid.handle.snapshot(cx);
+        let mut trailing_break = false;
         if self.console
             && let Some(points) = snapshot.and_then(|s| s.window_points())
         {
@@ -338,14 +361,35 @@ impl Element for SelectableTabText {
                     span.end = span.end.max(next.start);
                 }
             }
+            // The output's last line break (U36c2y3): the text has none (the
+            // console trims it), but a selection that ends where a triple
+            // click on the last line ends, at the start of the row under the
+            // text, copies one, as Chromium's runs on to the next block. A
+            // selection reaching further takes in the next entry's text,
+            // which the kit's copy puts a line apart already.
+            let below = caret(laid.rows.len(), 0).origin;
+            let (lower, upper) = if (b, points.cursor().x) > (a, points.anchor().x) {
+                (points.cursor(), points.anchor())
+            } else {
+                (points.anchor(), points.cursor())
+            };
+            let near = |p: Pixels, q: Pixels| (p - q).abs() < px(0.5);
+            trailing_break = selected.is_some()
+                && upper.y < below.y
+                && near(lower.y, below.y)
+                && near(lower.x, below.x);
         }
         // As the kit's `SelectableText`: a frame more when what the text
         // gives the copy changes.
         let participates = snapshot.is_some() || laid.handle.has_local_selection(cx);
         let copy = participates.then(|| {
-            selected
+            let mut copy = selected
                 .clone()
-                .map_or_else(String::new, |r| self.text[r].to_owned())
+                .map_or_else(String::new, |r| self.text[r].to_owned());
+            if trailing_break {
+                copy.push('\n');
+            }
+            copy
         });
         if *laid.copied.borrow() != copy {
             *laid.copied.borrow_mut() = copy;

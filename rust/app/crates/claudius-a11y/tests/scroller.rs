@@ -5,19 +5,24 @@
 //! that opts in with `keyboard_scroll` is a tab stop while it overflows and
 //! holds no other Tab stop, its keys scroll it by Chromium's steps, a key it
 //! can't take goes on to the area around it, and Tab's ring is drawn on it.
+//! Its name while focused (U22k2d1m10), where the keys go after a click
+//! (U22k2d1m11) and how its scroll moves (U22k2d1m13).
 //! macOS (the CoreText text system, as the pages' view tests).
 
 #![cfg(target_os = "macos")]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, field, probe, scroller};
-use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::{ThemeName, tab_text::tab_text};
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Pixels,
-    Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription,
-    TestAppContext, TestDispatcher, VisualTestContext, Window, WindowOptions, div, point, px, size,
+    IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestAppContext, TestDispatcher,
+    VisualTestContext, Window, WindowOptions, div, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use gpui_kit::Focusable as _;
@@ -51,6 +56,8 @@ fn gpui_key(key: &str) -> String {
             "Home" => "home",
             "End" => "end",
             "Enter" => "enter",
+            "Tab" => "tab",
+            "Escape" => "escape",
             other => panic!("no GPUI key for {other}"),
         })
         .collect::<Vec<_>>()
@@ -103,6 +110,17 @@ enum Case {
     Chain,
     /// The overflowing box 150 px down a 100 px area (`o`).
     Reveal,
+    /// Two overflowing boxes `a` and `b` (`gap` between them) in a 300 px
+    /// area `o`, and `pad` below the page's buttons (the fixture's `press`
+    /// page).
+    Siblings,
+    /// The fixture's `name` box: two lines of text 600 px apart, the last
+    /// one `last`; with `label`, labelled "Log".
+    Name,
+    /// The fixture's `pre` name box: a `tab_text` with runs of white space.
+    NamePre,
+    /// `lines` one-line blocks of text, then 600 px of nothing.
+    NameBlocks,
 }
 
 impl Case {
@@ -209,6 +227,17 @@ struct Page {
     /// it.
     wrap_s: FocusHandle,
     wrap_inner: FocusHandle,
+    /// `Siblings`: wrappers around `a` and `b`, as `wrap_s`, and their
+    /// handles.
+    wrap_a: FocusHandle,
+    wrap_b: FocusHandle,
+    a: ScrollHandle,
+    b: ScrollHandle,
+    /// `Name`: the last line's text, and whether the box is labelled.
+    last: SharedString,
+    label: bool,
+    /// `NameBlocks`.
+    lines: usize,
     _lost: Option<Subscription>,
 }
 
@@ -362,6 +391,56 @@ impl Page {
                     block(None, 200., 150.),
                 ],
             ),
+            Case::Siblings => {
+                let sibling = |id: &'static str, wrap: &FocusHandle, handle: &ScrollHandle| {
+                    let top = if id == "a" { "a-top" } else { "b-top" };
+                    let inside = vec![block(Some(top), 200., 1200.)];
+                    Page::wrap(wrap, boxed(id, 100., Way::Y, Some(handle), None, inside))
+                };
+                boxed(
+                    "o",
+                    300.,
+                    Way::Y,
+                    Some(&self.outer),
+                    None,
+                    vec![
+                        block(Some("o-top"), 200., 20.),
+                        sibling("a", &self.wrap_a, &self.a),
+                        block(Some("gap"), 200., 40.),
+                        sibling("b", &self.wrap_b, &self.b),
+                        block(None, 200., 600.),
+                    ],
+                )
+            }
+            Case::Name => {
+                let d = div()
+                    .id("s")
+                    .flex_none()
+                    .w(px(200.))
+                    .h(px(100.))
+                    .flex()
+                    .flex_col()
+                    .overflow_y_scroll()
+                    .when(self.label, |d| d.aria_label("Log"))
+                    .child(div().child("First   ").child(div().child("line")))
+                    .child(block(None, 180., 600.))
+                    .child(div().id("last").child(self.last.clone()));
+                wrap_s(d.a11y().keyboard_scroll(ThemeName::Dark).into_any_element())
+            }
+            Case::NamePre => s(
+                Way::Y,
+                vec![
+                    div().child(tab_text("a\n  b   c\n\nd")).into_any_element(),
+                    block(None, 180., 600.),
+                ],
+            ),
+            Case::NameBlocks => s(
+                Way::Y,
+                (0..self.lines)
+                    .map(|i| div().child(format!("line{i}")).into_any_element())
+                    .chain([block(None, 180., 600.)])
+                    .collect(),
+            ),
         }
     }
 }
@@ -376,6 +455,9 @@ impl Render for Page {
             .child(Page::button("before", &self.before).a11y())
             .child(self.body())
             .child(Page::button("after", &self.after).a11y())
+            .when(self.case == Case::Siblings, |d| {
+                d.child(block(Some("pad"), 200., 40.))
+            })
     }
 }
 
@@ -419,6 +501,13 @@ fn open(app: &mut TestAppContext, set: impl FnOnce(&mut Page)) -> Ui {
                         outer: ScrollHandle::new(),
                         wrap_s: cx.focus_handle(),
                         wrap_inner: cx.focus_handle(),
+                        wrap_a: cx.focus_handle(),
+                        wrap_b: cx.focus_handle(),
+                        a: ScrollHandle::new(),
+                        b: ScrollHandle::new(),
+                        last: "Last line".into(),
+                        label: false,
+                        lines: 0,
                         _lost: None,
                     };
                     page._lost = Some(cx.on_focus_lost(window, |page: &mut Page, window, cx| {
@@ -442,7 +531,15 @@ fn open(app: &mut TestAppContext, set: impl FnOnce(&mut Page)) -> Ui {
 }
 
 impl Ui {
+    /// Draws the frames a change asks for, a keyboard scroll's whole
+    /// motion (U22k2d1m13) first.
     fn settle(&mut self) {
+        self.cx.executor().advance_clock(scroller::GLIDE);
+        self.frames();
+    }
+
+    /// Draws the frames a change asks for at this moment.
+    fn frames(&mut self) {
         for _ in 0..3 {
             self.cx.run_until_parked();
             self.cx.update(|window, cx| {
@@ -454,12 +551,24 @@ impl Ui {
     }
 
     fn down(&mut self, key: &str, held: bool) {
+        self.down_now(key, held);
+        self.settle();
+    }
+
+    /// A key's press, with no time for the frames after it.
+    fn down_now(&mut self, key: &str, held: bool) {
         self.cx.simulate_event(KeyDownEvent {
             keystroke: keystroke(key),
             is_held: held,
             prefer_character_input: false,
         });
-        self.settle();
+        self.cx.run_until_parked();
+    }
+
+    /// Lets `ms` pass and draws the frames.
+    fn after_ms(&mut self, ms: u64) {
+        self.cx.executor().advance_clock(Duration::from_millis(ms));
+        self.frames();
     }
 
     fn up(&mut self, key: &str) {
@@ -560,6 +669,8 @@ impl Ui {
     fn scroll_to(&mut self, which: &str, x: f32, y: f32) {
         let handle = self.page.read_with(&self.cx, |p, _| match which {
             "s" => p.s.clone(),
+            "a" => p.a.clone(),
+            "b" => p.b.clone(),
             _ => p.outer.clone(),
         });
         handle.set_offset(point(px(-x), px(-y)));
@@ -785,18 +896,19 @@ fn tab_shows_a_box_below_the_fold_of_the_area_around_it() {
 }
 
 #[test]
-fn a_click_focuses_the_box_and_its_keys_scroll_it() {
+fn a_click_leaves_the_box_unfocused_and_its_keys_scroll_it() {
     let mut app = app();
     let mut ui = case(&mut app, Case::Overflow);
-    // A click in it: GPUI focuses it (Chromium leaves the focus on the
-    // body); its keys scroll it, as in Chromium.
+    // A click in it doesn't focus it: the focus goes on to the focusable
+    // element around it (here the wrapper the test tracks, in the app the
+    // page's root; Chromium's body), and the keys then scroll it (U22k2d1m11).
     let click = fixture("click");
     assert_eq!(click[0][1..], ["body", "40"]);
     ui.focus("before");
     let b = ui.bounds("s").unwrap();
     ui.cx.simulate_click(b.center(), Modifiers::none());
     ui.settle();
-    assert_eq!(ui.at(), "s");
+    assert_eq!(ui.at(), "wrapper");
     assert_eq!(ui.offset("s"), (0., 0.));
     ui.press("down");
     assert_eq!(ui.offset("s"), (0., 40.));
@@ -852,7 +964,10 @@ fn chromium_s_ring_and_node_are_recorded() {
 fn chromium_names_a_scroller_from_live_contents_only_while_focused() {
     // Includes the line below the fold, excludes aria-hidden text and
     // collapses whitespace. An explicit label survives both blur and edits.
-    let rows = fixture("name");
+    let rows: Vec<_> = fixture("name")
+        .into_iter()
+        .filter(|r| r[1] == "contents" || r[1] == "label")
+        .collect();
     let states = [
         ("before", "-"),
         ("focused", "First line Last line"),
@@ -1127,4 +1242,357 @@ fn a_box_that_begins_to_overflow_is_a_stop_by_the_next_key() {
     ui.cx.simulate_event(KeyUpEvent { keystroke: tab });
     ui.cx.run_until_parked();
     assert_eq!(ui.at(), "s");
+}
+
+// ---- U22k2d1m10: the name from contents ------------------------------------
+
+/// The box's name as its node has it.
+fn name(ui: &mut Ui) -> Option<String> {
+    ui.node("s").name().map(str::to_owned)
+}
+
+/// While it holds the focus, a box with no label or role of its own is
+/// named by the text inside it, the lines below its fold too, as it is now
+/// (an edit shows); unfocused it has no name; a label is its name always.
+/// GPUI has no `aria-hidden`, so the native page leaves the hidden line out.
+#[test]
+fn a_focused_box_is_named_by_its_contents_as_in_chromium() {
+    let rows: Vec<_> = fixture("name")
+        .into_iter()
+        .filter(|r| r[1] == "contents" || r[1] == "label")
+        .collect();
+    for (kind, label) in [("contents", false), ("label", true)] {
+        let want = |state: &str| {
+            let row = rows
+                .iter()
+                .find(|r| r[1] == kind && r[2] == state)
+                .unwrap_or_else(|| panic!("{kind} {state}"));
+            (row[4] != "-").then(|| row[4].clone())
+        };
+        let mut app = app();
+        let mut ui = open(&mut app, |p| {
+            p.case = Case::Name;
+            p.label = label;
+        });
+        ui.focus("before");
+        assert_eq!(name(&mut ui), want("before"), "{kind}: before");
+        ui.press("tab");
+        assert_eq!(ui.at(), "s");
+        assert_eq!(name(&mut ui), want("focused"), "{kind}: focused");
+        ui.set(|p| p.last = "Updated".into());
+        assert_eq!(name(&mut ui), want("edited"), "{kind}: edited");
+        ui.press("tab");
+        assert_eq!(ui.at(), "after");
+        assert_eq!(name(&mut ui), want("blurred"), "{kind}: blurred");
+        ui.press("shift-tab");
+        assert_eq!(ui.at(), "s");
+        assert_eq!(name(&mut ui), want("refocused"), "{kind}: refocused");
+    }
+}
+
+/// White space in a `pre` (the theme's `tab_text`, an element of its own
+/// that reports its text) is collapsed; blocks are apart; the name takes
+/// what Chromium's does of a long list of lines.
+#[test]
+fn a_name_from_contents_collapses_white_space_and_stops_where_chromium_s_does() {
+    let rows = fixture("name");
+    let focused = |kind: &str| {
+        rows.iter()
+            .find(|r| r[1] == kind && r[2] == "focused")
+            .unwrap_or_else(|| panic!("{kind}"))[4]
+            .clone()
+    };
+    let mut app = app();
+    let mut ui = case(&mut app, Case::NamePre);
+    assert_eq!(ui.tab_from("before", "tab"), "s");
+    assert_eq!(name(&mut ui).as_deref(), Some(focused("pre").as_str()));
+
+    let cap: usize = fixture("name-cap")[0][2].parse().unwrap();
+    assert_eq!(cap, scroller::NAME_PIECES);
+    let mut ui = open(&mut app, |p| {
+        p.case = Case::NameBlocks;
+        p.lines = 2;
+    });
+    // "foo" / "bar" are `line0` / `line1` here.
+    assert_eq!(focused("blocks"), "foo bar");
+    assert_eq!(ui.tab_from("before", "tab"), "s");
+    assert_eq!(name(&mut ui).as_deref(), Some("line0 line1"));
+    let mut ui = open(&mut app, |p| {
+        p.case = Case::NameBlocks;
+        p.lines = 2000;
+    });
+    assert_eq!(ui.tab_from("before", "tab"), "s");
+    let got = name(&mut ui).unwrap();
+    assert_eq!(got.split(' ').count(), cap);
+    assert!(got.ends_with(&format!("line{}", cap - 1)), "{got}");
+}
+
+// ---- U22k2d1m11: where the keys go after a click ---------------------------
+
+impl Ui {
+    /// What has the focus on the `Siblings` page, in the fixture's terms:
+    /// `body` for the page or a wrapper around a box (what a click in a
+    /// box focuses), else the box or button.
+    fn press_at(&mut self) -> String {
+        let page = self.page.clone();
+        self.cx.update(|window, cx| {
+            let p = page.read(cx);
+            let at = if window.focused(cx).is_none()
+                || p.focus.is_focused(window)
+                || p.wrap_a.is_focused(window)
+                || p.wrap_b.is_focused(window)
+            {
+                "body"
+            } else if p.before.is_focused(window) {
+                "before"
+            } else if p.after.is_focused(window) {
+                "after"
+            } else if p.wrap_a.contains_focused(window, cx) {
+                "a"
+            } else if p.wrap_b.contains_focused(window, cx) {
+                "b"
+            } else {
+                "other"
+            };
+            at.to_owned()
+        })
+    }
+
+    /// The middle of the element `id`.
+    fn middle(&mut self, id: &str) -> gpui::Point<Pixels> {
+        self.bounds(id)
+            .unwrap_or_else(|| panic!("{id} is drawn"))
+            .center()
+    }
+
+    fn mouse(&mut self, button: MouseButton, from: &str, to: Option<gpui::Point<Pixels>>) {
+        let at = self.middle(from);
+        let modifiers = Modifiers::none();
+        self.cx.simulate_event(MouseDownEvent {
+            button,
+            position: at,
+            modifiers,
+            click_count: 1,
+            first_mouse: false,
+        });
+        let up = to.unwrap_or(at);
+        if to.is_some() {
+            self.cx.simulate_event(MouseMoveEvent {
+                position: up,
+                pressed_button: Some(button),
+                modifiers,
+            });
+        }
+        self.cx.simulate_event(MouseUpEvent {
+            button,
+            position: up,
+            modifiers,
+            click_count: 1,
+        });
+        self.settle();
+    }
+
+    /// One of the fixture's `press` actions.
+    fn act(&mut self, action: &str) {
+        let (verb, arg) = action.split_once(':').unwrap_or((action, ""));
+        match verb {
+            "focus" => self.focus(arg),
+            "blur" => {
+                self.cx.update(|window, cx| window.blur(cx));
+                self.settle();
+            }
+            "key" => self.press(&gpui_key(arg)),
+            "end" => self.scroll_to(arg, 0., 1100.),
+            "click" => self.mouse(MouseButton::Left, arg, None),
+            "rclick" => self.mouse(MouseButton::Right, arg, None),
+            "drag" => {
+                let away = self.middle(arg) + point(px(300.), px(0.));
+                self.mouse(MouseButton::Left, arg, Some(away));
+            }
+            other => panic!("no action {other}"),
+        }
+    }
+}
+
+/// Chromium's last-click contract, replayed step by step on two sibling
+/// boxes in a scroller: a click in a box (from anywhere, also from the box
+/// itself, with either button, or a press dragged out of it) leaves the
+/// focus on the body and sends the keys nothing takes to that box, while
+/// no Tab stop has the focus; Tab goes on from just after the box and
+/// Shift-Tab to it; a click between the boxes sends them to the scroller
+/// around them, one outside every scroller to none.
+#[test]
+fn the_keys_follow_the_last_click_as_in_chromium() {
+    let rows = fixture("press");
+    assert_eq!(rows.len(), 40);
+    let mut runs: Vec<&str> = rows.iter().map(|r| r[1].as_str()).collect();
+    runs.dedup();
+    for run in runs {
+        let mut app = app();
+        let mut ui = case(&mut app, Case::Siblings);
+        for row in rows.iter().filter(|r| r[1] == run) {
+            let (step, action) = (&row[2], row[3].as_str());
+            ui.act(action);
+            let want = match (run, step.as_str()) {
+                // GPUI knows no place in the Tab order for a click outside
+                // every Tab stop: Tab goes on from the page's root (its first
+                // stop), Shift-Tab from its end. Chromium starts from the
+                // clicked node, between the boxes.
+                ("gap", "4") => "before",
+                ("gap-back", "2") => "after",
+                _ => row[4].as_str(),
+            };
+            let (_, a) = ui.offset("a");
+            let (_, b) = ui.offset("b");
+            let (_, o) = ui.offset("o");
+            let got = [a, b, o].map(|v| v.to_string());
+            assert_eq!(ui.press_at(), want, "{run} {step} {action}: focus");
+            assert_eq!(got, [&*row[5], &*row[6], &*row[7]], "{run} {step} {action}");
+        }
+    }
+}
+
+// ---- U22k2d1m13: how a keyboard scroll moves --------------------------------
+
+/// A key's scroll eases out over Chromium's duration, the same for any
+/// distance, from the frame after the key: half way at half the time.
+#[test]
+fn a_key_eases_its_scroll_over_chromium_s_duration() {
+    let rows = fixture("smooth");
+    let durations: Vec<_> = rows.iter().filter(|r| r[1] == "duration").collect();
+    assert_eq!(durations.len(), 3);
+    let mut app = app();
+    for row in durations {
+        let (key, far, ms): (&str, f32, u64) =
+            (&row[2], row[3].parse().unwrap(), row[4].parse().unwrap());
+        assert_eq!(scroller::GLIDE, Duration::from_millis(ms), "{key}");
+        let (h, content) = match key {
+            "ArrowDown" => (200., 5000.),
+            "PageDown" => (600., 5000.),
+            _ => (200., 1000.),
+        };
+        let mut ui = open(&mut app, |p| {
+            p.case = Case::Live;
+            p.area = true;
+            p.box_h = h;
+            p.filler = content;
+        });
+        ui.cx.simulate_resize(size(px(600.), px(800.)));
+        ui.settle();
+        assert_eq!(ui.tab_from("before", "tab"), "s", "{key}");
+        ui.down_now(&gpui_key(key), false);
+        ui.frames();
+        assert_eq!(ui.offset("s"), (0., 0.), "{key}: not yet");
+        // Ten frames 15 ms apart (the layout lands on device pixels).
+        let mut seen = vec![];
+        for i in 1..=10u64 {
+            ui.after_ms(ms / 10);
+            let y = ui.offset("s").1;
+            let want = far * scroller::ease(i as f32 / 10., 0.);
+            assert!((y - want).abs() <= 0.5, "{key}: {y} at {}0%, not {want}", i);
+            seen.push(y);
+        }
+        assert_eq!(seen[4], far / 2., "{key}: half way at half the time");
+        assert_eq!(ui.offset("s"), (0., far), "{key}: there");
+        ui.up(&gpui_key(key));
+    }
+}
+
+/// Keys pressed at once add up, from where the scroll is going, up to the
+/// box's end.
+#[test]
+fn keys_pressed_at_once_add_up_to_a_clamped_destination() {
+    let rows = fixture("smooth");
+    let repeats: Vec<_> = rows.iter().filter(|r| r[1] == "repeat").collect();
+    assert_eq!(repeats.len(), 2);
+    let mut app = app();
+    for row in repeats {
+        let (keys, range, want): (usize, f32, f32) = (
+            row[2].parse().unwrap(),
+            row[3].parse().unwrap(),
+            row[4].parse().unwrap(),
+        );
+        let mut ui = open(&mut app, |p| {
+            p.case = Case::Live;
+            p.area = true;
+            p.box_h = 200.;
+            p.filler = 200. + range;
+        });
+        assert_eq!(ui.tab_from("before", "tab"), "s");
+        for i in 0..keys {
+            ui.down_now("down", i > 0);
+        }
+        ui.up("down");
+        assert_eq!(ui.offset("s"), (0., want), "{keys} keys, {range} px");
+    }
+}
+
+/// A key on a box going to its end goes on to the scroller around it, as
+/// Chromium chains from where the box's scroll is going.
+#[test]
+fn keys_at_once_go_on_from_where_the_box_is_going() {
+    let row = fixture("smooth")
+        .into_iter()
+        .find(|r| r[1] == "chain")
+        .unwrap();
+    let (keys, inner, outer): (usize, f32, f32) = (
+        row[2].parse().unwrap(),
+        row[3].parse().unwrap(),
+        row[4].parse().unwrap(),
+    );
+    let mut app = app();
+    let mut ui = area(&mut app, Case::Chain);
+    assert_eq!(ui.tab_from("before", "tab"), "s");
+    ui.scroll_to("s", 0., 130.);
+    for i in 0..keys {
+        ui.down_now("down", i > 0);
+    }
+    ui.up("down");
+    assert_eq!(ui.offset("s"), (0., 130. + inner));
+    assert_eq!(ui.offset("o"), (0., outer));
+}
+
+/// A key while the box scrolls starts a new ease from where it is, at the
+/// speed it has: it never jumps or goes back, and gets there.
+#[test]
+fn a_key_during_a_scroll_keeps_moving_smoothly() {
+    let mut app = app();
+    let mut ui = area(&mut app, Case::Overflow);
+    assert_eq!(ui.tab_from("before", "tab"), "s");
+    ui.down_now("down", false);
+    ui.frames();
+    let mut seen = vec![ui.offset("s").1];
+    for _ in 0..3 {
+        ui.after_ms(25);
+        seen.push(ui.offset("s").1);
+    }
+    let before = *seen.last().unwrap();
+    ui.down_now("down", true);
+    ui.frames();
+    assert_eq!(ui.offset("s").1, before, "no jump on the key");
+    for _ in 0..8 {
+        ui.after_ms(25);
+        seen.push(ui.offset("s").1);
+    }
+    assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+    // Still moving right after the key: it kept its speed.
+    assert!(seen[5] > before, "{seen:?}");
+    assert_eq!(*seen.last().unwrap(), 80.);
+}
+
+/// Anything else moving the box (the wheel, Tab's reveal, the page) ends
+/// its keyboard scroll where that put it.
+#[test]
+fn moving_the_box_otherwise_ends_its_keyboard_scroll() {
+    let mut app = app();
+    let mut ui = area(&mut app, Case::Overflow);
+    assert_eq!(ui.tab_from("before", "tab"), "s");
+    ui.down_now("pagedown", false);
+    ui.after_ms(40);
+    let handle = ui.page.read_with(&ui.cx, |p, _| p.s.clone());
+    handle.set_offset(point(px(0.), px(-300.)));
+    ui.after_ms(40);
+    assert_eq!(ui.offset("s"), (0., 300.));
+    ui.settle();
+    assert_eq!(ui.offset("s"), (0., 300.));
 }

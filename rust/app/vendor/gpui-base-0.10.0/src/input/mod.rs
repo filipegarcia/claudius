@@ -70,6 +70,9 @@ mod scrollbar_presentation;
 mod search;
 #[path = "base/selection.rs"]
 mod selection;
+// Claudius U18c1b: spelling in the inputs.
+#[path = "base/spelling.rs"]
+mod spelling;
 #[path = "base/state.rs"]
 mod state;
 #[path = "base/tab_stops.rs"]
@@ -131,5 +134,10 @@ pub use native::{NativeMenu, NativeMenuItem};
 pub use rope_ext::{InputEdit, Point, RopeExt, RopeLines};
 pub use ropey::Rope;
 pub use search::{SearchMatcher, SearchSession};
+// Claudius U18c1b: the spelling service, actions and underline.
+pub use spelling::{
+    AddToDictionary, CHECK_IDLE, ReplaceMisspelling, SpellChecker, SpellingMark, mac_marks,
+    set_spell_checker, spell_checker, spelling_changed, spelling_mark_color,
+};
 pub use state::*;
 pub use textarea::{Textarea, TextareaState};

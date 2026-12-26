@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   GitBranch,
@@ -34,6 +34,7 @@ import { GitConsole, type GitConsoleEntry } from "@/components/git/GitConsole";
 import { useWorkspaces } from "@/lib/client/useWorkspaces";
 import { useGitStatus } from "@/lib/client/useGitStatus";
 import { renderCommitPrefix } from "@/lib/shared/commit-prefix";
+import { routeWorkspace } from "@/lib/shared/route-params";
 import { prBadgeLabel, type PrBadge } from "@/lib/shared/pr-badge";
 import { baseDivergenceLabel, type BaseDivergence } from "@/lib/shared/base-divergence";
 import { cn } from "@/lib/utils/cn";
@@ -112,8 +113,13 @@ function shQuote(s: string): string {
 }
 
 export default function GitPage() {
-  const { items, activeId } = useWorkspaces();
-  const active = items.find((w) => w.id === activeId);
+  const { items } = useWorkspaces();
+  // The route's workspace, never the store's `activeId` (rust/TODO.md
+  // U21p6b11): once another client deletes it, `activeId` falls back to
+  // another workspace, and this page's stage, commit, push, rollback and
+  // console must not run there under the first one's URL. "No active
+  // workspace." shows instead, and every action stops at `!wsId`.
+  const active = routeWorkspace(items, usePathname());
   const wsId = active?.id ?? null;
   const router = useRouter();
 
@@ -489,7 +495,8 @@ export default function GitPage() {
    * Post-conflict navigation depends on the *active workspace* being set
    * correctly at navigation time — the new chat session resolves its cwd
    * from the cookie/active hint. Since this button only renders inside the
-   * Git page (which only renders for an active workspace), that holds.
+   * Git page of a listed workspace (the route's, whose URL `proxy.ts` syncs
+   * into the cookie), that holds.
    */
   async function runPullWithClaude() {
     if (!wsId) return;

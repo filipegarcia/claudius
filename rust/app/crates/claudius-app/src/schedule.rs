@@ -4,10 +4,13 @@
 //! on the first frame and told each frame the route's workspace while the
 //! route shows it (leaving the route unmounts the page, and another
 //! workspace's `/schedule` mounts a new one); its "Chat" link goes through
-//! the shell's history.
+//! the shell's history. A page mounted on `/schedule?job=&run=` opens on
+//! that job's run (a finished run's notification, U15a4), and a document
+//! load (that notification's `location.assign`) mounts a new page.
 
 use std::sync::Arc;
 
+use claudius_schedule::page::Focus;
 use claudius_schedule::{ScheduleData, ScheduleEvent, ScheduleScreen};
 use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscription};
 
@@ -38,6 +41,15 @@ impl Shell {
     }
 }
 
+/// A new document (`Shell::document_load`, a Back across documents): the
+/// page goes, so the route's next frame mounts a new one, as the browser's
+/// new document does (U15a4: the run's `?job=&run=` is read at mount).
+pub(crate) fn document_loaded(shell: &mut Shell, cx: &mut Context<Shell>) {
+    if let Some((s, _)) = &shell.schedule.screen {
+        s.update(cx, |s, cx| s.document_loaded(cx));
+    }
+}
+
 /// Makes the screen if it's due and tells it the route (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     let Some(data) = shell.schedule.data.clone() else {
@@ -62,15 +74,20 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     // (U21p6d1). None while the guard asks about it (U21p6i3): the page
     // isn't mounted until the answer lets it through
     // (WorkspaceRedirects.tsx:183).
-    let workspace = match shell.state().route() {
+    let (workspace, focus) = match shell.state().route() {
         Route::Workspace {
             id,
-            page: WorkspacePage::Schedule,
-        } if !shell.state().is_checking_workspace() => Some(id.clone()),
-        _ => None,
+            page: WorkspacePage::Schedule { job, run },
+        } if !shell.state().is_checking_workspace() => (
+            Some(id.clone()),
+            Focus::read(job.as_deref(), run.as_deref()),
+        ),
+        _ => (None, None),
     };
     let theme = shell.theme;
-    screen.update(cx, |s, cx| s.sync(workspace.as_deref(), theme, cx));
+    screen.update(cx, |s, cx| {
+        s.sync_focused(workspace.as_deref(), focus, theme, cx)
+    });
 }
 
 /// CC 2.1.334 (`3e05f6df`): if the Schedule route is active and its new-job
@@ -80,7 +97,7 @@ pub(crate) fn intercept_back(shell: &mut Shell, cx: &mut Context<Shell>) -> bool
     let on_schedule = matches!(
         shell.state().route(),
         Route::Workspace {
-            page: WorkspacePage::Schedule,
+            page: WorkspacePage::Schedule { .. },
             ..
         }
     ) && !shell.state().is_checking_workspace();

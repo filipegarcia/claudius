@@ -985,9 +985,16 @@ fn tab_walks_a_cards_controls_and_enter_and_space_toggle_them() {
     let result_y =
         |cx: &mut VisualTestContext| cx.debug_bounds("tool-call-result-text").unwrap().origin.y;
     let top = result_y(cx);
+    // Past the keyboard scroll's motion (U22k2d1m13).
+    let glide = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(claudius_a11y::scroller::GLIDE);
+        settle(cx);
+    };
     press(cx, "down");
+    glide(cx);
     assert_eq!(result_y(cx), top - px(40.));
     press(cx, "up");
+    glide(cx);
     assert_eq!(result_y(cx), top);
     cx.simulate_keystrokes("tab");
     settle(cx);

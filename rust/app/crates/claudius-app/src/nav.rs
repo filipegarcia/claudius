@@ -80,7 +80,7 @@ pub fn items() -> Vec<NavItem> {
         item("Skills", IconName::Sparkles, "nav.skills", P::Skills),
         item("MCP", IconName::Network, "nav.mcp", P::Mcp),
         item("Hooks", IconName::Webhook, "nav.hooks", P::Hooks),
-        item("Schedule", IconName::Calendar, "nav.schedule", P::Schedule),
+        item("Schedule", IconName::Calendar, "nav.schedule", P::SCHEDULE),
         item(
             "Permissions",
             IconName::ShieldCheck,

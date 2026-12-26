@@ -11,8 +11,9 @@
 //!   and `ChatSurface` reads its own strip, where the store's workspace
 //!   (`activeId`) may be another one (another client's delete, U21p6i8, or
 //!   select, U21p6i10). `markSessionRead` still reads the store's
-//!   (`activeId`, NotificationsProvider.tsx:463-465). Off the chat route
-//!   there is none (U21p6i16), where the TS keeps the last bound session.
+//!   (`activeId`, NotificationsProvider.tsx:479-481). Off the chat route
+//!   there is none (U21p6i16), as in the TS, whose `useActiveSessionId`
+//!   drops the bound session once the page changes (U21p6i17).
 //! - The drawer sits in the chat's right rail, under the plan usage card
 //!   (`BackgroundTasksPanel`'s `data-pane-name="notifications"`).
 //! - The badges read its one state map: the workspace tiles
@@ -165,11 +166,12 @@ impl Shell {
             CenterEvent::Jump(jump) => {
                 let ws = self.state.active_workspace().map(|w| w.id.clone());
                 // A finished run's row is a `window.location.assign`
-                // (NotificationsProvider.tsx:189): a new document that
-                // keeps the workspace (U21p6b4, U21p6b5). Another
-                // workspace's (:185) moves the selection, which stops what
-                // the Workspace page left (U21p6b3) and renews the page; a
-                // session's is a `CustomEvent` the chat takes in place.
+                // (notification-jump.ts:73): a new document that keeps
+                // the workspace (U21p6b4, U21p6b5) and mounts the Schedule
+                // page on the run (U15a4). Another workspace's (:79, :81)
+                // moves the selection, which stops what the Workspace page
+                // left (U21p6b3) and renews the page; a session's is its
+                // chat (the TS's in-place event or `router.push`).
                 if let Some(route) = jump_route(jump, ws.as_deref()) {
                     if matches!(jump, Jump::Path(_)) {
                         self.document_load(cx);
@@ -183,20 +185,16 @@ impl Shell {
     }
 }
 
-/// Where a jump lands natively. A run's own page isn't ported: its
-/// Schedule page.
+/// Where a jump lands natively: the page its path names in the row's
+/// workspace (a `Jump::Workspace`) or the store's: a session's chat
+/// (`/?session=`), a finished run's Schedule page on that run
+/// (`/schedule?job=&run=`, U15a4). A session of the store's workspace is its
+/// chat from anywhere, as the TS's `jumpTo` now does off the chat (a
+/// `router.push`, U21p6i18; on that chat the event switches it in place,
+/// which the route change does here).
 pub fn jump_route(jump: &Jump, active: Option<&str>) -> Option<Route> {
     let page_of = |path: &str| {
-        if path.starts_with("/schedule/") {
-            WorkspacePage::Schedule
-        } else {
-            WorkspacePage::Chat {
-                session: path
-                    .strip_prefix("/?session=")
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned),
-            }
-        }
+        WorkspacePage::from_inner(path).unwrap_or(WorkspacePage::Chat { session: None })
     };
     match jump {
         Jump::Workspace { workspace, path } => Some(Route::page(workspace, page_of(path))),
@@ -244,15 +242,13 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     let workspace = state.active_workspace().map(|w| w.id.clone());
     // The session on screen is the chat route's (U21p6i12): the TS reads
     // the URL's `?session=` (`useActiveSessionId`,
-    // NotificationsProvider.tsx:104), which the route's chat binds
+    // NotificationsProvider.tsx:106), which the route's chat binds
     // (use-session.ts:5256-5258), and `ChatSurface` marks its own strip's
     // tabs read (ChatSurface.tsx:1132-1136, :2366-2389), whatever the
     // store's workspace is. Off the chat route no session is on screen
-    // (U21p6i16, deliberate): the TS hook keeps the last bound id after a
-    // `<Link>` or `router.push` to another page (useActiveSessionId.ts:63-65),
-    // so the TS reads that chat's rows on arrival, with no popup, and at the
-    // regain. The hook's own doc says the session the URL is bound to, and no
-    // other page's URL binds one.
+    // (U21p6i16), as in the TS since U21p6i17: its hook keeps a bound id
+    // only while the page it was bound on is shown (useActiveSessionId.ts:
+    // 78-85), and no other page's URL binds one.
     let chat = state.chat_workspace().map(|w| w.id.clone());
     let strip = chat.as_deref().and_then(|ws| state.strip(ws));
     let session = state

@@ -7,10 +7,10 @@
 //! file; a file that doesn't parse refuses the save with the route's
 //! `{error}` in the banner, through the rollback read, until a save lands;
 //! the Auto mode tab writes `autoMode` (classify-all-shell, a list
-//! committed on blur) and Reset drops it. Only the user file is written:
-//! the project and local files are the server's own directory's, as in the
-//! TS (here, this crate's). macOS (the CoreText text system). One test:
-//! one world per process.
+//! committed on blur) and Reset drops it. The Workspace side reads the
+//! workspace root's project file (`?cwd=`, U13g2), not the server's own
+//! directory's. Only the user file is written. macOS (the CoreText text
+//! system). One test: one world per process.
 
 #![cfg(target_os = "macos")]
 
@@ -142,6 +142,14 @@ fn the_permissions_page_runs_over_the_in_process_engine() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+    // The workspace's own project file (U13g2: the page sends its root).
+    let project = std::path::Path::new(&ws.root_path).join(".claude");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("settings.json"),
+        r#"{"permissions":{"deny":["Read(./from-the-workspace/**)"]}}"#,
+    )
+    .unwrap();
     // Off the route there's no page.
     assert!(cx.debug_bounds("permissions-screen").is_none());
     shell.update(cx, |s, cx| {
@@ -155,6 +163,7 @@ fn the_permissions_page_runs_over_the_in_process_engine() {
     });
     assert_eq!(p.cwd(), ws.root_path);
     assert_eq!(p.error, None);
+    assert_eq!(p.rules.project.deny, ["Read(./from-the-workspace/**)"]);
     let sid = p.session_id.clone().unwrap();
     let rt = w.backend.handle();
     assert_eq!(rt.block_on(perms.denials(&sid)), Ok(Vec::new()));

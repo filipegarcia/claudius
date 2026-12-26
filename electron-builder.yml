@@ -95,6 +95,16 @@ extraResources:
   - from: .next/standalone
     to: standalone
 
+# The `claudius://` deep-link scheme (electron/ipc/deep-links.ts). On macOS
+# `app.setAsDefaultProtocolClient` only works for a scheme the bundle's
+# Info.plist declares (CFBundleURLTypes), which electron-builder writes from
+# this entry; it also registers the scheme in the Linux .desktop file
+# (MimeType=x-scheme-handler/claudius). tests/unit/electron-builder-protocols.test.ts
+# pins it.
+protocols:
+  - name: Claudius
+    schemes: [claudius]
+
 # Publish to GitHub Releases by default. Override CSC_*, APPLE_ID,
 # APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID in CI.
 publish:

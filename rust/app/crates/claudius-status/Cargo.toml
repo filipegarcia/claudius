@@ -18,6 +18,8 @@ claudius-agent.workspace = true
 # The tool cards' `formatElapsed` / `useElapsedSeconds` ports (U06), reused.
 claudius-chat.workspace = true
 claudius-client.workspace = true
+# The "Learn more" link's opener (`open_app_url`, U18c4).
+claudius-context-menu.workspace = true
 # `isAutoModeDisabled` (the settings' `disableAutoMode`).
 claudius-core.workspace = true
 claudius-gpui-theme.workspace = true

@@ -2398,3 +2398,72 @@ fn miter_coverage() {
         }
     }
 }
+
+/// U08k20b3. Chromium 147 at 2x, raw RGB on white, on the same 36 x 40
+/// boxes: a side is cut 0.1 px past its diagonal only where Blink clips
+/// it at two kinds of miter (`ClipBorderSidePolygon`'s
+/// `kExtensionLength`). Between two transparent sides the cut stays on
+/// the diagonal (the solid edge's 168, 18, 237, 88); along a left side
+/// the push rounds to a quarter device px (223, 64, 254, 149, not 0.2
+/// px's 213, 54, 252, 136); a differently coloured dashed neighbour at
+/// one end pushes the cut under it. (A rounded box's curved sides are
+/// pushed too, `preview_border`'s unit tests; their ring pieces are
+/// larger than `mark_pixels` accumulates, so GPUI's 4x MSAA draws their
+/// cuts in quarter steps.)
+#[test]
+fn pushed_miters_match_chromium() {
+    if !metal() {
+        return;
+    }
+    // Device pixels from the box's corner, and Chromium's colours there.
+    type Probes = Vec<((usize, usize), [u8; 3])>;
+    let corner = [(2, 3), (2, 4), (3, 4), (3, 5)];
+    let left = [(3, 2), (4, 2), (4, 3), (5, 3)];
+    let at = |px: [(usize, usize); 4], rgb: [[u8; 3]; 4]| -> Probes {
+        px.into_iter().zip(rgb).collect()
+    };
+    let gray = |v: [u8; 4]| v.map(|g| [g; 3]);
+    let cases: [(&str, Probes); 6] = [
+        (
+            "border:6px dashed black;border-left:4px solid transparent;border-right:4px solid transparent",
+            at(corner, gray([87, 237, 18, 167])),
+        ),
+        (
+            "border:6px dotted black;border-left:4px solid transparent;border-right:4px solid transparent",
+            at(corner, gray([87, 237, 18, 167])),
+        ),
+        (
+            "border:6px dashed black;border-top:4px solid transparent",
+            at(left, gray([32, 191, 1, 106])),
+        ),
+        (
+            "border:6px dashed black;border-top:4px solid transparent;border-bottom:4px solid transparent",
+            at(left, gray([84, 234, 21, 171])),
+        ),
+        (
+            "border:6px dashed black;border-left:4px dashed rgb(0,0,255)",
+            at(
+                corner,
+                [[23, 23, 111], [14, 14, 251], [2, 2, 20], [40, 40, 208]],
+            ),
+        ),
+        (
+            "border:6px dashed black;border-left:4px dashed rgb(0,0,255);border-right-color:rgb(0,0,255)",
+            at(
+                corner,
+                [[57, 57, 145], [17, 17, 254], [16, 16, 34], [57, 57, 225]],
+            ),
+        ),
+    ];
+    for (css, probes) in cases {
+        let f = frame(&format!(
+            r#"<div style="width:36px;height:40px;box-sizing:border-box;{css}"></div>"#
+        ));
+        assert_eq!(f.scale, 2.0, "Chromium's pixels are at 2x");
+        for ((x, y), want) in probes {
+            let got = f.device((X0 * f.scale) as usize + x, (Y0 * f.scale) as usize + y);
+            let off = got.iter().zip(want).map(|(g, w)| g.abs_diff(w)).max();
+            assert!(off <= Some(8), "{css} ({x},{y}): {got:?} vs {want:?}");
+        }
+    }
+}

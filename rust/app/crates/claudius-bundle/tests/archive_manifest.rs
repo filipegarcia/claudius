@@ -69,6 +69,7 @@ fn golden_single_arch_manifest_yaml_matches_electron_builder_shape() {
             url: "Claudius-Native-0.3.330-mac-arm64.zip".to_owned(),
             sha512: sha.clone(),
             size: payload.len() as u64,
+            signature: None,
         },
         "2026-12-07T04:00:00.000Z",
     )
@@ -113,6 +114,7 @@ releaseDate: '2026-12-07T04:00:00.000Z'
             url: "Claudius-Native-0.3.330-mac-arm64.zip".to_owned(),
             sha512: Some(sha),
             size: Some(37),
+            signature: None,
         }]
     );
     assert_eq!(

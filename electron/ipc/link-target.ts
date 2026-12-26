@@ -32,7 +32,8 @@ let currentTarget: LinkTarget = DEFAULT_TARGET;
  *     window with the Claudius preload attached. ONLY for URLs that point
  *     at the embedded Next / dev / remote server's exact origin (or one of
  *     its loopback equivalents on the same port).
- *   - `"external"` — hand to `shell.openExternal`.
+ *   - `"external"` — hand to `shell.openExternal`, if `isSafeExternalUrl`
+ *     allows it (http, https, mailto); anything else is refused.
  *   - `"in-app"` — open in the sandboxed `electron/ipc/in-app-browser.ts`
  *     window.
  */
@@ -63,8 +64,8 @@ const LOOPBACK_HOSTNAMES = new Set([
  * destination that should follow the user's link-target preference.
  *
  * Unsupported / weird URL schemes (file://, mailto:, claudius://) fall
- * back to `"external"` — `shell.openExternal` is the OS-correct handler
- * for those.
+ * back to `"external"`; the window-open handler then opens only the ones
+ * `isSafeExternalUrl` allows (mailto:) and refuses the rest.
  */
 export function resolveLinkAction(
   url: string,
@@ -128,11 +129,37 @@ export function isLocalhostHttpUrl(url: string): boolean {
 /**
  * True only for http(s):// URLs. The in-app viewer is a Chromium
  * BrowserWindow — it can only render web schemes. Anything else
- * (file://, mailto:, claudius://, javascript:) goes to `shell.openExternal`
- * which dispatches via the OS handler.
+ * (file://, mailto:, claudius://, javascript:) is left to the `"external"`
+ * branch, which only opens what `isSafeExternalUrl` allows.
  */
 export function isHttpUrl(url: string): boolean {
   return url.startsWith("http://") || url.startsWith("https://");
+}
+
+/** The only schemes a clicked link may hand to the OS (`shell.openExternal`). */
+const SAFE_EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+
+/**
+ * True iff `url` may be handed to `shell.openExternal`: it parses as a URL
+ * (WHATWG, so leading whitespace, tabs and upper-case schemes can't hide
+ * what it is) and its scheme is `http:`, `https:` or `mailto:`. Everything
+ * else (`file:`, `javascript:`, `data:`, `smb:`, `vscode:`, `claudius:`, any
+ * custom app scheme) would launch whatever handler the OS has registered for
+ * it, which a link in model output must never do. A parse failure is false.
+ *
+ * Only for URLs from content (link clicks, "Open Link in Browser"). URLs the
+ * app builds itself (the GitHub menu items, the System Settings deep link)
+ * call `shell.openExternal` with their fixed value directly.
+ */
+export function isSafeExternalUrl(url: string): boolean {
+  if (typeof url !== "string") return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  return SAFE_EXTERNAL_PROTOCOLS.has(parsed.protocol.toLowerCase());
 }
 
 /** Current cached preference. Reads are cheap; main calls this per click. */

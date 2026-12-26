@@ -128,7 +128,7 @@ export function RateLimitHitPanel({
   return (
     <div
       data-testid="rate-limit-hit-panel"
-      className="my-1 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] leading-5 text-red-200"
+      className="my-1 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] leading-5 text-red-200 light-theme:text-red-800"
     >
       <div className="flex items-center gap-2">
         <AlertTriangle className="h-3.5 w-3.5" />

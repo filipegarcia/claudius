@@ -290,6 +290,39 @@ pub fn with_opacity(c: Rgba, pct: f64) -> Rgba {
     mix_oklab(c, pct, Rgba::TRANSPARENT, 100.0 - pct).unwrap_or(Rgba::TRANSPARENT)
 }
 
+/// `top` drawn over the opaque `under`, as an sRGB surface blends
+/// (source-over on the channels, `top`'s clipped to the gamut first, as
+/// they are painted): a tint (`bg-red-500/10`) as seen on its surface.
+pub fn over(top: Rgba, under: Rgba) -> Rgba {
+    let mix = |t: f32, u: f32| t.clamp(0.0, 1.0) * top.a + u * (1.0 - top.a);
+    Rgba {
+        r: mix(top.r, under.r),
+        g: mix(top.g, under.g),
+        b: mix(top.b, under.b),
+        a: 1.0,
+    }
+}
+
+/// WCAG 2's relative luminance of an opaque color (channels clipped).
+pub fn luminance(c: Rgba) -> f64 {
+    let lin = |v: f32| {
+        let v = f64::from(v.clamp(0.0, 1.0));
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+}
+
+/// WCAG 2's contrast ratio of two opaque colors, 1 to 21 (text needs
+/// 4.5:1).
+pub fn contrast(a: Rgba, b: Rgba) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
 fn hex_digit(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),

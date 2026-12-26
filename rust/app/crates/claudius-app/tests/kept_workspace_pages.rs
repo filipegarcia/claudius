@@ -1,22 +1,26 @@
-//! U21p6b7: the workspace pages on a kept, deleted workspace, in the
-//! headless shell over the bundled fixture. The route is a page of
-//! docs-site; another client deletes docs-site, the list re-read drops it
-//! and the guard keeps the page (U21p6i6). The TS's pages read `activeId`
-//! (`useActiveCwd`, `useWorkspaces`), which no longer resolves to the
+//! U21p6b7, U21p6b11, U21p6b8, U13g2: the workspace pages on a kept,
+//! deleted workspace, in the headless shell over the bundled fixture. The
+//! route is a page of docs-site; another client deletes docs-site, the list
+//! re-read drops it and the guard keeps the page (U21p6i6). The pages that
+//! read `useActiveCwd()` follow `activeId`, which no longer resolves to the
 //! route's workspace (`urlMatch` needs the list to hold it,
-//! useWorkspaces.ts:72-75) but to the store's other one, so each page stays
-//! mounted and its `[cwd]` / `[wsId]` code runs again over that workspace:
+//! useWorkspaces.ts:72-75) but to the store's other one, so each stays
+//! mounted and its `[cwd]` code runs again over that workspace's root. The
+//! pages that read the workspace itself read the route's entry
+//! (`routeWorkspace`, U21p6b11), which is gone:
 //!
 //! - Agents, Assets, Hooks, MCP, Memory, Skills and Permissions keep their
-//!   local state and read the active workspace's root;
+//!   local state and read the active workspace's root (Permissions' rules
+//!   too, with its `?cwd=`, U13g2);
 //! - Cost reads it too, and its 30 s poll answers (no "refreshing…" left on);
-//! - Git scopes to the active workspace (its status, not "No active
-//!   workspace.");
-//! - Files keeps the open file and its draft, reloads its roots and trees
-//!   under the active workspace's id, keeps the route's pathname, and saves
-//!   the draft there (page.tsx:201-208); it reads nothing while the guard
-//!   asks, and keeps the page when another client moves the active
+//! - Git shows "No active workspace." and reads nothing (git/page.tsx:116-123);
+//! - Files shows "No active workspace.", drops the open file and its draft,
+//!   keeps the route's pathname, and reads and writes nothing, Save
+//!   included (files/page.tsx:72, :114-127); it reads nothing while the
+//!   guard asks either, nor when another client moves the active
 //!   workspace's root (U21p6b10);
+//! - the Workspace settings page shows "No active workspace." with no form,
+//!   and its Save and Delete send nothing (workspace/page.tsx, U21p6b8);
 //! - the Git file page reads the route's id (git/file/page.tsx:28): it stays
 //!   on docs-site and its failing status poll shows the error banner over
 //!   the last status (GitFileWindow.tsx:72-77);
@@ -159,6 +163,7 @@ fn delete_docs_site(
 /// the list dropped, or lets one through with a 200; none (`cwd` `""`)
 /// when the list holds no workspace; the active one too after a failed
 /// list read, which lets the page render (WorkspaceRedirects.tsx:183).
+/// `listed()` is the route's entry alone, never the active one.
 #[test]
 fn a_page_reads_the_route_s_workspace_while_listed_else_the_active_one() {
     use claudius_app::data::ShellChange;
@@ -185,6 +190,13 @@ fn a_page_reads_the_route_s_workspace_while_listed_else_the_active_one() {
     st.navigate(Route::page(W3, WorkspacePage::Hooks));
     let docs = st.workspaces()[2].root_path.clone();
     assert_eq!(read(&st), Some((W3.into(), Some(W3.into()), docs)));
+    // The route's own entry (`routeWorkspace`, U21p6b11): Files and Git.
+    let listed = |st: &ShellState| {
+        st.page_workspace()
+            .and_then(|p| p.listed())
+            .map(|w| w.id.clone())
+    };
+    assert_eq!(listed(&st).as_deref(), Some(W3));
 
     // ── another client deletes docs-site: the store's workspace
     data.change(ShellChange::Workspaces, |f| {
@@ -195,6 +207,7 @@ fn a_page_reads_the_route_s_workspace_while_listed_else_the_active_one() {
     assert_ne!(active.id, W3);
     let kept = Some((W3.into(), Some(active.id.clone()), active.root_path.clone()));
     assert_eq!(read(&st), kept);
+    assert_eq!(listed(&st), None, "not the store's other workspace");
 
     // ── off workspace routes, then Back: nothing while the guard asks;
     // a 200 lets the page through, over the store's workspace
@@ -497,12 +510,13 @@ fn skills_read_the_active_workspace() {
     );
 }
 
-/// Permissions (permissions/page.tsx:71-86): the rules and auto mode carry
-/// no cwd and aren't read again; the Account side stays, and the session
-/// whose denials the page shows is looked up for the active workspace's
-/// root.
+/// Permissions (permissions/page.tsx:53-91): the Account side stays; the
+/// rules are read again with the active workspace's root as `?cwd=`
+/// (`usePermissions(cwd)`, U13g2), and the session whose denials the page
+/// shows is looked up for it. Auto mode carries no cwd and isn't read
+/// again.
 #[test]
-fn permissions_look_the_active_workspace_s_session_up() {
+fn permissions_read_the_active_workspace() {
     use claudius_permissions::fixture::{Call, FixturePermissionsData};
     use claudius_permissions::types::IaScope;
 
@@ -531,23 +545,30 @@ fn permissions_look_the_active_workspace_s_session_up() {
     // The active workspace has a live session: its denials are read.
     let calls = data.calls();
     assert_eq!(
-        calls[0],
-        Call::Sessions {
-            cwd: next.root_path.clone()
-        }
+        calls[..2],
+        [
+            Call::Rules {
+                cwd: next.root_path.clone()
+            },
+            Call::Sessions {
+                cwd: next.root_path.clone()
+            }
+        ],
+        "{calls:?}"
     );
-    assert!(matches!(&calls[1..], [Call::Denials { .. }]), "{calls:?}");
+    assert!(matches!(&calls[2..], [Call::Denials { .. }]), "{calls:?}");
 }
 
-/// Git (git/page.tsx:115-120): the page scopes to `activeId`, so it reads
-/// the active workspace's status and draft instead of showing "No active
-/// workspace.". Natively that is a new page over it; the TS's page stays
-/// and changes workspace in place (its selection, console and checked rows
-/// kept: not mirrored).
+/// Git (git/page.tsx:116-123): the page reads the route's workspace
+/// (`routeWorkspace`, U21p6b11), which the list no longer holds, so "No
+/// active workspace." shows and no git request goes to the store's other
+/// workspace: not its status, not its draft, and no poll. Natively the
+/// page unmounts to that line; the TS's keeps its header and console
+/// around it (U21p6b11's report).
 #[test]
-fn git_scopes_to_the_active_workspace() {
+fn git_shows_no_active_workspace() {
     use claudius_git::data::GitData;
-    use claudius_git::fixture::{Call, FixtureGitData};
+    use claudius_git::fixture::FixtureGitData;
 
     let mut app = app();
     let (fixture, shell, cx) = open(&mut app);
@@ -558,24 +579,19 @@ fn git_scopes_to_the_active_workspace() {
         .read(|cx| shell.read(cx).git_screen().cloned())
         .expect("the Git screen");
     let scope = |cx: &mut VisualTestContext| {
-        cx.read(|cx| {
-            screen
-                .read(cx)
-                .page()
-                .map(|p| (p.scope().id.clone(), p.scope().root_path.clone()))
-        })
+        cx.read(|cx| screen.read(cx).page().map(|p| p.scope().id.clone()))
     };
     go(cx, &shell, W3, WorkspacePage::Git);
-    assert_eq!(scope(cx).map(|s| s.0), Some(W3.to_owned()));
+    assert_eq!(scope(cx), Some(W3.to_owned()));
+    assert!(!drawn(cx, "git-empty"));
     git.clear_calls();
 
-    let next = delete_docs_site(cx, &shell, &fixture, WorkspacePage::Git);
-    assert_eq!(scope(cx), Some((next.id.clone(), next.root_path.clone())));
-    assert!(drawn(cx, "git-screen"));
-    assert!(!drawn(cx, "git-empty"), "not \"No active workspace.\"");
-    let calls = git.calls();
-    assert!(calls.contains(&Call::Status), "{calls:?}");
-    assert!(calls.contains(&Call::GetDraft), "{calls:?}");
+    delete_docs_site(cx, &shell, &fixture, WorkspacePage::Git);
+    assert_eq!(scope(cx), None);
+    assert!(drawn(cx, "git-empty"), "\"No active workspace.\"");
+    cx.executor().advance_clock(Duration::from_secs(31));
+    settle(cx);
+    assert_eq!(git.calls(), [], "nothing read from the other workspace");
 }
 
 /// The Files page's requests, each with the workspace id it went to, over
@@ -658,14 +674,14 @@ mod by_workspace {
     }
 }
 
-/// Files (files/page.tsx:64-65, :100-123, :201-208): the page keeps the
-/// open file and its unsaved draft, drops its roots and trees and reads
-/// them again under the active workspace's id, and keeps the route's
-/// pathname (its URL writes stay on docs-site's page); Save then PUTs the
-/// docs-site file's draft to the active workspace (a TS behaviour that
-/// writes a file of a workspace the URL doesn't name, mirrored).
+/// Files (files/page.tsx:72, :114-127, :258-335): the page reads the
+/// route's workspace (`routeWorkspace`, U21p6b11). Once the list drops it,
+/// "No active workspace." shows under the route's pathname, the open file
+/// and its unsaved draft go, and nothing is read from or written to the
+/// store's other workspace: ⌘S has no file to save, so no workspace's
+/// README changes. Back onto the page mounts a new one, as empty.
 #[test]
-fn files_keep_the_draft_and_save_it_under_the_active_workspace() {
+fn files_drop_the_open_file_and_write_nothing_once_the_workspace_goes() {
     use claudius_files::FilesData;
     use claudius_files::fixture::FixtureFilesData;
 
@@ -700,64 +716,43 @@ fn files_keep_the_draft_and_save_it_under_the_active_workspace() {
     assert_eq!(ws.map(|w| w.0), Some(W3.to_owned()));
     assert_eq!(pathname, format!("/{W3}/files"));
     assert_eq!(open.as_deref(), Some("README.md"));
+    let readme = files.inner.text("primary", "README.md");
     screen.update(cx, |s, cx| s.act(cx, |p| p.edit("draft from docs-site\n")));
     settle(cx);
+    assert!(drawn(cx, "files-save"));
     let before = files.log().len();
 
-    let next = delete_docs_site(cx, &shell, &fixture, page.clone());
-    assert_eq!(
-        shown(cx),
-        (
-            Some((next.id.clone(), next.root_path.clone())),
-            format!("/{W3}/files"),
-            Some("README.md".into()),
-            "draft from docs-site\n".into(),
-            true,
-        )
-    );
-    assert!(drawn(cx, "files-header"));
-    let log = files.log()[before..].to_vec();
-    assert_eq!(
-        log,
-        [(next.id.clone(), "roots"), (next.id.clone(), "list")],
-        "the roots read again, the tree remounted, nothing opened again"
-    );
+    delete_docs_site(cx, &shell, &fixture, page.clone());
+    let empty = (None, format!("/{W3}/files"), None, String::new(), false);
+    assert_eq!(shown(cx), empty);
+    for s in ["files-header", "files-pick-a-file"] {
+        assert!(drawn(cx, s), "{s}");
+    }
+    assert!(!drawn(cx, "files-save"));
+    assert_eq!(files.log()[before..], [], "nothing read from the other one");
 
-    // ── Save: the draft goes to the active workspace's file
-    let before = files.log().len();
+    // ── ⌘S / Save: no file, no request
     screen.update(cx, |s, cx| s.act(cx, |p| p.save()));
     settle(cx);
-    assert_eq!(files.log()[before], (next.id.clone(), "save"));
-    assert_eq!(
-        files.inner.text("primary", "README.md").as_deref(),
-        Some("draft from docs-site\n")
-    );
+    assert_eq!(files.log()[before..], []);
+    assert_eq!(files.inner.text("primary", "README.md"), readme);
     assert_eq!(route(cx, &shell), Route::page(W3, page.clone()));
-    assert!(!cx.read(|cx| screen.read(cx).page().dirty));
 
-    // ── another page of docs-site and Back: a new page, still under the
-    // route's pathname, its deep link read from the active workspace and
-    // its URL write kept on docs-site's page
+    // ── another page of docs-site and Back: a new page, still empty,
+    // under the route's pathname, its deep link not run anywhere
     go(cx, &shell, W3, WorkspacePage::Hooks);
-    let before = files.log().len();
     shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
     settle(cx);
     assert_eq!(route(cx, &shell), Route::page(W3, page));
-    let (ws, pathname, open, _, dirty) = shown(cx);
-    assert_eq!(ws, Some((next.id.clone(), next.root_path.clone())));
-    assert_eq!(pathname, format!("/{W3}/files"));
-    assert_eq!(open.as_deref(), Some("README.md"));
-    assert!(!dirty);
-    assert!(files.log()[before..].contains(&(next.id.clone(), "read")));
+    assert_eq!(shown(cx), empty);
+    assert_eq!(files.log()[before..], []);
 }
 
-/// Files when another client moves the root of the workspace the kept page
-/// reads (U21p6b10): only `active` changes (files/page.tsx:64-65), as on a
-/// listed route (workspaces_fixture.rs), so the page stays under the
-/// route's pathname with its open file, draft and trees, and reads its
-/// roots again, nothing else (:110-131).
+/// Files when another client moves the root of the store's other workspace
+/// while the kept page shows "No active workspace." (U21p6b10, U21p6b12):
+/// the page doesn't read that workspace, so the move reads nothing.
 #[test]
-fn files_keep_the_draft_when_the_active_workspace_s_root_moves() {
+fn files_read_nothing_when_the_active_workspace_s_root_moves() {
     use claudius_files::FilesData;
     use claudius_files::fixture::FixtureFilesData;
 
@@ -783,16 +778,15 @@ fn files_keep_the_draft_when_the_active_workspace_s_root_moves() {
                 p.workspace.clone(),
                 p.pathname.clone(),
                 p.open.as_ref().map(|o| o.rel_path.clone()),
-                p.draft.clone(),
-                p.dirty,
-                p.trees.iter().map(|t| t.id).collect::<Vec<_>>(),
+                p.trees.len(),
             )
         })
     };
     screen.update(cx, |s, cx| s.act(cx, |p| p.edit("draft from docs-site\n")));
     settle(cx);
     let next = delete_docs_site(cx, &shell, &fixture, page.clone());
-    let trees = shown(cx).5;
+    let empty = (None, format!("/{W3}/files"), None, 0);
+    assert_eq!(shown(cx), empty);
     let before = files.log().len();
 
     let root = format!("{}-moved", next.root_path);
@@ -805,18 +799,59 @@ fn files_keep_the_draft_when_the_active_workspace_s_root_moves() {
     );
     settle(cx);
     assert_eq!(route(cx, &shell), Route::page(W3, page));
-    assert_eq!(
-        shown(cx),
-        (
-            Some((next.id.clone(), root)),
-            format!("/{W3}/files"),
-            Some("README.md".into()),
-            "draft from docs-site\n".into(),
-            true,
-            trees,
-        )
-    );
-    assert_eq!(files.log()[before..], [(next.id.clone(), "roots")]);
+    assert_eq!(shown(cx), empty);
+    assert_eq!(files.log()[before..], []);
+}
+
+/// The Workspace settings page (workspace/page.tsx, U21p6b8): `active` is
+/// the route's entry, so once the list drops docs-site the page shows "No
+/// active workspace." with no form, and its Save and Delete send nothing:
+/// no page under docs-site's URL edits or deletes the store's other
+/// workspace.
+#[test]
+fn the_workspace_page_shows_no_active_workspace_and_writes_nothing() {
+    use claudius_workspace_page::WorkspacePageData;
+    use claudius_workspace_page::fixture::FixtureWorkspacePageData;
+
+    let mut app = app();
+    let (fixture, shell, cx) = open(&mut app);
+    let page: Arc<dyn WorkspacePageData> =
+        Arc::new(FixtureWorkspacePageData::new(fixture.workspaces_data()));
+    shell.update(cx, |s, cx| s.set_workspace_page_data(page, cx));
+    go(cx, &shell, W3, WorkspacePage::Workspace);
+    let screen = cx.read(|cx| shell.read(cx).workspace_screen()).unwrap();
+    for s in ["ws-page-section-identity", "workspace-save"] {
+        assert!(drawn(cx, s), "{s}");
+    }
+    assert!(!drawn(cx, "ws-page-empty"));
+
+    let next = delete_docs_site(cx, &shell, &fixture, WorkspacePage::Workspace);
+    let kept = fixture.workspace(&next.id).expect("listed");
+    assert!(cx.read(|cx| screen.read(cx).page().active.is_none()));
+    assert!(drawn(cx, "ws-page-empty"), "\"No active workspace.\"");
+    for s in ["ws-page-section-identity", "workspace-save"] {
+        assert!(!drawn(cx, s), "{s}");
+    }
+
+    // ── Save, then Delete and its confirm: nothing goes out
+    screen.update(cx, |s, cx| {
+        s.save(cx);
+        s.delete(cx);
+        s.delete_answered(true, cx);
+    });
+    settle(cx);
+    assert_eq!(fixture.workspace(&next.id), Some(kept));
+    let ids: Vec<String> = cx.read(|cx| {
+        shell
+            .read(cx)
+            .state()
+            .workspaces()
+            .iter()
+            .map(|w| w.id.clone())
+            .collect()
+    });
+    assert_eq!(ids, [W1, W2]);
+    assert_eq!(route(cx, &shell), Route::page(W3, WorkspacePage::Workspace));
 }
 
 /// The Files page reads nothing while the guard asks about the route's
@@ -919,12 +954,12 @@ fn the_route_memory_goes_under_the_active_workspace() {
     shell.update(cx, |s, cx| {
         s.set_schedule_data(Arc::new(FixtureScheduleData::demo()), cx)
     });
-    go(cx, &shell, W3, WorkspacePage::Schedule);
+    go(cx, &shell, W3, WorkspacePage::SCHEDULE);
     let memory =
         |cx: &mut VisualTestContext, id: &str| cx.read(|cx| shell.read(cx).store().last_path(id));
     assert_eq!(memory(cx, W3), Some(format!("/{W3}/schedule")));
 
-    let next = delete_docs_site(cx, &shell, &fixture, WorkspacePage::Schedule);
+    let next = delete_docs_site(cx, &shell, &fixture, WorkspacePage::SCHEDULE);
     assert_eq!(memory(cx, &next.id), Some(format!("/{}/schedule", next.id)));
     assert!(drawn(cx, "schedule-header"));
     let tile = cx.read(|cx| {
@@ -939,6 +974,6 @@ fn the_route_memory_goes_under_the_active_workspace() {
     click(cx, &format!("ws-{tile}"));
     assert_eq!(
         route(cx, &shell),
-        Route::page(&next.id, WorkspacePage::Schedule)
+        Route::page(&next.id, WorkspacePage::SCHEDULE)
     );
 }

@@ -217,7 +217,7 @@ impl Updater {
             return;
         }
         let Some(staged) = self.staged.clone() else {
-            cx.open_url(RELEASES_URL);
+            claudius_context_menu::open_app_url(RELEASES_URL, &["https"], cx);
             return;
         };
         let applying = self.ops.apply(staged);

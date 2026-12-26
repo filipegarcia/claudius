@@ -155,7 +155,7 @@ fn the_schedule_page_runs_over_the_in_process_engine() {
         std::thread::sleep(Duration::from_millis(20));
     }
     shell.update(cx, |s, cx| {
-        s.navigate(Route::page(&ws.id, WorkspacePage::Schedule), cx)
+        s.navigate(Route::page(&ws.id, WorkspacePage::SCHEDULE), cx)
     });
 
     // ── a fresh HOME: no jobs, no loops

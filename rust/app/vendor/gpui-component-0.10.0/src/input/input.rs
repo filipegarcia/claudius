@@ -47,6 +47,34 @@ fn is_native_touch_selection(cx: &App) -> bool {
         .is_some_and(|native| native.0)
 }
 
+/// Claudius U18c1b: builds the right-click menu of an input that has no
+/// [`Input::context_menu`] of its own, in place of the built-in one: the
+/// input, what its menu can offer and where the click was. `None` keeps the
+/// built-in menu; an empty menu shows none.
+pub type InputMenuBuilder = Rc<
+    dyn Fn(
+        &super::AnyInputState,
+        gpui_base::input::InputContextMenuCapabilities,
+        gpui::Point<gpui::Pixels>,
+        &mut Window,
+        &mut App,
+    ) -> Option<NativeMenu>,
+>;
+
+struct AppInputMenu(Option<InputMenuBuilder>);
+impl Global for AppInputMenu {}
+
+/// Claudius U18c1b: sets (or, with `None`, drops) the app's
+/// [`InputMenuBuilder`] for every input without a menu of its own.
+pub fn set_input_menu(builder: Option<InputMenuBuilder>, cx: &mut App) {
+    cx.set_global(AppInputMenu(builder));
+}
+
+fn app_input_menu(cx: &App) -> Option<InputMenuBuilder> {
+    cx.try_global::<AppInputMenu>()
+        .and_then(|menu| menu.0.clone())
+}
+
 fn accessibility_role(
     is_multi_line: bool,
     content_type: Option<InputContentType>,
@@ -629,10 +657,31 @@ impl RenderOnce for Input {
         state.set_readonly(self.readonly, cx);
         state.set_text_align(text_align, cx);
         let custom = self.context_menu_builder.clone();
+        // Claudius U18c1b: the app's menu reads the input it opens over,
+        // held weakly (the state keeps this handler).
+        let input: Rc<dyn Fn() -> Option<super::AnyInputState>> = match &state {
+            TextInputState::Input(s) => {
+                let s = s.downgrade();
+                Rc::new(move || s.upgrade().map(super::AnyInputState::Input))
+            }
+            TextInputState::Textarea(s) => {
+                let s = s.downgrade();
+                Rc::new(move || s.upgrade().map(super::AnyInputState::Textarea))
+            }
+            TextInputState::Editor(s) => {
+                let s = s.downgrade();
+                Rc::new(move || s.upgrade().map(super::AnyInputState::Editor))
+            }
+        };
         state.on_context_menu(
             Rc::new(move |_, capabilities, position, window, cx| {
                 let menu = if let Some(custom) = custom.as_ref() {
                     custom(NativeMenu::new(), window, cx)
+                } else if let Some(menu) = app_input_menu(cx)
+                    .zip(input())
+                    .and_then(|(build, input)| build(&input, capabilities, position, window, cx))
+                {
+                    menu
                 } else {
                     let enabled = !capabilities.is_disabled();
                     // A read-only input can still navigate the code, it only

@@ -1379,13 +1379,14 @@ fn a_save_with_nothing_to_send_keeps_the_draft_as_edited() {
     assert_eq!(ui.read(|s| s.saved(Scope::User).cloned()), Some(file));
 }
 
-/// U21p13c: a save that lands clears `dirty` whatever the draft holds by
-/// then (`setDirty(false)` once `save` resolves, page.tsx:173), so an edit
-/// made while it was in flight is no longer an unsaved edit, and the
-/// read-back, which differs from the last read, re-seeds over it
-/// (page.tsx:134). Mirrored as the TS does it.
+/// U21p13e: a save that lands clears `dirty` only while the draft is still
+/// the one it saved (`onSave` compares the draft it started from with the
+/// page's, `settingsSaveLanding`), so an edit made while it was in flight
+/// stays an unsaved edit and the read-back, which differs from the last
+/// read, doesn't re-seed over it (page.tsx:134). What the save wrote is the
+/// baseline, so the next save sends only the newer edit.
 #[test]
-fn an_edit_made_while_a_save_is_in_flight_is_clean_once_it_lands() {
+fn an_edit_made_while_a_save_is_in_flight_survives_its_read_back() {
     let mut app = app();
     let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
     let mut ui = open(&mut app, data.clone());
@@ -1412,12 +1413,74 @@ fn an_edit_made_while_a_save_is_in_flight_is_clean_once_it_lands() {
             patch(json!({ "effortLevel": "high" }), &[])
         )]
     );
-    assert!(!ui.dirty(Scope::User));
-    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    let written = json!({ "model": "opus", "effortLevel": "high", "theme": "dark" });
     assert_eq!(
         ui.read(|s| s.saved(Scope::User).cloned()),
-        Some(json!({ "model": "opus", "effortLevel": "high", "theme": "dark" }))
+        Some(written.clone())
     );
+    assert!(ui.dirty(Scope::User));
+    assert!(ui.read(|s| s.can_save()));
+    assert_eq!(
+        ui.draft_key(Scope::User, "alwaysThinkingEnabled"),
+        Some(json!(true))
+    );
+    assert_eq!(ui.read(|s| s.baseline(Scope::User).cloned()), Some(written));
+
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches()[1],
+        (
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({ "alwaysThinkingEnabled": true }), &[])
+        )
+    );
+    assert!(!ui.dirty(Scope::User));
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+}
+
+/// U21p13e in Raw JSON: text typed while the save is in flight is an
+/// unsaved edit too (`onSave` compares the Raw JSON text it started from,
+/// `rawDraft`), so the read-back keeps it and Save sends it next.
+#[test]
+fn raw_json_typed_while_a_save_is_in_flight_survives_its_read_back() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    data.save_hold.store(true, Ordering::SeqCst);
+    ui.click("settings-mode-toggle");
+    ui.retype("settings-raw-textarea", r#"{ "model": "haiku" }"#);
+    ui.click("save-draft");
+    assert!(ui.saving());
+    ui.retype("settings-raw-textarea", r#"{ "model": "sonnet" }"#);
+
+    data.release_saves();
+    ui.settle();
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({ "model": "haiku" }), &["effortLevel", "theme"])
+        )]
+    );
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(json!({ "model": "haiku" }))
+    );
+    assert!(ui.dirty(Scope::User));
+    assert_eq!(ui.raw_text(Scope::User), r#"{ "model": "sonnet" }"#);
+
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches()[1],
+        (
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({ "model": "sonnet" }), &[])
+        )
+    );
+    assert!(!ui.dirty(Scope::User));
 }
 
 /// U21p13b: the scope bar names the active scope's file as the last good
@@ -1715,10 +1778,9 @@ fn a_scope_switch_keeps_the_strip_and_the_env_add_row() {
 
 /// U21p13f: a save still in flight when the tab changes lands on the scope
 /// it saved, and Save reads "Saving…" on the tab shown meanwhile (the
-/// page's one `saving`). Not mirrored: the TS's `onSave` sets the page's
-/// one `baseline` and `dirty` after its `await` (page.tsx:171-174), by then
-/// the other tab's, so an edit made there meanwhile reads as saved and its
-/// next save diffs against the first tab's file.
+/// page's one `saving`). The tab shown is left alone: its edit stays
+/// unsaved and its next save diffs against its own file (the TS's `onSave`
+/// applies the landing only while the saved tab still shows, U21p13j).
 #[test]
 fn a_save_landing_after_a_switch_leaves_the_tab_shown_alone() {
     let mut app = app();
@@ -1905,18 +1967,19 @@ fn a_double_underscore_variable_edits_its_value() {
     );
 }
 
-// ---- U21p13i: what the TS keys by `activeKey` -------------------------------
+// ---- U21p13m: "Other" and the auto-compact field follow the re-seeds --------
 
-/// U21p13i: "Other" and the auto-compact field are keyed by `activeKey`
-/// (`${scope}:${JSON.stringify(active?.settings ?? {})}`, page.tsx:129,
-/// :852, :898), so a read of the tab showing that differs remounts them
-/// even over an edit that blocks the re-seed: the JSON row's error, the
-/// add row's name and type, and the auto-compact inputs' text (top-level
-/// and the add row's) go, while the draft keeps the edit. A read that
-/// changes only another scope, or nothing, keeps them. "Other"'s text row
-/// keeps what was typed (the TS row shows the draft, which holds it).
+/// U21p13m: "Other" and the auto-compact field are keyed by the scope and
+/// `seedGen` (page.tsx:852, :898), which only a re-seed bumps, so a read of
+/// the tab showing that differs but that an edit keeps from re-seeding
+/// leaves what they hold: the JSON row's text and error, the add row's name
+/// and type, and the auto-compact inputs' text (top-level and the add
+/// row's), as a read of another scope does. A read that re-seeds (a Refresh
+/// over a changed file with no edit since) drops it all with the draft.
+/// "Other"'s text row keeps what was typed either way until then (the TS
+/// row shows the draft, which holds it).
 #[test]
-fn a_changed_read_over_an_edit_remounts_other_and_the_auto_compact_field() {
+fn a_changed_read_over_an_edit_keeps_what_other_and_the_auto_compact_field_hold() {
     let mut app = app();
     let data = PerCwd::with(&[
         (Scope::User, W1_ROOT, other_file()),
@@ -1941,34 +2004,70 @@ fn a_changed_read_over_an_edit_remounts_other_and_the_auto_compact_field() {
     ui.type_in("catalog-input-acw:top", "abc");
     ui.type_in("catalog-input-acw:new-model", "claude-opus-4-8");
     ui.type_in("catalog-input-acw:new-window", "abc");
-    let kept = |ui: &mut Ui| {
+    let kept = |ui: &mut Ui, how: &str| {
         assert!(
             ui.read(|s| s.other_json_error(Scope::User, "customObj").is_some()),
-            "the JSON row's error"
+            "{how}: the JSON row's error"
         );
-        assert_eq!(ui.read(|s| s.new_key_type(Scope::User)), NewKeyType::Number);
-        assert!(ui.drawn("auto-compact-window-top-warning"));
-        assert!(ui.drawn("auto-compact-window-new-warning"));
+        assert!(ui.drawn("other-json-error-customObj"), "{how}");
+        assert_eq!(
+            ui.read(|s| s.new_key_type(Scope::User)),
+            NewKeyType::Number,
+            "{how}: the add row's type"
+        );
+        assert!(ui.drawn("auto-compact-window-top-warning"), "{how}");
+        assert!(ui.drawn("auto-compact-window-new-warning"), "{how}");
     };
-    kept(&mut ui);
+    kept(&mut ui, "typed");
 
-    // Only the project file changed: `activeKey` is the same.
+    // Only the project file changed.
     data.write(
         Scope::Project,
         W1_ROOT,
         json!({ "outputStyle": "Learning" }),
     );
     refresh_over_an_edit(&mut ui);
-    kept(&mut ui);
+    kept(&mut ui, "a project read");
 
-    // The user file changed: both remount; the edit stays the draft.
+    // The user file changed, but the edit keeps it from re-seeding: the
+    // draft keeps the edit, and both keep what they hold.
     let mut hand = other_file();
     hand["customNew"] = json!(1);
     data.write(Scope::User, W1_ROOT, hand.clone());
     refresh_over_an_edit(&mut ui);
-    assert_eq!(ui.read(|s| s.saved(Scope::User).cloned()), Some(hand));
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(hand.clone())
+    );
     assert_eq!(ui.draft_key(Scope::User, "customFlag"), Some(json!(true)));
     assert_eq!(ui.draft_key(Scope::User, "customNew"), None);
+    kept(&mut ui, "a user read over the edit");
+    // The add rows still hold their text: "Add key" adds the number
+    // `newKey`, and the per-model "+" takes the model typed.
+    ui.click("other-add-key");
+    assert_eq!(ui.draft_key(Scope::User, "newKey"), Some(json!(0)));
+    ui.retype("catalog-input-acw:new-window", "200k");
+    ui.click("auto-compact-window-add");
+    assert_eq!(
+        ui.draft_key(Scope::User, "modelSettings"),
+        Some(json!({ "claude-opus-4-8": { "autoCompactWindow": 200000 } }))
+    );
+    // The text row still holds what was typed.
+    ui.click("other-input-customStr");
+    ui.enter();
+    assert_eq!(ui.draft_key(Scope::User, "customStr"), Some(json!("typed")));
+
+    // A Refresh over a changed file with no edit since re-seeds: the draft
+    // goes, and "Other" and the auto-compact field start from the file.
+    assert!(ui.drawn("other-json-error-customObj"));
+    assert!(ui.drawn("auto-compact-window-top-warning"));
+    let mut again = hand;
+    again["customNew"] = json!(2);
+    data.write(Scope::User, W1_ROOT, again.clone());
+    ui.click("settings-refresh");
+    assert_eq!(ui.read(|s| s.saved(Scope::User).cloned()), Some(again));
+    assert!(!ui.dirty(Scope::User));
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
     assert_eq!(
         ui.read(|s| s
             .other_json_error(Scope::User, "customObj")
@@ -1976,19 +2075,7 @@ fn a_changed_read_over_an_edit_remounts_other_and_the_auto_compact_field() {
         None
     );
     assert!(!ui.drawn("other-json-error-customObj"));
-    assert_eq!(ui.read(|s| s.new_key_type(Scope::User)), NewKeyType::String);
     assert!(!ui.drawn("auto-compact-window-top-warning"));
-    assert!(!ui.drawn("auto-compact-window-new-warning"));
-    // The add rows start empty: "Add key" and the per-model "+" add nothing.
-    ui.click("other-add-key");
-    assert_eq!(ui.draft_key(Scope::User, "newKey"), None);
-    ui.retype("catalog-input-acw:new-window", "200k");
-    ui.click("auto-compact-window-add");
-    assert_eq!(ui.draft_key(Scope::User, "modelSettings"), None);
-    // The text row still holds what was typed.
-    ui.click("other-input-customStr");
-    ui.enter();
-    assert_eq!(ui.draft_key(Scope::User, "customStr"), Some(json!("typed")));
 }
 
 // ---- U21p13k: "Other" and the auto-compact field unmount when hidden --------
@@ -2136,6 +2223,54 @@ fn project_and_local_follow_the_active_workspace() {
             patch(json!({ "effortLevel": "medium" }), &[])
         )]
     );
+}
+
+/// U21p13g: a workspace switch on the Project tab drops what "Other"
+/// holds there with the draft (the TS re-seeds the tab and bumps
+/// `seedGen`, remounting `<OtherEditor>`): the JSON row's text and error
+/// and the add row's type go at once, before the new workspace's read
+/// lands, and the tab then shows that workspace's file.
+#[test]
+fn a_workspace_switch_drops_what_other_holds_on_the_project_tab() {
+    let mut app = app();
+    let w1 = json!({ "customFlag": true, "customObj": { "a": 1 } });
+    let w2 = json!({ "customObj": { "b": 2 } });
+    let data = PerCwd::with(&[
+        (Scope::Project, W1_ROOT, w1),
+        (Scope::Project, W2_ROOT, w2.clone()),
+    ]);
+    let mut ui = open(&mut app, data.clone());
+    ui.show(Scope::Project);
+    ui.click("other-toggle-customFlag");
+    ui.retype("other-json-customObj", "{");
+    ui.click("other-new-type");
+    ui.click("other-new-type-number");
+    assert!(ui.dirty(Scope::Project));
+    assert!(ui.read(|s| s.other_json_error(Scope::Project, "customObj").is_some()));
+
+    // The switch, with the new workspace's read still out.
+    data.hold.store(true, Ordering::SeqCst);
+    ui.switch_workspace(W2);
+    assert_eq!(ui.read(|s| s.cwd().to_owned()), W2_ROOT);
+    assert_eq!(ui.read(|s| s.draft(Scope::Project).cloned()), None);
+    assert!(!ui.dirty(Scope::Project));
+    assert_eq!(
+        ui.read(|s| s
+            .other_json_error(Scope::Project, "customObj")
+            .map(str::to_owned)),
+        None
+    );
+    assert_eq!(
+        ui.read(|s| s.new_key_type(Scope::Project)),
+        NewKeyType::String
+    );
+
+    data.release();
+    ui.settle();
+    assert_eq!(ui.read(|s| s.saved(Scope::Project).cloned()), Some(w2));
+    assert!(!ui.read(|s| s.can_save()));
+    assert!(!ui.drawn("other-json-error-customObj"));
+    assert!(data.patches().is_empty());
 }
 
 // ---- backup & restore -------------------------------------------------------

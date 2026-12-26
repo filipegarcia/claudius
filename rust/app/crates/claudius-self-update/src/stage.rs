@@ -10,6 +10,8 @@
 //!    round(received / total * 100))}` (L1001);
 //! 2. the download must answer HTTP 200 (L989-992), and its SHA-512 (base64)
 //!    must equal the manifest's `sha512` when it records one (L937-940);
+//!    then, in a build with an update key compiled in (U19g,
+//!    [`crate::signature`]), the zip's Ed25519 `signature` must verify;
 //! 3. `installing {version: label}` (L945), then `/usr/bin/ditto -x -k <zip>
 //!    <dir>` (L949-952), the one `.app` inside (L954-956), and `/usr/bin/xattr
 //!    -cr <app>`, whose failure is ignored (L958);
@@ -62,6 +64,11 @@
 //!   failure, timeout included, is still ignored.
 //! - The download's transport errors are named as the check's
 //!   ([`crate::feed::transport_message`]); they only reach the reason.
+//! - New (U19g): with an update key compiled in
+//!   ([`StageOptions::update_key`]), a zip whose `signature` is missing or
+//!   doesn't verify fails here, after its sha512 and before `ditto`. The
+//!   whole zip is read back into memory for that (Ed25519 has no streaming
+//!   verify), once, then dropped.
 
 use std::io::Write as _;
 use std::time::Duration;
@@ -72,6 +79,7 @@ use claudius_core::node_path;
 use sha2::{Digest, Sha512};
 
 use crate::feed::{FeedClient, UpdateTarget, transport_message};
+use crate::signature::{self, UpdateKey};
 use crate::status::UpdaterStatus;
 use crate::updater::RELEASES_URL;
 
@@ -185,6 +193,9 @@ pub struct StageOptions<'a> {
     pub ditto_timeout: Duration,
     /// [`XATTR_TIMEOUT`].
     pub xattr_timeout: Duration,
+    /// The key zips must be signed with (U19g): [`UpdateKey::baked`] in the
+    /// app, [`UpdateKey::None`] (sha512 only) when none is compiled in.
+    pub update_key: UpdateKey,
 }
 
 impl<'a> StageOptions<'a> {
@@ -200,6 +211,7 @@ impl<'a> StageOptions<'a> {
             xattr: XATTR_BIN,
             ditto_timeout: DITTO_TIMEOUT,
             xattr_timeout: XATTR_TIMEOUT,
+            update_key: UpdateKey::baked(),
         }
     }
 }
@@ -427,6 +439,14 @@ impl<'a> Stager<'a> {
             if got != want {
                 return Err("downloaded update failed checksum verification".to_string());
             }
+        }
+        // The signature (U19g), when this build checks them: over the whole
+        // zip as written, before it is renamed or unpacked.
+        if opts.update_key.enforced() {
+            let bytes = tokio::fs::read(&part_path)
+                .await
+                .map_err(|e| format!("{part_path}: {e}"))?;
+            signature::verify(&opts.update_key, &bytes, asset.signature.as_deref())?;
         }
         tokio::fs::rename(&part_path, &zip_path)
             .await

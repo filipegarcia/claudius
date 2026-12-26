@@ -526,17 +526,19 @@
  }
  
  #[derive(Clone, Default)]
-@@ -1294,6 +1324,9 @@
+@@ -1294,6 +1324,11 @@
      /// Incremented every time focus moves. Used to invalidate a
      /// pending keyboard activation state when focus changes.
      pub(crate) focus_generation: u64,
 +    pending_tab_focus: bool,
 +    /// Claudius T07b2d6b: see [`FocusPlace`].
 +    focus_place: Option<FocusPlace>,
++    /// Claudius U22k2d1m10: see [`Window::collect_text`].
++    text_sinks: Vec<Vec<SharedString>>,
      pending_input: Option<PendingInput>,
      pending_modifier: ModifierState,
      pub(crate) pending_input_observers: SingleSubscriberSet<AnyObserver>,
-@@ -2254,14 +2287,7 @@
+@@ -2254,14 +2289,7 @@
              let mut cx = cx.to_async();
              Box::new(move || {
                  handle
@@ -552,16 +554,17 @@
                      .with_context(|| {
                          format!(
                              "hit-testing window controls for window {:?}",
-@@ -2416,6 +2442,8 @@
+@@ -2416,6 +2444,9 @@
              focus: None,
              focus_enabled: true,
              focus_generation: 0,
 +            pending_tab_focus: false,
 +            focus_place: None,
++            text_sinks: Vec::new(),
              pending_input: None,
              pending_modifier: ModifierState::default(),
              pending_input_observers: SingleSubscriberSet::new(),
-@@ -2623,6 +2651,18 @@
+@@ -2623,6 +2654,18 @@
              return;
          }
  
@@ -580,7 +583,7 @@
          self.focus = Some(handle.id);
          self.focus_generation = self.focus_generation.wrapping_add(1);
          self.clear_pending_keystrokes(cx);
-@@ -2641,6 +2681,17 @@
+@@ -2641,6 +2684,17 @@
          if self.focus.is_some() {
              self.focus_generation = self.focus_generation.wrapping_add(1);
          }
@@ -598,7 +601,7 @@
          self.focus = None;
          self.refresh();
      }
-@@ -2651,14 +2702,26 @@
+@@ -2651,14 +2705,26 @@
          self.focus_enabled = false;
      }
  
@@ -627,7 +630,7 @@
          }
      }
  
-@@ -2668,9 +2731,62 @@
+@@ -2668,11 +2734,105 @@
              return;
          }
  
@@ -643,6 +646,47 @@
 +        }
 +    }
 +
++    /// Claudius U22k2d1m11: makes the place just after `after`'s node in the
++    /// rendered frame's Tab order the start of the next traversal, as
++    /// Chromium's sequential focus navigation starting point after a click
++    /// inside an element a click doesn't focus (a keyboard-focusable
++    /// scroller): Tab goes to the first stop after it, Shift-Tab to it when it
++    /// is a stop, else to the last stop before it. Kept while the focus stays
++    /// where it is now (as a [`FocusPlace`]): any other focus or a traversal
++    /// ends it.
++    pub fn set_focus_start(&mut self, after: &FocusHandle) {
++        self.focus_place = Some(FocusPlace {
++            departed: after.id,
++            holder: self.focus,
++            after: Some(after.id),
++            ancestors: SmallVec::new(),
++        });
++    }
++
++    /// Claudius U22k2d1m10: runs `f`, returning with its result the text of
++    /// every text element laid out inside it (`StyledText`, strings,
++    /// `InteractiveText`), in layout order: a container's text contents, as
++    /// Chromium names a keyboard-focusable scroller from them. Text a cached
++    /// view reuses without laying it out again isn't seen.
++    pub fn collect_text<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> (R, Vec<SharedString>) {
++        self.text_sinks.push(Vec::new());
++        let result = f(self);
++        let text = self.text_sinks.pop().unwrap_or_default();
++        if let Some(outer) = self.text_sinks.last_mut() {
++            outer.extend(text.iter().cloned());
++        }
++        (result, text)
++    }
++
++    /// Claudius U22k2d1m10: a text element laid out `text`
++    /// ([`Self::collect_text`]). GPUI's own text elements say so; a text
++    /// element of an app's own calls it from its `request_layout`.
++    pub fn record_laid_out_text(&mut self, text: &SharedString) {
++        if let Some(sink) = self.text_sinks.last_mut() {
++            sink.push(text.clone());
+         }
+     }
+ 
 +    /// Claudius T07b2d6b: the place the focus holds in the rendered frame's
 +    /// order, if its element went ([`FocusPlace`]), given up for a
 +    /// traversal: `Some(after)` for the place just after `after`'s node, or
@@ -678,7 +722,7 @@
 +                after: moved(place.after),
 +                ..place
 +            });
-         }
++        }
 +        let focus = focus?;
 +        if drawn(&focus) || !old.tab_stops.contains(&focus) {
 +            return None;
@@ -689,10 +733,12 @@
 +            after: old.tab_stops.previous_kept(&focus, kept),
 +            ancestors: old.dispatch_tree.ancestor_marks(focus),
 +        })
-     }
- 
++    }
++
      /// Accessor for the text system.
-@@ -3748,10 +3864,18 @@
+     pub fn text_system(&self) -> &Rc<WindowTextSystem> {
+         &self.text_system
+@@ -3748,10 +3908,18 @@
          let previous_focus_path = self.rendered_frame.focus_path();
          let previous_window_active = self.rendered_frame.window_active;
          mem::swap(&mut self.rendered_frame, &mut self.next_frame);
@@ -711,7 +757,7 @@
  
          if previous_focus_path != current_focus_path
              || previous_window_active != current_window_active
-@@ -3784,6 +3908,11 @@
+@@ -3784,6 +3952,11 @@
              self.focus_listeners
                  .clone()
                  .retain(|listener| listener(&event, self, cx));
@@ -723,7 +769,7 @@
          }
  
          debug_assert!(self.rendered_entity_stack.is_empty());
-@@ -4343,6 +4472,7 @@
+@@ -4343,6 +4516,7 @@
          self.next_frame.tab_stops.replay(
              &self.rendered_frame.tab_stops.insertion_history
                  [range.start.tab_handle_index..range.end.tab_handle_index],
@@ -731,7 +777,7 @@
          );
  
          self.text_system
-@@ -4727,6 +4857,37 @@
+@@ -4727,6 +4901,37 @@
              );
              result
          }
@@ -769,7 +815,7 @@
      }
  
      /// Executes the given closure within the context of a tab group.
-@@ -5566,6 +5727,18 @@
+@@ -5566,6 +5771,18 @@
          self.next_frame.window_control_hitboxes.push((area, hitbox));
      }
  
@@ -788,7 +834,7 @@
      /// Sets the key context for the current element. This context will be used to translate
      /// keybindings into actions.
      ///
-@@ -6759,7 +6932,28 @@
+@@ -6759,7 +6976,28 @@
                      .dispatch_tree
                      .focusable_node_id(focus_id)
              })
@@ -943,7 +989,8 @@
              ("aaa a\u{a0}b", "aaa a\u{a0}", 4),
 --- a/src/elements/text.rs
 +++ b/src/elements/text.rs
-@@ -641,9 +641,12 @@
+@@ -640,18 +640,23 @@
+     ) -> LayoutId {
          let text_style = window.text_style();
          let font_size = text_style.font_size.to_pixels(window.rem_size());
 -        let line_height = window.pixel_snap(
@@ -959,15 +1006,19 @@
 +        } else {
 +            window.pixel_snap(height)
 +        };
-
+ 
          let runs = if let Some(runs) = runs {
-@@ -652,5 +655,5 @@
+             runs
+         } else {
              vec![text_style.to_run(text.len())]
          };
 -        window.request_measured_layout(Default::default(), {
++        // Claudius U22k2d1m10: a container's text contents.
++        window.record_laid_out_text(&text);
 +        window.request_measured_layout(style, {
              let element_state = self.clone();
-
+ 
+             move |known_dimensions, available_space, window, cx| {
 --- a/src/style.rs
 +++ b/src/style.rs
 @@ -454,4 +454,7 @@
@@ -1077,3 +1128,46 @@
      pub fn active_node_id(&self) -> Option<DispatchNodeId> {
          self.node_stack.last().copied()
      }
+--- a/src/elements/div.rs
++++ b/src/elements/div.rs
+@@ -834,6 +834,17 @@
+         self.interactivity().focusable = true;
+         self.interactivity().tab_index = Some(index);
+         self.interactivity().tab_stop = true;
++        self
++    }
++
++    /// Claudius U22k2d1m11: whether a mouse press on this element moves the
++    /// focus to the handle it tracks (the default). With `false` the press
++    /// goes on to the elements around it as if this one weren't focusable:
++    /// Chromium's keyboard-focusable scrollers are no mouse focus targets, so a
++    /// click inside one focuses the nearest focusable element around it, or the
++    /// body.
++    fn focus_on_mouse_down(mut self, focus: bool) -> Self {
++        self.interactivity().no_mouse_focus = !focus;
+         self
+     }
+ 
+@@ -2240,6 +2251,8 @@
+     pub(crate) tab_index: Option<isize>,
+     pub(crate) tab_group: bool,
+     pub(crate) tab_stop: bool,
++    /// Claudius U22k2d1m11: see [`InteractiveElement::focus_on_mouse_down`].
++    pub(crate) no_mouse_focus: bool,
+ 
+     pub(crate) a11y_action_listeners:
+         Vec<(accesskit::Action, crate::window::a11y::A11yActionListener)>,
+@@ -2825,7 +2838,12 @@
+         // If this element can be focused, register a mouse down listener
+         // that will automatically transfer focus when hitting the element.
+         // This behavior can be suppressed by using `cx.prevent_default()`.
+-        if let Some(focus_handle) = self.tracked_focus_handle.clone() {
++        // Claudius U22k2d1m11: or by `focus_on_mouse_down(false)`.
++        let mouse_focus = self
++            .tracked_focus_handle
++            .clone()
++            .filter(|_| !self.no_mouse_focus);
++        if let Some(focus_handle) = mouse_focus {
+             let hitbox = hitbox.clone();
+             window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
+                 if phase == DispatchPhase::Bubble

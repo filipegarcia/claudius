@@ -4,14 +4,19 @@
 //! comes back through its `*_settled` method.
 //!
 //! The page's rules, as the TS runs them:
-//! - mounting reads the rules ("loading…", the toggles disabled until it
-//!   lands) and the live sessions, to find the workspace's one and read its
-//!   recent denials (page.tsx:66-81). A later read replaces an earlier one
-//!   still in flight (the effect's abort);
+//! - mounting reads the rules of the workspace's root (`useActiveCwd()`,
+//!   U13g2: `?cwd=`; "loading…", the toggles disabled until it lands) and
+//!   the live sessions, to find the workspace's one and read its recent
+//!   denials (page.tsx:53-93). A later read replaces an earlier one still
+//!   in flight (the effect's abort). Every save names the root too
+//!   (`{scope, cwd, …}`), so the Workspace side's Project and Local files
+//!   are that workspace's, not the server's own directory's;
 //! - a new root under the page (the workspace's `rootPath` moved, U21p6i2)
-//!   looks the session up again, and that is all: the lookup is the page's
-//!   only `[cwd]` effect (page.tsx:64-79), the rules and Auto mode reads
-//!   take no cwd. The denials are read again only for another session
+//!   reads the rules again for it (`usePermissions`' `[cwd]`,
+//!   usePermissions.ts:66-125; "loading…" isn't shown again, the rules
+//!   stay until the read lands) and looks the session up again (the
+//!   page's `[cwd]` effect). Auto mode takes no cwd (the user file only).
+//!   The denials are read again only for another session
 //!   (`useRecentDenials`' `[sessionId]`), and a root with none keeps the
 //!   last session's denials (its effect returns early and leaves them).
 //!   Each change of the session drops the denials read in flight (the
@@ -54,9 +59,9 @@ pub struct RuleRefusal {
 /// What the page asks its host to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
-    /// `GET /api/settings/permissions`, answered through
-    /// [`PermissionsPage::rules_settled`] with its ticket.
-    Rules { ticket: u64 },
+    /// `GET /api/settings/permissions?cwd=` for the workspace root `cwd`,
+    /// answered through [`PermissionsPage::rules_settled`] with its ticket.
+    Rules { cwd: String, ticket: u64 },
     /// `POST /api/settings/permissions`, answered through
     /// [`PermissionsPage::save_settled`].
     Save(Save),
@@ -205,7 +210,10 @@ impl PermissionsPage {
             auto_generation: 0,
         };
         let outs = vec![
-            Out::Rules { ticket: 1 },
+            Out::Rules {
+                cwd: page.cwd.clone(),
+                ticket: 1,
+            },
             Out::Sessions {
                 cwd: page.cwd.clone(),
                 ticket: 1,
@@ -221,20 +229,29 @@ impl PermissionsPage {
     /// `useActiveCwd()` changed under the mounted page: the workspace's
     /// root moved (another client's save, another window's move), and the
     /// page stays, as the TS's does once `useWorkspaces`' re-read lands
-    /// (U21p6i2). Only the `[cwd]` effect runs again: the session lookup
-    /// (page.tsx:64-79), whose earlier lookup still in flight is dropped.
-    /// The rules, the scope, the tab, the drafts, the denials shown and
-    /// whatever is in flight stay. The same root does nothing.
+    /// (U21p6i2). The `[cwd]` effects run again: the rules read for the new
+    /// root (`usePermissions(cwd)`, U13g2; `loading` as it was, the rules
+    /// shown until it lands) and the session lookup (page.tsx:78-91), each
+    /// dropping its earlier one still in flight. The scope, the tab, the
+    /// drafts, the denials shown and the saves in flight stay. The same
+    /// root does nothing.
     pub fn set_cwd(&mut self, cwd: &str) -> Vec<Out> {
         if self.cwd == cwd {
             return Vec::new();
         }
         self.cwd = cwd.to_owned();
+        self.read_ticket += 1;
         self.lookup_ticket += 1;
-        vec![Out::Sessions {
-            cwd: self.cwd.clone(),
-            ticket: self.lookup_ticket,
-        }]
+        vec![
+            Out::Rules {
+                cwd: self.cwd.clone(),
+                ticket: self.read_ticket,
+            },
+            Out::Sessions {
+                cwd: self.cwd.clone(),
+                ticket: self.lookup_ticket,
+            },
+        ]
     }
 
     /// `refresh()` (usePermissions.ts:100): "loading…" and a new read; an
@@ -243,6 +260,7 @@ impl PermissionsPage {
         self.loading = true;
         self.read_ticket += 1;
         vec![Out::Rules {
+            cwd: self.cwd.clone(),
             ticket: self.read_ticket,
         }]
     }
@@ -446,6 +464,7 @@ impl PermissionsPage {
         cur.push(v.to_owned());
         vec![Out::Save(Save::Rule {
             scope,
+            cwd: self.cwd.clone(),
             kind,
             delta: Delta::Add(v.to_owned()),
         })]
@@ -460,6 +479,7 @@ impl PermissionsPage {
             .retain(|r| r != value);
         vec![Out::Save(Save::Rule {
             scope,
+            cwd: self.cwd.clone(),
             kind,
             delta: Delta::Remove(value.to_owned()),
         })]
@@ -496,7 +516,12 @@ impl PermissionsPage {
             _ => self.scope,
         };
         self.rules.get_mut(scope).set_flag(flag, on);
-        vec![Out::Save(Save::Flag { scope, flag, on })]
+        vec![Out::Save(Save::Flag {
+            scope,
+            cwd: self.cwd.clone(),
+            flag,
+            on,
+        })]
     }
 
     /// A save answered: `settle` (usePermissions.ts:110), then for a rule

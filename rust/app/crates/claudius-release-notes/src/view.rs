@@ -428,6 +428,12 @@ fn changelog_groups(groups: &[ChangelogGroup], c: &Colors) -> Div {
     out
 }
 
+/// `ChangelogGroups` for another crate's view (the update modal's "What's
+/// new" list, U30): the same lists in `theme`'s colours.
+pub fn changelog_groups_view(groups: &[ChangelogGroup], theme: ThemeName) -> Div {
+    changelog_groups(groups, &Colors::of(theme))
+}
+
 /// `ReleaseNoteSection`: one release (tag, "this version" pill, "new since
 /// your last update" pill, date, Diff link, `ChangelogGroups`, and
 /// `+N internal changes`), shared by [`ReleaseNotesScreen`] and

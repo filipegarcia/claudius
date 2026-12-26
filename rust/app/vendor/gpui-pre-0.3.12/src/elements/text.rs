@@ -654,6 +654,8 @@ impl TextLayout {
         } else {
             vec![text_style.to_run(text.len())]
         };
+        // Claudius U22k2d1m10: a container's text contents.
+        window.record_laid_out_text(&text);
         window.request_measured_layout(style, {
             let element_state = self.clone();
 

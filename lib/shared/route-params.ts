@@ -32,6 +32,28 @@ export function pathSegment(pathname: string | null | undefined, index: number):
   }
 }
 
+/**
+ * The workspace a `/<workspaceId>/…` page acts on: the list's entry for the
+ * route's id (segment 0), or `null` when the list doesn't hold it.
+ *
+ * Never the store's `activeId`. While the list holds the route's id the two
+ * agree (`useWorkspaces` resolves the URL's id first), but once another
+ * client deletes the route's workspace the guard keeps its page mounted
+ * (`WorkspaceIdGuard`'s `seenId`) and `activeId` falls back to another
+ * workspace. A page that read `activeId` then showed, saved, renamed and
+ * deleted that other workspace's data under the first one's URL. With this,
+ * such a page shows "No active workspace." and does nothing (rust/TODO.md
+ * U21p6b11, U21p6b8).
+ */
+export function routeWorkspace<W extends { id: string }>(
+  items: readonly W[],
+  pathname: string | null | undefined,
+): W | null {
+  const id = pathSegment(pathname, 0);
+  if (!id) return null;
+  return items.find((w) => w.id === id) ?? null;
+}
+
 const WORKSPACE_PATH_RE = /^\/(wks_[a-f0-9]{12})(\/|$)/;
 
 /**

@@ -219,3 +219,114 @@ fn the_amber_button_is_ringed() {
         2,
     );
 }
+
+impl Stage {
+    /// The pixel at the middle of each side of `b`'s 1 px border.
+    fn on_border(&mut self, b: Bounds<Pixels>) -> [[u8; 3]; 4] {
+        let image = self.cx.capture_screenshot(self.handle).expect("a frame");
+        let (width, raw) = (image.width() as usize, image.into_raw());
+        let scale = width as f32 / WINDOW.0;
+        let at = |x: f32, y: f32| {
+            let p = |v: f32| ((v + 0.5) * scale) as usize;
+            let i = (p(y) * width + p(x)) * 4;
+            [raw[i], raw[i + 1], raw[i + 2]]
+        };
+        let (l, t) = (f32::from(b.origin.x), f32::from(b.origin.y));
+        let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
+        let (cx, cy) = ((l + w / 2.).floor(), (t + h / 2.).floor());
+        [at(l, cy), at(l + w - 1., cy), at(cx, t), at(cx, t + h - 1.)]
+    }
+
+    /// Inside `b`, the pixel farthest from `fill`: a glyph's core.
+    fn ink(&mut self, b: Bounds<Pixels>, fill: [u8; 3]) -> [u8; 3] {
+        let image = self.cx.capture_screenshot(self.handle).expect("a frame");
+        let scale = image.width() as f32 / WINDOW.0;
+        let d = |v: Pixels| (f32::from(v) * scale) as u32;
+        let (x0, y0) = (d(b.origin.x) + 3, d(b.origin.y) + 3);
+        let (x1, y1) = (x0 + d(b.size.width) - 6, y0 + d(b.size.height) - 6);
+        let dist = |p: [u8; 3]| -> u32 {
+            p.iter()
+                .zip(fill)
+                .map(|(a, b)| u32::from(a.abs_diff(b)))
+                .sum()
+        };
+        (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let p = image.get_pixel(x, y).0;
+                [p[0], p[1], p[2]]
+            })
+            .max_by_key(|p| dist(*p))
+            .expect("a pixel")
+    }
+}
+
+/// A glyph core's colour: antialiasing leaves a few levels off.
+fn inked(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 8)
+}
+
+fn rgb8(name: &str) -> [u8; 3] {
+    let [r, g, b, _] = claudius_theme::tailwind::color(name)
+        .expect("a ported step")
+        .to_rgba8();
+    [r, g, b]
+}
+
+/// U19f1: on the light themes the emerald button's border is solid
+/// emerald-500 (`light-theme:border-emerald-500`), focused or not, so the
+/// inset ring under it no longer shows through it (the 40% border made the
+/// ring's outer pixel olive). Its label is emerald-800 there and the amber
+/// one's amber-800; the dark theme keeps the 40% border and the pale labels.
+#[test]
+fn the_light_tinted_buttons_have_a_solid_border_and_dark_labels() {
+    if !metal() {
+        return;
+    }
+    let solid = rgb8("emerald-500");
+    for theme in [ThemeName::Light, ThemeName::Paper, ThemeName::TuiLight] {
+        let mut stage = Stage::open(theme, "available");
+        let id = "electron-update-start-download";
+        let b = stage.bounds(id);
+        let plain = stage.on_border(b);
+        assert!(
+            plain.iter().all(|p| same(*p, solid)),
+            "{theme:?}: a solid emerald-500 border {solid:?}: {plain:?}"
+        );
+        let fill = stage.inside_border(b)[0];
+        let ink = stage.ink(b, fill);
+        assert!(
+            inked(ink, rgb8("emerald-800")),
+            "{theme:?}: the label is emerald-800: {ink:?}"
+        );
+        stage.tab();
+        stage.tab();
+        let focused = stage.on_border(b);
+        assert!(
+            focused.iter().all(|p| same(*p, solid)),
+            "{theme:?}: the ring doesn't tint the border: {focused:?}"
+        );
+        let mut stage = Stage::open(theme, "blocked-app-management");
+        let b = stage.bounds("electron-update-app-management");
+        let fill = stage.inside_border(b)[0];
+        let ink = stage.ink(b, fill);
+        assert!(
+            inked(ink, rgb8("amber-800")),
+            "{theme:?}: the amber label is amber-800: {ink:?}"
+        );
+    }
+    // Dark: the translucent border over the card, the pale label.
+    let mut stage = Stage::open(ThemeName::Dark, "available");
+    let b = stage.bounds("electron-update-start-download");
+    let border = stage.on_border(b);
+    assert!(
+        border.iter().all(|p| !same(*p, solid)),
+        "Dark: the 40% border stays: {border:?}"
+    );
+    let fill = stage.inside_border(b)[0];
+    let ink = stage.ink(b, fill);
+    assert!(
+        inked(ink, rgb8("emerald-100")),
+        "Dark: the label is emerald-100: {ink:?}"
+    );
+}

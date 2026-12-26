@@ -76,7 +76,7 @@ impl TranscriptView {
             rate_limit::format_reset_clock,
         );
         let red = step("red-500");
-        let fg = h(step("red-200"));
+        let fg = h(step(rate_limit::hit_panel_text(self.theme)));
         // Its texts' nodes (U22f4a2): each `<span>`'s and line's
         // (RateLimitHitPanel.tsx:136-291).
         let hk = |part: &str| format!("hit:{uuid}/{part}");
@@ -248,7 +248,7 @@ impl TranscriptView {
     /// drawn, not a text).
     pub(super) fn opus_high_demand_panel(&mut self, uuid: &str) -> Div {
         let amber = step("amber-500");
-        let fg = h(step("amber-200"));
+        let fg = h(step(rate_limit::opus_high_demand_text(self.theme)));
         let [before, code, after] = rate_limit::OPUS_HIGH_DEMAND_BODY;
         let ok = |part: &str| format!("opus:{uuid}/{part}");
         let title = self.text_a11y(

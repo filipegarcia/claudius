@@ -4,16 +4,19 @@
 //!
 //! | Method | Request | Answer |
 //! |---|---|---|
-//! | [`PermissionsData::rules`] | `GET /api/settings/permissions` (usePermissions.ts:44) | the normalized rules, or `HTTP <status>` / the `res.json()`, TypeError or fetch error's message |
-//! | [`PermissionsData::save`] | `POST /api/settings/permissions {scope, ruleDelta}` or `{scope, patch}` (usePermissions.ts:136, :162, :176, :192) | [`SaveReply`] |
+//! | [`PermissionsData::rules`] | `GET /api/settings/permissions?cwd=` (usePermissions.ts:71) | the normalized rules, or `HTTP <status>` / the `res.json()`, TypeError or fetch error's message |
+//! | [`PermissionsData::save`] | `POST /api/settings/permissions {scope, cwd, ruleDelta}` or `{scope, cwd, patch}` (usePermissions.ts:163, :190, :205, :222) | [`SaveReply`] |
 //! | [`PermissionsData::auto_mode`] | `GET /api/settings/auto-mode` (useAutoMode.ts:26) | `autoMode ?? {}`, or the error's message |
 //! | [`PermissionsData::update_auto_mode`] | `POST /api/settings/auto-mode {patch}` (useAutoMode.ts:57) | [`Reply`] |
 //! | [`PermissionsData::reset_auto_mode`] | `DELETE /api/settings/auto-mode` (useAutoMode.ts:74) | [`Reply`] |
 //! | [`PermissionsData::session_id`] | `GET /api/sessions` (page.tsx:69) | the workspace's live session ([`types::pick_session`]) |
 //! | [`PermissionsData::denials`] | `GET /api/sessions/<id>/denials` (useRecentDenials.ts:40) | the denials (`[]` for a 404), or the error's message |
 //!
-//! As in the TS, no request names a `cwd`: the settings routes read the
-//! server's own directory for the project and local files.
+//! The rules read and every save name the workspace's root (`useActiveCwd()`,
+//! U13g2), so the project and local files are that workspace's: `?cwd=` on
+//! the read, left off for `""` (no workspace: the server's own directory),
+//! and `cwd` in each body, right after `scope`, `""` included. Auto mode
+//! (the user file only) and the denials (by session id) take none.
 //!
 //! [`TransportPermissionsData`] sends them through a [`Transport`];
 //! [`crate::fixture::FixturePermissionsData`] answers from memory.
@@ -34,27 +37,42 @@ pub enum Delta {
     Remove(String),
 }
 
-/// A save the page sends to `POST /api/settings/permissions`.
+/// A save the page sends to `POST /api/settings/permissions`, with the
+/// workspace root it names (`cwd`, U13g2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Save {
-    /// `{scope, ruleDelta: {kind, add: [v]}}` or `{…, remove: [v]}`
-    /// (page.tsx:101, :106).
+    /// `{scope, cwd, ruleDelta: {kind, add: [v]}}` or `{…, remove: [v]}`
+    /// (page.tsx:116, :121; usePermissions.ts:167).
     Rule {
         scope: Scope,
+        cwd: String,
         kind: RuleKind,
         delta: Delta,
     },
-    /// `{scope, patch: {<flag>: on}}` (usePermissions.ts:165, :179, :195).
-    Flag { scope: Scope, flag: Flag, on: bool },
+    /// `{scope, cwd, patch: {<flag>: on}}` (usePermissions.ts:194, :209,
+    /// :226).
+    Flag {
+        scope: Scope,
+        cwd: String,
+        flag: Flag,
+        on: bool,
+    },
 }
 
 impl Save {
-    /// The body, in the TS's key order.
+    /// The body, in the TS's key order (`permissionsBody`: scope, cwd,
+    /// then the change).
     pub fn body(&self) -> Value {
         let mut body = Map::new();
         match self {
-            Save::Rule { scope, kind, delta } => {
+            Save::Rule {
+                scope,
+                cwd,
+                kind,
+                delta,
+            } => {
                 body.insert("scope".into(), scope.as_str().into());
+                body.insert("cwd".into(), cwd.as_str().into());
                 let mut d = Map::new();
                 d.insert("kind".into(), kind.as_str().into());
                 let (key, v) = match delta {
@@ -64,8 +82,14 @@ impl Save {
                 d.insert(key.into(), Value::Array(vec![v.clone().into()]));
                 body.insert("ruleDelta".into(), Value::Object(d));
             }
-            Save::Flag { scope, flag, on } => {
+            Save::Flag {
+                scope,
+                cwd,
+                flag,
+                on,
+            } => {
                 body.insert("scope".into(), scope.as_str().into());
+                body.insert("cwd".into(), cwd.as_str().into());
                 let mut p = Map::new();
                 p.insert(flag.key().into(), (*on).into());
                 body.insert("patch".into(), Value::Object(p));
@@ -102,7 +126,7 @@ pub enum Reply {
 
 /// The page's requests (see the module docs).
 pub trait PermissionsData: Send + Sync + 'static {
-    fn rules(&self) -> BoxFuture<'static, Result<ScopedRules, String>>;
+    fn rules(&self, cwd: &str) -> BoxFuture<'static, Result<ScopedRules, String>>;
     fn save(&self, save: &Save) -> BoxFuture<'static, SaveReply>;
     fn auto_mode(&self) -> BoxFuture<'static, Result<Map<String, Value>, String>>;
     fn update_auto_mode(&self, key: &str, value: &Value) -> BoxFuture<'static, Reply>;
@@ -122,9 +146,16 @@ pub mod request {
             .body(js::stringify(body))
     }
 
-    /// `fetch("/api/settings/permissions")`.
-    pub fn rules() -> Request {
-        Request::get("/api/settings/permissions")
+    /// `fetch(permissionsUrl(cwd))`: `/api/settings/permissions`, with
+    /// `` `?cwd=${encodeURIComponent(cwd)}` `` when `cwd` is non-empty
+    /// (usePermissions.ts:32-34, U13g2).
+    pub fn rules(cwd: &str) -> Request {
+        if cwd.is_empty() {
+            return Request::get("/api/settings/permissions");
+        }
+        let enc =
+            claudius_core::js_string::encode_uri_component(cwd).unwrap_or_else(|| cwd.to_owned());
+        Request::get(format!("/api/settings/permissions?cwd={enc}"))
     }
 
     /// `POST /api/settings/permissions`, `JSON.stringify(body)`.
@@ -277,8 +308,8 @@ impl TransportPermissionsData {
 }
 
 impl PermissionsData for TransportPermissionsData {
-    fn rules(&self) -> BoxFuture<'static, Result<ScopedRules, String>> {
-        let res = self.send(request::rules());
+    fn rules(&self, cwd: &str) -> BoxFuture<'static, Result<ScopedRules, String>> {
+        let res = self.send(request::rules(cwd));
         async move { read_rules(&res.await?) }.boxed()
     }
 

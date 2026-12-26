@@ -21,7 +21,7 @@ import { AlertTriangle } from "lucide-react";
  */
 export function OpusHighDemandPanel() {
   return (
-    <div className="my-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-200">
+    <div className="my-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-200 light-theme:text-amber-800">
       <div className="flex items-center gap-2">
         <AlertTriangle className="h-3.5 w-3.5" />
         <span className="font-medium">Opus 4 is experiencing high demand</span>

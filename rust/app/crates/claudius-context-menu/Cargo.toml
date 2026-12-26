@@ -11,6 +11,8 @@ publish = false
 # `encodeURIComponent` and the UTF-16 string helpers the TS's lengths count in.
 claudius-core.workspace = true
 gpui-kit.workspace = true
+# WHATWG parsing for the link opener's scheme allowlist (`links`, U18c4).
+url = "2"
 
 [dev-dependencies]
 # The probe: the show-menu action on a node (U22h).

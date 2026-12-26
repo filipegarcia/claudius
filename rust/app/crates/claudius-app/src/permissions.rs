@@ -2,11 +2,13 @@
 //! as the content area on `/<ws>/permissions`, once
 //! [`Shell::set_permissions_data`] gave it data (the route draws its
 //! placeholder without). Each frame the screen is told the route's workspace
-//! and its root (`useActiveCwd`, which the page uses to find the live session
-//! whose denials it shows): another workspace is a new page, even over the
+//! and its root (`useActiveCwd`, which the page sends as the rules' `?cwd=`
+//! and saves' `cwd`, U13g2, and uses to find the live session whose
+//! denials it shows): another workspace is a new page, even over the
 //! same root (U21p6i1), and a new root under the same workspace (its
 //! `rootPath` moved by another client, seen at the shell's next list read)
-//! keeps the page and looks the session up again (U21p6i2). `None` elsewhere
+//! keeps the page, reads the rules and looks the session up again
+//! (U21p6i2, U13g2). `None` elsewhere
 //! unmounts the page, as leaving the React route does, and so does a
 //! workspace the list doesn't hold while `WorkspaceIdGuard` renders nothing
 //! for it (components/nav/WorkspaceRedirects.tsx:183). One the guard keeps

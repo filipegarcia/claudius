@@ -122,3 +122,52 @@ live	grown	s
 live	box-grown	after
 live	button-added	inner
 click	body	40
+name	pre	focused	generic	a b c d
+name	blocks	focused	generic	foo bar
+name-cap	blocks	50
+press	click-a	1	focus:before	before	0	0	0
+press	click-a	2	click:a	body	0	0	0
+press	click-a	3	key:ArrowDown	body	40	0	0
+press	click-a	4	key:Tab	b	40	0	0
+press	click-a-back	1	click:a	body	0	0	0
+press	click-a-back	2	key:Shift+Tab	a	0	0	0
+press	click-b-back	1	click:b	body	0	0	0
+press	click-b-back	2	key:Shift+Tab	b	0	0	0
+press	click-b-tab	1	click:b	body	0	0	0
+press	click-b-tab	2	key:Tab	after	0	0	0
+press	focused	1	focus:before	before	0	0	0
+press	focused	2	key:Tab	a	0	0	0
+press	focused	3	click:a	body	0	0	0
+press	focused	4	key:ArrowDown	body	40	0	0
+press	focused	5	click:b	body	40	0	0
+press	focused	6	key:ArrowDown	body	40	40	0
+press	focus-moves	1	click:a	body	0	0	0
+press	focus-moves	2	focus:after	after	0	0	0
+press	focus-moves	3	key:ArrowDown	after	0	0	0
+press	focus-moves	4	blur	body	0	0	0
+press	focus-moves	5	key:ArrowDown	body	40	0	0
+press	gap	1	click:a	body	0	0	0
+press	gap	2	click:gap	body	0	0	0
+press	gap	3	key:ArrowDown	body	0	0	40
+press	gap	4	key:Tab	b	0	0	40
+press	gap-back	1	click:gap	body	0	0	0
+press	gap-back	2	key:Shift+Tab	a	0	0	0
+press	outside	1	click:a	body	0	0	0
+press	outside	2	click:pad	body	0	0	0
+press	outside	3	key:ArrowDown	body	0	0	0
+press	right	1	focus:before	before	0	0	0
+press	right	2	rclick:a	body	0	0	0
+press	right	3	key:Escape	body	0	0	0
+press	right	4	key:ArrowDown	body	40	0	0
+press	drag	1	focus:before	before	0	0	0
+press	drag	2	drag:a	body	0	0	0
+press	drag	3	key:ArrowDown	body	40	0	0
+press	chain	1	click:a	body	0	0	0
+press	chain	2	end:a	body	1100	0	0
+press	chain	3	key:ArrowDown	body	1100	0	40
+smooth	duration	ArrowDown	40	150
+smooth	duration	PageDown	560	150
+smooth	duration	End	800	150
+smooth	repeat	3	400	120
+smooth	repeat	3	95	95
+smooth	chain	2	10	40

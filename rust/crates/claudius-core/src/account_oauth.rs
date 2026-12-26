@@ -629,7 +629,8 @@ fn error(status: u16, message: impl Into<String>) -> RouteAnswer {
 }
 
 /// `POST /api/accounts/oauth` after its body parsed: `{action: "start"}`,
-/// or `{action: "complete", flowId, code, label}` (each truthy), which
+/// or `{action: "complete", flowId, code, label}` (a truthy `flowId` and
+/// `code`, a string `label`, maybe empty), which
 /// exchanges the code, stores the token as a new profile and answers
 /// `{state, emailAddress}` with the public accounts state. Every failure of
 /// `complete` is a 400 with its message. `profiles` is the profile-info
@@ -653,10 +654,13 @@ pub async fn post_route(
         },
         Some("complete") => {
             let (flow_id, code, label) = (field("flowId"), field("code"), field("label"));
-            let (true, true, Some(label)) = (
+            // `!body.flowId || !body.code || typeof body.label !== "string"`:
+            // an empty label passes (the welcome page sends `""`, U24a2) and
+            // falls through to `Claude (<email>)` in [`complete`].
+            let (true, true, Some(Value::String(label))) = (
                 flow_id.is_some_and(js::truthy),
                 code.is_some_and(js::truthy),
-                label.filter(|v| js::truthy(v)),
+                label,
             ) else {
                 return error(400, "flowId, code, label required");
             };
@@ -682,13 +686,10 @@ async fn complete(
     profiles: Option<&ProfileInfoResolver>,
     flow_id: Option<&Value>,
     code: Option<&Value>,
-    label: &Value,
+    label: &str,
 ) -> Result<Value, ExchangeError> {
     let exchanged = flows.exchange_code(fetch, flow_id, code).await?;
     // `body.label.trim() || (email ? `Claude (${email})` : "Claude")`.
-    let Value::String(label) = label else {
-        return Err("body.label.trim is not a function".into());
-    };
     let email = exchanged.email_address.as_ref();
     let label = match js::trim(label) {
         "" => match email.filter(|v| js::truthy(v)) {

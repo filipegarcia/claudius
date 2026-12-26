@@ -256,7 +256,7 @@ function ElectronUpdaterSettings({ state }: { state: ElectronUpdaterState }) {
           <button
             onClick={download}
             data-testid="electron-update-start-download"
-            className="flex shrink-0 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-emerald-100 hover:bg-emerald-500/25"
+            className="flex shrink-0 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-emerald-100 hover:bg-emerald-500/25 light-theme:border-emerald-500 light-theme:text-emerald-800"
           >
             <ArrowDownToLine className="h-3 w-3" />
             Download
@@ -266,7 +266,7 @@ function ElectronUpdaterSettings({ state }: { state: ElectronUpdaterState }) {
           <button
             onClick={apply}
             data-testid="electron-update-install"
-            className="flex shrink-0 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-emerald-100 hover:bg-emerald-500/25"
+            className="flex shrink-0 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-emerald-100 hover:bg-emerald-500/25 light-theme:border-emerald-500 light-theme:text-emerald-800"
           >
             <RefreshCw className="h-3 w-3" />
             Restart &amp; install
@@ -276,7 +276,7 @@ function ElectronUpdaterSettings({ state }: { state: ElectronUpdaterState }) {
           <button
             onClick={apply}
             data-testid="electron-update-download"
-            className="flex shrink-0 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-emerald-100 hover:bg-emerald-500/25"
+            className="flex shrink-0 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-emerald-100 hover:bg-emerald-500/25 light-theme:border-emerald-500 light-theme:text-emerald-800"
           >
             <ArrowDownToLine className="h-3 w-3" />
             Download
@@ -285,7 +285,7 @@ function ElectronUpdaterSettings({ state }: { state: ElectronUpdaterState }) {
         {status.kind === "blocked-app-management" && (
           <button
             onClick={openAppManagementSettings}
-            className="flex shrink-0 items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-amber-100 hover:bg-amber-500/25"
+            className="flex shrink-0 items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-amber-100 hover:bg-amber-500/25 light-theme:text-amber-800"
           >
             <ShieldAlert className="h-3 w-3" />
             Privacy &amp; Security
@@ -339,7 +339,7 @@ function ElectronStatusText({ status }: { status: ElectronUpdaterState["status"]
     case "downloaded":
       return (
         <span>
-          <span className="font-medium text-emerald-300">Update ready: Claudius {status.version}</span>
+          <span className="font-medium text-emerald-300 light-theme:text-emerald-800">Update ready: Claudius {status.version}</span>
           <span className="text-[var(--muted)]"> — restart to install.</span>
         </span>
       );
@@ -353,7 +353,7 @@ function ElectronStatusText({ status }: { status: ElectronUpdaterState["status"]
     case "blocked-app-management":
       return (
         <span>
-          <span className="font-medium text-amber-200">macOS blocked the update.</span>{" "}
+          <span className="font-medium text-amber-200 light-theme:text-amber-800">macOS blocked the update.</span>{" "}
           <span className="text-[var(--muted)]">
             Allow Claudius in Privacy &amp; Security → App Management.
           </span>
@@ -361,14 +361,14 @@ function ElectronStatusText({ status }: { status: ElectronUpdaterState["status"]
       );
     case "error":
       return (
-        <span className="text-red-300" title={status.message}>
+        <span className="text-red-300 light-theme:text-red-800" title={status.message}>
           Updater error: {status.message}
         </span>
       );
     case "feed-unavailable":
       return (
         <span>
-          <span className="font-medium text-amber-200">Update check couldn&apos;t complete.</span>{" "}
+          <span className="font-medium text-amber-200 light-theme:text-amber-800">Update check couldn&apos;t complete.</span>{" "}
           <span className="text-[var(--muted)]" title={status.message}>
             The latest release is missing its update manifest — a newer version may exist but
             can&apos;t be installed yet.

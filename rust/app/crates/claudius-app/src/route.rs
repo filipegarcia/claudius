@@ -5,7 +5,9 @@
 //! stubs, which are rules: `/` (R1), the 20 bare workspace-scoped paths like
 //! `/git` (R2), an unknown workspace id (R4) and `/welcome` once a workspace
 //! exists (R5), as `claudius_server::pages` and
-//! `components/nav/WorkspaceRedirects.tsx` decide them.
+//! `components/nav/WorkspaceRedirects.tsx` decide them. And `/updater`,
+//! which the native app doesn't port (the git-checkout updater's page,
+//! U30): it goes to Settings' "Self-update" card ([`UPDATER_REDIRECT`]).
 //!
 //! A URL's `#fragment` chooses no page: [`fragment`] reads it, and the
 //! shell's history keeps it beside the route.
@@ -31,8 +33,6 @@ pub enum Route {
     Doctor { section: Option<String> },
     /// `/release-notes`.
     ReleaseNotes,
-    /// `/updater`.
-    Updater,
     /// `/customize`.
     Customize,
     /// `/customize/settings`.
@@ -76,7 +76,12 @@ pub enum WorkspacePage {
     Notebooks,
     Permissions,
     Pipeline,
-    Schedule,
+    /// `/schedule?job=<id>&run=<id>`: a finished run's notification opens
+    /// that job with that run (U15a4).
+    Schedule {
+        job: Option<String>,
+        run: Option<String>,
+    },
     Sessions,
     /// `/sessions/<id>?dir=<project dir>`.
     Session {
@@ -168,18 +173,24 @@ const PLAIN: [(&str, WorkspacePage); 19] = [
     ("notebooks", WorkspacePage::Notebooks),
     ("permissions", WorkspacePage::Permissions),
     ("pipeline", WorkspacePage::Pipeline),
-    ("schedule", WorkspacePage::Schedule),
     ("sessions", WorkspacePage::Sessions),
     ("skills", WorkspacePage::Skills),
     ("tracker", WorkspacePage::Tracker),
     ("workspace", WorkspacePage::Workspace),
-    // `files` takes a query but no segment.
+    // `files` and `schedule` take a query but no segment.
     (
         "files",
         WorkspacePage::Files {
             root: None,
             path: None,
             line: None,
+        },
+    ),
+    (
+        "schedule",
+        WorkspacePage::Schedule {
+            job: None,
+            run: None,
         },
     ),
 ];
@@ -222,6 +233,12 @@ pub fn is_workspace_id(s: &str) -> bool {
 }
 
 impl WorkspacePage {
+    /// The Schedule page with no run asked for (`/schedule`).
+    pub const SCHEDULE: WorkspacePage = WorkspacePage::Schedule {
+        job: None,
+        run: None,
+    };
+
     /// The path under `/<workspace id>` with its query: `""` for the chat,
     /// `/git/file?path=a.rs&mode=staged`.
     pub fn inner_path(&self) -> String {
@@ -258,6 +275,18 @@ impl WorkspacePage {
             }
             WorkspacePage::Session { dir, .. } => {
                 dir.as_deref().map(|d| vec![("dir", d)]).unwrap_or_default()
+            }
+            // `?job=` then `&run=` (`notificationPath`,
+            // lib/shared/notification-jump.ts).
+            WorkspacePage::Schedule { job, run } => {
+                let mut q = Vec::new();
+                if let Some(j) = job.as_deref() {
+                    q.push(("job", j));
+                }
+                if let Some(r) = run.as_deref() {
+                    q.push(("run", r));
+                }
+                q
             }
             _ => Vec::new(),
         };
@@ -302,6 +331,10 @@ impl WorkspacePage {
                 id: id.clone(),
                 dir: None,
             },
+            WorkspacePage::Schedule { .. } => WorkspacePage::Schedule {
+                job: None,
+                run: None,
+            },
             page => page.clone(),
         }
     }
@@ -325,7 +358,7 @@ impl WorkspacePage {
             WorkspacePage::Notebooks => "Notebooks".into(),
             WorkspacePage::Permissions => "Permissions".into(),
             WorkspacePage::Pipeline => "Pipeline".into(),
-            WorkspacePage::Schedule => "Schedule".into(),
+            WorkspacePage::Schedule { .. } => "Schedule".into(),
             WorkspacePage::Sessions => "Sessions".into(),
             WorkspacePage::Session { .. } => "Session".into(),
             WorkspacePage::Skills => "Skills".into(),
@@ -351,8 +384,18 @@ impl WorkspacePage {
                 vec![("path", path.clone()), ("mode", opt(mode))]
             }
             WorkspacePage::Session { id, dir } => vec![("id", id.clone()), ("dir", opt(dir))],
+            WorkspacePage::Schedule { job, run } => vec![("job", opt(job)), ("run", opt(run))],
             _ => Vec::new(),
         }
+    }
+
+    /// The page a path under `/<workspace id>` names, its query read
+    /// (`/?session=s`, `/schedule?job=j&run=r`); `None` when no page has
+    /// that path.
+    pub fn from_inner(url: &str) -> Option<WorkspacePage> {
+        let (path, query) = split_url(url);
+        let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+        WorkspacePage::parse(&segments, &query)
     }
 
     fn parse(segments: &[&str], query: &[(String, String)]) -> Option<WorkspacePage> {
@@ -375,6 +418,11 @@ impl WorkspacePage {
                 id: decode(id),
                 dir: q("dir").filter(|d| !d.is_empty()),
             },
+            // `searchParams.get("job") || null` (`readScheduleFocus`).
+            ["schedule"] => WorkspacePage::Schedule {
+                job: q("job").filter(|j| !j.is_empty()),
+                run: q("run").filter(|r| !r.is_empty()),
+            },
             ["dev", slug] => WorkspacePage::Dev(DevPage::from_slug(slug)?),
             [name] => PLAIN.iter().find(|(n, _)| n == name)?.1.clone(),
             _ => return None,
@@ -384,7 +432,7 @@ impl WorkspacePage {
 }
 
 /// The global pages (`app/<name>/page.tsx`), by path.
-const GLOBAL: [(&str, Route); 10] = [
+const GLOBAL: [(&str, Route); 9] = [
     ("/welcome", Route::Welcome),
     ("/settings", Route::Settings),
     ("/plugins", Route::Plugins),
@@ -392,7 +440,6 @@ const GLOBAL: [(&str, Route); 10] = [
     ("/community", Route::Community),
     ("/doctor", Route::Doctor { section: None }),
     ("/release-notes", Route::ReleaseNotes),
-    ("/updater", Route::Updater),
     ("/customize", Route::Customize),
     ("/customize/settings", Route::CustomizeSettings),
 ];
@@ -508,7 +555,6 @@ impl Route {
             Route::Community => "Community".into(),
             Route::Doctor { .. } => "Doctor".into(),
             Route::ReleaseNotes => "Release notes".into(),
-            Route::Updater => "Updater".into(),
             Route::Customize => "Customize".into(),
             Route::CustomizeSettings => "Customize settings".into(),
             Route::CustomizeDetail { .. } => "Customization".into(),
@@ -546,9 +592,10 @@ impl Route {
 
 /// A first segment that is a global page's (`/doctor/x` is a 404, not a
 /// workspace). Includes `/changelog` (alias redirecting to `/release-notes`,
-/// CC 2.1.345).
+/// CC 2.1.345) and `/updater` (redirecting to [`UPDATER_REDIRECT`], U30).
 fn is_global_name(first: &str) -> bool {
     first == "changelog"
+        || first == "updater"
         || GLOBAL
             .iter()
             .any(|(p, _)| p[1..].split('/').next() == Some(first))
@@ -624,6 +671,13 @@ pub fn resolve_step(url: &str, ws: &dyn Workspaces) -> Resolution {
         return Resolution::Redirect("/release-notes".into());
     }
 
+    // U30: the native app has no `/updater` page (the git-checkout modes
+    // aren't ported: it is never a checkout); the packaged update it does
+    // have is Settings' "Self-update" card.
+    if path == "/updater" {
+        return Resolution::Redirect(UPDATER_REDIRECT.into());
+    }
+
     match Route::parse(url) {
         // Any other first segment is `[workspaceId]` to Next; the layout's
         // guard sends an id the store doesn't know to `/`.
@@ -647,14 +701,34 @@ pub fn fragment(url: &str) -> Option<String> {
 
 /// Follows the redirects to a page (at most 8 hops; a loop is a 404).
 pub fn resolve(url: &str, ws: &dyn Workspaces) -> Route {
+    resolve_location(url, ws).0
+}
+
+/// Where `/updater` goes (U30): the Settings page, scrolled to its
+/// "Self-update" card ([`SELF_UPDATE_HASH`]).
+pub const UPDATER_REDIRECT: &str = "/settings#self-update";
+
+/// The `#fragment` naming Settings' "Self-update" card.
+pub const SELF_UPDATE_HASH: &str = "self-update";
+
+/// [`resolve`], with the `#fragment` the page opens with: the URL's, unless
+/// a redirect names its own (a `Location` with a fragment replaces the
+/// request's, one without keeps it, as the browser follows a redirect).
+pub fn resolve_location(url: &str, ws: &dyn Workspaces) -> (Route, Option<String>) {
+    let mut hash = fragment(url);
     let mut url = url.to_owned();
     for _ in 0..8 {
         match resolve_step(&url, ws) {
-            Resolution::Page(route) => return route,
-            Resolution::Redirect(next) => url = next,
+            Resolution::Page(route) => return (route, hash),
+            Resolution::Redirect(next) => {
+                if let Some(h) = fragment(&next) {
+                    hash = Some(h);
+                }
+                url = next;
+            }
         }
     }
-    Route::NotFound { path: url }
+    (Route::NotFound { path: url }, hash)
 }
 
 /// `(path, decoded query pairs)`; a `#fragment` is dropped ([`fragment`]

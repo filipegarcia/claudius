@@ -20,9 +20,10 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+use claudius_self_update::signature::{BAD_SIGNATURE, MALFORMED_KEY, NO_SIGNATURE};
 use claudius_self_update::stage::progress_percent;
 use claudius_self_update::{
-    FeedClient, ReleaseFile, StageFailure, StageOptions, Staged, Stager, UpdateTarget,
+    FeedClient, ReleaseFile, StageFailure, StageOptions, Staged, Stager, UpdateKey, UpdateTarget,
     UpdaterStatus, sha512_base64,
 };
 use tempfile::TempDir;
@@ -264,7 +265,12 @@ impl World {
     }
 
     fn opts(&self) -> StageOptions<'_> {
-        StageOptions::new(&self.staging, Some(&self.bundle))
+        StageOptions {
+            // Unsigned fixtures: sha512 only, whatever key the build has
+            // (the signature cases set their own, U19g).
+            update_key: UpdateKey::None,
+            ..StageOptions::new(&self.staging, Some(&self.bundle))
+        }
     }
 
     /// The staging dir's entries, sorted (none when it doesn't exist).
@@ -289,6 +295,7 @@ fn zip_file(name: &str, bytes: &[u8], sha: bool, size: bool) -> ReleaseFile {
         url: name.to_string(),
         sha512: sha.then(|| sha512_base64(bytes)),
         size: size.then_some(bytes.len() as u64),
+        signature: None,
     }
 }
 
@@ -1034,4 +1041,188 @@ fn the_stage_future_can_move_to_another_thread() {
     let opts = w.opts();
     let mut seen = Vec::new();
     assert_send(Stager::new(&feed).stage(&t, &opts, |s| seen.push(s)));
+}
+
+// ---- signatures (U19g) ------------------------------------------------------------
+
+/// A fresh Ed25519 key pair (ring) and the key the app would have compiled
+/// in for it.
+fn key_pair() -> (ring::signature::Ed25519KeyPair, UpdateKey) {
+    use ring::signature::KeyPair as _;
+    let rng = ring::rand::SystemRandom::new();
+    let pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+    let pair = ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+    let public: [u8; 32] = pair.public_key().as_ref().try_into().unwrap();
+    (pair, UpdateKey::Ed25519(public))
+}
+
+fn sign(pair: &ring::signature::Ed25519KeyPair, bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(pair.sign(bytes).as_ref())
+}
+
+/// `zip`'s manifest entry with its sha512 and size, and `signature`.
+fn signed_file(zip: &[u8], signature: Option<String>) -> ReleaseFile {
+    ReleaseFile {
+        signature,
+        ..zip_file(FILE, zip, true, true)
+    }
+}
+
+/// A refusal after the download and the sha512 check: every percent, then
+/// `manual-download`, never `installing`; nothing left in the staging dir.
+fn assert_refused_after_download(w: &World, seen: &[String]) {
+    assert_download_then(seen, &[MANUAL]);
+    assert!(!seen.iter().any(|s| s == INSTALLING), "{seen:?}");
+    assert!(w.staged_entries().is_empty(), "{:?}", w.staged_entries());
+}
+
+#[tokio::test]
+async fn a_signed_zip_is_staged_under_its_key() {
+    let w = world();
+    let zip = good_zip(w.root());
+    let (pair, key) = key_pair();
+    let (base, _) = serve_zip(FILE, zip.clone()).await;
+    let t = target(Some(signed_file(&zip, Some(sign(&pair, &zip)))));
+    let opts = StageOptions {
+        update_key: key,
+        ..w.opts()
+    };
+    let (result, seen) = stage(&client(&base), &t, &opts).await;
+    assert!(result.is_ok(), "{result:?}");
+    assert_download_then(&seen, &[INSTALLING, DOWNLOADED]);
+}
+
+#[tokio::test]
+async fn a_tampered_zip_fails_its_signature() {
+    // The feed serves other bytes than were signed, with a manifest whose
+    // sha512 matches what it serves (a feed that rewrote both): only the
+    // signature catches it.
+    let w = world();
+    let zip = good_zip(w.root());
+    let (pair, key) = key_pair();
+    let mut tampered = zip.clone();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 0x01;
+    let (base, _) = serve_zip(FILE, tampered.clone()).await;
+    let t = target(Some(signed_file(&tampered, Some(sign(&pair, &zip)))));
+    let opts = StageOptions {
+        update_key: key,
+        ..w.opts()
+    };
+    let (result, seen) = stage(&client(&base), &t, &opts).await;
+    assert_eq!(reason(result), BAD_SIGNATURE);
+    assert_refused_after_download(&w, &seen);
+}
+
+#[tokio::test]
+async fn a_zip_signed_by_another_key_fails() {
+    let w = world();
+    let zip = good_zip(w.root());
+    let (signer, _) = key_pair();
+    let (_, ours) = key_pair();
+    let (base, _) = serve_zip(FILE, zip.clone()).await;
+    let t = target(Some(signed_file(&zip, Some(sign(&signer, &zip)))));
+    let opts = StageOptions {
+        update_key: ours,
+        ..w.opts()
+    };
+    let (result, seen) = stage(&client(&base), &t, &opts).await;
+    assert_eq!(reason(result), BAD_SIGNATURE);
+    assert_refused_after_download(&w, &seen);
+}
+
+#[tokio::test]
+async fn with_a_key_a_missing_or_unreadable_signature_fails() {
+    let (_, key) = key_pair();
+    for (signature, why) in [
+        (None, NO_SIGNATURE),
+        (Some(String::new()), NO_SIGNATURE),
+        (
+            Some("not base64!".to_string()),
+            "the update's signature isn't base64",
+        ),
+        // Base64, but not 64 bytes.
+        (Some("AAAA".to_string()), BAD_SIGNATURE),
+    ] {
+        let w = world();
+        let zip = good_zip(w.root());
+        let (base, _) = serve_zip(FILE, zip.clone()).await;
+        let t = target(Some(signed_file(&zip, signature.clone())));
+        let opts = StageOptions {
+            update_key: key,
+            ..w.opts()
+        };
+        let (result, seen) = stage(&client(&base), &t, &opts).await;
+        assert_eq!(reason(result), why, "{signature:?}");
+        assert_refused_after_download(&w, &seen);
+    }
+}
+
+#[tokio::test]
+async fn without_a_key_the_sha512_alone_decides() {
+    // Today's ad-hoc builds: no signature needed, and one that is there
+    // (even a bad one) is not read.
+    for signature in [None, Some("not base64!".to_string())] {
+        let w = world();
+        let zip = good_zip(w.root());
+        let (base, _) = serve_zip(FILE, zip.clone()).await;
+        let t = target(Some(signed_file(&zip, signature)));
+        let opts = StageOptions {
+            update_key: UpdateKey::None,
+            ..w.opts()
+        };
+        let (result, seen) = stage(&client(&base), &t, &opts).await;
+        assert!(result.is_ok(), "{result:?}");
+        assert_download_then(&seen, &[INSTALLING, DOWNLOADED]);
+    }
+}
+
+#[tokio::test]
+async fn a_malformed_compiled_in_key_refuses_every_update() {
+    let w = world();
+    let zip = good_zip(w.root());
+    let (pair, _) = key_pair();
+    let (base, _) = serve_zip(FILE, zip.clone()).await;
+    let t = target(Some(signed_file(&zip, Some(sign(&pair, &zip)))));
+    let opts = StageOptions {
+        update_key: UpdateKey::parse(Some("not a key")),
+        ..w.opts()
+    };
+    let (result, seen) = stage(&client(&base), &t, &opts).await;
+    assert_eq!(reason(result), MALFORMED_KEY);
+    assert_refused_after_download(&w, &seen);
+}
+
+#[tokio::test]
+async fn the_checksum_is_checked_before_the_signature() {
+    let w = world();
+    let zip = good_zip(w.root());
+    let (_, key) = key_pair();
+    let (base, _) = serve_zip(FILE, zip.clone()).await;
+    let file = ReleaseFile {
+        sha512: Some(sha512_base64(b"another build")),
+        signature: None,
+        ..zip_file(FILE, &zip, false, true)
+    };
+    let opts = StageOptions {
+        update_key: key,
+        ..w.opts()
+    };
+    let (result, seen) = stage(&client(&base), &target(Some(file)), &opts).await;
+    assert_eq!(
+        reason(result),
+        "downloaded update failed checksum verification"
+    );
+    assert_refused_after_download(&w, &seen);
+}
+
+#[test]
+fn the_app_checks_against_the_compiled_in_key() {
+    let opts = StageOptions::new("/tmp/staging", None);
+    assert_eq!(opts.update_key, UpdateKey::baked());
+    assert_eq!(
+        UpdateKey::baked(),
+        UpdateKey::parse(option_env!("CLAUDIUS_UPDATE_PUBKEY"))
+    );
 }

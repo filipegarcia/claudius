@@ -265,7 +265,13 @@ fn document_loads_renew_the_page_and_remount_chat_and_composer() {
         let s = shell.read(cx);
         assert_eq!(
             s.state().route(),
-            &Route::page(&w1.id, WorkspacePage::Schedule)
+            &Route::page(
+                &w1.id,
+                WorkspacePage::Schedule {
+                    job: Some("job-1".into()),
+                    run: Some("run-1".into()),
+                }
+            )
         );
         assert!(s.live_chat().is_none(), "chat unmounted on Schedule");
         // Plant an unrendered boot marker from load2: because Jump::Path

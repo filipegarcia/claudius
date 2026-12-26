@@ -7,11 +7,12 @@
 //! is the IME's preedit (`setMarkedText:`), `replace_text_in_range` its
 //! commit (`insertText:`), `unmark_text` its `unmarkText`.
 //!
-//! What PromptInput does with a composition (PromptInput.tsx:2125-2130,
-//! :1407-1410): its `keydown` rules step aside while `composingRef` is set,
-//! so Enter belongs to the IME and sends nothing. Composing the hiragana
-//! for "nihongo", cancelling, committing, and a dead key (acute accent,
-//! then `e`).
+//! What PromptInput does with a composition (PromptInput.tsx:2533-2563,
+//! :1758-1761): its `keydown` rules step aside while `composingRef` is set,
+//! so Enter belongs to the IME and sends nothing, and the pickers' key
+//! listeners do too (`isImeComposing`). Its `onChange` runs for every edit
+//! of the preedit (U22g1). Composing the hiragana for "nihongo",
+//! cancelling, committing, and a dead key (acute accent, then `e`).
 //!
 //! Two things a reader should know:
 //! - On macOS a key pressed during a composition goes to the input method
@@ -20,13 +21,20 @@
 //!   anyway: the tests prove the composer's own guard, the worst case.
 //!   (`simulate_keystrokes` would also type an unhandled Enter's `\n`
 //!   through the input handler, which no platform does mid-composition.)
-//! - gpui-base's editor reports no change while text is marked
-//!   (`input/base/state.rs`, `replace_and_mark_text_in_range`: "Marked text
-//!   does not emit `InputEvent::Change`"), so the composer's model hears of
-//!   a composition when it commits (or is unmarked), not while it grows.
-//!   The TS's `onChange` runs during a composition. The tests pin what the
-//!   port does: the draft, the character count and the pickers follow the
-//!   commit (follow-up U22g1).
+//! - The composer's editor reports each edit of a preedit (gpui-base's
+//!   `report_preedit`, U22g1), as Chromium fires `input` for every
+//!   `insertCompositionText` and React runs `onChange` for it, with
+//!   `selectionStart` at the input method's own caret. So the draft, the
+//!   character count, the Send button, the draft save and the pickers
+//!   follow the preedit, while the keys stay the input method's. What
+//!   `composingRef` holds back (:2563) never runs for a composition, its
+//!   commit included (Chromium fires the commit's `input` before
+//!   `compositionend`): the image-token cleanup, the `* ` bullet and the
+//!   `:name:` completion. A commit of the preedit as it stands, and the
+//!   unmark that keeps it, change no value, so React fires no `onChange`
+//!   for them. That event order was read from React 19 in headless
+//!   Chromium, driven through CDP's `Input.imeSetComposition` and
+//!   `Input.insertText`.
 //!
 //! Not covered here: the platform's own input methods and their candidate
 //! window (U22b, at the machine). macOS (the CoreText text system).
@@ -36,16 +44,18 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use claudius_a11y::probe;
 use claudius_chat::fixture::FixtureTranscripts;
 use claudius_composer::fixture::FixtureComposer;
 use claudius_composer::model::Menu;
-use claudius_composer::{ComposerTarget, ComposerView, SessionCall};
+use claudius_composer::{ComposerTarget, ComposerView, SessionCall, rules};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
     ElementInputHandler, Entity, Focusable as _, InputHandler as _, KeyDownEvent, Keystroke,
     TestAppContext, TestDispatcher, VisualTestContext, px, size,
 };
 use gpui_apple::AppleTextSystem;
+use serde_json::json;
 
 const S1: &str = "ime-s1";
 
@@ -85,6 +95,7 @@ fn open<'a>(
     fx: &Arc<FixtureComposer>,
 ) -> (Entity<ComposerView>, &'a mut VisualTestContext) {
     let target: Arc<dyn ComposerTarget> = fx.clone();
+    probe::enable();
     let (view, cx) =
         app.add_window_view(|window, cx| ComposerView::new(target, ThemeName::Dark, window, cx));
     cx.simulate_resize(size(px(900.), px(600.)));
@@ -121,10 +132,16 @@ fn ime(
 
 /// `setMarkedText:` with the caret at the preedit's end.
 fn compose(view: &Entity<ComposerView>, cx: &mut VisualTestContext, preedit: &str) {
-    let mut h = ime(view, cx);
     let end = preedit.encode_utf16().count();
+    compose_at(view, cx, preedit, end);
+}
+
+/// `setMarkedText:` with the input method's caret `at` UTF-16 units into
+/// the preedit.
+fn compose_at(view: &Entity<ComposerView>, cx: &mut VisualTestContext, preedit: &str, at: usize) {
+    let mut h = ime(view, cx);
     cx.update(|window, cx| {
-        h.replace_and_mark_text_in_range(None, preedit, Some(end..end), window, cx);
+        h.replace_and_mark_text_in_range(None, preedit, Some(at..at), window, cx);
     });
     settle(cx);
 }
@@ -180,6 +197,19 @@ fn menu(view: &Entity<ComposerView>, cx: &mut VisualTestContext) -> Option<Menu>
     cx.update(|_, cx| view.read(cx).model().menu())
 }
 
+/// The footer's `N chars` (PromptInput.tsx: `value.length`), as the view
+/// draws it from the model.
+fn chars(view: &Entity<ComposerView>, cx: &mut VisualTestContext) -> usize {
+    rules::utf16_len(&draft(view, cx))
+}
+
+/// Whether the Send button is `disabled` (PromptInput.tsx:2315).
+fn send_disabled(cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, _| probe::find(window, "composer-send"))
+        .expect("Send is drawn")
+        .disabled()
+}
+
 /// Every prompt the composer sent.
 fn sends(fx: &FixtureComposer) -> Vec<String> {
     fx.calls()
@@ -205,8 +235,8 @@ fn enter_while_composing_sends_nothing() {
         let units = preedit.encode_utf16().count();
         assert_eq!(marked(&view, cx), Some(0..units), "step {i}");
         assert_eq!(editor_text(&view, cx), *preedit, "step {i}");
-        // The model hears of it at the commit (see the module docs).
-        assert_eq!(draft(&view, cx), "", "step {i}");
+        // `onChange` runs for each edit of the preedit (see the module docs).
+        assert_eq!(draft(&view, cx), *preedit, "step {i}");
     }
     // Enter is the input method's (it would commit the preedit): the
     // composer's Enter rule steps aside (PromptInput.tsx:1410).
@@ -237,9 +267,14 @@ fn the_other_composer_keys_are_the_input_methods_too() {
     cx.simulate_input("draft ");
     settle(cx);
     compose(&view, cx, NIHONGO);
+    assert_eq!(draft(&view, cx), format!("draft {NIHONGO}"));
     for k in ["ctrl-c", "cmd-up", "tab", "shift-tab", "up", "down"] {
         key_down(cx, k);
-        assert_eq!(draft(&view, cx), "draft ", "{k}: the draft is kept");
+        assert_eq!(
+            draft(&view, cx),
+            format!("draft {NIHONGO}"),
+            "{k}: the draft is kept"
+        );
         assert_eq!(
             editor_text(&view, cx),
             format!("draft {NIHONGO}"),
@@ -261,24 +296,62 @@ fn the_other_composer_keys_are_the_input_methods_too() {
 }
 
 #[test]
+fn a_preedit_on_a_recalled_prompt_is_an_edit() {
+    // Cmd+Up shows the last prompt; while it is untouched the save keeps
+    // the stashed draft, here the empty box (CC 2.1.348). A preedit on it
+    // changes the value, so the save effect sees an edit, the user's work,
+    // and saves it as it stands.
+    let mut app = app();
+    let fx = fixture();
+    let (view, cx) = open(&mut app, &fx);
+    cx.simulate_input("sent before");
+    keys(cx, "enter");
+    fx.finish(S1);
+    settle(cx);
+    keys(cx, "cmd-up");
+    assert_eq!(draft(&view, cx), "sent before");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    settle(cx);
+    assert_eq!(
+        fx.draft(S1),
+        Some(json!({"text": "", "images": []})),
+        "browsing saves the stash"
+    );
+    compose(&view, cx, " \u{306b}");
+    assert_eq!(draft(&view, cx), "sent before \u{306b}");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    settle(cx);
+    assert_eq!(
+        fx.draft(S1),
+        Some(json!({"text": "sent before \u{306b}", "images": []}))
+    );
+    assert_eq!(marked(&view, cx), Some(11..13), "still composing");
+}
+
+#[test]
 fn a_slash_typed_into_a_composition_opens_no_picker() {
     let mut app = app();
     let fx = fixture();
     let (view, cx) = open(&mut app, &fx);
     compose(&view, cx, "\u{306b}\u{307b}");
     assert!(menu(&view, cx).is_none());
-    // `/` joins the preedit: it is no command's start.
+    // `/` joins the preedit after the kana, mid-word: it is no command's
+    // start, so the pickers `onChange` refreshes stay shut.
     let preedit = "\u{306b}\u{307b}/";
     compose(&view, cx, preedit);
     assert_eq!(marked(&view, cx), Some(0..3));
     assert_eq!(editor_text(&view, cx), preedit);
-    assert!(menu(&view, cx).is_none(), "no picker over a composition");
+    assert_eq!(draft(&view, cx), preedit);
+    assert!(menu(&view, cx).is_none(), "a mid-word `/`");
     assert!(cx.debug_bounds("composer-slash-picker").is_none());
     // Nor do `@` and `:` mid-word.
     for extra in ["@", ":sm"] {
         let preedit = format!("\u{306b}\u{307b}{extra}");
         compose(&view, cx, &preedit);
         assert_eq!(editor_text(&view, cx), preedit);
+        assert_eq!(draft(&view, cx), preedit);
         assert!(menu(&view, cx).is_none(), "{extra}");
     }
     // Committed, it is plain text: still no picker, and Enter sends it.
@@ -290,31 +363,42 @@ fn a_slash_typed_into_a_composition_opens_no_picker() {
 }
 
 #[test]
-fn a_preedit_that_is_only_a_trigger_opens_its_picker_at_the_commit() {
-    // A preedit of exactly `/`, `@` or `:sm` at the box's start: no picker
-    // while it is marked, the picker once it commits. (PromptInput's
-    // `onChange` refreshes the pickers during a composition too,
-    // PromptInput.tsx:2131-2219; the port's editor reports the text at the
-    // commit: see the module docs.)
+fn a_preedit_that_is_only_a_trigger_opens_its_picker_while_composing() {
+    // A preedit of exactly `/`, `@` or `:sm` at the box's start: PromptInput's
+    // `onChange` refreshes the pickers during a composition too
+    // (PromptInput.tsx:2539-2667), so each opens while it is marked, and the
+    // keys stay the input method's (`isImeComposing`).
     let mut app = app();
     let fx = fixture();
     let (view, cx) = open(&mut app, &fx);
     compose(&view, cx, "/");
     assert_eq!(marked(&view, cx), Some(0..1));
-    assert!(menu(&view, cx).is_none(), "marked: no picker");
-    assert!(cx.debug_bounds("composer-slash-picker").is_none());
-    // Enter picks nothing and sends nothing.
+    assert_eq!(draft(&view, cx), "/");
+    assert!(matches!(menu(&view, cx), Some(Menu::Slash(_))), "marked");
+    assert!(cx.debug_bounds("composer-slash-picker").is_some());
+    // Enter is the input method's: the picker picks nothing, nothing is sent.
     key_down(cx, "enter");
     assert_eq!(editor_text(&view, cx), "/");
+    assert_eq!(marked(&view, cx), Some(0..1));
     assert_eq!(sends(&fx), Vec::<String>::new());
-    // Cancelled (an empty preedit): nothing is left, nothing opened.
+    assert!(matches!(menu(&view, cx), Some(Menu::Slash(_))));
+    // Cancelled (an empty preedit): the empty value shuts it.
     compose(&view, cx, "");
     assert_eq!(marked(&view, cx), None);
     assert_eq!(editor_text(&view, cx), "");
+    assert_eq!(draft(&view, cx), "");
     assert!(menu(&view, cx).is_none());
-    // Composed again and committed: the commands open.
+    assert!(cx.debug_bounds("composer-slash-picker").is_none());
+    // `@` and `:sm` open theirs the same way.
+    compose(&view, cx, "@");
+    assert!(matches!(menu(&view, cx), Some(Menu::At(_))), "@");
+    compose(&view, cx, ":sm");
+    assert!(matches!(menu(&view, cx), Some(Menu::Emoji(_))), ":sm");
+    compose(&view, cx, "");
+    assert!(menu(&view, cx).is_none());
+    // Composed again and committed as it stands: the commands stay open.
     compose(&view, cx, "/");
-    assert!(menu(&view, cx).is_none());
+    assert!(matches!(menu(&view, cx), Some(Menu::Slash(_))));
     commit(&view, cx, "/");
     assert_eq!(marked(&view, cx), None);
     assert_eq!(draft(&view, cx), "/");
@@ -322,6 +406,94 @@ fn a_preedit_that_is_only_a_trigger_opens_its_picker_at_the_commit() {
     assert!(cx.debug_bounds("composer-slash-picker").is_some());
     keys(cx, "escape");
     assert!(menu(&view, cx).is_none());
+}
+
+#[test]
+fn the_pickers_read_the_input_methods_caret() {
+    // `refreshPickerState(next, e.target.selectionStart)`: in a preedit,
+    // Chromium's `selectionStart` is the input method's caret, here right
+    // after the `/`, so the commands are filtered by nothing yet.
+    let mut app = app();
+    let fx = fixture();
+    let (view, cx) = open(&mut app, &fx);
+    let preedit = "/\u{306b}\u{307b}";
+    compose_at(&view, cx, preedit, 1);
+    assert_eq!(marked(&view, cx), Some(0..3));
+    assert_eq!(draft(&view, cx), preedit);
+    let Some(Menu::Slash(m)) = menu(&view, cx) else {
+        panic!("the commands are open");
+    };
+    assert_eq!(m.filter, "");
+    assert!(!m.rows.is_empty());
+    // Committed as it stands: the value is the one React last saw, so no
+    // `onChange` runs and the picker keeps that filter.
+    commit(&view, cx, preedit);
+    assert_eq!(marked(&view, cx), None);
+    assert_eq!(draft(&view, cx), preedit);
+    let Some(Menu::Slash(m)) = menu(&view, cx) else {
+        panic!("the commands are still open");
+    };
+    assert_eq!(m.filter, "");
+}
+
+#[test]
+fn the_count_the_send_button_and_the_saved_draft_follow_the_preedit() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, cx) = open(&mut app, &fx);
+    assert_eq!(chars(&view, cx), 0);
+    assert!(send_disabled(cx), "an empty box");
+    compose(&view, cx, NIHONGO);
+    assert_eq!(marked(&view, cx), Some(0..4));
+    assert_eq!(chars(&view, cx), 4);
+    assert!(!send_disabled(cx), "the preedit is the draft");
+    // The draft save's debounce runs off the value, the preedit's included.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    settle(cx);
+    assert_eq!(fx.draft(S1), Some(json!({"text": NIHONGO, "images": []})));
+    assert_eq!(marked(&view, cx), Some(0..4), "still composing");
+    // Cancelled: back to an empty box.
+    compose(&view, cx, "");
+    assert_eq!(chars(&view, cx), 0);
+    assert!(send_disabled(cx));
+    assert_eq!(sends(&fx), Vec::<String>::new());
+}
+
+#[test]
+fn a_commit_is_still_part_of_the_composition() {
+    // Chromium fires the commit's `input` before `compositionend`, so
+    // `composingRef` is still set when `onChange` sees it: the rules it
+    // holds back for typed text skip the commit's edit as they skip the
+    // preedit's (PromptInput.tsx:2563).
+    let mut app = app();
+    let fx = fixture();
+    let (view, cx) = open(&mut app, &fx);
+    // `* ` at a line start, committed: no bullet (typed, it is one).
+    compose(&view, cx, "*");
+    commit(&view, cx, "* ");
+    assert_eq!(marked(&view, cx), None);
+    assert_eq!(editor_text(&view, cx), "* ");
+    assert_eq!(draft(&view, cx), "* ");
+    keys(cx, "cmd-a backspace");
+    assert_eq!(draft(&view, cx), "");
+    // A `:smile:` closed by a commit: no emoji (typed, it is one).
+    cx.simulate_input(":smil");
+    settle(cx);
+    compose(&view, cx, "e");
+    assert_eq!(draft(&view, cx), ":smile");
+    commit(&view, cx, "e:");
+    assert_eq!(editor_text(&view, cx), ":smile:");
+    assert_eq!(draft(&view, cx), ":smile:");
+    // The same keys typed: both rules fire.
+    keys(cx, "cmd-a backspace");
+    cx.simulate_input("* ");
+    settle(cx);
+    assert_eq!(draft(&view, cx), "\u{2022} ");
+    keys(cx, "cmd-a backspace");
+    cx.simulate_input(":smile:");
+    settle(cx);
+    assert_eq!(draft(&view, cx), "\u{1f604}");
 }
 
 #[test]
@@ -336,7 +508,7 @@ fn commit_then_enter_sends_the_composed_text() {
     }
     assert_eq!(marked(&view, cx), Some(4..8), "after the typed text");
     assert_eq!(editor_text(&view, cx), format!("say {NIHONGO}"));
-    assert_eq!(draft(&view, cx), "say ", "the model waits for the commit");
+    assert_eq!(draft(&view, cx), format!("say {NIHONGO}"), "the preedit");
     commit(&view, cx, NIHONGO);
     assert_eq!(marked(&view, cx), None, "the commit ends the composition");
     assert_eq!(editor_text(&view, cx), format!("say {NIHONGO}"));
@@ -358,6 +530,7 @@ fn cancelling_a_composition_leaves_the_draft() {
     // Escape in the candidate window: the input method empties the preedit.
     compose(&view, cx, "\u{306b}\u{307b}");
     assert_eq!(editor_text(&view, cx), "keep me \u{306b}\u{307b}");
+    assert_eq!(draft(&view, cx), "keep me \u{306b}\u{307b}");
     compose(&view, cx, "");
     assert_eq!(marked(&view, cx), None);
     assert_eq!(editor_text(&view, cx), "keep me ");
@@ -387,6 +560,7 @@ fn a_dead_key_acute_then_e_types_e_acute() {
     compose(&view, cx, ACUTE);
     assert_eq!(marked(&view, cx), Some(3..4));
     assert_eq!(editor_text(&view, cx), format!("caf{ACUTE}"));
+    assert_eq!(draft(&view, cx), format!("caf{ACUTE}"));
     // Enter doesn't send a half-typed letter.
     key_down(cx, "enter");
     assert_eq!(sends(&fx), Vec::<String>::new());

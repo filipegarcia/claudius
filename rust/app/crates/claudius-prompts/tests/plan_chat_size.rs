@@ -186,6 +186,7 @@ fn pending(md: &str) -> Arc<FixturePrompts> {
 fn user(text: f64) -> ChatSize {
     ChatSize {
         col_rem: None,
+        col_full: false,
         text_px: Some(text),
     }
 }
@@ -446,6 +447,7 @@ fn inline_ask_column_follows_chat_size() {
     let set_col = |cx: &mut VisualTestContext, col_rem: Option<f64>| {
         let size = ChatSize {
             col_rem,
+            col_full: false,
             text_px: None,
         };
         cx.update(|_, cx| {

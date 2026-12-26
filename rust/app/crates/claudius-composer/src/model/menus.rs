@@ -162,6 +162,17 @@ impl Composer {
         self.emoji_enabled
     }
 
+    /// Whether the editor underlines misspelt words (`spellcheckEnabled`,
+    /// the textarea's `spellCheck`, PromptInput.tsx:2531).
+    pub fn spellcheck_enabled(&self) -> bool {
+        self.spellcheck_enabled
+    }
+
+    /// Whether the setting's read is yet to run or settle.
+    pub fn spellcheck_pending(&self) -> bool {
+        self.emoji_dep.is_none() || self.spellcheck_fetch.is_some()
+    }
+
     /// The SDK's command list for the bound session, once it loaded.
     pub fn sdk_commands(&self) -> Option<&[slash::SdkCommand]> {
         self.sdk_commands
@@ -635,6 +646,19 @@ impl Composer {
         }
     }
 
+    /// `useSpellcheckEnabled`'s fetch settled.
+    pub(super) fn spellcheck_setting_settled(&mut self, id: FetchId, outcome: &FetchOutcome) {
+        if self.spellcheck_fetch != Some(id) {
+            return;
+        }
+        self.spellcheck_fetch = None;
+        if let Ok(Some(d)) = ok_json(outcome)
+            && let Some(on) = emoji::spellcheck_enabled_of(&d)
+        {
+            self.spellcheck_enabled = on;
+        }
+    }
+
     /// `useSdkCommands(sessionId)`'s effect, on a bind.
     pub(super) fn load_sdk_commands(&mut self, out: &mut Vec<Out>) {
         self.fetches.retain(|_, r| !matches!(r, Req::Commands(_)));
@@ -660,15 +684,23 @@ impl Composer {
         }
         let mut out = std::mem::take(&mut self.menu_out);
         if self.emoji_dep.as_ref() != Some(&self.cwd) {
-            if let Some(id) = self.emoji_fetch.take() {
+            for id in [self.emoji_fetch.take(), self.spellcheck_fetch.take()]
+                .into_iter()
+                .flatten()
+            {
                 self.fetches.remove(&id);
             }
             self.emoji_dep = Some(self.cwd.clone());
             if let Some(cwd) = self.cwd.clone() {
                 let url = emoji::settings_url(&cwd);
-                self.fetch(&mut out, "GET", url, None, Req::EmojiSetting);
+                self.fetch(&mut out, "GET", url.clone(), None, Req::EmojiSetting);
                 if let Some(Out::Fetch(r)) = out.last() {
                     self.emoji_fetch = Some(r.id);
+                }
+                // ChatSurface's next hook, `useSpellcheckEnabled(cwd)`.
+                self.fetch(&mut out, "GET", url, None, Req::SpellcheckSetting);
+                if let Some(Out::Fetch(r)) = out.last() {
+                    self.spellcheck_fetch = Some(r.id);
                 }
             }
         }

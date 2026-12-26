@@ -225,6 +225,7 @@ fn denial_times_are_en_us_two_digit_clock_times() {
 fn requests_match_the_ts_bodies() {
     let add = request::save(&Save::Rule {
         scope: Scope::Project,
+        cwd: "/Users/me/my app".into(),
         kind: RuleKind::Allow,
         delta: Delta::Add("Bash(ls)".into()),
     });
@@ -236,46 +237,56 @@ fn requests_match_the_ts_bodies() {
     );
     assert_eq!(
         body_of(&add),
-        r#"{"scope":"project","ruleDelta":{"kind":"allow","add":["Bash(ls)"]}}"#
+        r#"{"scope":"project","cwd":"/Users/me/my app","ruleDelta":{"kind":"allow","add":["Bash(ls)"]}}"#
     );
     let remove = request::save(&Save::Rule {
         scope: Scope::Local,
+        cwd: "/w".into(),
         kind: RuleKind::Deny,
         delta: Delta::Remove("Read".into()),
     });
     assert_eq!(
         body_of(&remove),
-        r#"{"scope":"local","ruleDelta":{"kind":"deny","remove":["Read"]}}"#
+        r#"{"scope":"local","cwd":"/w","ruleDelta":{"kind":"deny","remove":["Read"]}}"#
     );
     let flag = request::save(&Save::Flag {
         scope: Scope::User,
+        cwd: "/w".into(),
         flag: Flag::DenyInsteadOfPrompting,
         on: true,
     });
     assert_eq!(
         body_of(&flag),
-        r#"{"scope":"user","patch":{"denyInsteadOfPrompting":true}}"#
+        r#"{"scope":"user","cwd":"/w","patch":{"denyInsteadOfPrompting":true}}"#
     );
     let flag = request::save(&Save::Flag {
         scope: Scope::Project,
+        cwd: "/w".into(),
         flag: Flag::BlockWrites,
         on: false,
     });
     assert_eq!(
         body_of(&flag),
-        r#"{"scope":"project","patch":{"blockWritesOutsideWorkingDirectories":false}}"#
+        r#"{"scope":"project","cwd":"/w","patch":{"blockWritesOutsideWorkingDirectories":false}}"#
     );
+    // No workspace: `""` is sent, as `permissionsBody` sends it (U13g2).
     let r = request::save(&Save::Flag {
         scope: Scope::Local,
+        cwd: String::new(),
         flag: Flag::BlockReads,
         on: true,
     });
     assert_eq!(
         body_of(&r),
-        r#"{"scope":"local","patch":{"blockReadsOutsideWorkingDirectories":true}}"#
+        r#"{"scope":"local","cwd":"","patch":{"blockReadsOutsideWorkingDirectories":true}}"#
     );
-    assert_eq!(request::rules().url, "/api/settings/permissions");
-    assert_eq!(request::rules().method, "GET");
+    // `permissionsUrl(cwd)`: `?cwd=` only for a root (U13g2).
+    assert_eq!(request::rules("").url, "/api/settings/permissions");
+    assert_eq!(request::rules("").method, "GET");
+    assert_eq!(
+        request::rules("/Users/me/my app?x").url,
+        "/api/settings/permissions?cwd=%2FUsers%2Fme%2Fmy%20app%3Fx"
+    );
     let auto = request::update_auto_mode("soft_deny", &json!(["$defaults", "x"]));
     assert_eq!(auto.method, "POST");
     assert_eq!(auto.url, "/api/settings/auto-mode");
@@ -325,7 +336,10 @@ fn mounting_reads_the_rules_and_the_sessions() {
     assert_eq!(
         outs,
         [
-            Out::Rules { ticket: 1 },
+            Out::Rules {
+                cwd: "/w".into(),
+                ticket: 1
+            },
             Out::Sessions {
                 cwd: "/w".into(),
                 ticket: 1
@@ -345,7 +359,13 @@ fn mounting_reads_the_rules_and_the_sessions() {
 fn reads_land_in_order_and_errors_keep_the_rules() {
     let (mut p, _) = PermissionsPage::mount("/w");
     let outs = p.refresh();
-    assert_eq!(outs, [Out::Rules { ticket: 2 }]);
+    assert_eq!(
+        outs,
+        [Out::Rules {
+            cwd: "/w".into(),
+            ticket: 2
+        }]
+    );
     // The first read was aborted: it changes nothing.
     p.rules_settled(1, Ok(types::scoped_rules_from_json(&rules_json()).unwrap()));
     assert!(p.loading);
@@ -394,15 +414,16 @@ fn the_session_s_denials_are_read_and_shown_newest_first() {
     assert_eq!(p.denials.len(), 2);
 }
 
-/// A new root under the page (U21p6i2) re-runs only the TS's `[cwd]`
-/// effect, the session lookup (page.tsx:64-79): the rules read
-/// (usePermissions.ts:41-98, `[refetchTrigger]`) and the Auto mode read
-/// (useAutoMode.ts:23-44) take no cwd. A lookup for a root the page left
-/// is dropped (`cancelled`); the same session again reads no denials
+/// A new root under the page (U21p6i2) re-runs the TS's `[cwd]` effects:
+/// the rules read for it (`usePermissions(cwd)`, usePermissions.ts:66-125,
+/// U13g2: `loading` as it was, the rules shown until it lands, the earlier
+/// read aborted) and the session lookup (page.tsx:78-91). The Auto mode
+/// read (useAutoMode.ts:23-44) takes no cwd. A lookup for a root the page
+/// left is dropped (`cancelled`); the same session again reads no denials
 /// (`setSessionId` keeps the state); a root with no session keeps the last
 /// session's denials (`useRecentDenials`' effect returns early).
 #[test]
-fn a_new_root_looks_the_session_up_again_and_keeps_the_rest() {
+fn a_new_root_reads_the_rules_and_looks_the_session_up_again() {
     let mut p = mounted();
     assert_eq!(
         p.session_settled(1, Some("s1".into())),
@@ -435,15 +456,38 @@ fn a_new_root_looks_the_session_up_again_and_keeps_the_rest() {
 
     // The same root: nothing.
     assert_eq!(p.set_cwd("/w"), []);
-    // A new one: only the lookup, for it.
+    // A new one: its rules and its lookup.
     assert_eq!(
         p.set_cwd("/v"),
-        [Out::Sessions {
-            cwd: "/v".into(),
-            ticket: 2
-        }]
+        [
+            Out::Rules {
+                cwd: "/v".into(),
+                ticket: 2
+            },
+            Out::Sessions {
+                cwd: "/v".into(),
+                ticket: 2
+            }
+        ]
     );
     assert_eq!(p.cwd(), "/v");
+    assert_eq!(kept(&p), before);
+    // A save from now on names the new root.
+    assert!(matches!(
+        &p.remove(RuleKind::Deny, "nothing")[..],
+        [Out::Save(Save::Rule { cwd, .. })] if cwd == "/v"
+    ));
+    // The old root's rules, landing late, are dropped; the new root's land.
+    // (The page shows the user scope: the Account side.)
+    let v_rules = json!({"user": {"allow": ["Read(./v/**)"]}, "project": {}, "local": {}});
+    p.rules_settled(1, Ok(types::scoped_rules_from_json(&json!({})).unwrap()));
+    assert_eq!(kept(&p), before);
+    p.rules_settled(2, Ok(types::scoped_rules_from_json(&v_rules).unwrap()));
+    assert_eq!(p.list(RuleKind::Allow), &["Read(./v/**)"]);
+    assert!(!p.loading);
+    // Put the first root's rules back for the checks below.
+    p.refresh();
+    p.rules_settled(3, Ok(types::scoped_rules_from_json(&rules_json()).unwrap()));
     assert_eq!(kept(&p), before);
     // The last session and its denials stay until the lookup lands.
     assert_eq!(p.session_id.as_deref(), Some("s1"));
@@ -458,10 +502,16 @@ fn a_new_root_looks_the_session_up_again_and_keeps_the_rest() {
     // A root with no live session: none, and the denials stay.
     assert_eq!(
         p.set_cwd("/u"),
-        [Out::Sessions {
-            cwd: "/u".into(),
-            ticket: 3
-        }]
+        [
+            Out::Rules {
+                cwd: "/u".into(),
+                ticket: 4
+            },
+            Out::Sessions {
+                cwd: "/u".into(),
+                ticket: 3
+            }
+        ]
     );
     assert_eq!(p.session_settled(3, None), []);
     assert_eq!(p.session_id, None);
@@ -609,6 +659,7 @@ fn add_trims_skips_empty_and_duplicate_rules_and_sends_a_delta() {
         outs,
         [Out::Save(Save::Rule {
             scope: Scope::Project,
+            cwd: "/w".into(),
             kind: RuleKind::Allow,
             delta: Delta::Add("Bash(ls)".into()),
         })]
@@ -684,6 +735,7 @@ fn remove_drops_every_copy_and_sends_a_delta() {
         outs,
         [Out::Save(Save::Rule {
             scope: Scope::Project,
+            cwd: "/w".into(),
             kind: RuleKind::Deny,
             delta: Delta::Remove("a".into()),
         })]
@@ -719,6 +771,7 @@ fn a_landed_rule_save_shows_the_merged_list_and_clears_the_banner() {
     // A flag save ignores any list in its answer.
     let flag = Save::Flag {
         scope: Scope::Local,
+        cwd: "/w".into(),
         flag: Flag::BlockReads,
         on: true,
     };
@@ -741,7 +794,13 @@ fn a_failed_save_keeps_its_message_through_the_rollback_read() {
             body: Some(json!({"error": "Couldn't save /w/.claude/settings.json: EACCES"})),
         },
     );
-    assert_eq!(outs, [Out::Rules { ticket: 2 }]);
+    assert_eq!(
+        outs,
+        [Out::Rules {
+            cwd: "/w".into(),
+            ticket: 2
+        }]
+    );
     assert!(p.loading);
     assert_eq!(
         p.save_error.as_deref(),
@@ -786,6 +845,7 @@ fn flags_are_disabled_while_loading_and_patch_their_file() {
         p.set_flag(Flag::BlockReads, false),
         [Out::Save(Save::Flag {
             scope: Scope::Project,
+            cwd: "/w".into(),
             flag: Flag::BlockReads,
             on: false
         })]
@@ -796,6 +856,7 @@ fn flags_are_disabled_while_loading_and_patch_their_file() {
         p.set_flag(Flag::BlockWrites, true),
         [Out::Save(Save::Flag {
             scope: Scope::Local,
+            cwd: "/w".into(),
             flag: Flag::BlockWrites,
             on: true
         })]
@@ -807,6 +868,7 @@ fn flags_are_disabled_while_loading_and_patch_their_file() {
         p.set_flag(Flag::DenyInsteadOfPrompting, false),
         [Out::Save(Save::Flag {
             scope: Scope::User,
+            cwd: "/w".into(),
             flag: Flag::DenyInsteadOfPrompting,
             on: false
         })]
@@ -815,6 +877,7 @@ fn flags_are_disabled_while_loading_and_patch_their_file() {
     // A failed flag save rolls back through the read too.
     let save = Save::Flag {
         scope: Scope::User,
+        cwd: "/w".into(),
         flag: Flag::DenyInsteadOfPrompting,
         on: false,
     };
@@ -826,7 +889,10 @@ fn flags_are_disabled_while_loading_and_patch_their_file() {
                 body: None
             }
         ),
-        [Out::Rules { ticket: 2 }]
+        [Out::Rules {
+            cwd: "/w".into(),
+            ticket: 2
+        }]
     );
     // While that read runs the toggles are disabled again.
     assert_eq!(p.set_flag(Flag::BlockReads, true), []);
@@ -1263,6 +1329,7 @@ fn submit_accepts_mcp_parameter_rules_in_deny_and_ask_and_refuses_in_allow() {
             p.submit(kind),
             [Out::Save(Save::Rule {
                 scope: Scope::Project,
+                cwd: "/w".into(),
                 kind,
                 delta: Delta::Add(RULE.into()),
             })]

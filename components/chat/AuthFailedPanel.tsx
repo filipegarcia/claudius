@@ -41,7 +41,7 @@ export function AuthFailedPanel({
   return (
     <div
       data-pane-name="auth-failed"
-      className="border-y border-red-500/40 bg-red-500/10 px-4 py-1.5 text-xs text-red-100"
+      className="border-y border-red-500/40 bg-red-500/10 px-4 py-1.5 text-xs text-red-100 light-theme:text-red-800"
     >
       <div className="mx-auto flex max-w-[var(--chat-col)] items-center gap-2">
         <KeyRound className="h-3.5 w-3.5 shrink-0 text-red-400" />
@@ -65,7 +65,7 @@ export function AuthFailedPanel({
         <Link
           href={ACCOUNTS_URL}
           onClick={onDismiss}
-          className="shrink-0 rounded-md border border-red-500/40 bg-red-500/20 px-2 py-0.5 text-[11px] font-medium hover:bg-red-500/30"
+          className="shrink-0 rounded-md border border-red-500/40 bg-red-500/20 px-2 py-0.5 text-[11px] font-medium hover:bg-red-500/30 light-theme:text-red-900"
           title="Open the accounts section to fix your credential"
         >
           Open accounts

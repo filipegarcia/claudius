@@ -30,9 +30,10 @@
 //!   is another type (a number) is found by the routes, but its list is
 //!   empty and its marks change nothing.
 //! * dev-emit hands the bus `String(sessionId)` for a non-string one, and
-//!   the session id and the event with lone surrogates as U+FFFD, the way
-//!   better-sqlite3 stores them; the `notification` event of such a row
-//!   carries U+FFFD where TS's in-memory row keeps the lone surrogate.
+//!   the session id, a run's `runId` / `jobId` and the event with lone
+//!   surrogates as U+FFFD, the way better-sqlite3 stores them; the
+//!   `notification` event of such a row carries U+FFFD where TS's in-memory
+//!   row keeps the lone surrogate.
 //! * A body number past the f64 range is `null` (falsy), not `Infinity`.
 //! * dev-emit with a `null` store entry: TS's trusted-cwd check throws on
 //!   it before the bus runs; here the trusted roots skip it (a non-string
@@ -308,32 +309,45 @@ async fn dev_emit(State(app): State<AppState>, body: Bytes) -> Response {
     let b = read_body(&body);
     // `body.cwd` throws on a `null` body; the rest can't throw after it.
     let cwd = tri!(js_member(&b, "cwd"));
-    let (Some(cwd), Some(session_id), Some(event)) = (
-        cwd.filter(|v| js::truthy(v)),
-        b.get("sessionId").filter(|v| js::truthy(v)),
-        b.get("event").filter(|v| js::truthy(v)),
-    ) else {
+    let truthy = |key: &str| b.get(key).filter(|v| js::truthy(v));
+    // `runId` and `jobId` together: a scheduler run's row
+    // (`recordSchedulerEvent`), `sessionId` then unread (U15a4's e2e).
+    enum Row<'a> {
+        Run(&'a Value, &'a Value),
+        Session(&'a Value),
+    }
+    let row = match (truthy("runId").zip(truthy("jobId")), truthy("sessionId")) {
+        (Some((run_id, job_id)), _) => Some(Row::Run(run_id, job_id)),
+        (None, session_id) => session_id.map(Row::Session),
+    };
+    let (Some(cwd), Some(row), Some(event)) = (cwd.filter(|v| js::truthy(v)), row, truthy("event"))
+    else {
         return error(StatusCode::BAD_REQUEST, "cwd, sessionId, event required");
     };
     // `resolveTrustedCwd(input)`: a non-string is "no input", the first root.
     let Some(cwd) = trusted_cwd::resolve_trusted_cwd(cwd.as_str()) else {
         return error(StatusCode::BAD_REQUEST, "unknown cwd");
     };
-    // Lone surrogates as better-sqlite3 binds them (U+FFFD).
-    let session_id = match session_id {
+    // `String(v)`, with lone surrogates as better-sqlite3 binds them (U+FFFD).
+    let id = |v: &Value| match v {
         Value::String(s) => lossy(s).into_owned(),
         v => js::to_string(Some(v)),
     };
     let bus = NotificationBus::global();
-    bus.record_session_event(
-        &cwd,
-        &session_id,
-        &lossy_value(event),
-        SessionEventOpts {
-            has_subscribers: b.get("hasSubscribers").and_then(Value::as_bool),
-            ..SessionEventOpts::default()
-        },
-    );
+    match row {
+        Row::Run(run_id, job_id) => {
+            bus.record_scheduler_event(&cwd, &id(run_id), &id(job_id), &lossy_value(event))
+        }
+        Row::Session(session_id) => bus.record_session_event(
+            &cwd,
+            &id(session_id),
+            &lossy_value(event),
+            SessionEventOpts {
+                has_subscribers: b.get("hasSubscribers").and_then(Value::as_bool),
+                ..SessionEventOpts::default()
+            },
+        ),
+    }
     match all_states(bus) {
         Ok(states) => {
             let counts: Map<String, Value> = states

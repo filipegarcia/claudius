@@ -1135,11 +1135,35 @@ fn sign_in_opens_the_page_then_the_code_box_sends_the_code() {
     ui.with(|w, win, cx| w.type_code("  abc123#xyz ", win, cx));
     ui.click("welcome-oauth-confirm");
     // The trimmed code and the empty label (WelcomeSplash.tsx:84), which
-    // the route refuses before any exchange: back to "Sign in".
+    // the route takes (U24a2: it names the account `Claude (<email>)`):
+    // signed in, no sign-in step, no panel, no error.
     assert_eq!(
         oauth_bodies(&ui)[1],
         json!({"action": "complete", "flowId": DEMO_FLOW_ID, "code": "abc123#xyz", "label": ""})
     );
+    assert_eq!(phase(&mut ui), (Panel::None, Phase::Idle));
+    assert_eq!(ui.read(|w| w.has_accounts()), Some(true));
+    assert!(!ui.drawn("welcome-login-error"));
+    assert!(!ui.drawn("welcome-oauth"));
+    assert!(!ui.drawn("welcome-step-3"));
+    assert_eq!(ui.read(|w| w.model().error.clone()), None);
+    assert!(ui.take_events().is_empty());
+}
+
+#[test]
+fn a_refused_complete_goes_back_to_sign_in_and_signing_in_again_clears_it() {
+    // The route's refusal (`flowId, code, label required`, here for a
+    // complete the fixture is told to refuse): back to "Sign in" with its
+    // message; the next sign-in clears it and opens a fresh code box.
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = welcome_over(app, false, |d| {
+        d.set_oauth_complete(Some(Err(FIELDS_REQUIRED.into())));
+    });
+    ui.click("welcome-login-btn");
+    ui.take_events();
+    ui.with(|w, win, cx| w.type_code("abc123#xyz", win, cx));
+    ui.click("welcome-oauth-confirm");
     assert_eq!(phase(&mut ui), (Panel::SignIn, Phase::Failed));
     assert!(ui.drawn("welcome-login-error"));
     assert!(!ui.drawn("welcome-oauth"));

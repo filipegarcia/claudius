@@ -929,7 +929,7 @@ mod shell {
         });
         let home = Route::page(W1, WorkspacePage::Chat { session: None });
         // [claudius's chat, docs-site's Schedule, its Keybindings, claudius's chat]
-        go(cx, &shell, W3, WorkspacePage::Schedule);
+        go(cx, &shell, W3, WorkspacePage::SCHEDULE);
         go(cx, &shell, W3, WorkspacePage::Keybindings);
         go(cx, &shell, W1, WorkspacePage::Chat { session: None });
         assert!(schedule.calls().contains(&RunCall::Jobs));
@@ -940,7 +940,7 @@ mod shell {
         assert_eq!(route(cx, &shell), home);
         let (jobs, reads) = (schedule.calls().len(), keys.calls().len());
 
-        for page in [WorkspacePage::Keybindings, WorkspacePage::Schedule] {
+        for page in [WorkspacePage::Keybindings, WorkspacePage::SCHEDULE] {
             cx.update(|window, cx| {
                 shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
                 window.refresh();
@@ -1001,11 +1001,12 @@ mod shell {
     /// LongContextCreditsPanel.tsx:64), a community toast's click
     /// (`location.href = "/community"`, use-community-notifications.ts:559)
     /// and a finished run's notification (`location.assign`,
-    /// NotificationsProvider.tsx:188-189). The move went through, but the
-    /// save's PATCH doesn't follow. A client-side arrival at the same page
-    /// (the rail's Community tile) keeps the save running (U21p6b2).
-    /// Another workspace's row is a load too (:185), which its selection
-    /// change stops (U21p6b3).
+    /// notification-jump.ts:73, NotificationsProvider.tsx:209-210). The
+    /// move went through, but the save's PATCH doesn't follow. A
+    /// client-side arrival at the same page (the rail's Community tile)
+    /// keeps the save running (U21p6b2). Another workspace's row is a load
+    /// too (notification-jump.ts:79, :81), which its selection change stops
+    /// (U21p6b3).
     #[test]
     fn a_document_load_stops_the_save_the_page_left() {
         let mut app = app();
@@ -1111,10 +1112,20 @@ mod shell {
         let saved = entry(&fixture, W3);
         assert_eq!(saved.root_path, "/Users/demo/projects/notes");
         assert_eq!(saved.name, "Docs");
-        assert_eq!(route(cx, &shell), Route::page(W3, WorkspacePage::Schedule));
+        // The Schedule page on that run (`?job=&run=`, U15a4).
+        assert_eq!(
+            route(cx, &shell),
+            Route::page(
+                W3,
+                WorkspacePage::Schedule {
+                    job: Some("job-1".into()),
+                    run: Some("run-1".into()),
+                }
+            )
+        );
 
         // ── another workspace's row (`location.assign` after the select,
-        // NotificationsProvider.tsx:185): the selection moves (U21p6b3)
+        // notification-jump.ts:73, :79, :81): the selection moves (U21p6b3)
         let left = save_then(
             cx,
             &shell,
@@ -1275,8 +1286,9 @@ mod shell {
     /// page stays mounted once `useWorkspaces`' re-read lands
     /// (useWorkspaces.ts:119-136; `WorkspaceIdGuard` keeps a known id's
     /// children, WorkspaceRedirects.tsx:150-152). Each re-runs only its
-    /// `[cwd]` effect: Permissions looks the session up for the new root
-    /// (page.tsx:64-79), Hooks reads its hooks (page.tsx:61).
+    /// `[cwd]` effects: Permissions reads its rules with the new root as
+    /// `?cwd=` (`usePermissions(cwd)`, U13g2) and looks the session up for
+    /// it (page.tsx:78-91), Hooks reads its hooks (page.tsx:61).
     #[test]
     fn a_root_another_client_moves_keeps_the_permissions_and_the_hooks_page() {
         let mut app = app();
@@ -1295,8 +1307,8 @@ mod shell {
             assert_eq!(entry(&fixture, W1).root_path, root);
         };
 
-        // ── Permissions on the Account side: kept, the session looked up
-        // for the new root, nothing else read
+        // ── Permissions on the Account side: kept, the rules read and the
+        // session looked up for the new root, nothing else read
         let perms = cx
             .read(|cx| shell.read(cx).permissions_screen())
             .expect("the Permissions screen");
@@ -1322,9 +1334,14 @@ mod shell {
         );
         assert_eq!(
             permissions.calls(),
-            [PermissionsCall::Sessions {
-                cwd: "/Users/demo/projects/claudius".into()
-            }]
+            [
+                PermissionsCall::Rules {
+                    cwd: "/Users/demo/projects/claudius".into()
+                },
+                PermissionsCall::Sessions {
+                    cwd: "/Users/demo/projects/claudius".into()
+                }
+            ]
         );
 
         // ── Hooks with a search: kept, the hooks read for the new root
@@ -1966,8 +1983,8 @@ mod shell {
         shell.update(cx, |s, cx| {
             s.set_schedule_data(Arc::new(schedule.clone()), cx)
         });
-        let page = Route::page(W3, WorkspacePage::Schedule);
-        go(cx, &shell, W3, WorkspacePage::Schedule);
+        let page = Route::page(W3, WorkspacePage::SCHEDULE);
+        go(cx, &shell, W3, WorkspacePage::SCHEDULE);
         assert!(drawn(cx, "schedule-header"));
         assert!(schedule.calls().contains(&RunCall::Jobs));
         let reads = schedule.calls().len();
@@ -1992,7 +2009,7 @@ mod shell {
         // then Back: the guard asks, and its 404 replaces the entry with `/`
         let home = Route::page(W1, WorkspacePage::Chat { session: None });
         click(cx, "ws-0");
-        assert_eq!(route(cx, &shell), Route::page(W1, WorkspacePage::Schedule));
+        assert_eq!(route(cx, &shell), Route::page(W1, WorkspacePage::SCHEDULE));
         shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
         settle(cx);
         assert_eq!(route(cx, &shell), home);
@@ -2000,8 +2017,8 @@ mod shell {
 
         // ── this window deletes rust-port from claudius's Schedule: the
         // route stays; then claudius, the active workspace: `/`
-        let mine = Route::page(W1, WorkspacePage::Schedule);
-        go(cx, &shell, W1, WorkspacePage::Schedule);
+        let mine = Route::page(W1, WorkspacePage::SCHEDULE);
+        go(cx, &shell, W1, WorkspacePage::SCHEDULE);
         right_click(cx, "ws-1");
         click(cx, "ws-menu-delete");
         click(cx, "ws-menu-confirm-ok");
@@ -2382,7 +2399,7 @@ mod shell {
     /// The notification center's session on screen while the store's
     /// workspace (`activeId`) is another one than the chat route's
     /// (U21p6i12). The TS reads the URL's `?session=`, which the route's
-    /// chat binds (NotificationsProvider.tsx:104, :307-308, :535), and
+    /// chat binds (NotificationsProvider.tsx:106, :323-324, :551), and
     /// `ChatSurface` marks its own session and strip's tabs read
     /// (ChatSurface.tsx:1132-1136, :2366-2389), so here rust-port's, not
     /// the store's claudius's, whose strip is loaded with its own tab

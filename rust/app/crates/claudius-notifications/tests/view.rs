@@ -320,7 +320,7 @@ fn a_row_click_closes_reads_and_jumps() {
         ui.events.lock().unwrap().last(),
         Some(&CenterEvent::Jump(Jump::Workspace {
             workspace: "wks_other".into(),
-            path: "/schedule/job1/runs/run1".into()
+            path: "/schedule?job=job1&run=run1".into()
         }))
     );
 }
@@ -560,7 +560,7 @@ impl NotificationsData for Bouncing {
     }
 }
 
-/// The whole reconnect curve (NotificationsProvider.tsx:271-364): `backoff`
+/// The whole reconnect curve (NotificationsProvider.tsx:287-380): `backoff`
 /// starts at 1000 (:274); each `onerror` closes the stream, refetches the
 /// counts (:348), reopens after `backoff` (:349) and doubles it, capped at
 /// 15000 (:350); `onopen` puts it back to 1000 (:352-354). The clock is the

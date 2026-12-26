@@ -233,6 +233,7 @@ impl TranscriptView {
             .bg(faded(fg, 10.))
             .px(px(6.))
             .py(px(2.))
+            .text_color(fg)
             .font_weight(FontWeight::MEDIUM)
             // The `<Link>` shows the pointer, the `<button>`s the arrow
             // (U21p11k).
@@ -258,17 +259,20 @@ impl TranscriptView {
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> Div {
-        let (border, bg, fg) = match tone {
+        let fg = rate_limit::pill_text(tone, self.theme).map_or(h(c.muted), |s| h(step(s)));
+        let (border, bg) = match tone {
             RateTone::Rejected => {
                 let r = step("red-500");
-                (a(r, 30.), a(r, 10.), h(step("red-200")))
+                (a(r, 30.), a(r, 10.))
             }
             RateTone::Warning => {
                 let m = step("amber-500");
-                (a(m, 30.), a(m, 10.), h(step("amber-200")))
+                (a(m, 30.), a(m, 10.))
             }
-            RateTone::Plain => (h(c.border), a(c.panel, 40.), h(c.muted)),
+            RateTone::Plain => (h(c.border), a(c.panel, 40.)),
         };
+        // The chips' own colour (U22e1a): the pill's, or their step.
+        let chip_fg = rate_limit::pill_chip_text(self.theme).map_or(fg, |s| h(step(s)));
         let Details {
             overage,
             burn,
@@ -405,7 +409,7 @@ impl TranscriptView {
                             "rate-limit-try-sonnet",
                             "try /model sonnet",
                             "Switch this session to Sonnet",
-                            fg,
+                            chip_fg,
                             PillAction::SwitchToSonnet,
                             cx,
                         ))
@@ -417,7 +421,7 @@ impl TranscriptView {
                             "rate-limit-try-effort",
                             "try /effort medium",
                             "Step reasoning effort down to medium",
-                            fg,
+                            chip_fg,
                             PillAction::StepEffortDown,
                             cx,
                         ))
@@ -429,7 +433,7 @@ impl TranscriptView {
                             "rate-limit-threshold",
                             "change the threshold",
                             "Change the utilization % at which this warning fires",
-                            fg,
+                            chip_fg,
                             PillAction::Threshold,
                             cx,
                         ))

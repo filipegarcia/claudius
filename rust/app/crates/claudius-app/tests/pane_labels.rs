@@ -758,7 +758,7 @@ fn every_named_region_the_shell_draws_is_boxed() {
         (page(P::Hooks), "hooks-main"),
         (page(P::Mcp), "mcp-main"),
         (page(P::Permissions), "permissions-main"),
-        (page(P::Schedule), "schedule-main"),
+        (page(P::SCHEDULE), "schedule-main"),
         (page(P::Sessions), "sessions-main"),
         (page(P::Skills), "skills-main"),
         (page(P::Workspace), "workspace-main"),
@@ -789,7 +789,6 @@ fn every_named_region_the_shell_draws_is_boxed() {
         page(P::Notebooks),
         page(P::Pipeline),
         page(P::Tracker),
-        Route::Updater,
         Route::Customize,
     ] {
         go(&shell, cx, r.clone());
@@ -1197,7 +1196,7 @@ fn the_pages_regions() {
         (P::Notebooks, Some("notebooks-main")),
         (P::Permissions, Some("permissions-main")),
         (P::Pipeline, Some("pipeline-main")),
-        (P::Schedule, Some("schedule-main")),
+        (P::SCHEDULE, Some("schedule-main")),
         (P::Sessions, Some("sessions-main")),
         (P::Skills, Some("skills-main")),
         (P::Tracker, Some("tracker-main")),
@@ -1212,7 +1211,6 @@ fn the_pages_regions() {
         (Route::Settings, Some("settings-main")),
         (Route::Plugins, Some("plugins-main")),
         (Route::Usage, Some("usage-main")),
-        (Route::Updater, Some("updater-main")),
         (Route::Customize, Some("customize-main")),
         (
             Route::CustomizeDetail { id: "x".into() },

@@ -13,7 +13,7 @@ use claudius_a11y::{Invalid, Live, Role, Toggled, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_permissions::PermissionsData;
 use claudius_permissions::data::{Reply, Save, SaveReply};
-use claudius_permissions::fixture::{Call, FixturePermissionsData, Gate, demo_route};
+use claudius_permissions::fixture::{Call, DEMO_CWD, FixturePermissionsData, Gate, demo_route};
 use claudius_permissions::page::PermissionsPage;
 use claudius_permissions::types::{Flag, IaScope, RuleKind, Scope, Section, Tab};
 use claudius_permissions::view::{PermissionsEvent, PermissionsScreen};
@@ -572,6 +572,7 @@ fn tab_goes_on_to_the_file_buttons_the_flags_and_the_rules() {
         ui.saves(),
         [Save::Flag {
             scope: Scope::Project,
+            cwd: DEMO_CWD.into(),
             flag: Flag::BlockReads,
             on: false
         }]
@@ -583,6 +584,7 @@ fn tab_goes_on_to_the_file_buttons_the_flags_and_the_rules() {
         ui.saves().last(),
         Some(&Save::Flag {
             scope: Scope::Project,
+            cwd: DEMO_CWD.into(),
             flag: Flag::BlockWrites,
             on: true
         })

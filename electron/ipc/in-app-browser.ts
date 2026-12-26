@@ -34,7 +34,7 @@ import {
   type Session,
 } from "electron";
 
-import { getLinkTarget, isHttpUrl } from "./link-target";
+import { getLinkTarget, isHttpUrl, isSafeExternalUrl } from "./link-target";
 
 /** Lazily-created so we don't pay the cost when the user keeps "external". */
 let viewerSession: Session | null = null;
@@ -97,9 +97,17 @@ export function openInAppBrowser(url: string): BrowserWindow | null {
   // viewer, links inside the viewer should also escape to the OS browser
   // — the alternative (keep sticky-in-app forever once a viewer is open)
   // surprises users who don't realise an old viewer window is hijacking
-  // their clicks. Non-http schemes always go to the OS handler.
+  // their clicks. Non-http schemes go to the OS handler only when
+  // `isSafeExternalUrl` allows them (mailto:); a page here is untrusted web
+  // content, so a `file:` / `javascript:` / custom-scheme popup is refused.
   win.webContents.setWindowOpenHandler(({ url: childUrl }) => {
     if (!isHttpUrl(childUrl)) {
+      if (!isSafeExternalUrl(childUrl)) {
+        console.warn(
+          `[electron/in-app-browser] refused to open a non-http(s)/mailto link: ${childUrl}`,
+        );
+        return { action: "deny" };
+      }
       void shell.openExternal(childUrl).catch(() => {
         // best-effort
       });

@@ -1,12 +1,15 @@
-//! U21p6b7: `activeId` moving under a mounted Files page
-//! ([`FilesPage::set_workspace`]), as when the list drops the route's
-//! workspace (another client deleted it) and the store's other one is
-//! active. React keeps the page (files/page.tsx:63-123): the roots are
-//! dropped and read again, the trees remount under the new id, and the open
-//! file, its draft, the search and the open groups stay; the deep link runs
-//! once, when a workspace is first known. A new root (U21p6b10) and any
-//! other change to the workspace list (U21p6b12) only read the roots
-//! again, and only the latest roots read lands (U21p6b13).
+//! U21p6b11: the route's workspace moving under a mounted Files page
+//! ([`FilesPage::set_workspace`]), as when the list drops it (another
+//! client deleted it, so the page has none: "No active workspace.") or
+//! knows it at last. React keeps the page (files/page.tsx:72-154), and its
+//! `lastWsId` reset drops what was read from the workspace it leaves: the
+//! roots, the trees, the open file, its draft, `busy`, and any rename,
+//! delete or create still asking; an answer still out for that workspace
+//! (`liveWsId`) changes nothing when it lands. The search and the open
+//! groups stay; the deep link runs once, when a workspace is first known.
+//! A new root (U21p6b10) and any other change to the workspace list
+//! (U21p6b12) only read the roots again, and only the latest roots read
+//! lands (U21p6b13).
 
 use claudius_files::data::{FileContent, Listing, WorkspaceRoot};
 use claudius_files::model::{Answer, Call, Effect, FilesPage, Request};
@@ -77,7 +80,7 @@ fn read(rel: &str) -> Request {
 }
 
 #[test]
-fn another_active_workspace_keeps_the_open_file_and_reloads_the_trees() {
+fn another_workspace_drops_the_open_file_and_reloads_the_trees() {
     let mut page = FilesPage::new();
     let fx = page.mount(ws("w1"), None, Some("README.md".into()), None);
     assert_eq!(
@@ -90,6 +93,8 @@ fn another_active_workspace_keeps_the_open_file_and_reloads_the_trees() {
     assert!(page.dirty);
     page.set_query("rea");
     page.open_groups.insert("extra:0".into(), true);
+    page.ask_rename();
+    assert!(page.dialog.is_some());
 
     let fx = page.set_workspace(ws("w2"));
     assert_eq!(page.workspace, ws("w2"));
@@ -106,32 +111,23 @@ fn another_active_workspace_keeps_the_open_file_and_reloads_the_trees() {
     let sent = settle(&mut page, fx);
     assert!(
         !sent.iter().any(|r| matches!(r, Request::Read { .. })),
-        "{sent:?}"
+        "the deep link ran: {sent:?}"
     );
     assert_eq!(page.pathname, "/w1/files", "the route's");
-    assert_eq!(
-        page.open.as_ref().map(|o| o.rel_path.as_str()),
-        Some("README.md")
-    );
-    assert_eq!(page.draft, "# edited\n");
-    assert!(page.dirty);
+    assert_eq!(page.open, None, "w1's file isn't w2's");
+    assert_eq!(page.draft, "");
+    assert!(!page.dirty);
+    assert_eq!(page.busy, None);
+    assert_eq!(page.dialog, None, "the rename asked about w1's file");
     assert_eq!(page.query, "rea");
     assert_eq!(page.open_groups.get("extra:0"), Some(&true));
     assert_eq!(page.roots, Some(primary("/Users/me/root")));
 
-    // ── Save writes the draft (to whichever workspace the view sends to)
-    let fx = page.save();
-    assert_eq!(
-        fx,
-        [Effect::Send(
-            Call::Save { mount: 1 },
-            Request::Save {
-                root: "primary".into(),
-                rel: "README.md".into(),
-                text: "# edited\n".into(),
-            }
-        )]
-    );
+    // ── Save, Delete and Rename have no file to send
+    assert!(page.save().is_empty());
+    page.ask_delete();
+    page.ask_rename();
+    assert_eq!(page.dialog, None);
 
     // ── the same workspace again: nothing
     assert!(page.set_workspace(ws("w2")).is_empty());
@@ -153,16 +149,90 @@ fn the_deep_link_runs_once_a_workspace_is_known() {
         page.open.as_ref().map(|o| o.rel_path.as_str()),
         Some("README.md")
     );
+    let fx = page.edit("# edited\n");
+    settle(&mut page, fx);
 
-    // ── none again, then another: the deep link ran, the file stays
+    // ── none again (the list dropped it): the file and its draft go, and
+    // nothing is read or saved
     assert!(page.set_workspace(None).is_empty());
     assert!(page.trees.is_empty());
+    assert_eq!(page.roots, None);
+    assert_eq!(page.open, None);
+    assert_eq!((page.draft.as_str(), page.dirty), ("", false));
+    assert!(page.save().is_empty());
+    assert!(page.list_changed().is_empty());
+
+    // ── then another: the deep link ran, nothing opens again
     let fx = page.set_workspace(ws("w2"));
     assert_eq!(settle(&mut page, fx), [Request::Roots, list()]);
+    assert_eq!(page.open, None);
+}
+
+/// U21p6b11: an answer still out for the workspace the page left lands
+/// after the page moved, and changes nothing (`liveWsId`,
+/// files/page.tsx:129-132): a save doesn't clear the new state's `dirty`
+/// or refresh, a delete or rename doesn't touch it or write the URL or
+/// `localStorage`, a pick doesn't open w1's file under w2, and a create
+/// opens nothing.
+#[test]
+fn an_answer_for_the_workspace_the_page_left_changes_nothing() {
+    use claudius_files::data::NewKind;
+
+    let mut page = FilesPage::new();
+    let fx = page.mount(ws("w1"), None, Some("README.md".into()), None);
+    settle(&mut page, fx);
+    let fx = page.edit("# edited\n");
+    settle(&mut page, fx);
+    let [Effect::Send(save, Request::Save { .. })] = &page.save()[..] else {
+        panic!("a save")
+    };
+    let save = save.clone();
+    page.ask_delete();
+    let [Effect::Send(delete, Request::Delete { .. })] = &page.confirm_dialog("")[..] else {
+        panic!("a delete")
+    };
+    let delete = delete.clone();
+    page.ask_rename();
+    let [Effect::Send(rename, Request::Rename { .. })] = &page.confirm_dialog("NEW.md")[..] else {
+        panic!("a rename")
+    };
+    let rename = rename.clone();
+    page.ask_create(NewKind::File);
+    let [Effect::Send(create, Request::Create { .. })] = &page.confirm_dialog("new.md")[..] else {
+        panic!("a create")
+    };
+    let create = create.clone();
+    let pick = Call::Pick {
+        mount: 1,
+        line: None,
+        highlight: None,
+        created: false,
+    };
+    assert!(page.busy.is_some());
+
+    // ── the list drops w1
+    page.set_workspace(None);
+    assert_eq!((page.open.as_ref(), page.busy.as_ref()), (None, None));
+    for call in [save, delete, rename, create] {
+        assert_eq!(
+            page.answered(call.clone(), Answer::Done(Ok(()))),
+            [],
+            "{call:?}"
+        );
+        assert_eq!(
+            page.answered(call.clone(), Answer::Done(Err("HTTP 404".into()))),
+            [],
+            "{call:?}"
+        );
+    }
     assert_eq!(
-        page.open.as_ref().map(|o| o.rel_path.as_str()),
-        Some("README.md")
+        page.answered(pick, Answer::File(Ok(file("OTHER.md", "w1\n")))),
+        []
     );
+    assert_eq!(page.open, None);
+    assert_eq!(page.error, None);
+    assert_eq!(page.busy, None);
+    assert!(page.trees.is_empty());
 }
 
 /// U21p6b10: the same workspace over a new root (another client moved its

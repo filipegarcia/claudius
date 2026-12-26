@@ -540,6 +540,10 @@ impl PluginsScreen {
             };
             let reference = line(types::INSTALL_PLACEHOLDER, window, cx);
             let source = line(types::SOURCE_PLACEHOLDER, window, cx);
+            // `spellCheck={false}` on these two (app/plugins/page.tsx:395, 402).
+            for input in [&reference, &source] {
+                input.update(cx, |s, cx| s.set_spellcheck(false, cx));
+            }
             let search = line(types::SEARCH_PLACEHOLDER, window, cx);
             let market_name = line(marketplaces::NAME_PLACEHOLDER, window, cx);
             let market_ref = line(markets.kind.placeholder(), window, cx);

@@ -325,6 +325,22 @@ fn the_setting_turns_emoji_completion_off() {
 }
 
 #[test]
+fn the_setting_turns_the_editor_s_spellcheck_off() {
+    // cc-parity-2.1.237-settings-spellcheck: the textarea's
+    // `spellCheck={spellcheckEnabled}`, on while the setting is unset.
+    let spellcheck = |on: Option<bool>| {
+        let mut app = app();
+        let fx = fixture();
+        fx.set_spellcheck(on);
+        let (view, cx) = open(&mut app, &fx);
+        cx.update(|_, cx| view.read(cx).editor().read(cx).spellcheck_enabled())
+    };
+    assert!(spellcheck(None));
+    assert!(spellcheck(Some(true)));
+    assert!(!spellcheck(Some(false)));
+}
+
+#[test]
 fn the_sessions_init_reaches_an_open_picker() {
     let mut app = app();
     let fx = fixture();

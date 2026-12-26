@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowLeft, Plus, RefreshCw, Save, Search, Settings as SettingsIcon, Trash2, X } from "lucide-react";
 import { SideNav } from "@/components/nav/SideNav";
@@ -46,6 +46,11 @@ import { attributionFieldState } from "@/lib/shared/attribution-setting";
 import { stringListSettingValue } from "@/lib/shared/string-list-setting";
 import { settingOverriddenBy, settingOverrideNote } from "@/lib/shared/setting-override";
 import {
+  settingsSaveLanding,
+  workspaceSwitchReseeds,
+  type SettingsSaveState,
+} from "@/lib/shared/settings-save-landing";
+import {
   AUTO_COMPACT_WINDOW_MAX,
   AUTO_COMPACT_WINDOW_MIN,
   autoCompactWindowInputWarning,
@@ -90,6 +95,12 @@ export default function SettingsPage() {
   // Set by the explicit Refresh button so the next payload re-seeds even
   // over an unsaved edit — "reload from disk" should mean exactly that.
   const [forceReseed, setForceReseed] = useState(false);
+  // Bumped each time the draft is re-seeded. Keys the editors that keep
+  // text of their own ("Other" and the auto-compact field), so they start
+  // again from the draft only when it is re-seeded: a read that an
+  // in-progress edit keeps from re-seeding leaves their unsaved text alone
+  // (U21p13m).
+  const [seedGen, setSeedGen] = useState(0);
   const [saving, setSaving] = useState(false);
   const theme = useTheme();
   const linkTarget = useLinkTarget();
@@ -126,20 +137,39 @@ export default function SettingsPage() {
   // Switching scope tabs still re-seeds unconditionally — the draft
   // belongs to the scope you left, so carrying it into another one would
   // be worse than losing it.
+  const reseed = () => {
+    setDraft(active?.settings ?? {});
+    setBaseline(active?.settings ?? {});
+    setRawDraft(JSON.stringify(active?.settings ?? {}, null, 2));
+    setRawError(null);
+    setDirty(false);
+    setForceReseed(false);
+    setSeedGen((n) => n + 1);
+  };
   const activeKey = `${scope}:${JSON.stringify(active?.settings ?? {})}`;
   const [lastActiveKey, setLastActiveKey] = useState(activeKey);
   if (lastActiveKey !== activeKey) {
     const scopeChanged = !lastActiveKey.startsWith(`${scope}:`);
     setLastActiveKey(activeKey);
-    if (scopeChanged || forceReseed || !dirty) {
-      setDraft(active?.settings ?? {});
-      setBaseline(active?.settings ?? {});
-      setRawDraft(JSON.stringify(active?.settings ?? {}, null, 2));
-      setRawError(null);
-      setDirty(false);
-      setForceReseed(false);
-    }
+    if (scopeChanged || forceReseed || !dirty) reseed();
   }
+  // A workspace switch re-seeds the Project and Local tabs (U21p13g): their
+  // file is the workspace's, so an unsaved edit there belongs to the
+  // workspace left, and saving it would write it into the new workspace's
+  // file. The page isn't remounted on a switch, and the new workspace's read
+  // wouldn't re-seed over a dirty draft. The user file is the same one from
+  // every workspace, so an edit there stays.
+  const [lastCwd, setLastCwd] = useState(cwd);
+  if (lastCwd !== cwd) {
+    setLastCwd(cwd);
+    if (workspaceSwitchReseeds(scope)) reseed();
+  }
+  // What `onSave` compares with once its PUT lands (it can't read this
+  // render's state after the `await`).
+  const latest = useRef<SettingsSaveState>({ scope, cwd, draft, rawDraft });
+  useLayoutEffect(() => {
+    latest.current = { scope, cwd, draft, rawDraft };
+  });
 
   const onSave = async () => {
     if (!dirty) return;
@@ -168,9 +198,17 @@ export default function SettingsPage() {
       // do it) is what lets the re-seed guard above protect unsaved edits.
       // The saved document is the next patch's baseline: the refetch that
       // would re-seed it is skipped while the user keeps editing.
+      //
+      // Only while the saved file still shows (the same scope tab and, for
+      // Project or Local, the same workspace: U21p13j, U21p13g), and
+      // `dirty` only while the draft is still the one saved: an edit made
+      // while the save was in flight stays unsaved, so the read-back doesn't
+      // re-seed over it (U21p13e).
+      const started: SettingsSaveState = { scope, cwd, draft, rawDraft };
       if (await settings.save(scope, toWrite, baseline)) {
-        setBaseline(toWrite);
-        setDirty(false);
+        const landed = settingsSaveLanding(started, latest.current);
+        if (landed.baseline) setBaseline(toWrite);
+        if (landed.clean) setDirty(false);
       }
     } finally {
       setSaving(false);
@@ -847,9 +885,10 @@ export default function SettingsPage() {
                     {metas.map((m) => (
                       <CatalogField
                         // autoCompactWindow keeps typed text locally (CC 2.1.304
-                        // warnings), so re-seed it on scope switch / refetch,
-                        // the same way OtherEditor is keyed below.
-                        key={m.key === "autoCompactWindow" ? `${m.key}:${activeKey}` : m.key}
+                        // warnings), so it starts again from the draft when
+                        // the draft is re-seeded, the same way OtherEditor is
+                        // keyed below (U21p13m).
+                        key={m.key === "autoCompactWindow" ? `${m.key}:${scope}:${seedGen}` : m.key}
                         meta={m}
                         draft={draft}
                         update={update}
@@ -895,7 +934,7 @@ export default function SettingsPage() {
                   title="Other"
                   subtitle="Every other key in this file, editable. Booleans become toggles, scalars become inputs, and objects/arrays get a JSON editor."
                 >
-                  <OtherEditor key={activeKey} draft={draft} update={update} />
+                  <OtherEditor key={`${scope}:${seedGen}`} draft={draft} update={update} />
                 </Section>
                 )}
 
@@ -1741,8 +1780,8 @@ function JsonRow({
   // input. Each keystroke that parses cleanly commits to the draft (so a
   // Save without blurring never drops the edit); an unparseable buffer keeps
   // the last valid value and surfaces the error. The parent re-mounts this
-  // row on scope switch / refetch (OtherEditor is keyed by activeKey) so the
-  // seed never goes stale.
+  // row when the draft is re-seeded (OtherEditor is keyed by scope and
+  // seedGen) so the seed never goes stale.
   const [text, setText] = useState(() => JSON.stringify(value, null, 2));
   const [err, setErr] = useState<string | null>(null);
   const onText = (next: string) => {

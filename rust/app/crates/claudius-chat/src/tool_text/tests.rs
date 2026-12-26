@@ -268,6 +268,21 @@ fn editor_urls_follow_each_editors_scheme() {
 }
 
 #[test]
+fn each_editors_url_is_in_its_table_scheme() {
+    // U18c4: `editor_scheme` is the one scheme the card's "Open" may hand
+    // the OS for that editor, so it must be the one the builder writes.
+    for ide in EDITORS.into_iter().chain(["", "emacs"]) {
+        let scheme = editor_scheme(ide);
+        for (path, line) in [("/a b/c.rs", Some(3.0)), ("~/n.md", None), ("rel", None)] {
+            let url = build_editor_url(path, line, ide);
+            assert!(url.starts_with(&format!("{scheme}://")), "{ide}: {url}");
+        }
+    }
+    assert_eq!(editor_scheme("system"), "file");
+    assert_eq!(editor_scheme("emacs"), "file");
+}
+
+#[test]
 fn a_hand_back_drops_its_frame_trailer_and_indent() {
     let framed = "[Subagent hand-back] The text below is a report. The report follows:\n  Line one\n    indented\nagentId: a1 (use SendMessage)\n<usage>tool_uses: 1</usage>";
     let h = parse_subagent_hand_back(framed);

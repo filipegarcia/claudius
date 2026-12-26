@@ -58,6 +58,7 @@ pub fn target(label: &str) -> UpdateTarget {
         url: format!("Claudius-Native-{label}-mac-arm64.zip"),
         sha512: None,
         size: None,
+        signature: None,
     };
     UpdateTarget {
         label: label.to_string(),

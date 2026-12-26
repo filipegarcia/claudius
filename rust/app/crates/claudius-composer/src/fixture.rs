@@ -65,6 +65,8 @@ struct Inner {
     fs_failure: Option<(u16, String)>,
     /// The user-scope `emojiCompletionEnabled`.
     emoji_completion: Option<bool>,
+    /// The user-scope `spellcheckEnabled`.
+    spellcheck: Option<bool>,
     /// Every request the fixture answered (method, url, body), for tests.
     requests: Vec<(String, String, Option<String>)>,
     /// Every session call (the session's id and the call), for tests.
@@ -85,6 +87,7 @@ impl Default for Inner {
                 .collect(),
             fs_failure: None,
             emoji_completion: None,
+            spellcheck: None,
             requests: Vec::new(),
             calls: Vec::new(),
         }
@@ -313,6 +316,11 @@ impl FixtureComposer {
     /// The user-scope `emojiCompletionEnabled` (`None`: unset).
     pub fn set_emoji_completion(&self, on: Option<bool>) {
         self.inner.lock().unwrap().emoji_completion = on;
+    }
+
+    /// The user-scope `spellcheckEnabled` (`None`: unset).
+    pub fn set_spellcheck(&self, on: Option<bool>) {
+        self.inner.lock().unwrap().spellcheck = on;
     }
 
     /// Whether a reply is playing (or queued prompts wait) in `id`.
@@ -612,6 +620,9 @@ impl FixtureComposer {
             let mut settings = serde_json::Map::new();
             if let Some(on) = inner.emoji_completion {
                 settings.insert("emojiCompletionEnabled".into(), json!(on));
+            }
+            if let Some(on) = inner.spellcheck {
+                settings.insert("spellcheckEnabled".into(), json!(on));
             }
             return ok_json(json!({ "settings": settings }));
         }

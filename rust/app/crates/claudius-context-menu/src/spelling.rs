@@ -1,42 +1,195 @@
-//! macOS spelling for editable context menus (U18c1a). Use the system's
-//! selected language and default spell document for both calls.
+//! The spelling service (U18c1a): what Electron's spell checker did for the
+//! TS app's fields, behind gpui-base's [`SpellChecker`] trait. The inputs
+//! underline the words it flags (gpui-base, U18c1b) and the field menu
+//! offers its corrections and "Add to Dictionary" ([`crate::native`]).
+//!
+//! - [`System`] (macOS): `NSSpellChecker`'s shared checker, with the
+//!   system's languages and the user's dictionary, as Electron uses on
+//!   macOS. "Add to Dictionary" writes to that dictionary, as
+//!   `session.addWordToSpellCheckerDictionary` did.
+//! - [`WordList`]: a fixed dictionary, for tests and demos.
+//!
+//! [`install_system`] makes the system's checker the app's (`main.rs`
+//! calls it). Nothing else installs one, so the tests' windows and the
+//! screenshots check nothing unless a test sets a [`WordList`].
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::rc::Rc;
+
+use gpui_kit::App;
+pub use gpui_kit::base::input::SpellChecker;
+
+#[cfg(target_os = "macos")]
 use crate::rules::MAX_SUGGESTIONS;
-use objc2_app_kit::NSSpellChecker;
-use objc2_foundation::{NSRange, NSString};
 
-/// Check one word under the cursor. An empty list still means the word
-/// was flagged, so the menu should offer Add to Dictionary.
-pub fn suggestions(word: &str) -> Option<Vec<String>> {
-    if word.is_empty() {
-        return None;
+/// Makes the OS's spell checker every input's ([`System`] on macOS;
+/// elsewhere there is none, and nothing is checked).
+pub fn install_system(cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    gpui_kit::base::input::set_spell_checker(Some(Rc::new(System)), cx);
+    #[cfg(not(target_os = "macos"))]
+    let _ = cx;
+}
+
+/// Makes `checker` every input's.
+pub fn install(checker: Rc<dyn SpellChecker>, cx: &mut App) {
+    gpui_kit::base::input::set_spell_checker(Some(checker), cx);
+}
+
+/// macOS's spell checker: `NSSpellChecker.sharedSpellChecker`, the
+/// system's selected languages and the default spell document.
+#[cfg(target_os = "macos")]
+pub struct System;
+
+#[cfg(target_os = "macos")]
+impl SpellChecker for System {
+    fn misspelled(&self, text: &str) -> Vec<Range<usize>> {
+        use objc2_app_kit::NSSpellChecker;
+        use objc2_foundation::NSString;
+
+        let units = text.encode_utf16().count();
+        let checker = NSSpellChecker::sharedSpellChecker();
+        let string = NSString::from_str(text);
+        let mut flagged = Vec::new();
+        let mut from = 0;
+        while from < units {
+            let range = checker.checkSpellingOfString_startingAt(&string, from as isize);
+            // `{NSNotFound, 0}` when nothing more is misspelt; a wrapped
+            // search comes back before where it started.
+            if range.length == 0 || range.location < from || range.location >= units {
+                break;
+            }
+            flagged.push(range.location..range.location + range.length);
+            from = range.location + range.length;
+        }
+        utf16_to_utf8(text, flagged)
     }
-    let checker = NSSpellChecker::sharedSpellChecker();
-    let text = NSString::from_str(word);
-    let flagged = checker.checkSpellingOfString_startingAt(&text, 0);
-    for_word(word, flagged, || {
-        let guesses = checker
-            .guessesForWordRange_inString_language_inSpellDocumentWithTag(flagged, &text, None, 0);
-        guesses
+
+    fn suggestions(&self, word: &str) -> Vec<String> {
+        use objc2_app_kit::NSSpellChecker;
+        use objc2_foundation::{NSRange, NSString};
+
+        if word.is_empty() {
+            return Vec::new();
+        }
+        let checker = NSSpellChecker::sharedSpellChecker();
+        let string = NSString::from_str(word);
+        let whole = NSRange::new(0, word.encode_utf16().count());
+        checker
+            .guessesForWordRange_inString_language_inSpellDocumentWithTag(whole, &string, None, 0)
+            .map(|guesses| {
+                (0..guesses.count())
+                    .map(|i| guesses.objectAtIndex(i).to_string())
+                    .take(MAX_SUGGESTIONS)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Persists `word`: only on an explicit "Add to Dictionary".
+    fn learn(&self, word: &str) {
+        use objc2_app_kit::NSSpellChecker;
+        use objc2_foundation::NSString;
+
+        if !word.is_empty() {
+            NSSpellChecker::sharedSpellChecker().learnWord(&NSString::from_str(word));
+        }
+    }
+}
+
+/// UTF-16 ranges of `text` (AppKit's) as UTF-8 byte ranges.
+pub fn utf16_to_utf8(text: &str, ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    let mut bytes_at = Vec::with_capacity(text.len() + 1);
+    for (byte, c) in text.char_indices() {
+        for _ in 0..c.len_utf16() {
+            bytes_at.push(byte);
+        }
+    }
+    bytes_at.push(text.len());
+    let at = |unit: usize| bytes_at.get(unit).copied().unwrap_or(text.len());
+    ranges
+        .into_iter()
+        .map(|r| at(r.start)..at(r.end))
+        .filter(|r| !r.is_empty())
+        .collect()
+}
+
+/// A dictionary of fixed words, compared without case: any other word is
+/// misspelt. A word is a run of letters, with apostrophes inside it
+/// (`don't`); digits and other characters split words and are never
+/// flagged. Suggestions come from [`WordList::suggest`], and a learnt word
+/// joins the list ([`WordList::learnt`] lists them).
+#[derive(Default)]
+pub struct WordList {
+    words: RefCell<HashSet<String>>,
+    suggestions: HashMap<String, Vec<String>>,
+    learnt: RefCell<Vec<String>>,
+}
+
+impl WordList {
+    pub fn new<'a>(words: impl IntoIterator<Item = &'a str>) -> Self {
+        Self {
+            words: RefCell::new(words.into_iter().map(str::to_lowercase).collect()),
+            ..Self::default()
+        }
+    }
+
+    /// The suggestions for the misspelt `word`.
+    pub fn suggest(mut self, word: &str, suggestions: &[&str]) -> Self {
+        self.suggestions.insert(
+            word.to_lowercase(),
+            suggestions.iter().map(|s| (*s).to_owned()).collect(),
+        );
+        self
+    }
+
+    /// The words learnt so far, in order.
+    pub fn learnt(&self) -> Vec<String> {
+        self.learnt.borrow().clone()
+    }
+
+    fn words(text: &str) -> Vec<Range<usize>> {
+        let mut words = Vec::new();
+        let mut start = None;
+        let mut chars = text.char_indices().peekable();
+        while let Some((i, c)) = chars.next() {
+            let inner_apostrophe = c == '\''
+                && start.is_some()
+                && chars.peek().is_some_and(|(_, next)| next.is_alphabetic());
+            if c.is_alphabetic() || inner_apostrophe {
+                start.get_or_insert(i);
+            } else if let Some(s) = start.take() {
+                words.push(s..i);
+            }
+        }
+        if let Some(s) = start {
+            words.push(s..text.len());
+        }
+        words
+    }
+}
+
+impl SpellChecker for WordList {
+    fn misspelled(&self, text: &str) -> Vec<Range<usize>> {
+        let words = self.words.borrow();
+        Self::words(text)
             .into_iter()
-            .flat_map(|array| (0..array.count()).map(move |i| array.objectAtIndex(i).to_string()))
-    })
-}
+            .filter(|r| !words.contains(&text[r.clone()].to_lowercase()))
+            .collect()
+    }
 
-// A menu replacement applies to the whole supplied word. Never replace
-// adjacent punctuation or a second word if AppKit flags only a substring.
-fn for_word<I: Iterator<Item = String>>(
-    word: &str,
-    flagged: NSRange,
-    guesses: impl FnOnce() -> I,
-) -> Option<Vec<String>> {
-    (flagged.length != 0 && flagged == NSRange::new(0, word.encode_utf16().count()))
-        .then(|| guesses().take(MAX_SUGGESTIONS).collect())
-}
+    fn suggestions(&self, word: &str) -> Vec<String> {
+        self.suggestions
+            .get(&word.to_lowercase())
+            .cloned()
+            .unwrap_or_default()
+    }
 
-/// Persist a word only in response to an explicit Add to Dictionary action.
-pub fn learn(word: &str) {
-    if !word.is_empty() {
-        NSSpellChecker::sharedSpellChecker().learnWord(&NSString::from_str(word));
+    fn learn(&self, word: &str) {
+        self.words.borrow_mut().insert(word.to_lowercase());
+        self.learnt.borrow_mut().push(word.to_owned());
     }
 }
 
@@ -45,31 +198,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_full_utf16_match_requests_guesses() {
-        for range in [
-            NSRange::new(isize::MAX as usize, 0),
-            NSRange::new(0, 3),
-            NSRange::new(1, 3),
-        ] {
-            assert_eq!(
-                for_word("𐐀bc", range, || std::iter::once_with(|| panic!(
-                    "unexpected guess"
-                ))),
-                None
-            );
-        }
-        let guesses = for_word("𐐀bc", NSRange::new(0, 4), || {
-            (1..=7).map(|i| i.to_string())
-        });
-        assert_eq!(guesses.unwrap(), ["1", "2", "3", "4", "5"]);
+    fn appkit_ranges_map_to_utf8_bytes() {
+        // "𐐀" is two UTF-16 units and four bytes; "é" one unit, two bytes.
+        let text = "𐐀bc é teh";
+        assert_eq!(
+            utf16_to_utf8(text, vec![0..4, 5..6, 7..10, 10..10]),
+            vec![0..6, 7..9, 10..13]
+        );
     }
 
     #[test]
-    fn no_guesses_still_offers_dictionary() {
-        assert_eq!(suggestions(""), None);
-        assert_eq!(
-            for_word("qwzx", NSRange::new(0, 4), std::iter::empty),
-            Some(vec![])
-        );
+    fn a_word_list_flags_the_words_it_lacks_whatever_their_case() {
+        let list = WordList::new(["the", "quick", "don't"]).suggest("teh", &["the", "tea"]);
+        let text = "The quikc fox, don't 42 teh'";
+        let flagged: Vec<&str> = list
+            .misspelled(text)
+            .into_iter()
+            .map(|r| &text[r])
+            .collect();
+        assert_eq!(flagged, ["quikc", "fox", "teh"]);
+        assert_eq!(list.suggestions("Teh"), ["the", "tea"]);
+        assert!(list.suggestions("fox").is_empty());
+        list.learn("Fox");
+        assert_eq!(list.learnt(), ["Fox"]);
+        assert_eq!(list.misspelled("fox FOX"), Vec::<Range<usize>>::new());
+    }
+
+    /// The real checker, on words whose verdict doesn't depend on the
+    /// system's language or the user's dictionary. It learns nothing.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_system_checker_flags_a_jumbled_word() {
+        let text = "hello qzxvbq world";
+        let flagged = System.misspelled(text);
+        assert_eq!(flagged.len(), 1, "{flagged:?}");
+        assert_eq!(flagged[0], 6..12);
+        assert!(System.misspelled("").is_empty());
+        assert!(System.suggestions("").is_empty());
+        assert!(System.suggestions("helo").len() <= MAX_SUGGESTIONS);
     }
 }

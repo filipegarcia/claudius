@@ -5657,6 +5657,390 @@
    }
   },
   {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/notifications/dev-emit",
+   "body": "{\"cwd\":\"/claudius-golden/a\",\"runId\":\"run-1\",\"jobId\":\"job-1\",\"event\":{\"type\":\"run_finished\",\"status\":\"success\",\"note\":\"nightly ok\",\"costUsd\":0.25}}",
+   "clock": 1700240000720,
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"ok\":true,\"counts\":{\"wks_cccccccccccc\":1,\"wks_aaaaaaaaaaaa\":1,\"wks_bbbbbbbbbbbb\":0}}"
+   },
+   "envs": {
+    "monitor": [
+     "data: {\"type\":\"notification\",\"notification\":{\"id\":\"00000000-0000-4000-a000-000000000020\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"sessionId\":null,\"runId\":\"run-1\",\"jobId\":\"job-1\",\"kind\":\"scheduled_run_finished\",\"title\":\"Scheduled run finished\",\"body\":\"nightly ok\",\"payload\":{\"status\":\"success\",\"costUsd\":0.25},\"createdAt\":1700240000720,\"readAt\":null}}\n\n",
+     "data: {\"type\":\"state\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"version\":78,\"totalUnread\":1,\"perSession\":{}}\n\n"
+    ]
+   },
+   "rows": {
+    "/claudius-golden/a": {
+     "len": 13,
+     "changed": [
+      [
+       12,
+       [
+        [
+         "text",
+         "00000000-0000-4000-a000-000000000020"
+        ],
+        [
+         "null",
+         null
+        ],
+        [
+         "text",
+         "run-1"
+        ],
+        [
+         "text",
+         "job-1"
+        ],
+        [
+         "text",
+         "scheduled_run_finished"
+        ],
+        [
+         "text",
+         "Scheduled run finished"
+        ],
+        [
+         "text",
+         "nightly ok"
+        ],
+        [
+         "text",
+         "{\"status\":\"success\",\"costUsd\":0.25}"
+        ],
+        [
+         "null",
+         null
+        ],
+        [
+         "integer",
+         "1700240000720"
+        ],
+        [
+         "null",
+         null
+        ]
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/notifications/dev-emit",
+   "body": "{\"cwd\":\"/claudius-golden/a\",\"runId\":\"run-2\",\"jobId\":\"job-1\",\"event\":{\"type\":\"run_finished\",\"status\":\"needs_input\"}}",
+   "clock": 1700241000723,
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"ok\":true,\"counts\":{\"wks_cccccccccccc\":1,\"wks_aaaaaaaaaaaa\":2,\"wks_bbbbbbbbbbbb\":0}}"
+   },
+   "envs": {
+    "monitor": [
+     "data: {\"type\":\"notification\",\"notification\":{\"id\":\"00000000-0000-4000-a000-000000000021\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"sessionId\":null,\"runId\":\"run-2\",\"jobId\":\"job-1\",\"kind\":\"scheduled_run_finished\",\"title\":\"Scheduled run stopped on a question\",\"body\":null,\"payload\":{\"status\":\"needs_input\"},\"createdAt\":1700241000723,\"readAt\":null}}\n\n",
+     "data: {\"type\":\"state\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"version\":80,\"totalUnread\":2,\"perSession\":{}}\n\n"
+    ]
+   },
+   "rows": {
+    "/claudius-golden/a": {
+     "len": 14,
+     "changed": [
+      [
+       13,
+       [
+        [
+         "text",
+         "00000000-0000-4000-a000-000000000021"
+        ],
+        [
+         "null",
+         null
+        ],
+        [
+         "text",
+         "run-2"
+        ],
+        [
+         "text",
+         "job-1"
+        ],
+        [
+         "text",
+         "scheduled_run_finished"
+        ],
+        [
+         "text",
+         "Scheduled run stopped on a question"
+        ],
+        [
+         "null",
+         null
+        ],
+        [
+         "text",
+         "{\"status\":\"needs_input\"}"
+        ],
+        [
+         "null",
+         null
+        ],
+        [
+         "integer",
+         "1700241000723"
+        ],
+        [
+         "null",
+         null
+        ]
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/notifications/dev-emit",
+   "body": "{\"cwd\":\"/claudius-golden/a\",\"runId\":\"run-3\",\"jobId\":\"job-1\",\"sessionId\":\"s-run\",\"event\":{\"type\":\"error\",\"message\":\"run boom\"}}",
+   "clock": 1700242000726,
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"ok\":true,\"counts\":{\"wks_cccccccccccc\":1,\"wks_aaaaaaaaaaaa\":3,\"wks_bbbbbbbbbbbb\":0}}"
+   },
+   "envs": {
+    "monitor": [
+     "data: {\"type\":\"notification\",\"notification\":{\"id\":\"00000000-0000-4000-a000-000000000022\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"sessionId\":null,\"runId\":\"run-3\",\"jobId\":\"job-1\",\"kind\":\"scheduled_run_finished\",\"title\":\"Scheduled run errored\",\"body\":\"run boom\",\"payload\":null,\"createdAt\":1700242000726,\"readAt\":null}}\n\n",
+     "data: {\"type\":\"state\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"version\":82,\"totalUnread\":3,\"perSession\":{}}\n\n"
+    ]
+   },
+   "rows": {
+    "/claudius-golden/a": {
+     "len": 15,
+     "changed": [
+      [
+       14,
+       [
+        [
+         "text",
+         "00000000-0000-4000-a000-000000000022"
+        ],
+        [
+         "null",
+         null
+        ],
+        [
+         "text",
+         "run-3"
+        ],
+        [
+         "text",
+         "job-1"
+        ],
+        [
+         "text",
+         "scheduled_run_finished"
+        ],
+        [
+         "text",
+         "Scheduled run errored"
+        ],
+        [
+         "text",
+         "run boom"
+        ],
+        [
+         "null",
+         null
+        ],
+        [
+         "null",
+         null
+        ],
+        [
+         "integer",
+         "1700242000726"
+        ],
+        [
+         "null",
+         null
+        ]
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/notifications/dev-emit",
+   "body": "{\"cwd\":\"/claudius-golden/a\",\"runId\":7,\"jobId\":true,\"event\":{\"type\":\"run_finished\",\"status\":\"error\"}}",
+   "clock": 1700243000729,
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"ok\":true,\"counts\":{\"wks_cccccccccccc\":1,\"wks_aaaaaaaaaaaa\":4,\"wks_bbbbbbbbbbbb\":0}}"
+   },
+   "envs": {
+    "monitor": [
+     "data: {\"type\":\"notification\",\"notification\":{\"id\":\"00000000-0000-4000-a000-000000000023\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"sessionId\":null,\"runId\":\"7\",\"jobId\":\"true\",\"kind\":\"scheduled_run_finished\",\"title\":\"Scheduled run error\",\"body\":null,\"payload\":{\"status\":\"error\"},\"createdAt\":1700243000729,\"readAt\":null}}\n\n",
+     "data: {\"type\":\"state\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"version\":84,\"totalUnread\":4,\"perSession\":{}}\n\n"
+    ]
+   },
+   "rows": {
+    "/claudius-golden/a": {
+     "len": 16,
+     "changed": [
+      [
+       15,
+       [
+        [
+         "text",
+         "00000000-0000-4000-a000-000000000023"
+        ],
+        [
+         "null",
+         null
+        ],
+        [
+         "text",
+         "7"
+        ],
+        [
+         "text",
+         "true"
+        ],
+        [
+         "text",
+         "scheduled_run_finished"
+        ],
+        [
+         "text",
+         "Scheduled run error"
+        ],
+        [
+         "null",
+         null
+        ],
+        [
+         "text",
+         "{\"status\":\"error\"}"
+        ],
+        [
+         "null",
+         null
+        ],
+        [
+         "integer",
+         "1700243000729"
+        ],
+        [
+         "null",
+         null
+        ]
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/notifications/dev-emit",
+   "body": "{\"cwd\":\"/claudius-golden/a\",\"runId\":\"\",\"jobId\":\"job-1\",\"sessionId\":\"s-1\",\"event\":{\"type\":\"error\",\"message\":\"session boom\"}}",
+   "clock": 1700244000732,
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"ok\":true,\"counts\":{\"wks_cccccccccccc\":1,\"wks_aaaaaaaaaaaa\":4,\"wks_bbbbbbbbbbbb\":0}}"
+   },
+   "envs": {
+    "monitor": [
+     "data: {\"type\":\"state\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"version\":86,\"totalUnread\":4,\"perSession\":{}}\n\n"
+    ]
+   }
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/notifications/dev-emit",
+   "body": "{\"cwd\":\"/claudius-golden/a\",\"runId\":\"run-4\",\"event\":{\"type\":\"run_finished\",\"status\":\"success\"}}",
+   "clock": 1700245000735,
+   "got": {
+    "status": 400,
+    "type": "application/json",
+    "body": "{\"error\":\"cwd, sessionId, event required\"}"
+   }
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/notifications/dev-emit",
+   "body": "{\"cwd\":\"/claudius-golden/a\",\"jobId\":\"job-1\",\"event\":{\"type\":\"run_finished\",\"status\":\"success\"}}",
+   "clock": 1700246000738,
+   "got": {
+    "status": 400,
+    "type": "application/json",
+    "body": "{\"error\":\"cwd, sessionId, event required\"}"
+   }
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/notifications/dev-emit",
+   "body": "{\"cwd\":\"/claudius-golden/a\",\"runId\":\"run-5\",\"jobId\":\"job-1\"}",
+   "clock": 1700247000741,
+   "got": {
+    "status": 400,
+    "type": "application/json",
+    "body": "{\"error\":\"cwd, sessionId, event required\"}"
+   }
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/notifications/dev-emit",
+   "body": "{\"runId\":\"run-6\",\"jobId\":\"job-1\",\"event\":{\"type\":\"run_finished\",\"status\":\"success\"}}",
+   "clock": 1700248000744,
+   "got": {
+    "status": 400,
+    "type": "application/json",
+    "body": "{\"error\":\"cwd, sessionId, event required\"}"
+   }
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/notifications/dev-emit",
+   "body": "{\"cwd\":\"/claudius-golden/zzz\",\"runId\":\"run-7\",\"jobId\":\"job-1\",\"event\":{\"type\":\"run_finished\",\"status\":\"success\"}}",
+   "clock": 1700249000747,
+   "got": {
+    "status": 400,
+    "type": "application/json",
+    "body": "{\"error\":\"unknown cwd\"}"
+   }
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/notifications?workspace=wks_aaaaaaaaaaaa&limit=6",
+   "clock": 1700250000750,
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"items\":[{\"id\":\"00000000-0000-4000-a000-000000000023\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"sessionId\":null,\"runId\":\"7\",\"jobId\":\"true\",\"kind\":\"scheduled_run_finished\",\"title\":\"Scheduled run error\",\"body\":null,\"payload\":{\"status\":\"error\"},\"createdAt\":1700243000729,\"readAt\":null},{\"id\":\"00000000-0000-4000-a000-000000000022\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"sessionId\":null,\"runId\":\"run-3\",\"jobId\":\"job-1\",\"kind\":\"scheduled_run_finished\",\"title\":\"Scheduled run errored\",\"body\":\"run boom\",\"payload\":null,\"createdAt\":1700242000726,\"readAt\":null},{\"id\":\"00000000-0000-4000-a000-000000000021\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"sessionId\":null,\"runId\":\"run-2\",\"jobId\":\"job-1\",\"kind\":\"scheduled_run_finished\",\"title\":\"Scheduled run stopped on a question\",\"body\":null,\"payload\":{\"status\":\"needs_input\"},\"createdAt\":1700241000723,\"readAt\":null},{\"id\":\"00000000-0000-4000-a000-000000000020\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"sessionId\":null,\"runId\":\"run-1\",\"jobId\":\"job-1\",\"kind\":\"scheduled_run_finished\",\"title\":\"Scheduled run finished\",\"body\":\"nightly ok\",\"payload\":{\"status\":\"success\",\"costUsd\":0.25},\"createdAt\":1700240000720,\"readAt\":null},{\"id\":\"00000000-0000-4000-a000-000000000018\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"sessionId\":\"s-1\",\"runId\":null,\"jobId\":null,\"kind\":\"permission_request\",\"title\":\"Claude needs permission\",\"body\":\"Run ls\",\"payload\":{\"toolName\":\"Bash\",\"toolUseId\":\"tu-req-14\"},\"createdAt\":1700208000624,\"readAt\":1700214000642},{\"id\":\"00000000-0000-4000-a000-000000000012\",\"workspaceId\":\"wks_aaaaaaaaaaaa\",\"sessionId\":\"s-5\",\"runId\":null,\"jobId\":null,\"kind\":\"permission_request\",\"title\":\"Claude needs permission\",\"body\":\"Run ls\",\"payload\":{\"toolName\":\"Bash\",\"toolUseId\":\"tu-req-10\"},\"createdAt\":1700065000195,\"readAt\":1700164000492}]}"
+   }
+  },
+  {
    "op": "ping",
    "stream": "monitor",
    "envs": {
@@ -5671,7 +6055,7 @@
    "path": "/api/notifications/dev-emit",
    "body": "{\"cwd\":\"/claudius-golden/a\",\"sessionId\":\"s-1\",\"event\":{\"type\":\"permission_request\",\"requestId\":\"req-16\",\"toolName\":\"Bash\",\"toolUseId\":\"tu-req-16\",\"title\":\"Run ls\"}}",
    "prod": true,
-   "clock": 1700240000720,
+   "clock": 1700251000753,
    "got": {
     "status": 404,
     "type": "application/json",
@@ -5684,7 +6068,7 @@
    "path": "/api/notifications/dev-emit",
    "body": "null",
    "prod": true,
-   "clock": 1700241000723,
+   "clock": 1700252000756,
    "got": {
     "status": 404,
     "type": "application/json",

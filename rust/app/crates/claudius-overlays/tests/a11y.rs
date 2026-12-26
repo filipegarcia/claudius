@@ -712,6 +712,11 @@ fn an_overflowing_text_only_frame_takes_tab_and_scrolls_with_down() {
     ui.press("tab"); // Close
     ui.press("tab"); // Body
     ui.press("down");
+    // Past the keyboard scroll's motion (U22k2d1m13).
+    ui.cx
+        .executor()
+        .advance_clock(claudius_a11y::scroller::GLIDE);
+    ui.settle();
     assert_eq!(top(&mut ui), start - px(40.));
     ui.host.update(&mut ui.cx, |h, cx| {
         h.text_height = Some(24.);

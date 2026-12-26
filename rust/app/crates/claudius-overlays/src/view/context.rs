@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_gpui_theme::{ThemeName, fonts};
+use claudius_theme::Rgba;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, EventEmitter, FocusHandle, FontWeight, HighlightStyle,
@@ -75,6 +76,13 @@ pub fn banner_spans(runs: &[BannerRun]) -> BannerSpans {
         highlights,
         families,
     }
+}
+
+/// The exceeded banner's text, `text-red-100 light-theme:text-red-800`
+/// (ContextOverlay.tsx:199, U12j1): the 800 step on the light themes, the
+/// palettes [`Colors::dark`] leaves out.
+pub fn exceeded_text(c: &Colors) -> Rgba {
+    step(if c.dark { "red-100" } else { "red-800" })
 }
 
 pub struct ContextOverlayView {
@@ -240,7 +248,7 @@ impl ContextOverlayView {
                 .py(px(8.))
                 .text_size(px(12.))
                 .line_height(px(16.))
-                .text_color(h(step("red-100")))
+                .text_color(h(exceeded_text(&self.colors)))
                 .children(
                     icon("AlertTriangle", 16., h(step("red-400")))
                         .map(|i| i.flex_none().mt(px(2.))),

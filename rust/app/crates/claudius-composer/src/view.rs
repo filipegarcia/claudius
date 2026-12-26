@@ -510,12 +510,15 @@ impl ComposerView {
         let placeholder = rules::placeholder(false, false);
         let editor = cx.new(|cx| {
             // `placeholder:text-[var(--muted)]/70` (PromptInput.tsx:2686,
-            // U43a2).
+            // U43a2). `onChange` runs for every `input` event, a
+            // composition's included (U22g1): the editor reports each
+            // preedit edit.
             TextareaState::new(window, cx)
                 .auto_grow(1, MAX_ROWS)
                 .submit_on_enter(true)
                 .placeholder(placeholder)
                 .placeholder_color(claudius_gpui_theme::placeholder_muted(70.))
+                .report_preedit(true)
         });
         let sudo = cx.new(|cx| {
             InputState::new(window, cx)
@@ -1662,11 +1665,29 @@ impl ComposerView {
         self.run(outs, window, cx);
     }
 
+    /// `onChange` (PromptInput.tsx:2539), for every edit the editor reports,
+    /// each edit of an IME preedit included.
     fn on_editor_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (value, caret, composing) = self.editor.update(cx, |s, cx| {
-            let composing = s.marked_text_range(window, cx).is_some();
-            (s.value(), s.cursor(), composing)
-        });
+        let s = self.editor.read(cx);
+        // `composingRef`: set from `compositionstart` to `compositionend`,
+        // and Chromium fires the `input` of a commit or a cancel before its
+        // `compositionend`, so the edit that ends a composition still counts
+        // as composing.
+        let composing = s.change_is_composing();
+        // `e.target.selectionStart`: in a preedit, the input method's own
+        // selection, whose start may sit before the preedit's end.
+        let caret = if composing {
+            s.selected_range().start
+        } else {
+            s.cursor()
+        };
+        let value = s.value();
+        // React fires `onChange` only for a value other than the one it last
+        // saw: a commit of the preedit as it stands, the usual commit, fires
+        // none (its `input` event does).
+        if composing && value.as_ref() == self.model.value() {
+            return;
+        }
         let outs = self.model.edited(&value, caret, composing);
         self.run(outs, window, cx);
     }
@@ -1704,6 +1725,11 @@ impl ComposerView {
             self.disabled = disabled;
             self.editor.update(cx, |s, cx| s.set_disabled(disabled, cx));
         }
+        // `spellCheck={spellcheckEnabled}` (PromptInput.tsx:2531): off, the
+        // underlines go at once.
+        let spellcheck = self.model.spellcheck_enabled();
+        self.editor
+            .update(cx, |s, cx| s.set_spellcheck(spellcheck, cx));
         let placeholder = rules::placeholder(self.view.ready, self.view.pending);
         if placeholder != self.placeholder {
             self.placeholder = placeholder;

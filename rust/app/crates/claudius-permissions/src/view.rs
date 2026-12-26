@@ -277,8 +277,8 @@ impl PermissionsScreen {
         for out in outs {
             let data = self.data.clone();
             match out {
-                Out::Rules { ticket } => {
-                    spawn!(data.rules(), |p, reply| p.rules_settled(ticket, reply))
+                Out::Rules { cwd, ticket } => {
+                    spawn!(data.rules(&cwd), |p, reply| p.rules_settled(ticket, reply))
                 }
                 Out::Save(save) => {
                     spawn!(data.save(&save), |p, reply| p.save_settled(&save, reply))

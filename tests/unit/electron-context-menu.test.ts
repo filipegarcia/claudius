@@ -23,6 +23,7 @@ vi.mock("electron", () => ({
 import {
   buildContextMenuTemplate,
   QUICK_ACTION_TEMPLATES,
+  registerContextMenu,
   toMarkdownQuote,
   WEB_SEARCH_ENGINES,
   type ContextMenuCallbacks,
@@ -328,5 +329,72 @@ describe("buildContextMenuTemplate", () => {
       const template = buildContextMenuTemplate(params, makeCallbacks());
       expect(template[template.length - 1].label).toBe("Inspect Element");
     }
+  });
+});
+
+// U18c4: a link reaches the OS only for http, https and mailto.
+describe("link menu scheme allowlist", () => {
+  test("http, https and mailto links offer Open + Copy", () => {
+    for (const linkURL of ["https://example.com/a", "http://example.com", "mailto:a@b.test", "HTTPS://EXAMPLE.COM"]) {
+      const cb = makeCallbacks();
+      const template = buildContextMenuTemplate(makeParams({ linkURL }), cb);
+      const open = findItem(template, "Open Link in Browser");
+      expect(open, linkURL).toBeDefined();
+      (open?.click as () => void)();
+      expect(cb.openExternal).toHaveBeenCalledWith(linkURL);
+      expect(findItem(template, "Copy Link Address"), linkURL).toBeDefined();
+    }
+  });
+
+  test("file, javascript, data and custom-scheme links keep only Copy Link Address", () => {
+    for (const linkURL of [
+      "file:///etc/passwd",
+      "javascript:alert(1)",
+      "  javascript:alert(1)",
+      "data:text/html,<b>x</b>",
+      "smb://evil.example/share",
+      "vscode://file/tmp/a.ts:3",
+      "claudius://session/abc",
+      "not a url",
+    ]) {
+      const cb = makeCallbacks();
+      const template = buildContextMenuTemplate(makeParams({ linkURL }), cb);
+      expect(findItem(template, "Open Link in Browser"), linkURL).toBeUndefined();
+      const copy = findItem(template, "Copy Link Address");
+      expect(copy, linkURL).toBeDefined();
+      (copy?.click as () => void)();
+      expect(cb.copyText).toHaveBeenCalledWith(linkURL);
+      // Nothing in the menu reaches the opener.
+      for (const it of template) if (typeof it.click === "function") (it.click as () => void)();
+      expect(cb.openExternal, linkURL).not.toHaveBeenCalled();
+    }
+  });
+
+  test("registerContextMenu wires the real opener behind the same allowlist", async () => {
+    const electron = (await import("electron")) as unknown as {
+      Menu: { buildFromTemplate: ReturnType<typeof vi.fn> };
+      shell: { openExternal: ReturnType<typeof vi.fn> };
+      clipboard: { writeText: ReturnType<typeof vi.fn> };
+    };
+    electron.Menu.buildFromTemplate.mockReturnValue({ popup: vi.fn() });
+    electron.shell.openExternal.mockResolvedValue(undefined);
+    const listeners = new Map<string, (event: unknown, params: ContextMenuParamsLike) => void>();
+    const win = { webContents: { on: (ev: string, fn: (event: unknown, params: ContextMenuParamsLike) => void) => listeners.set(ev, fn) } };
+    registerContextMenu(win as never);
+    const rightClick = (linkURL: string) => {
+      listeners.get("context-menu")?.({}, makeParams({ linkURL }));
+      return electron.Menu.buildFromTemplate.mock.calls.at(-1)?.[0] as ReturnType<typeof buildContextMenuTemplate>;
+    };
+
+    const safe = rightClick("https://example.com/docs");
+    (findItem(safe, "Open Link in Browser")?.click as () => void)();
+    expect(electron.shell.openExternal).toHaveBeenCalledWith("https://example.com/docs");
+
+    electron.shell.openExternal.mockClear();
+    const unsafe = rightClick("file:///Applications/Calculator.app");
+    expect(findItem(unsafe, "Open Link in Browser")).toBeUndefined();
+    (findItem(unsafe, "Copy Link Address")?.click as () => void)();
+    expect(electron.clipboard.writeText).toHaveBeenCalledWith("file:///Applications/Calculator.app");
+    expect(electron.shell.openExternal).not.toHaveBeenCalled();
   });
 });

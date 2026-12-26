@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -24,6 +24,7 @@ import { BinaryFilePlaceholder, saveButtonTitle } from "@/components/files/Binar
 import { useWorkspaces } from "@/lib/client/useWorkspaces";
 import { isLetterKey } from "@/lib/client/key-match";
 import { parseLineParam } from "@/lib/client/file-paths";
+import { routeWorkspace } from "@/lib/shared/route-params";
 
 type FileContent = {
   /** Server-resolved root id (`primary` or `extra:<n>`). */
@@ -61,10 +62,14 @@ function rootParam(root: string): string {
 }
 
 export default function FilesPage() {
-  const { items, activeId } = useWorkspaces();
-  const active = items.find((w) => w.id === activeId);
+  const { items } = useWorkspaces();
   const router = useRouter();
   const pathname = usePathname();
+  // The route's workspace, never the store's `activeId` (rust/TODO.md
+  // U21p6b11): once another client deletes it the page reads and writes
+  // nothing ("No active workspace.") instead of acting on whichever
+  // workspace is active then.
+  const active = routeWorkspace(items, pathname);
   const searchParams = useSearchParams();
   const [open, setOpen] = useState<FileContent | null>(null);
   const [draft, setDraft] = useState<string>("");
@@ -101,13 +106,32 @@ export default function FilesPage() {
   // pattern so the setState happens in render (not inside the fetch effect),
   // satisfying react-hooks/set-state-in-effect. The follow-up fetch then
   // refills the slot for the new workspace.
+  //
+  // The open file, its draft and the linked folder / line were read from the
+  // workspace the page leaves, so they go too: Save, Delete and Rename can't
+  // send them anywhere else (U21p6b11). So does `busy`: an answer still out
+  // for that workspace is dropped when it lands (`liveWsId`).
   const [lastWsId, setLastWsId] = useState<string | null>(wsId);
   if (lastWsId !== wsId) {
     setLastWsId(wsId);
     setRoots(null);
+    setOpen(null);
+    setDraft("");
+    setDirty(false);
+    setLinkedDir(null);
+    setLinkedLine(null);
+    setBusy(null);
   }
+  // The workspace the page is on now, for the handlers' answers: one that
+  // lands after `wsId` moved belongs to the workspace the page left and
+  // changes nothing. A layout effect, so it moves in the commit that reset
+  // the state above.
+  const liveWsId = useRef(wsId);
+  useLayoutEffect(() => {
+    liveWsId.current = wsId;
+  }, [wsId]);
 
-  // Fetch the root list whenever the active workspace changes. Plain effect
+  // Fetch the root list whenever the workspace changes. Plain effect
   // (no React.cache / SWR) — this is a small response and only fires on
   // workspace switch / mount.
   useEffect(() => {
@@ -148,6 +172,8 @@ export default function FilesPage() {
         // `extra:<n>` selector (root removed since the sidebar last
         // refreshed) won't smuggle the wrong base into our open-file ref.
         const d = (await res.json()) as FileContent & { rootId?: string; entries?: unknown };
+        // The workspace moved while the read was out (U21p6b11).
+        if (liveWsId.current !== wsId) return;
         if (typeof d.content !== "string" && Array.isArray(d.entries)) {
           // CC 2.1.332 — the path is a folder (a chat link like `[lib](src/lib/)`):
           // reveal it in the tree; there's nothing to open in the editor.
@@ -182,7 +208,7 @@ export default function FilesPage() {
           scroll: false,
         });
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        if (liveWsId.current === wsId) setError(err instanceof Error ? err.message : String(err));
       }
     },
     [wsId, router, pathname],
@@ -239,6 +265,7 @@ export default function FilesPage() {
         `/api/workspaces/${wsId}/files?path=${encodeURIComponent(open.relPath)}${rootParam(open.root)}`,
         { method: "PUT", body: draft },
       );
+      if (liveWsId.current !== wsId) return;
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(j.error ?? `HTTP ${res.status}`);
@@ -246,7 +273,7 @@ export default function FilesPage() {
       setDirty(false);
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (liveWsId.current === wsId) setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(null);
     }
@@ -262,6 +289,7 @@ export default function FilesPage() {
         `/api/workspaces/${wsId}/files?path=${encodeURIComponent(open.relPath)}${rootParam(open.root)}`,
         { method: "DELETE" },
       );
+      if (liveWsId.current !== wsId) return;
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(j.error ?? `HTTP ${res.status}`);
@@ -271,7 +299,7 @@ export default function FilesPage() {
       setDirty(false);
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (liveWsId.current === wsId) setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(null);
     }
@@ -290,6 +318,7 @@ export default function FilesPage() {
         `/api/workspaces/${wsId}/files?path=${encodeURIComponent(open.relPath)}&newPath=${encodeURIComponent(next)}${rootParam(open.root)}`,
         { method: "PATCH" },
       );
+      if (liveWsId.current !== wsId) return;
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(j.error ?? `HTTP ${res.status}`);
@@ -299,7 +328,7 @@ export default function FilesPage() {
       router.replace(`${pathname}?path=${encodeURIComponent(next)}${rootQ}`, { scroll: false });
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (liveWsId.current === wsId) setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(null);
     }
@@ -326,6 +355,7 @@ export default function FilesPage() {
         `/api/workspaces/${wsId}/files?path=${encodeURIComponent(next)}&kind=${kind}${rootParam(targetRoot)}`,
         { method: "POST" },
       );
+      if (liveWsId.current !== wsId) return;
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(j.error ?? `HTTP ${res.status}`);
@@ -339,7 +369,7 @@ export default function FilesPage() {
         );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (liveWsId.current === wsId) setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(null);
     }

@@ -325,7 +325,7 @@ impl WorkspaceScreen {
     /// The window loaded a new document (U21p6b4), whichever workspace it
     /// keeps: the TS's hard navigations that don't select another one (a
     /// scheduled-run notification's `location.assign`,
-    /// NotificationsProvider.tsx:188-189; a community toast's
+    /// notification-jump.ts:73; a community toast's
     /// `location.href = "/community"`, use-community-notifications.ts:559,
     /// :695; the chat's "Open anyway", use-session.ts:5650; the long-context
     /// panel's Restart, LongContextCreditsPanel.tsx:64). None of the old

@@ -343,7 +343,12 @@ impl SkillsScreen {
             }
             Some((generation, draft)) => {
                 if inputs.editor.as_ref().map(|(g, _)| *g) != Some(generation) {
-                    let e = cx.new(|cx| TextareaState::new(window, cx).default_value(draft));
+                    // `spellCheck={false}` (skills/page.tsx:462).
+                    let e = cx.new(|cx| {
+                        TextareaState::new(window, cx)
+                            .default_value(draft)
+                            .spellcheck(false)
+                    });
                     let sub = cx.subscribe(&e, |this: &mut Self, input, ev: &InputEvent, cx| {
                         if let InputEvent::Change = ev {
                             let text = input.read(cx).value().to_string();

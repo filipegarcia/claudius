@@ -2868,16 +2868,6 @@
     },
     {
      "op": "post",
-     "body": "{\"action\":\"complete\",\"flowId\":\"$FLOW0\",\"code\":\"c\",\"label\":\"\"}",
-     "got": {
-      "status": 400,
-      "type": "application/json",
-      "body": "{\"error\":\"flowId, code, label required\"}"
-     },
-     "pending": 1
-    },
-    {
-     "op": "post",
      "body": "{\"action\":\"complete\",\"flowId\":0,\"code\":\"c\",\"label\":\"L\"}",
      "got": {
       "status": 400,
@@ -2905,6 +2895,242 @@
       "body": "{\"error\":\"flowId, code, label required\"}"
      },
      "pending": 1
+    }
+   ]
+  },
+  {
+   "name": "complete with a missing label, then an empty one",
+   "env": {
+    "CLAUDIUS_ACCOUNTS_DIR": "$W/acc"
+   },
+   "files": {},
+   "start": {},
+   "steps": [
+    {
+     "op": "post",
+     "body": "{\"action\":\"start\"}",
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"flowId\":\"oauth_4f5a65707b86919c\",\"authUrl\":\"https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=user%3Ainference&code_challenge=_2T_t9d__ua9N76gyUFhqZavoJAKfB2tvj-EjZIBSv4&code_challenge_method=S256&state=KjVAS1ZhbHeCjZijrrnEz9rl8PsGERwn\",\"state\":\"KjVAS1ZhbHeCjZijrrnEz9rl8PsGERwn\"}"
+     },
+     "rng": [
+      32,
+      24,
+      8
+     ],
+     "pending": 1
+    },
+    {
+     "op": "post",
+     "body": "{\"action\":\"complete\",\"flowId\":\"$FLOW0\",\"code\":\"c#$STATE0\"}",
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"flowId, code, label required\"}"
+     },
+     "pending": 1
+    },
+    {
+     "op": "post",
+     "body": "{\"action\":\"complete\",\"flowId\":\"$FLOW0\",\"code\":\"c#$STATE0\",\"label\":\"\"}",
+     "responses": [
+      {
+       "wire": "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 359\r\nconnection: close\r\n\r\n{\"token_type\":\"Bearer\",\"access_token\":\"sk-ant-oat01-FAKE-oauth-0001\",\"refresh_token\":\"sk-ant-ort01-FAKE-refresh-0002\",\"expires_in\":31536000,\"scope\":\"user:inference\",\"account\":{\"uuid\":\"11111111-2222-4333-8444-555555555555\",\"email_address\":\"fake.user@example.com\"},\"organization\":{\"uuid\":\"99999999-8888-4777-8666-555555555555\",\"organization_type\":\"claude_max\"}}"
+      }
+     ],
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"state\":{\"profiles\":[{\"id\":\"acc_747f8a95a0abb6c1\",\"label\":\"Claude (fake.user@example.com)\",\"kind\":\"oauth-token\",\"secretPreview\":\"…0001\",\"createdAt\":\"2026-09-21T14:13:20.123Z\"}],\"activeProfileId\":\"acc_747f8a95a0abb6c1\",\"autoRotateOnRateLimit\":false},\"emailAddress\":\"fake.user@example.com\"}"
+     },
+     "fetches": [
+      {
+       "url": "https://platform.claude.com/v1/oauth/token",
+       "method": "POST",
+       "headers": [
+        [
+         "Content-Type",
+         "application/json"
+        ]
+       ],
+       "body": "{\"grant_type\":\"authorization_code\",\"code\":\"c\",\"redirect_uri\":\"https://platform.claude.com/oauth/code/callback\",\"client_id\":\"9d1c250a-e61b-44d9-88ed-5944d1962f5e\",\"code_verifier\":\"BRAbJjE8R1JdaHN-iZSfqrXAy9bh7PcCDRgjLjlET1o\",\"state\":\"KjVAS1ZhbHeCjZijrrnEz9rl8PsGERwn\",\"expires_in\":31536000}",
+       "res": {
+        "status": 200,
+        "statusText": "OK",
+        "hex": "7b22746f6b656e5f74797065223a22426561726572222c226163636573735f746f6b656e223a22736b2d616e742d6f617430312d46414b452d6f617574682d30303031222c22726566726573685f746f6b656e223a22736b2d616e742d6f727430312d46414b452d726566726573682d30303032222c22657870697265735f696e223a33313533363030302c2273636f7065223a22757365723a696e666572656e6365222c226163636f756e74223a7b2275756964223a2231313131313131312d323232322d343333332d383434342d353535353535353535353535222c22656d61696c5f61646472657373223a2266616b652e75736572406578616d706c652e636f6d227d2c226f7267616e697a6174696f6e223a7b2275756964223a2239393939393939392d383838382d343737372d383636362d353535353535353535353535222c226f7267616e697a6174696f6e5f74797065223a22636c617564655f6d6178227d7d"
+       }
+      }
+     ],
+     "wire": [
+      {
+       "method": "POST",
+       "path": "/platform.claude.com/v1/oauth/token",
+       "headers": [
+        [
+         "host",
+         "127.0.0.1:$PORT"
+        ],
+        [
+         "connection",
+         "keep-alive"
+        ],
+        [
+         "Content-Type",
+         "application/json"
+        ],
+        [
+         "accept",
+         "*/*"
+        ],
+        [
+         "accept-language",
+         "*"
+        ],
+        [
+         "sec-fetch-mode",
+         "cors"
+        ],
+        [
+         "user-agent",
+         "node"
+        ],
+        [
+         "accept-encoding",
+         "gzip, deflate"
+        ],
+        [
+         "content-length",
+         "289"
+        ]
+       ],
+       "body": "{\"grant_type\":\"authorization_code\",\"code\":\"c\",\"redirect_uri\":\"https://platform.claude.com/oauth/code/callback\",\"client_id\":\"9d1c250a-e61b-44d9-88ed-5944d1962f5e\",\"code_verifier\":\"BRAbJjE8R1JdaHN-iZSfqrXAy9bh7PcCDRgjLjlET1o\",\"state\":\"KjVAS1ZhbHeCjZijrrnEz9rl8PsGERwn\",\"expires_in\":31536000}"
+      }
+     ],
+     "rng": [
+      8,
+      6
+     ],
+     "pending": 0,
+     "tree": {
+      "acc": {
+       "t": "d",
+       "m": "755"
+      },
+      "acc/accounts.json": {
+       "t": "f",
+       "m": "600",
+       "x": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_747f8a95a0abb6c1\",\n      \"label\": \"Claude (fake.user@example.com)\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-oauth-0001\",\n      \"createdAt\": \"2026-09-21T14:13:20.123Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"fake.user@example.com\",\n      \"organizationUuid\": \"99999999-8888-4777-8666-555555555555\",\n      \"subscriptionType\": \"Claude Max\",\n      \"expiresAt\": 1821536000123\n    }\n  ],\n  \"activeProfileId\": \"acc_747f8a95a0abb6c1\",\n  \"autoRotateOnRateLimit\": false\n}"
+      }
+     }
+    },
+    {
+     "op": "post",
+     "body": "{\"action\":\"start\"}",
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"flowId\":\"oauth_08131e29343f4a55\",\"authUrl\":\"https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=user%3Ainference&code_challenge=j58NPjaR_TCVqCZ2M7Xy7UWtwdNFw4OdlD8Wj55KY_g&code_challenge_method=S256&state=4-75BA8aJTA7RlFcZ3J9iJOeqbS_ytXg\",\"state\":\"4-75BA8aJTA7RlFcZ3J9iJOeqbS_ytXg\"}"
+     },
+     "rng": [
+      32,
+      24,
+      8
+     ],
+     "pending": 1
+    },
+    {
+     "op": "post",
+     "body": "{\"action\":\"complete\",\"flowId\":\"$FLOW1\",\"code\":\"c#$STATE1\",\"label\":\"\"}",
+     "responses": [
+      {
+       "wire": "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 47\r\nconnection: close\r\n\r\n{\"access_token\":\"sk-ant-oat01-FAKE-oauth-0001\"}"
+      }
+     ],
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"state\":{\"profiles\":[{\"id\":\"acc_747f8a95a0abb6c1\",\"label\":\"Claude (fake.user@example.com)\",\"kind\":\"oauth-token\",\"secretPreview\":\"…0001\",\"createdAt\":\"2026-09-21T14:13:20.123Z\"},{\"id\":\"acc_2d38434e59646f7a\",\"label\":\"Claude\",\"kind\":\"oauth-token\",\"secretPreview\":\"…0001\",\"createdAt\":\"2026-09-21T14:13:20.123Z\"}],\"activeProfileId\":\"acc_747f8a95a0abb6c1\",\"autoRotateOnRateLimit\":false},\"emailAddress\":null}"
+     },
+     "fetches": [
+      {
+       "url": "https://platform.claude.com/v1/oauth/token",
+       "method": "POST",
+       "headers": [
+        [
+         "Content-Type",
+         "application/json"
+        ]
+       ],
+       "body": "{\"grant_type\":\"authorization_code\",\"code\":\"c\",\"redirect_uri\":\"https://platform.claude.com/oauth/code/callback\",\"client_id\":\"9d1c250a-e61b-44d9-88ed-5944d1962f5e\",\"code_verifier\":\"vsnU3-r1AAsWISw3Qk1YY255hI-apbC7xtHc5_L9CBM\",\"state\":\"4-75BA8aJTA7RlFcZ3J9iJOeqbS_ytXg\",\"expires_in\":31536000}",
+       "res": {
+        "status": 200,
+        "statusText": "OK",
+        "hex": "7b226163636573735f746f6b656e223a22736b2d616e742d6f617430312d46414b452d6f617574682d30303031227d"
+       }
+      }
+     ],
+     "wire": [
+      {
+       "method": "POST",
+       "path": "/platform.claude.com/v1/oauth/token",
+       "headers": [
+        [
+         "host",
+         "127.0.0.1:$PORT"
+        ],
+        [
+         "connection",
+         "keep-alive"
+        ],
+        [
+         "Content-Type",
+         "application/json"
+        ],
+        [
+         "accept",
+         "*/*"
+        ],
+        [
+         "accept-language",
+         "*"
+        ],
+        [
+         "sec-fetch-mode",
+         "cors"
+        ],
+        [
+         "user-agent",
+         "node"
+        ],
+        [
+         "accept-encoding",
+         "gzip, deflate"
+        ],
+        [
+         "content-length",
+         "289"
+        ]
+       ],
+       "body": "{\"grant_type\":\"authorization_code\",\"code\":\"c\",\"redirect_uri\":\"https://platform.claude.com/oauth/code/callback\",\"client_id\":\"9d1c250a-e61b-44d9-88ed-5944d1962f5e\",\"code_verifier\":\"vsnU3-r1AAsWISw3Qk1YY255hI-apbC7xtHc5_L9CBM\",\"state\":\"4-75BA8aJTA7RlFcZ3J9iJOeqbS_ytXg\",\"expires_in\":31536000}"
+      }
+     ],
+     "rng": [
+      8,
+      6
+     ],
+     "pending": 0,
+     "tree": {
+      "acc": {
+       "t": "d",
+       "m": "755"
+      },
+      "acc/accounts.json": {
+       "t": "f",
+       "m": "600",
+       "x": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_747f8a95a0abb6c1\",\n      \"label\": \"Claude (fake.user@example.com)\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-oauth-0001\",\n      \"createdAt\": \"2026-09-21T14:13:20.123Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"fake.user@example.com\",\n      \"organizationUuid\": \"99999999-8888-4777-8666-555555555555\",\n      \"subscriptionType\": \"Claude Max\",\n      \"expiresAt\": 1821536000123\n    },\n    {\n      \"id\": \"acc_2d38434e59646f7a\",\n      \"label\": \"Claude\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-oauth-0001\",\n      \"createdAt\": \"2026-09-21T14:13:20.123Z\"\n    }\n  ],\n  \"activeProfileId\": \"acc_747f8a95a0abb6c1\",\n  \"autoRotateOnRateLimit\": false\n}"
+      }
+     }
     }
    ]
   },
@@ -4185,80 +4411,12 @@
     {
      "op": "post",
      "body": "{\"action\":\"complete\",\"flowId\":\"$FLOW0\",\"code\":\"c#$STATE0\",\"label\":5}",
-     "responses": [
-      {
-       "wire": "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 359\r\nconnection: close\r\n\r\n{\"token_type\":\"Bearer\",\"access_token\":\"sk-ant-oat01-FAKE-oauth-0001\",\"refresh_token\":\"sk-ant-ort01-FAKE-refresh-0002\",\"expires_in\":31536000,\"scope\":\"user:inference\",\"account\":{\"uuid\":\"11111111-2222-4333-8444-555555555555\",\"email_address\":\"fake.user@example.com\"},\"organization\":{\"uuid\":\"99999999-8888-4777-8666-555555555555\",\"organization_type\":\"claude_max\"}}"
-      }
-     ],
      "got": {
       "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"body.label.trim is not a function\"}"
+      "body": "{\"error\":\"flowId, code, label required\"}"
      },
-     "fetches": [
-      {
-       "url": "https://platform.claude.com/v1/oauth/token",
-       "method": "POST",
-       "headers": [
-        [
-         "Content-Type",
-         "application/json"
-        ]
-       ],
-       "body": "{\"grant_type\":\"authorization_code\",\"code\":\"c\",\"redirect_uri\":\"https://platform.claude.com/oauth/code/callback\",\"client_id\":\"9d1c250a-e61b-44d9-88ed-5944d1962f5e\",\"code_verifier\":\"BRAbJjE8R1JdaHN-iZSfqrXAy9bh7PcCDRgjLjlET1o\",\"state\":\"KjVAS1ZhbHeCjZijrrnEz9rl8PsGERwn\",\"expires_in\":31536000}",
-       "res": {
-        "status": 200,
-        "statusText": "OK",
-        "hex": "7b22746f6b656e5f74797065223a22426561726572222c226163636573735f746f6b656e223a22736b2d616e742d6f617430312d46414b452d6f617574682d30303031222c22726566726573685f746f6b656e223a22736b2d616e742d6f727430312d46414b452d726566726573682d30303032222c22657870697265735f696e223a33313533363030302c2273636f7065223a22757365723a696e666572656e6365222c226163636f756e74223a7b2275756964223a2231313131313131312d323232322d343333332d383434342d353535353535353535353535222c22656d61696c5f61646472657373223a2266616b652e75736572406578616d706c652e636f6d227d2c226f7267616e697a6174696f6e223a7b2275756964223a2239393939393939392d383838382d343737372d383636362d353535353535353535353535222c226f7267616e697a6174696f6e5f74797065223a22636c617564655f6d6178227d7d"
-       }
-      }
-     ],
-     "wire": [
-      {
-       "method": "POST",
-       "path": "/platform.claude.com/v1/oauth/token",
-       "headers": [
-        [
-         "host",
-         "127.0.0.1:$PORT"
-        ],
-        [
-         "connection",
-         "keep-alive"
-        ],
-        [
-         "Content-Type",
-         "application/json"
-        ],
-        [
-         "accept",
-         "*/*"
-        ],
-        [
-         "accept-language",
-         "*"
-        ],
-        [
-         "sec-fetch-mode",
-         "cors"
-        ],
-        [
-         "user-agent",
-         "node"
-        ],
-        [
-         "accept-encoding",
-         "gzip, deflate"
-        ],
-        [
-         "content-length",
-         "289"
-        ]
-       ],
-       "body": "{\"grant_type\":\"authorization_code\",\"code\":\"c\",\"redirect_uri\":\"https://platform.claude.com/oauth/code/callback\",\"client_id\":\"9d1c250a-e61b-44d9-88ed-5944d1962f5e\",\"code_verifier\":\"BRAbJjE8R1JdaHN-iZSfqrXAy9bh7PcCDRgjLjlET1o\",\"state\":\"KjVAS1ZhbHeCjZijrrnEz9rl8PsGERwn\",\"expires_in\":31536000}"
-      }
-     ],
-     "pending": 0
+     "pending": 1
     },
     {
      "op": "post",
@@ -4273,85 +4431,17 @@
       24,
       8
      ],
-     "pending": 1
+     "pending": 2
     },
     {
      "op": "post",
      "body": "{\"action\":\"complete\",\"flowId\":\"$FLOW1\",\"code\":\"c#$STATE1\",\"label\":true}",
-     "responses": [
-      {
-       "wire": "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 359\r\nconnection: close\r\n\r\n{\"token_type\":\"Bearer\",\"access_token\":\"sk-ant-oat01-FAKE-oauth-0001\",\"refresh_token\":\"sk-ant-ort01-FAKE-refresh-0002\",\"expires_in\":31536000,\"scope\":\"user:inference\",\"account\":{\"uuid\":\"11111111-2222-4333-8444-555555555555\",\"email_address\":\"fake.user@example.com\"},\"organization\":{\"uuid\":\"99999999-8888-4777-8666-555555555555\",\"organization_type\":\"claude_max\"}}"
-      }
-     ],
      "got": {
       "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"body.label.trim is not a function\"}"
+      "body": "{\"error\":\"flowId, code, label required\"}"
      },
-     "fetches": [
-      {
-       "url": "https://platform.claude.com/v1/oauth/token",
-       "method": "POST",
-       "headers": [
-        [
-         "Content-Type",
-         "application/json"
-        ]
-       ],
-       "body": "{\"grant_type\":\"authorization_code\",\"code\":\"c\",\"redirect_uri\":\"https://platform.claude.com/oauth/code/callback\",\"client_id\":\"9d1c250a-e61b-44d9-88ed-5944d1962f5e\",\"code_verifier\":\"dH-KlaCrtsHM1-Lt-AMOGSQvOkVQW2ZxfIeSnaizvsk\",\"state\":\"maSvusXQ2-bx_AcSHSgzPklUX2p1gIuW\",\"expires_in\":31536000}",
-       "res": {
-        "status": 200,
-        "statusText": "OK",
-        "hex": "7b22746f6b656e5f74797065223a22426561726572222c226163636573735f746f6b656e223a22736b2d616e742d6f617430312d46414b452d6f617574682d30303031222c22726566726573685f746f6b656e223a22736b2d616e742d6f727430312d46414b452d726566726573682d30303032222c22657870697265735f696e223a33313533363030302c2273636f7065223a22757365723a696e666572656e6365222c226163636f756e74223a7b2275756964223a2231313131313131312d323232322d343333332d383434342d353535353535353535353535222c22656d61696c5f61646472657373223a2266616b652e75736572406578616d706c652e636f6d227d2c226f7267616e697a6174696f6e223a7b2275756964223a2239393939393939392d383838382d343737372d383636362d353535353535353535353535222c226f7267616e697a6174696f6e5f74797065223a22636c617564655f6d6178227d7d"
-       }
-      }
-     ],
-     "wire": [
-      {
-       "method": "POST",
-       "path": "/platform.claude.com/v1/oauth/token",
-       "headers": [
-        [
-         "host",
-         "127.0.0.1:$PORT"
-        ],
-        [
-         "connection",
-         "keep-alive"
-        ],
-        [
-         "Content-Type",
-         "application/json"
-        ],
-        [
-         "accept",
-         "*/*"
-        ],
-        [
-         "accept-language",
-         "*"
-        ],
-        [
-         "sec-fetch-mode",
-         "cors"
-        ],
-        [
-         "user-agent",
-         "node"
-        ],
-        [
-         "accept-encoding",
-         "gzip, deflate"
-        ],
-        [
-         "content-length",
-         "289"
-        ]
-       ],
-       "body": "{\"grant_type\":\"authorization_code\",\"code\":\"c\",\"redirect_uri\":\"https://platform.claude.com/oauth/code/callback\",\"client_id\":\"9d1c250a-e61b-44d9-88ed-5944d1962f5e\",\"code_verifier\":\"dH-KlaCrtsHM1-Lt-AMOGSQvOkVQW2ZxfIeSnaizvsk\",\"state\":\"maSvusXQ2-bx_AcSHSgzPklUX2p1gIuW\",\"expires_in\":31536000}"
-      }
-     ],
-     "pending": 0
+     "pending": 2
     },
     {
      "op": "post",
@@ -4366,85 +4456,17 @@
       24,
       8
      ],
-     "pending": 1
+     "pending": 3
     },
     {
      "op": "post",
      "body": "{\"action\":\"complete\",\"flowId\":\"$FLOW2\",\"code\":\"c#$STATE2\",\"label\":[\"a\"]}",
-     "responses": [
-      {
-       "wire": "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 359\r\nconnection: close\r\n\r\n{\"token_type\":\"Bearer\",\"access_token\":\"sk-ant-oat01-FAKE-oauth-0001\",\"refresh_token\":\"sk-ant-ort01-FAKE-refresh-0002\",\"expires_in\":31536000,\"scope\":\"user:inference\",\"account\":{\"uuid\":\"11111111-2222-4333-8444-555555555555\",\"email_address\":\"fake.user@example.com\"},\"organization\":{\"uuid\":\"99999999-8888-4777-8666-555555555555\",\"organization_type\":\"claude_max\"}}"
-      }
-     ],
      "got": {
       "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"body.label.trim is not a function\"}"
+      "body": "{\"error\":\"flowId, code, label required\"}"
      },
-     "fetches": [
-      {
-       "url": "https://platform.claude.com/v1/oauth/token",
-       "method": "POST",
-       "headers": [
-        [
-         "Content-Type",
-         "application/json"
-        ]
-       ],
-       "body": "{\"grant_type\":\"authorization_code\",\"code\":\"c\",\"redirect_uri\":\"https://platform.claude.com/oauth/code/callback\",\"client_id\":\"9d1c250a-e61b-44d9-88ed-5944d1962f5e\",\"code_verifier\":\"4-75BA8aJTA7RlFcZ3J9iJOeqbS_ytXg6_YBDBciLTg\",\"state\":\"CBMeKTQ_SlVga3aBjJeirbjDztnk7_oF\",\"expires_in\":31536000}",
-       "res": {
-        "status": 200,
-        "statusText": "OK",
-        "hex": "7b22746f6b656e5f74797065223a22426561726572222c226163636573735f746f6b656e223a22736b2d616e742d6f617430312d46414b452d6f617574682d30303031222c22726566726573685f746f6b656e223a22736b2d616e742d6f727430312d46414b452d726566726573682d30303032222c22657870697265735f696e223a33313533363030302c2273636f7065223a22757365723a696e666572656e6365222c226163636f756e74223a7b2275756964223a2231313131313131312d323232322d343333332d383434342d353535353535353535353535222c22656d61696c5f61646472657373223a2266616b652e75736572406578616d706c652e636f6d227d2c226f7267616e697a6174696f6e223a7b2275756964223a2239393939393939392d383838382d343737372d383636362d353535353535353535353535222c226f7267616e697a6174696f6e5f74797065223a22636c617564655f6d6178227d7d"
-       }
-      }
-     ],
-     "wire": [
-      {
-       "method": "POST",
-       "path": "/platform.claude.com/v1/oauth/token",
-       "headers": [
-        [
-         "host",
-         "127.0.0.1:$PORT"
-        ],
-        [
-         "connection",
-         "keep-alive"
-        ],
-        [
-         "Content-Type",
-         "application/json"
-        ],
-        [
-         "accept",
-         "*/*"
-        ],
-        [
-         "accept-language",
-         "*"
-        ],
-        [
-         "sec-fetch-mode",
-         "cors"
-        ],
-        [
-         "user-agent",
-         "node"
-        ],
-        [
-         "accept-encoding",
-         "gzip, deflate"
-        ],
-        [
-         "content-length",
-         "289"
-        ]
-       ],
-       "body": "{\"grant_type\":\"authorization_code\",\"code\":\"c\",\"redirect_uri\":\"https://platform.claude.com/oauth/code/callback\",\"client_id\":\"9d1c250a-e61b-44d9-88ed-5944d1962f5e\",\"code_verifier\":\"4-75BA8aJTA7RlFcZ3J9iJOeqbS_ytXg6_YBDBciLTg\",\"state\":\"CBMeKTQ_SlVga3aBjJeirbjDztnk7_oF\",\"expires_in\":31536000}"
-      }
-     ],
-     "pending": 0
+     "pending": 3
     },
     {
      "op": "post",
@@ -4459,85 +4481,17 @@
       24,
       8
      ],
-     "pending": 1
+     "pending": 4
     },
     {
      "op": "post",
      "body": "{\"action\":\"complete\",\"flowId\":\"$FLOW3\",\"code\":\"c#$STATE3\",\"label\":{\"a\":1}}",
-     "responses": [
-      {
-       "wire": "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 359\r\nconnection: close\r\n\r\n{\"token_type\":\"Bearer\",\"access_token\":\"sk-ant-oat01-FAKE-oauth-0001\",\"refresh_token\":\"sk-ant-ort01-FAKE-refresh-0002\",\"expires_in\":31536000,\"scope\":\"user:inference\",\"account\":{\"uuid\":\"11111111-2222-4333-8444-555555555555\",\"email_address\":\"fake.user@example.com\"},\"organization\":{\"uuid\":\"99999999-8888-4777-8666-555555555555\",\"organization_type\":\"claude_max\"}}"
-      }
-     ],
      "got": {
       "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"body.label.trim is not a function\"}"
+      "body": "{\"error\":\"flowId, code, label required\"}"
      },
-     "fetches": [
-      {
-       "url": "https://platform.claude.com/v1/oauth/token",
-       "method": "POST",
-       "headers": [
-        [
-         "Content-Type",
-         "application/json"
-        ]
-       ],
-       "body": "{\"grant_type\":\"authorization_code\",\"code\":\"c\",\"redirect_uri\":\"https://platform.claude.com/oauth/code/callback\",\"client_id\":\"9d1c250a-e61b-44d9-88ed-5944d1962f5e\",\"code_verifier\":\"Ul1oc36JlJ-qtcDL1uHs9wINGCMuOURPWmVwe4aRnKc\",\"state\":\"d4KNmKOuucTP2uXw-wYRHCcyPUhTXml0\",\"expires_in\":31536000}",
-       "res": {
-        "status": 200,
-        "statusText": "OK",
-        "hex": "7b22746f6b656e5f74797065223a22426561726572222c226163636573735f746f6b656e223a22736b2d616e742d6f617430312d46414b452d6f617574682d30303031222c22726566726573685f746f6b656e223a22736b2d616e742d6f727430312d46414b452d726566726573682d30303032222c22657870697265735f696e223a33313533363030302c2273636f7065223a22757365723a696e666572656e6365222c226163636f756e74223a7b2275756964223a2231313131313131312d323232322d343333332d383434342d353535353535353535353535222c22656d61696c5f61646472657373223a2266616b652e75736572406578616d706c652e636f6d227d2c226f7267616e697a6174696f6e223a7b2275756964223a2239393939393939392d383838382d343737372d383636362d353535353535353535353535222c226f7267616e697a6174696f6e5f74797065223a22636c617564655f6d6178227d7d"
-       }
-      }
-     ],
-     "wire": [
-      {
-       "method": "POST",
-       "path": "/platform.claude.com/v1/oauth/token",
-       "headers": [
-        [
-         "host",
-         "127.0.0.1:$PORT"
-        ],
-        [
-         "connection",
-         "keep-alive"
-        ],
-        [
-         "Content-Type",
-         "application/json"
-        ],
-        [
-         "accept",
-         "*/*"
-        ],
-        [
-         "accept-language",
-         "*"
-        ],
-        [
-         "sec-fetch-mode",
-         "cors"
-        ],
-        [
-         "user-agent",
-         "node"
-        ],
-        [
-         "accept-encoding",
-         "gzip, deflate"
-        ],
-        [
-         "content-length",
-         "289"
-        ]
-       ],
-       "body": "{\"grant_type\":\"authorization_code\",\"code\":\"c\",\"redirect_uri\":\"https://platform.claude.com/oauth/code/callback\",\"client_id\":\"9d1c250a-e61b-44d9-88ed-5944d1962f5e\",\"code_verifier\":\"Ul1oc36JlJ-qtcDL1uHs9wINGCMuOURPWmVwe4aRnKc\",\"state\":\"d4KNmKOuucTP2uXw-wYRHCcyPUhTXml0\",\"expires_in\":31536000}"
-      }
-     ],
-     "pending": 0
+     "pending": 4
     },
     {
      "op": "post",
@@ -4552,7 +4506,7 @@
       24,
       8
      ],
-     "pending": 1
+     "pending": 5
     },
     {
      "op": "post",
@@ -4628,7 +4582,7 @@
        "body": "{\"grant_type\":\"authorization_code\",\"code\":\"c\",\"redirect_uri\":\"https://platform.claude.com/oauth/code/callback\",\"client_id\":\"9d1c250a-e61b-44d9-88ed-5944d1962f5e\",\"code_verifier\":\"wczX4u34Aw4ZJC86RVBbZnF8h5KdqLO-ydTf6vUACxY\",\"state\":\"5vH8BxIdKDM-SVRfanWAi5ahrLfCzdjj\",\"expires_in\":31536000}"
       }
      ],
-     "pending": 0
+     "pending": 4
     }
    ]
   },

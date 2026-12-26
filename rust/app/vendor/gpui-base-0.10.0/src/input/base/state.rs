@@ -484,6 +484,14 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) ime_marked_range: Option<CursorSelection>,
     /// Text before an unannounced IME composition, until the next change.
     ime_original_text: Option<Rope>,
+    /// Claudius U22g1: whether each preedit edit emits `InputEvent::Change`
+    /// ([`Self::report_preedit`]).
+    report_preedit: bool,
+    /// Claudius U22g1: the edit about to emit `Change` belongs to an IME
+    /// composition; [`Self::emit_change`] moves it to `composing_change`.
+    composition_edit: bool,
+    /// Claudius U22g1: [`Self::change_is_composing`].
+    composing_change: bool,
     pub(super) last_layout: Option<LastLayout>,
     /// Fresh caret geometry stashed during prepaint for caret-anchored popups.
     ///
@@ -587,6 +595,8 @@ pub struct InputBaseState<M: InputModeKind> {
     >,
     pending_context_menu: Option<(Point<Pixels>, usize)>,
     context_menu_offset: Option<usize>,
+    /// Claudius U18c1b: the `spellcheck` attribute and the misspelt words.
+    pub(super) spelling: super::spelling::Spelling,
 
     /// Whether the context menu that shows on right-click is enabled.
     ///
@@ -1070,6 +1080,9 @@ impl<M: InputModeKind> InputBaseState<M> {
             selected_word_range: None,
             ime_marked_range: None,
             ime_original_text: None,
+            report_preedit: false,
+            composition_edit: false,
+            composing_change: false,
             input_bounds: Bounds::default(),
             selecting: false,
             touch_selection: Default::default(),
@@ -1124,6 +1137,8 @@ impl<M: InputModeKind> InputBaseState<M> {
             context_menu_handler: None,
             pending_context_menu: None,
             context_menu_offset: None,
+            // Claudius U18c1b: spellchecked, nothing marked yet.
+            spelling: Default::default(),
             enable_context_menu: true,
             completion_inserting: false,
             overlay_action_handler: None,
@@ -1818,8 +1833,33 @@ impl<M: InputModeKind> InputBaseState<M> {
         &self.text
     }
 
+    /// Claudius U22g1: emit `InputEvent::Change` (and its
+    /// [`InputEditsEvent`]) for every edit of an IME preedit, as a browser
+    /// fires `input` for each `insertCompositionText`, so a subscriber sees
+    /// the text while it is composed. Off by default: an input then reports a
+    /// composition once, when it is committed (or unmarked with its text
+    /// changed). A preedit edit that leaves the text as it was reports
+    /// nothing, and neither does the unmark that ends a reported composition,
+    /// as its text was reported already.
+    pub fn report_preedit(mut self, report: bool) -> Self {
+        self.report_preedit = report;
+        self
+    }
+
+    /// Claudius U22g1: whether the latest `InputEvent::Change` came from an
+    /// IME composition: a preedit edit (see [`Self::report_preedit`]), its
+    /// cancel, the commit that ends it or the unmark that keeps it. A
+    /// browser's `input` event for these has `isComposing` set, the commit's
+    /// included, since Chromium fires it before `compositionend`. Read it in
+    /// the `Change` subscriber, as the text is.
+    pub fn change_is_composing(&self) -> bool {
+        self.composing_change
+    }
+
     /// Report the change with its own snapshot before the legacy notification.
     fn emit_change(&mut self, cx: &mut Context<Self>) {
+        // Claudius U22g1: every `Change` says whether a composition made it.
+        self.composing_change = std::mem::take(&mut self.composition_edit);
         if let Some(original) = self.ime_original_text.take() {
             self.last_input_edits = vec![(
                 Self::full_input_edit(&original, &self.text),
@@ -2728,9 +2768,10 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
 
         self.context_menu_offset = Some(offset);
-        if !self.active_selection().contains(offset) {
-            self.move_to(offset, None, cx);
-        }
+        // Claudius U18c1b: Blink's selection for a context click, then its
+        // `SelectMisspellingAsync`.
+        self.select_for_context_menu(offset, window, cx);
+        self.select_misspelling(cx);
 
         if self.is_code_editor() {
             M::on_hover_definition(self, offset, window, cx);
@@ -2996,6 +3037,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         // Show Mouse context menu
         if event.button == MouseButton::Right {
             if self.enable_context_menu {
+                // Claudius U18c1b: a press on the caret selects no word.
+                self.spelling.press_on_caret =
+                    self.active_selection().is_empty() && self.cursor() == offset;
                 if !self.active_selection().contains(offset) {
                     self.move_to(offset, None, cx);
                 }
@@ -3548,6 +3592,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         selection_after: Option<CursorSelection>,
     ) -> bool {
         self.document_revision = self.document_revision.wrapping_add(1);
+        // Claudius U18c1b: until the edit says it was a keystroke.
+        self.spelling.typed = false;
         let token_delta = self.edit_tokens(range, new_text.len());
         if self.undo_manager.is_ignoring() {
             return false;
@@ -3571,6 +3617,8 @@ impl<M: InputModeKind> InputBaseState<M> {
             }
         });
 
+        // Claudius U18c1b: a keystroke leaves its word unmarked for a while.
+        self.spelling.typed = intent != EditIntent::Atomic;
         let selection_before = Self::collapse_for_intent(intent, selection_before, &range);
         let selection_after =
             selection_after.unwrap_or_else(|| (new_range.end..new_range.end).into());
@@ -4853,6 +4901,8 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         if self.ime_original_text.as_ref() == Some(&self.text) {
             self.ime_original_text = None;
         } else if self.ime_original_text.is_some() && self.emit_events {
+            // Claudius U22g1: the composition's own change.
+            self.composition_edit = true;
             self.emit_change(cx);
         }
     }
@@ -4921,6 +4971,9 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         }
 
         if self.is_multi_line() {
+            // Claudius U22g1: a commit's `Change` (emitted by the replacement
+            // below) is still the composition's.
+            self.composition_edit = ends_composition;
             let multi_cursor = range_utf16.is_none()
                 && self.ime_marked_range.is_none()
                 && !self.selections.is_single();
@@ -4973,6 +5026,8 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
                     );
                 }
             }
+            // Claudius U22g1: in case nothing was emitted.
+            self.composition_edit = false;
             if ends_composition {
                 self.undo_manager.commit_transaction();
             }
@@ -5111,6 +5166,8 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
             M::on_text_typed(self, &range, &new_text, window, cx);
         }
         if self.emit_events {
+            // Claudius U22g1: see the multi-line path.
+            self.composition_edit = ends_composition;
             self.emit_change(cx);
         }
         cx.notify();
@@ -5186,7 +5243,10 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
             }
         }
 
-        if self.ime_original_text.is_none() {
+        // Claudius U22g1: an input that reports its preedit reports this edit
+        // below, so no later change starts from the text before it.
+        let reports_preedit = self.report_preedit && self.emit_events;
+        if !reports_preedit && self.ime_original_text.is_none() {
             self.ime_original_text = Some(old_text.clone());
         }
         M::adjust_annotations(self, &range, new_text.len());
@@ -5250,6 +5310,13 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         }
         if new_text.is_empty() {
             self.undo_manager.commit_transaction();
+        }
+        // Claudius U22g1: the preedit edit, as a browser's `input` event.
+        if reports_preedit && self.text != old_text {
+            let edit = super::mode::replacement_input_edit(&old_text, &self.text, &range, new_text);
+            self.last_input_edits = vec![(edit, self.text.clone())];
+            self.composition_edit = true;
+            self.emit_change(cx);
         }
         cx.notify();
     }
@@ -5452,6 +5519,9 @@ impl<M: InputModeKind> Render for InputBaseState<M> {
                     .on_action(window.listener_for(&entity, InputBaseState::cut))
                     .on_action(window.listener_for(&entity, InputBaseState::undo))
                     .on_action(window.listener_for(&entity, InputBaseState::redo))
+                    // Claudius U18c1b: the field menu's spelling items.
+                    .on_action(window.listener_for(&entity, InputBaseState::replace_misspelling))
+                    .on_action(window.listener_for(&entity, InputBaseState::add_to_dictionary))
                     .when(self.is_multi_line(), |this| {
                         this.on_action(window.listener_for(&entity, InputBaseState::indent_inline))
                             .on_action(window.listener_for(&entity, InputBaseState::outdent_inline))

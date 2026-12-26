@@ -663,6 +663,7 @@ fn chat_column_matches_chromium() {
         // An override wins at every width; an unset one leaves the stylesheet's.
         let size = ChatSize {
             col_rem: Some(40.5),
+            col_full: false,
             text_px: None,
         };
         assert_eq!(chat::chat_column_with(w, size), (648.0, text));
@@ -671,11 +672,18 @@ fn chat_column_matches_chromium() {
                 w,
                 ChatSize {
                     col_rem: None,
+                    col_full: false,
                     text_px: Some(20.0)
                 }
             ),
             (col, 20.0)
         );
+        // `--chat-col: 100%`: the column is as wide as its pane.
+        let full = ChatSize {
+            col_full: true,
+            ..size
+        };
+        assert_eq!(chat::chat_column_with(w, full), (160_000.0, text));
     }
     assert_eq!(
         chat::CHAT_COL_FLUID.source(),
@@ -768,14 +776,14 @@ fn num(v: &Value) -> f64 {
     }
 }
 
-/// `{colRem, textPx}` with JS number text (`36`, not `36.0`).
+/// `{colRem, colFull, textPx}` with JS number text (`36`, not `36.0`).
 fn size_json(size: ChatSize) -> Value {
     let n = |v: Option<f64>| match v {
         Some(x) if x.fract() == 0.0 => json!(x as i64),
         Some(x) => json!(x),
         None => Value::Null,
     };
-    json!({ "colRem": n(size.col_rem), "textPx": n(size.text_px) })
+    json!({ "colRem": n(size.col_rem), "colFull": size.col_full, "textPx": n(size.text_px) })
 }
 
 #[test]
@@ -901,7 +909,12 @@ fn chat_size_matches_the_ts() {
     );
     assert_eq!(
         c["keys"],
-        json!([chat::COL_KEY, chat::TEXT_KEY, chat::CHAT_SIZE_CHANGED_EVENT])
+        json!([
+            chat::COL_KEY,
+            chat::TEXT_KEY,
+            chat::CHAT_SIZE_CHANGED_EVENT,
+            chat::CHAT_COL_FULL
+        ])
     );
     for (key, f) in [
         ("clampCol", chat::clamp_col as fn(f64) -> f64),
@@ -962,6 +975,7 @@ fn chat_size_matches_the_ts() {
     for r in c["apply"].as_array().unwrap() {
         let size = ChatSize {
             col_rem: r["size"]["colRem"].as_f64(),
+            col_full: r["size"]["colFull"].as_bool().unwrap(),
             text_px: r["size"]["textPx"].as_f64(),
         };
         let mut h = LogHost::default();
@@ -978,8 +992,10 @@ fn chat_size_matches_the_ts() {
         );
         match s(&r["op"]) {
             "setColRem" => chat::set_col_rem(&mut h, num(&r["arg"])),
+            "setColFull" => chat::set_col_full(&mut h, r["arg"].as_bool().unwrap()),
             "setTextPx" => chat::set_text_px(&mut h, num(&r["arg"])),
-            _ => chat::reset_chat_size(&mut h),
+            "reset" => chat::reset_chat_size(&mut h),
+            other => panic!("unknown chat-size op {other}"),
         }
         assert_eq!(&Value::Array(h.log), &r["log"], "{r}");
     }

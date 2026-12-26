@@ -5,15 +5,21 @@
 //! way the menu bar and the key bindings do; [`init`] registers what the
 //! actions do.
 
+use std::rc::Rc;
+
 use gpui_kit::base::TextSelection;
-use gpui_kit::component::input;
+use gpui_kit::base::input::{
+    InputBaseState, InputContextMenuCapabilities, InputModeKind, spell_checker,
+};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::input::{self, AnyInputState};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
-    Action, App, ClickEvent, ClipboardItem, Global, MouseButton, Pixels, Point, SharedString,
-    Window,
+    Action, App, ClickEvent, ClipboardItem, Entity, Global, MouseButton, Pixels, Point,
+    SharedString, Window,
 };
 
-use crate::rules::{Command, Entry, Host, Target, build};
+use crate::rules::{Command, EditFlags, Entry, Host, Target, build};
 
 /// "Open Link in Browser" and the web searches: the link opener.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -30,21 +36,12 @@ pub struct CopyText {
     pub text: String,
 }
 
-/// A spelling suggestion (`wc.replaceMisspelling`). No handler until the
-/// spell checker lands (U18c1); the rules never offer it before then.
-#[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = context_menu, no_json)]
-pub struct ReplaceMisspelling {
-    pub word: String,
-}
-
-/// "Add to Dictionary" (`session.addWordToSpellCheckerDictionary`). As
-/// [`ReplaceMisspelling`].
-#[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = context_menu, no_json)]
-pub struct AddToDictionary {
-    pub word: String,
-}
+/// A spelling suggestion (`wc.replaceMisspelling`) and "Add to Dictionary"
+/// (`session.addWordToSpellCheckerDictionary`): the field's own actions
+/// (gpui-base's, U18c1b), which the focused input handles: it replaces the
+/// marked word under its selection, or has the spelling service learn the
+/// word.
+pub use gpui_kit::base::input::{AddToDictionary, ReplaceMisspelling};
 
 /// "Start New Chat With …" and the quick actions (`chat:new-with-text`).
 /// The host that handles it says so with [`Host::chat`].
@@ -89,12 +86,14 @@ struct HostCaps(Host);
 
 impl Global for HostCaps {}
 
-/// Registers the handlers of the actions above, and binds Shift-F10
-/// ([`crate::keys::bind`]). Call once at startup.
+/// Registers the handlers of the actions above, binds Shift-F10
+/// ([`crate::keys::bind`]) and makes [`field_menu`] every text field's
+/// menu. Call once at startup.
 pub fn init(cx: &mut App) {
     crate::keys::bind(cx);
     cx.set_global(LastShown::default());
     cx.set_global(HostCaps::default());
+    input::set_input_menu(Some(Rc::new(field_menu)), cx);
     cx.on_action(|a: &OpenLink, cx| open_link(&a.url, cx));
     cx.on_action(|a: &CopyText, cx| {
         cx.write_to_clipboard(ClipboardItem::new_string(a.text.clone()));
@@ -116,11 +115,12 @@ pub fn last_shown(cx: &App) -> Option<Shown> {
     cx.try_global::<LastShown>().and_then(|l| l.0.clone())
 }
 
-/// The opener a left click on a link uses (gpui-kit's `TextView` default:
-/// `cx.open_url`, the OS's URL handler, no shell), so "Open Link" opens
-/// exactly what the click would.
+/// The opener a left click on a link uses, so "Open Link" opens exactly
+/// what the click would: the OS's URL handler, no shell, and only for an
+/// `http`, `https` or `mailto` link ([`crate::links::open_external`],
+/// U18c4); any other scheme is refused.
 pub fn open_link(url: &str, cx: &mut App) {
-    cx.open_url(url);
+    crate::links::open_external(url, cx);
 }
 
 /// The action an item dispatches.
@@ -216,19 +216,99 @@ pub fn show_selection_menu(position: Point<Pixels>, window: &mut Window, cx: &mu
 
 /// Shift-F10 / VO-Shift-M inside a text field: when the focused element is
 /// a gpui-kit `Input` (`"Input"` on the key-context stack), opens the
-/// editable Cut / Copy / Paste / Select All menu; otherwise does nothing.
-/// Returns whether a menu was shown.
+/// field's menu ([`field_target`]: the keyboard changes no selection but
+/// the marked word's, as Blink's); otherwise does nothing. Returns whether
+/// a menu was shown.
 pub fn show_input_menu(position: Point<Pixels>, window: &mut Window, cx: &mut App) -> bool {
     if !window.context_stack().iter().any(|c| c.contains("Input")) {
         return false;
     }
-    show(
-        &Target {
+    let target = match window.focused_input(cx) {
+        Some(input) => field_target(&input, cx),
+        None => Target {
             is_editable: true,
             ..Target::default()
         },
-        position,
-        window,
-        cx,
-    )
+    };
+    show(&target, position, window, cx)
+}
+
+/// What a menu over a text field shows for, as Electron's
+/// `ContextMenuParams` over an editable element (U18c1b, U18c3), read after
+/// Blink's `SelectMisspellingAsync` (a selection inside a marked word
+/// selects that word): the selection (none in a masked field), the marked
+/// word with the spelling service's corrections, and Blink's edit flags
+/// (`context_menu_controller.cc`, `editor.cc`): Cut and Copy over a
+/// selection that isn't masked, Paste while the text can change, Select
+/// All while the field has text. A field the user can't edit is no
+/// editable target: Copy and Select All over its selection only.
+pub fn field_target(input: &AnyInputState, cx: &mut App) -> Target {
+    fn read<M: InputModeKind>(
+        state: &Entity<InputBaseState<M>>,
+        cx: &mut App,
+    ) -> (String, String, bool, InputContextMenuCapabilities) {
+        state.update(cx, |s, cx| {
+            let word = s.select_misspelling(cx).unwrap_or_default();
+            let selection = s.selected_value().to_string();
+            (
+                selection,
+                word,
+                s.text().len() > 0,
+                s.context_menu_capabilities(),
+            )
+        })
+    }
+    let (selection, word, has_text, caps) = match input {
+        AnyInputState::Input(s) => read(s, cx),
+        AnyInputState::Textarea(s) => read(s, cx),
+        AnyInputState::Editor(s) => read(s, cx),
+        AnyInputState::Otp(_) => return Target::default(),
+    };
+    let editable = caps.is_editable();
+    let suggestions = match spell_checker(cx) {
+        Some(checker) if !word.is_empty() => checker.suggestions(&word),
+        _ => Vec::new(),
+    };
+    Target {
+        selection_text: if caps.is_masked() {
+            String::new()
+        } else {
+            selection
+        },
+        is_editable: editable,
+        edit_flags: Some(EditFlags {
+            can_cut: editable && caps.is_copyable(),
+            can_copy: caps.is_copyable(),
+            can_paste: editable,
+            can_select_all: has_text,
+        }),
+        misspelled_word: word,
+        dictionary_suggestions: suggestions,
+        ..Target::default()
+    }
+}
+
+/// Every text field's right-click menu (gpui-component's
+/// `set_input_menu`, U18c1b): the rules over [`field_target`], in place of
+/// gpui-kit's built-in Cut / Copy / Paste / Select All. A read-only field
+/// without a selection shows none, as the TS (whose Reload and Inspect
+/// Element are left out). A code editor with a language server's Go to
+/// Definition or Code Actions keeps gpui-kit's menu, which has them.
+pub fn field_menu(
+    input: &AnyInputState,
+    capabilities: InputContextMenuCapabilities,
+    position: Point<Pixels>,
+    _: &mut Window,
+    cx: &mut App,
+) -> Option<NativeMenu> {
+    if capabilities.has_definition() || capabilities.has_code_actions() {
+        return None;
+    }
+    let entries = build(&field_target(input, cx), host(cx));
+    if entries.is_empty() {
+        return Some(NativeMenu::new());
+    }
+    let menu = native(&entries);
+    cx.set_global(LastShown(Some(Shown { entries, position })));
+    Some(menu)
 }

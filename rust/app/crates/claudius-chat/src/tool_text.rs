@@ -761,6 +761,21 @@ fn form_encode(s: &str) -> String {
 /// `EditorId` (`lib/client/ide.ts`); the default is VS Code.
 pub const EDITORS: [&str; 6] = ["vscode", "cursor", "windsurf", "zed", "jetbrains", "system"];
 
+/// The scheme [`build_editor_url`] writes for `ide`: the editor's own for
+/// VS Code, Cursor, Windsurf, Zed and JetBrains, `file` for the system
+/// default (and any other id, as the builder's fallback). The card's "Open"
+/// hands the OS a URL only in this scheme (U18c4).
+pub fn editor_scheme(ide: &str) -> &'static str {
+    match ide {
+        "vscode" => "vscode",
+        "cursor" => "cursor",
+        "windsurf" => "windsurf",
+        "zed" => "zed",
+        "jetbrains" => "jetbrains",
+        _ => "file",
+    }
+}
+
 /// `buildEditorUrl(absPath, line, ide)`.
 pub fn build_editor_url(abs_path: &str, line: Option<f64>, ide: &str) -> String {
     let safe = abs_path.strip_prefix("~/").unwrap_or(abs_path);

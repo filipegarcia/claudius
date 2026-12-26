@@ -100,12 +100,23 @@ pub struct PageWorkspace<'a> {
     pub active: Option<&'a Workspace>,
 }
 
-impl PageWorkspace<'_> {
+impl<'a> PageWorkspace<'a> {
     /// `useActiveCwd()` (lib/client/useActiveCwd.ts:30-35): the active
     /// workspace's `rootPath`, `""` without one (the server then reads its
     /// own `process.cwd()`).
     pub fn cwd(&self) -> String {
         self.active.map(|w| w.root_path.clone()).unwrap_or_default()
+    }
+
+    /// The route's own list entry (`routeWorkspace`,
+    /// lib/shared/route-params.ts), `None` once the list drops it: what the
+    /// pages that act on the route's workspace, never `activeId`, read
+    /// (U21p6b11: Files and Git; the Workspace page reads the list
+    /// itself). On a kept workspace another client deleted they show "No
+    /// active workspace." and write nothing, where [`Self::active`] is
+    /// the store's other workspace.
+    pub fn listed(&self) -> Option<&'a Workspace> {
+        self.active.filter(|w| w.id == self.route)
     }
 }
 
@@ -793,8 +804,8 @@ impl ShellState {
     /// Opens a URL through the redirect rules, as a new history entry that
     /// keeps the URL's `#fragment`.
     pub fn open_url(&mut self, url: &str) -> Vec<Effect> {
-        let route = route::resolve(url, self);
-        self.push(route, route::fragment(url))
+        let (route, hash) = route::resolve_location(url, self);
+        self.push(route, hash)
     }
 
     /// `history.replaceState` from the chat (its `?session=` writer): the
@@ -822,14 +833,14 @@ impl ShellState {
 
     /// The same, replacing the current entry (`router.replace`).
     fn replace_url(&mut self, url: &str) -> Vec<Effect> {
-        let route = route::resolve(url, self);
+        let (route, hash) = route::resolve_location(url, self);
         let document = self
             .pending_document
             .take()
             .unwrap_or(self.history[self.index].document);
         self.history[self.index] = Entry {
             route,
-            hash: route::fragment(url),
+            hash,
             document,
         };
         self.arrive(true)

@@ -359,6 +359,26 @@ fn the_presets_are_buttons_described_by_their_titles_and_auto_is_disabled_at_aut
             "Let the chat fill the whole pane, and keep filling it as the window or panels resize"
         )
     );
+    assert_eq!(full.toggled(), Some(Toggled::False));
+    // Pressed (`aria-pressed`), Full's title says how to go back
+    // (ChatSizeSection.tsx:114-118), and Fit's stays its own.
+    ui.click_node("chat-size-full");
+    let full = ui.find("chat-size-full");
+    assert_eq!(full.toggled(), Some(Toggled::True));
+    assert_eq!(
+        full.description(),
+        Some("Filling the pane \u{2014} click to go back to the automatic width")
+    );
+    assert_eq!(
+        ui.find("chat-fit").description(),
+        Some("Set the column to the current width of the preview pane (a fixed size)")
+    );
+    assert!(
+        !ui.find("chat-auto").disabled(),
+        "a Full column can be reset"
+    );
+    ui.click_node("chat-size-full");
+    assert_eq!(ui.find("chat-size-full").toggled(), Some(Toggled::False));
     let auto = ui.find("chat-auto");
     assert_eq!(
         (auto.role(), auto.name()),
@@ -1598,6 +1618,11 @@ fn settings_horizontal_scrollers_require_overflow() {
             ui.cx.update(|window, cx| window.focus_prev(cx));
             ui.settle();
             ui.keys("right");
+            // Past the keyboard scroll's motion (U22k2d1m13).
+            ui.cx
+                .executor()
+                .advance_clock(claudius_a11y::scroller::GLIDE);
+            ui.settle();
             if ui.cx.debug_bounds(content).unwrap().origin.x != before.origin.x {
                 break;
             }

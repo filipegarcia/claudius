@@ -31,6 +31,7 @@ import { registerDialogHandlers } from "./ipc/dialogs";
 import { openInAppBrowser } from "./ipc/in-app-browser";
 import {
   getLinkTarget,
+  isSafeExternalUrl,
   registerLinkTargetHandlers,
   resolveLinkAction,
 } from "./ipc/link-target";
@@ -518,7 +519,10 @@ function installWindowOpenPolicy(
   //   - external + pref="in-app" → sandboxed BrowserWindow in
   //     `electron/ipc/in-app-browser.ts`. NO preload, dedicated session
   //     partition; verified by `window.claudius` being undefined inside.
-  //   - external + pref="external" (default) → `shell.openExternal`.
+  //   - external + pref="external" (default) → `shell.openExternal`, but
+  //     only for http / https / mailto (`isSafeExternalUrl`): a `file:`,
+  //     `javascript:` or custom-scheme link from model output would launch
+  //     its OS handler, so it is logged and denied.
   // See `electron/ipc/link-target.ts` for the pure decision function and
   // its unit tests.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -547,6 +551,12 @@ function installWindowOpenPolicy(
         openInAppBrowser(url);
         return { action: "deny" };
       case "external":
+        if (!isSafeExternalUrl(url)) {
+          console.warn(
+            `[electron/link-target] refused to open a non-http(s)/mailto link: ${url}`,
+          );
+          return { action: "deny" };
+        }
         shell.openExternal(url).catch(() => {
           // Best-effort; nothing actionable if it fails.
         });

@@ -1,6 +1,6 @@
 //! The pure rules against the TS: the provider's version gate and its
 //! selectors, the stream's envelopes, the auto-read gate, the `recent`
-//! flips, `markSessionRead`'s cheap exit, `pickPath` / `jumpTo`, the
+//! flips, `markSessionRead`'s cheap exit, `notificationPath` / `jumpTo`, the
 //! drawer's rows (the peek, the expand threshold, the workspace label),
 //! the clocks, and `shouldDeliverOsNotification` (its unit test, ported).
 
@@ -227,10 +227,10 @@ fn jumps_follow_pick_path_and_the_workspace() {
     let mut run = n("r", "w1", None, "scheduled_run_finished");
     run.job_id = Some("j".into());
     run.run_id = Some("r9".into());
-    assert_eq!(pick_path(&run), "/schedule/j/runs/r9");
+    assert_eq!(pick_path(&run), "/schedule?job=j&run=r9");
     assert_eq!(
         jump_of(&run, Some("w1")),
-        Jump::Path("/schedule/j/runs/r9".into())
+        Jump::Path("/schedule?job=j&run=r9".into())
     );
     let mut half = run.clone();
     half.run_id = Some(String::new());

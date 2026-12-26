@@ -8,18 +8,20 @@
 //!   `useWorkflowSizeGuideline(fileLink.cwd)` from the user settings, over
 //!   the live chat's transport.
 //! - Where their links go: a path opens the Files route, "Open" the
-//!   editor's URL, and an AskUserQuestion's pill ChatSurface's
-//!   `onReopenAsk` (the prompt cards' `reopen_ask`).
+//!   editor's URL (only in the scheme the editor table gives that editor,
+//!   and never a file the system would run, U18c4: [`open_in_editor`]), and
+//!   an AskUserQuestion's pill ChatSurface's `onReopenAsk` (the prompt
+//!   cards' `reopen_ask`).
 
 use claudius_chat::TranscriptView;
-use claudius_chat::cards::FileLink;
+use claudius_chat::cards::{EditorLink, FileLink};
 use claudius_chat::tool_text::effective_workflow_size;
 use claudius_chat::view::{ActionHandler, CardAction};
 use claudius_client::DisplayBlock;
 use claudius_client::effect::FetchOutcome;
 use claudius_client::state::ChatState;
 use claudius_client::task_status::find_tool_use_block;
-use gpui_kit::{Context, Entity, WeakEntity};
+use gpui_kit::{App, Context, Entity, WeakEntity};
 use serde_json::Value;
 
 use crate::shell::Shell;
@@ -147,7 +149,9 @@ fn ask_workflow_size(shell: &mut Shell, cwd: &str, cx: &mut Context<Shell>) {
 /// click (`defer`), outside the view's update.
 pub(crate) fn on_action(shell: WeakEntity<Shell>, tab: String) -> ActionHandler {
     Box::new(move |action, _window, cx| match action {
-        CardAction::OpenInEditor(link) => cx.open_url(&link.url),
+        CardAction::OpenInEditor(link) => {
+            open_in_editor(link, cx);
+        }
         CardAction::OpenFiles(link) => {
             let (shell, href) = (shell.clone(), link.href.clone());
             cx.defer(move |cx| {
@@ -161,6 +165,32 @@ pub(crate) fn on_action(shell: WeakEntity<Shell>, tab: String) -> ActionHandler 
             });
         }
     })
+}
+
+/// A card's "Open" (`<a href={buildEditorUrl(…)}>`, ToolCall.tsx): the
+/// editor's deep link, handed to the OS only in the scheme the editor table
+/// gives its editor (`editor_scheme`: `vscode:` for VS Code, `file:` for the
+/// system default), so a URL in any other scheme opens nothing (U18c4). The
+/// system default's `file:` link never launches a file the system would run
+/// (an app, a script, an installer, a file without an extension: the assets
+/// "Open"'s [`crate::assets::never_open`], U12d2): the path is the model's
+/// tool input. Whether it opened.
+pub(crate) fn open_in_editor(link: &EditorLink, cx: &mut App) -> bool {
+    let scheme = claudius_chat::tool_text::editor_scheme(&link.editor);
+    if scheme == "file" {
+        let ext = std::path::Path::new(&link.path)
+            .extension()
+            .map(|e| e.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if crate::assets::never_open(&ext) {
+            eprintln!(
+                "[cards] refused to open {} with the system: it could run",
+                link.path
+            );
+            return false;
+        }
+    }
+    claudius_context_menu::open_app_url(&link.url, &[scheme], cx)
 }
 
 /// ChatSurface's `onReopenAsk`: the live ask's own row scrolls the inline

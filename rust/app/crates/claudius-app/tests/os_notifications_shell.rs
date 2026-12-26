@@ -401,13 +401,12 @@ fn a_click_with_dismiss_only_raises_the_window() {
 
 /// A move off the chat (U21p6i16). Another page has no session on screen,
 /// so a row for the chat just left gets a toast and stays unread, and the
-/// regain reads nothing; the chat's return reads it. The TS's
-/// `useActiveSessionId` keeps the last `claudius:session-bound` id after a
-/// `<Link>` or `router.push` off the chat (`return override`,
-/// useActiveSessionId.ts:63-65; only `popstate` resets it), so its
-/// provider reads such a row on arrival with no toast
-/// (NotificationsProvider.tsx:304-334) and reads the session at the regain
-/// (:535-537): a TS bug, not mirrored (PORT_PLAN U15a).
+/// regain reads nothing; the chat's return reads it. The TS matches since
+/// U21p6i17: `useActiveSessionId` keeps a `claudius:session-bound` id only
+/// while the page it was bound on is shown (useActiveSessionId.ts:78-85),
+/// so after a `<Link>` or `router.push` off the chat its provider toasts
+/// such a row and leaves it unread (NotificationsProvider.tsx:320-350) and
+/// reads nothing at the regain (:551-553).
 #[test]
 fn the_chat_left_for_another_page_isnt_on_screen() {
     let mut app = app();
@@ -469,7 +468,7 @@ fn the_chat_left_for_another_page_isnt_on_screen() {
 }
 
 /// Back and Forward between the chat and another page (U21p6i16) match the
-/// TS, whose `popstate` re-reads the URL (useActiveSessionId.ts:49-51):
+/// TS, whose `popstate` re-reads the URL (useActiveSessionId.ts:56-58):
 /// Forward onto Settings shows no session (a toast, the row unread), and
 /// Back onto the chat reads it.
 #[test]

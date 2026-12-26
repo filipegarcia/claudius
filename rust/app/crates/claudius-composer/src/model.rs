@@ -346,6 +346,8 @@ enum Req {
     Agents(String),
     /// `useEmojiCompletionEnabled`'s settings read.
     EmojiSetting,
+    /// `useSpellcheckEnabled`'s settings read (its own, as the TS's).
+    SpellcheckSetting,
     /// A slash command's request (U07d).
     Native(Then),
 }
@@ -436,6 +438,10 @@ pub struct Composer {
     /// The setting effect's dep (`[cwd]`) when it last ran, and its request.
     emoji_dep: Option<Option<String>>,
     emoji_fetch: Option<FetchId>,
+    /// `spellcheckEnabled` (on until the setting says otherwise), and its
+    /// read, which runs with the emoji one (both `[cwd]`).
+    spellcheck_enabled: bool,
+    spellcheck_fetch: Option<FetchId>,
     cwd: Option<String>,
     slash_commands: Vec<String>,
     skills: Vec<String>,
@@ -640,6 +646,8 @@ impl Composer {
             emoji_enabled: true,
             emoji_dep: None,
             emoji_fetch: None,
+            spellcheck_enabled: true,
+            spellcheck_fetch: None,
             cwd: None,
             slash_commands: Vec::new(),
             skills: Vec::new(),
@@ -1165,9 +1173,10 @@ impl Composer {
 
     // ------------------------------------------------------------ edits
 
-    /// The editor's text changed (`onChange`, PromptInput.tsx:2131): typing,
-    /// a paste, cut, undo. `caret` is the editor's after the change;
-    /// `composing` is an IME composition in progress.
+    /// The editor's text changed (`onChange`, PromptInput.tsx:2539): typing,
+    /// a paste, cut, undo, an IME preedit. `caret` is the editor's after the
+    /// change (`selectionStart`); `composing` is `composingRef`: the edit is
+    /// a composition's, its commit or cancel included (U22g1).
     pub fn edited(&mut self, next: &str, caret: usize, composing: bool) -> Vec<Out> {
         let mut out = Vec::new();
         self.user_typed = true;
@@ -2550,6 +2559,7 @@ impl Composer {
             Req::FsList => self.fs_list_settled(id, outcome, &mut out),
             Req::Agents(for_id) => self.agents_settled(id, for_id, outcome, &mut out),
             Req::EmojiSetting => self.emoji_setting_settled(id, outcome),
+            Req::SpellcheckSetting => self.spellcheck_setting_settled(id, outcome),
             Req::Native(then) => {
                 let actions = dispatch::settle(&then, Settled::Fetch(outcome));
                 self.run_actions(&mut out, actions, None);

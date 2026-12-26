@@ -38,7 +38,7 @@ use claudius_client::ClientEnv;
 use claudius_client::effect::Effect;
 use claudius_client::state::ChatState;
 use claudius_client::types::Role;
-use claudius_gpui_theme::{density, fonts};
+use claudius_gpui_theme::{ThemeName, density, fonts};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -966,7 +966,7 @@ pub(crate) fn notice_panels_el(
     let (col, _) = density::chat_column(width, this.chat_size());
     panels
         .iter()
-        .map(|p| panel_el(p, wide, col, &c, cx))
+        .map(|p| panel_el(p, wide, col, this.theme, &c, cx))
         .collect()
 }
 
@@ -978,26 +978,32 @@ fn step_alpha(name: &str, pct: f32) -> Hsla {
     }
 }
 
-/// One panel: `border-y {tone} px-4 py-1.5 text-xs`, its row in the chat
-/// column (`mx-auto flex max-w-[var(--chat-col)] items-center gap-2`).
-fn panel_el(
-    p: &NoticePanel,
-    wide: bool,
-    col: Pixels,
+/// A panel's `(border, background, text, icon)` colours in `theme`: its
+/// `tone` and `iconTone`. FastModeNoticePanel's text takes its hue's 800
+/// step on the light themes (`text-emerald-100 light-theme:text-emerald-800`,
+/// the same in amber; U12j1); the other amber panels write `text-amber-100`
+/// alone, so theirs stays.
+pub(crate) fn tone_colors(
+    kind: NoticeKind,
+    tone: NoticeTone,
+    theme: ThemeName,
     c: &Colors,
-    cx: &mut Context<Shell>,
-) -> AnyElement {
-    let (border, bg, text, icon_color) = match p.tone {
+) -> (Hsla, Hsla, Hsla, Hsla) {
+    let text = |base: &'static str, light: &'static str| match kind {
+        NoticeKind::FastMode => Colors::step(theme.light_theme(base, light)),
+        _ => Colors::step(base),
+    };
+    match tone {
         NoticeTone::Emerald => (
             step_alpha("emerald-500", 0.4),
             step_alpha("emerald-500", 0.1),
-            Colors::step("emerald-100"),
+            text("emerald-100", "emerald-800"),
             Colors::step("emerald-400"),
         ),
         NoticeTone::Amber => (
             step_alpha("amber-500", 0.4),
             step_alpha("amber-500", 0.1),
-            Colors::step("amber-100"),
+            text("amber-100", "amber-800"),
             Colors::step("amber-400"),
         ),
         NoticeTone::Accent => (
@@ -1006,7 +1012,20 @@ fn panel_el(
             c.foreground,
             c.accent,
         ),
-    };
+    }
+}
+
+/// One panel: `border-y {tone} px-4 py-1.5 text-xs`, its row in the chat
+/// column (`mx-auto flex max-w-[var(--chat-col)] items-center gap-2`).
+fn panel_el(
+    p: &NoticePanel,
+    wide: bool,
+    col: Pixels,
+    theme: ThemeName,
+    c: &Colors,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let (border, bg, text, icon_color) = tone_colors(p.kind, p.tone, theme, c);
     let kind = p.kind;
     let detail_name = kind.detail_selector();
     let detail = p.detail.clone().filter(|_| wide).map(|d| {
@@ -2323,5 +2342,71 @@ mod tests {
         assert!(!clear_asks_first(0));
         assert!(clear_asks_first(1));
         assert!(clear_asks_first(40));
+    }
+
+    fn tsx(rel: &str) -> String {
+        let path = format!("{}/../../../../{rel}", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    }
+
+    /// U12j1: FastModeNoticePanel's text is its hue's 800 step on the light
+    /// themes (FastModeNoticePanel.tsx:87-88), 5.4:1 or more on its tint
+    /// over the page; the dark themes keep the pale step. The other amber
+    /// panels share the tone but their TSX has no variant, so their text
+    /// stays `text-amber-100`.
+    #[test]
+    fn the_fast_mode_text_takes_its_light_theme_step() {
+        use claudius_theme::color::{contrast, over, with_opacity};
+        use claudius_theme::{Theme as Tokens, tailwind};
+        let fast = tsx("components/chat/FastModeNoticePanel.tsx");
+        for class in [
+            "\"border-emerald-500/40 bg-emerald-500/10 text-emerald-100 light-theme:text-emerald-800\"",
+            "\"border-amber-500/40 bg-amber-500/10 text-amber-100 light-theme:text-amber-800\"",
+        ] {
+            assert!(fast.contains(class), "{class}");
+        }
+        for f in [
+            "ModelSwitchNoticePanel",
+            "AdvisorDisabledNoticePanel",
+            "AutoModeOffNoticePanel",
+            "ModeChangeRefusedNoticePanel",
+        ] {
+            let src = tsx(&format!("components/chat/{f}.tsx"));
+            assert!(
+                src.contains("bg-amber-500/10 px-4 py-1.5 text-xs text-amber-100\""),
+                "{f}"
+            );
+            assert!(!src.contains("light-theme:"), "{f}");
+        }
+        let rgba = |n: &str| tailwind::color(n).expect("a ported step");
+        for theme in ThemeName::ALL {
+            let c = Colors::of(theme);
+            let page = Tokens::of(theme).palette.background;
+            for (tone, hue, base, light) in [
+                (
+                    NoticeTone::Emerald,
+                    "emerald-500",
+                    "emerald-100",
+                    "emerald-800",
+                ),
+                (NoticeTone::Amber, "amber-500", "amber-100", "amber-800"),
+            ] {
+                let want = theme.light_theme(base, light);
+                let (_, _, text, _) = tone_colors(NoticeKind::FastMode, tone, theme, &c);
+                assert_eq!(text, Colors::step(want), "{theme:?} {tone:?}");
+                let ratio = contrast(rgba(want), over(with_opacity(rgba(hue), 10.), page));
+                let bar = if theme.is_light() { 5.4 } else { 7.0 };
+                assert!(ratio >= bar, "{theme:?} {tone:?}: {ratio:.2}");
+            }
+            for kind in [
+                NoticeKind::ModelSwitch,
+                NoticeKind::AdvisorDisabled,
+                NoticeKind::AutoModeOff,
+                NoticeKind::ModeChangeRefused,
+            ] {
+                let (_, _, text, _) = tone_colors(kind, NoticeTone::Amber, theme, &c);
+                assert_eq!(text, Colors::step("amber-100"), "{theme:?} {kind:?}");
+            }
+        }
     }
 }

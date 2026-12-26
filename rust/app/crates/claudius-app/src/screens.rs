@@ -109,7 +109,7 @@ pub(crate) fn screen(
             crate::doctor::element(this).unwrap_or_else(|| placeholder(route, c))
         }
         Route::Workspace {
-            page: WorkspacePage::Schedule,
+            page: WorkspacePage::Schedule { .. },
             ..
         } => crate::schedule::element(this).unwrap_or_else(|| placeholder(route, c)),
         Route::Settings => this

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Calendar,
@@ -25,6 +26,7 @@ import { describeCron } from "@/lib/shared/cron";
 import { isScheduleFormDirty, SCHEDULE_EFFORT_LEVELS, type ScheduleEffort } from "@/lib/shared/schedule-form";
 import { isScheduleDue } from "@/lib/shared/schedule-due";
 import { activeSkip, runNoteText } from "@/lib/shared/schedule-skip";
+import { applyScheduleFocus, readScheduleFocus, type ScheduleFocus } from "@/lib/shared/schedule-focus";
 import type { Job, Run, RunStatus } from "@/lib/server/scheduler-store";
 import {
   isStaleWakeup,
@@ -114,6 +116,17 @@ export default function SchedulePage() {
   const [jobsRefetchTrigger, setJobsRefetchTrigger] = useState(0);
   const [runsRefetchTrigger, setRunsRefetchTrigger] = useState(0);
 
+  // `?job=<id>&run=<id>`: a finished run's notification lands here
+  // (rust/TODO.md U15a4). Read at mount (the jump is a document load) and
+  // consumed by the first jobs reply, which selects that job; its detail then
+  // opens that run and scrolls it into view. An id the reply doesn't hold
+  // just shows the page.
+  const searchParams = useSearchParams();
+  const focusRef = useRef<ScheduleFocus | null>(readScheduleFocus(searchParams));
+  // The run the focused job's detail opens on; dropped once another job is
+  // selected.
+  const [runFocus, setRunFocus] = useState<{ job: string; run: string | null } | null>(null);
+
   // Session-only loops fetched from /api/schedule/session-loops. These are
   // distinct from durable jobs: armed via the SDK's CronCreate/
   // ScheduleWakeup tools, scoped to a live agent session, and they die
@@ -139,10 +152,17 @@ export default function SchedulePage() {
       })
       .then((data) => {
         setJobs(data.jobs);
-        // Only auto-select if nothing's selected yet. We read activeId
-        // via the functional setter so the closure doesn't capture a
-        // stale value on rapid back-to-back refreshes.
-        setActiveId((current) => current ?? data.jobs[0]?.id ?? null);
+        const focus = applyScheduleFocus(data.jobs, focusRef.current);
+        focusRef.current = null;
+        if (focus) {
+          setActiveId(focus.job);
+          setRunFocus(focus);
+        } else {
+          // Only auto-select if nothing's selected yet. We read activeId
+          // via the functional setter so the closure doesn't capture a
+          // stale value on rapid back-to-back refreshes.
+          setActiveId((current) => current ?? data.jobs[0]?.id ?? null);
+        }
         setError(null);
       })
       .catch((err: unknown) => {
@@ -168,6 +188,7 @@ export default function SchedulePage() {
   if (lastActiveId !== activeId) {
     setLastActiveId(activeId);
     if (!activeId) setRuns([]);
+    if (runFocus && runFocus.job !== activeId) setRunFocus(null);
   }
 
   useEffect(() => {
@@ -418,6 +439,7 @@ export default function SchedulePage() {
                 key={active.id}
                 job={active}
                 runs={runs}
+                initialRunId={runFocus?.job === active.id ? runFocus.run : null}
                 onPatch={(p) => onPatch(active.id, p)}
                 onDelete={() => onDelete(active.id)}
                 onRunNow={() => onRunNow(active.id)}
@@ -577,6 +599,7 @@ function JobForm({
 function JobDetail({
   job,
   runs,
+  initialRunId,
   onPatch,
   onDelete,
   onRunNow,
@@ -584,12 +607,19 @@ function JobDetail({
 }: {
   job: Job;
   runs: RunWithLive[];
+  /** The run the page opened on (`?run=`, rust/TODO.md U15a4), if this is its job. */
+  initialRunId: string | null;
   onPatch: (p: Partial<Job>) => Promise<void>;
   onDelete: () => Promise<void>;
   onRunNow: () => Promise<void>;
   onRefreshRuns: () => Promise<void> | void;
 }) {
-  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [activeRunId, setActiveRunId] = useState<string | null>(initialRunId);
+  // The run the page opened on is scrolled into view when its row first
+  // shows (the runs arrive after the job is selected).
+  const scrollIntoView = useCallback((el: HTMLButtonElement | null) => {
+    el?.scrollIntoView({ block: "nearest" });
+  }, []);
   const activeRun = useMemo(() => runs.find((r) => r.id === activeRunId) ?? null, [runs, activeRunId]);
   // CC 2.1.286 (H11) — ticking "now" so the "Next" stat flips to "Due" when the
   // scheduled time passes (Date.now() in render is rejected as impure).
@@ -690,7 +720,10 @@ function JobDetail({
                 return (
                   <li key={r.id}>
                     <button
+                      ref={r.id === initialRunId ? scrollIntoView : undefined}
                       onClick={() => setActiveRunId(r.id)}
+                      data-testid={`run-row-${r.id}`}
+                      data-selected={activeRunId === r.id ? "true" : undefined}
                       className={cn(
                         "flex w-full flex-col items-start gap-0.5 border-b border-[var(--border)] px-3 py-2 text-left text-[11px]",
                         activeRunId === r.id ? "bg-[var(--panel-2)]" : "hover:bg-[var(--panel-2)]/60",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 
 /**
  * Single source of truth for "which session is the URL currently bound to".
@@ -25,11 +25,18 @@ import { useSearchParams } from "next/navigation";
  * The returned value tracks the latest of the three. Any consumer that
  * needs to know the foregrounded session should use this hook instead of
  * raw `useSearchParams`.
+ *
+ * The override (2 and 3) holds for the page it was recorded on only: after a
+ * `<Link>` or `router.push` to another page (Settings, Git, …) the hook
+ * reads that page's own `?session=` (none), so `NotificationsProvider`, in
+ * the root layout, stops treating the last chat as on screen
+ * (rust/TODO.md U21p6i17).
  */
 export function useActiveSessionId(): string | null {
   const params = useSearchParams();
+  const pathname = usePathname();
   const fromParams = params?.get("session") ?? null;
-  const [override, setOverride] = useState<string | null>(null);
+  const [override, setOverride] = useState<SessionOverride | null>(null);
 
   useEffect(() => {
     function readUrl(): string | null {
@@ -44,10 +51,10 @@ export function useActiveSessionId(): string | null {
       const detail = (e as CustomEvent<{ sessionId?: string | null }>).detail;
       // Trust the explicit detail; fall back to reading the URL in case the
       // event was dispatched without a payload.
-      setOverride(detail?.sessionId ?? readUrl());
+      setOverride({ id: detail?.sessionId ?? readUrl(), path: window.location.pathname });
     }
     function onPop() {
-      setOverride(readUrl());
+      setOverride({ id: readUrl(), path: window.location.pathname });
     }
     window.addEventListener("claudius:session-bound", onBound);
     window.addEventListener("popstate", onPop);
@@ -57,10 +64,22 @@ export function useActiveSessionId(): string | null {
     };
   }, []);
 
-  // When `useSearchParams` reflects a fresh value, prefer it — that path is
-  // synchronous with the React render, so it's the most up-to-date signal
-  // we have. The override path catches replaceState writes that Next misses.
-  if (override === null) return fromParams;
-  if (fromParams && override !== fromParams) return override;
-  return override;
+  return pickActiveSessionId(override, pathname, fromParams);
+}
+
+/** A `claudius:session-bound` / `popstate` reading and the page it was made on. */
+export type SessionOverride = { id: string | null; path: string };
+
+/**
+ * The hook's answer: the override while the page it was recorded on is
+ * still the one shown (it catches the `replaceState` writes Next misses),
+ * else the page's own `?session=`.
+ */
+export function pickActiveSessionId(
+  override: SessionOverride | null,
+  pathname: string | null,
+  fromParams: string | null,
+): string | null {
+  if (override && override.path === pathname) return override.id;
+  return fromParams;
 }

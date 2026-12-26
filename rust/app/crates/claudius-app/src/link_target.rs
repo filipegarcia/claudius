@@ -14,7 +14,10 @@
 //! - Outbound link dispatch ([`open`]) with a clean seam
 //!   ([`set_in_app_handler`]) for the sandboxed in-app browser window (`U18e`).
 //!   Until `U18e` installs a handler, [`LinkAction::InApp`] falls back to the
-//!   system browser (`cx.open_url`) so no click is silently dropped.
+//!   system browser so no click is silently dropped. Every URL that reaches
+//!   the OS goes through `claudius_context_menu::open_external` (U18c4), so
+//!   only `http`, `https` and `mailto` do; a [`LinkAction::External`] link in
+//!   any other scheme is refused, as `electron/main.ts` denies it.
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
@@ -100,7 +103,8 @@ impl LinkAction {
 ///
 /// Unsupported / non-HTTP schemes (`file://`, `mailto:`, `claudius://`,
 /// `javascript:`, `ftp://`, etc.) and empty URLs always fall back to
-/// [`LinkAction::External`].
+/// [`LinkAction::External`], whose opener then takes only `mailto:` of them
+/// ([`open`]).
 pub fn resolve_link_action(url: &str, pref: LinkTarget, app_origin: &str) -> LinkAction {
     if url.is_empty() {
         return LinkAction::External;
@@ -164,7 +168,8 @@ pub fn is_localhost_http_url(url: &str) -> bool {
 
 /// True only for `http://` and `https://` URLs. The in-app browser can only
 /// render web schemes; anything else (`file://`, `mailto:`, `claudius://`,
-/// `javascript:`, etc.) falls back to the OS handler.
+/// `javascript:`, etc.) is left to [`LinkAction::External`], which opens
+/// only the `mailto:` ones (U18c4).
 pub fn is_http_url(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
@@ -253,10 +258,16 @@ pub fn set_internal_handler(handler: Option<InternalHandler>, cx: &mut App) {
 /// origin, returning the [`LinkAction`] that was chosen.
 ///
 /// - [`LinkAction::InternalAllow`] calls the installed internal handler, or
-///   falls back to `cx.open_url(url)`.
+///   falls back to the system browser.
 /// - [`LinkAction::InApp`] calls the installed in-app browser handler (`U18e`),
-///   or falls back to `cx.open_url(url)` when none is installed.
-/// - [`LinkAction::External`] hands `url` to `cx.open_url(url)`.
+///   or falls back to the system browser when none is installed.
+/// - [`LinkAction::External`] hands `url` to the system.
+///
+/// The system's handler is only ever reached through
+/// `claudius_context_menu::open_external` (U18c4): an `http`, `https` or
+/// `mailto` URL opens, any other scheme (`file:`, `javascript:`, a custom
+/// app scheme) is refused and logged. The returned action is still the
+/// routing decision ([`resolve_link_action`]), as the TS's is.
 pub fn open(url: &str, cx: &mut App) -> LinkAction {
     let (pref, origin, in_app, internal) = cx
         .try_global::<LinkTargetState>()
@@ -276,18 +287,18 @@ pub fn open(url: &str, cx: &mut App) -> LinkAction {
             if let Some(handler) = internal {
                 handler(url, cx);
             } else {
-                cx.open_url(url);
+                claudius_context_menu::open_external(url, cx);
             }
         }
         LinkAction::InApp => {
             if let Some(handler) = in_app {
                 handler(url, cx);
             } else {
-                cx.open_url(url);
+                claudius_context_menu::open_external(url, cx);
             }
         }
         LinkAction::External => {
-            cx.open_url(url);
+            claudius_context_menu::open_external(url, cx);
         }
     }
     action
@@ -634,10 +645,31 @@ mod tests {
             );
             // Non-HTTP scheme always routes to system open_url, not in-app.
             assert_eq!(open("mailto:hi@example.com", cx), LinkAction::External);
+        });
+        assert_eq!(cx.opened_url().as_deref(), Some("mailto:hi@example.com"));
 
+        // U18c4: an External link in any other scheme is refused, whatever
+        // the preference (nothing reaches the OS, nor the in-app handler).
+        cx.update(|cx| {
+            for url in [
+                "file:///Applications/Calculator.app",
+                "javascript:alert(1)",
+                "  javascript:alert(1)",
+                "vscode://file/tmp/a.rs",
+                "claudius://session/abc",
+                "smb://evil.example/share",
+                "data:text/html,<b>x</b>",
+            ] {
+                assert_eq!(open(url, cx), LinkAction::External, "{url}");
+            }
+        });
+        assert_eq!(cx.opened_url().as_deref(), Some("mailto:hi@example.com"));
+
+        cx.update(|cx| {
             // Switching back to External routes HTTP to system open_url.
             set(LinkTarget::External, cx);
             assert_eq!(open("https://example.com/ext", cx), LinkAction::External);
+            assert_eq!(open("file:///etc/passwd", cx), LinkAction::External);
         });
 
         assert_eq!(

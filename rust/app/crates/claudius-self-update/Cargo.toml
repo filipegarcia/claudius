@@ -1,6 +1,6 @@
 [package]
 name = "claudius-self-update"
-description = "The native app's self-updater (U19): its pure halves (U19b): electron/ipc/release-counter.ts (release tags and labels, the same-version re-release check), self-replace-mac.ts (the zip pick, the asset URL, the bundle root, sha512, the swap script) and updater.ts's pure exports (error classification, the post-quit swap check, arming), and the ClaudiusUpdaterStatus union; the feed client (U19c): electron-updater's GitHubProvider check over GitHub Releases; the download and staging step (U19d): the zip downloaded, verified and unpacked with ditto into a staging directory; and the apply step and the next launch (U19e): the swap script started detached, the pending-update marker, the installed-release record and the post-launch check. No gpui."
+description = "The native app's self-updater (U19): its pure halves (U19b): electron/ipc/release-counter.ts (release tags and labels, the same-version re-release check), self-replace-mac.ts (the zip pick, the asset URL, the bundle root, sha512, the swap script) and updater.ts's pure exports (error classification, the post-quit swap check, arming), and the ClaudiusUpdaterStatus union; the feed client (U19c): electron-updater's GitHubProvider check over GitHub Releases; the download and staging step (U19d): the zip downloaded, verified and unpacked with ditto into a staging directory; and the apply step and the next launch (U19e): the swap script started detached, the pending-update marker, the installed-release record and the post-launch check; and the update signatures (U19g): Ed25519 over each zip, checked against a public key compiled in. No gpui."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -18,6 +18,9 @@ claudius-agent.workspace = true
 claudius-core.workspace = true
 # updater.ts's fixed classifier patterns (never request data).
 regex = "1"
+# The update signatures (U19g): Ed25519 verify against the compiled-in key
+# (already in the tree through rustls).
+ring = "0.17"
 # The feed client (U19c), as claudius-core's outbound client (same version
 # and features: already in the tree).
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }

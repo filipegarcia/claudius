@@ -1676,6 +1676,7 @@ fn the_goal_banner_s_column_is_the_chat_column() {
         (
             ChatSize {
                 col_rem: Some(40.),
+                col_full: false,
                 text_px: None,
             },
             640.,
@@ -1683,6 +1684,7 @@ fn the_goal_banner_s_column_is_the_chat_column() {
         (
             ChatSize {
                 col_rem: Some(36.),
+                col_full: false,
                 text_px: Some(20.),
             },
             576.,

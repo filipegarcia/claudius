@@ -46,9 +46,9 @@ pub const CANCEL: &str = "Cancel";
 pub const SIGN_IN_FAILED: &str = "Sign-in failed";
 
 /// The complete request's `label` (WelcomeSplash.tsx:84: "server derives
-/// label from the email returned by the token exchange"). The route still
-/// requires a truthy label (`!body.label`, route.ts:47), so it answers this
-/// with `400 {error: "flowId, code, label required"}`: a TS bug, mirrored.
+/// label from the email returned by the token exchange"). The route takes
+/// any string label (`typeof body.label !== "string"` is its 400, U24a2), so
+/// this one signs in and the account is named `Claude (<email>)`.
 pub const COMPLETE_LABEL: &str = "";
 
 /// One `<Step>`.

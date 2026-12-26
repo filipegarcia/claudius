@@ -11,6 +11,9 @@
 //! (`RateLimitHitPanel.tsx`: [`hit_panel`]).
 
 use claudius_client::{RateLimitHit, RateLimitInfo};
+use claudius_gpui_theme::ThemeName;
+
+use crate::rows::RateTone;
 
 /// What the chat passes the pill besides its entry (`SystemPillLevers`):
 /// the session's model and effort for the burn-down chips, and the plan
@@ -777,6 +780,39 @@ pub const OPUS_HIGH_DEMAND_BODY: [&str; 3] = [
     "/model",
     " to switch to another model and keep coding.",
 ];
+
+/// The limit panels' text steps in `theme` (U22e1a): each tinted panel's
+/// pale class and its `light-theme:` 800 step, as the TSX writes them.
+/// `RateLimitHitPanel` (`text-red-200 light-theme:text-red-800`,
+/// RateLimitHitPanel.tsx:131); its links and Cancel inherit it.
+pub fn hit_panel_text(theme: ThemeName) -> &'static str {
+    theme.light_theme("red-200", "red-800")
+}
+
+/// `OpusHighDemandPanel`'s (`text-amber-200 light-theme:text-amber-800`,
+/// OpusHighDemandPanel.tsx:24).
+pub fn opus_high_demand_text(theme: ThemeName) -> &'static str {
+    theme.light_theme("amber-200", "amber-800")
+}
+
+/// `RateLimitPill`'s by tone (SystemPill.tsx:575-580); `None` is the plain
+/// tone's `text-[var(--muted)]`.
+pub fn pill_text(tone: RateTone, theme: ThemeName) -> Option<&'static str> {
+    match tone {
+        RateTone::Rejected => Some(theme.light_theme("red-200", "red-800")),
+        RateTone::Warning => Some(theme.light_theme("amber-200", "amber-800")),
+        RateTone::Plain => None,
+    }
+}
+
+/// The "Slow your burn:" chips' own text (`light-theme:text-amber-900`,
+/// SystemPill.tsx:733-751): on the dark themes they inherit the pill's
+/// (`None`); on the light ones the 900 step, as the 800 step is under
+/// 4.5:1 on their hovered `bg-current/20`. Their border and fill follow
+/// it (`border-current/30 bg-current/10`).
+pub fn pill_chip_text(theme: ThemeName) -> Option<&'static str> {
+    theme.light_theme(None, Some("amber-900"))
+}
 
 #[cfg(test)]
 mod tests {

@@ -254,12 +254,15 @@ struct Colors {
     border: Rgba,
     muted: Rgba,
     accent: Rgba,
+    /// The palette's theme (for its `light-theme:` steps).
+    theme: ThemeName,
 }
 
 impl Colors {
     fn of(theme: ThemeName) -> Colors {
         let p = Tokens::of(theme).palette;
         Colors {
+            theme,
             background: p.background,
             foreground: p.foreground,
             panel: p.panel,
@@ -3788,11 +3791,11 @@ pub fn diff_viewer(diff: &str, binary: bool, theme: ThemeName) -> AnyElement {
 /// laid over the viewer's `--background`) and its text color; `None` is no
 /// class, so the page shows through and the text inherits.
 ///
-/// The `+` and `-` rows are `bg-emerald-500/10 text-emerald-100` and
-/// `bg-red-500/10 text-red-100` in every theme: the TS has no light
-/// variant, so on the light themes their text is 1.00:1 to 1.08:1 on its
-/// row, here as in the browser (U12j; `tests/u12j_diff_colors.rs` holds
-/// the numbers). The fix belongs in the TSX first, then here.
+/// The `+` and `-` rows are `bg-emerald-500/10 text-emerald-100
+/// light-theme:text-emerald-800` and `bg-red-500/10 text-red-100
+/// light-theme:text-red-800`: the pale step on the dark themes, the 800
+/// step on the three light ones (U12j1; `tests/u12j_diff_colors.rs` holds
+/// the numbers).
 pub fn diff_row_colors(line: &Line, theme: ThemeName) -> (Option<Rgba>, Option<Rgba>) {
     row_colors(line, &Colors::of(theme))
 }
@@ -3801,11 +3804,11 @@ fn row_colors(line: &Line, c: &Colors) -> (Option<Rgba>, Option<Rgba>) {
     match line {
         Line::Add { .. } => (
             Some(color::with_opacity(step("emerald-500"), 10.)),
-            Some(step("emerald-100")),
+            Some(step(c.theme.light_theme("emerald-100", "emerald-800"))),
         ),
         Line::Del { .. } => (
             Some(color::with_opacity(step("red-500"), 10.)),
-            Some(step("red-100")),
+            Some(step(c.theme.light_theme("red-100", "red-800"))),
         ),
         Line::Hunk { .. } => (Some(color::with_opacity(c.panel_2, 60.)), Some(c.muted)),
         Line::Meta { .. } => (None, Some(c.muted)),
@@ -3946,7 +3949,10 @@ fn pr_badge_element(
             d.pressable(Role::Link, name, c.accent)
                 .held(true, cx)
                 .aria_description(title)
-                .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)))
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    // The forge's PR URL: only an http(s) one opens (U18c4).
+                    claudius_context_menu::open_external(&url, cx);
+                }))
         })
         .flex()
         .flex_none()
@@ -4247,6 +4253,8 @@ impl GitScreen {
             InputState::new(window, cx)
                 .placeholder(git_console::PROMPT_PLACEHOLDER)
                 .placeholder_color(claudius_gpui_theme::placeholder_muted(60.))
+                // `spellCheck={false}` (GitConsole.tsx:434).
+                .spellcheck(false)
         });
         let sub = cx.subscribe(
             &input,

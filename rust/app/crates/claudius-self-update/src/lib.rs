@@ -18,7 +18,9 @@
 //! - [`markers`] (U19e): the pending-update marker, the installed-release
 //!   record and the first check after a launch that reads them, in the
 //!   caller's marker directory (`~/.claude/.claudius/native-app`), and
-//!   clearing earlier stages' bundles.
+//!   clearing earlier stages' bundles;
+//! - [`signature`] (U19g): the zips' Ed25519 signatures, checked against a
+//!   public key compiled in (`CLAUDIUS_UPDATE_PUBKEY`) when there is one.
 //!
 //! Each takes its inputs as parameters (the TS reads `process.platform`,
 //! `process.arch` or Electron's `app`); [`node_platform`] and [`node_arch`]
@@ -38,6 +40,7 @@ pub mod feed;
 pub mod mac;
 pub mod markers;
 pub mod release;
+pub mod signature;
 pub mod stage;
 pub mod status;
 pub mod updater;
@@ -63,6 +66,7 @@ pub use release::{
     ParsedReleaseTag, Rerelease, RereleaseCheck, build_label, detect_same_version_rerelease,
     parse_release_tag, release_label,
 };
+pub use signature::{BAKED_PUBKEY, PUBKEY_ENV, UpdateKey};
 pub use stage::{
     DITTO_BIN, DITTO_TIMEOUT, StageFailure, StageOptions, Staged, Stager, XATTR_BIN, XATTR_TIMEOUT,
     is_translocated, on_mounted_volume, volume_is_read_only,

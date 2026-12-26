@@ -323,10 +323,21 @@ pub fn settings_url(cwd: &str) -> String {
 /// !== false`), or `None` when the TS's read throws (no `settings`, a
 /// `null` one, a body that isn't an object) and the setting stays.
 pub fn emoji_enabled_of(data: &Value) -> Option<bool> {
+    user_setting_on(data, "emojiCompletionEnabled")
+}
+
+/// What an OK settings answer sets for `useSpellcheckEnabled`
+/// (`data.settings.spellcheckEnabled !== false`), as [`emoji_enabled_of`].
+pub fn spellcheck_enabled_of(data: &Value) -> Option<bool> {
+    user_setting_on(data, "spellcheckEnabled")
+}
+
+/// `data.settings[key] !== false`, or `None` when reading it throws.
+fn user_setting_on(data: &Value, key: &str) -> Option<bool> {
     let settings = data.as_object()?.get("settings")?;
     match settings {
         Value::Null => None,
-        Value::Object(o) => Some(o.get("emojiCompletionEnabled") != Some(&Value::Bool(false))),
+        Value::Object(o) => Some(o.get(key) != Some(&Value::Bool(false))),
         // A primitive's property is `undefined`.
         _ => Some(true),
     }

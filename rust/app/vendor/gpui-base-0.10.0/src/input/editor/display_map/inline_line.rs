@@ -42,6 +42,15 @@ impl InputLine {
             content: Content::Inline(fragments),
         }
     }
+    /// Claudius U18c1b: the font ascent and descent the row's text paints
+    /// with (a token row's first shaped fragment's), for its baseline.
+    pub(crate) fn ascent_descent(&self) -> (Pixels, Pixels) {
+        let line = match &self.content {
+            Content::Text(line) => Some(line),
+            Content::Inline(fragments) => fragments.iter().find_map(|f| f.text.as_ref()),
+        };
+        line.map_or((px(0.), px(0.)), |line| (line.ascent, line.descent))
+    }
     pub(crate) fn x_for_index(&self, ix: usize) -> Pixels {
         match &self.content {
             Content::Text(line) => line.x_for_index(ix),

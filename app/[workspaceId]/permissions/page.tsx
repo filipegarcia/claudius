@@ -45,6 +45,12 @@ const SYNTAX_HINTS = [
 ];
 
 export default function PermissionsPage() {
+  // The active workspace's root: the rules are read from and written to its
+  // project and local settings files, as the Settings page's are
+  // (rust/TODO.md U13g2), and its live session's recent denials show below.
+  // Auto mode and the denials need no cwd: `autoMode` lives in the user file
+  // only, and the denials are read by session id.
+  const cwd = useActiveCwd();
   const {
     rules,
     loading,
@@ -54,7 +60,7 @@ export default function PermissionsPage() {
     updateBlockReadsOutsideWorkingDirectories,
     updateBlockWritesOutsideWorkingDirectories,
     updateDenyInsteadOfPrompting,
-  } = usePermissions();
+  } = usePermissions(cwd);
   const [scope, setScope] = useState<Scope>("project");
   const [iaScope, setIaScope] = useState<IaScope>("workspace");
   // CC 2.1.246 parity — the "Auto mode" tab only exists in account ("user")
@@ -68,7 +74,6 @@ export default function PermissionsPage() {
 
   // Find the live session matching the active workspace CWD so we can surface
   // its recent-denial ring buffer (CC 2.1.193 parity). Same pattern as McpPage.
-  const cwd = useActiveCwd();
   const [sessionId, setSessionId] = useState<string | null>(null);
   useEffect(() => {
     if (cwd == null) return;

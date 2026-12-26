@@ -38,13 +38,25 @@ pub fn demo_route() -> RouteInfo {
 /// A request the page made.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
-    Rules,
+    /// The rules read, for the workspace root `cwd` (U13g2). The fixture
+    /// keeps one set of files, whatever the root.
+    Rules {
+        cwd: String,
+    },
+    /// A save; [`Save`] carries the root it names.
     Save(Save),
     AutoMode,
-    AutoSave { key: String, value: Value },
+    AutoSave {
+        key: String,
+        value: Value,
+    },
     AutoReset,
-    Sessions { cwd: String },
-    Denials { session_id: String },
+    Sessions {
+        cwd: String,
+    },
+    Denials {
+        session_id: String,
+    },
 }
 
 /// The answers that can be held back.
@@ -356,8 +368,9 @@ impl FixturePermissionsData {
 }
 
 impl PermissionsData for FixturePermissionsData {
-    fn rules(&self) -> BoxFuture<'static, Result<ScopedRules, String>> {
-        self.with(|s| s.calls.push(Call::Rules));
+    fn rules(&self, cwd: &str) -> BoxFuture<'static, Result<ScopedRules, String>> {
+        let cwd = cwd.to_owned();
+        self.with(|s| s.calls.push(Call::Rules { cwd }));
         let gate = self.gate(Gate::Rules);
         let this = self.clone();
         async move {

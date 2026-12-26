@@ -396,7 +396,12 @@ impl AgentsScreen {
                     }
                 }
                 None => {
-                    let e = cx.new(|cx| TextareaState::new(window, cx).default_value(draft));
+                    // `spellCheck={false}` (agents/page.tsx:528).
+                    let e = cx.new(|cx| {
+                        TextareaState::new(window, cx)
+                            .default_value(draft)
+                            .spellcheck(false)
+                    });
                     let sub = cx.subscribe(&e, |this: &mut Self, input, ev: &InputEvent, cx| {
                         if let InputEvent::Change = ev {
                             let text = input.read(cx).value().to_string();

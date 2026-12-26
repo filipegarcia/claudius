@@ -709,6 +709,8 @@ impl Element for ClampedText {
         window: &mut Window,
         _: &mut App,
     ) -> (LayoutId, ()) {
+        // A keyboard scroller's name from contents (U22k2d1m10).
+        window.record_laid_out_text(&self.text);
         let style = window.text_style();
         let size = style.font_size.to_pixels(window.rem_size());
         let line_height =

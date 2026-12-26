@@ -1700,6 +1700,11 @@ fn read_only_diff_and_console_take_tab_only_on_overflow() {
     ui.click("git-console-body");
     // Plain arrows navigate the selected files (ChangesList.tsx).
     ui.keys("home");
+    // Past the keyboard scroll's motion (U22k2d1m13).
+    ui.cx
+        .executor()
+        .advance_clock(claudius_a11y::scroller::GLIDE);
+    ui.settle();
     assert_eq!(offset(&mut ui), px(0.));
     ui.click("git-console-clear");
     assert!(!ui.find("git-console-body").focusable());

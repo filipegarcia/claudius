@@ -6,7 +6,7 @@
 use chrono::{FixedOffset, Utc};
 use claudius_schedule::data::{self, Created, NewJob, request};
 use claudius_schedule::page::{
-    Confirm, DEFAULT_CRON, FieldId, Fields, Out, SchedulePage, is_form_dirty,
+    Confirm, DEFAULT_CRON, FieldId, Fields, Focus, Out, SchedulePage, is_form_dirty,
 };
 use claudius_schedule::types::{self, Job, LoopItem, Run, RunStatus};
 use claudius_transport::Response;
@@ -519,6 +519,120 @@ fn has_live_follows_a_running_run() {
         )]),
     );
     assert!(p.has_live());
+}
+
+// ---- the run a notification names (U15a4) --------------------------------------
+
+fn focus(job: &str, run: Option<&str>) -> Option<Focus> {
+    Focus::read(Some(job), run)
+}
+
+/// `readScheduleFocus` (schedule-focus.test.ts): no job, no focus; an
+/// empty value is none.
+#[test]
+fn the_focus_is_the_urls_job_and_run() {
+    assert_eq!(
+        Focus::read(Some("j"), Some("r")),
+        Some(Focus {
+            job: "j".into(),
+            run: Some("r".into())
+        })
+    );
+    assert_eq!(
+        Focus::read(Some("j"), Some("")),
+        Some(Focus {
+            job: "j".into(),
+            run: None
+        })
+    );
+    assert_eq!(Focus::read(None, Some("r")), None);
+    assert_eq!(Focus::read(Some(""), Some("r")), None);
+    assert_eq!(Focus::read(None, None), None);
+}
+
+#[test]
+fn a_focused_mount_opens_the_job_on_its_run_and_scrolls_to_it_once() {
+    let (mut p, outs) = SchedulePage::mount_focused(NOW, focus("b", Some("r2")));
+    assert_eq!(outs, vec![Out::Jobs { generation: 1 }, Out::Loops]);
+    let outs = p.jobs_settled(1, Ok(jobs()));
+    assert_eq!(p.active_id.as_deref(), Some("b"), "not the first job");
+    assert_eq!(p.active_run_id.as_deref(), Some("r2"));
+    assert_eq!(
+        outs,
+        vec![Out::Runs {
+            generation: 1,
+            job_id: "b".into()
+        }]
+    );
+    // No row to scroll to until the runs land.
+    assert_eq!(p.scroll_to_run(), Some("r2"));
+    assert_eq!(p.take_scroll_to_run(), None);
+    let outs = p.runs_settled(
+        1,
+        Some(vec![
+            run(json!({"id": "r1", "startedAt": 2, "status": "success"})),
+            run(json!({"id": "r2", "startedAt": 1, "status": "running"})),
+        ]),
+    );
+    assert_eq!(p.active_run().map(|r| r.id.as_str()), Some("r2"));
+    // A live run's stream opens, as for a clicked one.
+    assert_eq!(
+        outs,
+        vec![Out::OpenStream {
+            generation: 1,
+            job_id: "b".into(),
+            run_id: "r2".into()
+        }]
+    );
+    assert_eq!(p.take_scroll_to_run(), Some(1));
+    assert_eq!(p.take_scroll_to_run(), None, "once, as the row's ref");
+    // The first reply consumed the focus: a refresh keeps the selection,
+    // and back on the job no run is picked.
+    p.refresh();
+    p.jobs_settled(2, Ok(jobs()));
+    assert_eq!(p.active_id.as_deref(), Some("b"));
+    p.select("a");
+    p.select("b");
+    assert_eq!(p.active_run_id, None);
+    assert_eq!(p.scroll_to_run(), None);
+}
+
+#[test]
+fn an_unknown_job_or_a_job_alone_just_shows_the_page() {
+    // An id the jobs don't hold: the first job, no run.
+    let (mut p, _) = SchedulePage::mount_focused(NOW, focus("gone", Some("r1")));
+    p.jobs_settled(1, Ok(jobs()));
+    assert_eq!(p.active_id.as_deref(), Some("a"));
+    assert_eq!(p.active_run_id, None);
+    assert_eq!(p.scroll_to_run(), None);
+    // A job with no run: that job, "Pick a run.".
+    let (mut p, _) = SchedulePage::mount_focused(NOW, focus("b", None));
+    p.jobs_settled(1, Ok(jobs()));
+    assert_eq!(p.active_id.as_deref(), Some("b"));
+    assert_eq!(p.active_run_id, None);
+    // A run the job's history doesn't hold: no run shows, nothing scrolls.
+    let (mut p, _) = SchedulePage::mount_focused(NOW, focus("b", Some("r9")));
+    p.jobs_settled(1, Ok(jobs()));
+    p.runs_settled(
+        1,
+        Some(vec![run(
+            json!({"id": "r1", "startedAt": 1, "status": "success"}),
+        )]),
+    );
+    assert!(p.active_run().is_none());
+    assert_eq!(p.take_scroll_to_run(), None);
+    // Another job picked before the runs land drops the scroll.
+    let (mut p, _) = SchedulePage::mount_focused(NOW, focus("b", Some("r1")));
+    p.jobs_settled(1, Ok(jobs()));
+    p.select("a");
+    p.runs_settled(
+        2,
+        Some(vec![run(
+            json!({"id": "r1", "startedAt": 1, "status": "success"}),
+        )]),
+    );
+    assert_eq!(p.active_run_id, None);
+    assert_eq!(p.take_scroll_to_run(), None);
 }
 
 // ---- the form -------------------------------------------------------------------
@@ -1172,6 +1286,8 @@ fn request_back_guards_dirty_form_and_open_loop_session_navigates() {
 #[test]
 fn loop_max_age_preserves_zero_and_distinguishes_older_entries() {
     assert_eq!(lp(json!({})).inner.max_age_ms, None);
+    // `loopEndsAt`'s `maxAgeMs ?? 7 days`: a `null` is a missing one.
+    assert_eq!(lp(json!({"maxAgeMs": null})).inner.max_age_ms, None);
     assert_eq!(lp(json!({"maxAgeMs": 0})).inner.max_age_ms, Some(0.0));
     assert_eq!(
         lp(json!({"maxAgeMs": 86400000})).inner.max_age_ms,

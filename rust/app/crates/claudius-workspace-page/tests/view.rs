@@ -1408,7 +1408,7 @@ fn a_switch_off_the_route_stops_the_pages_the_route_left() {
 /// A document load that keeps the workspace stops the page and the pages
 /// the route left (U21p6b4, `WorkspaceScreen::document_loaded`): a
 /// finished run's notification (`location.assign`,
-/// NotificationsProvider.tsx:188-189), a community toast
+/// notification-jump.ts:73), a community toast
 /// (use-community-notifications.ts:559, :695), the chat's "Open anyway"
 /// (use-session.ts:5650) or the long-context panel's Restart
 /// (LongContextCreditsPanel.tsx:64). None of the old document's code runs

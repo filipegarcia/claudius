@@ -484,7 +484,9 @@ pub struct LinkedLine {
 /// The page.
 #[derive(Clone, Debug)]
 pub struct FilesPage {
-    /// The active workspace (`useWorkspaces`): its id and `rootPath`.
+    /// The route's workspace while the list holds it (`routeWorkspace`,
+    /// files/page.tsx:72; never `activeId`, U21p6b11): its id and
+    /// `rootPath`.
     pub workspace: Option<(String, String)>,
     /// The page's pathname (`/<id>/files`).
     pub pathname: String,
@@ -520,6 +522,9 @@ pub struct FilesPage {
     /// The deep link ran (`didDeepLink`, page.tsx:195): once a workspace
     /// is known, at the mount or later ([`Self::set_workspace`]).
     deep_linked: bool,
+    /// This mount's number, which the answers to its picks and writes
+    /// carry: one for an earlier mount, or from before a new workspace
+    /// ([`Self::set_workspace`]), is dropped.
     mount: u64,
     next_tree: u64,
     /// The latest roots read's number ([`Call::Roots`], U21p6b13).
@@ -660,19 +665,28 @@ impl FilesPage {
         self.sync_trees()
     }
 
-    /// page.tsx:63-123 `activeId` moved under the mounted page while its
-    /// route stayed (U21p6b7: the list dropped the route's workspace, which
-    /// another client deleted, and the store's other one is active): `wsId`
-    /// changes and the page doesn't remount. Another id drops the roots
-    /// (`lastWsId`, :100-104) and remounts every tree, whose keys carry
-    /// `active.id` (:431, :497); either way the roots are read again (the
-    /// effect's `[wsId, active]`, :109-123). Nothing else moves: the open
-    /// file, its draft and `dirty`, the search, the open groups and the
-    /// linked line stay, and a deep link that ran doesn't run again
-    /// (`didDeepLink`, :195-199), so Save, Delete and Rename write the open
-    /// file's path under the new workspace (:201-208). A page that knew no
-    /// workspace until now runs its deep link. The pathname stays the
-    /// route's.
+    /// The workspace the page reads moved under the mounted page while its
+    /// route stayed: React keeps the page and only `wsId` / `active` change
+    /// (files/page.tsx:64-72). The page reads the route's workspace, never
+    /// `activeId` (`routeWorkspace`, U21p6b11), so another id is the route's
+    /// leaving the list (another client deleted it: `None`, "No active
+    /// workspace.") or a page that knew no workspace learning it.
+    ///
+    /// Another id (`None` included) is a new `lastWsId` (:114-127): the
+    /// roots go and every tree remounts, as their keys carry `active.id`
+    /// (:463, :529); and what was read from the workspace the page leaves
+    /// goes with it: the open file, its draft and `dirty`, the linked line,
+    /// the image preview, and (native only) the find panels, the path menu
+    /// and an open `prompt()` / `confirm()`. So Save, Delete and Rename have
+    /// nothing to send anywhere else (:258-335). `busy` is cleared, and an
+    /// answer still out for that workspace (a pick, a save, a delete, a
+    /// rename, a create, an image) changes nothing when it lands
+    /// (`liveWsId`, :129-132): the page's mount number moves. The search,
+    /// the open groups, the error line and the URL stay; a deep link that
+    /// ran doesn't run again (`didDeepLink`, :221-225), and a page that knew
+    /// no workspace until now runs its deep link. The pathname stays the
+    /// route's. With a workspace the roots are read again (the effect's
+    /// `[wsId, active]`).
     ///
     /// The same id over a new root (U21p6b10: another client moved the
     /// workspace's `rootPath`) changes only `active`: the roots stay shown
@@ -686,9 +700,7 @@ impl FilesPage {
             return Vec::new();
         }
         if self.ws() != workspace.as_ref().map(|(id, _)| id.as_str()) {
-            self.roots = None;
-            self.trees.clear();
-            self.menu = None;
+            self.leave_workspace();
         }
         self.workspace = workspace;
         let mut fx = Vec::new();
@@ -700,6 +712,25 @@ impl FilesPage {
             fx.extend(self.deep_link());
         }
         fx
+    }
+
+    /// A new `lastWsId` ([`Self::set_workspace`]): drops what was read from
+    /// the workspace the page leaves, and the answers still out for it.
+    fn leave_workspace(&mut self) {
+        self.roots = None;
+        self.trees.clear();
+        self.menu = None;
+        self.dialog = None;
+        self.open = None;
+        self.draft.clear();
+        self.dirty = false;
+        self.busy = None;
+        self.find = None;
+        self.folder_find = None;
+        self.pending_line = None;
+        self.linked_line = None;
+        self.image = None;
+        self.mount += 1;
     }
 
     /// The workspace list changed under the page while its active

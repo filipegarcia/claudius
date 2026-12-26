@@ -11,16 +11,21 @@
   "--color-red-400",
   "--color-red-500",
   "--color-red-600",
+  "--color-red-800",
+  "--color-red-900",
   "--color-amber-100",
   "--color-amber-200",
   "--color-amber-300",
   "--color-amber-400",
   "--color-amber-500",
+  "--color-amber-800",
+  "--color-amber-900",
   "--color-emerald-100",
   "--color-emerald-200",
   "--color-emerald-300",
   "--color-emerald-400",
   "--color-emerald-500",
+  "--color-emerald-800",
   "--color-teal-300",
   "--color-teal-500",
   "--color-cyan-400",
@@ -28,6 +33,9 @@
   "--color-sky-300",
   "--color-sky-400",
   "--color-sky-500",
+  "--color-blue-200",
+  "--color-blue-400",
+  "--color-blue-500",
   "--color-violet-100",
   "--color-violet-200",
   "--color-violet-300",
@@ -1700,6 +1708,30 @@
    ]
   },
   {
+   "var": "--color-red-800",
+   "value": "oklch(44.4% 0.177 26.899)",
+   "computed": "oklch(0.444 0.177 26.899)",
+   "srgb": "color(srgb 0.622178 0.0288754 0.0689878)",
+   "px": [
+    159,
+    7,
+    18,
+    255
+   ]
+  },
+  {
+   "var": "--color-red-900",
+   "value": "oklch(39.6% 0.141 25.723)",
+   "computed": "oklch(0.396 0.141 25.723)",
+   "srgb": "color(srgb 0.509143 0.0923633 0.100716)",
+   "px": [
+    130,
+    24,
+    26,
+    255
+   ]
+  },
+  {
    "var": "--color-amber-100",
    "value": "oklch(96.2% 0.059 95.617)",
    "computed": "oklch(0.962 0.059 95.617)",
@@ -1760,6 +1792,30 @@
    ]
   },
   {
+   "var": "--color-amber-800",
+   "value": "oklch(47.3% 0.137 46.201)",
+   "computed": "oklch(0.473 0.137 46.201)",
+   "srgb": "color(srgb 0.59027 0.233783 -0.0307146)",
+   "px": [
+    151,
+    60,
+    0,
+    255
+   ]
+  },
+  {
+   "var": "--color-amber-900",
+   "value": "oklch(41.4% 0.112 45.904)",
+   "computed": "oklch(0.414 0.112 45.904)",
+   "srgb": "color(srgb 0.480415 0.199787 0.0248778)",
+   "px": [
+    123,
+    51,
+    6,
+    255
+   ]
+  },
+  {
    "var": "--color-emerald-100",
    "value": "oklch(95% 0.052 163.051)",
    "computed": "oklch(0.95 0.052 163.051)",
@@ -1816,6 +1872,18 @@
     0,
     188,
     125,
+    255
+   ]
+  },
+  {
+   "var": "--color-emerald-800",
+   "value": "oklch(43.2% 0.095 166.913)",
+   "computed": "oklch(0.432 0.095 166.913)",
+   "srgb": "color(srgb -0.065559 0.377745 0.270598)",
+   "px": [
+    0,
+    96,
+    69,
     255
    ]
   },
@@ -1900,6 +1968,42 @@
     0,
     166,
     244,
+    255
+   ]
+  },
+  {
+   "var": "--color-blue-200",
+   "value": "oklch(88.2% 0.059 254.128)",
+   "computed": "oklch(0.882 0.059 254.128)",
+   "srgb": "color(srgb 0.744972 0.858709 1.00064)",
+   "px": [
+    190,
+    219,
+    255,
+    255
+   ]
+  },
+  {
+   "var": "--color-blue-400",
+   "value": "oklch(70.7% 0.165 254.624)",
+   "computed": "oklch(0.707 0.165 254.624)",
+   "srgb": "color(srgb 0.315659 0.635627 1.02104)",
+   "px": [
+    80,
+    162,
+    255,
+    255
+   ]
+  },
+  {
+   "var": "--color-blue-500",
+   "value": "oklch(62.3% 0.214 259.815)",
+   "computed": "oklch(0.623 0.214 259.815)",
+   "srgb": "color(srgb 0.169184 0.498083 1.02289)",
+   "px": [
+    43,
+    127,
+    255,
     255
    ]
   },
@@ -2215,6 +2319,18 @@
     120,
     87,
     102
+   ]
+  },
+  {
+   "theme": "dark",
+   "expr": "color-mix(in oklab, var(--accent) 45%, transparent)",
+   "computed": "oklab(0.672423 0.102059 0.0819193 / 0.45)",
+   "srgb": "color(srgb 0.850981 0.466666 0.341177 / 0.45)",
+   "px": [
+    217,
+    120,
+    86,
+    115
    ]
   },
   {
@@ -2711,6 +2827,30 @@
   },
   {
    "theme": "dark",
+   "expr": "color-mix(in oklab, var(--color-blue-400) 50%, transparent)",
+   "computed": "oklab(0.707 -0.0437502 -0.159094 / 0.5)",
+   "srgb": "color(srgb 0.315659 0.635627 1.02104 / 0.5)",
+   "px": [
+    80,
+    161,
+    255,
+    128
+   ]
+  },
+  {
+   "theme": "dark",
+   "expr": "color-mix(in oklab, var(--color-blue-500) 15%, transparent)",
+   "computed": "oklab(0.623 -0.0378409 -0.210628 / 0.15)",
+   "srgb": "color(srgb 0.169184 0.498083 1.02289 / 0.15)",
+   "px": [
+    40,
+    128,
+    255,
+    38
+   ]
+  },
+  {
+   "theme": "dark",
    "expr": "color-mix(in oklab, var(--color-emerald-400) 10%, transparent)",
    "computed": "oklab(0.765 -0.169466 0.0510906 / 0.1)",
    "srgb": "color(srgb -0.194188 0.832627 0.572384 / 0.1)",
@@ -3227,6 +3367,18 @@
   },
   {
    "theme": "dark",
+   "expr": "color-mix(in oklab, var(--color-sky-400) 40%, transparent)",
+   "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.4)",
+   "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.4)",
+   "px": [
+    0,
+    188,
+    255,
+    102
+   ]
+  },
+  {
+   "theme": "dark",
    "expr": "color-mix(in oklab, var(--color-sky-400) 50%, transparent)",
    "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.5)",
    "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.5)",
@@ -3443,6 +3595,18 @@
   },
   {
    "theme": "dark",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 25%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.25)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.25)",
+   "px": [
+    139,
+    80,
+    255,
+    64
+   ]
+  },
+  {
+   "theme": "dark",
    "expr": "color-mix(in oklab, var(--color-violet-500) 30%, transparent)",
    "computed": "oklab(0.606 0.096545 -0.230606 / 0.3)",
    "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.3)",
@@ -3463,6 +3627,18 @@
     80,
     255,
     102
+   ]
+  },
+  {
+   "theme": "dark",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 50%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.5)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.5)",
+   "px": [
+    141,
+    82,
+    255,
+    128
    ]
   },
   {
@@ -3595,6 +3771,18 @@
     155,
     162,
     102
+   ]
+  },
+  {
+   "theme": "dark",
+   "expr": "color-mix(in oklab, var(--muted) 50%, transparent)",
+   "computed": "oklab(0.68906 0.00363824 -0.0125218 / 0.5)",
+   "srgb": "color(srgb 0.603921 0.603922 0.639216 / 0.5)",
+   "px": [
+    153,
+    153,
+    163,
+    128
    ]
   },
   {
@@ -3871,6 +4059,18 @@
     82,
     25,
     102
+   ]
+  },
+  {
+   "theme": "light",
+   "expr": "color-mix(in oklab, var(--accent) 45%, transparent)",
+   "computed": "oklab(0.574401 0.111514 0.107027 / 0.45)",
+   "srgb": "color(srgb 0.752941 0.32549 0.101961 / 0.45)",
+   "px": [
+    193,
+    82,
+    27,
+    115
    ]
   },
   {
@@ -4367,6 +4567,30 @@
   },
   {
    "theme": "light",
+   "expr": "color-mix(in oklab, var(--color-blue-400) 50%, transparent)",
+   "computed": "oklab(0.707 -0.0437502 -0.159094 / 0.5)",
+   "srgb": "color(srgb 0.315659 0.635627 1.02104 / 0.5)",
+   "px": [
+    80,
+    161,
+    255,
+    128
+   ]
+  },
+  {
+   "theme": "light",
+   "expr": "color-mix(in oklab, var(--color-blue-500) 15%, transparent)",
+   "computed": "oklab(0.623 -0.0378409 -0.210628 / 0.15)",
+   "srgb": "color(srgb 0.169184 0.498083 1.02289 / 0.15)",
+   "px": [
+    40,
+    128,
+    255,
+    38
+   ]
+  },
+  {
+   "theme": "light",
    "expr": "color-mix(in oklab, var(--color-emerald-400) 10%, transparent)",
    "computed": "oklab(0.765 -0.169466 0.0510906 / 0.1)",
    "srgb": "color(srgb -0.194188 0.832627 0.572384 / 0.1)",
@@ -4883,6 +5107,18 @@
   },
   {
    "theme": "light",
+   "expr": "color-mix(in oklab, var(--color-sky-400) 40%, transparent)",
+   "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.4)",
+   "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.4)",
+   "px": [
+    0,
+    188,
+    255,
+    102
+   ]
+  },
+  {
+   "theme": "light",
    "expr": "color-mix(in oklab, var(--color-sky-400) 50%, transparent)",
    "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.5)",
    "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.5)",
@@ -5099,6 +5335,18 @@
   },
   {
    "theme": "light",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 25%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.25)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.25)",
+   "px": [
+    139,
+    80,
+    255,
+    64
+   ]
+  },
+  {
+   "theme": "light",
    "expr": "color-mix(in oklab, var(--color-violet-500) 30%, transparent)",
    "computed": "oklab(0.606 0.096545 -0.230606 / 0.3)",
    "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.3)",
@@ -5119,6 +5367,18 @@
     80,
     255,
     102
+   ]
+  },
+  {
+   "theme": "light",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 50%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.5)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.5)",
+   "px": [
+    141,
+    82,
+    255,
+    128
    ]
   },
   {
@@ -5251,6 +5511,18 @@
     107,
     112,
     102
+   ]
+  },
+  {
+   "theme": "light",
+   "expr": "color-mix(in oklab, var(--muted) 50%, transparent)",
+   "computed": "oklab(0.52981 0.00259529 -0.00891012 / 0.5)",
+   "srgb": "color(srgb 0.419608 0.419608 0.443137 / 0.5)",
+   "px": [
+    108,
+    108,
+    114,
+    128
    ]
   },
   {
@@ -5527,6 +5799,18 @@
     155,
     255,
     102
+   ]
+  },
+  {
+   "theme": "midnight",
+   "expr": "color-mix(in oklab, var(--accent) 45%, transparent)",
+   "computed": "oklab(0.719718 0.0133713 -0.145588 / 0.45)",
+   "srgb": "color(srgb 0.545098 0.607843 1 / 0.45)",
+   "px": [
+    140,
+    155,
+    255,
+    115
    ]
   },
   {
@@ -6023,6 +6307,30 @@
   },
   {
    "theme": "midnight",
+   "expr": "color-mix(in oklab, var(--color-blue-400) 50%, transparent)",
+   "computed": "oklab(0.707 -0.0437502 -0.159094 / 0.5)",
+   "srgb": "color(srgb 0.315659 0.635627 1.02104 / 0.5)",
+   "px": [
+    80,
+    161,
+    255,
+    128
+   ]
+  },
+  {
+   "theme": "midnight",
+   "expr": "color-mix(in oklab, var(--color-blue-500) 15%, transparent)",
+   "computed": "oklab(0.623 -0.0378409 -0.210628 / 0.15)",
+   "srgb": "color(srgb 0.169184 0.498083 1.02289 / 0.15)",
+   "px": [
+    40,
+    128,
+    255,
+    38
+   ]
+  },
+  {
+   "theme": "midnight",
    "expr": "color-mix(in oklab, var(--color-emerald-400) 10%, transparent)",
    "computed": "oklab(0.765 -0.169466 0.0510906 / 0.1)",
    "srgb": "color(srgb -0.194188 0.832627 0.572384 / 0.1)",
@@ -6539,6 +6847,18 @@
   },
   {
    "theme": "midnight",
+   "expr": "color-mix(in oklab, var(--color-sky-400) 40%, transparent)",
+   "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.4)",
+   "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.4)",
+   "px": [
+    0,
+    188,
+    255,
+    102
+   ]
+  },
+  {
+   "theme": "midnight",
    "expr": "color-mix(in oklab, var(--color-sky-400) 50%, transparent)",
    "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.5)",
    "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.5)",
@@ -6755,6 +7075,18 @@
   },
   {
    "theme": "midnight",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 25%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.25)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.25)",
+   "px": [
+    139,
+    80,
+    255,
+    64
+   ]
+  },
+  {
+   "theme": "midnight",
    "expr": "color-mix(in oklab, var(--color-violet-500) 30%, transparent)",
    "computed": "oklab(0.606 0.096545 -0.230606 / 0.3)",
    "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.3)",
@@ -6775,6 +7107,18 @@
     80,
     255,
     102
+   ]
+  },
+  {
+   "theme": "midnight",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 50%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.5)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.5)",
+   "px": [
+    141,
+    82,
+    255,
+    128
    ]
   },
   {
@@ -6907,6 +7251,18 @@
     122,
     162,
     102
+   ]
+  },
+  {
+   "theme": "midnight",
+   "expr": "color-mix(in oklab, var(--muted) 50%, transparent)",
+   "computed": "oklab(0.586313 0.00302342 -0.0643161 / 0.5)",
+   "srgb": "color(srgb 0.435294 0.478431 0.639216 / 0.5)",
+   "px": [
+    112,
+    122,
+    163,
+    128
    ]
   },
   {
@@ -7183,6 +7539,18 @@
     75,
     42,
     102
+   ]
+  },
+  {
+   "theme": "paper",
+   "expr": "color-mix(in oklab, var(--accent) 45%, transparent)",
+   "computed": "oklab(0.4606 0.0506014 0.064738 / 0.45)",
+   "srgb": "color(srgb 0.486274 0.290196 0.164706 / 0.45)",
+   "px": [
+    124,
+    73,
+    42,
+    115
    ]
   },
   {
@@ -7679,6 +8047,30 @@
   },
   {
    "theme": "paper",
+   "expr": "color-mix(in oklab, var(--color-blue-400) 50%, transparent)",
+   "computed": "oklab(0.707 -0.0437502 -0.159094 / 0.5)",
+   "srgb": "color(srgb 0.315659 0.635627 1.02104 / 0.5)",
+   "px": [
+    80,
+    161,
+    255,
+    128
+   ]
+  },
+  {
+   "theme": "paper",
+   "expr": "color-mix(in oklab, var(--color-blue-500) 15%, transparent)",
+   "computed": "oklab(0.623 -0.0378409 -0.210628 / 0.15)",
+   "srgb": "color(srgb 0.169184 0.498083 1.02289 / 0.15)",
+   "px": [
+    40,
+    128,
+    255,
+    38
+   ]
+  },
+  {
+   "theme": "paper",
    "expr": "color-mix(in oklab, var(--color-emerald-400) 10%, transparent)",
    "computed": "oklab(0.765 -0.169466 0.0510906 / 0.1)",
    "srgb": "color(srgb -0.194188 0.832627 0.572384 / 0.1)",
@@ -8195,6 +8587,18 @@
   },
   {
    "theme": "paper",
+   "expr": "color-mix(in oklab, var(--color-sky-400) 40%, transparent)",
+   "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.4)",
+   "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.4)",
+   "px": [
+    0,
+    188,
+    255,
+    102
+   ]
+  },
+  {
+   "theme": "paper",
    "expr": "color-mix(in oklab, var(--color-sky-400) 50%, transparent)",
    "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.5)",
    "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.5)",
@@ -8411,6 +8815,18 @@
   },
   {
    "theme": "paper",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 25%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.25)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.25)",
+   "px": [
+    139,
+    80,
+    255,
+    64
+   ]
+  },
+  {
+   "theme": "paper",
    "expr": "color-mix(in oklab, var(--color-violet-500) 30%, transparent)",
    "computed": "oklab(0.606 0.096545 -0.230606 / 0.3)",
    "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.3)",
@@ -8431,6 +8847,18 @@
     80,
     255,
     102
+   ]
+  },
+  {
+   "theme": "paper",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 50%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.5)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.5)",
+   "px": [
+    141,
+    82,
+    255,
+    128
    ]
   },
   {
@@ -8563,6 +8991,18 @@
     110,
     87,
     102
+   ]
+  },
+  {
+   "theme": "paper",
+   "expr": "color-mix(in oklab, var(--muted) 50%, transparent)",
+   "computed": "oklab(0.54619 0.00832072 0.0367409 / 0.5)",
+   "srgb": "color(srgb 0.490196 0.431373 0.345098 / 0.5)",
+   "px": [
+    126,
+    110,
+    88,
+    128
    ]
   },
   {
@@ -8839,6 +9279,18 @@
     165,
     35,
     102
+   ]
+  },
+  {
+   "theme": "tui",
+   "expr": "color-mix(in oklab, var(--accent) 45%, transparent)",
+   "computed": "oklab(0.781885 0.0481399 0.150984 / 0.45)",
+   "srgb": "color(srgb 0.960784 0.647059 0.141176 / 0.45)",
+   "px": [
+    244,
+    164,
+    35,
+    115
    ]
   },
   {
@@ -9335,6 +9787,30 @@
   },
   {
    "theme": "tui",
+   "expr": "color-mix(in oklab, var(--color-blue-400) 50%, transparent)",
+   "computed": "oklab(0.707 -0.0437502 -0.159094 / 0.5)",
+   "srgb": "color(srgb 0.315659 0.635627 1.02104 / 0.5)",
+   "px": [
+    80,
+    161,
+    255,
+    128
+   ]
+  },
+  {
+   "theme": "tui",
+   "expr": "color-mix(in oklab, var(--color-blue-500) 15%, transparent)",
+   "computed": "oklab(0.623 -0.0378409 -0.210628 / 0.15)",
+   "srgb": "color(srgb 0.169184 0.498083 1.02289 / 0.15)",
+   "px": [
+    40,
+    128,
+    255,
+    38
+   ]
+  },
+  {
+   "theme": "tui",
    "expr": "color-mix(in oklab, var(--color-emerald-400) 10%, transparent)",
    "computed": "oklab(0.765 -0.169466 0.0510906 / 0.1)",
    "srgb": "color(srgb -0.194188 0.832627 0.572384 / 0.1)",
@@ -9851,6 +10327,18 @@
   },
   {
    "theme": "tui",
+   "expr": "color-mix(in oklab, var(--color-sky-400) 40%, transparent)",
+   "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.4)",
+   "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.4)",
+   "px": [
+    0,
+    188,
+    255,
+    102
+   ]
+  },
+  {
+   "theme": "tui",
    "expr": "color-mix(in oklab, var(--color-sky-400) 50%, transparent)",
    "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.5)",
    "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.5)",
@@ -10067,6 +10555,18 @@
   },
   {
    "theme": "tui",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 25%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.25)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.25)",
+   "px": [
+    139,
+    80,
+    255,
+    64
+   ]
+  },
+  {
+   "theme": "tui",
    "expr": "color-mix(in oklab, var(--color-violet-500) 30%, transparent)",
    "computed": "oklab(0.606 0.096545 -0.230606 / 0.3)",
    "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.3)",
@@ -10087,6 +10587,18 @@
     80,
     255,
     102
+   ]
+  },
+  {
+   "theme": "tui",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 50%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.5)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.5)",
+   "px": [
+    141,
+    82,
+    255,
+    128
    ]
   },
   {
@@ -10219,6 +10731,18 @@
     112,
     112,
     102
+   ]
+  },
+  {
+   "theme": "tui",
+   "expr": "color-mix(in oklab, var(--muted) 50%, transparent)",
+   "computed": "oklab(0.545166 0.0000248104 0.0000109375 / 0.5)",
+   "srgb": "color(srgb 0.439216 0.439216 0.439216 / 0.5)",
+   "px": [
+    112,
+    112,
+    112,
+    128
    ]
   },
   {
@@ -10495,6 +11019,18 @@
     82,
     10,
     102
+   ]
+  },
+  {
+   "theme": "tui-light",
+   "expr": "color-mix(in oklab, var(--accent) 45%, transparent)",
+   "computed": "oklab(0.555288 0.0954868 0.109818 / 0.45)",
+   "srgb": "color(srgb 0.705882 0.32549 0.0352943 / 0.45)",
+   "px": [
+    180,
+    82,
+    9,
+    115
    ]
   },
   {
@@ -10991,6 +11527,30 @@
   },
   {
    "theme": "tui-light",
+   "expr": "color-mix(in oklab, var(--color-blue-400) 50%, transparent)",
+   "computed": "oklab(0.707 -0.0437502 -0.159094 / 0.5)",
+   "srgb": "color(srgb 0.315659 0.635627 1.02104 / 0.5)",
+   "px": [
+    80,
+    161,
+    255,
+    128
+   ]
+  },
+  {
+   "theme": "tui-light",
+   "expr": "color-mix(in oklab, var(--color-blue-500) 15%, transparent)",
+   "computed": "oklab(0.623 -0.0378409 -0.210628 / 0.15)",
+   "srgb": "color(srgb 0.169184 0.498083 1.02289 / 0.15)",
+   "px": [
+    40,
+    128,
+    255,
+    38
+   ]
+  },
+  {
+   "theme": "tui-light",
    "expr": "color-mix(in oklab, var(--color-emerald-400) 10%, transparent)",
    "computed": "oklab(0.765 -0.169466 0.0510906 / 0.1)",
    "srgb": "color(srgb -0.194188 0.832627 0.572384 / 0.1)",
@@ -11507,6 +12067,18 @@
   },
   {
    "theme": "tui-light",
+   "expr": "color-mix(in oklab, var(--color-sky-400) 40%, transparent)",
+   "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.4)",
+   "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.4)",
+   "px": [
+    0,
+    188,
+    255,
+    102
+   ]
+  },
+  {
+   "theme": "tui-light",
    "expr": "color-mix(in oklab, var(--color-sky-400) 50%, transparent)",
    "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.5)",
    "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.5)",
@@ -11723,6 +12295,18 @@
   },
   {
    "theme": "tui-light",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 25%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.25)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.25)",
+   "px": [
+    139,
+    80,
+    255,
+    64
+   ]
+  },
+  {
+   "theme": "tui-light",
    "expr": "color-mix(in oklab, var(--color-violet-500) 30%, transparent)",
    "computed": "oklab(0.606 0.096545 -0.230606 / 0.3)",
    "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.3)",
@@ -11743,6 +12327,18 @@
     80,
     255,
     102
+   ]
+  },
+  {
+   "theme": "tui-light",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 50%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.5)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.5)",
+   "px": [
+    141,
+    82,
+    255,
+    128
    ]
   },
   {
@@ -11875,6 +12471,18 @@
     107,
     107,
     102
+   ]
+  },
+  {
+   "theme": "tui-light",
+   "expr": "color-mix(in oklab, var(--muted) 50%, transparent)",
+   "computed": "oklab(0.527793 0.0000238419 0.0000105798 / 0.5)",
+   "srgb": "color(srgb 0.419607 0.419608 0.419608 / 0.5)",
+   "px": [
+    108,
+    108,
+    108,
+    128
    ]
   },
   {
@@ -12151,6 +12759,18 @@
     105,
     212,
     102
+   ]
+  },
+  {
+   "theme": "synthwave",
+   "expr": "color-mix(in oklab, var(--accent) 45%, transparent)",
+   "computed": "oklab(0.741879 0.201861 -0.0731883 / 0.45)",
+   "srgb": "color(srgb 1 0.415686 0.835294 / 0.45)",
+   "px": [
+    255,
+    106,
+    213,
+    115
    ]
   },
   {
@@ -12647,6 +13267,30 @@
   },
   {
    "theme": "synthwave",
+   "expr": "color-mix(in oklab, var(--color-blue-400) 50%, transparent)",
+   "computed": "oklab(0.707 -0.0437502 -0.159094 / 0.5)",
+   "srgb": "color(srgb 0.315659 0.635627 1.02104 / 0.5)",
+   "px": [
+    80,
+    161,
+    255,
+    128
+   ]
+  },
+  {
+   "theme": "synthwave",
+   "expr": "color-mix(in oklab, var(--color-blue-500) 15%, transparent)",
+   "computed": "oklab(0.623 -0.0378409 -0.210628 / 0.15)",
+   "srgb": "color(srgb 0.169184 0.498083 1.02289 / 0.15)",
+   "px": [
+    40,
+    128,
+    255,
+    38
+   ]
+  },
+  {
+   "theme": "synthwave",
    "expr": "color-mix(in oklab, var(--color-emerald-400) 10%, transparent)",
    "computed": "oklab(0.765 -0.169466 0.0510906 / 0.1)",
    "srgb": "color(srgb -0.194188 0.832627 0.572384 / 0.1)",
@@ -13163,6 +13807,18 @@
   },
   {
    "theme": "synthwave",
+   "expr": "color-mix(in oklab, var(--color-sky-400) 40%, transparent)",
+   "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.4)",
+   "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.4)",
+   "px": [
+    0,
+    188,
+    255,
+    102
+   ]
+  },
+  {
+   "theme": "synthwave",
    "expr": "color-mix(in oklab, var(--color-sky-400) 50%, transparent)",
    "computed": "oklab(0.746 -0.0970448 -0.12721 / 0.5)",
    "srgb": "color(srgb -0.131766 0.736449 1.00435 / 0.5)",
@@ -13379,6 +14035,18 @@
   },
   {
    "theme": "synthwave",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 25%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.25)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.25)",
+   "px": [
+    139,
+    80,
+    255,
+    64
+   ]
+  },
+  {
+   "theme": "synthwave",
    "expr": "color-mix(in oklab, var(--color-violet-500) 30%, transparent)",
    "computed": "oklab(0.606 0.096545 -0.230606 / 0.3)",
    "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.3)",
@@ -13399,6 +14067,18 @@
     80,
     255,
     102
+   ]
+  },
+  {
+   "theme": "synthwave",
+   "expr": "color-mix(in oklab, var(--color-violet-500) 50%, transparent)",
+   "computed": "oklab(0.606 0.096545 -0.230606 / 0.5)",
+   "srgb": "color(srgb 0.555889 0.318207 1.02769 / 0.5)",
+   "px": [
+    141,
+    82,
+    255,
+    128
    ]
   },
   {
@@ -13531,6 +14211,18 @@
     138,
     210,
     102
+   ]
+  },
+  {
+   "theme": "synthwave",
+   "expr": "color-mix(in oklab, var(--muted) 50%, transparent)",
+   "computed": "oklab(0.688514 0.0594996 -0.0889288 / 0.5)",
+   "srgb": "color(srgb 0.662745 0.541176 0.819608 / 0.5)",
+   "px": [
+    169,
+    137,
+    209,
+    128
    ]
   },
   {
@@ -20130,6 +20822,126 @@
     ]
    },
    {
+    "theme": "light",
+    "col": "full",
+    "text": "full",
+    "throws": [],
+    "ua": "Chrome",
+    "dataTheme": "light",
+    "electron": null,
+    "log": [
+     [
+      "getItem",
+      "claudius.theme"
+     ],
+     [
+      "getItem",
+      "claudius.chatColRem"
+     ],
+     [
+      "setProperty",
+      "--chat-col",
+      "100%"
+     ],
+     [
+      "getItem",
+      "claudius.chatTextPx"
+     ]
+    ]
+   },
+   {
+    "theme": "light",
+    "col": "Full",
+    "text": "Full",
+    "throws": [],
+    "ua": "Chrome",
+    "dataTheme": "light",
+    "electron": null,
+    "log": [
+     [
+      "getItem",
+      "claudius.theme"
+     ],
+     [
+      "getItem",
+      "claudius.chatColRem"
+     ],
+     [
+      "getItem",
+      "claudius.chatTextPx"
+     ]
+    ]
+   },
+   {
+    "theme": "light",
+    "col": "FULL",
+    "text": "FULL",
+    "throws": [],
+    "ua": "Chrome",
+    "dataTheme": "light",
+    "electron": null,
+    "log": [
+     [
+      "getItem",
+      "claudius.theme"
+     ],
+     [
+      "getItem",
+      "claudius.chatColRem"
+     ],
+     [
+      "getItem",
+      "claudius.chatTextPx"
+     ]
+    ]
+   },
+   {
+    "theme": "light",
+    "col": " full",
+    "text": " full",
+    "throws": [],
+    "ua": "Chrome",
+    "dataTheme": "light",
+    "electron": null,
+    "log": [
+     [
+      "getItem",
+      "claudius.theme"
+     ],
+     [
+      "getItem",
+      "claudius.chatColRem"
+     ],
+     [
+      "getItem",
+      "claudius.chatTextPx"
+     ]
+    ]
+   },
+   {
+    "theme": "light",
+    "col": "full ",
+    "text": "full ",
+    "throws": [],
+    "ua": "Chrome",
+    "dataTheme": "light",
+    "electron": null,
+    "log": [
+     [
+      "getItem",
+      "claudius.theme"
+     ],
+     [
+      "getItem",
+      "claudius.chatColRem"
+     ],
+     [
+      "getItem",
+      "claudius.chatTextPx"
+     ]
+    ]
+   },
+   {
     "theme": "paper",
     "col": "60",
     "text": "17",
@@ -20572,6 +21384,51 @@
      "$num": "NaN"
     },
     "parseFloat": 0
+   },
+   {
+    "in": "full",
+    "number": {
+     "$num": "NaN"
+    },
+    "parseFloat": {
+     "$num": "NaN"
+    }
+   },
+   {
+    "in": "Full",
+    "number": {
+     "$num": "NaN"
+    },
+    "parseFloat": {
+     "$num": "NaN"
+    }
+   },
+   {
+    "in": "FULL",
+    "number": {
+     "$num": "NaN"
+    },
+    "parseFloat": {
+     "$num": "NaN"
+    }
+   },
+   {
+    "in": " full",
+    "number": {
+     "$num": "NaN"
+    },
+    "parseFloat": {
+     "$num": "NaN"
+    }
+   },
+   {
+    "in": "full ",
+    "number": {
+     "$num": "NaN"
+    },
+    "parseFloat": {
+     "$num": "NaN"
+    }
    }
   ],
   "chatSize": {
@@ -20584,7 +21441,8 @@
    "keys": [
     "claudius.chatColRem",
     "claudius.chatTextPx",
-    "claudius.chatSize.changed"
+    "claudius.chatSize.changed",
+    "full"
    ],
    "clampCol": [
     {
@@ -20760,6 +21618,7 @@
    ],
    "readNoWindow": {
     "colRem": null,
+    "colFull": false,
     "textPx": null
    },
    "read": [
@@ -20767,6 +21626,7 @@
      "saved": null,
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -20774,6 +21634,7 @@
      "saved": "",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -20781,6 +21642,7 @@
      "saved": " ",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      }
     },
@@ -20788,6 +21650,7 @@
      "saved": "40",
      "out": {
       "colRem": 40,
+      "colFull": false,
       "textPx": 40
      }
     },
@@ -20795,6 +21658,7 @@
      "saved": "40.5",
      "out": {
       "colRem": 40.5,
+      "colFull": false,
       "textPx": 40.5
      }
     },
@@ -20802,6 +21666,7 @@
      "saved": " 50 ",
      "out": {
       "colRem": 50,
+      "colFull": false,
       "textPx": 48
      }
     },
@@ -20809,6 +21674,7 @@
      "saved": "40rem",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -20816,6 +21682,7 @@
      "saved": "0x30",
      "out": {
       "colRem": 48,
+      "colFull": false,
       "textPx": 48
      }
     },
@@ -20823,6 +21690,7 @@
      "saved": "1e3",
      "out": {
       "colRem": 400,
+      "colFull": false,
       "textPx": 48
      }
     },
@@ -20830,6 +21698,7 @@
      "saved": "-5",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      }
     },
@@ -20837,6 +21706,7 @@
      "saved": "35.99",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 35.99
      }
     },
@@ -20844,6 +21714,7 @@
      "saved": "36",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 36
      }
     },
@@ -20851,6 +21722,7 @@
      "saved": "400",
      "out": {
       "colRem": 400,
+      "colFull": false,
       "textPx": 48
      }
     },
@@ -20858,6 +21730,7 @@
      "saved": "400.5",
      "out": {
       "colRem": 400,
+      "colFull": false,
       "textPx": 48
      }
     },
@@ -20865,6 +21738,7 @@
      "saved": "12",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      }
     },
@@ -20872,6 +21746,7 @@
      "saved": "13",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      }
     },
@@ -20879,6 +21754,7 @@
      "saved": "48",
      "out": {
       "colRem": 48,
+      "colFull": false,
       "textPx": 48
      }
     },
@@ -20886,6 +21762,7 @@
      "saved": "48.25",
      "out": {
       "colRem": 48.25,
+      "colFull": false,
       "textPx": 48
      }
     },
@@ -20893,6 +21770,7 @@
      "saved": "100",
      "out": {
       "colRem": 100,
+      "colFull": false,
       "textPx": 48
      }
     },
@@ -20900,6 +21778,7 @@
      "saved": "Infinity",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -20907,6 +21786,7 @@
      "saved": "-Infinity",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -20914,6 +21794,7 @@
      "saved": "NaN",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -20921,6 +21802,7 @@
      "saved": "1e400",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -20928,6 +21810,7 @@
      "saved": "-0",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      }
     },
@@ -20935,6 +21818,7 @@
      "saved": "0",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      }
     },
@@ -20942,6 +21826,7 @@
      "saved": " 40",
      "out": {
       "colRem": 40,
+      "colFull": false,
       "textPx": 40
      }
     },
@@ -20949,6 +21834,7 @@
      "saved": "4e1",
      "out": {
       "colRem": 40,
+      "colFull": false,
       "textPx": 40
      }
     },
@@ -20956,6 +21842,7 @@
      "saved": ".5e2",
      "out": {
       "colRem": 50,
+      "colFull": false,
       "textPx": 48
      }
     },
@@ -20963,6 +21850,7 @@
      "saved": "50.",
      "out": {
       "colRem": 50,
+      "colFull": false,
       "textPx": 48
      }
     },
@@ -20970,6 +21858,7 @@
      "saved": "+45",
      "out": {
       "colRem": 45,
+      "colFull": false,
       "textPx": 45
      }
     },
@@ -20977,6 +21866,7 @@
      "saved": "1_0",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -20984,6 +21874,7 @@
      "saved": "0b101010",
      "out": {
       "colRem": 42,
+      "colFull": false,
       "textPx": 42
      }
     },
@@ -20991,6 +21882,7 @@
      "saved": "12px",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -20998,6 +21890,7 @@
      "saved": "abc",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -21005,6 +21898,7 @@
      "saved": "\u000b20",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 20
      }
     },
@@ -21012,6 +21906,7 @@
      "saved": "0o17",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 15
      }
     },
@@ -21019,6 +21914,7 @@
      "saved": "0X3c",
      "out": {
       "colRem": 60,
+      "colFull": false,
       "textPx": 48
      }
     },
@@ -21026,6 +21922,7 @@
      "saved": "-0x10",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -21033,6 +21930,7 @@
      "saved": "1e",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -21040,6 +21938,7 @@
      "saved": "1e+2",
      "out": {
       "colRem": 100,
+      "colFull": false,
       "textPx": 48
      }
     },
@@ -21047,6 +21946,7 @@
      "saved": ".",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -21054,6 +21954,7 @@
      "saved": "+.5",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      }
     },
@@ -21061,6 +21962,7 @@
      "saved": "Infinityx",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -21068,6 +21970,7 @@
      "saved": "0x",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -21075,6 +21978,7 @@
      "saved": "-.5e1",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      }
     },
@@ -21082,6 +21986,7 @@
      "saved": "0B11",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      }
     },
@@ -21089,6 +21994,7 @@
      "saved": "0O7",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      }
     },
@@ -21096,6 +22002,7 @@
      "saved": "45e-1",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      }
     },
@@ -21103,6 +22010,7 @@
      "saved": "﻿42",
      "out": {
       "colRem": 42,
+      "colFull": false,
       "textPx": 42
      }
     },
@@ -21110,6 +22018,7 @@
      "saved": "42",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -21117,6 +22026,7 @@
      "saved": "42",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -21124,6 +22034,7 @@
      "saved": " 42",
      "out": {
       "colRem": 42,
+      "colFull": false,
       "textPx": 42
      }
     },
@@ -21131,6 +22042,7 @@
      "saved": "1e-7",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      }
     },
@@ -21138,6 +22050,47 @@
      "saved": "0x1g",
      "out": {
       "colRem": null,
+      "colFull": false,
+      "textPx": null
+     }
+    },
+    {
+     "saved": "full",
+     "out": {
+      "colRem": null,
+      "colFull": true,
+      "textPx": null
+     }
+    },
+    {
+     "saved": "Full",
+     "out": {
+      "colRem": null,
+      "colFull": false,
+      "textPx": null
+     }
+    },
+    {
+     "saved": "FULL",
+     "out": {
+      "colRem": null,
+      "colFull": false,
+      "textPx": null
+     }
+    },
+    {
+     "saved": " full",
+     "out": {
+      "colRem": null,
+      "colFull": false,
+      "textPx": null
+     }
+    },
+    {
+     "saved": "full ",
+     "out": {
+      "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     }
@@ -21149,6 +22102,7 @@
      ],
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": 20
      }
     },
@@ -21158,6 +22112,7 @@
      ],
      "out": {
       "colRem": 50,
+      "colFull": false,
       "textPx": null
      }
     },
@@ -21167,6 +22122,7 @@
      ],
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      }
     }
@@ -21177,15 +22133,17 @@
      "text": null,
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      },
-     "same": true
+     "same": false
     },
     {
      "col": null,
      "text": null,
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      },
      "same": true
@@ -21195,6 +22153,7 @@
      "text": null,
      "out": {
       "colRem": 50,
+      "colFull": false,
       "textPx": null
      },
      "same": false
@@ -21204,6 +22163,7 @@
      "text": null,
      "out": {
       "colRem": 50,
+      "colFull": false,
       "textPx": null
      },
      "same": true
@@ -21213,6 +22173,7 @@
      "text": null,
      "out": {
       "colRem": 50,
+      "colFull": false,
       "textPx": null
      },
      "same": true
@@ -21222,6 +22183,7 @@
      "text": "20",
      "out": {
       "colRem": 50,
+      "colFull": false,
       "textPx": 20
      },
      "same": false
@@ -21231,6 +22193,7 @@
      "text": "2e1",
      "out": {
       "colRem": 50,
+      "colFull": false,
       "textPx": 20
      },
      "same": true
@@ -21240,6 +22203,7 @@
      "text": "",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      },
      "same": false
@@ -21249,6 +22213,7 @@
      "text": "abc",
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      },
      "same": true
@@ -21258,6 +22223,7 @@
      "text": null,
      "out": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      },
      "same": true
@@ -21267,6 +22233,7 @@
      "text": "13",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      },
      "same": false
@@ -21276,15 +22243,97 @@
      "text": "1",
      "out": {
       "colRem": 36,
+      "colFull": false,
       "textPx": 13
      },
      "same": true
+    },
+    {
+     "col": "full",
+     "text": null,
+     "out": {
+      "colRem": null,
+      "colFull": true,
+      "textPx": null
+     },
+     "same": false
+    },
+    {
+     "col": "full",
+     "text": null,
+     "out": {
+      "colRem": null,
+      "colFull": true,
+      "textPx": null
+     },
+     "same": true
+    },
+    {
+     "col": "full",
+     "text": "20",
+     "out": {
+      "colRem": null,
+      "colFull": true,
+      "textPx": 20
+     },
+     "same": false
+    },
+    {
+     "col": "full",
+     "text": "2e1",
+     "out": {
+      "colRem": null,
+      "colFull": true,
+      "textPx": 20
+     },
+     "same": true
+    },
+    {
+     "col": " full",
+     "text": "20",
+     "out": {
+      "colRem": null,
+      "colFull": false,
+      "textPx": 20
+     },
+     "same": false
+    },
+    {
+     "col": null,
+     "text": "20",
+     "out": {
+      "colRem": null,
+      "colFull": false,
+      "textPx": 20
+     },
+     "same": true
+    },
+    {
+     "col": "FULL",
+     "text": "20",
+     "out": {
+      "colRem": null,
+      "colFull": false,
+      "textPx": 20
+     },
+     "same": true
+    },
+    {
+     "col": "full",
+     "text": "20",
+     "out": {
+      "colRem": null,
+      "colFull": true,
+      "textPx": 20
+     },
+     "same": false
     }
    ],
    "apply": [
     {
      "size": {
       "colRem": null,
+      "colFull": false,
       "textPx": null
      },
      "log": [
@@ -21301,6 +22350,7 @@
     {
      "size": {
       "colRem": 40,
+      "colFull": false,
       "textPx": null
      },
      "log": [
@@ -21318,6 +22368,7 @@
     {
      "size": {
       "colRem": null,
+      "colFull": false,
       "textPx": 13.5
      },
      "log": [
@@ -21335,6 +22386,7 @@
     {
      "size": {
       "colRem": 400,
+      "colFull": false,
       "textPx": 48
      },
      "log": [
@@ -21347,6 +22399,43 @@
        "setProperty",
        "--chat-text",
        "48px"
+      ]
+     ]
+    },
+    {
+     "size": {
+      "colRem": null,
+      "colFull": true,
+      "textPx": null
+     },
+     "log": [
+      [
+       "setProperty",
+       "--chat-col",
+       "100%"
+      ],
+      [
+       "removeProperty",
+       "--chat-text"
+      ]
+     ]
+    },
+    {
+     "size": {
+      "colRem": 40,
+      "colFull": true,
+      "textPx": 13.5
+     },
+     "log": [
+      [
+       "setProperty",
+       "--chat-col",
+       "100%"
+      ],
+      [
+       "setProperty",
+       "--chat-text",
+       "13.5px"
       ]
      ]
     }
@@ -21990,6 +23079,63 @@
      ]
     },
     {
+     "op": "setColFull",
+     "arg": true,
+     "throws": [],
+     "log": [
+      [
+       "setItem",
+       "claudius.chatColRem",
+       "full"
+      ],
+      [
+       "dispatchEvent",
+       "claudius.chatSize.changed"
+      ]
+     ]
+    },
+    {
+     "op": "setColFull",
+     "arg": false,
+     "throws": [],
+     "log": [
+      [
+       "removeItem",
+       "claudius.chatColRem"
+      ],
+      [
+       "dispatchEvent",
+       "claudius.chatSize.changed"
+      ]
+     ]
+    },
+    {
+     "op": "setColFull",
+     "arg": true,
+     "throws": [
+      "set:claudius.chatColRem"
+     ],
+     "log": [
+      [
+       "dispatchEvent",
+       "claudius.chatSize.changed"
+      ]
+     ]
+    },
+    {
+     "op": "setColFull",
+     "arg": false,
+     "throws": [
+      "remove:claudius.chatColRem"
+     ],
+     "log": [
+      [
+       "dispatchEvent",
+       "claudius.chatSize.changed"
+      ]
+     ]
+    },
+    {
      "op": "reset",
      "arg": null,
      "throws": [],
@@ -22054,6 +23200,7 @@
    ],
    "ssr": {
     "colRem": null,
+    "colFull": false,
     "textPx": null
    }
   },

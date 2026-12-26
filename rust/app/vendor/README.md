@@ -270,6 +270,28 @@ view above where the focus was that is still drawn.
 replaced container and the shell's fallback against
 `rust/scripts/removed-focus.test.mjs` (headless Chromium).
 
+U22k2d1m11 lets a focusable element decline a mouse press's focus and
+places the next Tab traversal after it. Chromium's keyboard-focusable
+scrollers are no mouse focus targets: a click inside one focuses the body
+(or the nearest focusable element around it), and its sequential focus
+navigation starting point moves to the place clicked, so Tab goes to the
+next stop after the box and Shift-Tab to the box. GPUI's `div` focused any
+element that tracks a focus handle on a press. `focus_on_mouse_down(false)`
+(`elements/div.rs`) drops that listener, so the press goes on to the
+focusable element around it, and `Window::set_focus_start` (`window.rs`)
+records a `FocusPlace` (T07b2d6b's) after the given handle, kept while the
+focus stays where it is. `crates/claudius-a11y/tests/scroller.rs` replays
+the click rows of `rust/scripts/keyboard-scrollers-golden.mjs`.
+
+U22k2d1m10 collects the text laid out inside an element. Chromium names a
+focused keyboard scroller from its contents; GPUI keeps no text in its
+tree. `Window::collect_text` (`window.rs`) runs a layout and returns the
+text every text element laid out within it, and `TextLayout::layout`
+(`elements/text.rs`, so `StyledText`, strings and `InteractiveText`)
+reports its text through `Window::record_laid_out_text`, which an app's own
+text elements call too. The name rows of the same golden are checked in
+`crates/claudius-a11y/tests/scroller.rs`.
+
 U21c2w2 moves the window-control hit test (the loop the window hands
 `on_hit_test_window_control`, which Windows' `WM_NCHITTEST` runs) into
 `Window::window_control_area`, and the callback calls it. A test on any
@@ -327,6 +349,21 @@ hard line the carets at that hard line's start and end;
 `crates/claudius-git/tests/tab_text_selection.rs` checks it (a wrapped line
 from either visual line, past its end, `break-words`, and triple-click drags
 across hard lines).
+
+U36c2y3a: a double click on a word that the console's `break-words` split
+across visual lines selects the whole word from either part, as Chromium
+does (`rust/scripts/git-console-selection.test.mjs`); the kit's word unit
+was the run's own part of it. The patch (`src/text_selection.rs`) adds a
+second public builder, `TextSelectionRun::with_soft_wrap_before()`: the run
+goes on from the run before it, a soft wrap apart with no character
+between. A double click, and a double-click drag's word under the pointer,
+then look the word up in the joined text of the runs it can reach
+(`joined_unit_carets`, as far as `word_range_at`'s 128 characters) and take
+its carets from the runs holding its ends; any other run, and every other
+click count, is unchanged. `SelectableTabText` marks each visual line that
+continues its hard line; `tab_text_selection.rs` checks it (each part, a
+double-click drag onto and from the word, and that a wrap at a space, a
+tab or a blank keeps its words apart).
 
 I45: markdown-rs 1.0.0 (the latest release) panics on some short texts a
 reply writes: a list item that opens a code fence or `$$`, then a line of the
@@ -419,6 +456,54 @@ line height (U21p11i) on the editor's 19.5 px rows;
 `claudius-prompts/tests/textarea_edges.rs` checks rows, wrap, scroll range
 and Metal pixels against headless Chromium.
 
+U22g1: an input can report its IME preedit as it is composed. gpui-base
+emitted no `InputEvent::Change` while text was marked, so a subscriber heard
+of a composition only at its commit (or at an unmark that changed the text),
+where Chromium fires `input` for every `insertCompositionText` and React
+runs `onChange` for each: the chat composer's draft, character count, Send
+button, draft save and pickers follow the preedit (a lone `/` preedit opens
+the commands). The opt-in builder `InputBaseState::report_preedit(true)`
+emits `Change`, with an `InputEditsEvent` holding the preedit's own edit, for
+every preedit edit that changes the text, a cancel included; the unmark that
+ends such a composition emits nothing, as Chromium fires no `input` there.
+`change_is_composing()` tells whether the latest `Change` came from a
+composition (a preedit edit, its cancel, its commit or its unmark), as an
+`input` event's `isComposing` does: Chromium fires a commit's `input` before
+`compositionend`. Other inputs keep upstream's behaviour
+(`src/input/base/state.rs`). The composer opts in. Covered by
+`claudius-gpui-theme/tests/input_preedit.rs` and
+`claudius-composer/tests/ime_view.rs`, whose event order was read from
+React 19 in headless Chromium driven through CDP's
+`Input.imeSetComposition` and `Input.insertText`.
+
+U18c1b: the inputs spellcheck, as Chromium's checker in an Electron
+`<input>` or `<textarea>`. gpui-base had no spelling at all. The new
+`src/input/base/spelling.rs` (all of it Claudius U18c1b) holds an app-wide
+`SpellChecker` (the trait: misspelt ranges of a text, corrections for a
+word, learn a word; `set_spell_checker`, `spelling_changed`), each input's
+`spellcheck` attribute (on by default; the `spellcheck` builder and
+`set_spellcheck`, which drops the marks at once; never in a masked input, a
+code editor or one the user can't edit) and its marks: the focused input's
+misspelt words, checked when it gains the focus, after an edit once 200 ms
+pass without another (the marks meanwhile move with the text, and one the
+edit touches or a letter runs into goes), and again when the dictionary
+changes; not the word a keystroke is still typing until the caret leaves it
+or a second passes (Blink's hot and cold modes); a single-line input drops
+them on blur, a textarea keeps them; none touching the IME's marked text.
+`TextElement` paints them under the glyphs (`src/input/base/element.rs`)
+as Blink's macOS spelling underline (`mac_marks`: 2 px times the scale
+thick, 1 px under the baseline at 1x, butt dashes as long as they are thick
+up to 3 device pixels, round dots past that, in rgba(255, 59, 48, 191)),
+reading each row's ascent from `InlineLine::ascent_descent`
+(`src/input/editor/display_map/inline_line.rs`). A right click selects as
+Blink's `UpdateSelectionForContextMenuEvent` (a marked word whole; on macOS
+the word under the pointer unless the press is on the caret) and the marked
+word under the selection (`select_misspelling`,
+`src/input/base/state.rs`'s `handle_right_click_menu`), and the input
+handles `ReplaceMisspelling` (one undo step) and `AddToDictionary`.
+`src/input/mod.rs` declares the module and exports its API. Tested in
+`claudius-context-menu/tests/field_menu.rs` with a fake dictionary.
+
 ### Files
 
 - `gpui-base-0.10.0/`: the published crate's `src/`, `README.md`,
@@ -435,14 +520,17 @@ and Metal pixels against headless Chromium.
 
 Drop the `[patch.crates-io]` entry and this directory once gpui-kit exposes a
 public way to set a run's triple-click unit (this builder, a public
-`with_paragraph` that can span runs, or a public selection range) and
-`SelectableTabText` uses it; `tab_text_selection.rs` must still pass. The
+`with_paragraph` that can span runs, or a public selection range) and to
+join a word across soft-wrapped runs (`with_soft_wrap_before`), and
+`SelectableTabText` uses them; `tab_text_selection.rs` must still pass. The
 I45 part can go once the markdown-rs the app resolves no longer panics on
 `markdown_panic.rs`'s texts (its first test then fails) or gpui-kit catches
 parser panics itself. The input parts (T07b2d6f, U21d1b, U43a2) can go once
 gpui-kit takes a disabled input out of the Tab order, marks its editor's
 node disabled and lets an input set its placeholder colour; the tests named
-above must still pass. On a
+above must still pass. The spelling part (U18c1b) can go once gpui-kit's
+inputs spellcheck through a service the app can supply, with Blink's
+underline and context-click selection; `field_menu.rs` must still pass. On a
 gpui-kit bump without it, copy the new published crate here as above, apply
 the patch (fix the hunks by hand if they don't apply), regenerate the `.patch`
 with `diff -u` against the pristine crate, and rename both and the `[patch]`
@@ -495,6 +583,19 @@ the ones after; at most 4 blocks and 1,024 states a block. In
 it, the same bench: syntect 1.6% of frame samples, a code delta's frame p95
 1.67 ms, none over 8.33 ms.
 
+U18c1b, U18c3: every text field's right-click menu is the app's. The
+`Input` element popped up gpui-kit's built-in Cut / Copy / Paste / Select
+All unless the field set its own `.context_menu(builder)`, so the TS
+menu's spelling items and selection extras would have needed a builder at
+each of ~50 fields. `set_input_menu` (`src/input/input.rs`, the parts
+marked Claudius U18c1b) sets an app-wide `InputMenuBuilder`, called with the
+field's state (`AnyInputState`), its menu capabilities and the click's
+position; a field's own builder still wins, and `None` from the app's keeps
+the built-in menu. `claudius-context-menu` builds the TS template there
+(spelling corrections and "Add to Dictionary", Blink's edit flags, the
+selection's extras). Tested in `claudius-context-menu/tests/field_menu.rs`
+and `view.rs`.
+
 ### Files
 
 - `gpui-component-0.10.0/`: the published crate's `src/`, `locales/` (read
@@ -512,7 +613,9 @@ it, the same bench: syntect 1.6% of frame samples, a code delta's frame p95
 Drop the `[patch.crates-io]` entry and this directory once gpui-kit's
 syntect backend resumes a changed block itself (an upstream PR is the user's
 call); `incremental_highlight.rs` then needs another way to reach the
-uncached parse and the lines parsed. On a gpui-kit bump without it, copy the
+uncached parse and the lines parsed. The menu part (U18c1b) can go once
+gpui-kit lets an app supply every input's menu; `field_menu.rs` must still
+pass. On a gpui-kit bump without it, copy the
 new published crate here as above, apply the patch (fix the hunks by hand if
 they don't apply), regenerate the `.patch` with `diff -u` against the
 pristine crate, and rename both and the `[patch]` path to the new version.

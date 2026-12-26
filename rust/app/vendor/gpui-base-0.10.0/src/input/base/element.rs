@@ -4011,6 +4011,24 @@ impl<M: InputModeKind> Element for TextElement<M> {
             window.paint_path(path.clone(), color);
         }
 
+        // Claudius U18c1b: the misspelt words' underlines, under the glyphs
+        // as Blink paints a spelling error's.
+        let spelling_origin = origin
+            + point(
+                prepaint.last_layout.line_number_width + scroll_offset,
+                px(0.),
+            );
+        let spelling_marks = self.state.update(cx, |state, cx| {
+            state.refresh_spelling(focused, cx);
+            let scale = window.scale_factor();
+            state
+                .paint_spelling(&prepaint.last_layout, spelling_origin, scale)
+                .to_vec()
+        });
+        for mark in spelling_marks {
+            window.paint_quad(mark.quad());
+        }
+
         // Paint text with inline completion ghost line support
         let mut offset_y = invisible_top_padding;
         let ghost_lines = &prepaint.ghost_lines;

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft, Briefcase, FolderOpen, Image as ImageIcon, Save, Search, Trash2, Type, X } from "lucide-react";
 import type { PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import { SideNav } from "@/components/nav/SideNav";
@@ -16,6 +16,7 @@ import {
   type MoveSessionsPreview,
 } from "@/components/workspaces/MoveSessionsPrompt";
 import { useWorkspaces } from "@/lib/client/useWorkspaces";
+import { routeWorkspace } from "@/lib/shared/route-params";
 import { cn } from "@/lib/utils/cn";
 import type { Icon } from "@/lib/server/workspaces-store";
 import {
@@ -56,9 +57,15 @@ type ModeChoice = "" | PermissionMode;
 type PendingImage = { file: File; previewUrl: string };
 
 export default function WorkspacePage() {
-  const { items, activeId, update, uploadIcon, remove } = useWorkspaces();
+  const { items, update, uploadIcon, remove } = useWorkspaces();
   const router = useRouter();
-  const active = useMemo(() => items.find((w) => w.id === activeId) ?? null, [items, activeId]);
+  // The route's workspace, never the store's `activeId` (rust/TODO.md
+  // U21p6b8): once another client deletes it, `activeId` falls back to
+  // another workspace, and this page must not refill with that one's
+  // settings, save them or delete it. "No active workspace." shows instead,
+  // with no form, and Save / Delete do nothing.
+  const pathname = usePathname();
+  const active = useMemo(() => routeWorkspace(items, pathname), [items, pathname]);
 
   // Identity (name, root, icon) — these used to live in a modal triggered
   // by clicking the active workspace tile. The tile is now a "home" button

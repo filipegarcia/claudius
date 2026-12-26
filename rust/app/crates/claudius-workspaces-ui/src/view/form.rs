@@ -653,6 +653,8 @@ impl WorkspaceForm {
                 InputState::new(window, cx)
                     .placeholder(placeholder)
                     .default_value(value)
+                    // `spellCheck={false}` (WorkspaceForm.tsx:603).
+                    .spellcheck(field != Field::Fallback)
             });
             let sub = cx.subscribe(&i, move |this: &mut Self, i, ev: &InputEvent, cx| {
                 if let InputEvent::Change = ev {
@@ -697,6 +699,8 @@ impl WorkspaceForm {
                     .rows(rows)
                     .placeholder(placeholder)
                     .default_value(value)
+                    // `spellCheck={false}` (WorkspaceForm.tsx:719, 802).
+                    .spellcheck(!matches!(field, Field::SandboxDomains | Field::AddlDirs))
             });
             let sub = cx.subscribe(&i, move |this: &mut Self, i, ev: &InputEvent, cx| {
                 if let InputEvent::Change = ev {

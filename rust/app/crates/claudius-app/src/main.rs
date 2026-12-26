@@ -6,8 +6,8 @@
 //! git updater never runs in the app. The native self-updater (U19f) arms
 //! only when the app runs from a `.app` bundle and
 //! `CLAUDIUS_UPDATER_DISABLED` isn't `1`; it checks the release feed once
-//! at launch, and Settings → "Self-update" downloads, installs and
-//! restarts.
+//! at launch, and the banner under the title bar (with its update modal,
+//! U30) or Settings → "Self-update" downloads, installs and restarts.
 //!
 //! `CLAUDIUS_APP_REMOTE=http://host:port` talks to a running `claudius`
 //! server instead (unauthenticated, see below). `CLAUDIUS_APP_FIXTURE=<path>`
@@ -287,6 +287,10 @@ fn main() -> anyhow::Result<()> {
         .with_assets(IconAssets)
         .run(move |cx| {
             claudius_app::init(ThemeName::DEFAULT, cx);
+            // The text fields' spelling: macOS's spell checker (U18c1a). Not
+            // in `init`, so the tests' screenshots don't depend on the
+            // machine's dictionary.
+            claudius_context_menu::spelling::install_system(cx);
             // The app menu's About is AppKit's standard panel (U18a4).
             #[cfg(target_os = "macos")]
             claudius_app::menu_bar::set_about_panel(
@@ -404,6 +408,15 @@ fn main() -> anyhow::Result<()> {
                     Arc::new(claudius_updater::NativeOps::from_process()),
                 )
             });
+            // The update modal's "What's new" (U30): the engine's
+            // `/api/updater/changelog`, or the demo list over the fixture.
+            let updater_changelog: Arc<dyn claudius_updater::ChangelogData> = match &backend {
+                Some(b) => Arc::new(claudius_updater::TransportChangelogData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(claudius_updater::changelog::FixtureChangelogData::demo()),
+            };
             // The Plugins page (U13p): the engine's `/api/plugins` routes and
             // the live session's `/plugin install`, or the demo over the
             // fixture.
@@ -602,6 +615,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_updater_changelog(updater_changelog, cx);
                     s.set_updater(updater, cx);
                     s.set_plugins_data(plugins, cx);
                     s.set_os_delivery(os_delivery, cx);

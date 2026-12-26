@@ -297,12 +297,14 @@ pub fn tab_badge_title(n: u32) -> String {
     format!("{n} unread notification{}", if n == 1 { "" } else { "s" })
 }
 
-/// `pickPath(row)`: where a jump lands.
+/// `notificationPath(row)` (lib/shared/notification-jump.ts): where a jump
+/// lands. A finished run opens the Schedule page on its job's run
+/// (`?job=&run=`, U15a4; the TS has no page per run).
 pub fn pick_path(row: &NotificationRow) -> String {
     if row.kind == crate::types::SCHEDULED_RUN_FINISHED
         && let (Some(job), Some(run)) = (truthy(&row.job_id), truthy(&row.run_id))
     {
-        return format!("/schedule/{job}/runs/{run}");
+        return format!("/schedule?job={job}&run={run}");
     }
     match truthy(&row.session_id) {
         Some(s) => format!("/?session={s}"),
@@ -322,14 +324,18 @@ pub enum Jump {
     Workspace { workspace: String, path: String },
     /// A finished scheduled run in this workspace: load `path`.
     Path(String),
-    /// This workspace's session: the chat switches to it
-    /// (`claudius:jump-to-session`).
+    /// This workspace's session: its chat, from any page. The TS switches
+    /// a chat of this workspace in place (`claudius:jump-to-session`) and
+    /// `router.push`es to `/<id>?session=` from anywhere else (U21p6i15,
+    /// U21p6i18); the host's route change does both.
     Session(String),
     /// A row with no target in this workspace: nothing.
     Nothing,
 }
 
-/// `jumpTo`'s branches (the mark-read it starts with is the caller's).
+/// `jumpTo`'s branches (the mark-read it starts with is the caller's;
+/// `notificationJump` in lib/shared/notification-jump.ts, less the page the
+/// TS reads to pick in-place, `router.push` or `location.assign`).
 pub fn jump_of(row: &NotificationRow, active_workspace: Option<&str>) -> Jump {
     let path = pick_path(row);
     if Some(row.workspace_id.as_str()) != active_workspace {

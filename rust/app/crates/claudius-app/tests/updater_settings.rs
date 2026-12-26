@@ -3,8 +3,8 @@
 //! shell runs the mount check once when it gets the updater (the first
 //! window's), the Settings page draws the "Self-update" card from that same
 //! updater whichever of the two the shell got first, its buttons reach the
-//! updater, and "Open updater" goes to `/updater`. macOS (the CoreText text
-//! system).
+//! updater, and "Open updater" goes to `/updater`, which redirects to the
+//! card (U30). macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -220,12 +220,19 @@ fn the_settings_card_drives_the_updater() {
 }
 
 #[test]
-fn open_updater_goes_to_the_updater_page() {
+fn open_updater_lands_on_the_self_update_card() {
+    // `/updater` redirects to `/settings#self-update` (U30): the card's
+    // own link stays on the page, its fragment the card's.
     let app = &mut app();
     let mut ui = open(app, FixtureOps::armed(), false);
     assert_eq!(ui.route(), Route::Settings);
     ui.click("updater-open");
-    assert_eq!(ui.route(), Route::Updater);
+    assert_eq!(ui.route(), Route::Settings);
+    let shell = ui.shell.clone();
+    let hash = ui
+        .cx
+        .update(|_, cx| shell.read(cx).state().hash().map(str::to_owned));
+    assert_eq!(hash.as_deref(), Some("self-update"));
 }
 
 #[test]

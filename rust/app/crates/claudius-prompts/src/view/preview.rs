@@ -1802,7 +1802,7 @@ pub(super) fn text_run(r: &Run, len: usize) -> TextRun {
 
 fn open(url: &str, cx: &mut App) {
     if let Some(url) = safe_link(url) {
-        cx.open_url(&url);
+        claudius_context_menu::open_external(&url, cx);
     }
 }
 

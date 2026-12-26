@@ -4,7 +4,7 @@
 //! and home come in as parameters.
 
 use claudius_core::node_path;
-use claudius_self_update::{app_bundle_from_exec_path, marker_dir, updater_arming};
+use claudius_self_update::{app_bundle_from_exec_path, marker_dir, node_platform, updater_arming};
 
 /// The switch the packaged desktop app sets (electron/main.ts L768,
 /// rust-server.ts L227) and `rust/scripts/clean-env.sh` exports: exactly
@@ -33,11 +33,21 @@ pub fn is_packaged(exec_path: &str) -> bool {
 /// Whether the updater arms: `updaterArming({isPackaged, hasConfig}).arm`
 /// (L163-169; the native app carries no `app-update.yml`, so it always
 /// takes the fallback feed, U19c's fixed GitHub one) for the executable at
-/// `exec_path`, unless [`DISABLED_ENV`] is `"1"`. Unarmed, a check settles
-/// to `idle` without touching the feed (L630-638), and download and apply
-/// do nothing.
+/// `exec_path`, unless [`DISABLED_ENV`] is `"1"`, on this OS
+/// ([`arming_on`]). Unarmed, a check settles to `idle` without touching the
+/// feed (L630-638), and download and apply do nothing.
 pub fn arming(exec_path: &str, disabled: Option<&str>) -> bool {
-    updater_arming(is_packaged(exec_path), false).arm && disabled != Some("1")
+    arming_on(node_platform(), exec_path, disabled)
+}
+
+/// [`arming`] on `platform` (Node's name): macOS (`darwin`) only. The
+/// native app has no Linux or Windows updater (U19a(6): no Squirrel, no
+/// AppImage / deb / rpm / NSIS branch), so off macOS it never arms, even
+/// from a path shaped like a bundle's.
+pub fn arming_on(platform: &str, exec_path: &str, disabled: Option<&str>) -> bool {
+    platform == "darwin"
+        && updater_arming(is_packaged(exec_path), false).arm
+        && disabled != Some("1")
 }
 
 /// `releaseCounterFromServerFiles`' reading of `NEXT_PUBLIC_CLAUDIUS_RELEASE`

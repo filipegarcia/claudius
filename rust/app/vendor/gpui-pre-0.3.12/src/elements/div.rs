@@ -837,6 +837,17 @@ pub trait InteractiveElement: Sized {
         self
     }
 
+    /// Claudius U22k2d1m11: whether a mouse press on this element moves the
+    /// focus to the handle it tracks (the default). With `false` the press
+    /// goes on to the elements around it as if this one weren't focusable:
+    /// Chromium's keyboard-focusable scrollers are no mouse focus targets, so a
+    /// click inside one focuses the nearest focusable element around it, or the
+    /// body.
+    fn focus_on_mouse_down(mut self, focus: bool) -> Self {
+        self.interactivity().no_mouse_focus = !focus;
+        self
+    }
+
     /// Designate this div as a "tab group". Tab groups have their own location in the tab-index order,
     /// but for children of the tab group, the tab index is reset to 0. This can be useful for swapping
     /// the order of tab stops within the group, without having to renumber all the tab stops in the whole
@@ -2240,6 +2251,8 @@ pub struct Interactivity {
     pub(crate) tab_index: Option<isize>,
     pub(crate) tab_group: bool,
     pub(crate) tab_stop: bool,
+    /// Claudius U22k2d1m11: see [`InteractiveElement::focus_on_mouse_down`].
+    pub(crate) no_mouse_focus: bool,
 
     pub(crate) a11y_action_listeners:
         Vec<(accesskit::Action, crate::window::a11y::A11yActionListener)>,
@@ -2825,7 +2838,12 @@ impl Interactivity {
         // If this element can be focused, register a mouse down listener
         // that will automatically transfer focus when hitting the element.
         // This behavior can be suppressed by using `cx.prevent_default()`.
-        if let Some(focus_handle) = self.tracked_focus_handle.clone() {
+        // Claudius U22k2d1m11: or by `focus_on_mouse_down(false)`.
+        let mouse_focus = self
+            .tracked_focus_handle
+            .clone()
+            .filter(|_| !self.no_mouse_focus);
+        if let Some(focus_handle) = mouse_focus {
             let hitbox = hitbox.clone();
             window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble

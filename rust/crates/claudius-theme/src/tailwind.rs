@@ -4,7 +4,7 @@
 //! Scope: the theme variables Tailwind's compiler emits for the classes in
 //! `app/`, `components/` and `lib/` (it only emits the ones a used utility
 //! or rule reads), recorded as `themeVars` in the golden. Not ported: the
-//! rest of the palette (only 40 of its 242 colors are used), the unused
+//! rest of the palette (only 48 of its 242 colors are used), the unused
 //! scale steps (`text-4xl`+, `radius-xs`, `radius-3xl`+, `container-3xs`,
 //! …), shadows, perspectives, aspect ratios, breakpoints, `--animate-bounce`
 //! and the keyframes' bodies. Arbitrary values in class names
@@ -317,23 +317,30 @@ pub const TRANSITION_EASING_BEZIER: [f64; 4] = [0.4, 0.0, 0.2, 1.0];
 /// The palette colors the UI's utilities use (`text-red-400`,
 /// `bg-emerald-500/10`, …), as `theme.css` writes them. Resolve with
 /// [`crate::color::parse`]; most of the saturated steps are outside sRGB.
-pub const COLORS: [(&str, &str); 40] = [
+pub const COLORS: [(&str, &str); 48] = [
     ("red-100", "oklch(93.6% 0.032 17.717)"),
     ("red-200", "oklch(88.5% 0.062 18.334)"),
     ("red-300", "oklch(80.8% 0.114 19.571)"),
     ("red-400", "oklch(70.4% 0.191 22.216)"),
     ("red-500", "oklch(63.7% 0.237 25.331)"),
     ("red-600", "oklch(57.7% 0.245 27.325)"),
+    // The tinted panels' `light-theme:` steps (U12j1; the 900s where the
+    // 800 is under 4.5:1).
+    ("red-800", "oklch(44.4% 0.177 26.899)"),
+    ("red-900", "oklch(39.6% 0.141 25.723)"),
     ("amber-100", "oklch(96.2% 0.059 95.617)"),
     ("amber-200", "oklch(92.4% 0.12 95.746)"),
     ("amber-300", "oklch(87.9% 0.169 91.605)"),
     ("amber-400", "oklch(82.8% 0.189 84.429)"),
     ("amber-500", "oklch(76.9% 0.188 70.08)"),
+    ("amber-800", "oklch(47.3% 0.137 46.201)"),
+    ("amber-900", "oklch(41.4% 0.112 45.904)"),
     ("emerald-100", "oklch(95% 0.052 163.051)"),
     ("emerald-200", "oklch(90.5% 0.093 164.15)"),
     ("emerald-300", "oklch(84.5% 0.143 164.978)"),
     ("emerald-400", "oklch(76.5% 0.177 163.223)"),
     ("emerald-500", "oklch(69.6% 0.17 162.48)"),
+    ("emerald-800", "oklch(43.2% 0.095 166.913)"),
     ("teal-300", "oklch(85.5% 0.138 181.071)"),
     ("teal-500", "oklch(70.4% 0.14 182.503)"),
     ("cyan-400", "oklch(78.9% 0.154 211.53)"),
@@ -341,6 +348,10 @@ pub const COLORS: [(&str, &str); 40] = [
     ("sky-300", "oklch(82.8% 0.111 230.318)"),
     ("sky-400", "oklch(74.6% 0.16 232.661)"),
     ("sky-500", "oklch(68.5% 0.169 237.323)"),
+    // The Schedule page's `needs_input` run (CC 2.1.347, page.tsx:55).
+    ("blue-200", "oklch(88.2% 0.059 254.128)"),
+    ("blue-400", "oklch(70.7% 0.165 254.624)"),
+    ("blue-500", "oklch(62.3% 0.214 259.815)"),
     ("violet-100", "oklch(94.3% 0.029 294.588)"),
     ("violet-200", "oklch(89.4% 0.057 293.283)"),
     ("violet-300", "oklch(81.1% 0.111 293.571)"),

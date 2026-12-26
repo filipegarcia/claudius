@@ -159,6 +159,7 @@ fn zip_files() -> Vec<ReleaseFile> {
         url: url.into(),
         sha512: Some(sha.into()),
         size: Some(size),
+        signature: None,
     })
     .collect()
 }

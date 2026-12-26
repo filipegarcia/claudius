@@ -531,6 +531,47 @@ fn an_option_only_the_draw_reads_asks_for_a_frame() {
     }
 }
 
+/// U46b. The limit panels answer the engine's synthetic API error only
+/// (`script::limit_text`, mock-chat.ts's `apiErrorText`: `error:
+/// "rate_limit"`, model `<synthetic>`). An ordinary reply in the same
+/// words, after the same rejection, stays a reply (CC 2.1.332,
+/// use-session.ts `isRateLimitHitMessage`).
+#[test]
+fn only_the_synthetic_error_draws_a_limit_panel() {
+    let limit = "You've hit your session limit \u{b7} resets 11:14am (Europe/Lisbon)";
+    let credits = "Opus 4.5 requires usage credits.";
+    for (prose, panel) in [
+        (limit, "rate-limit-hit-panel"),
+        (credits, "model-needs-credits-title"),
+    ] {
+        for synthetic in [false, true] {
+            let mut app = app();
+            let mut s = Script::new("s", DEMO_START_MS);
+            s.ready().replay_done();
+            s.user("Keep going.");
+            s.rate_limit(json!({"status": "rejected", "rateLimitType": "five_hour",
+                                "resetsAt": DEMO_START_MS / 1000.0 + 7200.0}));
+            if synthetic {
+                s.limit_text("msg_1", prose);
+            } else {
+                s.text("msg_1", prose);
+            }
+            s.result();
+            let (_view, cx) = open(&mut app, &source(&s.lines()), 800.);
+            assert_eq!(
+                drawn(cx, panel),
+                synthetic,
+                "{prose} (synthetic: {synthetic})"
+            );
+            if !synthetic {
+                assert!(!drawn(cx, "rate-limit-hit-panel"), "{prose}");
+                assert!(!drawn(cx, "model-needs-credits-title"), "{prose}");
+                assert!(!drawn(cx, "rate-limit-hit-countdown"), "{prose}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_credits_only_model_gets_its_own_panel() {
     let mut app = app();

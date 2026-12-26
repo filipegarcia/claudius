@@ -84,8 +84,8 @@ export function FastModeNoticePanel({
   // like "cooldown") on the newly-picked model. "deprecation" is amber.
   const isPositive = isModelSwitch ? notice.nowSupported : notice.kind === "recovered";
   const tone = isPositive
-    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-100"
-    : "border-amber-500/40 bg-amber-500/10 text-amber-100";
+    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-100 light-theme:text-emerald-800"
+    : "border-amber-500/40 bg-amber-500/10 text-amber-100 light-theme:text-amber-800";
   const iconTone = isPositive ? "text-emerald-400" : "text-amber-400";
   const headline =
     notice.kind === "deprecation"

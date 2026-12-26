@@ -27,6 +27,8 @@ import {
   type WebContents,
 } from "electron";
 
+import { isSafeExternalUrl } from "./link-target";
+
 /** TOPIC strings exported so preload + main stay in lockstep. */
 export const TOPIC_NEW_WITH_TEXT = "chat:new-with-text";
 export const TOPIC_APPEND_TO_COMPOSER = "chat:append-to-composer";
@@ -72,7 +74,10 @@ export function toMarkdownQuote(text: string): string {
  * Electron globals directly) so vitest can stub each leaf independently.
  */
 export type ContextMenuCallbacks = {
-  /** Open `url` in the user's default browser. */
+  /**
+   * Open `url` in the user's default browser. The real one refuses anything
+   * `isSafeExternalUrl` doesn't allow.
+   */
   openExternal: (url: string) => void;
   /** Copy raw text to the system clipboard. */
   copyText: (text: string) => void;
@@ -163,11 +168,16 @@ export function buildContextMenuTemplate(
   }
 
   // ── Link items (link target trumps selection) ───────────────────────────
+  // "Open Link in Browser" only for a link the OS may open (http, https,
+  // mailto: `isSafeExternalUrl`); a `file:` / `javascript:` / custom-scheme
+  // link keeps "Copy Link Address" alone.
   if (isLink) {
-    items.push({
-      label: "Open Link in Browser",
-      click: () => cb.openExternal(params.linkURL),
-    });
+    if (isSafeExternalUrl(params.linkURL)) {
+      items.push({
+        label: "Open Link in Browser",
+        click: () => cb.openExternal(params.linkURL),
+      });
+    }
     items.push({
       label: "Copy Link Address",
       click: () => cb.copyText(params.linkURL),
@@ -283,6 +293,12 @@ export function registerContextMenu(window: BrowserWindow): void {
     const wc = window.webContents;
     const template = buildContextMenuTemplate(params, {
       openExternal: (url) => {
+        // The builder only offers safe links, but every caller of this
+        // callback goes through the same allowlist.
+        if (!isSafeExternalUrl(url)) {
+          console.warn(`[electron/context-menu] refused to open a non-http(s)/mailto link: ${url}`);
+          return;
+        }
         void shell.openExternal(url).catch((err) => {
           console.error("[electron/context-menu] openExternal failed:", err);
         });

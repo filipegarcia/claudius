@@ -18,7 +18,11 @@
 //!   where `ComputeMiter` asks for one: the side beside it is present, won't
 //!   paint over the corner later (solid and not painted yet), and differs
 //!   in colour or style. A transparent side counts as painted already, so
-//!   its neighbours are cut beside it.
+//!   its neighbours are cut beside it. A side Blink cuts by clipping
+//!   (dotted or dashed, or at a hard miter) whose two miters differ in kind
+//!   is cut a little past each diagonal, toward its corner (U08k20b3,
+//!   [`pushed`]); on a rounded box, so is a curved side with a miter of
+//!   each kind.
 //! - **Dotted** (`StyledStrokeData::StrokeIsDashed`, `DrawLineWithStyle`):
 //!   up to 3 px wide, square dots one width long a width apart from the
 //!   line's start, with `EnforceDotsAtEndpoints`'s whole dots at the ends;
@@ -344,7 +348,7 @@ pub fn marks_at<C: Tone>(b: &BoxBorder<C>, scale: f32) -> Vec<Mark<C>> {
     }
     let radii = fit_radii(b.size, b.radii);
     if radii == [[0.; 2]; 4] {
-        straight(&b)
+        straight(&b, scale)
     } else {
         rounded(&b, radii, scale)
     }
@@ -593,20 +597,98 @@ impl Half {
     }
 }
 
-/// `ComputeMiter`: whether `side` is cut along its corner with `adj`.
-fn miter<C: PartialEq>(sides: &[Side<C>; 4], side: usize, adj: usize, done: &[bool; 4]) -> bool {
+/// `MiterType`: how a side is cut at its corner with the side beside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Miter {
+    /// Not cut.
+    None,
+    /// Cut antialiased (`kSoftMiter`): the colour changes there.
+    Soft,
+    /// Cut without antialiasing in Chromium (`kHardMiter`; antialiased
+    /// here, see the module docs): one colour, styles that still need it.
+    Hard,
+}
+
+/// `ComputeMiter`: how `side` is cut along its corner with `adj` (a
+/// straight side, `PaintOneBorderSide`'s `kStraight` branch).
+fn miter_kind<C: PartialEq>(
+    sides: &[Side<C>; 4],
+    side: usize,
+    adj: usize,
+    done: &[bool; 4],
+) -> Miter {
     let (s, a) = (&sides[side], &sides[adj]);
     if !a.present() {
-        return false;
+        return Miter::None;
     }
     // `WillOverdraw`: a side still to come that fills its strip (solid or
     // 3-D) paints over the corner.
     if !done[adj] && fills_border_area(a.line) {
-        return false;
+        return Miter::None;
     }
-    // `ColorsMatchAtCorner`.
-    let colors_match = a.visible() && s.color == a.color && !unmatched_at_corner(s.line, side, adj);
-    !colors_match || styles_require_miter(side, adj, s.line, a.line)
+    if !colors_match(sides, side, adj) {
+        Miter::Soft
+    } else if styles_require_miter(side, adj, s.line, a.line) {
+        Miter::Hard
+    } else {
+        Miter::None
+    }
+}
+
+/// `ComputeMiter`: whether `side` is cut along its corner with `adj`.
+#[cfg(test)]
+fn miter<C: PartialEq>(sides: &[Side<C>; 4], side: usize, adj: usize, done: &[bool; 4]) -> bool {
+    miter_kind(sides, side, adj, done) != Miter::None
+}
+
+/// `ColorsMatchAtCorner`: `adj` is drawn, in `side`'s colour, and a 3-D
+/// `side` keeps its shade round the corner.
+fn colors_match<C: PartialEq>(sides: &[Side<C>; 4], side: usize, adj: usize) -> bool {
+    let (s, a) = (&sides[side], &sides[adj]);
+    a.visible() && s.color == a.color && !unmatched_at_corner(s.line, side, adj)
+}
+
+/// `MitersRequireClipping`: whether Chromium cuts a straight side by
+/// clipping it to its polygon (`ClipBorderSidePolygon`): a hard miter, or
+/// any miter on a dotted or dashed side (drawn by a stroke). Otherwise the
+/// side draws its own mitered polygon, cut exactly on the diagonal.
+fn clipped(kinds: [Miter; 2], line: Line) -> bool {
+    kinds.contains(&Miter::Hard)
+        || (kinds != [Miter::None; 2] && matches!(line, Line::Dotted | Line::Dashed))
+}
+
+/// `kExtensionLength` (`ClipBorderSidePolygon`): where a clipped side's
+/// two miters differ in kind, Chromium clips it once per miter, each clip
+/// pushed this far (px) along the side toward its corner "to ensure
+/// overlap" (U08k20b3).
+const EXTENSION: f32 = 0.1;
+
+/// Corner line `line` of `side`, at its corner with `adj`, pushed
+/// [`EXTENSION`] along the side toward that corner, as Chromium paints it
+/// on a canvas of `scale` device px to the px (U08k20b3, measured in
+/// Chromium 147 at 1x to 4x: sides 1 to 8 px wide beside 1 to 6 px). Along
+/// a top or bottom side the push is 0.1 px at every scale. Along a left or
+/// right side it is vertical, and Skia's analytic antialiasing rounds an
+/// edge's ends to a quarter device px vertically (`SnapY`): no push at 1x,
+/// a quarter device px at 2x and 3x, half one at 4x (the box's edges on
+/// whole device px).
+fn pushed(line: (Pt, Pt), side: usize, adj: usize, scale: f32) -> (Pt, Pt) {
+    let vertical = matches!(side, LEFT | RIGHT);
+    let toward = if matches!(adj, LEFT | TOP) {
+        -EXTENSION
+    } else {
+        EXTENSION
+    };
+    let shift = if vertical {
+        (toward * scale * 4.0 + 0.5).floor() / 4.0 / scale
+    } else {
+        toward
+    };
+    let axis = usize::from(vertical);
+    let (mut a, mut b) = line;
+    a[axis] += shift;
+    b[axis] += shift;
+    (a, b)
 }
 
 /// `BorderStyleFillsBorderArea`: every style but dotted, dashed and double
@@ -633,7 +715,7 @@ fn styles_require_miter(side: usize, adj: usize, style: Line, adj_style: Line) -
         || unmatched_at_corner(style, side, adj)
 }
 
-fn straight<C: Tone>(b: &BoxBorder<C>) -> Vec<Mark<C>> {
+fn straight<C: Tone>(b: &BoxBorder<C>, scale: f32) -> Vec<Mark<C>> {
     if let Some(rings) = double_rings(b) {
         return rings;
     }
@@ -652,19 +734,22 @@ fn straight<C: Tone>(b: &BoxBorder<C>) -> Vec<Mark<C>> {
     let mut done: [bool; 4] = std::array::from_fn(|i| !s[i].visible());
     let mut out = Vec::new();
     for side in order {
-        let clips: Vec<Half> = adjacent(side)
+        let adj = adjacent(side);
+        let kinds = adj.map(|a| miter_kind(s, side, a, &done));
+        // U08k20b3: a side clipped at two kinds of miter (a transparent or
+        // differently coloured neighbour at one end, none or a hard one at
+        // the other) is cut a little past each diagonal; one clipped at
+        // alike miters (transparent on both sides), and a solid side with
+        // soft miters only (its own polygon), exactly on them.
+        let push = clipped(kinds, s[side].line) && kinds[0] != kinds[1];
+        let clips: Vec<Half> = adj
             .into_iter()
-            .filter(|a| miter(s, side, *a, &done))
-            .map(|a| {
+            .zip(kinds)
+            .filter(|(_, k)| *k != Miter::None)
+            .map(|(a, _)| {
                 let mut cut = Half::of(corner_of(side, a), side, b.size, w);
-                // Chromium 147, U08k20b3: the stroke clip extends about
-                // 0.1 CSS px along the strip into a transparent neighbour.
-                // Translate both endpoints to preserve the width ratio.
-                if s[a].alpha == 0.0 && matches!(s[side].line, Line::Dashed | Line::Dotted) {
-                    let axis = usize::from(matches!(a, TOP | BOTTOM));
-                    let shift = if matches!(a, LEFT | TOP) { -0.1 } else { 0.1 };
-                    cut.line.0[axis] += shift;
-                    cut.line.1[axis] += shift;
+                if push {
+                    cut.line = pushed(cut.line, side, a, scale);
                 }
                 cut
             })
@@ -1188,6 +1273,49 @@ fn painted_straight<C>(s: &[Side<C>; 4], inner: &RRect) -> [bool; 4] {
     })
 }
 
+/// Which sides of a rounded box Blink paints curved (`PaintSide`'s
+/// `is_curved`): a double, groove or ridge side, or one whose inner edge
+/// arcs at either of its corners (`BorderWillArcInnerEdge`). A dotted or
+/// dashed side is curved exactly where it isn't [`painted_straight`].
+fn painted_curved<C>(s: &[Side<C>; 4], inner: &RRect) -> [bool; 4] {
+    std::array::from_fn(|i| {
+        matches!(s[i].line, Line::Double | Line::Groove | Line::Ridge)
+            || arcs_inside(inner, i)
+            || arcs_inside(inner, (i + 1) % 4)
+    })
+}
+
+/// The corner lines that cut a piece of a rounded box's ring (`run`), its
+/// ends pushed out as Chromium clips the side there (U08k20b3): a side it
+/// paints curved is cut at both corners, hard where the neighbour matches
+/// its colour and soft where not (`PaintOneBorderSide`'s `kCurved`
+/// branch), so one with a miter of each kind is cut a little past both
+/// diagonals ([`pushed`]). A side Blink paints straight keeps its
+/// diagonal here (its miters are `straight`'s; a solid one is clipped only
+/// at a hard miter, beside a side of its own colour).
+fn piece_lines<C: PartialEq>(
+    s: &[Side<C>; 4],
+    lines: &[(Pt, Pt); 4],
+    run: &Run,
+    curved: &[bool; 4],
+    scale: f32,
+) -> [(Pt, Pt); 4] {
+    let mut out = *lines;
+    let end = (run.from + run.count) % 4;
+    if run.closed || end == run.from {
+        return out;
+    }
+    let last = (end + 3) % 4;
+    // The first side at its start corner, the last at its end one.
+    for (c, side, adj) in [(run.from, run.from, (run.from + 3) % 4), (end, last, end)] {
+        let [a, b] = adjacent(side).map(|n| colors_match(s, side, n));
+        if curved[side] && a != b {
+            out[c] = pushed(lines[c], side, adj, scale);
+        }
+    }
+    out
+}
+
 /// A dotted or dashed run less its sides painted straight (`flat`,
 /// U08k5): each stretch of curved sides, not closed when a straight one
 /// breaks the ring.
@@ -1256,10 +1384,11 @@ fn rounded<C: Tone>(b: &BoxBorder<C>, radii: [Pt; 4], scale: f32) -> Vec<Mark<C>
     // where it isn't mitered, a side beside it paints over it, or is of
     // its colour and line.
     let flat = painted_straight(s, &inner);
+    let curved = painted_curved(s, &inner);
     let mut out = Vec::new();
     if flat.contains(&true) {
         let edge = rim(&outer);
-        for m in straight(b).into_iter().filter(|m| flat[m.side]) {
+        for m in straight(b, scale).into_iter().filter(|m| flat[m.side]) {
             let cuts = reaching(&edge, &m.shape);
             if let Some(shape) = clip(m.shape, &cuts) {
                 out.push(Mark { shape, ..m });
@@ -1272,9 +1401,10 @@ fn rounded<C: Tone>(b: &BoxBorder<C>, radii: [Pt; 4], scale: f32) -> Vec<Mark<C>
             continue;
         }
         let color = s[side].color;
+        let run_lines = piece_lines(s, &lines, &run, &curved, scale);
         // The run's piece of the ring between two rounded rects.
         let mut ring_mark = |from: &RRect, to: &RRect, color: C| {
-            let tris = ring(from, to, &lines, &run);
+            let tris = ring(from, to, &run_lines, &run);
             if !tris.is_empty() {
                 out.push(Mark {
                     side,
@@ -1327,7 +1457,8 @@ fn rounded<C: Tone>(b: &BoxBorder<C>, radii: [Pt; 4], scale: f32) -> Vec<Mark<C>
                 }
                 let path = Loop::new(&centre, &outer, &inner, w, scale);
                 for part in parts {
-                    for shape in path_shapes(&path, &lines, &part, line, w[side], b.size, w) {
+                    let part_lines = piece_lines(s, &lines, &part, &curved, scale);
+                    for shape in path_shapes(&path, &part_lines, &part, line, w[side]) {
                         out.push(Mark {
                             side: part.from,
                             color,
@@ -1928,8 +2059,6 @@ fn path_shapes(
     run: &Run,
     line: Line,
     width: f32,
-    size: Pt,
-    w: [f32; 4],
 ) -> Vec<Shape> {
     let l = path.len();
     let t = width.round().max(1.0);
@@ -1985,11 +2114,17 @@ fn path_shapes(
         if hi <= lo {
             hi += l;
         }
-        let first = run.from;
-        let last = (run.from + run.count - 1) % 4;
+        // `Half::of` the first side at its start corner and the last at
+        // its end one, on the run's (maybe pushed) corner lines.
         let ends = vec![
-            Half::of(run.from, first, size, w),
-            Half::of(end, last, size, w),
+            Half {
+                line: lines[run.from],
+                sign: -1.0,
+            },
+            Half {
+                line: lines[end],
+                sign: 1.0,
+            },
         ];
         (lo, hi, ends)
     };
@@ -2448,29 +2583,132 @@ mod tests {
         assert_eq!(color_at(&ms, [49.0, 29.8]), None);
     }
 
+    /// U08k20b3, measured in Chromium 147 at 1x to 4x (sides 1 to 8 px
+    /// beside transparent ones 1 to 6 px wide): Blink clips a dotted or
+    /// dashed side whose two miters differ in kind (`ClipBorderSidePolygon`)
+    /// once per miter, each clip pushed `kExtensionLength` (0.1 px) along
+    /// the side toward its corner. Beside one transparent side (the other
+    /// end uncut) the cut moves 0.1 px into it along a top or bottom side;
+    /// along a left or right side Skia rounds the push to a quarter device
+    /// px (none at 1x, 0.125 px at 2x and 4x, 0.083 at 3x). Between two
+    /// transparent sides (two soft miters) and on a solid side (its own
+    /// polygon) the cut stays on the diagonal.
     #[test]
-    fn stroke_clip_moves_toward_transparent_sides_at_each_scale() {
-        for scale in [1., 2., 3.] {
-            for width in [3., 4., 5., 6.] {
-                for edge in [TOP, RIGHT, BOTTOM, LEFT] {
+    fn a_clip_beside_one_transparent_side_is_pushed_into_it() {
+        // The point `delta` px short of `cut`'s diagonal with transparent
+        // side `clear` (`a` px wide) in a 36 px square, 3 px into `cut`.
+        let probe = |cut: usize, clear: usize, a: f32, delta: f32| -> Pt {
+            let along = if matches!(clear, LEFT | TOP) {
+                a / 2. - delta
+            } else {
+                36. - a / 2. + delta
+            };
+            let across = if matches!(cut, TOP | LEFT) { 3. } else { 33. };
+            if matches!(cut, TOP | BOTTOM) {
+                [along, across]
+            } else {
+                [across, along]
+            }
+        };
+        for scale in [1., 2., 3., 4.] {
+            for a in [1., 2., 4., 6.] {
+                for clear in [TOP, RIGHT, BOTTOM, LEFT] {
                     for line in [Line::Dashed, Line::Dotted, Line::Solid] {
-                        let mut sides = [side(width, Line::Solid, CLEAR); 4];
-                        sides[edge] = side(6., line, BLUE);
-                        let ms = marks_at(&boxed([36., 36.], sides, 0.), scale);
-                        for delta in [0.05, 0.15] {
-                            let d = width / 2. - delta;
-                            let p = match edge {
-                                TOP => [d, 3.],
-                                RIGHT => [33., d],
-                                BOTTOM => [36. - d, 33.],
-                                _ => [3., 36. - d],
+                        for both in [false, true] {
+                            let mut sides = [side(6., line, BLUE); 4];
+                            sides[clear] = side(a, Line::Solid, CLEAR);
+                            if both {
+                                sides[(clear + 2) % 4] = side(a, Line::Solid, CLEAR);
+                            }
+                            let ms = marks_at(&boxed([36., 36.], sides, 0.), scale);
+                            // The cut sides run across `clear`.
+                            let vertical = matches!(clear, TOP | BOTTOM);
+                            let push = if line == Line::Solid || both {
+                                0.
+                            } else if vertical {
+                                [0., 0.125, 0.25 / 3., 0.125][scale as usize - 1]
+                            } else {
+                                0.1
                             };
-                            assert_eq!(
-                                color_at(&ms, p).is_some(),
-                                line != Line::Solid && delta < 0.1
-                            );
+                            for cut in adjacent(clear) {
+                                for delta in [push - 0.02, push + 0.02] {
+                                    let p = probe(cut, clear, a, delta);
+                                    assert_eq!(
+                                        color_at(&ms, p).is_some(),
+                                        delta < push,
+                                        "{line:?} {scale}x, {a} px clear side {clear} \
+                                         (both: {both}), side {cut} at {p:?}"
+                                    );
+                                }
+                            }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /// U08k20b3: the push follows the miters' kinds, not transparency. A
+    /// differently coloured dashed neighbour (soft) at one end and none at
+    /// the other pushes the cut; differently coloured neighbours at both
+    /// ends (two soft miters) don't; a same-coloured dotted neighbour (a
+    /// hard miter) beside an uncut end pushes it too.
+    #[test]
+    fn the_push_follows_the_kinds_of_the_two_miters() {
+        let dashed = |c| side(6., Line::Dashed, c);
+        let top_cut_x = |sides: [Side<C>; 4]| {
+            let ms = marks_at(&boxed([36., 36.], sides, 0.), 2.);
+            let top: Vec<_> = ms.iter().filter(|m| m.side == TOP).cloned().collect();
+            // Where the top's ink starts on the row 3 px down (its diagonal
+            // with a 6 px left side crosses there at x = 3).
+            (0..=400)
+                .map(|k| 2.5 + k as f32 * 0.0025)
+                .find(|x| color_at(&top, [*x, 3.]).is_some())
+                .expect("the top's ink")
+        };
+        let near = |x: f32, want: f32| (x - want).abs() < 0.01;
+        let x = top_cut_x([dashed(BLUE), dashed(BLUE), dashed(BLUE), dashed(RED)]);
+        assert!(near(x, 2.9), "{x}");
+        let x = top_cut_x([dashed(BLUE), dashed(RED), dashed(BLUE), dashed(RED)]);
+        assert!(near(x, 3.0), "{x}");
+        let dotted = side(6., Line::Dotted, BLUE);
+        let x = top_cut_x([dashed(BLUE), dashed(BLUE), dashed(BLUE), dotted]);
+        assert!(near(x, 2.9), "{x}");
+        assert_eq!(
+            [LEFT, RIGHT].map(|a| miter_kind(
+                &[dashed(BLUE), dashed(BLUE), dashed(BLUE), dotted],
+                TOP,
+                a,
+                &[true; 4]
+            )),
+            [Miter::Hard, Miter::None]
+        );
+    }
+
+    /// U08k20b3: on a rounded box Blink paints a side curved with a miter
+    /// at each corner, hard beside its own colour and soft beside another
+    /// (or a transparent side), so a curved side beside one transparent
+    /// side is pushed into it, solid too (Chromium 147 at 2x reads 207
+    /// where the diagonal's coverage is 168). Beside two it isn't.
+    #[test]
+    fn a_curved_side_beside_one_transparent_side_is_pushed_into_it() {
+        for line in [Line::Solid, Line::Dashed] {
+            for both in [false, true] {
+                let mut sides = [side(6., line, BLUE); 4];
+                sides[LEFT] = side(4., Line::Solid, CLEAR);
+                if both {
+                    sides[RIGHT] = side(4., Line::Solid, CLEAR);
+                }
+                let ms = marks_at(&boxed([48., 40.], sides, 12.), 2.);
+                // On the ring near the inner corner: the top's diagonal from
+                // (0, 0) to (4, 6) crosses y = 5.4 at x = 3.6.
+                let push = if both { 0. } else { 0.1 };
+                for delta in [push - 0.02, push + 0.02] {
+                    assert_eq!(
+                        color_at(&ms, [3.6 - delta, 5.4]).is_some(),
+                        delta < push,
+                        "{line:?} (both: {both}) {delta}"
+                    );
                 }
             }
         }
@@ -2522,9 +2760,11 @@ mod tests {
         // The top's first dot is centred on the diagonal: half of it.
         let first = ms.iter().find(|m| m.side == TOP).expect("a top dot");
         assert!(matches!(first.shape, Shape::DotPart(_)));
-        let half = std::f32::consts::PI * 9.0 / 2.0;
+        // U08k20b3: pushed 0.1 px left (a soft miter, the other end
+        // uncut): the band 0.1 / √2 px wide across the dot's 6 px too.
+        let half = std::f32::consts::PI * 9.0 / 2.0 + 6.0 * 0.1 / 2f32.sqrt();
         assert!(
-            (mark_area(first) - half).abs() < 0.3,
+            (mark_area(first) - half).abs() < 0.05,
             "{}",
             mark_area(first)
         );

@@ -85,6 +85,7 @@ fn chat_column_follows_the_window_and_the_user_s_size() {
     assert!(col > px(768.) && text > px(14.), "fluid past 1536px");
     let user = ChatSize {
         col_rem: Some(40.0),
+        col_full: false,
         text_px: Some(17.0),
     };
     assert_eq!(density::chat_column(px(1200.), user), (px(640.), px(17.)));

@@ -880,6 +880,26 @@ mod tests {
         assert_eq!(Lock::NoHandler.selector(), "shortcut-not-native");
     }
 
+    /// `view.splitChat` is registered, and since U40 bound it (Mod+Backslash,
+    /// the split view's toggle) its row takes a chord on both platforms: it
+    /// is in neither platform's lock lists and has no menu item or badge.
+    /// While it was unbound, both `NoHandler` lists had it.
+    #[test]
+    fn the_split_view_row_takes_a_chord_on_both_platforms() {
+        let split = shortcuts::action("view.splitChat").expect("registered");
+        assert!(shortcuts::rebindable(split.id));
+        for mac in [true, false] {
+            let marks = menu_marks(split, mac);
+            assert_eq!(marks.lock, None, "mac {mac}");
+            assert!(!marks.badge, "mac {mac}");
+            assert_eq!(marks.badge_title, None, "mac {mac}");
+            for lock in [Lock::MenuFixed, Lock::MenuFixedOff, Lock::NoHandler] {
+                assert!(!locked(lock, mac).contains(&split.id), "{lock:?} mac {mac}");
+            }
+            assert!(menu_bar::fixed_item(split.id, mac).is_none(), "mac {mac}");
+        }
+    }
+
     /// Every other row takes a chord, as before: the lock is exactly "the
     /// app doesn't bind it".
     #[test]

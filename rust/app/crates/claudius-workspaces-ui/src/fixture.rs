@@ -6,7 +6,8 @@
 //! exist`) and logs every request. Its sign-in never leaves it: the start
 //! hands out the Account page's placeholder flow
 //! (`claudius_usage::fixture::DEMO_AUTH_URL`), and the complete answers as
-//! the route's checks do (an empty label is refused before any exchange).
+//! the route's checks do (an empty flow id or code is refused before any
+//! exchange; an empty label signs in, U24a2).
 //!
 //! Its workspaces live in a [`WorkspaceStore`]: its own [`MemoryStore`], or
 //! one shared with the shell's fixture (U25b), so the dialogs, the Workspace
@@ -32,8 +33,9 @@ use crate::welcome::{OAuthError, OAuthFlow};
 /// The fixture's sign-in flow id.
 pub const DEMO_FLOW_ID: &str = "oauth_0123456789abcdef";
 
-/// The route's refusal of a complete without a truthy `flowId`, `code` and
-/// `label` (route.ts:47-51).
+/// The route's refusal of a complete without a truthy `flowId` and `code`
+/// and a string `label` (route.ts:47-54). An empty label is a string: it
+/// signs in (U24a2).
 pub const FIELDS_REQUIRED: &str = "flowId, code, label required";
 
 /// A sign-in answer the fixture holds back until
@@ -647,9 +649,7 @@ impl WorkspacesData for FixtureWorkspacesData {
         let mut s = self.state.lock().unwrap();
         let answer = match &s.oauth_complete {
             Some(a) => a.clone(),
-            None if flow_id.is_empty() || code.is_empty() || label.is_empty() => {
-                Err(OAuthError::from(FIELDS_REQUIRED))
-            }
+            None if flow_id.is_empty() || code.is_empty() => Err(OAuthError::from(FIELDS_REQUIRED)),
             None => Ok(()),
         };
         if answer.is_ok() {

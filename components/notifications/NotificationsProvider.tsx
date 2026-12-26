@@ -9,12 +9,14 @@ import {
   useRef,
   useState,
 } from "react";
+import { useRouter } from "next/navigation";
 import { useNotifications, type NotifyState } from "@/lib/client/useNotifications";
 import { useAttentionRef } from "@/lib/client/useAttentionRef";
 import { readBridgeOnClient } from "@/lib/client/useElectron";
 import { useFaviconBadge } from "@/lib/client/useFaviconBadge";
 import { useWorkspaces } from "@/lib/client/useWorkspaces";
 import { useActiveSessionId } from "@/lib/client/useActiveSessionId";
+import { notificationJump } from "@/lib/shared/notification-jump";
 import {
   isActionableKind,
   type NotificationRow,
@@ -103,6 +105,7 @@ const RECENT_CAP = 50;
 export function NotificationsProvider({ children }: { children: React.ReactNode }) {
   const activeSessionId = useActiveSessionId();
   const { items: workspaces, activeId, refresh: refreshWorkspaces } = useWorkspaces();
+  const router = useRouter();
   const activeWorkspace = useMemo(
     () => workspaces.find((w) => w.id === activeId) ?? null,
     [workspaces, activeId],
@@ -161,12 +164,20 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   );
 
   /**
-   * Cross-workspace jump → cookie POST + hard reload (need to swap cwd).
-   * Same-workspace jump → dispatch a CustomEvent the chat page listens for,
-   * which calls `session.switchSession` directly. We deliberately don't use
-   * router.push for same-workspace nav because it's a same-pathname soft
-   * navigation when only the query changes and Next's `useSearchParams`
-   * doesn't always re-render the page-level `?session=` watcher reliably.
+   * Where a row's jump lands ({@link notificationJump}):
+   * - another workspace than the store's: the cookie POST first (`select`);
+   * - a session row of the workspace whose chat is mounted (the pathname's,
+   *   not merely `activeId`: another client may have deleted the chat's
+   *   workspace or selected another): a CustomEvent the chat listens for,
+   *   which calls `session.switchSession` directly. We deliberately don't
+   *   use router.push there because it's a same-pathname soft navigation
+   *   when only the query changes, and Next's `useSearchParams` doesn't
+   *   always re-render the page-level `?session=` watcher reliably;
+   * - any other session row: its own workspace's chat, `router.push` when
+   *   the store already holds that workspace (off the chat, or on another
+   *   workspace's kept chat), else a document load (the workspace's cwd is
+   *   server-side state);
+   * - a finished run: its Schedule page with the run open, a document load.
    *
    * Clicking a notification (whether via the drawer or the OS toast) implies
    * "I've seen this" — mark the row read here so the OS-click path doesn't
@@ -175,29 +186,34 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   const jumpTo = useCallback(
     async (row: NotificationRow) => {
       if (row.readAt == null) void markRead(row.id, row.workspaceId);
-      const targetPath = pickPath(row);
       if (row.workspaceId !== activeId) {
         try {
           await fetch(`/api/workspaces/${row.workspaceId}/select`, { method: "POST" });
         } catch {
-          // proceed with reload anyway
+          // proceed with the navigation anyway
         }
-        if (typeof window !== "undefined") window.location.assign(targetPath);
-        return;
       }
-      if (row.kind === "scheduled_run_finished" && row.jobId && row.runId) {
-        if (typeof window !== "undefined") window.location.assign(targetPath);
-        return;
-      }
-      if (row.sessionId && typeof window !== "undefined") {
-        window.dispatchEvent(
-          new CustomEvent<{ sessionId: string }>("claudius:jump-to-session", {
-            detail: { sessionId: row.sessionId },
-          }),
-        );
+      if (typeof window === "undefined") return;
+      const jump = notificationJump(row, { activeId, pathname: window.location.pathname });
+      switch (jump.kind) {
+        case "in-place":
+          window.dispatchEvent(
+            new CustomEvent<{ sessionId: string }>("claudius:jump-to-session", {
+              detail: { sessionId: jump.sessionId },
+            }),
+          );
+          return;
+        case "push":
+          router.push(jump.url);
+          return;
+        case "assign":
+          window.location.assign(jump.url);
+          return;
+        case "none":
+          return;
       }
     },
-    [activeId, markRead],
+    [activeId, markRead, router],
   );
 
   const notif = useNotifications({
@@ -618,11 +634,3 @@ const EMPTY: ContextValue = {
   workspaceEnabled: false,
   toggleWorkspaceEnabled: async () => {},
 };
-
-function pickPath(row: NotificationRow): string {
-  if (row.kind === "scheduled_run_finished" && row.jobId && row.runId) {
-    return `/schedule/${row.jobId}/runs/${row.runId}`;
-  }
-  if (row.sessionId) return `/?session=${row.sessionId}`;
-  return "/";
-}

@@ -145,7 +145,8 @@ impl SettingsScreen {
             return;
         }
         let text = other::json_row_text(value);
-        let state = cx.new(|cx| TextareaState::new(window, cx));
+        // `spellCheck={false}` (app/settings/page.tsx:1764).
+        let state = cx.new(|cx| TextareaState::new(window, cx).spellcheck(false));
         state.update(cx, |s, cx| s.set_value(text, window, cx));
         let owned = key.to_owned();
         let sub = cx.subscribe(

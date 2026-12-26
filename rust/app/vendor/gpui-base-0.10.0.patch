@@ -1,6 +1,16 @@
 --- a/src/text_selection.rs
 +++ b/src/text_selection.rs
-@@ -384,6 +384,8 @@
+@@ -377,6 +377,9 @@
+     bounds: Bounds<Pixels>,
+     /// The boundary a triple-click drag snaps to in this run.
+     triple_click: TripleClickSelection,
++    // Claudius U36c2y3a: the run goes on from the run before it, a soft wrap
++    // apart (`with_soft_wrap_before`).
++    soft_wrap_before: bool,
+ }
+ 
+ #[derive(Clone, Copy)]
+@@ -384,6 +387,8 @@
      LogicalLine,
      Paragraph,
      Row(Bounds<Pixels>),
@@ -9,13 +19,18 @@
  }
  
  impl TextSelectionRun {
-@@ -411,6 +413,19 @@
-             Some(row) => TripleClickSelection::Row(row),
-             None => TripleClickSelection::Paragraph,
-         };
-+        self
-+    }
-+
+@@ -395,6 +400,7 @@
+             layout,
+             bounds,
+             triple_click: TripleClickSelection::LogicalLine,
++            soft_wrap_before: false,
+         }
+     }
+ 
+@@ -414,6 +420,29 @@
+         self
+     }
+ 
 +    /// Claudius U36c2y1: makes a triple click in this run select from the
 +    /// caret line box `start` to the caret line box `end`, both in window
 +    /// coordinates, instead of the run's own line. A line laid out as several
@@ -26,10 +41,98 @@
 +        end: Bounds<Pixels>,
 +    ) -> Self {
 +        self.triple_click = TripleClickSelection::Edges(start, end);
-         self
++        self
++    }
++
++    /// Claudius U36c2y3a: marks this run as going on from the run before it
++    /// in the participant's runs, the same line broken across visual rows by
++    /// a soft wrap, with no character between the two texts. A double click
++    /// (or a double-click drag) then takes in a word the wrap broke from
++    /// either part, as a browser does.
++    pub const fn with_soft_wrap_before(mut self) -> Self {
++        self.soft_wrap_before = true;
++        self
++    }
++
+     /// Returns the run's logical order within its participant.
+     pub const fn document_order(&self) -> u64 {
+         self.document_order
+@@ -570,7 +599,9 @@
+     position: Point<Pixels>,
+     click_count: usize,
+ ) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {
+-    let run = runs.iter().find(|run| run.bounds.contains(&position))?;
++    // Claudius U36c2y3a: the run's index, for the runs a soft wrap joins.
++    let index = runs.iter().position(|run| run.bounds.contains(&position))?;
++    let run = &runs[index];
+     if run.text.len() != run.layout.len() {
+         return None;
      }
+@@ -580,9 +611,62 @@
+         Err(nearest) if click_count >= 3 => nearest,
+         Err(_) => return None,
+     };
+-    unit_carets(run, offset, click_count)
++    joined_unit_carets(runs, index, offset, click_count)
+ }
  
-@@ -601,6 +616,7 @@
++/// Claudius U36c2y3a: [`unit_carets`], except that a word a soft wrap broke
++/// across runs (`with_soft_wrap_before`) is taken in whole from either part:
++/// the word is looked up in the joined text of the runs it can reach.
++fn joined_unit_carets(
++    runs: &[TextSelectionRun],
++    index: usize,
++    offset: usize,
++    click_count: usize,
++) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {
++    let run = &runs[index];
++    let joined = run.soft_wrap_before || runs.get(index + 1).is_some_and(|r| r.soft_wrap_before);
++    if click_count != 2 || !joined || offset >= run.text.len() {
++        return unit_carets(run, offset, click_count);
++    }
++    // `word_range_at` looks 128 characters (at most 512 bytes) either way.
++    const REACH: usize = 128 * 4;
++    let laid = |r: &TextSelectionRun| r.text.len() == r.layout.len();
++    let mut first = index;
++    let mut before = 0;
++    while before < REACH && runs[first].soft_wrap_before && first > 0 && laid(&runs[first - 1]) {
++        first -= 1;
++        before += runs[first].text.len();
++    }
++    let mut last = index;
++    let mut after = 0;
++    while after < REACH
++        && runs
++            .get(last + 1)
++            .is_some_and(|r| r.soft_wrap_before && laid(r))
++    {
++        last += 1;
++        after += runs[last].text.len();
++    }
++    let chain = &runs[first..=last];
++    let mut text = String::new();
++    let mut starts = Vec::with_capacity(chain.len());
++    for r in chain {
++        starts.push(text.len());
++        text.push_str(&r.text);
++    }
++    let range = word_range_at(&text, starts[index - first] + offset)?;
++    if range.is_empty() {
++        return None;
++    }
++    let caret = |at: usize, end: bool| {
++        let k = starts.partition_point(|&start| if end { start < at } else { start <= at }) - 1;
++        let r = &chain[k];
++        let position = r.layout.position_for_index(at - starts[k])?;
++        Some(caret_line_box(position, r.layout.line_height()))
++    };
++    Some((caret(range.start, false)?, caret(range.end, true)?))
++}
++
+ /// The carets at the two ends of the word (`click_count` 2) or the run's
+ /// triple-click boundary (3 or more) at the byte `offset` of `run`.
+ fn unit_carets(
+@@ -601,6 +685,7 @@
                      caret_line_box(row.top_right(), row.size.height),
                  ));
              }
@@ -37,6 +140,26 @@
          },
          _ => return None,
      };
+@@ -2380,7 +2465,9 @@
+         }
+         let participant = endpoint.participant.as_ref()?.upgrade()?;
+         let runs = participant.read(cx).runs.borrow();
+-        let run = runs.iter().find(|run| run.bounds.contains(&position))?;
++        // Claudius U36c2y3a: the run's index, for the runs a soft wrap joins.
++        let index = runs.iter().position(|run| run.bounds.contains(&position))?;
++        let run = &runs[index];
+         if run.text.len() != run.layout.len() {
+             return None;
+         }
+@@ -2389,7 +2476,7 @@
+             .layout
+             .index_for_position(position)
+             .unwrap_or_else(|closest| closest);
+-        let (start, end) = unit_carets(run, offset, click_count)?;
++        let (start, end) = joined_unit_carets(&runs, index, offset, click_count)?;
+         let caret = match edge {
+             SelectionEdge::Start => start,
+             SelectionEdge::End => end,
 --- a/src/text/format/markdown.rs
 +++ b/src/text/format/markdown.rs
 @@ -16,11 +16,24 @@
@@ -734,7 +857,22 @@
  
  pub(super) const EDITOR_ELEMENT_ID: &str = "input-state";
  
-@@ -509,6 +509,9 @@
+@@ -484,6 +484,14 @@
+     pub(super) ime_marked_range: Option<CursorSelection>,
+     /// Text before an unannounced IME composition, until the next change.
+     ime_original_text: Option<Rope>,
++    /// Claudius U22g1: whether each preedit edit emits `InputEvent::Change`
++    /// ([`Self::report_preedit`]).
++    report_preedit: bool,
++    /// Claudius U22g1: the edit about to emit `Change` belongs to an IME
++    /// composition; [`Self::emit_change`] moves it to `composing_change`.
++    composition_edit: bool,
++    /// Claudius U22g1: [`Self::change_is_composing`].
++    composing_change: bool,
+     pub(super) last_layout: Option<LastLayout>,
+     /// Fresh caret geometry stashed during prepaint for caret-anchored popups.
+     ///
+@@ -509,6 +517,9 @@
      /// The selection a long press made, with its handles and edit menu.
      pub(super) touch_selection: super::touch::TouchSelection,
      pub(crate) disabled: bool,
@@ -744,7 +882,7 @@
      pub(crate) readonly: bool,
      pub(crate) text_align: TextAlign,
      pub(super) masked: bool,
-@@ -545,6 +548,9 @@
+@@ -545,6 +556,9 @@
      /// The widest measured unwrapped line width and what it was measured for.
      pub(super) longest_line_width: Cell<Option<(LongestLineKey, Pixels)>>,
      pub(super) editor_paddings: Edges<Pixels>,
@@ -754,7 +892,7 @@
      /// The style this state paints with: what was projected onto it, with
      /// every colour left unset resolved from the palette that is current. It
      /// is rebuilt at the top of every render, which is what keeps it current
-@@ -569,6 +575,9 @@
+@@ -569,6 +583,9 @@
      /// its default mask when the user has not made an explicit choice.
      pub(super) mask_pattern_set: bool,
      pub(super) placeholder: SharedString,
@@ -764,13 +902,19 @@
  
      /// Diagnostic currently requested by pointer hover; applications render it.
      pub(super) diagnostic_popover: Option<Rc<crate::input::DiagnosticEntry>>,
-@@ -675,9 +684,63 @@
+@@ -578,6 +595,8 @@
+     >,
+     pending_context_menu: Option<(Point<Pixels>, usize)>,
+     context_menu_offset: Option<usize>,
++    /// Claudius U18c1b: the `spellcheck` attribute and the misspelt words.
++    pub(super) spelling: super::spelling::Spelling,
  
-     pub fn value_exposed(&self) -> bool {
-         self.value_exposed
-+    }
-+}
-+
+     /// Whether the context menu that shows on right-click is enabled.
+     ///
+@@ -678,6 +697,60 @@
+     }
+ }
+ 
 +/// Claudius U43a2: the colour an input paints its placeholder in.
 +///
 +/// gpui-kit paints it in the editor style's `muted_foreground`, which
@@ -802,9 +946,9 @@
 +            Self::Muted(alpha) => muted.opacity(alpha),
 +            Self::Text(alpha) => text.opacity(alpha),
 +        }
-     }
- }
- 
++    }
++}
++
 +/// The app's [`PlaceholderColor`] for the inputs that set none.
 +struct DefaultPlaceholderColor(PlaceholderColor);
 +
@@ -828,7 +972,7 @@
  /// Read-only styling data exposed to presentation facades.
  ///
  /// The fields are private and read through the methods below, so that a new
-@@ -807,7 +870,7 @@
+@@ -807,7 +880,7 @@
          if self.last_layout.is_some() {
              return;
          }
@@ -837,7 +981,14 @@
          self.display_map.set_font(font, font_size, cx);
          self.display_map
              .set_tab_size(self.mode.tab_size().tab_size, cx);
-@@ -1011,6 +1074,7 @@
+@@ -1007,10 +1080,14 @@
+             selected_word_range: None,
+             ime_marked_range: None,
+             ime_original_text: None,
++            report_preedit: false,
++            composition_edit: false,
++            composing_change: false,
+             input_bounds: Bounds::default(),
              selecting: false,
              touch_selection: Default::default(),
              disabled: false,
@@ -845,7 +996,7 @@
              readonly: false,
              text_align: TextAlign::Left,
              masked: false,
-@@ -1044,8 +1108,10 @@
+@@ -1044,8 +1121,10 @@
              overview_ruler_rows: Default::default(),
              longest_line_width: Cell::new(None),
              editor_paddings: Edges::default(),
@@ -856,18 +1007,24 @@
              mask_pattern: MaskPattern::default(),
              mask_pattern_set: false,
              editor_style: InputEditorStyle::default(),
-@@ -1095,9 +1161,36 @@
-     /// Set placeholder
-     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
-         self.placeholder = placeholder.into();
-+        self
-+    }
-+
+@@ -1058,6 +1137,8 @@
+             context_menu_handler: None,
+             pending_context_menu: None,
+             context_menu_offset: None,
++            // Claudius U18c1b: spellchecked, nothing marked yet.
++            spelling: Default::default(),
+             enable_context_menu: true,
+             completion_inserting: false,
+             overlay_action_handler: None,
+@@ -1098,6 +1179,33 @@
+         self
+     }
+ 
 +    /// Claudius U43a2: the colour this input paints its placeholder in,
 +    /// instead of the app's [`default_placeholder_color`].
 +    pub fn placeholder_color(mut self, color: PlaceholderColor) -> Self {
 +        self.placeholder_color = Some(color);
-         self
++        self
 +    }
 +
 +    /// Claudius U43a2: sets (or, with `None`, drops) this input's own
@@ -881,8 +1038,8 @@
 +            self.placeholder_color = color;
 +            cx.notify();
 +        }
-     }
- 
++    }
++
 +    /// Claudius U43a2: the placeholder colour this input paints in: its own,
 +    /// else the app's [`default_placeholder_color`].
 +    pub fn resolved_placeholder_color(&self, cx: &App) -> PlaceholderColor {
@@ -893,15 +1050,15 @@
      /// Set highlighter language for for [`LayoutMode::CodeEditor`] mode.
      pub fn set_highlighter(
          &mut self,
-@@ -1197,9 +1290,22 @@
+@@ -1197,7 +1305,20 @@
      /// Set presentation padding for multi-line text and its scrollbar layout.
      #[doc(hidden)]
      pub fn set_editor_paddings(&mut self, paddings: Edges<Pixels>) {
 -        self.editor_paddings = paddings;
 +        // Claudius U21c2t: a caller's padding wins over the frame's.
 +        self.editor_paddings = self.caller_padding.unwrap_or(paddings);
-     }
- 
++    }
++
 +    /// Claudius U21c2t: what the text keeps clear at its right end, inside
 +    /// its padding: `RIGHT_MARGIN`, or nothing under a caller's padding
 +    /// ([`Self::padding`]), which gives the caret its room as a textarea's
@@ -912,12 +1069,10 @@
 +        } else {
 +            RIGHT_MARGIN
 +        }
-+    }
-+
+     }
+ 
      /// Supply the element painted in place of the editor's scrollbar, or
-     /// `None` to keep Base's. The renderer is called where the editor paints
-     /// its scrollbar, with that frame's [`EditorScrollbarContext`]. Like
-@@ -1436,7 +1542,10 @@
+@@ -1436,7 +1557,10 @@
      /// See also: [`Self::set_disabled`].
      #[allow(unused)]
      pub(crate) fn disabled(mut self, disabled: bool) -> Self {
@@ -929,7 +1084,7 @@
          self
      }
  
-@@ -1446,6 +1555,7 @@
+@@ -1446,11 +1570,28 @@
          }
  
          self.disabled = disabled;
@@ -937,10 +1092,10 @@
          if disabled {
              M::hide_context_menu(self, cx);
              M::clear_inline_completion(self, cx);
-@@ -1453,6 +1563,22 @@
+         }
          cx.notify();
-     }
- 
++    }
++
 +    /// Claudius T07b2d6f: a disabled `<input>` leaves the sequential focus
 +    /// order and is back in it once enabled. The handle stays tracked by the
 +    /// editor element, so a focus it held when it went disabled keeps its
@@ -955,12 +1110,68 @@
 +        } else {
 +            handle.tab_stop(self.tab_stop_when_enabled)
 +        };
+     }
+ 
+     /// Set with read-only mode.
+@@ -1692,8 +1833,33 @@
+         &self.text
+     }
+ 
++    /// Claudius U22g1: emit `InputEvent::Change` (and its
++    /// [`InputEditsEvent`]) for every edit of an IME preedit, as a browser
++    /// fires `input` for each `insertCompositionText`, so a subscriber sees
++    /// the text while it is composed. Off by default: an input then reports a
++    /// composition once, when it is committed (or unmarked with its text
++    /// changed). A preedit edit that leaves the text as it was reports
++    /// nothing, and neither does the unmark that ends a reported composition,
++    /// as its text was reported already.
++    pub fn report_preedit(mut self, report: bool) -> Self {
++        self.report_preedit = report;
++        self
 +    }
 +
-     /// Set with read-only mode.
-     ///
-     /// Unlike [`Self::disabled`], a read-only input keeps the normal appearance,
-@@ -3156,7 +3282,7 @@
++    /// Claudius U22g1: whether the latest `InputEvent::Change` came from an
++    /// IME composition: a preedit edit (see [`Self::report_preedit`]), its
++    /// cancel, the commit that ends it or the unmark that keeps it. A
++    /// browser's `input` event for these has `isComposing` set, the commit's
++    /// included, since Chromium fires it before `compositionend`. Read it in
++    /// the `Change` subscriber, as the text is.
++    pub fn change_is_composing(&self) -> bool {
++        self.composing_change
++    }
++
+     /// Report the change with its own snapshot before the legacy notification.
+     fn emit_change(&mut self, cx: &mut Context<Self>) {
++        // Claudius U22g1: every `Change` says whether a composition made it.
++        self.composing_change = std::mem::take(&mut self.composition_edit);
+         if let Some(original) = self.ime_original_text.take() {
+             self.last_input_edits = vec![(
+                 Self::full_input_edit(&original, &self.text),
+@@ -2602,9 +2768,10 @@
+         }
+ 
+         self.context_menu_offset = Some(offset);
+-        if !self.active_selection().contains(offset) {
+-            self.move_to(offset, None, cx);
+-        }
++        // Claudius U18c1b: Blink's selection for a context click, then its
++        // `SelectMisspellingAsync`.
++        self.select_for_context_menu(offset, window, cx);
++        self.select_misspelling(cx);
+ 
+         if self.is_code_editor() {
+             M::on_hover_definition(self, offset, window, cx);
+@@ -2870,6 +3037,9 @@
+         // Show Mouse context menu
+         if event.button == MouseButton::Right {
+             if self.enable_context_menu {
++                // Claudius U18c1b: a press on the caret selects no word.
++                self.spelling.press_on_caret =
++                    self.active_selection().is_empty() && self.cursor() == offset;
+                 if !self.active_selection().contains(offset) {
+                     self.move_to(offset, None, cx);
+                 }
+@@ -3156,7 +3326,7 @@
          // For Right alignment use 0 margin: the cursor indicator is clamped inside bounds
          // in layout_cursors, so shifting the text here would cause a first-click visual jump.
          let safety_margin = match last_layout.text_align {
@@ -969,7 +1180,7 @@
              TextAlign::Right => px(0.),
              TextAlign::Center => CURSOR_WIDTH,
          };
-@@ -3320,7 +3446,7 @@
+@@ -3320,7 +3490,7 @@
      }
  
      /// Inserts the clipboard text the way `Paste` does: one atomic edit,
@@ -978,7 +1189,7 @@
      /// the counts match on a multi-line one. A clipboard without text (an
      /// image, say) is left alone rather than replacing the selection with
      /// nothing.
-@@ -3337,7 +3463,7 @@
+@@ -3337,7 +3507,7 @@
          self.undo_manager.set_pending_intent(EditIntent::Atomic);
  
          if !self.is_multi_line() {
@@ -987,7 +1198,25 @@
              self.replace_text_in_range_silent(None, &new_text, window, cx);
              return;
          }
-@@ -4075,7 +4201,13 @@
+@@ -3422,6 +3592,8 @@
+         selection_after: Option<CursorSelection>,
+     ) -> bool {
+         self.document_revision = self.document_revision.wrapping_add(1);
++        // Claudius U18c1b: until the edit says it was a keystroke.
++        self.spelling.typed = false;
+         let token_delta = self.edit_tokens(range, new_text.len());
+         if self.undo_manager.is_ignoring() {
+             return false;
+@@ -3445,6 +3617,8 @@
+             }
+         });
+ 
++        // Claudius U18c1b: a keystroke leaves its word unmarked for a while.
++        self.spelling.typed = intent != EditIntent::Atomic;
+         let selection_before = Self::collapse_for_intent(intent, selection_before, &range);
+         let selection_after =
+             selection_after.unwrap_or_else(|| (new_range.end..new_range.end).into());
+@@ -4075,7 +4249,13 @@
              && window.is_window_active()
      }
  
@@ -1002,7 +1231,80 @@
          self.blink_cursor.update(cx, |cursor, cx| {
              cursor.start(cx);
          });
-@@ -5439,8 +5571,11 @@
+@@ -4721,6 +4901,8 @@
+         if self.ime_original_text.as_ref() == Some(&self.text) {
+             self.ime_original_text = None;
+         } else if self.ime_original_text.is_some() && self.emit_events {
++            // Claudius U22g1: the composition's own change.
++            self.composition_edit = true;
+             self.emit_change(cx);
+         }
+     }
+@@ -4789,6 +4971,9 @@
+         }
+ 
+         if self.is_multi_line() {
++            // Claudius U22g1: a commit's `Change` (emitted by the replacement
++            // below) is still the composition's.
++            self.composition_edit = ends_composition;
+             let multi_cursor = range_utf16.is_none()
+                 && self.ime_marked_range.is_none()
+                 && !self.selections.is_single();
+@@ -4841,6 +5026,8 @@
+                     );
+                 }
+             }
++            // Claudius U22g1: in case nothing was emitted.
++            self.composition_edit = false;
+             if ends_composition {
+                 self.undo_manager.commit_transaction();
+             }
+@@ -4979,6 +5166,8 @@
+             M::on_text_typed(self, &range, &new_text, window, cx);
+         }
+         if self.emit_events {
++            // Claudius U22g1: see the multi-line path.
++            self.composition_edit = ends_composition;
+             self.emit_change(cx);
+         }
+         cx.notify();
+@@ -5054,7 +5243,10 @@
+             }
+         }
+ 
+-        if self.ime_original_text.is_none() {
++        // Claudius U22g1: an input that reports its preedit reports this edit
++        // below, so no later change starts from the text before it.
++        let reports_preedit = self.report_preedit && self.emit_events;
++        if !reports_preedit && self.ime_original_text.is_none() {
+             self.ime_original_text = Some(old_text.clone());
+         }
+         M::adjust_annotations(self, &range, new_text.len());
+@@ -5119,6 +5311,13 @@
+         if new_text.is_empty() {
+             self.undo_manager.commit_transaction();
+         }
++        // Claudius U22g1: the preedit edit, as a browser's `input` event.
++        if reports_preedit && self.text != old_text {
++            let edit = super::mode::replacement_input_edit(&old_text, &self.text, &range, new_text);
++            self.last_input_edits = vec![(edit, self.text.clone())];
++            self.composition_edit = true;
++            self.emit_change(cx);
++        }
+         cx.notify();
+     }
+ 
+@@ -5320,6 +5519,9 @@
+                     .on_action(window.listener_for(&entity, InputBaseState::cut))
+                     .on_action(window.listener_for(&entity, InputBaseState::undo))
+                     .on_action(window.listener_for(&entity, InputBaseState::redo))
++                    // Claudius U18c1b: the field menu's spelling items.
++                    .on_action(window.listener_for(&entity, InputBaseState::replace_misspelling))
++                    .on_action(window.listener_for(&entity, InputBaseState::add_to_dictionary))
+                     .when(self.is_multi_line(), |this| {
+                         this.on_action(window.listener_for(&entity, InputBaseState::indent_inline))
+                             .on_action(window.listener_for(&entity, InputBaseState::outdent_inline))
+@@ -5439,8 +5641,11 @@
  
          // Actions only one mode handles are registered by that mode, where
          // `Self` is concrete enough to name its own entity type.
@@ -1014,7 +1316,7 @@
              .track_focus(&self.focus_handle)
      }
  }
-@@ -9084,7 +9219,7 @@
+@@ -9084,7 +9289,7 @@
              input.update(cx, |state, cx| {
                  state.set_value("", window, cx);
                  state.paste(&Paste, window, cx);
@@ -1023,12 +1325,10 @@
              });
          });
  
-@@ -13302,6 +13437,21 @@
-             self.overscroll.reset();
-             cx.notify();
+@@ -13304,6 +13509,21 @@
          }
-+    }
-+
+     }
+ 
 +    /// Claudius U21c2t: pad the text by `padding` as a CSS textarea's
 +    /// padding does, in place of the padding the input's frame sets (a
 +    /// styled input pads by its size, and none pads, say, 16 px all round).
@@ -1042,9 +1342,11 @@
 +        self.caller_padding = Some(padding);
 +        self.editor_paddings = padding;
 +        self
-     }
- 
++    }
++
      /// Whether the built-in search panel and its shortcut are enabled. Off by
+     /// default, on for the code editor.
+     ///
 --- a/src/input/base/element.rs
 +++ b/src/input/base/element.rs
 @@ -213,6 +213,7 @@
@@ -1148,7 +1450,32 @@
              } else {
                  longest_line_width
              },
-@@ -6496,8 +6513,13 @@
+@@ -3994,6 +4011,24 @@
+             window.paint_path(path.clone(), color);
+         }
+ 
++        // Claudius U18c1b: the misspelt words' underlines, under the glyphs
++        // as Blink paints a spelling error's.
++        let spelling_origin = origin
++            + point(
++                prepaint.last_layout.line_number_width + scroll_offset,
++                px(0.),
++            );
++        let spelling_marks = self.state.update(cx, |state, cx| {
++            state.refresh_spelling(focused, cx);
++            let scale = window.scale_factor();
++            state
++                .paint_spelling(&prepaint.last_layout, spelling_origin, scale)
++                .to_vec()
++        });
++        for mark in spelling_marks {
++            window.paint_quad(mark.quad());
++        }
++
+         // Paint text with inline completion ghost line support
+         let mut offset_y = invisible_top_padding;
+         let ghost_lines = &prepaint.ghost_lines;
+@@ -6496,8 +6531,13 @@
              left: px(7.),
          };
  
@@ -1164,7 +1491,7 @@
  
          assert_eq!(
              layout.bounds,
-@@ -6506,8 +6528,13 @@
+@@ -6506,8 +6546,13 @@
          assert_eq!(layout.scroll_size, size(px(972.), px(200.)));
          assert_eq!(layout.scroll_viewport_size, size(px(262.), px(80.)));
  
@@ -1180,3 +1507,660 @@
  
          assert_eq!(
              layout_without_gutter.bounds,
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -70,6 +70,9 @@
+ mod search;
+ #[path = "base/selection.rs"]
+ mod selection;
++// Claudius U18c1b: spelling in the inputs.
++#[path = "base/spelling.rs"]
++mod spelling;
+ #[path = "base/state.rs"]
+ mod state;
+ #[path = "base/tab_stops.rs"]
+@@ -131,5 +134,10 @@
+ pub use rope_ext::{InputEdit, Point, RopeExt, RopeLines};
+ pub use ropey::Rope;
+ pub use search::{SearchMatcher, SearchSession};
++// Claudius U18c1b: the spelling service, actions and underline.
++pub use spelling::{
++    AddToDictionary, CHECK_IDLE, ReplaceMisspelling, SpellChecker, SpellingMark, mac_marks,
++    set_spell_checker, spell_checker, spelling_changed, spelling_mark_color,
++};
+ pub use state::*;
+ pub use textarea::{Textarea, TextareaState};
+--- a/src/input/editor/display_map/inline_line.rs
++++ b/src/input/editor/display_map/inline_line.rs
+@@ -42,6 +42,15 @@
+             content: Content::Inline(fragments),
+         }
+     }
++    /// Claudius U18c1b: the font ascent and descent the row's text paints
++    /// with (a token row's first shaped fragment's), for its baseline.
++    pub(crate) fn ascent_descent(&self) -> (Pixels, Pixels) {
++        let line = match &self.content {
++            Content::Text(line) => Some(line),
++            Content::Inline(fragments) => fragments.iter().find_map(|f| f.text.as_ref()),
++        };
++        line.map_or((px(0.), px(0.)), |line| (line.ascent, line.descent))
++    }
+     pub(crate) fn x_for_index(&self, ix: usize) -> Pixels {
+         match &self.content {
+             Content::Text(line) => line.x_for_index(ix),
+--- a/src/input/base/spelling.rs
++++ b/src/input/base/spelling.rs
+@@ -0,0 +1,613 @@
++//! Claudius U18c1b: spelling in the inputs, as Chromium's spell checker in a
++//! `<textarea>` or `<input>` under Electron.
++//!
++//! The app sets a [`SpellChecker`] with [`set_spell_checker`] (Claudius:
++//! `NSSpellChecker`); without one nothing is checked. An input checks its
++//! words while it has the focus, as Blink's idle checker only checks the
++//! focused editable, and marks each misspelt word with Blink's macOS
++//! spelling underline ([`mac_marks`]). A single-line input drops its marks
++//! when it loses the focus (`DidEndEditingOnTextField`); a multi-line one
++//! keeps them until its text changes. After an edit the marks move with the
++//! text (one the edit touches goes) and the input checks again once
++//! [`CHECK_IDLE`] passes without another edit. The word a keystroke is
++//! still typing is not marked until the caret leaves it, or a second passes
++//! without another keystroke (Blink's hot mode skips it; its cold mode, a
++//! second later, does not).
++//!
++//! A right click on a marked word selects it (`SelectClosestMisspelling`),
++//! and on macOS a right click on any other word selects that word
++//! (`ShouldSelectOnContextualMenuClick`). [`InputBaseState::select_misspelling`]
++//! is Chromium's `SelectMisspellingAsync`, which the menu reads its
++//! misspelt word from; [`ReplaceMisspelling`] and [`AddToDictionary`] are
++//! its items' actions.
++//!
++//! Not modelled: Blink's user-activation gates (its idle checker waits for
++//! a user-initiated focus or edit), and the wave other platforms draw.
++
++use std::{ops::Range, rc::Rc, time::Duration};
++
++use gpui::{
++    Action, App, Bounds, Context, Global, Hsla, PaintQuad, Pixels, Point, Rgba, Task, Window, fill,
++    point, px, size,
++};
++use ropey::Rope;
++
++use super::{InputBaseState, InputModeKind, layout::LastLayout, undo_manager::EditIntent};
++
++/// How long a word being typed stays unmarked without another keystroke
++/// (Blink's cold-mode timer, `ColdModeSpellCheckRequester`).
++const TYPING_IDLE: Duration = Duration::from_millis(1000);
++
++/// How long an edited input waits for the next edit before it checks its
++/// words again (Blink's idle checker, `IdleSpellCheckController`'s 200 ms
++/// request timeout).
++pub const CHECK_IDLE: Duration = Duration::from_millis(200);
++
++/// The spelling service an input checks its words with.
++pub trait SpellChecker: 'static {
++    /// The misspelt words of `text`, as UTF-8 byte ranges, in order and
++    /// apart.
++    fn misspelled(&self, text: &str) -> Vec<Range<usize>>;
++    /// Corrections for the misspelt `word`, best first.
++    fn suggestions(&self, word: &str) -> Vec<String>;
++    /// Stops flagging `word` ("Add to Dictionary").
++    fn learn(&self, word: &str);
++}
++
++#[derive(Default)]
++struct Speller {
++    checker: Option<Rc<dyn SpellChecker>>,
++    /// Bumped whenever what the checker says may have changed.
++    generation: u64,
++}
++
++impl Global for Speller {}
++
++/// Sets (or, with `None`, drops) the spelling service of every input, and
++/// redraws the windows.
++pub fn set_spell_checker(checker: Option<Rc<dyn SpellChecker>>, cx: &mut App) {
++    let generation = generation(cx).wrapping_add(1);
++    cx.set_global(Speller {
++        checker,
++        generation,
++    });
++    cx.refresh_windows();
++}
++
++/// The spelling service, if the app set one.
++pub fn spell_checker(cx: &App) -> Option<Rc<dyn SpellChecker>> {
++    cx.try_global::<Speller>()
++        .and_then(|speller| speller.checker.clone())
++}
++
++/// Says the dictionary changed (a word learnt): every input checks its
++/// words again, and the windows redraw.
++pub fn spelling_changed(cx: &mut App) {
++    let speller = cx.default_global::<Speller>();
++    speller.generation = speller.generation.wrapping_add(1);
++    cx.refresh_windows();
++}
++
++fn generation(cx: &App) -> u64 {
++    cx.try_global::<Speller>()
++        .map_or(0, |speller| speller.generation)
++}
++
++/// A spelling suggestion picked from the menu: the misspelt word under the
++/// selection becomes `word` (Electron's `webContents.replaceMisspelling`).
++#[derive(Clone, Debug, PartialEq, Action)]
++#[action(namespace = input, no_json)]
++pub struct ReplaceMisspelling {
++    pub word: String,
++}
++
++/// "Add to Dictionary": the spelling service learns `word`
++/// (`session.addWordToSpellCheckerDictionary`), and no input marks it.
++#[derive(Clone, Debug, PartialEq, Action)]
++#[action(namespace = input, no_json)]
++pub struct AddToDictionary {
++    pub word: String,
++}
++
++/// An input's spelling: its `spellcheck` attribute and the words it marks.
++pub(crate) struct Spelling {
++    /// The `spellcheck` attribute: on unless the input turns it off.
++    enabled: bool,
++    /// What [`Self::misspelled`] holds: the text's revision it fits and
++    /// the checker's generation it was checked at.
++    checked: Option<(u64, u64)>,
++    misspelled: Vec<Range<usize>>,
++    /// The text [`Self::misspelled`] fits.
++    text: Rope,
++    /// Whether the marks were moved by an edit and the idle check is due.
++    due: bool,
++    _idle_check: Option<Task<()>>,
++    /// The text's revision the last refresh saw.
++    seen: Option<u64>,
++    /// Whether the last edit was a keystroke (typing or deleting), set as
++    /// the edit is recorded.
++    pub(super) typed: bool,
++    /// The caret a keystroke left, while the word it touches is unmarked.
++    typing: Option<usize>,
++    _typing_idle: Option<Task<()>>,
++    /// Whether the last right press landed on the caret.
++    pub(super) press_on_caret: bool,
++    /// The marks the last paint drew.
++    painted: Vec<SpellingMark>,
++}
++
++impl Default for Spelling {
++    fn default() -> Self {
++        Self {
++            enabled: true,
++            checked: None,
++            misspelled: Vec::new(),
++            text: Rope::new(),
++            due: false,
++            _idle_check: None,
++            seen: None,
++            typed: false,
++            typing: None,
++            _typing_idle: None,
++            press_on_caret: false,
++            painted: Vec::new(),
++        }
++    }
++}
++
++impl Spelling {
++    fn clear(&mut self) {
++        self.checked = None;
++        self.misspelled.clear();
++        self.text = Rope::new();
++        self.due = false;
++        self._idle_check = None;
++        self.typing = None;
++        self._typing_idle = None;
++    }
++
++    fn check(&mut self, checker: &dyn SpellChecker, text: &Rope, key: (u64, u64)) {
++        self.misspelled = checker.misspelled(&text.to_string());
++        self.text = text.clone();
++        self.checked = Some(key);
++        self.due = false;
++        self._idle_check = None;
++    }
++
++    /// Moves the marks from [`Self::text`] to `text`, as Blink's document
++    /// markers follow an edit: a mark before the changed span stays, one
++    /// after it shifts, one the span overlaps goes, and so does one whose
++    /// word the change runs into (a letter typed against it).
++    fn follow_edit(&mut self, text: &Rope) {
++        let old = &self.text;
++        let prefix = old
++            .bytes()
++            .zip(text.bytes())
++            .take_while(|(a, b)| a == b)
++            .count();
++        let suffix = old
++            .bytes_at(old.len())
++            .reversed()
++            .zip(text.bytes_at(text.len()).reversed())
++            .take(old.len().min(text.len()) - prefix)
++            .take_while(|(a, b)| a == b)
++            .count();
++        let (old_end, new_end) = (old.len() - suffix, text.len() - suffix);
++        let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '\'');
++        self.misspelled.retain_mut(|range| {
++            if range.end <= prefix {
++                range.end < prefix || !wordy(text.chars_at(range.end).next())
++            } else if range.start >= old_end {
++                *range = range.start - old_end + new_end..range.end - old_end + new_end;
++                range.start > new_end || !wordy(text.chars_at(range.start).prev())
++            } else {
++                false
++            }
++        });
++        self.text = text.clone();
++    }
++}
++
++impl<M: InputModeKind> InputBaseState<M> {
++    /// The `spellcheck` attribute: whether this input marks misspelt words
++    /// and offers corrections for them. On by default, as in Chromium; a
++    /// masked input, a code editor and an input the user can't edit never
++    /// do.
++    pub fn spellcheck(mut self, enabled: bool) -> Self {
++        self.spelling.enabled = enabled;
++        self
++    }
++
++    /// Sets the `spellcheck` attribute; see [`Self::spellcheck`].
++    pub fn set_spellcheck(&mut self, enabled: bool, cx: &mut Context<Self>) {
++        if self.spelling.enabled != enabled {
++            self.spelling.enabled = enabled;
++            self.spelling.clear();
++            cx.notify();
++        }
++    }
++
++    /// The `spellcheck` attribute.
++    pub fn spellcheck_enabled(&self) -> bool {
++        self.spelling.enabled
++    }
++
++    fn spelling_applies(&self) -> bool {
++        self.spelling.enabled && !M::CODE_EDITOR && !self.masked && self.is_editable()
++    }
++
++    /// Brings the marks up to date with the text, the focus, the caret and
++    /// the dictionary. The text element calls it before it paints them.
++    pub(super) fn refresh_spelling(&mut self, focused: bool, cx: &mut Context<Self>) {
++        let checker = spell_checker(cx).filter(|_| self.spelling_applies());
++        let Some(checker) = checker else {
++            self.spelling.clear();
++            return;
++        };
++        let revision = self.document_revision;
++        let key = (revision, generation(cx));
++        if !focused {
++            self.spelling.seen = Some(revision);
++            self.spelling.typing = None;
++            self.spelling._typing_idle = None;
++            self.spelling.due = false;
++            self.spelling._idle_check = None;
++            let checked_text = self.spelling.checked.map(|(revision, _)| revision);
++            if !M::MULTI_LINE || checked_text != Some(revision) {
++                self.spelling.clear();
++            } else if self.spelling.checked != Some(key) {
++                // A word learnt meanwhile loses its mark; nothing gains one.
++                let now = checker.misspelled(&self.text.to_string());
++                self.spelling.misspelled.retain(|range| now.contains(range));
++                self.spelling.checked = Some(key);
++            }
++            return;
++        }
++
++        let selection = *self.active_selection();
++        if self.spelling.seen != Some(revision) {
++            self.spelling.seen = Some(revision);
++            self.spelling.typing =
++                (self.spelling.typed && selection.is_empty()).then_some(selection.start);
++            self.spelling._typing_idle = self.spelling.typing.map(|caret| {
++                let timer = cx.background_executor().timer(TYPING_IDLE);
++                cx.spawn(async move |this, cx| {
++                    timer.await;
++                    _ = this.update(cx, |this, cx| {
++                        if this.spelling.typing == Some(caret) {
++                            this.spelling.typing = None;
++                            cx.notify();
++                        }
++                    });
++                })
++            });
++        } else if self
++            .spelling
++            .typing
++            .is_some_and(|caret| !selection.is_empty() || selection.start != caret)
++        {
++            self.spelling.typing = None;
++            self.spelling._typing_idle = None;
++        }
++
++        match self.spelling.checked {
++            Some(checked) if checked == key && !self.spelling.due => {}
++            Some((old, generation)) if old != revision && generation == key.1 => {
++                // An edit: the marks follow it, and the words are checked
++                // again once the edits pause.
++                self.spelling.follow_edit(&self.text);
++                self.spelling.checked = Some(key);
++                let timer = cx.background_executor().timer(CHECK_IDLE);
++                self.spelling._idle_check = Some(cx.spawn(async move |this, cx| {
++                    timer.await;
++                    _ = this.update(cx, |this, cx| {
++                        this.spelling.due = true;
++                        cx.notify();
++                    });
++                }));
++            }
++            _ => self.spelling.check(checker.as_ref(), &self.text, key),
++        }
++    }
++
++    /// The misspelt words this input marks, as UTF-8 byte ranges: none
++    /// until it has checked its current text.
++    pub fn misspellings(&self) -> Vec<Range<usize>> {
++        if !self.spelling_applies()
++            || self.spelling.checked.map(|(revision, _)| revision) != Some(self.document_revision)
++        {
++            return Vec::new();
++        }
++        let typing = self.spelling.typing;
++        let marked = self.ime_marked_range.map(|range| range.start..range.end);
++        self.spelling
++            .misspelled
++            .iter()
++            .filter(|range| {
++                // Blink's `AdjacentWordIfExists`: the word before the caret,
++                // up to its end.
++                !typing.is_some_and(|caret| range.start < caret && caret <= range.end)
++                    && !marked
++                        .as_ref()
++                        .is_some_and(|m| range.start <= m.end && m.start <= range.end)
++            })
++            .cloned()
++            .collect()
++    }
++
++    /// The underline marks the last paint drew, in window pixels.
++    pub fn spelling_marks(&self) -> &[SpellingMark] {
++        &self.spelling.painted
++    }
++
++    /// Lays out and records the marks of [`Self::misspellings`] for a paint.
++    pub(super) fn paint_spelling(
++        &mut self,
++        last_layout: &LastLayout,
++        origin: Point<Pixels>,
++        scale: f32,
++    ) -> &[SpellingMark] {
++        self.spelling.painted = layout_marks(&self.misspellings(), last_layout, origin, scale);
++        &self.spelling.painted
++    }
++
++    /// The marked word at `offset`, its ends included.
++    fn misspelling_at(&self, offset: usize) -> Option<Range<usize>> {
++        self.misspellings()
++            .into_iter()
++            .find(|range| range.start <= offset && offset <= range.end)
++    }
++
++    /// The marked word the selection (or the caret) lies in.
++    fn misspelling_under_selection(&self) -> Option<Range<usize>> {
++        let selection = self.selected_range();
++        self.misspellings()
++            .into_iter()
++            .find(|range| range.start <= selection.start && selection.end <= range.end)
++    }
++
++    /// Chromium's `SelectMisspellingAsync`, as a menu opens: when the
++    /// selection (or the caret) lies in one marked word, selects that word
++    /// and returns it.
++    pub fn select_misspelling(&mut self, cx: &mut Context<Self>) -> Option<String> {
++        let range = self.misspelling_under_selection()?;
++        if self.selected_range() != range {
++            self.select_range_for_menu(range.clone());
++            cx.notify();
++        }
++        Some(self.text.slice(range).to_string())
++    }
++
++    fn select_range_for_menu(&mut self, range: Range<usize>) {
++        self.undo_manager.break_transaction_coalescing();
++        self.selections.remove_all_but_active();
++        self.set_selection(range.start, range.end);
++        self.active_selection_mut().reversed = false;
++        self.selected_word_range = None;
++    }
++
++    /// Blink's `UpdateSelectionForContextMenuEvent` for a right click at
++    /// `offset`: inside the selection, nothing; on a marked word, that
++    /// word; on the caret, nothing; else, on macOS, the word there.
++    pub(super) fn select_for_context_menu(
++        &mut self,
++        offset: usize,
++        window: &mut Window,
++        cx: &mut Context<Self>,
++    ) {
++        let on_caret = std::mem::take(&mut self.spelling.press_on_caret);
++        if self.active_selection().contains(offset) {
++            return;
++        }
++        self.move_to(offset, None, cx);
++        if let Some(range) = self.misspelling_at(offset) {
++            self.select_range_for_menu(range);
++            cx.notify();
++            return;
++        }
++        if !on_caret && cfg!(target_os = "macos") {
++            self.select_word(offset, window, cx);
++            self.selected_word_range = None;
++        }
++    }
++
++    pub(super) fn replace_misspelling(
++        &mut self,
++        action: &ReplaceMisspelling,
++        window: &mut Window,
++        cx: &mut Context<Self>,
++    ) {
++        if !self.is_editable() {
++            return;
++        }
++        let Some(range) = self.misspelling_under_selection() else {
++            return;
++        };
++        self.select_range_for_menu(range);
++        self.undo_manager.set_pending_intent(EditIntent::Atomic);
++        self.replace_text_in_range_silent(None, &action.word, window, cx);
++    }
++
++    pub(super) fn add_to_dictionary(
++        &mut self,
++        action: &AddToDictionary,
++        _: &mut Window,
++        cx: &mut Context<Self>,
++    ) {
++        if let Some(checker) = spell_checker(cx) {
++            checker.learn(&action.word);
++            spelling_changed(cx);
++        }
++    }
++}
++
++/// One mark of a misspelt word's underline, in window pixels: a bar, or a
++/// dot (a circle as wide as the bounds).
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct SpellingMark {
++    pub bounds: Bounds<Pixels>,
++    pub round: bool,
++}
++
++/// The spelling underline's colour on macOS (`LayoutThemeMac::
++/// PlatformSpellingMarkerUnderlineColor`, WebKit's): rgba(255, 59, 48, 191).
++pub fn spelling_mark_color() -> Hsla {
++    Rgba {
++        r: 1.,
++        g: 59. / 255.,
++        b: 48. / 255.,
++        a: 191. / 255.,
++    }
++    .into()
++}
++
++impl SpellingMark {
++    pub(super) fn quad(&self) -> PaintQuad {
++        let quad = fill(self.bounds, spelling_mark_color());
++        if self.round {
++            quad.corner_radii(self.bounds.size.width / 2.)
++        } else {
++            quad
++        }
++    }
++}
++
++/// Blink's spelling-error underline on macOS over one run of a marked
++/// word, in device pixels (`text_decoration_info.cc`,
++/// `decoration_line_painter.cc`, `styled_stroke_data.cc`): `x0..x1` is the
++/// run's advance, `baseline` its baseline, `zoom` the effective zoom (the
++/// scale factor, which Chromium folds into the zoom). The line is
++/// `2 * zoom` thick, `max(1, ceil(zoom))` under the baseline; up to 3
++/// device pixels thick it is dashes as long as it is thick, with gaps as
++/// long (one bar when short); thicker, it is round dots spread evenly.
++/// Returns `(x, y, width, height, round)` boxes in device pixels.
++pub fn mac_marks(x0: f32, x1: f32, baseline: f32, zoom: f32) -> Vec<(f32, f32, f32, f32, bool)> {
++    let mut marks = Vec::new();
++    if x1 - x0 <= 0. {
++        return marks;
++    }
++    let thickness = 2. * zoom;
++    // `ComputeUnderlineOffset` (auto): ascent + gap from the text's top.
++    let gap = (thickness / 2.).ceil().max(1.);
++    let rect_y = baseline + gap;
++    // `GetSnappedPointsForTextLine`: whole-pixel ends, the middle floored.
++    let start = x0.trunc();
++    let end = x1.trunc();
++    let mid = (rect_y + (thickness / 2.).max(0.5)).floor();
++    let whole = thickness.round();
++    let length = end - start;
++    if length <= 0. {
++        return marks;
++    }
++    let y = if whole % 2. == 1. { mid + 0.5 } else { mid };
++    if whole <= 3. {
++        // `StrokeIsDashed`: butt-capped dashes, dash = gap = the width.
++        let dash = whole;
++        let top = y - thickness / 2.;
++        let mut bar =
++            |from: f32, to: f32| marks.push((start + from, top, to - from, thickness, false));
++        if length <= dash * 2. {
++            bar(0., length);
++        } else if length <= dash * 3. {
++            // Exactly two dashes, scaled to fit.
++            let scale = length / (dash * 3.);
++            bar(0., dash * scale);
++            bar(dash * 2. * scale, length);
++        } else {
++            let mut from = 0.;
++            while from < length {
++                bar(from, (from + dash).min(length));
++                from += dash * 2.;
++            }
++        }
++    } else {
++        // Zero-length dashes with round caps, the ends pulled in by half
++        // the width, spread by `SelectBestDashGap`.
++        let first = start + whole / 2.;
++        let last = end - whole / 2.;
++        let step = if length < whole * 2. {
++            f32::INFINITY
++        } else {
++            select_best_dash_gap(length, whole, whole) + whole - 1.0e-2
++        };
++        let radius = thickness / 2.;
++        let mut at = 0.;
++        while at <= (last - first).max(0.) {
++            marks.push((first + at - radius, y - radius, thickness, thickness, true));
++            at += step;
++        }
++    }
++    marks
++}
++
++/// `SelectBestDashGap` for an open path.
++fn select_best_dash_gap(length: f32, dash: f32, gap: f32) -> f32 {
++    let min_dashes = ((length + gap) / (dash + gap)).floor();
++    let max_dashes = min_dashes + 1.;
++    let min_gap = (length - min_dashes * dash) / (min_dashes - 1.);
++    let max_gap = (length - max_dashes * dash) / (max_dashes - 1.);
++    if max_gap <= 0. || (min_gap - gap).abs() < (max_gap - gap).abs() {
++        min_gap
++    } else {
++        max_gap
++    }
++}
++
++/// The marks of `ranges` over the laid-out rows, `origin` the rows' origin
++/// in the window, `scale` the window's scale factor.
++fn layout_marks(
++    ranges: &[Range<usize>],
++    last_layout: &LastLayout,
++    origin: Point<Pixels>,
++    scale: f32,
++) -> Vec<SpellingMark> {
++    let mut marks = Vec::new();
++    if ranges.is_empty() {
++        return marks;
++    }
++    let mut y = last_layout.visible_top;
++    for (&line_offset, line) in last_layout
++        .visible_line_byte_offsets
++        .iter()
++        .zip(last_layout.lines.iter())
++    {
++        let mut offset = line_offset;
++        let alignment = last_layout.alignment_offset(line.longest_width);
++        for (row, shaped) in line.wrapped_lines.iter().enumerate() {
++            let end = offset + shaped.len;
++            let indent = if row == 0 { px(0.) } else { line.wrap_indent };
++            let (ascent, descent) = shaped.ascent_descent();
++            // gpui's `line_baseline`, where the row's glyphs sit.
++            let baseline =
++                origin.y + y + (last_layout.line_height + ascent.round() - descent.round()) / 2.;
++            let left = origin.x + alignment + indent;
++            for range in ranges {
++                let (from, to) = (range.start.max(offset), range.end.min(end));
++                if from >= to {
++                    continue;
++                }
++                let x0 = left + shaped.x_for_index(from - offset);
++                let x1 = left + shaped.x_for_index(to - offset);
++                marks.extend(
++                    mac_marks(
++                        f32::from(x0) * scale,
++                        f32::from(x1) * scale,
++                        f32::from(baseline) * scale,
++                        scale,
++                    )
++                    .into_iter()
++                    .map(|(x, y, w, h, round)| SpellingMark {
++                        bounds: Bounds::new(
++                            point(px(x / scale), px(y / scale)),
++                            size(px(w / scale), px(h / scale)),
++                        ),
++                        round,
++                    }),
++                );
++            }
++            offset = end;
++            y += last_layout.line_height;
++        }
++    }
++    marks
++}

@@ -534,6 +534,49 @@ fn the_setting_turns_emoji_completion_off() {
 }
 
 #[test]
+fn the_setting_turns_the_editor_s_spellcheck_off() {
+    let mut c = Composer::new();
+    c.bind(Some("s1"));
+    assert!(c.spellcheck_enabled() && c.spellcheck_pending());
+    let outs = c.observe(&session());
+    // ChatSurface's two hooks read the same URL, the emoji one first.
+    let reads: Vec<FetchId> = outs
+        .iter()
+        .filter_map(|o| match o {
+            Out::Fetch(r) if r.url == "/api/settings?scope=user&cwd=%2Fw%2Fproj" => Some(r.id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reads.len(), 2);
+    let off = ok(json!({"settings": {"spellcheckEnabled": false}}));
+    c.fetch_settled(reads[0], &off);
+    assert!(c.spellcheck_enabled() && c.spellcheck_pending());
+    c.fetch_settled(reads[1], &off);
+    assert!(!c.spellcheck_enabled() && !c.spellcheck_pending());
+    // The same cwd doesn't ask again; another one does, and a failed read
+    // keeps the setting.
+    assert!(get(&c.observe(&session()), "/api/settings").is_none());
+    let mut other = session();
+    other.cwd = Some("/w/other".into());
+    let outs = c.observe(&other);
+    assert_eq!(
+        urls(&outs)
+            .iter()
+            .filter(|u| u.starts_with("/api/settings"))
+            .count(),
+        2
+    );
+    for o in &outs {
+        if let Out::Fetch(r) = o
+            && r.url.starts_with("/api/settings")
+        {
+            c.fetch_settled(r.id, &status(500, json!({})));
+        }
+    }
+    assert!(!c.spellcheck_enabled() && !c.spellcheck_pending());
+}
+
+#[test]
 fn a_failed_settings_read_keeps_the_setting() {
     let mut c = Composer::new();
     let outs = c.observe(&session());

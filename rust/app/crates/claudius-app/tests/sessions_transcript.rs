@@ -777,6 +777,10 @@ mod screen {
             ui.cx.update(|window, cx| window.focus_prev(cx));
             ui.settle();
             ui.cx.simulate_keystrokes("down");
+            // Past the keyboard scroll's motion (U22k2d1m13).
+            ui.cx
+                .executor()
+                .advance_clock(claudius_a11y::scroller::GLIDE);
             ui.settle();
             if ui.bounds("session-raw-text").top() != before {
                 break;

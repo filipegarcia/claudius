@@ -18,6 +18,11 @@ pub struct ReleaseFile {
     pub sha512: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
+    /// The native app's own field (U19g): base64 of the Ed25519 signature
+    /// over the zip's bytes; checked only by a build with a key compiled in
+    /// ([`crate::signature`]). electron-updater's files have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
 }
 
 /// `pickMacZip` (L16-28): the `.zip` asset for `arch`, matched by its
