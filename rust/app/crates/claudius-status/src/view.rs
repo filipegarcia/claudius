@@ -1401,19 +1401,23 @@ fn right_cluster(
                     )
                 })
                 .tooltip(tip(compact::COMPACT_TITLE.into()))
-                .pressable(Role::Button, "Compact", c.accent)
                 .map(|d| {
                     if disabled {
                         d.opacity(0.4)
                     } else {
-                        d.cursor_pointer()
-                            .hover(|d| d.bg(hsla(c.panel)))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.compact(window, cx);
-                            }))
+                        d.cursor_pointer().hover(|d| d.bg(hsla(c.panel)))
                     }
                 })
-                .a11y_disabled(disabled),
+                // `<button disabled>`: out of the Tab order while disabled.
+                .clickable_or_disabled(
+                    disabled,
+                    Role::Button,
+                    "Compact",
+                    c.accent,
+                    cx.listener(|this, _, window, cx| {
+                        this.compact(window, cx);
+                    }),
+                ),
         );
     }
     // `{onClear && <button …>}` (StatusLine.tsx:620): after Compact, the
@@ -2159,12 +2163,15 @@ fn more_models(m: more::MoreSection, c: &Colors, cx: &mut Context<StatusLineView
                             }),
                     )
                     .when_some(r.title.clone(), |d, t| d.tooltip(tip(t)))
-                    .pressable(Role::MenuItem, r.label.clone(), c.accent)
                     .aria_selected(r.current)
-                    .when(r.ok, |d| {
-                        d.on_click(cx.listener(move |this, _, _, cx| this.pick_probed(&v, cx)))
-                    })
-                    .a11y_disabled(!r.ok)
+                    // `disabled={!r.ok}` (ModelPicker.tsx:603).
+                    .clickable_or_disabled(
+                        !r.ok,
+                        Role::MenuItem,
+                        r.label.clone(),
+                        c.accent,
+                        cx.listener(move |this, _, _, cx| this.pick_probed(&v, cx)),
+                    )
             });
             body = body.child(
                 div()

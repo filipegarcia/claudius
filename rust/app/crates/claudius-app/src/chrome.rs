@@ -351,7 +351,8 @@ impl Shell {
         m.page_seen = None;
         m._page = self.settings.clone().map(|screen| {
             cx.observe(&screen, |this: &mut Shell, screen, cx| {
-                // A save shows at once in the page's copy of the file.
+                // A save shows in the page's copy of the file once its
+                // read-back lands.
                 let Some(forced) = screen
                     .read(cx)
                     .saved(Scope::User)

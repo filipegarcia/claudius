@@ -1303,11 +1303,14 @@ fn notify_panel(
                 .when(this.test_sent(), |d| {
                     d.child(small("Sent".into(), step("emerald-400")))
                 })
-                .pressable(Role::MenuItem, "Send test notification", c.accent)
-                .when(m.supported, |d| {
-                    d.on_click(cx.listener(|this, _, _, cx| this.send_test_notification(cx)))
-                })
-                .a11y_disabled(!m.supported),
+                // `disabled={!supported}` (SessionNotifyMenu.tsx:258).
+                .clickable_or_disabled(
+                    !m.supported,
+                    Role::MenuItem,
+                    "Send test notification",
+                    c.accent,
+                    cx.listener(|this, _, _, cx| this.send_test_notification(cx)),
+                ),
         );
     if m.denied {
         panel = panel.child(
@@ -1363,14 +1366,17 @@ fn notify_panel(
                     .when(checked, |d| {
                         d.children(icon("Check", 12., step("emerald-400")))
                     })
-                    .pressable(Role::MenuItem, text, c.accent)
                     .aria_selected(checked)
-                    .when(enabled, |d| {
-                        d.on_click(cx.listener(move |this, _, _, cx| {
+                    // `disabled={blocked || loading}` (SessionNotifyMenu.tsx:304).
+                    .clickable_or_disabled(
+                        !enabled,
+                        Role::MenuItem,
+                        text,
+                        c.accent,
+                        cx.listener(move |this, _, _, cx| {
                             this.patch_notify(Patch::snooze(minutes), cx)
-                        }))
-                    })
-                    .a11y_disabled(!enabled),
+                        }),
+                    ),
             );
         }
         if let Some(clear) = m.clear_label.clone() {

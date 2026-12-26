@@ -297,17 +297,16 @@ impl WelcomeScreen {
                         })
                         .child(SIGN_IN)
                         // WelcomeSplash.tsx:146-158: `disabled={loginBusy}`
-                        // (no tab stop). The foreground's ring: the
-                        // accent's would not show on the accent button.
-                        .map(|d| {
-                            if busy {
-                                d.role(Role::Button).aria_label(SIGN_IN)
-                            } else {
-                                d.pressable(Role::Button, SIGN_IN, c.foreground)
-                                    .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx)))
-                            }
-                        })
-                        .a11y_disabled(busy),
+                        // (no tab stop; a keyboard press keeps its place).
+                        // The foreground's ring: the accent's would not
+                        // show on the accent button.
+                        .clickable_or_disabled(
+                            busy,
+                            Role::Button,
+                            SIGN_IN,
+                            c.foreground,
+                            cx.listener(|this, _, _, cx| this.sign_in(cx)),
+                        ),
                 ),
             )
             .children(self.error_line(c, cx))
@@ -385,16 +384,13 @@ impl WelcomeScreen {
                         // WelcomeSplash.tsx:183-190: `disabled` while busy
                         // or without a code. While busy its only content is
                         // the spinner, so it has no name then.
-                        .map(|d| {
-                            let name = if busy { "" } else { CONFIRM };
-                            if can_confirm {
-                                d.pressable(Role::Button, name, c.foreground)
-                                    .on_click(cx.listener(|this, _, _, cx| this.confirm(cx)))
-                            } else {
-                                d.role(Role::Button).aria_label(name)
-                            }
-                        })
-                        .a11y_disabled(!can_confirm),
+                        .clickable_or_disabled(
+                            !can_confirm,
+                            Role::Button,
+                            if busy { "" } else { CONFIRM },
+                            c.foreground,
+                            cx.listener(|this, _, _, cx| this.confirm(cx)),
+                        ),
                 ),
             )
             .child(

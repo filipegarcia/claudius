@@ -1319,18 +1319,19 @@ impl SessionsScreen {
             };
             div().mt(px(12.)).mb(px(12.)).flex().justify_center().child(
                 plain_button("sessions-load-more", "sessions-load-more".into(), c)
-                    .pressable(Role::Button, label, c.accent)
                     .px(px(12.))
                     .py(px(4.))
                     .text_color(c.muted)
                     .when(!enabled, |d| d.opacity(0.4))
                     .child(label)
-                    .when(enabled, |d| {
-                        d.on_click(
-                            cx.listener(|this, _, _, cx| this.list_action(cx, |l| l.load_more())),
-                        )
-                    })
-                    .a11y_disabled(!enabled),
+                    // `disabled={loading}`: out of the Tab order meanwhile.
+                    .clickable_or_disabled(
+                        !enabled,
+                        Role::Button,
+                        label,
+                        c.accent,
+                        cx.listener(|this, _, _, cx| this.list_action(cx, |l| l.load_more())),
+                    ),
             )
         });
         div()
@@ -1797,7 +1798,6 @@ impl SessionsScreen {
                     "session-copy-conversation".into(),
                     c,
                 )
-                .pressable(Role::Button, copy_label, c.accent)
                 .when(copy_failed, |b| {
                     b.border_color(tw("red-500", 30.))
                         .text_color(tw("red-300", 100.))
@@ -1807,8 +1807,14 @@ impl SessionsScreen {
                 .child(copy_icon)
                 .child(copy_label)
                 .tooltip(tooltip(copy_tooltip))
-                .on_click(cx.listener(|this, _, _, cx| this.copy_conversation(cx)))
-                .a11y_disabled(copying)
+                // `disabled={copyState === "copying"}`.
+                .clickable_or_disabled(
+                    copying,
+                    Role::Button,
+                    copy_label,
+                    c.accent,
+                    cx.listener(|this, _, _, cx| this.copy_conversation(cx)),
+                )
                 .a11y_live(Live::Polite),
             )
             .child(
@@ -2351,11 +2357,6 @@ impl SessionsScreen {
                                 div().mt(px(8.)).flex().justify_end().child(
                                     div()
                                         .id(ElementId::Name(format!("rewind-{uuid}").into()))
-                                        .pressable(
-                                            Role::Button,
-                                            if busy { "Forking…" } else { "Rewind here" },
-                                            c.accent,
-                                        )
                                         .debug_selector({
                                             let s = format!("transcript-rewind-{i}");
                                             move || s.clone()
@@ -2373,13 +2374,18 @@ impl SessionsScreen {
                                         } else {
                                             "↺ Rewind here"
                                         })
-                                        .when(!busy, |d| {
-                                            d.on_click(cx.listener(move |this, _, _, cx| {
+                                        // `disabled={rewinding === m.uuid}`
+                                        // (TranscriptViewer.tsx:188).
+                                        .clickable_or_disabled(
+                                            busy,
+                                            Role::Button,
+                                            if busy { "Forking…" } else { "Rewind here" },
+                                            c.accent,
+                                            cx.listener(move |this, _, _, cx| {
                                                 let uuid = rewind_uuid.clone();
                                                 this.detail_action(cx, |d| d.rewind(&uuid))
-                                            }))
-                                        })
-                                        .a11y_disabled(busy),
+                                            }),
+                                        ),
                                 ),
                             ),
                     )

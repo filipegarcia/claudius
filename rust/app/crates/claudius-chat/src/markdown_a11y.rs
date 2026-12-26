@@ -62,9 +62,9 @@ pub fn parse_options() -> ParseOptions {
 
 /// `text`'s mdast, as gpui-base parses the transcript's markdown.
 /// `markdown-rs` only fails on MDX, which is off, but 1.0.0 panics on some
-/// texts (I45: a list item opening a fence, then a line of another kind of
-/// list item, `1. ```\n-`): `None` then, as gpui-base shows such a text as
-/// it is.
+/// texts (I45; with PR #267, vendored for I45a, rare link-definition ones,
+/// `[a]: b\n- \na\n=`): `None` then, as gpui-base shows such a text as it
+/// is.
 pub fn parse(text: &str) -> Option<Md> {
     std::panic::catch_unwind(|| markdown::to_mdast(text, &parse_options()))
         .ok()?

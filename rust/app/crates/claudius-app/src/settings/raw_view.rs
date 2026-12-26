@@ -65,7 +65,7 @@ impl SettingsScreen {
     /// `scope`'s Raw JSON was typed in (page.tsx:555): an unsaved edit,
     /// which drops a pending Refresh's re-seed and the box's refusal.
     fn raw_typed(&mut self, scope: Scope, cx: &mut Context<Self>) {
-        self.raw_dirty.insert(scope);
+        self.dirty.insert(scope);
         self.force_reseed.remove(&scope);
         if self.raw_error.as_ref().is_some_and(|(s, _)| *s == scope) {
             self.raw_error = None;

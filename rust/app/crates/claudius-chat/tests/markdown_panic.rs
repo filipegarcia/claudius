@@ -9,8 +9,16 @@
 //! throwing parser gets), and the accessibility and find layers read the
 //! text plain.
 //!
-//! `I45_FUZZ_COUNT` scales the generated texts of the last test (default
-//! 3000). macOS (the CoreText text system).
+//! I45a: the app's markdown-rs is 1.0.0 with upstream PR
+//! wooorm/markdown-rs#267 (`rust/app/vendor/markdown-1.0.0`), so those
+//! realistic texts parse, into the tree the TS's micromark builds
+//! (`fixtures/markdown_structure_golden.json`, recorded by
+//! `rust/scripts/markdown-structure-golden.mjs`), and format. Fuzzing's
+//! link-definition texts still panic, and still fall back.
+//!
+//! `I45_FUZZ_COUNT` scales the generated texts of
+//! `generated_texts_never_panic_through_the_fixed_paths` (default 3000).
+//! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -27,21 +35,26 @@ use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, px, size}
 use gpui_apple::AppleTextSystem;
 use gpui_kit::component::text::TextViewState;
 use markdown::ParseOptions;
+use markdown::mdast::Node;
 
-/// Texts markdown-rs 1.0.0 panics on. The first five are what a reply
-/// writes: a step opening a fence (or `$$`) and a line of the other kind of
-/// list item, a numbered step whose diff lines aren't indented. The last
-/// two are fuzzing's other panics ("Cannot push to non-parent",
-/// "mismatched (non-jsx): document / Paragraph").
-const PANICKING: &[&str] = &[
+/// Texts markdown-rs 1.0.0 panicked on that a reply writes: a step opening
+/// a fence (or `$$`) and a line of the other kind of list item, a numbered
+/// step whose diff lines aren't indented ("mismatched (non-jsx):
+/// ListOrdered / ListUnordered", wooorm/markdown-rs#299). PR #267 (I45a)
+/// parses them; the fixture's first five `texts`.
+const FORMATTED_NOW: &[&str] = &[
     "1. ```\n-",
     "- ```\n1. step",
     "1. Apply this:\n\n   ```diff\n- a\n+ b\n   ```",
     "1. a\n   ```\n- b",
     "1. $$\n-",
-    "[a]: b\n- \na\n=",
-    "[a]: ba\n- \n   a$$* \n- \n   - ",
 ];
+
+/// Texts markdown-rs panics on even with PR #267: fuzzing's link-definition
+/// cases ("Cannot push to non-parent", "mismatched (non-jsx): document /
+/// Paragraph"; about 5 in 1M generated texts). The fixture's last two
+/// `texts`.
+const PANICKING: &[&str] = &["[a]: b\n- \na\n=", "[a]: ba\n- \n   a$$* \n- \n   - "];
 
 /// gpui-base's parse options with the transcript's `raw_html(false)`.
 fn transcript_options() -> ParseOptions {
@@ -129,15 +142,232 @@ fn reply_texts(v: &TranscriptView) -> Vec<(String, usize, Arc<str>)> {
         .collect()
 }
 
-/// The premise: markdown-rs 1.0.0 (the latest release) still panics on
-/// each text, with the transcript's options and gpui-base's defaults. When
-/// a release stops, this fails, and the fallback can go.
+/// The premise: markdown-rs (1.0.0, the latest release, with PR #267)
+/// still panics on each definition text, with the transcript's options and
+/// gpui-base's defaults. When a release stops, this fails, and the
+/// fallback can go.
 #[test]
 fn markdown_rs_panics_on_each_text() {
     for text in PANICKING {
         assert!(panics(text, &transcript_options()), "{text:?}");
         assert!(panics(text, &default_options()), "{text:?}");
     }
+}
+
+/// I45a: with PR #267 the texts 1.0.0 panicked on parse, with either
+/// option set, into lists that end where micromark ends them.
+#[test]
+fn the_texts_1_0_0_panicked_on_parse() {
+    for text in FORMATTED_NOW {
+        assert!(!panics(text, &transcript_options()), "{text:?}");
+        assert!(!panics(text, &default_options()), "{text:?}");
+        assert!(markdown_a11y::parse(text).is_some(), "{text:?}");
+    }
+    // `1. ```\n-`: an ordered list whose item is the opened (empty) code
+    // block, then a bullet list of one empty item.
+    let root = markdown::to_mdast(FORMATTED_NOW[0], &transcript_options()).expect("no MDX");
+    let [Node::List(steps), Node::List(bullets)] = root.children().expect("a root").as_slice()
+    else {
+        panic!("{root:?}");
+    };
+    assert!(steps.ordered && !bullets.ordered, "{root:?}");
+    let [Node::ListItem(step)] = steps.children.as_slice() else {
+        panic!("{steps:?}");
+    };
+    assert!(
+        matches!(step.children.as_slice(), [Node::Code(c)] if c.value.is_empty()),
+        "{step:?}"
+    );
+    let [Node::ListItem(bullet)] = bullets.children.as_slice() else {
+        panic!("{bullets:?}");
+    };
+    assert!(bullet.children.is_empty(), "{bullet:?}");
+    // The numbered step with an unindented diff: the step holds its
+    // paragraph and the opened `diff` fence; `- a` and `+ b` are lists of
+    // their own, the last holding the fence's closing line (a new fence).
+    let root = markdown::to_mdast(FORMATTED_NOW[2], &transcript_options()).expect("no MDX");
+    assert_eq!(
+        tree(&root),
+        "root[list(ordered=true,start=1,spread=false)[listItem(spread=true,checked=null)\
+         [paragraph[text(\"Apply this:\")],code(lang=\"diff\",meta=null,value=\"\")]],\
+         list(ordered=false,start=null,spread=false)[listItem(spread=false,checked=null)\
+         [paragraph[text(\"a\")]]],\
+         list(ordered=false,start=null,spread=false)[listItem(spread=false,checked=null)\
+         [paragraph[text(\"b\")],code(lang=null,meta=null,value=\"\")]]]"
+    );
+}
+
+/// The TS pipeline's trees: `rust/scripts/markdown-structure-golden.mjs`.
+const STRUCTURE: &str = include_str!("fixtures/markdown_structure_golden.json");
+
+/// The recorder's `tree`: a node without positions, `type(fields)[children]`,
+/// strings as JSON.
+fn tree(node: &Node) -> String {
+    fn json(s: &str) -> String {
+        serde_json::to_string(s).expect("a string")
+    }
+    fn opt(s: Option<&String>) -> String {
+        s.map_or_else(|| "null".to_owned(), |s| json(s))
+    }
+    let mut out = match node {
+        Node::List(l) => format!(
+            "list(ordered={},start={},spread={})",
+            l.ordered,
+            l.start.map_or_else(|| "null".to_owned(), |n| n.to_string()),
+            l.spread
+        ),
+        Node::ListItem(i) => format!(
+            "listItem(spread={},checked={})",
+            i.spread,
+            i.checked
+                .map_or_else(|| "null".to_owned(), |c| c.to_string())
+        ),
+        Node::Code(c) => format!(
+            "code(lang={},meta={},value={})",
+            opt(c.lang.as_ref()),
+            opt(c.meta.as_ref()),
+            json(&c.value)
+        ),
+        Node::Math(m) => format!(
+            "math(meta={},value={})",
+            opt(m.meta.as_ref()),
+            json(&m.value)
+        ),
+        Node::Text(t) => format!("text({})", json(&t.value)),
+        Node::InlineCode(t) => format!("inlineCode({})", json(&t.value)),
+        Node::InlineMath(t) => format!("inlineMath({})", json(&t.value)),
+        Node::Html(t) => format!("html({})", json(&t.value)),
+        Node::Heading(h) => format!("heading({})", h.depth),
+        Node::Definition(d) => format!("definition({},{})", json(&d.identifier), json(&d.url)),
+        Node::FootnoteDefinition(d) => format!("footnoteDefinition({})", json(&d.identifier)),
+        Node::FootnoteReference(d) => format!("footnoteReference({})", json(&d.identifier)),
+        Node::Root(_) => "root".to_owned(),
+        Node::Blockquote(_) => "blockquote".to_owned(),
+        Node::Break(_) => "break".to_owned(),
+        Node::Delete(_) => "delete".to_owned(),
+        Node::Emphasis(_) => "emphasis".to_owned(),
+        Node::Strong(_) => "strong".to_owned(),
+        Node::Image(_) => "image".to_owned(),
+        Node::ImageReference(_) => "imageReference".to_owned(),
+        Node::Link(_) => "link".to_owned(),
+        Node::LinkReference(_) => "linkReference".to_owned(),
+        Node::Table(_) => "table".to_owned(),
+        Node::TableRow(_) => "tableRow".to_owned(),
+        Node::TableCell(_) => "tableCell".to_owned(),
+        Node::ThematicBreak(_) => "thematicBreak".to_owned(),
+        Node::Paragraph(_) => "paragraph".to_owned(),
+        Node::Toml(_) => "toml".to_owned(),
+        Node::Yaml(_) => "yaml".to_owned(),
+        Node::MdxJsxFlowElement(_)
+        | Node::MdxjsEsm(_)
+        | Node::MdxTextExpression(_)
+        | Node::MdxJsxTextElement(_)
+        | Node::MdxFlowExpression(_) => format!("mdx?{node:?}"),
+    };
+    if let Some(children) = node.children().filter(|c| !c.is_empty()) {
+        out.push('[');
+        for (n, child) in children.iter().enumerate() {
+            if n > 0 {
+                out.push(',');
+            }
+            out.push_str(&tree(child));
+        }
+        out.push(']');
+    }
+    out
+}
+
+/// `text`'s tree as the transcript parses it, `None` on a panic.
+fn native_tree(text: &str) -> Option<String> {
+    let root = std::panic::catch_unwind(|| markdown::to_mdast(text, &transcript_options())).ok()?;
+    Some(tree(&root.expect("no MDX")))
+}
+
+/// A tree without the lists' and items' `spread` (which gpui-base doesn't
+/// read: a list draws the same tight or loose).
+fn shape(tree: &str) -> String {
+    tree.replace(",spread=true", "")
+        .replace(",spread=false", "")
+        .replace("(spread=true,", "(")
+        .replace("(spread=false,", "(")
+}
+
+/// The fixture's generated texts whose tree isn't micromark's beyond
+/// `spread`, by index: markdown-rs 1.0.0's other differences, none in
+/// where a list item that ends in an open fence or `$$` ends (#267's).
+/// `# # a`'s content loses its `#` (34, 188, 220, 264, 416, 978, 1027); an
+/// empty item (`-`, `1.`) after a paragraph, a definition or indented code
+/// is a list, where micromark keeps it text (357, 712, 981, 1483, 1583,
+/// 1899); a `-` under a paragraph is a list, not a setext underline (1221,
+/// 1975); `- *` is an empty nested list, where micromark has `*` (159,
+/// 964); a `---` after a definition in a quote is text (121). With 1.0.0
+/// alone 41 more texts differed: 20 panicked, 21 nested a list in the item
+/// before it.
+const TREE_DIFFERENCES: &[usize] = &[
+    34, 121, 159, 188, 220, 264, 357, 416, 712, 964, 978, 981, 1027, 1221, 1483, 1583, 1899, 1975,
+];
+
+/// The fixture's generated texts whose tree differs from micromark's only
+/// in `spread`: mostly markdown-rs counting two or more blank lines after
+/// a list's last item into it (`* x\n\n\n`).
+const SPREAD_DIFFERENCES: usize = 43;
+
+/// I45a: the transcript's parse builds the TS pipeline's trees (micromark
+/// with gfm and math, the same options): exactly for the texts 1.0.0
+/// panicked on; still not for the definition texts (they panic: the
+/// fallback); and for markdown_panic.rs's generated texts, but for
+/// markdown-rs's pinned differences elsewhere.
+#[test]
+fn native_trees_are_the_ts_pipeline_s() {
+    let fixture: serde_json::Value = serde_json::from_str(STRUCTURE).expect("the fixture");
+    let case = |c: &serde_json::Value| {
+        (
+            c["in"].as_str().expect("in").to_owned(),
+            c["tree"].as_str().expect("tree").to_owned(),
+        )
+    };
+    let texts: Vec<_> = fixture["texts"]
+        .as_array()
+        .expect("texts")
+        .iter()
+        .map(case)
+        .collect();
+    let expected: Vec<&str> = FORMATTED_NOW.iter().chain(PANICKING).copied().collect();
+    let recorded: Vec<&str> = texts.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(recorded, expected, "re-record the fixture");
+    for (text, ts) in &texts[..FORMATTED_NOW.len()] {
+        assert_eq!(native_tree(text).as_deref(), Some(ts.as_str()), "{text:?}");
+    }
+    for (text, _) in &texts[FORMATTED_NOW.len()..] {
+        assert_eq!(native_tree(text), None, "{text:?} parses: compare it");
+    }
+
+    let cases: Vec<_> = fixture["generated"]["cases"]
+        .as_array()
+        .expect("cases")
+        .iter()
+        .map(case)
+        .collect();
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let (mut tree_differences, mut spread_differences) = (Vec::new(), 0);
+    for (n, (text, ts)) in cases.iter().enumerate() {
+        // Each step of the fuzz test draws a text, then a tail.
+        let ours = generated(&mut rng);
+        let _tail = generated(&mut rng);
+        assert_eq!(*text, ours, "case {n}: re-record the fixture");
+        let native = native_tree(text).unwrap_or_else(|| "panicked".to_owned());
+        if native == *ts {
+            continue;
+        }
+        if shape(&native) == shape(ts) {
+            spread_differences += 1;
+        } else {
+            eprintln!("{n} {text:?}\n  ts     {ts}\n  native {native}");
+            tree_differences.push(n);
+        }
+    }
+    assert_eq!(tree_differences, TREE_DIFFERENCES);
+    assert_eq!(spread_differences, SPREAD_DIFFERENCES);
 }
 
 /// The accessibility and find layers' parse takes a panic as a text that
@@ -165,7 +395,8 @@ fn shown(s: &TextViewState) -> String {
 
 /// gpui-base's state: the text it parses on the UI thread (small), on its
 /// background parser (large), or appended (a stream), shows as it is and
-/// says so; text that parses again formats again.
+/// says so; text that parses again formats again. The texts 1.0.0
+/// panicked on (I45a) format on each path.
 #[test]
 fn a_text_view_state_shows_a_text_the_parser_panics_on_as_it_is() {
     let mut cx = app();
@@ -197,37 +428,82 @@ fn a_text_view_state_shows_a_text_the_parser_panics_on_as_it_is() {
             assert_eq!(shown(s), large, "{text:?}");
         });
     }
+    for text in FORMATTED_NOW {
+        let state = cx.new(|cx| TextViewState::markdown(text, cx));
+        let large = format!("{}\n\n{text}", "word ".repeat(1000));
+        let large = cx.new(|cx| TextViewState::markdown(&large, cx));
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(!state.read(cx).parse_failed(), "{text:?}");
+            assert!(!large.read(cx).parse_failed(), "{text:?}");
+        });
+    }
 
-    // Streamed: the delta that makes the last block one the parser panics
-    // on, after a heading that stays formatted, then deltas that keep it.
+    // Streamed, a numbered step with an unindented diff: formatted at each
+    // delta (I45a; 1.0.0 panicked from the `- a` line on).
     let state = cx.new(|cx| TextViewState::markdown("# Plan\n\n1. Apply this:\n\n", cx));
     cx.run_until_parked();
     for delta in ["   ```diff\n", "- a\n", "+ b\n", "   ```\n"] {
         state.update(&mut cx, |s, cx| s.push_str(delta, cx));
         cx.run_until_parked();
+        cx.update(|cx| assert!(!state.read(cx).parse_failed(), "{delta:?}"));
     }
+
+    // Streamed: the delta that makes the last block one the parser panics
+    // on, after a heading that stays formatted. (An append parses the last
+    // block with the delta, so the definition has to come in the delta that
+    // ends the text: in smaller ones the tail parsed never holds it.)
+    let state = cx.new(|cx| TextViewState::markdown("# Plan\n\nIntro.\n\n", cx));
+    cx.run_until_parked();
+    state.update(&mut cx, |s, cx| s.push_str("[a]: b\n- \na\n=", cx));
+    cx.run_until_parked();
     cx.update(|cx| {
         let s = state.read(cx);
         assert!(s.parse_failed());
         let rendered = s.rendered_text();
-        assert_eq!(
-            rendered.source(),
-            "# Plan\n\n1. Apply this:\n\n   ```diff\n- a\n+ b\n   ```\n"
-        );
-        // The heading is still one; the list on is its source.
+        assert_eq!(rendered.source(), "# Plan\n\nIntro.\n\n[a]: b\n- \na\n=");
+        // The heading is still one; the paragraph on is its source.
         let shown = shown(s);
         assert!(shown.starts_with("Plan"), "{shown:?}");
         assert!(!shown.contains('#'), "{shown:?}");
-        assert!(
-            shown.ends_with("1. Apply this:\n\n   ```diff\n- a\n+ b\n   ```"),
-            "{shown:?}"
-        );
+        assert!(shown.ends_with("Intro.\n\n[a]: b\n- \na\n="), "{shown:?}");
     });
-    // A delta that ends the list's trouble formats it again (a closed
-    // fence, then a paragraph): what the whole text parses to.
+    // A text that parses formats again: what the whole text parses to.
     state.update(&mut cx, |s, cx| s.set_text("# Plan\n\n1. Apply it.\n", cx));
     cx.run_until_parked();
     cx.update(|cx| assert!(!state.read(cx).parse_failed()));
+}
+
+/// I45a: replies 1.0.0 panicked on format, with no note: their nodes are
+/// their blocks', and no block falls back.
+#[test]
+fn replies_1_0_0_panicked_on_format() {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Show me.");
+    for (n, text) in FORMATTED_NOW.iter().enumerate() {
+        s.text(&format!("msg_f{n}"), text);
+    }
+    let mut app = app();
+    let (view, cx) = open(&mut app, &s.lines(), 4000.);
+    cx.update(|_, cx| view.update(cx, |v, cx| v.set_a11y_always(true, cx)));
+    settle(cx);
+    assert!(cx.debug_bounds("markdown-plain-fallback").is_none());
+    let texts = cx.update(|_, cx| reply_texts(view.read(cx)));
+    assert_eq!(texts.len(), FORMATTED_NOW.len(), "{texts:?}");
+    for (uuid, index, text) in &texts {
+        let key = format!("t:{uuid}:{index}");
+        let (failed, plan) = cx.update(|_, cx| {
+            let v = view.read(cx);
+            let state = v.markdown_state(uuid, *index).expect("a drawn block");
+            (state.read(cx).parse_failed(), v.a11y_plan(&key))
+        });
+        assert!(!failed, "{text:?}");
+        let plan = plan.expect("the block's nodes");
+        // A reply is `<Markdown math>`.
+        assert_eq!(*plan, encode(&blocks(text, true)), "{text:?}");
+        assert_ne!(*plan, encode(&plain(text, Some(UNFORMATTABLE_NOTE))));
+    }
 }
 
 /// Replies the parser panics on: each is its text and the note (the
@@ -321,17 +597,14 @@ fn a_prompt_the_parser_panics_on_never_panics() {
     assert!(fell_back > 0, "no prompt panics the parser");
 }
 
-/// A reply streamed word by word through a numbered step with an
-/// unindented diff fence: the background parser panics on the step at
-/// some deltas, and nothing escapes; the block says so as it streams and
-/// its nodes follow.
-#[test]
-fn a_reply_streamed_through_a_panicking_step_never_panics() {
-    let reply = "Here's the plan:\n\n1. Open the file.\n2. Apply this:\n\n   ```diff\n- old\n+ new\n   ```\n3. Save it.";
+/// Streams `chunks` into a transcript as a reply: the number of events,
+/// and of the events after which the reply's block fell back (each such
+/// block's nodes are its text and the note).
+fn stream_reply(chunks: &[String]) -> (usize, usize) {
     let mut s = Script::new("s", DEMO_START_MS);
     s.user("Fix it.").running(true);
     let history = s.take();
-    s.stream("msg_stream", &script::word_chunks(reply), 16.0);
+    s.stream("msg_stream", chunks, 16.0);
     s.result().running(false);
     let stream = s.lines();
 
@@ -363,18 +636,39 @@ fn a_reply_streamed_through_a_panicking_step_never_panics() {
             assert_eq!(*plan, encode(&plain(&text, Some(UNFORMATTABLE_NOTE))));
         }
     }
+    (steps, failed_steps)
+}
+
+/// I45a: a reply streamed through a numbered step with an unindented diff
+/// fence formats at every delta (1.0.0's background parser panicked on the
+/// step at some of them).
+#[test]
+fn a_reply_streamed_through_an_unindented_diff_step_formats_throughout() {
+    let reply = "Here's the plan:\n\n1. Open the file.\n2. Apply this:\n\n   ```diff\n- old\n+ new\n   ```\n3. Save it.";
+    let (steps, failed_steps) = stream_reply(&script::word_chunks(reply));
     assert!(steps > 10, "{steps} events");
-    assert!(
-        failed_steps > 0,
-        "the stream never reached a panicking text"
-    );
+    assert_eq!(failed_steps, 0);
+}
+
+/// A reply streamed through a text the parser panics on: the background
+/// parser panics at the delta that brings the definition, and nothing
+/// escapes; the block says so, its nodes follow, and the next delta, which
+/// makes a text that parses, formats it again.
+#[test]
+fn a_reply_streamed_through_a_panicking_text_never_panics() {
+    let mut chunks = script::word_chunks("Here's the plan:\n\n");
+    let words = chunks.len();
+    chunks.extend(["[a]: b\n- \na\n=".to_owned(), " More.".to_owned()]);
+    let (steps, failed_steps) = stream_reply(&chunks);
+    assert!(steps > words, "{steps} events");
+    assert_eq!(failed_steps, 1, "the stream never reached a panicking text");
 }
 
 /// Find reads a block it never drew through the app's own parse: a reply
 /// the parser panics on, scrolled far above the viewport, is its text.
 #[test]
 fn find_reads_a_panicking_reply_it_never_drew() {
-    let text = PANICKING[2];
+    let text = PANICKING[0];
     let mut s = Script::new("s", DEMO_START_MS);
     s.ready().replay_done();
     s.user("First.");
@@ -463,9 +757,11 @@ fn generated_texts_never_panic_through_the_fixed_paths() {
             assert_eq!(rendered.source(), format!("{text}{tail}"), "{text:?}");
         });
     }
-    // The texts reach the panics (about 1 in 100).
-    if count >= 1000 {
-        assert!(raw_panics > 0 && flagged > 0, "{raw_panics} / {flagged}");
+    // 1.0.0 panicked on about 1 in 100 of these texts (#299's lists); with
+    // PR #267 (I45a) none of the first 100,000 panic it (the definition
+    // texts are rarer), so `PANICKING`'s tests reach the fallback.
+    if count <= 100_000 {
+        assert_eq!(raw_panics, 0, "{flagged} states fell back");
     }
     eprintln!("{count} texts: {raw_panics} panicked markdown-rs, {flagged} states fell back");
 }

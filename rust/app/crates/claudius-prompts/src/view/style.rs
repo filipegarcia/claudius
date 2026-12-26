@@ -1,11 +1,12 @@
 //! The cards' colors and the few controls they share (buttons, badges,
 //! the modal backdrop), after the React cards' Tailwind classes.
 
-use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
+use claudius_a11y::{A11yExtra, Pressable as _, Role};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked_text};
 use claudius_gpui_theme::{ThemeName, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
     Styled as _, div, px, relative,
@@ -111,6 +112,8 @@ pub enum Look {
 }
 
 /// A button: `px-3 py-1.5 text-sm rounded-md` (`small`: `text-xs`).
+/// `disabled` is `<button disabled>` (`disabled:opacity-40`): out of the Tab
+/// order, and the caller adds its click only while enabled.
 pub fn button(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
@@ -120,15 +123,10 @@ pub fn button(
     c: &Colors,
 ) -> A11yExtra<Stateful<Div>> {
     let label: SharedString = label.into();
-    let base = button_base(id, look, small, c)
-        .pressable(Role::Button, label.clone(), c.accent)
-        .child(label);
-    let base = if disabled {
-        base.opacity(0.4).cursor_default()
-    } else {
-        base
-    };
-    base.a11y_disabled(disabled)
+    button_base(id, look, small, c)
+        .child(label.clone())
+        .when(disabled, |b| b.opacity(0.4).cursor_default())
+        .pressable_or_disabled(disabled, Role::Button, label, c.accent)
 }
 
 fn button_base(id: impl Into<SharedString>, look: Look, small: bool, c: &Colors) -> Stateful<Div> {
@@ -164,12 +162,14 @@ fn button_base(id: impl Into<SharedString>, look: Look, small: bool, c: &Colors)
     }
 }
 
-/// A [`button`] with a leading icon (`<Check /> Accept`).
+/// A [`button`] with a leading icon (`<Check /> Accept`), `disabled` as
+/// [`button`]'s.
 pub fn icon_button(
     id: impl Into<SharedString>,
     icon_name: &str,
     label: impl Into<SharedString>,
     look: Look,
+    disabled: bool,
     c: &Colors,
 ) -> A11yExtra<Stateful<Div>> {
     let label: SharedString = label.into();
@@ -180,10 +180,10 @@ pub fn icon_button(
         Look::AccentSoft => h(c.accent),
     };
     button_base(id, look, false, c)
-        .pressable(Role::Button, label.clone(), c.accent)
         .children(icon(icon_name, 14., fg))
-        .child(label)
-        .a11y()
+        .child(label.clone())
+        .when(disabled, |b| b.opacity(0.4).cursor_default())
+        .pressable_or_disabled(disabled, Role::Button, label, c.accent)
 }
 
 /// The page's line height: Tailwind's preflight gives `html` a unitless

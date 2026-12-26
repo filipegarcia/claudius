@@ -57,6 +57,11 @@ pub struct Extra {
     pub invalid: Option<Invalid>,
     /// `aria-required`.
     pub required: bool,
+    /// No AccessKit Focus action, though GPUI may focus it: a disabled
+    /// control that keeps its place in the Tab order without being a stop
+    /// ([`crate::Pressable::pressable_or_disabled`]). A `<button disabled>`
+    /// isn't focusable to assistive technology.
+    pub focus_hidden: bool,
 }
 
 impl Extra {
@@ -79,6 +84,9 @@ impl Extra {
         }
         if self.required {
             node.set_required();
+        }
+        if self.focus_hidden {
+            node.remove_action(accesskit::Action::Focus);
         }
     }
 }
@@ -296,6 +304,12 @@ impl<E> A11yExtra<E> {
     /// A field the form needs filled.
     pub fn a11y_required(mut self, required: bool) -> Self {
         self.extra.required = required;
+        self
+    }
+
+    /// See [`Extra::focus_hidden`].
+    pub(crate) fn focus_hidden(mut self) -> Self {
+        self.extra.focus_hidden = true;
         self
     }
 

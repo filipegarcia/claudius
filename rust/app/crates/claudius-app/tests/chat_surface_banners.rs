@@ -979,6 +979,81 @@ fn cc_2_1_319_a_sign_in_ending_soon_says_sign_in_again() {
     open_accounts_from_the_token_panel(&shell, cx, &tr);
 }
 
+/// The focus a middle-button press on `sel` leaves: GPUI focuses a
+/// focusable element on any button's press and only a left press clicks,
+/// so this names a pressable's own focus handle without running it.
+fn press_focus(cx: &mut VisualTestContext, sel: &str) -> Option<gpui::FocusHandle> {
+    let at = bounds(cx, sel)
+        .unwrap_or_else(|| panic!("{sel} is drawn"))
+        .center();
+    let none = gpui::Modifiers::none();
+    cx.simulate_mouse_down(at, gpui::MouseButton::Middle, none);
+    cx.simulate_mouse_up(at, gpui::MouseButton::Middle, none);
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// Tab (what gpui-kit's `Root` binds it to) from `from`.
+fn tab_from(cx: &mut VisualTestContext, from: &gpui::FocusHandle) -> Option<gpui::FocusHandle> {
+    cx.update(|window, cx| {
+        window.focus(from, cx);
+        window.focus_next(cx);
+    });
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// FeedbackBanner.tsx:231-305: while the feedback is on its way every
+/// button is `<button disabled>` (`phase === "submitting"`; Send's
+/// `!canSend`), so no Tab stop (T07b2d6), and dimmed (`disabled:opacity-50`).
+#[test]
+fn submitting_feedback_takes_the_banners_buttons_out_of_the_tab_order() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    shell.update(cx, |s, _| s.set_surface_banner_clock(1_700_000_000_000.0));
+    tr.edit(|s| s.feedback_survey = Some(obj(json!({"id": "s1"}))));
+    settle(cx);
+    click(cx, "feedback-thumbs-up");
+    let names = [
+        "feedback-thumbs-up",
+        "feedback-thumbs-down",
+        "feedback-attach-transcript",
+        "feedback-send",
+        "feedback-dismiss",
+    ];
+    let buttons: Vec<gpui::FocusHandle> = names
+        .iter()
+        .map(|b| press_focus(cx, b).unwrap_or_else(|| panic!("{b} is focusable")))
+        .collect();
+    assert_eq!(tab_from(cx, &buttons[0]), Some(buttons[1].clone()));
+    assert_eq!(tab_from(cx, &buttons[2]), Some(buttons[3].clone()));
+    assert_eq!(tab_from(cx, &buttons[3]), Some(buttons[4].clone()));
+
+    click(cx, "feedback-send");
+    for name in names {
+        let n = find(cx, name);
+        assert_eq!(n.role(), Some(Role::Button), "{name}");
+        assert!(n.disabled() && !n.focusable() && !n.clickable(), "{name}");
+    }
+    // From the thumbs (a focus a press gives a disabled button stays in its
+    // place, as Chromium's starting point) Tab passes every button by.
+    assert_eq!(
+        press_focus(cx, "feedback-thumbs-up"),
+        Some(buttons[0].clone())
+    );
+    let mut at = buttons[0].clone();
+    for _ in 0..3 {
+        let next = tab_from(cx, &at).expect("a stop");
+        assert!(!buttons.contains(&next), "Tab skips the disabled buttons");
+        at = next;
+    }
+    // A press sends nothing more.
+    click(cx, "feedback-send");
+    click(cx, "feedback-dismiss");
+    assert_eq!(tr.acts().len(), 1);
+    assert!(bounds(cx, "feedback-banner").is_some());
+}
+
 /// cc-parity-2.1.309-feedback-refusal's `submitThumbsUp` (:98-103) over
 /// the session's survey, then `/api/feedback` answering `status` and
 /// `body`: the client's reading of the answer (`ChatState::fetch_settled`,

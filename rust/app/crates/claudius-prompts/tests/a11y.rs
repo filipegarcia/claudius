@@ -15,8 +15,9 @@ use claudius_prompts::target::samples;
 use claudius_prompts::{ChatPrompts, FixturePrompts, PromptTarget};
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Render, Styled as _,
-    TestAppContext, TestDispatcher, VisualTestContext, Window, WindowOptions, div, px, size,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, ParentElement as _, Render,
+    Styled as _, TestAppContext, TestDispatcher, VisualTestContext, Window, WindowOptions, div, px,
+    size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -311,6 +312,61 @@ fn live_inline_ask_user_question_answers_via_tab_and_enter() {
     let q2_opt0 = node(&mut cx, "ask-option-0");
     assert_eq!(q2_opt0.role(), Some(Role::CheckBox));
     assert_eq!(q2_opt0.toggled(), Some(Toggled::False));
+}
+
+/// The focus a middle-button press on `selector` leaves: GPUI focuses a
+/// focusable element on any button's press and only a left press clicks.
+fn press_focus(cx: &mut VisualTestContext, selector: &'static str) -> Option<FocusHandle> {
+    let b = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_mouse_down(b.center(), MouseButton::Middle, Modifiers::none());
+    cx.simulate_mouse_up(b.center(), MouseButton::Middle, Modifiers::none());
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// Tab or Shift-Tab (what gpui-kit's `Root` binds them to) from `from`.
+fn step_from(cx: &mut VisualTestContext, from: &FocusHandle, back: bool) -> Option<FocusHandle> {
+    cx.update(|window, cx| {
+        window.focus(from, cx);
+        if back {
+            window.focus_prev(cx);
+        } else {
+            window.focus_next(cx);
+        }
+    });
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// `<button disabled={!isReady(active)}>` (AskUserQuestionPrompt.tsx:820)
+/// is no Tab stop (T07b2d6): until an option is chosen Tab passes Next by
+/// (`style::button` no longer makes every button pressable), and stops on
+/// it once one is.
+#[test]
+fn a_disabled_next_is_out_of_the_tab_order_until_an_option_is_chosen() {
+    let t = FixturePrompts::new("s1");
+    t.event(samples::ask_two("a1"));
+    let mut app = app();
+    let (_host, mut cx) = open(&mut app, t.clone());
+    let next = node(&mut cx, "ask-next");
+    assert!(next.disabled() && !next.focusable() && !next.clickable());
+    // A press gives the disabled button its place (Chromium's starting
+    // point), not a stop: the stops around it.
+    let next = press_focus(&mut cx, "ask-next").expect("Next keeps its place");
+    let before = step_from(&mut cx, &next, true).expect("a stop before Next");
+    assert_ne!(before, next);
+    let after = step_from(&mut cx, &before, false).expect("a stop after it");
+    assert_ne!(after, next, "Tab passes the disabled Next by");
+    assert_eq!(step_from(&mut cx, &after, true), Some(before.clone()));
+
+    let opt = cx.debug_bounds("ask-option-0").expect("an option");
+    cx.simulate_click(opt.center(), Modifiers::none());
+    settle(&mut cx);
+    let n = node(&mut cx, "ask-next");
+    assert!(!n.disabled() && n.focusable() && n.clickable());
+    assert_eq!(step_from(&mut cx, &before, false), Some(next), "a stop now");
 }
 
 #[test]

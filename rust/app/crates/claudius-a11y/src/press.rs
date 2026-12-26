@@ -29,15 +29,48 @@
 //!   (`cx.focus_handle().tab_stop(true)`): GPUI applies the builder's
 //!   `tab_stop` only to the handle it creates for a `focusable()` element
 //!   (gpui-pre `div.rs` ~2306-2320).
+//!
+//! # Disabled controls (T07b2d6)
+//!
+//! A React `<button disabled>` keeps its role and name, is marked disabled,
+//! and is neither focusable nor clickable: Tab and Shift-Tab pass it by,
+//! and it is a stop again once enabled. A pressable that only adds
+//! `.a11y_disabled(true)` stays a focusable Tab stop. For a control the TS
+//! disables, use [`Pressable::clickable_or_disabled`] (it takes the click,
+//! wired only while enabled) or, for a helper whose caller adds the click,
+//! [`Pressable::pressable_or_disabled`]:
+//!
+//! ```ignore
+//! div()
+//!     .id("send")
+//!     .when(busy, |d| d.opacity(0.4))
+//!     .clickable_or_disabled(busy, Role::Button, "Send", theme, cx.listener(Self::send))
+//! ```
+//!
+//! **Its place while disabled.** Chromium blurs a focused button that goes
+//! disabled (and one a mouse press lands on) but keeps its sequential focus
+//! navigation starting point on it: Tab goes on after it, Shift-Tab before
+//! it. A GPUI focus on a handle no frame paints has no place: `focus_next`
+//! starts from the window's first stop, and under gpui-kit's `Root` the Tab
+//! key does nothing at all, the keys no longer reaching `Root`'s binding
+//! (`tests/disabled.rs`). So a disabled control keeps its focus handle as
+//! no Tab stop (GPUI orders such a handle without stopping on it,
+//! gpui-pre `tab_stop.rs`): the keyboard passes it by, a focus it held (or
+//! a mouse press gives it) stays in its place, and Tab and Shift-Tab go on
+//! from there, with no ring and nothing to click. Assistive technology
+//! isn't told it is focusable ([`crate::extra::Extra::focus_hidden`]). One
+//! difference stays: once enabled again a control that kept the focus has
+//! it (and the ring, after a key), where Chromium's focus stayed on the
+//! body.
 
 use claudius_gpui_theme::{ThemeName, hsla};
 use claudius_theme::{Rgba, Theme as Tokens};
 use gpui_kit::{
-    BoxShadow, Hsla, Role, SharedString, StatefulInteractiveElement, StyleRefinement, Styled,
-    accesskit::Toggled, px,
+    App, BoxShadow, ClickEvent, Hsla, Role, SharedString, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window, accesskit::Toggled, px,
 };
 
-use crate::scroll;
+use crate::{A11yExtra, scroll};
 
 /// The focus ring's width: Tailwind's `ring-2`, and about what Chromium's
 /// default `:focus-visible` outline draws on the React UI's buttons that
@@ -153,6 +186,55 @@ pub trait Pressable: StatefulInteractiveElement + Styled + Sized {
         // view (see `crate::scroll`).
         let id = this.interactivity().element_id.clone();
         this.capture_key_up(move |event, window, cx| scroll::arm(&id, event, window, cx))
+    }
+
+    /// `<button disabled={disabled}>`, for a helper whose caller adds the
+    /// click: enabled, [`pressable`](Self::pressable); disabled, the
+    /// `role`, its name and AccessKit's disabled flag, no Tab stop, no ring
+    /// and no Focus action, its focus handle kept only to hold its place
+    /// (see the [module docs](self#disabled-controls-t07b2d6)). The caller
+    /// adds `.on_click(..)` only while it is enabled;
+    /// [`clickable_or_disabled`](Self::clickable_or_disabled) does that
+    /// itself. Either way the element is in an [`A11yExtra`].
+    fn pressable_or_disabled(
+        self,
+        disabled: bool,
+        role: Role,
+        label: impl Into<SharedString>,
+        ring: impl Into<Ring>,
+    ) -> A11yExtra<Self> {
+        if disabled {
+            // The handle GPUI makes for a focusable element takes its
+            // `tab_stop` (`div.rs` ~2306-2320): ordered, never stopped on.
+            let control = self
+                .role(role)
+                .aria_label(label)
+                .focusable()
+                .tab_stop(false);
+            A11yExtra::new(control).a11y_disabled(true).focus_hidden()
+        } else {
+            A11yExtra::new(self.pressable(role, label, ring))
+        }
+    }
+
+    /// `<button disabled={disabled} onClick={on_click}>`:
+    /// [`pressable_or_disabled`](Self::pressable_or_disabled) with its
+    /// click, wired only while it is enabled (a disabled control has no
+    /// Click action either).
+    fn clickable_or_disabled(
+        self,
+        disabled: bool,
+        role: Role,
+        label: impl Into<SharedString>,
+        ring: impl Into<Ring>,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> A11yExtra<Self> {
+        let control = self.pressable_or_disabled(disabled, role, label, ring);
+        if disabled {
+            control
+        } else {
+            StatefulInteractiveElement::on_click(control, on_click)
+        }
     }
 
     /// A switch or checkbox's state (`aria-checked` / `aria-pressed`): `true`

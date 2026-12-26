@@ -2054,7 +2054,6 @@ pub(crate) fn feedback_banner_el(
                 .child(
                     div()
                         .id("feedback-thumbs-up")
-                        .pressable(A11yRole::Button, "Thumbs up", c.accent)
                         .toggle(rating == Some(FeedbackRating::Up))
                         .debug_selector(|| "feedback-thumbs-up".into())
                         .flex()
@@ -2084,15 +2083,23 @@ pub(crate) fn feedback_banner_el(
                                 c.foreground
                             },
                         ))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_feedback_rating(FeedbackRating::Up, cx);
-                        }))
-                        .a11y_disabled(submitting),
+                        // `disabled:opacity-50`.
+                        .when(submitting, |d| d.opacity(0.5))
+                        // `disabled={phase === "submitting"}`
+                        // (FeedbackBanner.tsx:233), as the controls after it.
+                        .clickable_or_disabled(
+                            submitting,
+                            A11yRole::Button,
+                            "Thumbs up",
+                            c.accent,
+                            cx.listener(|this, _, _, cx| {
+                                this.toggle_feedback_rating(FeedbackRating::Up, cx);
+                            }),
+                        ),
                 )
                 .child(
                     div()
                         .id("feedback-thumbs-down")
-                        .pressable(A11yRole::Button, "Thumbs down", c.accent)
                         .toggle(rating == Some(FeedbackRating::Down))
                         .debug_selector(|| "feedback-thumbs-down".into())
                         .flex()
@@ -2122,10 +2129,17 @@ pub(crate) fn feedback_banner_el(
                                 c.foreground
                             },
                         ))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_feedback_rating(FeedbackRating::Down, cx);
-                        }))
-                        .a11y_disabled(submitting),
+                        // `disabled:opacity-50`.
+                        .when(submitting, |d| d.opacity(0.5))
+                        .clickable_or_disabled(
+                            submitting,
+                            A11yRole::Button,
+                            "Thumbs down",
+                            c.accent,
+                            cx.listener(|this, _, _, cx| {
+                                this.toggle_feedback_rating(FeedbackRating::Down, cx);
+                            }),
+                        ),
                 );
 
             if let Some(input) = &this.surface_banners.feedback_input {
@@ -2150,7 +2164,6 @@ pub(crate) fn feedback_banner_el(
                 row.child(
                     div()
                         .id("feedback-attach-transcript")
-                        .pressable(A11yRole::Button, "Transcript", c.accent)
                         .toggle(attach)
                         .debug_selector(|| "feedback-attach-transcript".into())
                         .flex()
@@ -2183,15 +2196,21 @@ pub(crate) fn feedback_banner_el(
                             if attach { c.accent } else { c.muted },
                         ))
                         .when(wide, |d| d.child("Transcript"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_feedback_transcript(cx);
-                        }))
-                        .a11y_disabled(submitting),
+                        // `disabled:opacity-50`.
+                        .when(submitting, |d| d.opacity(0.5))
+                        .clickable_or_disabled(
+                            submitting,
+                            A11yRole::Button,
+                            "Transcript",
+                            c.accent,
+                            cx.listener(|this, _, _, cx| {
+                                this.toggle_feedback_transcript(cx);
+                            }),
+                        ),
                 )
                 .child(
                     div()
                         .id("feedback-send")
-                        .pressable(A11yRole::Button, "Send", c.accent)
                         .debug_selector(|| "feedback-send".into())
                         .flex()
                         .flex_none()
@@ -2215,15 +2234,19 @@ pub(crate) fn feedback_banner_el(
                             c.foreground,
                         ))
                         .child("Send")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.submit_feedback_banner(cx);
-                        }))
-                        .a11y_disabled(!can_send),
+                        .clickable_or_disabled(
+                            !can_send,
+                            A11yRole::Button,
+                            "Send",
+                            c.accent,
+                            cx.listener(|this, _, _, cx| {
+                                this.submit_feedback_banner(cx);
+                            }),
+                        ),
                 )
                 .child(
                     div()
                         .id("feedback-dismiss")
-                        .pressable(A11yRole::Button, "Dismiss", c.accent)
                         .debug_selector(|| "feedback-dismiss".into())
                         .flex_none()
                         .rounded(px(4.))
@@ -2234,8 +2257,15 @@ pub(crate) fn feedback_banner_el(
                         })
                         .cursor_pointer()
                         .child(icon(IconName::X, 14., c.muted))
-                        .on_click(cx.listener(|this, _, _, cx| this.close_feedback_banner(cx)))
-                        .a11y(),
+                        .when(submitting, |d| d.opacity(0.5))
+                        // `disabled={phase === "submitting"}` (FeedbackBanner.tsx:301).
+                        .clickable_or_disabled(
+                            submitting,
+                            A11yRole::Button,
+                            "Dismiss",
+                            c.accent,
+                            cx.listener(|this, _, _, cx| this.close_feedback_banner(cx)),
+                        ),
                 )
                 .a11y_live(Live::Polite)
                 .into_any_element(),

@@ -25,8 +25,8 @@ use claudius_notifications::fixture::{FixtureNotificationsData, row};
 use futures::FutureExt as _;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    AppContext as _, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext,
-    TestDispatcher, VisualTestContext, WindowOptions, px, size,
+    AppContext as _, Entity, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    MouseButton, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -1398,6 +1398,85 @@ fn copy_conversation_writes_clipboard_shows_confirmation_and_resets() {
         .update(|window, _| probe::find(window, "session-copy-conversation"))
         .expect("reset button a11y node");
     assert_eq!(reset_node.name(), Some("Copy"));
+}
+
+impl Ui {
+    /// The focus a middle-button press on `selector` leaves: GPUI focuses a
+    /// focusable element on any button's press and only a left press
+    /// clicks, so this names a pressable's own focus handle without
+    /// running it.
+    fn press_focus(&mut self, selector: &'static str) -> Option<FocusHandle> {
+        let b = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx
+            .simulate_mouse_down(b.center(), MouseButton::Middle, Modifiers::none());
+        self.cx
+            .simulate_mouse_up(b.center(), MouseButton::Middle, Modifiers::none());
+        self.settle();
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_next(cx);
+        });
+        self.settle();
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+}
+
+/// `<button disabled={copyState === "copying"}>` is no Tab stop while the
+/// export is out (T07b2d6): Tab from Fork goes to Copy, then straight to
+/// Export, then to Copy again once it is copied.
+#[test]
+fn copying_takes_copy_out_of_the_tab_order() {
+    probe::enable();
+    let mut app = app();
+    let data = Arc::new(FixtureSessionsData::builtin());
+    let held = Held::new(data.clone(), |r| {
+        matches!(r, SessionsRequest::Export { .. })
+    });
+    let mut ui = open_with(&mut app, ThemeName::Dark, data, held.clone());
+    ui.open(&format!("/{W1}/sessions/{SHELL}?dir={ROOT_Q}"));
+    let fork = ui.press_focus("session-fork").expect("Fork is focusable");
+    let copy = ui
+        .press_focus("session-copy-conversation")
+        .expect("Copy is focusable");
+    let export = ui
+        .press_focus("session-export")
+        .expect("Export is focusable");
+    assert_eq!(ui.tab_from(&fork), Some(copy.clone()));
+    assert_eq!(ui.tab_from(&copy), Some(export.clone()));
+
+    ui.click("session-copy-conversation");
+    assert_eq!(
+        ui.screen(|s| s.detail().unwrap().copy_state()),
+        CopyState::Copying
+    );
+    assert_eq!(
+        ui.tab_from(&fork),
+        Some(export.clone()),
+        "Tab skips Copying…"
+    );
+    let node = ui
+        .cx
+        .update(|window, _| probe::find(window, "session-copy-conversation"))
+        .expect("drawn");
+    assert!(node.disabled() && !node.focusable() && !node.clickable());
+
+    for tx in held.take() {
+        let _ = tx.send(());
+    }
+    ui.settle();
+    assert_eq!(
+        ui.screen(|s| s.detail().unwrap().copy_state()),
+        CopyState::Copied
+    );
+    assert_eq!(ui.tab_from(&fork), Some(copy), "a stop again");
 }
 
 #[test]

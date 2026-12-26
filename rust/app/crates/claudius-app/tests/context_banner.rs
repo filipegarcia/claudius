@@ -28,7 +28,10 @@ use claudius_composer::SessionCall;
 use claudius_composer::fixture::FixtureComposer;
 use claudius_gpui_theme::ThemeName;
 use claudius_status::FixtureStatus;
-use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui::{
+    Entity, FocusHandle, Modifiers, MouseButton, TestAppContext, TestDispatcher, VisualTestContext,
+    px, size,
+};
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
 
@@ -472,4 +475,64 @@ fn mid_turn_the_banner_s_button_is_blocked() {
     assert_eq!(banner(o.cx), Some("context-warning-banner"));
     click(o.cx, "context-warning-compact-disabled");
     assert!(sends(&o.fx).is_empty());
+}
+
+/// The focus a middle-button press on `selector` leaves: GPUI focuses a
+/// focusable element on any button's press and only a left press clicks,
+/// so this names a pressable's own focus handle without running it.
+fn press_focus(cx: &mut VisualTestContext, selector: &'static str) -> Option<FocusHandle> {
+    let b = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_mouse_down(b.center(), MouseButton::Middle, Modifiers::none());
+    cx.simulate_mouse_up(b.center(), MouseButton::Middle, Modifiers::none());
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// Tab or Shift-Tab (what gpui-kit's `Root` binds them to) from `from`.
+fn step_from(cx: &mut VisualTestContext, from: &FocusHandle, back: bool) -> Option<FocusHandle> {
+    cx.update(|window, cx| {
+        window.focus(from, cx);
+        if back {
+            window.focus_prev(cx);
+        } else {
+            window.focus_next(cx);
+        }
+    });
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// `<button disabled={compacting || blocked}>` (ContextWarningBanner.tsx
+/// :156) is no Tab stop (T07b2d6): mid-turn Tab passes the banner's
+/// button by, and stops on it again once the turn ends.
+#[test]
+fn the_blocked_compact_button_leaves_the_tab_order() {
+    let mut app = app();
+    let o = open(&mut app, None, 95.);
+    let button = press_focus(o.cx, "context-warning-compact").expect("the button is focusable");
+    let before = step_from(o.cx, &button, true).expect("a stop before it");
+    let after = step_from(o.cx, &button, false).expect("a stop after it");
+    assert_ne!(before, button);
+    assert_eq!(step_from(o.cx, &before, false), Some(button.clone()));
+
+    o.chat.update(|s| s.pending = true);
+    settle(o.cx);
+    assert!(shown(o.cx, "context-warning-compact-disabled"));
+    assert_eq!(
+        step_from(o.cx, &before, false),
+        Some(after.clone()),
+        "Tab passes it by"
+    );
+    assert_eq!(
+        step_from(o.cx, &after, true),
+        Some(before.clone()),
+        "and so does Shift-Tab"
+    );
+
+    o.chat.update(|s| s.pending = false);
+    settle(o.cx);
+    assert!(shown(o.cx, "context-warning-compact"));
+    assert_eq!(step_from(o.cx, &before, false), Some(button));
 }

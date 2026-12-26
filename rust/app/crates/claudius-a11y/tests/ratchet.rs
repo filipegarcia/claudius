@@ -81,8 +81,9 @@ const CONTROLS: &[&str] = &[
 /// internally and return it for the caller to chain `.on_click(` (U22c2).
 /// Each entry is `(crate_name, &[helper_name, ...])`, matched as `name(` at a
 /// word boundary (excluding `fn name(` definitions). Only add a helper after
-/// verifying that every returned element sets `.pressable(`; never allowlist a
-/// plain layout helper.
+/// verifying that every returned element sets `.pressable(` (or
+/// `.pressable_or_disabled(`, when its callers add the click only while it
+/// is enabled); never allowlist a plain layout helper.
 const PRESSABLE_HELPERS: &[(&str, &[&str])] = &[("claudius-prompts", &["button", "icon_button"])];
 
 /// Look up the allowlisted pressable helper names for `krate`.

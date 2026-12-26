@@ -2139,6 +2139,7 @@ fn add_form(
 ) -> AnyElement {
     let f = &a.form;
     let many = f.rows.len() > 1;
+    let submitting = f.submitting;
     let rows: Vec<AnyElement> = a
         .inputs
         .iter()
@@ -2187,17 +2188,21 @@ fn add_form(
                             c,
                             step("red-400"),
                         )
-                        .pressable(Role::Button, "Remove task", c.accent)
-                        .on_click(
+                        // `disabled={submitting}` (AddTodosForm.tsx:128).
+                        .clickable_or_disabled(
+                            submitting,
+                            Role::Button,
+                            "Remove task",
+                            c.accent,
                             cx.listener(move |this, _, window, cx| this.remove_row(i, window, cx)),
-                        )
-                        .a11y(),
+                        ),
                     )
                 })
                 .into_any_element()
         })
         .collect();
     let can = f.can_submit();
+    let add_label = if submitting { "Adding\u{2026}" } else { "Add" };
     div()
         .debug_selector(|| "add-todos-form".into())
         .mb(px(4.))
@@ -2224,15 +2229,20 @@ fn add_form(
                 .line_height(px(14.))
                 .text_color(c.muted())
                 .cursor_pointer()
-                .pressable(Role::Button, "Add another", c.accent)
                 .children(icon("Plus", 12., c.muted()))
                 .child("Add another")
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if !this.add.as_ref().is_some_and(|a| a.form.submitting) {
-                        this.add_row(window, cx);
-                    }
-                }))
-                .a11y(),
+                // `disabled={submitting}` (AddTodosForm.tsx:141).
+                .clickable_or_disabled(
+                    submitting,
+                    Role::Button,
+                    "Add another",
+                    c.accent,
+                    cx.listener(|this, _, window, cx| {
+                        if !this.add.as_ref().is_some_and(|a| a.form.submitting) {
+                            this.add_row(window, cx);
+                        }
+                    }),
+                ),
         )
         .children(f.error.as_ref().map(|e| {
             div()
@@ -2273,14 +2283,19 @@ fn add_form(
                                 .text_size(px(10.))
                                 .text_color(c.muted())
                                 .cursor_pointer()
-                                .pressable(Role::Button, "Cancel", c.accent)
                                 .child("Cancel")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if !this.add.as_ref().is_some_and(|a| a.form.submitting) {
-                                        this.cancel_add(cx);
-                                    }
-                                }))
-                                .a11y(),
+                                // `disabled={submitting}` (AddTodosForm.tsx:159).
+                                .clickable_or_disabled(
+                                    submitting,
+                                    Role::Button,
+                                    "Cancel",
+                                    c.accent,
+                                    cx.listener(|this, _, _, cx| {
+                                        if !this.add.as_ref().is_some_and(|a| a.form.submitting) {
+                                            this.cancel_add(cx);
+                                        }
+                                    }),
+                                ),
                         )
                         .child(
                             div()
@@ -2295,26 +2310,16 @@ fn add_form(
                                 .text_color(gpui_kit::white())
                                 .when(!can, |d| d.opacity(0.4))
                                 .when(can, |d| d.cursor_pointer())
-                                .pressable(
+                                .child(add_label)
+                                // `disabled={submitting || rows.every((r) =>
+                                // !r.trim())}` (AddTodosForm.tsx:168).
+                                .clickable_or_disabled(
+                                    !can,
                                     Role::Button,
-                                    if f.submitting {
-                                        "Adding\u{2026}"
-                                    } else {
-                                        "Add"
-                                    },
+                                    add_label,
                                     c.accent,
-                                )
-                                .child(if f.submitting {
-                                    "Adding\u{2026}"
-                                } else {
-                                    "Add"
-                                })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if can {
-                                        this.submit_add(cx);
-                                    }
-                                }))
-                                .a11y_disabled(!can),
+                                    cx.listener(|this, _, _, cx| this.submit_add(cx)),
+                                ),
                         ),
                 ),
         )

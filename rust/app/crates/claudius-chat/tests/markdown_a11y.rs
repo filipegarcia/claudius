@@ -1520,10 +1520,10 @@ fn random_texts_grow_into_whole_builds() {
     let seed = env("A11Y_RANDOM_SEED", 0x5eed_022f2);
     let mut skipped = 0;
     for (n, text) in random_texts(seed, count, 14).iter().enumerate() {
-        // markdown-rs panics on some of them, whole (a list item opening a
-        // fence, then another kind of list item, is enough; `parse` takes
-        // the panic as no tree, I45): no plan to compare with, but the
-        // cache takes them as plain text, and no panic gets out of it.
+        // markdown-rs panics on some of them, whole (fewer since PR #267,
+        // I45a; `parse` takes the panic as no tree, I45): no plan to
+        // compare with, but the cache takes them as plain text, and no
+        // panic gets out of it.
         let cuts = text.char_indices().map(|(i, _)| i).skip(1);
         if cuts
             .chain([text.len()])
@@ -1552,16 +1552,14 @@ fn random_texts_grow_into_whole_builds() {
     assert!(skipped * 5 < count, "{skipped} of {count} panic the parser");
 }
 
-/// U22f2: markdown-rs 1.0.0 panics on these texts, whole (the first a
-/// numbered step with a diff); the cache takes each as one that didn't
-/// parse, its source as a paragraph, parsed whole on each change, so
-/// neither a whole build nor an open part panics.
+/// U22f2: markdown-rs panics on these texts, whole (1.0.0 with PR #267,
+/// I45a: a link definition before an empty item, and a setext underline
+/// that doesn't take); the cache takes each as one that didn't parse, its
+/// source as a paragraph, parsed whole on each change, so neither a whole
+/// build nor an open part panics.
 #[test]
 fn a_text_the_parser_panics_on_is_its_plain_text() {
-    for text in [
-        "1. Apply this:\n\n   ```diff\n- a\n+ b\n   ```",
-        "*emph\n-\n---\n  text\n-",
-    ] {
+    for text in ["[a]: b\n- \na\n=", "*emph\n-\n---\n  text\n-"] {
         // `parse` takes the panic as no tree (I45).
         assert!(parse(text).is_none());
         let s = split(text, true);

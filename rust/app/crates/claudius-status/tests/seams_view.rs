@@ -15,7 +15,10 @@ use claudius_status::notify::Permission;
 use claudius_status::seams::{Focus, Mark, WorkspaceEntry};
 use claudius_status::view::Popup;
 use claudius_status::{FixtureStatus, StatusEvent, StatusHost, StatusLineView, StatusTarget};
-use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui::{
+    Entity, FocusHandle, Modifiers, MouseButton, TestAppContext, TestDispatcher, VisualTestContext,
+    px, size,
+};
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
 
@@ -401,6 +404,84 @@ fn the_notify_menu_reads_the_prefs_blocks_snoozes_and_tests() {
     ));
     advance(cx, 3_000);
     assert!(!view.read_with(cx, |v, _| v.test_sent()), "Sent clears");
+}
+
+/// The focus a middle-button press on `selector` leaves: GPUI focuses a
+/// focusable element on any button's press and only a left press clicks.
+fn press_focus(cx: &mut VisualTestContext, selector: &'static str) -> Option<FocusHandle> {
+    let b = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_mouse_down(b.center(), MouseButton::Middle, Modifiers::none());
+    cx.simulate_mouse_up(b.center(), MouseButton::Middle, Modifiers::none());
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// Tab (what gpui-kit's `Root` binds it to) from `from`.
+fn tab_from(cx: &mut VisualTestContext, from: &FocusHandle) -> Option<FocusHandle> {
+    cx.update(|window, cx| {
+        window.focus(from, cx);
+        window.focus_next(cx);
+    });
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+#[gpui::test]
+fn blocked_snooze_rows_leave_the_tab_order() {
+    // `<button disabled={blocked || loading}>` (SessionNotifyMenu.tsx:304)
+    // is no Tab stop (T07b2d6): Tab from "Block this session" reaches the
+    // first snooze row, and passes all four by once the session is blocked.
+    let mut app = app();
+    let chat = FixtureStatus::new("s1");
+    let url = "/api/sessions/s1/notification-prefs";
+    chat.reply_to(
+        "GET",
+        url,
+        200,
+        json!({ "sessionId": "s1", "blocked": false }),
+    );
+    chat.reply_to(
+        "POST",
+        url,
+        200,
+        json!({ "sessionId": "s1", "blocked": true }),
+    );
+    let (view, cx, _) = open(&mut app, &chat, host(), 1200.);
+    click(cx, "session-notify-trigger");
+    let block = press_focus(cx, "session-notify-block").expect("Block is focusable");
+    let rows: Vec<FocusHandle> = [
+        "session-notify-snooze-15",
+        "session-notify-snooze-60",
+        "session-notify-snooze-120",
+        "session-notify-snooze-720",
+    ]
+    .into_iter()
+    .map(|row| press_focus(cx, row).unwrap_or_else(|| panic!("{row} is focusable")))
+    .collect();
+    assert_eq!(tab_from(cx, &block), Some(rows[0].clone()));
+    assert_eq!(tab_from(cx, &rows[0]), Some(rows[1].clone()));
+
+    click(cx, "session-notify-block");
+    assert!(view.read_with(cx, |v, _| v.notify_model().snooze_disabled));
+    assert!(drawn(cx, "session-notify-menu"));
+    let next = tab_from(cx, &block);
+    assert!(next.is_some() && next != Some(block.clone()));
+    assert!(
+        !rows.contains(next.as_ref().unwrap()),
+        "Tab passes the disabled snooze rows by"
+    );
+
+    chat.reply_to(
+        "POST",
+        url,
+        200,
+        json!({ "sessionId": "s1", "blocked": false }),
+    );
+    click(cx, "session-notify-block");
+    assert!(!view.read_with(cx, |v, _| v.notify_model().snooze_disabled));
+    assert_eq!(tab_from(cx, &block), Some(rows[0].clone()));
 }
 
 #[gpui::test]

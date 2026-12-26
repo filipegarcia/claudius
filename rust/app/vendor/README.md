@@ -309,7 +309,10 @@ stays whole), flagged on `ParsedContent::unparsed`, which the new public
 `TextViewState::parse_failed` reads. `claudius-chat`'s transcript (and the
 Sessions page) put `MarkdownErrorBoundary`'s note under such a block;
 `crates/claudius-chat/tests/markdown_panic.rs` checks it (the state on the UI
-thread, past 4 KB, and streamed; the transcript; generated texts).
+thread, past 4 KB, and streamed; the transcript; generated texts), and
+claudius-prompts' plan overlay puts the note under its preview too (I45b).
+Since I45a the app's markdown-rs carries PR #267 (`markdown-1.0.0/` below),
+so only the rarer link-definition texts still reach this fallback.
 
 ### Files
 
@@ -336,3 +339,67 @@ gpui-kit bump without it, copy the new published crate here as above, apply
 the patch (fix the hunks by hand if they don't apply), regenerate the `.patch`
 with `diff -u` against the pristine crate, and rename both and the `[patch]`
 path to the new version.
+
+## `markdown-1.0.0/`
+
+[markdown-rs](https://github.com/wooorm/markdown-rs)' `markdown` 1.0.0 from
+crates.io (upstream commit `1506572f9b406431402928f3a8b3df0b4ae2d8f5`, the
+crate's `.cargo_vcs_info.json`), MIT (`license`), archive SHA-256
+`a5cab8f2cadc416a82d2e783a1946388b31654d391d1c7d92cc1f03e295b1deb`.
+gpui-base (every markdown `TextView`: the transcript, the Sessions page, the
+plan overlay) and `claudius-chat` (`markdown_a11y`, the math golden) take it
+through the `[patch.crates-io]` entry in `rust/app/Cargo.toml`, still
+`=1.0.0` / `1.0.0`; `cargo tree -i markdown` shows the one copy.
+
+### Why
+
+I45a: 1.0.0, the latest release, panics on short texts a reply writes: a
+list item that ends in an unclosed code fence or `$$`, then an item with the
+other marker (`` 1. ```\n- ``, a numbered step whose diff lines aren't
+indented: "mismatched (non-jsx): ListOrdered / ListUnordered", upstream
+issue wooorm/markdown-rs#299), and with the same marker it nests the second
+item's list in the first item. I45 made such a panic a failed parse, shown as
+plain text with `MarkdownErrorBoundary`'s note; the TS's micromark formats
+these texts. The patch is upstream's open PR wooorm/markdown-rs#267 (head
+`ccc6ed01ea1ca7b21a610cd6b6c92e3135ded15e`), its `src/construct/list_item.rs`
+hunk as is (its `tests/list.rs` isn't in the published crate) under one
+`Claudius I45a` comment line: the list item resolver finds an item's exit by
+balancing the item's own events instead of `skip::opt`, which also skipped a
+next item starting right at that exit (unclosed code keeps the line ending
+inside it, so the two touch).
+
+With it the five realistic texts of
+`crates/claudius-chat/tests/markdown_panic.rs` parse into micromark's tree
+and format. Over 100,000 of that test's generated texts, none panic (1.0.0:
+804), 1,625 more trees are micromark's (857 that 1.0.0 nested in the item
+before, 768 it panicked on), and none that were micromark's change.
+`markdown_panic.rs`'s `native_trees_are_the_ts_pipeline_s` compares the
+trees with the TS pipeline's (`tests/fixtures/markdown_structure_golden.json`,
+recorded by `rust/scripts/markdown-structure-golden.mjs`: the five texts and
+2,000 generated ones), markdown-rs's other differences pinned. Fuzzing's
+link-definition texts (`[a]: b\n- \na\n=`: "Cannot push to non-parent",
+"mismatched (non-jsx): document / Paragraph"; about 5 in 1M generated texts)
+still panic, so I45's fallback stays.
+
+### Files
+
+- `markdown-1.0.0/`: the published crate's `src/`, `README.md`, `license` and
+  normalized `Cargo.toml` (as published: the crate ships no test or bench
+  targets, and dev-dependencies of a `[patch]` path crate are not resolved),
+  with the patch applied. Upstream formatting (edition 2018); it isn't a
+  workspace member, so `cargo fmt --all` and the gate's clippy don't walk it,
+  and it builds without warnings.
+- `markdown-1.0.0.patch`: the patch, pristine to vendored
+  (`patch -p1 -d markdown-1.0.0 < markdown-1.0.0.patch` on a fresh copy of the
+  published crate).
+
+### Updating or dropping it
+
+Drop the `[patch.crates-io]` entry and this directory once a markdown-rs
+release has PR #267 (or another fix for #299): pin `crates/claudius-chat`'s
+`markdown` to it (gpui-base asks for `1.0.0`, a caret requirement; check
+`cargo tree -i markdown` shows one copy) and run `cargo test -p
+claudius-chat --test markdown_panic` (the fixture is the TS's and stays;
+`TREE_DIFFERENCES` and `SPREAD_DIFFERENCES` shrink if the release fixes more;
+`markdown_rs_panics_on_each_text` fails once the definition texts parse, and
+I45's fallback can go with gpui-base's part).

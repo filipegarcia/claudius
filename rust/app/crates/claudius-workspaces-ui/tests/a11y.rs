@@ -847,6 +847,46 @@ fn the_sign_in_controls_have_their_names_and_disabled_states() {
     assert_eq!(phase(&mut ui), (Panel::None, Phase::Idle));
 }
 
+/// A keyboard press on Sign in makes it `disabled` while the sign-in
+/// starts (WelcomeSplash.tsx:146-158). Chromium blurs it and Tab goes on
+/// after it; natively it keeps its place in the Tab order (T07b2d6), so
+/// the Tab key still works (a focus no frame paints never reaches `Root`'s
+/// Tab binding) and goes on to the stop after it.
+#[test]
+fn a_keyboard_sign_in_keeps_its_place_while_busy() {
+    let mut app = app();
+    let mut ui = welcome(&mut app, false, |d| d.hold_oauth(true));
+    let at = ui
+        .cx
+        .debug_bounds("welcome-login-btn")
+        .expect("Sign in is drawn")
+        .center();
+    // A middle press focuses it without clicking it.
+    ui.cx
+        .simulate_mouse_down(at, gpui::MouseButton::Middle, Modifiers::none());
+    ui.cx
+        .simulate_mouse_up(at, gpui::MouseButton::Middle, Modifiers::none());
+    ui.settle();
+    let focused = |ui: &mut WelcomeUi| ui.cx.update(|window, cx| window.focused(cx));
+    let sign_in = focused(&mut ui).expect("Sign in is focusable");
+    ui.tab(1);
+    let after = focused(&mut ui).expect("the stop after Sign in");
+    assert_ne!(after, sign_in);
+
+    ui.cx.update(|window, cx| window.focus(&sign_in, cx));
+    ui.settle();
+    ui.press("enter");
+    assert_eq!(phase(&mut ui), (Panel::SignIn, Phase::Starting));
+    ui.assert_disabled_button("welcome-login-btn", "Sign in with Claude");
+    assert_eq!(focused(&mut ui), Some(sign_in.clone()), "its place kept");
+    ui.press("enter");
+    assert_eq!(phase(&mut ui), (Panel::SignIn, Phase::Starting));
+    ui.tab(1);
+    assert_eq!(focused(&mut ui), Some(after), "Tab goes on after it");
+    ui.data.release_oauth();
+    ui.settle();
+}
+
 #[test]
 fn the_on_hold_appeal_link_is_a_focusable_link_when_vetted() {
     use claudius_core::account_oauth::account_on_hold_sign_in_notice;

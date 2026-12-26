@@ -179,6 +179,59 @@ fn the_extras_combine_and_keep_the_inner_node() {
     assert_eq!(n.invalid(), Some(Invalid::Grammar));
 }
 
+/// `<button disabled>` (T07b2d6): disabled, the role, the name and the
+/// disabled flag, and neither focusable (no Tab stop) nor clickable;
+/// enabled, a pressable with its click. `pressable_or_disabled` is the same
+/// without the click, which its caller adds.
+#[test]
+fn a_disabled_control_keeps_its_role_and_name_and_nothing_else() {
+    let control = |disabled: bool| {
+        node_of(div().id("send").clickable_or_disabled(
+            disabled,
+            Role::Button,
+            "Send",
+            ThemeName::Dark,
+            |_, _, _| {},
+        ))
+    };
+    let off = control(true);
+    assert_eq!(off.role(), Some(Role::Button));
+    assert_eq!(off.name(), Some("Send"));
+    assert!(off.disabled());
+    assert!(!off.focusable(), "no focus handle, so no Tab stop");
+    assert!(!off.clickable(), "no click while disabled");
+
+    let on = control(false);
+    assert_eq!(on.role(), Some(Role::Button));
+    assert_eq!(on.name(), Some("Send"));
+    assert!(!on.disabled());
+    assert!(on.focusable() && on.clickable());
+
+    let bare = |disabled: bool| {
+        node_of(div().id("next").pressable_or_disabled(
+            disabled,
+            Role::MenuItem,
+            "Next",
+            ThemeName::Light,
+        ))
+    };
+    let off = bare(true);
+    assert_eq!(off.role(), Some(Role::MenuItem));
+    assert_eq!(off.name(), Some("Next"));
+    assert!(off.disabled() && !off.focusable() && !off.clickable());
+    let on = bare(false);
+    assert_eq!(on.role(), Some(Role::MenuItem));
+    assert!(!on.disabled() && on.focusable() && !on.clickable());
+    // Its caller's click lands on the wrapper.
+    let clicked = node_of(
+        div()
+            .id("next")
+            .pressable_or_disabled(false, Role::Button, "Next", ThemeName::Light)
+            .on_click(|_, _, _| {}),
+    );
+    assert!(clicked.focusable() && clicked.clickable());
+}
+
 /// One 2 px unblurred shadow in `color`, not offset.
 #[track_caller]
 fn ring_shadow(ring: Ring, color: Hsla) -> gpui::BoxShadow {

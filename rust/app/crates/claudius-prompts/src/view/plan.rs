@@ -5,13 +5,13 @@ use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, tab_leaves};
 use claudius_context_menu::MenuKeys as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::text::{TextView, TextViewStyle};
+use gpui_kit::component::text::{TextView, TextViewState, TextViewStyle};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, DragMoveEvent, Entity, EventEmitter, FocusHandle, Font,
     FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, ParentElement as _, Render, Role, ScrollHandle, SharedString,
+    MouseButton, MouseDownEvent, ParentElement as _, Render, Role, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, TextLayout, TextRun,
     Window, deferred, div, font, point, px, relative,
 };
@@ -55,6 +55,10 @@ pub struct PlanView {
     feedback: Option<Entity<TextareaState>>,
     /// Focus stop for the markdown preview region (Shift-F10 / VO-Shift-M, U22h2).
     preview_focus: Option<FocusHandle>,
+    /// The preview's parsed draft (made on first render). Held here, not
+    /// keyed in the window as `TextView::markdown` keeps it, so the view
+    /// reads whether markdown-rs failed on the draft (I45b).
+    preview_text: Option<Entity<TextViewState>>,
     /// The editor's `resize-y` height: the inline `height` the browser's
     /// resizer last set (none until a drag: the textarea's own).
     editor_height: Option<f32>,
@@ -86,6 +90,10 @@ impl PlanView {
     /// The panel's greatest height (`maxHeightVh={88}`, PlanOverlay.tsx:61;
     /// Overlay.tsx:149).
     pub const PANEL_MAX_VH: f32 = 0.88;
+    /// `MarkdownErrorBoundary`'s note (Markdown.tsx:431) under a draft
+    /// markdown-rs failed on, as the transcript shows it
+    /// (`claudius_chat::markdown::UNFORMATTABLE_NOTE`, I45b).
+    pub const UNFORMATTABLE_NOTE: &str = "Shown as plain text: this message couldn't be formatted.";
     /// The layer's top padding (`pt-[8vh]`, Overlay.tsx:137).
     pub const TOP_VH: f32 = 0.08;
     /// The editor's text inset from the box's edges (`px-4 py-4`,
@@ -147,6 +155,7 @@ impl PlanView {
             editor: None,
             feedback: None,
             preview_focus: None,
+            preview_text: None,
             editor_height: None,
             editor_press: None,
             body_scroll: ScrollHandle::new(),
@@ -187,6 +196,27 @@ impl PlanView {
     /// The markdown preview's focus handle (created on first render).
     pub fn preview_focus_handle(&self) -> Option<FocusHandle> {
         self.preview_focus.clone()
+    }
+
+    /// The preview's parsed draft (made on first render).
+    pub fn preview_text(&self) -> Option<Entity<TextViewState>> {
+        self.preview_text.clone()
+    }
+
+    /// The preview's state, holding the draft: gpui-base parses a small
+    /// text as it's set and a large one on its background parser, which
+    /// notifies the state, so a frame reading it after either sees the
+    /// flag.
+    fn preview_state(&mut self, cx: &mut Context<Self>) -> Entity<TextViewState> {
+        let draft = self.form.draft.as_str();
+        if let Some(state) = &self.preview_text {
+            // Nothing when the text is the same.
+            state.update(cx, |s, cx| s.set_text(draft, cx));
+            return state.clone();
+        }
+        let state = cx.new(|cx| TextViewState::markdown(draft, cx));
+        self.preview_text = Some(state.clone());
+        state
     }
 
     /// The scroll box under the header (the tests and the screenshots).
@@ -610,6 +640,8 @@ impl Render for PlanView {
                     .preview_focus
                     .get_or_insert_with(|| cx.focus_handle())
                     .clone();
+                let preview_text = self.preview_state(cx);
+                let unformattable = preview_text.read(cx).parse_failed();
                 thin_scroll_y(
                     "plan-overlay-preview",
                     div()
@@ -634,20 +666,20 @@ impl Render for PlanView {
                                     claudius_context_menu::show_selection_menu(at, window, cx);
                                 })
                                 .w_full()
-                                .child(
-                                    TextView::markdown(
-                                        "plan-overlay-markdown",
-                                        SharedString::from(self.form.draft.clone()),
-                                    )
-                                    .selectable(true)
-                                    .style(TextViewStyle {
-                                        is_dark: c.dark,
-                                        ..Default::default()
-                                    })
-                                    // A right click on a link opens its menu (U18c).
-                                    .on_link_click(claudius_context_menu::on_link_click)
-                                    .w_full(),
-                                ),
+                                .child(with_unformattable_note(
+                                    TextView::new(&preview_text)
+                                        .selectable(true)
+                                        .style(TextViewStyle {
+                                            is_dark: c.dark,
+                                            ..Default::default()
+                                        })
+                                        // A right click on a link opens its menu (U18c).
+                                        .on_link_click(claudius_context_menu::on_link_click)
+                                        .w_full(),
+                                    unformattable,
+                                    chat_text,
+                                    &c,
+                                )),
                         ),
                 )
                 .bar_selector("plan-overlay-preview-scrollbar")
@@ -752,6 +784,7 @@ impl Render for PlanView {
                         "Zap",
                         accept_auto_label,
                         Look::Primary,
+                        false,
                         &c,
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.accept_auto(cx))),
@@ -767,6 +800,7 @@ impl Render for PlanView {
                     } else {
                         Look::Primary
                     },
+                    false,
                     &c,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.accept(cx))),
@@ -779,14 +813,22 @@ impl Render for PlanView {
                             "X",
                             "Discard edits",
                             Look::Secondary,
+                            false,
                             &c,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.discard(cx))),
                     )
                 } else {
                     f.child(
-                        icon_button("plan-overlay-edit", "Pencil", "Edit", Look::Secondary, &c)
-                            .on_click(cx.listener(|this, _, window, cx| this.edit(window, cx))),
+                        icon_button(
+                            "plan-overlay-edit",
+                            "Pencil",
+                            "Edit",
+                            Look::Secondary,
+                            false,
+                            &c,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| this.edit(window, cx))),
                     )
                 }
             })
@@ -796,6 +838,7 @@ impl Render for PlanView {
                     if has_feedback { "MessageSquare" } else { "X" },
                     reject_label,
                     Look::Secondary,
+                    false,
                     &c,
                 )
                 .when(has_feedback, |b| {
@@ -891,6 +934,39 @@ const NOTE_TAIL: &str = " so the agent can execute it.";
 /// The editing span (PlanOverlay.tsx:120): `&apos;` is an apostrophe.
 const NOTE_EDITING: &str =
     "\u{00B7} Editing \u{2014} your changes ship to the SDK as the tool's effective input.";
+
+/// The preview, `<Markdown math>{draft}</Markdown>` (PlanOverlay.tsx:151).
+/// When markdown-rs failed on the draft (I45: gpui-base then shows it as it
+/// is, line breaks and spaces kept), `MarkdownErrorBoundary` puts its
+/// `PlainMarkdownFallback` note under it (Markdown.tsx:396-405): `mt-1
+/// text-[0.79em] italic text-[var(--muted)]`, 0.79 of the preview's
+/// `--chat-text`, on its `leading-7` lines; the transcript's note (I45b).
+fn with_unformattable_note(
+    preview: TextView,
+    unformattable: bool,
+    text: gpui_kit::Pixels,
+    c: &Colors,
+) -> gpui_kit::AnyElement {
+    if !unformattable {
+        return preview.into_any_element();
+    }
+    div()
+        .debug_selector(|| "markdown-plain-fallback".into())
+        .flex()
+        .flex_col()
+        .w_full()
+        .child(preview)
+        .child(
+            div()
+                .debug_selector(|| "markdown-plain-fallback-note".into())
+                .mt(px(4.))
+                .text_size(text * 0.79)
+                .italic()
+                .text_color(h(c.muted))
+                .child(PlanView::UNFORMATTABLE_NOTE),
+        )
+        .into_any_element()
+}
 
 /// The note as one run of text that wraps by word (PlanOverlay.tsx:109-124).
 ///

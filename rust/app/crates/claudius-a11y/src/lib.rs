@@ -12,7 +12,11 @@
 //!   `elements/div.rs` ~3077-3135, on the key's release), so a pressable
 //!   needs no key handler. Also
 //!   [`Pressable::toggle`] (a switch or checkbox's state) and
-//!   [`Pressable::disclosure`] (`aria-expanded`).
+//!   [`Pressable::disclosure`] (`aria-expanded`), and
+//!   [`Pressable::clickable_or_disabled`] /
+//!   [`Pressable::pressable_or_disabled`] for a `<button disabled>`: marked
+//!   disabled, out of the Tab order and unclickable while disabled
+//!   (T07b2d6).
 //! - [`extra`]: [`A11yExtra`], a wrapper element (gpui-base's
 //!   `a11y_disabled.rs` pattern) that writes what GPUI's builder API lacks:
 //!   live (polite / assertive), modal, disabled, busy, invalid, required.

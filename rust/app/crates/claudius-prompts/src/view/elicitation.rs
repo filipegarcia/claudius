@@ -573,16 +573,16 @@ impl Render for ElicitationView {
                         this.resolve(ElicitationDecision::Accept(None), cx)
                     }))
                 } else {
+                    // `disabled={!url}` (McpElicitationPrompt.tsx:207).
                     let disabled = card.url.is_none();
                     icon_button(
                         "mcp-elicitation-open",
                         "ExternalLink",
                         "Open link",
                         Look::Primary,
+                        disabled,
                         &c,
                     )
-                    .a11y_disabled(disabled)
-                    .when(disabled, |b| b.opacity(0.4).cursor_default())
                     .when(!disabled, |b| {
                         b.on_click(cx.listener(|this, _, _, cx| this.open_link(cx)))
                     })

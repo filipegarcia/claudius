@@ -299,7 +299,12 @@ pub struct SettingsScreen {
     theme: ThemeName,
     loaded: Vec<Loaded>,
     editors: HashMap<(Scope, String), TextEditor>,
-    /// Edits not yet saved, per scope: the React page's draft. Save writes it.
+    /// The Form's draft, per scope (the React page's `draft`): what the
+    /// form shows over the file as read, and what Save writes. It holds an
+    /// unsaved edit while the scope is [`Self::is_dirty`], and stays as
+    /// edited once a save lands or sends nothing (U21p13c) until a read
+    /// re-seeds it. Only the scope tab showing has one: a switch re-seeds
+    /// the tab left and the tab shown (U21p13f, [`Self::show_scope`]).
     drafts: HashMap<Scope, Value>,
     /// The scope tab showing.
     active: Scope,
@@ -370,17 +375,17 @@ pub struct SettingsScreen {
     show_raw: bool,
     /// The Raw JSON boxes' subscriptions: typing marks the scope dirty.
     raw_subscriptions: HashMap<Scope, Subscription>,
-    /// The scopes whose Raw JSON text was typed in since it was seeded: an
-    /// unsaved edit, as a draft is (page.tsx:557).
-    raw_dirty: HashSet<Scope>,
+    /// The scopes with an unsaved edit (the page's `dirty`, page.tsx:89):
+    /// an edit of the Form's draft or typing in Raw JSON (page.tsx:189,
+    /// :593) sets it; a re-seed (:139), a scope-tab switch (U21p13f) or a
+    /// save that lands or sends nothing (:173) clears it. A save in flight
+    /// leaves it (U21p13c).
+    dirty: HashSet<Scope>,
     /// The scopes a Refresh asked to re-seed even over an unsaved edit
     /// (`forceReseed`, page.tsx:84); an edit there drops the ask.
     force_reseed: HashSet<Scope>,
     /// Reads in flight: the header's "loading…" (`useSettings().loading`).
     reads_in_flight: usize,
-    /// How many reads have landed: a failed save puts the file back as it
-    /// was only when none landed while it was in flight (U21p13a).
-    reads_landed: u64,
     /// The last read's failure, in the header until a read lands
     /// (`useSettings().error`).
     read_error: Option<String>,
@@ -390,6 +395,11 @@ pub struct SettingsScreen {
     json_rows: HashMap<(Scope, String), other_view::JsonRow>,
     /// "Other": the add row's type, per scope ("string" until picked).
     new_key_types: HashMap<Scope, NewKeyType>,
+    /// The Environment add row's KEY and value text, carried from the
+    /// scope tab left into the one shown until its add row is made
+    /// (U21p13f): `EnvEditor` isn't keyed by scope, so its own state
+    /// outlives the tab switch (page.tsx:864, :1010-1011).
+    env_add_carry: Option<[String; 2]>,
     /// U29c: whether the page is the route showing (the shell says).
     shown: bool,
     /// U29c: whether the advisor field drew on the last frame: it probes
@@ -453,14 +463,14 @@ impl SettingsScreen {
             advisor_access: (false, false),
             show_raw: false,
             raw_subscriptions: HashMap::new(),
-            raw_dirty: HashSet::new(),
+            dirty: HashSet::new(),
             force_reseed: HashSet::new(),
             reads_in_flight: 0,
-            reads_landed: 0,
             read_error: None,
             saves_in_flight: 0,
             json_rows: HashMap::new(),
             new_key_types: HashMap::new(),
+            env_add_carry: None,
             shown: true,
             advisor_mounted: false,
             advisor_probe: 0,
@@ -499,6 +509,7 @@ impl SettingsScreen {
         self.cwd = cwd;
         for scope in [Scope::Project, Scope::Local] {
             self.drafts.remove(&scope);
+            self.dirty.remove(&scope);
             self.baselines.forget(scope);
             self.drop_raw(scope);
             self.force_reseed.remove(&scope);
@@ -538,7 +549,8 @@ impl SettingsScreen {
         self.baselines.get(scope)
     }
 
-    /// `scope`'s unsaved draft, when it has one.
+    /// `scope`'s draft, when it has one: an unsaved edit while
+    /// [`Self::is_dirty`], else kept as edited after a save (U21p13c).
     pub fn draft(&self, scope: Scope) -> Option<&Value> {
         self.drafts.get(&scope)
     }
@@ -566,10 +578,56 @@ impl SettingsScreen {
         self.notice.as_deref()
     }
 
-    /// Shows `scope`'s tab.
+    /// Shows `scope`'s tab (`setScope`, page.tsx:363). Another tab re-seeds
+    /// the page whatever it holds (`scopeChanged`, :132-141, U21p13f): the
+    /// draft belongs to the scope left, so its unsaved edit, in the form or
+    /// typed in Raw JSON, is gone, and coming back shows the file as read.
+    /// The tab shown starts from its file as last read: draft, baseline,
+    /// Raw JSON text and editors (the "Other" and auto-compact ones are
+    /// keyed by `activeKey`, :852, :898), with `dirty`, a Refresh's pending
+    /// re-seed and the Raw JSON refusal cleared. The mode, the query, a save
+    /// in flight, the save-error strip (`useSettings`' state) and the
+    /// Environment add row's text (`EnvEditor` isn't keyed, :864) stay. The
+    /// tab already showing changes nothing (React keeps the same state).
     pub fn show_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
-        self.active = scope;
+        if self.active == scope {
+            return;
+        }
+        let left = std::mem::replace(&mut self.active, scope);
+        let add_row = [ENV_NEW_KEY, ENV_NEW_VALUE].map(|key| {
+            self.editors
+                .get(&(left, key.to_owned()))
+                .map(|e| e.input.read(cx).value().to_string())
+        });
+        // A tab left before its add row was made carries the older text on.
+        if let [Some(key), Some(value)] = add_row {
+            self.env_add_carry = Some([key, value]);
+        }
+        for s in [left, scope] {
+            self.drop_edit(s);
+            match self.settings_of(s) {
+                Some(value) => self.baselines.read(s, &value, false),
+                // `active?.settings ?? {}`: a scope not read yet.
+                None => self.baselines.forget(s),
+            }
+        }
+        self.raw_error = None;
         cx.notify();
+    }
+
+    /// Drops `scope`'s draft and everything made from it: `dirty`, a
+    /// pending Refresh's re-seed, its editors and Raw JSON box (made again,
+    /// from the file, on the next frame), the refusal under that box,
+    /// "Other"'s JSON rows and its add row's type. The baseline is the
+    /// caller's.
+    fn drop_edit(&mut self, scope: Scope) {
+        self.force_reseed.remove(&scope);
+        self.drafts.remove(&scope);
+        self.dirty.remove(&scope);
+        self.drop_editors(scope, "");
+        self.drop_raw(scope);
+        self.json_rows.retain(|(s, _), _| *s != scope);
+        self.new_key_types.remove(&scope);
     }
 
     /// The advisor field's probe (U29c: each time the field appears, as
@@ -780,7 +838,6 @@ impl SettingsScreen {
             }
         };
         self.read_error = None;
-        self.reads_landed += 1;
         self.paths = scopes
             .iter()
             .filter_map(|s| s.path.clone().map(|path| (s.scope, path)))
@@ -791,39 +848,38 @@ impl SettingsScreen {
     }
 
     /// A read of `scope` landed (page.tsx:115). A file that differs from
-    /// what the page shows re-seeds the scope (its baseline, its editors and
-    /// its Raw JSON text, and drops the unsaved edit) unless an edit is in
-    /// progress that no Refresh asked to drop; the baseline is seeded on
-    /// every read while nothing is being edited.
+    /// the last one read re-seeds the scope (its draft, baseline, editors
+    /// and Raw JSON text, and clears `dirty`) unless an edit is in progress
+    /// that no Refresh asked to drop; a save in flight changes none of that
+    /// (U21p13c). The baseline changes only with a re-seed (page.tsx:136),
+    /// so a read that doesn't re-seed keeps the one a save set (:172).
     fn read_landed(&mut self, scope: Scope, value: Value) {
         let before = self.settings_of(scope);
         let dirty = self.is_dirty(scope);
         let forced = self.force_reseed.contains(&scope);
         let reseed = claudius_settings::header::reseeds(before.as_ref(), &value, dirty, forced);
         if reseed {
-            self.force_reseed.remove(&scope);
-            self.drafts.remove(&scope);
-            self.drop_editors(scope, "");
-            self.drop_raw(scope);
-            self.json_rows.retain(|(s, _), _| *s != scope);
-            self.new_key_types.remove(&scope);
+            self.drop_edit(scope);
         }
-        self.baselines.read(scope, &value, dirty && !reseed);
+        // `Baselines::read` keeps the baseline while told the scope is
+        // being edited; here, while the read doesn't re-seed. A scope read
+        // for the first time gets one either way.
+        self.baselines.read(scope, &value, !reseed);
         self.apply(scope, Ok(value));
     }
 
-    /// Whether `scope` has an unsaved edit: a draft, or typed Raw JSON
-    /// (the page's `dirty`).
+    /// Whether `scope` has an unsaved edit: the Form's draft edited or
+    /// Raw JSON typed in since it was seeded or last saved (the page's
+    /// `dirty`).
     pub fn is_dirty(&self, scope: Scope) -> bool {
-        self.drafts.contains_key(&scope) || self.raw_dirty.contains(&scope)
+        self.dirty.contains(&scope)
     }
 
     /// Drops `scope`'s Raw JSON box (made again, from the file, on the next
-    /// frame), its typed state and its refusal.
+    /// frame) and its refusal.
     fn drop_raw(&mut self, scope: Scope) {
         self.raw.remove(&scope);
         self.raw_subscriptions.remove(&scope);
-        self.raw_dirty.remove(&scope);
         if self.raw_error.as_ref().is_some_and(|(s, _)| *s == scope) {
             self.raw_error = None;
         }
@@ -851,43 +907,33 @@ impl SettingsScreen {
         cx.notify();
     }
 
-    /// Saves `next` as `scope`'s file, sending only the keys that differ
-    /// from its baseline (U33): nothing at all when none do (that counts as
-    /// saved, and leaves the strip as it is). The page shows it at once; a
-    /// successful save clears the strip, makes `next` the baseline and reads
-    /// the scopes back (`useSettings`' refetch); a failed one says why and
-    /// changes nothing else (U21p13a: `save` resolves `false` and `onSave`
-    /// leaves the page as it was, page.tsx:171): the file as read before the
-    /// save comes back (unless a read landed meanwhile), the edit stays the
-    /// draft (the Form's draft as edited, blank model-picker rows and all;
-    /// in Raw JSON the Form's draft and the typed text) and nothing is read.
+    /// Saves `next` as `scope`'s file (`onSave`, page.tsx:144-178): the
+    /// Form's draft, or the Raw JSON text in Raw JSON mode. Only the keys
+    /// that differ from the baseline are sent (U33), the Form's without its
+    /// blank model-picker rows (`dropBlankModelPickerRows`, :165).
+    ///
+    /// The page keeps the draft, the typed Raw JSON and `dirty` until the
+    /// save lands (U21p13c): a read meanwhile re-seeds only as any read
+    /// does (a Refresh's forced one drops the edit for good). A save with
+    /// nothing to send counts as saved at once (useSettings.ts:67). One that
+    /// lands or sends nothing makes what it sent the baseline and clears
+    /// `dirty` (:171-174), whatever the draft holds by then, and leaves the
+    /// draft as edited; one that lands also clears the strip and reads the
+    /// scopes back (useSettings.ts:88-94), whichever workspace shows. A
+    /// failed one only says why (U21p13a, :69-87): nothing else changes and
+    /// nothing is read.
     fn save(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
         if self.raw_error.as_ref().is_some_and(|(s, _)| *s == scope) {
             self.raw_error = None;
         }
-        // What a failed save puts back.
-        let kept_draft = if self.show_raw {
-            self.drafts.get(&scope).cloned()
-        } else {
-            Some(next.clone())
-        };
-        let kept_raw = self.raw_dirty.contains(&scope);
-        let kept_read = self
-            .loaded
-            .iter()
-            .find(|(s, _)| *s == scope)
-            .map(|(_, r)| r.clone());
-        let reads_landed = self.reads_landed;
         let next = if self.show_raw {
             next
         } else {
             model_picker::drop_blank_model_picker_rows(&next)
         };
-        let plan = self.baselines.plan(scope, &next);
-        self.drafts.remove(&scope);
-        self.raw_dirty.remove(&scope);
-        self.apply(scope, Ok(next.clone()));
-        let SavePlan::Patch(patch) = plan else {
+        let SavePlan::Patch(patch) = self.baselines.plan(scope, &next) else {
+            self.baselines.saved(scope, &next);
+            self.dirty.remove(&scope);
             cx.notify();
             return;
         };
@@ -904,31 +950,20 @@ impl SettingsScreen {
                 this.saves_in_flight = this.saves_in_flight.saturating_sub(1);
                 // useSettings.ts:69-88: the strip is the route's `error` as
                 // is (it names the file), else a message naming `file`; only
-                // a save that lands clears it, whichever workspace shows.
+                // a save that lands clears it.
                 this.notice = reply.as_ref().err().map(|f| f.message(&file));
                 cx.notify();
-                if this.cwd != cwd {
-                    // The page moved to another workspace meanwhile.
+                if reply.is_err() {
                     return;
                 }
-                if reply.is_ok() {
+                // The project and local files of a workspace the page has
+                // left are gone from it (`set_cwd`); the user file is the
+                // same one from every workspace.
+                if this.cwd == cwd || scope == Scope::User {
                     this.baselines.saved(scope, &next);
-                    this.reload(cx);
-                    return;
+                    this.dirty.remove(&scope);
                 }
-                if this.reads_landed == reads_landed {
-                    match kept_read {
-                        Some(read) => this.apply(scope, read),
-                        None => this.loaded.retain(|(s, _)| *s != scope),
-                    }
-                }
-                // An edit made meanwhile is the newer draft.
-                if let Some(draft) = kept_draft {
-                    this.drafts.entry(scope).or_insert(draft);
-                }
-                if kept_raw && this.raw.contains_key(&scope) {
-                    this.raw_dirty.insert(scope);
-                }
+                this.reload(cx);
             })
             .ok();
         })
@@ -936,7 +971,7 @@ impl SettingsScreen {
         cx.notify();
     }
 
-    /// What `scope` shows: its unsaved draft, else the file as read.
+    /// What `scope` shows: its draft, else the file as read.
     fn draft_of(&self, scope: Scope) -> Option<Value> {
         self.drafts
             .get(&scope)
@@ -948,6 +983,7 @@ impl SettingsScreen {
     /// edit supersedes a Refresh whose read never differed (page.tsx:174).
     fn edit(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
         self.drafts.insert(scope, next);
+        self.dirty.insert(scope);
         self.force_reseed.remove(&scope);
         cx.notify();
     }
@@ -1102,19 +1138,15 @@ impl SettingsScreen {
     /// Saves the file from its raw editor (page.tsx:135): the text must be
     /// JSON (`JSON.parse`'s message otherwise) and an object ("Settings must
     /// be a JSON object"), else nothing is saved and the refusal shows under
-    /// the editor. The form's fields are made again from what was saved
-    /// (the React page re-seeds them from the read-back).
+    /// the editor. The Form's draft is left as it is; the read-back
+    /// re-seeds it, and the form's fields, from what was saved.
     pub fn save_raw(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let Some(input) = self.raw.get(&scope).cloned() else {
             return;
         };
         let text = input.read(cx).value().to_string();
         match claudius_settings::save::parse_raw(&text) {
-            Ok(value) => {
-                self.drop_editors(scope, "");
-                self.json_rows.retain(|(s, _), _| *s != scope);
-                self.save(scope, value, cx);
-            }
+            Ok(value) => self.save(scope, value, cx),
             Err(message) => {
                 self.raw_error = Some((scope, message));
                 cx.notify();
@@ -1122,8 +1154,9 @@ impl SettingsScreen {
         }
     }
 
-    /// `scope`'s file as last read or saved (not the unsaved draft);
-    /// `None` until it loaded (a failed read keeps the last one).
+    /// `scope`'s file as last read (not the draft; a save shows once its
+    /// read-back lands, U21p13c); `None` until it loaded (a failed read
+    /// keeps the last one).
     pub fn saved(&self, scope: Scope) -> Option<&Value> {
         self.loaded
             .iter()
@@ -1131,10 +1164,11 @@ impl SettingsScreen {
             .and_then(|(_, r)| r.as_ref().ok())
     }
 
-    /// Sets `key` of `scope`'s file to `value` and saves the file (a
-    /// toggle, then Save).
+    /// Sets `key` of `scope`'s draft to `value` and saves it (a toggle,
+    /// then Save).
     pub fn save_setting(&mut self, scope: Scope, key: &str, value: Value, cx: &mut Context<Self>) {
         if let Some(next) = self.draft_of(scope).and_then(|s| set_key(&s, key, value)) {
+            self.edit(scope, next.clone(), cx);
             self.save(scope, next, cx);
         }
     }
@@ -1570,13 +1604,18 @@ impl Render for SettingsScreen {
             );
         }
         // page.tsx:951, :957: the add row's placeholders, which are also
-        // the two fields' names (they have no label).
-        for (key, placeholder) in [(ENV_NEW_KEY, "KEY"), (ENV_NEW_VALUE, "value")] {
+        // the two fields' names (they have no label). Made again after a
+        // scope-tab switch with the text the tab left held (U21p13f).
+        let carry = self.env_add_carry.take().unwrap_or_default();
+        for ((key, placeholder), text) in [(ENV_NEW_KEY, "KEY"), (ENV_NEW_VALUE, "value")]
+            .into_iter()
+            .zip(carry)
+        {
             self.editor_with(
                 scope,
                 key,
                 EditKind::Text,
-                "",
+                &text,
                 Some(placeholder),
                 window,
                 cx,
@@ -2167,6 +2206,7 @@ impl SettingsScreen {
         if let Some(input) = key_input {
             add_row = add_row.child(scroll::field(
                 div()
+                    .debug_selector(|| "env-new-key".into())
                     .flex_1()
                     .min_w_0()
                     .child(Input::new(&input).text_size(px(11.))),
@@ -2175,6 +2215,7 @@ impl SettingsScreen {
         if let Some(input) = value_input {
             add_row = add_row.child(scroll::field(
                 div()
+                    .debug_selector(|| "env-new-value".into())
                     .flex_1()
                     .min_w_0()
                     .child(Input::new(&input).text_size(px(11.))),
@@ -2183,6 +2224,7 @@ impl SettingsScreen {
         add_row = add_row.child(
             div()
                 .id("env-add")
+                .debug_selector(|| "env-add".into())
                 // page.tsx:960-972.
                 .pressable(Role::Button, "Add", c.accent)
                 .flex_none()
@@ -3444,9 +3486,12 @@ impl SettingsScreen {
     /// The React page's scope bar (page.tsx:362-380): the tabs User,
     /// Project and Local (`flex items-center gap-2`), then the active
     /// scope's file (`ml-2 truncate font-mono text-[10px]
-    /// text-[var(--muted)]`).
+    /// text-[var(--muted)]`). The active tab's label is the page's
+    /// foreground; the others' are `text-[var(--muted)]
+    /// hover:text-[var(--foreground)]` (page.tsx:368-370, U21p13d).
     fn scope_tabs(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
         let path = SharedString::from(self.scope_path());
+        let foreground = c.foreground;
         let mut tabs = div().flex().items_center().gap(px(8.));
         for (index, scope) in Scope::ALL.into_iter().enumerate() {
             let selected = self.active == scope;
@@ -3462,12 +3507,13 @@ impl SettingsScreen {
                     .border_1()
                     .border_color(c.border)
                     .bg(if selected { c.panel_2 } else { c.panel })
+                    .text_color(if selected { c.foreground } else { c.muted })
+                    .hover(move |s| s.text_color(foreground))
                     .text_size(px(12.))
                     .cursor_pointer()
                     .child(scope_label(scope))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.active = scope;
-                        cx.notify();
+                        this.show_scope(scope, cx);
                     }))
                     .a11y(),
             );

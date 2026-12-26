@@ -24,9 +24,9 @@ use claudius_panels::{FixtureRail, GoalBannerView, RailEvent, RailPanel, RailTar
 use claudius_status::view::{CARD_PICKER_MIN_W, PickerAnchor, Popup};
 use claudius_status::{FixtureStatus, StatusHost, StatusLineView, StatusTarget};
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    ParentElement as _, Render, Styled as _, TestAppContext, TestDispatcher, VisualTestContext,
-    Window, div, px, size,
+    AppContext as _, Context, Entity, FocusHandle, IntoElement, KeyDownEvent, KeyUpEvent,
+    Keystroke, Modifiers, MouseButton, ParentElement as _, Render, Styled as _, TestAppContext,
+    TestDispatcher, VisualTestContext, Window, div, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -366,6 +366,92 @@ fn adding_todos_sends_the_append_prompt_then_closes() {
     settle(o.cx);
     assert!(!drawn(o.cx, "add-todos-form"));
     assert!(drawn(o.cx, "todos-empty"));
+}
+
+/// The focus a middle-button press on `selector` leaves: GPUI focuses a
+/// focusable element on any button's press and only a left press clicks,
+/// so this names a pressable's own focus handle without running it.
+fn press_focus(cx: &mut VisualTestContext, selector: &str) -> Option<FocusHandle> {
+    let b = cx
+        .debug_bounds(leak(selector.to_owned()))
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_mouse_down(b.center(), MouseButton::Middle, Modifiers::none());
+    cx.simulate_mouse_up(b.center(), MouseButton::Middle, Modifiers::none());
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// Tab (what gpui-kit's `Root` binds it to) from `from`.
+fn tab_from(cx: &mut VisualTestContext, from: &FocusHandle) -> Option<FocusHandle> {
+    cx.update(|window, cx| {
+        window.focus(from, cx);
+        window.focus_next(cx);
+    });
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// While the prompt is on its way the form's buttons are `<button
+/// disabled={submitting}>` (AddTodosForm.tsx:128-168), so no Tab stops
+/// (T07b2d6): Tab from the last row's field passes its ×, "Add another",
+/// Cancel and Add by, and stops on each again once the send fails.
+#[gpui::test]
+fn the_add_forms_buttons_leave_the_tab_order_while_it_sends() {
+    probe::enable();
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let rail = o.rail.clone();
+    click(o.cx, "todos-add-button");
+    o.cx.update(|w, cx| rail.update(cx, |r, cx| r.set_add_row(0, "Write tests", w, cx)));
+    click(o.cx, "add-todo-another");
+    o.cx.update(|w, cx| rail.update(cx, |r, cx| r.set_add_row(1, "Ship", w, cx)));
+    settle(o.cx);
+    let field = press_focus(o.cx, "add-todo-input-1").expect("the field is focusable");
+    let buttons: Vec<FocusHandle> = [
+        "add-todo-remove-1",
+        "add-todo-another",
+        "add-todos-cancel",
+        "add-todos-submit",
+    ]
+    .into_iter()
+    .map(|b| press_focus(o.cx, b).unwrap_or_else(|| panic!("{b} is focusable")))
+    .collect();
+    let mut at = field.clone();
+    for b in &buttons {
+        let next = tab_from(o.cx, &at).expect("a stop");
+        assert_eq!(&next, b, "Tab walks the form's buttons in order");
+        at = next;
+    }
+
+    click(o.cx, "add-todos-submit");
+    assert!(rail.read_with(o.cx, |r, _| r.add_form().is_some_and(|f| f.submitting)));
+    let next = tab_from(o.cx, &field).expect("a stop");
+    assert!(
+        !buttons.contains(&next),
+        "Tab passes the disabled buttons by"
+    );
+    for id in ["add-todo-another", "add-todos-cancel", "add-todos-submit"] {
+        let n =
+            o.cx.update(|window, _| probe::find(window, id))
+                .unwrap_or_else(|| panic!("{id} is drawn"));
+        assert_eq!(n.role(), Some(Role::Button), "{id}");
+        assert!(n.disabled() && !n.focusable() && !n.clickable(), "{id}");
+    }
+    // A press neither clicks nor sends again.
+    click(o.cx, "add-todos-submit");
+    click(o.cx, "add-todos-cancel");
+    assert_eq!(chat.held().len(), 1);
+    assert!(drawn(o.cx, "add-todos-form"));
+
+    chat.answer(json!({ "ok": false, "error": "no active session" }));
+    settle(o.cx);
+    let mut at = field;
+    for b in &buttons {
+        let next = tab_from(o.cx, &at).expect("a stop");
+        assert_eq!(&next, b, "the buttons are stops again");
+        at = next;
+    }
 }
 
 fn task(id: &str, status: &str, extra: Value) -> claudius_client::task_status::TaskInfo {

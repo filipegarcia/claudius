@@ -510,11 +510,12 @@ fn auto_compact_suffix_flow() {
             ),
         ],
     );
-    // :90-92: the filter again; the native editor keeps `"200k"` until reload
-    // (where the fresh page seeds `"200000"` from disk), while the draft holds
-    // 200_000.
+    // :90-92: the filter again; the read-back re-seeds the field from the
+    // file, `"200000"` (U21p13c: the save doesn't show its draft as the
+    // file, so the read-back differs from the last read and re-seeds), and
+    // the draft holds 200_000.
     search_for(&screen, cx, "autoCompactWindow", "autoCompactWindow");
-    assert_eq!(cx.field_value(ACW_TOP).as_deref(), Some("200k"));
+    assert_eq!(cx.field_value(ACW_TOP).as_deref(), Some("200000"));
     assert_eq!(user_draft(&screen, cx)["autoCompactWindow"], json!(200_000));
     // :96-98: a value that doesn't parse never reaches the draft, so the
     // form isn't dirty and Save stays disabled.

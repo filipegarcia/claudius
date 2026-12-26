@@ -1,0 +1,25 @@
+--- a/src/construct/list_item.rs
++++ b/src/construct/list_item.rs
+@@ -383,7 +383,21 @@
+ 
+         if event.name == Name::ListItem {
+             if event.kind == Kind::Enter {
+-                let end = skip::opt(&tokenizer.events, index, &[Name::ListItem]) - 1;
++                // Claudius I45a: the fix of wooorm/markdown-rs#267 (issue #299).
++                // Not `skip::opt`: it would also skip an adjacent next item.
++                let mut end = index;
++                let mut open = 0;
++                loop {
++                    if tokenizer.events[end].kind == Kind::Enter {
++                        open += 1;
++                    } else {
++                        open -= 1;
++                    }
++                    if open == 0 {
++                        break;
++                    }
++                    end += 1;
++                }
+                 let marker = skip::to(&tokenizer.events, index, &[Name::ListItemMarker]);
+                 // Guaranteed to be a valid ASCII byte.
+                 let marker = tokenizer.parse_state.bytes[tokenizer.events[marker].point.index];

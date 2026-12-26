@@ -235,6 +235,11 @@ struct PerCwd {
     probe_script: Mutex<VecDeque<(bool, bool)>>,
     probe_hold: AtomicBool,
     probes_held: Mutex<Vec<futures::channel::oneshot::Sender<()>>>,
+    /// While set, saves answer only on [`PerCwd::release_saves`] (U21p13c:
+    /// a save in flight). The outcome is decided when the save is sent: a
+    /// landing one merges its patch into the file then.
+    save_hold: AtomicBool,
+    saves_held: Mutex<Vec<futures::channel::oneshot::Sender<()>>>,
 }
 
 impl PerCwd {
@@ -281,6 +286,40 @@ impl PerCwd {
 
     fn patches(&self) -> Vec<(Scope, String, SettingsPatch)> {
         self.patches.lock().unwrap().clone()
+    }
+
+    /// What a save answers: the failure set, else the patch merged into
+    /// the file.
+    fn save_outcome(
+        &self,
+        scope: Scope,
+        cwd: &str,
+        patch: SettingsPatch,
+    ) -> Result<(), SaveFailure> {
+        if let Some(failure) = self.fail_with.lock().unwrap().clone() {
+            return Err(failure);
+        }
+        if self.fail.load(Ordering::SeqCst) {
+            return Err(SaveFailure::Route("disk full".to_owned()));
+        }
+        let mut files = self.files.lock().unwrap();
+        let key = (scope, cwd.to_owned());
+        let current = files.get(&key).cloned().unwrap_or_else(|| json!({}));
+        files.insert(key, Value::Object(apply_settings_patch(&current, &patch)));
+        self.patches
+            .lock()
+            .unwrap()
+            .push((scope, cwd.to_owned(), patch));
+        Ok(())
+    }
+
+    /// Lets the held saves answer, the newest first.
+    fn release_saves(&self) {
+        self.save_hold.store(false, Ordering::SeqCst);
+        let mut held = self.saves_held.lock().unwrap();
+        while let Some(tx) = held.pop() {
+            tx.send(()).ok();
+        }
     }
 }
 
@@ -343,21 +382,17 @@ impl SettingsData for PerCwd {
     }
 
     fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SaveFuture {
-        if let Some(failure) = self.fail_with.lock().unwrap().clone() {
-            return async move { Err(failure) }.boxed();
+        let outcome = self.save_outcome(scope, cwd, patch);
+        if self.save_hold.load(Ordering::SeqCst) {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            self.saves_held.lock().unwrap().push(tx);
+            return async move {
+                rx.await.ok();
+                outcome
+            }
+            .boxed();
         }
-        if self.fail.load(Ordering::SeqCst) {
-            return async { Err(SaveFailure::Route("disk full".to_owned())) }.boxed();
-        }
-        let mut files = self.files.lock().unwrap();
-        let key = (scope, cwd.to_owned());
-        let current = files.get(&key).cloned().unwrap_or_else(|| json!({}));
-        files.insert(key, Value::Object(apply_settings_patch(&current, &patch)));
-        self.patches
-            .lock()
-            .unwrap()
-            .push((scope, cwd.to_owned(), patch));
-        async { Ok(()) }.boxed()
+        async move { outcome }.boxed()
     }
 
     fn resolve_import(&self, _: &str, _: i64, _: Value) -> SettingsFuture<Value> {
@@ -502,7 +537,14 @@ fn an_unchanged_draft_sends_nothing() {
     assert!(ui.drawn("save-draft"));
     ui.click("save-draft");
     assert!(data.patches().is_empty());
-    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    // U21p13c: it counts as saved, so the draft is no longer an unsaved
+    // edit; it stays as edited, here the file again (page.tsx:171-174).
+    assert_eq!(
+        ui.read(|s| s.draft(Scope::User).cloned()),
+        Some(user_file())
+    );
+    assert!(!ui.read(|s| s.is_dirty(Scope::User)));
+    assert!(!ui.read(|s| s.can_save()));
     assert_eq!(ui.read(|s| s.notice().map(str::to_owned)), None);
 }
 
@@ -977,11 +1019,16 @@ fn the_save_error_strip_stays_until_a_save_lands() {
     ui.click("settings-refresh");
     assert_eq!(ui.notice().as_deref(), Some("disk full"));
 
-    // And a save with nothing to send: the draft is the file again.
+    // And a save with nothing to send (the draft is the file again): no
+    // longer an unsaved edit, the draft kept as edited (U21p13c).
     ui.pick_effort(1);
     ui.click("save-draft");
     assert!(data.patches().is_empty());
-    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert_eq!(
+        ui.read(|s| s.draft(Scope::User).cloned()),
+        Some(user_file())
+    );
+    assert!(!ui.read(|s| s.is_dirty(Scope::User)));
     assert_eq!(ui.notice().as_deref(), Some("disk full"));
     assert!(ui.drawn("settings-save-error"));
 
@@ -1141,6 +1188,238 @@ fn a_failed_raw_json_save_keeps_the_typed_text_and_the_forms_draft() {
     assert!(!ui.read(|s| s.can_save()));
 }
 
+// ---- U21p13c: a save in flight ----------------------------------------------
+
+impl Ui {
+    fn dirty(&mut self, scope: Scope) -> bool {
+        self.read(|s| s.is_dirty(scope))
+    }
+
+    fn saving(&mut self) -> bool {
+        self.read(|s| s.saving())
+    }
+
+    /// The rail's tile for `id` (the app selects that workspace and leaves
+    /// the page), then back to Settings.
+    fn switch_workspace(&mut self, id: &'static str) {
+        let shell = self.shell.clone();
+        self.cx.update(|_, cx| {
+            shell.update(cx, |s, cx| s.update_state(cx, |st| st.select_workspace(id)))
+        });
+        self.settle();
+        self.cx
+            .update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
+        self.settle();
+    }
+}
+
+/// U21p13c (a): the draft stays, still dirty, until the save lands
+/// (`onSave` clears `dirty` only once `settings.save` resolves `true`,
+/// page.tsx:171-174), and the file shows as read (`scopes` changes only on
+/// a read). A Refresh landing meanwhile re-seeds over the edit
+/// (`forceReseed`, page.tsx:134): the draft goes and `dirty` clears, so the
+/// save failing after it brings nothing back (`onSave` changes nothing on
+/// `false`): the edit is lost for good, as in the TS.
+#[test]
+fn a_refresh_during_a_save_drops_the_draft_for_good() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    *data.fail_with.lock().unwrap() = Some(SaveFailure::Status(500));
+    data.save_hold.store(true, Ordering::SeqCst);
+    ui.query("effortlevel");
+    ui.pick_effort(3);
+    let edited = json!({ "model": "opus", "effortLevel": "high", "theme": "dark" });
+    ui.click("save-draft");
+    assert!(ui.saving());
+    assert_eq!(
+        ui.read(|s| s.draft(Scope::User).cloned()),
+        Some(edited.clone())
+    );
+    assert!(ui.dirty(Scope::User));
+    assert!(!ui.read(|s| s.can_save()), "Save is off while saving");
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(user_file())
+    );
+
+    // The file changed by hand; the Refresh's read re-seeds over the edit.
+    let hand = json!({ "model": "haiku", "effortLevel": "low", "theme": "dark" });
+    data.write(Scope::User, W1_ROOT, hand.clone());
+    ui.click("settings-refresh");
+    assert!(ui.saving());
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert!(!ui.dirty(Scope::User));
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(hand.clone())
+    );
+
+    // The save fails: the strip, nothing read, and the edit stays gone.
+    let reads = data.reads().len();
+    data.release_saves();
+    ui.settle();
+    assert!(!ui.saving());
+    assert_eq!(
+        ui.notice().as_deref(),
+        Some("Not saved: couldn't update the user settings file (HTTP 500).")
+    );
+    assert_eq!(data.reads().len(), reads);
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert!(!ui.dirty(Scope::User));
+    assert!(!ui.read(|s| s.can_save()));
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(hand.clone())
+    );
+    assert_eq!(ui.read(|s| s.baseline(Scope::User).cloned()), Some(hand));
+}
+
+/// U21p13c (a, b): a workspace switch during a User-scope save. The
+/// switch's read isn't forced, so it leaves the dirty draft and its
+/// baseline alone (page.tsx:134) while the page takes the file it read.
+/// The user file is the same one from every workspace, so the save failing
+/// after the switch keeps the draft dirty for a retry (TS: `onSave` changes
+/// nothing on `false`), and the retry writes from the workspace showing.
+#[test]
+fn a_user_save_that_fails_after_a_workspace_switch_keeps_the_draft() {
+    let mut app = app();
+    // The user file as the switch's read finds it: edited by hand meanwhile.
+    let hand = json!({ "model": "haiku", "effortLevel": "low", "theme": "dark" });
+    let data = PerCwd::with(&[
+        (Scope::User, W1_ROOT, user_file()),
+        (Scope::User, W2_ROOT, hand.clone()),
+    ]);
+    let mut ui = open(&mut app, data.clone());
+    data.fail.store(true, Ordering::SeqCst);
+    data.save_hold.store(true, Ordering::SeqCst);
+    ui.query("effortlevel");
+    ui.pick_effort(3);
+    let edited = json!({ "model": "opus", "effortLevel": "high", "theme": "dark" });
+    ui.click("save-draft");
+
+    // (a) The switch's read lands under the save and re-seeds nothing.
+    ui.switch_workspace(W2);
+    assert_eq!(ui.read(|s| s.cwd().to_owned()), W2_ROOT);
+    assert!(data.reads().contains(&(Scope::User, W2_ROOT.to_owned())));
+    assert!(ui.saving());
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(hand.clone())
+    );
+    assert_eq!(
+        ui.read(|s| s.draft(Scope::User).cloned()),
+        Some(edited.clone())
+    );
+    assert!(ui.dirty(Scope::User));
+    assert_eq!(
+        ui.read(|s| s.baseline(Scope::User).cloned()),
+        Some(user_file())
+    );
+
+    // (b) The save fails: still dirty, and Save can be retried.
+    data.release_saves();
+    ui.settle();
+    assert_eq!(ui.notice().as_deref(), Some("disk full"));
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), Some(edited));
+    assert!(ui.dirty(Scope::User));
+    assert!(ui.read(|s| s.can_save()));
+
+    // The retry sends the edit against the baseline, from the workspace
+    // showing; the hand edit survives, and the read-back re-seeds.
+    data.fail.store(false, Ordering::SeqCst);
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::User,
+            W2_ROOT.to_owned(),
+            patch(json!({ "effortLevel": "high" }), &[])
+        )]
+    );
+    assert_eq!(ui.notice(), None);
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert!(!ui.dirty(Scope::User));
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(json!({ "model": "haiku", "effortLevel": "high", "theme": "dark" }))
+    );
+}
+
+/// U21p13c (c): a save with nothing to send (`save` returns `true` before
+/// any request, useSettings.ts:67) makes what it would have sent the
+/// baseline and clears `dirty` (page.tsx:171-174), and leaves the draft as
+/// edited: a blank model-picker row stays in it, though the save leaves it
+/// out (`dropBlankModelPickerRows(draft)`, page.tsx:165). Nothing is read.
+#[test]
+fn a_save_with_nothing_to_send_keeps_the_draft_as_edited() {
+    let mut app = app();
+    let mut file = user_file();
+    file["modelPicker"] = json!({ "options": [{ "model": "claude-opus-4-8" }] });
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, file.clone())]);
+    let mut ui = open(&mut app, data.clone());
+    let reads = data.reads().len();
+    let blank = json!({ "options": [{ "model": "claude-opus-4-8" }, { "model": "  " }] });
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.save_setting(Scope::User, "modelPicker", blank.clone(), cx)
+        })
+    });
+    ui.settle();
+    assert!(data.patches().is_empty());
+    assert_eq!(data.reads().len(), reads, "nothing is read");
+    assert_eq!(ui.draft_key(Scope::User, "modelPicker"), Some(blank));
+    assert!(!ui.dirty(Scope::User));
+    assert!(!ui.read(|s| s.can_save()));
+    assert_eq!(
+        ui.read(|s| s.baseline(Scope::User).cloned()),
+        Some(file.clone())
+    );
+    assert_eq!(ui.read(|s| s.saved(Scope::User).cloned()), Some(file));
+}
+
+/// U21p13c: a save that lands clears `dirty` whatever the draft holds by
+/// then (`setDirty(false)` once `save` resolves, page.tsx:173), so an edit
+/// made while it was in flight is no longer an unsaved edit, and the
+/// read-back, which differs from the last read, re-seeds over it
+/// (page.tsx:134). Mirrored as the TS does it.
+#[test]
+fn an_edit_made_while_a_save_is_in_flight_is_clean_once_it_lands() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    data.save_hold.store(true, Ordering::SeqCst);
+    ui.query("thinking & effort");
+    ui.pick_effort(3);
+    ui.click("save-draft");
+    ui.click("catalog-alwaysThinkingEnabled");
+    ui.click("catalog-alwaysThinkingEnabled-1");
+    assert_eq!(
+        ui.draft_key(Scope::User, "alwaysThinkingEnabled"),
+        Some(json!(true))
+    );
+    assert!(ui.dirty(Scope::User));
+    assert!(!ui.read(|s| s.can_save()), "Save is off while saving");
+
+    data.release_saves();
+    ui.settle();
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({ "effortLevel": "high" }), &[])
+        )]
+    );
+    assert!(!ui.dirty(Scope::User));
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(json!({ "model": "opus", "effortLevel": "high", "theme": "dark" }))
+    );
+}
+
 /// U21p13b: the scope bar names the active scope's file as the last good
 /// read reported it (`{active?.path ?? "—"}`, page.tsx:377-379): "—" until
 /// a read reports one, kept through a failed read; mono 10px muted text
@@ -1276,10 +1555,218 @@ fn a_read_for_a_workspace_the_page_left_is_dropped() {
     );
 }
 
+// ---- U21p13f: a scope-tab switch re-seeds -----------------------------------
+
+/// The Project file of the scope-switch tests.
+fn project_file() -> Value {
+    json!({ "outputStyle": "Explanatory" })
+}
+
+/// U21p13f: another scope tab re-seeds the page whatever it holds
+/// (`scopeChanged`, page.tsx:132-141): the edit on the tab left is gone
+/// with its `dirty`, its baseline is the file as read, and coming back
+/// shows the file, Save off. An edit on the tab shown goes the same way.
+/// The query stays.
+#[test]
+fn a_scope_switch_drops_the_unsaved_edit_of_the_tab_left() {
+    let mut app = app();
+    let data = PerCwd::with(&[
+        (Scope::User, W1_ROOT, user_file()),
+        (Scope::Project, W1_ROOT, project_file()),
+    ]);
+    let mut ui = open(&mut app, data.clone());
+    ui.query("effortlevel");
+    ui.pick_effort(3);
+    assert!(ui.dirty(Scope::User));
+    assert!(ui.read(|s| s.can_save()));
+
+    ui.click("scope-tab-project");
+    assert_eq!(ui.read(SettingsScreen::active_scope), Scope::Project);
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert!(!ui.dirty(Scope::User));
+    assert_eq!(
+        ui.read(|s| s.baseline(Scope::User).cloned()),
+        Some(user_file())
+    );
+    assert!(!ui.dirty(Scope::Project));
+    assert!(!ui.read(|s| s.can_save()), "Save is off on the tab shown");
+    assert_eq!(ui.read(|s| s.query().to_owned()), "effortlevel");
+
+    ui.pick_effort(2);
+    assert!(ui.dirty(Scope::Project));
+    ui.click("scope-tab-user");
+    assert_eq!(ui.read(|s| s.draft(Scope::Project).cloned()), None);
+    assert!(!ui.dirty(Scope::Project));
+    assert_eq!(
+        ui.read(|s| s.baseline(Scope::Project).cloned()),
+        Some(project_file())
+    );
+    // The form shows the user file as read, with nothing to save.
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert!(!ui.read(|s| s.can_save()));
+    assert!(data.patches().is_empty());
+}
+
+/// U21p13f: text typed in a field but not yet entered goes with the edit
+/// (the TS input writes the draft on each keystroke, so the re-seed drops
+/// it): coming back, the field holds the file's value again.
+#[test]
+fn a_scope_switch_drops_text_typed_but_not_entered() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.query("cleanupperiod");
+    ui.type_in("catalog-input-catalog:cleanupPeriodDays", "45");
+    ui.click("scope-tab-project");
+    ui.click("scope-tab-user");
+    ui.click("catalog-input-catalog:cleanupPeriodDays");
+    ui.enter();
+    assert_eq!(ui.draft_key(Scope::User, "cleanupPeriodDays"), None);
+}
+
+/// U21p13f: in Raw JSON mode the switch re-seeds the text
+/// (`setRawDraft(JSON.stringify(settings, null, 2))`, page.tsx:137) and
+/// clears the refusal under it (`setRawError(null)`, :138); the mode stays.
+#[test]
+fn a_scope_switch_reseeds_the_raw_json_text_and_clears_its_refusal() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.click("settings-mode-toggle");
+    let seeded = ui.raw_text(Scope::User);
+    ui.retype("settings-raw-textarea", "{ nope");
+    ui.click("save-draft");
+    assert!(ui.read(|s| s.raw_error(Scope::User).is_some()));
+    assert!(ui.drawn("settings-raw-error"));
+    assert!(ui.dirty(Scope::User));
+
+    ui.click("scope-tab-project");
+    assert!(ui.read(SettingsScreen::showing_raw));
+    assert!(!ui.drawn("settings-raw-error"));
+    assert_eq!(
+        ui.raw_text(Scope::Project),
+        "{\n  \"outputStyle\": \"Explanatory\"\n}"
+    );
+    ui.click("scope-tab-user");
+    assert!(ui.read(SettingsScreen::showing_raw));
+    assert_eq!(ui.raw_text(Scope::User), seeded);
+    assert_eq!(
+        ui.read(|s| s.raw_error(Scope::User).map(str::to_owned)),
+        None
+    );
+    assert!(!ui.drawn("settings-raw-error"));
+    assert!(!ui.dirty(Scope::User));
+    assert!(!ui.read(|s| s.can_save()));
+}
+
+/// U21p13f: the tab already showing changes nothing (`setScope` to the
+/// same scope keeps `activeKey`, page.tsx:131): the edit and the typed Raw
+/// JSON stay, and Save with them.
+#[test]
+fn clicking_the_tab_showing_keeps_the_edit() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.query("effortlevel");
+    ui.pick_effort(3);
+    ui.click("scope-tab-user");
+    assert!(ui.dirty(Scope::User));
+    assert_eq!(
+        ui.draft_key(Scope::User, "effortLevel"),
+        Some(json!("high"))
+    );
+    assert!(ui.read(|s| s.can_save()));
+
+    ui.click("settings-mode-toggle");
+    ui.retype("settings-raw-textarea", "{}");
+    ui.click("scope-tab-user");
+    assert_eq!(ui.raw_text(Scope::User), "{}");
+    assert!(ui.dirty(Scope::User));
+}
+
+/// U21p13f: what isn't the scope's draft stays through a switch: the
+/// save-error strip (`useSettings`' `saveError`) and the Environment add
+/// row's KEY and value (`EnvEditor`'s own state: it isn't keyed by scope,
+/// page.tsx:864), which "Add" then puts in the tab shown.
+#[test]
+fn a_scope_switch_keeps_the_strip_and_the_env_add_row() {
+    let mut app = app();
+    let data = PerCwd::with(&[
+        (Scope::User, W1_ROOT, user_file()),
+        (Scope::Project, W1_ROOT, project_file()),
+    ]);
+    let mut ui = open(&mut app, data.clone());
+    data.fail.store(true, Ordering::SeqCst);
+    ui.query("effortlevel");
+    ui.pick_effort(3);
+    ui.click("save-draft");
+    assert_eq!(ui.notice().as_deref(), Some("disk full"));
+    ui.query("environment");
+    ui.type_in("env-new-key", "FOO");
+    ui.type_in("env-new-value", "bar");
+
+    ui.click("scope-tab-project");
+    assert_eq!(ui.notice().as_deref(), Some("disk full"));
+    assert!(ui.drawn("settings-save-error"));
+    ui.click("env-add");
+    assert_eq!(
+        ui.read(|s| s.draft(Scope::Project).cloned()),
+        Some(json!({ "outputStyle": "Explanatory", "env": { "FOO": "bar" } }))
+    );
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+}
+
+/// U21p13f: a save still in flight when the tab changes lands on the scope
+/// it saved, and Save reads "Saving…" on the tab shown meanwhile (the
+/// page's one `saving`). Not mirrored: the TS's `onSave` sets the page's
+/// one `baseline` and `dirty` after its `await` (page.tsx:171-174), by then
+/// the other tab's, so an edit made there meanwhile reads as saved and its
+/// next save diffs against the first tab's file.
+#[test]
+fn a_save_landing_after_a_switch_leaves_the_tab_shown_alone() {
+    let mut app = app();
+    let data = PerCwd::with(&[
+        (Scope::User, W1_ROOT, user_file()),
+        (Scope::Project, W1_ROOT, project_file()),
+    ]);
+    let mut ui = open(&mut app, data.clone());
+    data.save_hold.store(true, Ordering::SeqCst);
+    ui.query("effortlevel");
+    ui.pick_effort(3);
+    ui.click("save-draft");
+    ui.click("scope-tab-project");
+    assert!(ui.saving());
+    ui.pick_effort(2);
+    assert!(!ui.read(|s| s.can_save()), "Save is off while saving");
+
+    data.release_saves();
+    ui.settle();
+    assert!(!ui.saving());
+    assert!(ui.dirty(Scope::Project));
+    assert_eq!(
+        ui.read(|s| s.baseline(Scope::Project).cloned()),
+        Some(project_file())
+    );
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches(),
+        vec![
+            (
+                Scope::User,
+                W1_ROOT.to_owned(),
+                patch(json!({ "effortLevel": "high" }), &[])
+            ),
+            (
+                Scope::Project,
+                W1_ROOT.to_owned(),
+                patch(json!({ "effortLevel": "medium" }), &[])
+            ),
+        ]
+    );
+}
+
 // ---- following the active workspace -----------------------------------------
 
 #[test]
 fn project_and_local_follow_the_active_workspace() {
+    const W1: &str = "wks_3f2a9c81d0e4";
     let mut app = app();
     let data = PerCwd::with(&[
         (Scope::User, W1_ROOT, json!({ "model": "opus" })),
@@ -1300,24 +1787,14 @@ fn project_and_local_follow_the_active_workspace() {
         Some(json!({ "effortLevel": "low" }))
     );
 
-    // An unsaved edit in each of the user and project scopes.
+    // An unsaved user edit stays through the switch: the user file is the
+    // same one from every workspace.
     ui.query("effortlevel");
-    ui.click("catalog-effortLevel");
-    ui.click("catalog-effortLevel-2");
-    ui.show(Scope::Project);
-    ui.click("catalog-effortLevel");
-    ui.click("catalog-effortLevel-3");
-    assert!(ui.read(|s| s.draft(Scope::Project).is_some()));
-
-    let shell = ui.shell.clone();
-    ui.cx
-        .update(|_, cx| shell.update(cx, |s, cx| s.update_state(cx, |st| st.select_workspace(W2))));
-    ui.settle();
+    ui.pick_effort(2);
+    ui.switch_workspace(W2);
     assert_eq!(ui.read(|s| s.cwd().to_owned()), W2_ROOT);
     assert!(data.reads().contains(&(Scope::Project, W2_ROOT.to_owned())));
     assert!(data.reads().contains(&(Scope::Local, W2_ROOT.to_owned())));
-    // The other workspace's project edit is gone; the user one stays.
-    assert_eq!(ui.read(|s| s.draft(Scope::Project).cloned()), None);
     assert_eq!(
         ui.read(|s| s.baseline(Scope::Project).cloned()),
         Some(json!({ "effortLevel": "max" }))
@@ -1327,20 +1804,29 @@ fn project_and_local_follow_the_active_workspace() {
         Some(json!({ "model": "opus", "effortLevel": "medium" }))
     );
 
-    // A project save now lands in the new workspace's file.
-    ui.cx
-        .update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
-    ui.settle();
+    // U21p13f: the Project tab drops it (page.tsx:132-141). An unsaved
+    // project edit is the other workspace's once it switches: it's gone.
     ui.show(Scope::Project);
-    ui.click("catalog-effortLevel");
-    ui.click("catalog-effortLevel-1");
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    ui.pick_effort(3);
+    assert!(ui.read(|s| s.draft(Scope::Project).is_some()));
+    ui.switch_workspace(W1);
+    assert_eq!(ui.read(|s| s.cwd().to_owned()), W1_ROOT);
+    assert_eq!(ui.read(|s| s.draft(Scope::Project).cloned()), None);
+    assert_eq!(
+        ui.read(|s| s.baseline(Scope::Project).cloned()),
+        Some(json!({ "effortLevel": "low" }))
+    );
+
+    // A project save now lands in the new workspace's file.
+    ui.pick_effort(2);
     ui.click("save-draft");
     assert_eq!(
         data.patches(),
         vec![(
             Scope::Project,
-            W2_ROOT.to_owned(),
-            patch(json!({ "effortLevel": "low" }), &[])
+            W1_ROOT.to_owned(),
+            patch(json!({ "effortLevel": "medium" }), &[])
         )]
     );
 }
@@ -2391,4 +2877,275 @@ fn other_json_textarea_corner_drags_its_height() {
 
     // Dragging the corner does not dirty the draft.
     assert!(!ui.read(|s| s.is_dirty(Scope::User)));
+}
+
+// ---- U21p13d: the scope tabs' text ------------------------------------------
+
+/// U21p13d: the scope tabs as gpui's headless Metal renderer draws them
+/// (no window on screen; skipped without Metal). An inactive tab's label
+/// is `text-[var(--muted)]` and turns `hover:text-[var(--foreground)]`
+/// (page.tsx:368-370), on the tab's own `bg-[var(--panel)]` either way;
+/// the active tab's is the page's foreground, hovered or not.
+mod scope_tab_pixels {
+    use super::*;
+    use claudius_gpui_theme::icons::IconAssets;
+    use claudius_theme::{Rgba, Theme as Tokens};
+    use gpui::{
+        AnyWindowHandle, Bounds, HeadlessAppContext, MouseMoveEvent, Pixels, PlatformInput, Point,
+        WindowBounds,
+    };
+    use gpui_apple::metal_renderer::MetalHeadlessRenderer;
+
+    const SIZE: (f32, f32) = (1440., 900.);
+
+    fn rgb(c: Rgba) -> [u8; 3] {
+        let u = |v: f32| (v * 255.).round() as u8;
+        [u(c.r), u(c.g), u(c.b)]
+    }
+
+    /// The largest channel gap between two colours.
+    fn off(a: [u8; 3], b: [u8; 3]) -> u8 {
+        a.iter().zip(b).map(|(x, y)| x.abs_diff(y)).max().unwrap()
+    }
+
+    /// A tab as drawn: its surface (just inside its border) and the device
+    /// pixels of its padding box, row by row.
+    struct Tab {
+        surface: [u8; 3],
+        pixels: Vec<[u8; 3]>,
+    }
+
+    impl Tab {
+        /// The label's most covered pixel: the farthest from the surface.
+        fn strongest(&self) -> [u8; 3] {
+            self.pixels
+                .iter()
+                .copied()
+                .max_by_key(|p| off(*p, self.surface))
+                .unwrap_or(self.surface)
+        }
+
+        /// How far that pixel is from the surface.
+        fn ink(&self) -> u8 {
+            off(self.strongest(), self.surface)
+        }
+    }
+
+    struct Stage {
+        cx: HeadlessAppContext,
+        handle: AnyWindowHandle,
+    }
+
+    impl Stage {
+        fn open() -> Option<Stage> {
+            if let Err(e) = MetalHeadlessRenderer::new() {
+                eprintln!("no Metal renderer ({e}): skipped");
+                return None;
+            }
+            let mut cx = HeadlessAppContext::with_platform(
+                Arc::new(AppleTextSystem::new()),
+                Arc::new(IconAssets),
+                || Ok(Some(Box::new(MetalHeadlessRenderer::new()?))),
+            );
+            cx.update(|cx| {
+                claudius_app::init(ThemeName::Dark, cx);
+                cx.set_reduce_motion(true);
+            });
+            probe::enable();
+            let shell_data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+            let (handle, shell): (AnyWindowHandle, Entity<Shell>) = cx
+                .update(|cx| {
+                    gpui_kit::open_window(
+                        WindowOptions {
+                            window_bounds: Some(WindowBounds::Windowed(Bounds {
+                                origin: Default::default(),
+                                size: size(px(SIZE.0), px(SIZE.1)),
+                            })),
+                            focus: false,
+                            show: false,
+                            ..Default::default()
+                        },
+                        cx,
+                        |window, cx| {
+                            cx.new(|cx| {
+                                Shell::with_store(
+                                    shell_data,
+                                    Appearance::Fixed(ThemeName::Dark),
+                                    LocalStore::in_memory(),
+                                    window,
+                                    cx,
+                                )
+                            })
+                        },
+                    )
+                })
+                .expect("the window");
+            let mut stage = Stage { cx, handle };
+            stage.draw();
+            let data: Arc<dyn SettingsData> = fixture(user_file());
+            stage.cx.update(|cx| {
+                shell.update(cx, |s, cx| {
+                    s.set_settings_data(data, "/launch/dir".into(), cx);
+                })
+            });
+            stage.draw();
+            stage
+                .cx
+                .update(|cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
+            stage.draw();
+            Some(stage)
+        }
+
+        fn draw(&mut self) {
+            for _ in 0..4 {
+                self.cx.run_until_parked();
+                self.cx
+                    .update_window(self.handle, |_, window, cx| {
+                        window.refresh();
+                        window.draw(cx).clear(cx);
+                    })
+                    .expect("the window");
+            }
+            self.cx.run_until_parked();
+        }
+
+        fn pointer(&mut self, position: Point<Pixels>) {
+            self.cx
+                .update_window(self.handle, |_, window, cx| {
+                    window.dispatch_event(
+                        PlatformInput::MouseMove(MouseMoveEvent {
+                            position,
+                            pressed_button: None,
+                            modifiers: Modifiers::none(),
+                        }),
+                        cx,
+                    );
+                })
+                .expect("the window");
+            self.draw();
+        }
+
+        /// The scope tab named `label`: the bar's button of that name.
+        fn bounds(&mut self, label: &str) -> Bounds<Pixels> {
+            self.cx
+                .update_window(self.handle, |_, window, _| {
+                    probe::all(window).into_iter().find(|s| {
+                        s.path.last().is_some_and(|id| id.starts_with("scope-tab"))
+                            && s.name() == Some(label)
+                    })
+                })
+                .expect("the window")
+                .and_then(|s| s.bounds)
+                .unwrap_or_else(|| panic!("the {label} tab isn't drawn"))
+        }
+
+        /// The tab named `label` as drawn now.
+        fn tab(&mut self, label: &str) -> Tab {
+            let b = self.bounds(label);
+            let image = self
+                .cx
+                .capture_screenshot(self.handle)
+                .expect("a screenshot");
+            let scale = image.width() as f32 / SIZE.0;
+            let dev = |v: f32| (v * scale).round() as u32;
+            let at = |x: u32, y: u32| {
+                let p = image.get_pixel(x, y);
+                [p[0], p[1], p[2]]
+            };
+            let (left, top) = (f32::from(b.left()), f32::from(b.top()));
+            let (right, bottom) = (f32::from(b.right()), f32::from(b.bottom()));
+            let surface = at(dev(left + 3.), dev(top + 3.));
+            let mut pixels = Vec::new();
+            for y in dev(top + 2.)..dev(bottom - 2.) {
+                for x in dev(left + 2.)..dev(right - 2.) {
+                    pixels.push(at(x, y));
+                }
+            }
+            Tab { surface, pixels }
+        }
+    }
+
+    #[test]
+    fn an_inactive_scope_tab_is_muted_until_hovered() {
+        let Some(mut stage) = Stage::open() else {
+            return;
+        };
+        let p = Tokens::of(ThemeName::Dark).palette;
+        let (panel, muted, fg) = (rgb(p.panel), rgb(p.muted), rgb(p.foreground));
+        // The most a label can be from the panel in each colour.
+        let (muted_ink, fg_ink) = (off(muted, panel), off(fg, panel));
+        let away = point(px(SIZE.0 - 40.), px(SIZE.1 - 40.));
+        stage.pointer(away);
+
+        // At rest: Project's label is muted, on the panel.
+        let rest = stage.tab("Project");
+        assert!(
+            off(rest.surface, panel) <= 1,
+            "the tab is bg-[var(--panel)]: {:?}",
+            rest.surface
+        );
+        assert!(
+            rest.ink() > muted_ink / 2,
+            "the label is drawn: {}",
+            rest.ink()
+        );
+        assert!(
+            rest.ink() <= muted_ink + 2,
+            "no pixel past muted ({muted_ink}): {}",
+            rest.ink()
+        );
+
+        // Hovered: the same label in the foreground, on the same panel.
+        // (Glyph edges blend with gamma and contrast, so only the fully
+        // covered pixels are the label's colour itself.)
+        let b = stage.bounds("Project");
+        stage.pointer(b.center());
+        let hovered = stage.tab("Project");
+        assert!(off(hovered.surface, panel) <= 1, "no hover background");
+        assert!(
+            hovered.ink() > muted_ink + 8,
+            "past muted ({muted_ink}), toward the foreground ({fg_ink}): {}",
+            hovered.ink()
+        );
+        assert!(
+            off(rest.strongest(), muted) <= 2,
+            "the label's core is muted: {:?} vs {muted:?}",
+            rest.strongest()
+        );
+        assert!(
+            off(hovered.strongest(), fg) <= 2,
+            "the hovered label's core is the foreground: {:?} vs {fg:?}",
+            hovered.strongest()
+        );
+
+        // The pointer leaves: muted again.
+        stage.pointer(away);
+        let again = stage.tab("Project");
+        assert_eq!(again.ink(), rest.ink(), "muted again");
+
+        // The active tab (User) is the foreground, and its hover changes
+        // nothing.
+        let user = stage.tab("User");
+        assert!(
+            off(user.surface, rgb(p.panel_2)) <= 1,
+            "the active tab is bg-[var(--panel-2)]: {:?}",
+            user.surface
+        );
+        assert!(
+            off(user.strongest(), fg) <= 2,
+            "the active label is the foreground: {:?}",
+            user.strongest()
+        );
+        let b = stage.bounds("User");
+        stage.pointer(b.center());
+        let user_hovered = stage.tab("User");
+        let moved = user
+            .pixels
+            .iter()
+            .zip(&user_hovered.pixels)
+            .map(|(a, b)| off(*a, *b))
+            .max()
+            .unwrap_or(0);
+        assert!(moved <= 1, "the active tab doesn't hover: {moved} off");
+    }
 }

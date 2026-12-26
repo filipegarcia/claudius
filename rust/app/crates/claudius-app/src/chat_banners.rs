@@ -1529,9 +1529,9 @@ pub(crate) fn context_banner_el(this: &Shell, cx: &Context<Shell>) -> Option<Any
         line.push_str(&tail);
     }
     let disabled = b.disabled;
+    let status = this.status_view();
     let button = div()
         .id("context-warning-compact")
-        .pressable(A11yRole::Button, b.button, this.theme())
         .debug_selector(move || {
             if disabled {
                 "context-warning-compact-disabled".into()
@@ -1567,20 +1567,25 @@ pub(crate) fn context_banner_el(this: &Shell, cx: &Context<Shell>) -> Option<Any
                 d.opacity(0.5)
             } else {
                 let hover = current(0.2);
-                // `onCompact={startCompaction}`: the status line's latch
-                // and the page's `/compact`, as the header's button. Not a
-                // shell listener: the send comes back through the shell.
-                let status = this.status_view();
-                d.cursor_pointer()
-                    .hover(move |d| d.bg(hover))
-                    .on_click(move |_, window, cx| {
-                        if let Some(v) = &status {
-                            v.update(cx, |v, cx| v.start_compaction(window, cx));
-                        }
-                    })
+                d.cursor_pointer().hover(move |d| d.bg(hover))
             }
         })
-        .a11y_disabled(disabled);
+        // `disabled={compacting || blocked}` (ContextWarningBanner.tsx:156):
+        // out of the Tab order while disabled. `onCompact={startCompaction}`:
+        // the status line's latch and the page's `/compact`, as the header's
+        // button. Not a shell listener: the send comes back through the
+        // shell.
+        .clickable_or_disabled(
+            disabled,
+            A11yRole::Button,
+            b.button,
+            this.theme(),
+            move |_, window, cx| {
+                if let Some(v) = &status {
+                    v.update(cx, |v, cx| v.start_compaction(window, cx));
+                }
+            },
+        );
     let bar = b.marquee.clone().map(|m| {
         div()
             .debug_selector(|| "context-warning-progress".into())

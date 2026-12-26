@@ -17,7 +17,10 @@ use claudius_status::picker::{self, ModelList};
 use claudius_status::view::Popup;
 use claudius_status::{FixtureStatus, StatusHost, StatusLineView, StatusTarget};
 use claudius_status::{compact, more};
-use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui::{
+    Entity, FocusHandle, Modifiers, MouseButton, TestAppContext, TestDispatcher, VisualTestContext,
+    px, size,
+};
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
 
@@ -599,6 +602,82 @@ fn compact_is_disabled_until_ready_and_while_a_turn_runs() {
     turn(&chat, "idle");
     settle(cx);
     assert!(drawn(cx, "status-line-compact"));
+}
+
+/// The focus a middle-button press on `selector` leaves: GPUI focuses a
+/// focusable element on any button's press and only a left press clicks,
+/// so this names a pressable's own focus handle without running it.
+fn press_focus(cx: &mut VisualTestContext, selector: &'static str) -> Option<FocusHandle> {
+    let b = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_mouse_down(b.center(), MouseButton::Middle, Modifiers::none());
+    cx.simulate_mouse_up(b.center(), MouseButton::Middle, Modifiers::none());
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
+fn back_tab_from(cx: &mut VisualTestContext, from: &FocusHandle) -> Option<FocusHandle> {
+    cx.update(|window, cx| {
+        window.focus(from, cx);
+        window.focus_prev(cx);
+    });
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+#[gpui::test]
+fn a_disabled_compact_leaves_the_tab_order_until_enabled() {
+    // `<button disabled={!ready || pending === true}>` (StatusLine.tsx:625)
+    // is no Tab stop (T07b2d6): Shift-Tab from Clear, right after it,
+    // passes it by while a turn runs and stops on it again once idle.
+    let mut app = app();
+    let chat = FixtureStatus::new("s1");
+    let (view, cx) = open(&mut app, &chat, 1200.);
+    let n = on_compact(&view, cx);
+    view.update(cx, |v, cx| v.set_on_clear(|_, _| {}, cx));
+    settle(cx);
+    let compact = press_focus(cx, "status-line-compact").expect("Compact is focusable");
+    let clear = press_focus(cx, "status-line-clear").expect("Clear is focusable");
+    assert_ne!(compact, clear);
+    assert_eq!(back_tab_from(cx, &clear), Some(compact.clone()));
+
+    turn(&chat, "running");
+    settle(cx);
+    assert!(drawn(cx, "status-line-compact-disabled"));
+    let before = back_tab_from(cx, &clear);
+    assert!(
+        before.is_some() && before != Some(compact.clone()),
+        "Shift-Tab skips the disabled Compact"
+    );
+    cx.update(|window, cx| window.focus_next(cx));
+    settle(cx);
+    assert_eq!(
+        cx.update(|window, cx| window.focused(cx)),
+        Some(clear.clone()),
+        "and Tab from before it lands on Clear"
+    );
+    // A focus it holds (here a press's) keeps its place: Tab goes on to
+    // Clear, as from Chromium's starting point; Enter does nothing.
+    assert_eq!(
+        press_focus(cx, "status-line-compact-disabled"),
+        Some(compact.clone())
+    );
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert_eq!(n.get(), 0);
+    cx.update(|window, cx| window.focus_next(cx));
+    settle(cx);
+    assert_eq!(
+        cx.update(|window, cx| window.focused(cx)),
+        Some(clear.clone())
+    );
+
+    turn(&chat, "idle");
+    settle(cx);
+    assert!(drawn(cx, "status-line-compact"));
+    assert_eq!(back_tab_from(cx, &clear), Some(compact));
 }
 
 #[gpui::test]

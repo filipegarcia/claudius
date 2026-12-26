@@ -632,29 +632,45 @@ mod screen {
         assert_eq!(bubble, px(8. + 8. + 14. + 8. + 2.));
     }
 
-    /// I45: a reply markdown-rs panics on (a step opening a fence, then a
-    /// bullet line) doesn't take the page down: gpui-base shows it as it is
-    /// and the note `MarkdownErrorBoundary` puts under it follows.
+    /// The page's data: a prompt, then a reply `text`.
+    fn reply_data(text: &str) -> Arc<FixtureSessionsData> {
+        data_with(json!({"messages": [
+            {"type": "user", "uuid": "u-0", "message": {"role": "user", "content": "Steps?"}},
+            {"type": "assistant", "uuid": "a-0", "message": {"role": "assistant",
+             "content": [{"type": "text", "text": text}]}},
+        ]}))
+    }
+
+    /// I45: a reply markdown-rs panics on (with PR #267, I45a: a link
+    /// definition before an empty item and a setext underline that doesn't
+    /// take) doesn't take the page down: gpui-base shows it as it is and the
+    /// note `MarkdownErrorBoundary` puts under it follows.
     #[test]
     fn a_reply_the_parser_panics_on_shows_as_it_is_with_the_note() {
         let mut app = app(ThemeName::Dark);
-        let data = data_with(json!({"messages": [
-            {"type": "user", "uuid": "u-0", "message": {"role": "user", "content": "Steps?"}},
-            {"type": "assistant", "uuid": "a-0", "message": {"role": "assistant",
-             "content": [{"type": "text", "text": "1. Apply this:\n\n   ```diff\n- a\n+ b\n   ```"}]}},
-        ]}));
-        let mut ui = open(&mut app, ThemeName::Dark, data);
+        let mut ui = open(&mut app, ThemeName::Dark, reply_data("[a]: b\n- \na\n="));
         assert!(ui.drawn("markdown-plain-fallback"));
         let state = ui.state("t:1:0").expect("the reply's state");
         assert!(ui.cx.read(|cx| state.read(cx).parse_failed()));
         let (rendered, _) = ui.rendered("t:1:0");
-        assert!(
-            rendered.starts_with("1. Apply this:\n\n   ```diff\n- a"),
-            "{rendered:?}"
-        );
+        assert!(rendered.starts_with("[a]: b\n- \na\n="), "{rendered:?}");
         // The prompt before it formats.
         let prompt = ui.state("u:0").expect("the prompt's state");
         assert!(!ui.cx.read(|cx| prompt.read(cx).parse_failed()));
+    }
+
+    /// I45a: a step opening a fence, then a bullet line (markdown-rs 1.0.0
+    /// panicked on it; PR #267 parses it) formats, with no note.
+    #[test]
+    fn a_reply_1_0_0_panicked_on_formats() {
+        let mut app = app(ThemeName::Dark);
+        let text = "1. Apply this:\n\n   ```diff\n- a\n+ b\n   ```";
+        let mut ui = open(&mut app, ThemeName::Dark, reply_data(text));
+        assert!(!ui.drawn("markdown-plain-fallback"));
+        let state = ui.state("t:1:0").expect("the reply's state");
+        assert!(!ui.cx.read(|cx| state.read(cx).parse_failed()));
+        let (rendered, _) = ui.rendered("t:1:0");
+        assert!(!rendered.contains("```"), "{rendered:?}");
     }
 
     /// `TranscriptViewer.tsx:206-227`: thinking and a tool call are closed
