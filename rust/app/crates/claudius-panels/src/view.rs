@@ -508,6 +508,11 @@ impl RailPanel {
     /// A key in row `i` (`onKey`).
     pub fn row_key(&mut self, i: usize, key: FormKey, window: &mut Window, cx: &mut Context<Self>) {
         let Some(add) = self.add.as_mut() else { return };
+        // A disabled `<input>` takes no keys (AddTodosForm.tsx:115): while
+        // the prompt is on its way Enter, Escape and Backspace do nothing.
+        if add.form.submitting {
+            return;
+        }
         if key == FormKey::Backspace && add.form.rows.len() > 1 && i < add.inputs.len() {
             // The input goes with its row.
             if add.form.rows.get(i).is_some_and(String::is_empty) {
@@ -2177,7 +2182,15 @@ fn add_form(
                                 }
                             },
                         ))
-                        .child(Input::new(input).h(px(24.)).text_size(px(11.))),
+                        // `disabled={submitting}` (AddTodosForm.tsx:115): the
+                        // Input sets its state's flag on every draw, so the
+                        // `set_disabled` in `submit_add` alone didn't hold.
+                        .child(
+                            Input::new(input)
+                                .h(px(24.))
+                                .text_size(px(11.))
+                                .disabled(submitting),
+                        ),
                 )
                 .when(many, |d| {
                     d.child(

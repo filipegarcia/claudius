@@ -872,3 +872,100 @@ fn palette_active_and_hover_fills_follow_the_panel_corners() {
         ui.settle();
     }
 }
+
+// ---- T07b2d6a: a disabled row keeps its place ------------------------------------
+
+/// The output-style rows are `disabled={busy != null}`
+/// (OutputStyleOverlay.tsx:79): out of the Tab order while a pick is out,
+/// stops again once it settles (T07b2d6a). Enter on a row sends the pick
+/// and disables every row under the focus: Chromium blurs it and Tab goes
+/// on after it; natively it keeps its place, so the frame's Tab still
+/// works and, past the other disabled rows, comes round to Close.
+#[test]
+fn a_disabled_output_style_row_leaves_the_tab_order_and_keeps_its_place() {
+    use claudius_overlays::OutputStyleOverlayView;
+    use claudius_overlays::data::{FAILED_TO_FETCH, OverlayData};
+
+    let app = app();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+        claudius_overlays::bind(cx);
+    });
+    probe::enable();
+    let fx = Arc::new(FixtureOverlayData::demo());
+    let data: Arc<dyn OverlayData> = fx.clone();
+    let (handle, view) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| OutputStyleOverlayView::new("s1", data, ThemeName::Dark, window, cx))
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, &app);
+    cx.simulate_resize(size(px(1000.), px(800.)));
+    let cx = &mut cx;
+    settle(cx);
+    let focused = |cx: &mut VisualTestContext| cx.update(|window, cx| window.focused(cx));
+    let press_focus = |cx: &mut VisualTestContext, id: &'static str| {
+        let b = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("{id} is drawn"));
+        cx.simulate_mouse_down(b.center(), gpui::MouseButton::Middle, Modifiers::none());
+        cx.simulate_mouse_up(b.center(), gpui::MouseButton::Middle, Modifiers::none());
+        settle(cx);
+        cx.update(|window, cx| window.focused(cx))
+    };
+    let back_tab_from = |cx: &mut VisualTestContext, from: &FocusHandle| {
+        cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_prev(cx);
+        });
+        settle(cx);
+        cx.update(|window, cx| window.focused(cx))
+    };
+    let busy =
+        |cx: &mut VisualTestContext| cx.read(|cx| view.read(cx).model().busy().map(str::to_owned));
+    let row = press_focus(cx, "output-style-row-default").expect("a row is focusable");
+    let next = press_focus(cx, "output-style-row-explanatory").expect("a row is focusable");
+    let close = press_focus(cx, "output-style-overlay-frame-close").expect("Close is focusable");
+    assert_ne!(row, next);
+    assert_eq!(back_tab_from(cx, &next), Some(row.clone()));
+
+    // Enter on it: the pick is out (held), every row is disabled.
+    fx.hold(true);
+    fx.set_style_answer(Some(Err(FAILED_TO_FETCH.into())));
+    cx.update(|window, cx| window.focus(&row, cx));
+    settle(cx);
+    let keystroke = Keystroke::parse("enter").unwrap();
+    cx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke });
+    settle(cx);
+    assert_eq!(busy(cx).as_deref(), Some("default"));
+    let n = found(cx, "output-style-row-default");
+    assert_eq!(n.role(), Some(Role::Button));
+    assert!(n.disabled() && !n.focusable() && !n.clickable());
+    assert_eq!(focused(cx), Some(row.clone()), "its place kept");
+    cx.simulate_keystrokes("tab");
+    settle(cx);
+    assert_eq!(
+        focused(cx),
+        Some(close.clone()),
+        "Tab goes on past the disabled rows"
+    );
+    let before = back_tab_from(cx, &next);
+    assert!(
+        before.is_some() && before != Some(row.clone()),
+        "Shift-Tab passes it by"
+    );
+
+    // The pick fails: the rows are stops again, with their handles.
+    assert_eq!(fx.release(), 1);
+    settle(cx);
+    assert_eq!(busy(cx), None);
+    assert_eq!(back_tab_from(cx, &next), Some(row));
+}

@@ -1018,16 +1018,6 @@ impl CostScreen {
                     )
                     .child(
                         outline_button("cost-refresh-prices", c)
-                            // page.tsx:238-247: named by its text, described
-                            // by its `title`; `disabled` (no tab stop) while
-                            // the fetch runs.
-                            .map(|d| {
-                                if busy {
-                                    d.role(Role::Button).aria_label("Fetching\u{2026}")
-                                } else {
-                                    d.pressable(Role::Button, "Refresh prices", c.accent)
-                                }
-                            })
                             .aria_description("Fetch the latest model list prices from LiteLLM")
                             .text_color(fg)
                             .tooltip(tooltip("Fetch the latest model list prices from LiteLLM".into()))
@@ -1041,10 +1031,18 @@ impl CostScreen {
                                 icon("RefreshCw", 12., fg)
                             })
                             .child(if busy { "Fetching\u{2026}" } else { "Refresh prices" })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.act(CostPage::refresh_prices, cx);
-                            }))
-                            .a11y_disabled(busy),
+                            // page.tsx:238-247: named by its text, described
+                            // by its `title`; `disabled` (no tab stop) while
+                            // the fetch runs.
+                            .clickable_or_disabled(
+                                busy,
+                                Role::Button,
+                                if busy { "Fetching\u{2026}" } else { "Refresh prices" },
+                                c.accent,
+                                cx.listener(|this, _, _, cx| {
+                                    this.act(CostPage::refresh_prices, cx);
+                                }),
+                            ),
                     )
                     .when_some(p.price_msg.clone(), |d, m| {
                         d.child(tagged("cost-price-msg").child(m))
@@ -1151,16 +1149,6 @@ impl CostScreen {
                 })
                 .child(
                     hit("limits-save")
-                        // LimitsPanel.tsx:157-163: named by its text;
-                        // `disabled` (no tab stop) while saving or loading.
-                        .map(|d| {
-                            let name = if l.saving { "Saving\u{2026}" } else { "Save" };
-                            if blocked {
-                                d.role(Role::Button).aria_label(name)
-                            } else {
-                                d.pressable(Role::Button, name, c.foreground)
-                            }
-                        })
                         .flex()
                         .items_center()
                         .gap(px(4.))
@@ -1174,8 +1162,15 @@ impl CostScreen {
                         .when(!blocked, |d| d.cursor_pointer().hover(|s| s.opacity(0.9)))
                         .child(icon("Save", 12., h(step("white"))))
                         .child(if l.saving { "Saving\u{2026}" } else { "Save" })
-                        .on_click(cx.listener(|this, _, _, cx| this.act(CostPage::save_limits, cx)))
-                        .a11y_disabled(blocked),
+                        // LimitsPanel.tsx:157-163: named by its text;
+                        // `disabled` (no tab stop) while saving or loading.
+                        .clickable_or_disabled(
+                            blocked,
+                            Role::Button,
+                            if l.saving { "Saving\u{2026}" } else { "Save" },
+                            c.foreground,
+                            cx.listener(|this, _, _, cx| this.act(CostPage::save_limits, cx)),
+                        ),
                 ),
         );
         let audit = l.audit_rows();
@@ -1710,52 +1705,48 @@ fn session_table(
                             .gap(px(4.))
                             .child(
                                 outline_button("cost-page-prev", c)
+                                    .when(first, |d| d.opacity(0.4).cursor_default())
+                                    .child("Prev")
                                     // SessionCostTable.tsx:147-153: named
                                     // by its text; `disabled` on the
                                     // first page.
-                                    .map(|d| {
-                                        if first {
-                                            d.role(Role::Button).aria_label("Prev")
-                                        } else {
-                                            d.pressable(Role::Button, "Prev", c.accent)
-                                        }
-                                    })
-                                    .when(first, |d| d.opacity(0.4).cursor_default())
-                                    .child("Prev")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.act(
-                                            |p| {
-                                                p.table(|t, _| t.prev());
-                                                Vec::new()
-                                            },
-                                            cx,
-                                        );
-                                    }))
-                                    .a11y_disabled(first),
+                                    .clickable_or_disabled(
+                                        first,
+                                        Role::Button,
+                                        "Prev",
+                                        c.accent,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.act(
+                                                |p| {
+                                                    p.table(|t, _| t.prev());
+                                                    Vec::new()
+                                                },
+                                                cx,
+                                            );
+                                        }),
+                                    ),
                             )
                             .child(
                                 outline_button("cost-page-next", c)
-                                    // SessionCostTable.tsx:154-160: the
-                                    // same, on the last page.
-                                    .map(|d| {
-                                        if last {
-                                            d.role(Role::Button).aria_label("Next")
-                                        } else {
-                                            d.pressable(Role::Button, "Next", c.accent)
-                                        }
-                                    })
                                     .when(last, |d| d.opacity(0.4).cursor_default())
                                     .child("Next")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.act(
-                                            |p| {
-                                                p.table(|t, n| t.next(n));
-                                                Vec::new()
-                                            },
-                                            cx,
-                                        );
-                                    }))
-                                    .a11y_disabled(last),
+                                    // SessionCostTable.tsx:154-160: the
+                                    // same, on the last page.
+                                    .clickable_or_disabled(
+                                        last,
+                                        Role::Button,
+                                        "Next",
+                                        c.accent,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.act(
+                                                |p| {
+                                                    p.table(|t, n| t.next(n));
+                                                    Vec::new()
+                                                },
+                                                cx,
+                                            );
+                                        }),
+                                    ),
                             ),
                     ),
             )

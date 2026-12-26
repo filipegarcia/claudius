@@ -40,6 +40,7 @@ impl Render for Host {
 }
 
 struct Ui {
+    screen: Entity<DoctorScreen>,
     data: FixtureDoctorData,
     events: Arc<Mutex<Vec<DoctorEvent>>>,
     cx: VisualTestContext,
@@ -75,7 +76,7 @@ fn open(app: &mut TestAppContext, data: FixtureDoctorData) -> Ui {
     cx.simulate_resize(size(px(1200.), px(2400.)));
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink = events.clone();
-    cx.update(|window, cx| {
+    let screen = cx.update(|window, cx| {
         let (focus, screen) = {
             let h = host.read(cx);
             (h.focus.clone(), h.screen.clone())
@@ -86,8 +87,14 @@ fn open(app: &mut TestAppContext, data: FixtureDoctorData) -> Ui {
         })
         .detach();
         screen.update(cx, |s, cx| s.sync(Some(None), ThemeName::Dark, cx));
+        screen
     });
-    let mut ui = Ui { data, events, cx };
+    let mut ui = Ui {
+        screen,
+        data,
+        events,
+        cx,
+    };
     ui.settle();
     ui
 }
@@ -222,6 +229,101 @@ fn a_fix_in_flight_is_a_disabled_button_out_of_the_tab_order() {
     );
     // The other row's stays a control.
     control(&ui.find("doctor-fix-projects-dir"), Role::Button, "Fix");
+}
+
+// ---- T07b2d6a: a disabled control's place ------------------------------------
+
+impl Ui {
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// The focus a middle-button press on `selector` leaves: GPUI focuses a
+    /// focusable element on any button's press, and only a left press
+    /// clicks.
+    fn press_focus(&mut self, selector: &'static str) -> Option<FocusHandle> {
+        let at = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+            .center();
+        let none = gpui::Modifiers::none();
+        self.cx
+            .simulate_mouse_down(at, gpui::MouseButton::Middle, none);
+        self.cx
+            .simulate_mouse_up(at, gpui::MouseButton::Middle, none);
+        self.settle();
+        self.focused()
+    }
+
+    /// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn back_tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_prev(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+}
+
+/// `<button disabled={fixingId === c.id}>` (page.tsx:322) is no Tab stop
+/// while its fix runs (T07b2d6a): Shift-Tab from the next row's Fix passes
+/// it by. Pressed from the keyboard, it keeps its place: the focus stays
+/// on it and Tab goes on to the next Fix, as from Chromium's starting
+/// point (a focus no frame paints never reaches `Root`'s Tab binding).
+/// Once the fix settles it is a stop again.
+#[test]
+fn a_disabled_fix_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let data = FixtureDoctorData::new(fixture::failures());
+    data.set_fix(Some(Answer::Pending));
+    let mut ui = open(&mut app, data);
+    let fix = ui
+        .press_focus("doctor-fix-claude-dir")
+        .expect("Fix is focusable");
+    let next = ui
+        .press_focus("doctor-fix-projects-dir")
+        .expect("the next Fix is focusable");
+    assert_ne!(fix, next);
+    assert_eq!(ui.back_tab_from(&next), Some(fix.clone()));
+
+    // Shift-Tab put the focus on it: Enter starts its fix.
+    ui.press("enter");
+    assert_eq!(ui.data.count(|c| matches!(c, Call::Fix(_))), 1);
+    let busy = ui.find("doctor-fix-claude-dir");
+    assert_eq!(
+        (busy.role(), busy.name()),
+        (Some(Role::Button), Some("Fixing\u{2026}"))
+    );
+    assert!(busy.disabled() && !busy.focusable() && !busy.clickable());
+    assert_eq!(ui.focused(), Some(fix.clone()), "its place kept");
+    ui.press("enter");
+    assert_eq!(ui.data.count(|c| matches!(c, Call::Fix(_))), 1);
+    ui.tab(1);
+    assert_eq!(ui.focused(), Some(next.clone()), "Tab goes on after it");
+    let before = ui.back_tab_from(&next);
+    assert!(
+        before.is_some() && before != Some(fix.clone()),
+        "Shift-Tab skips the disabled Fix"
+    );
+
+    // `finally { setFixingId(null) }`: a stop again.
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.act(
+                |p| {
+                    p.fixing_id = None;
+                    Vec::new()
+                },
+                cx,
+            )
+        })
+    });
+    ui.settle();
+    assert!(!ui.find("doctor-fix-claude-dir").disabled());
+    assert_eq!(ui.back_tab_from(&next), Some(fix));
 }
 
 /// What the `n`th Tab stop does when `key` presses it, on the warnings

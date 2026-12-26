@@ -1207,16 +1207,6 @@ impl AgentsScreen {
             )
             .child(
                 hit("agent-save-button")
-                    // page.tsx:513-519: `disabled={!dirty}` (no tab stop). The
-                    // ring is the foreground: the accent's would not show on
-                    // the accent button.
-                    .map(|d| {
-                        if can_save {
-                            d.pressable(Role::Button, "Save", c.foreground)
-                        } else {
-                            d.role(Role::Button).aria_label("Save")
-                        }
-                    })
                     .flex()
                     .flex_none()
                     .items_center()
@@ -1231,8 +1221,16 @@ impl AgentsScreen {
                     .when(!can_save, |d| d.opacity(0.4))
                     .child(icon("Save", 12., h(step("white"))))
                     .child("Save")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(AgentsPage::save, cx)))
-                    .a11y_disabled(!can_save),
+                    // page.tsx:513-519: `disabled={!dirty}` (no tab stop). The
+                    // ring is the foreground: the accent's would not show on
+                    // the accent button.
+                    .clickable_or_disabled(
+                        !can_save,
+                        Role::Button,
+                        "Save",
+                        c.foreground,
+                        cx.listener(|this, _, _, cx| this.act(AgentsPage::save, cx)),
+                    ),
             );
         let area = self
             .inputs

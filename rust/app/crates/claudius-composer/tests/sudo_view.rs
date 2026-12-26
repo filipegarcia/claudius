@@ -413,9 +413,8 @@ fn run_and_the_field_are_disabled_while_a_command_runs() {
     assert!(drawn(cx, "composer-sudo-modal"));
     assert_eq!(password(cx), "hunter2", "nothing took the password");
     // Cancel is not disabled (:2560-2566): Space on it closes the card.
-    // (The click on the dead button took the focus off the field, as a
-    // click on a page's inert part does; Tab comes back into the card.)
-    keys(cx, "tab");
+    // (A press on a composer control leaves the focus where it is, a
+    // disabled one's too (`keeps_focus`, T07b2d6a): still on the field.)
     assert_eq!(at(&view, cx), "password");
     keys(cx, "tab");
     assert_eq!(at(&view, cx), "control");

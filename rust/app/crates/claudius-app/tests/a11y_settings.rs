@@ -377,9 +377,12 @@ fn the_presets_are_buttons_described_by_their_titles_and_auto_is_disabled_at_aut
 fn the_environment_and_other_rows_have_their_roles_and_names() {
     let mut app = app();
     let mut ui = open(&mut app, fixture(user_file()));
-    // page.tsx:933-943 (named by its `title`), :960-972.
+    // page.tsx:933-943 (named by its `title`), :1053-1067 (disabled with
+    // the KEY blank, U21p13h).
     button(&ui.find("env-remove-0"), "Remove");
-    button(&ui.find("env-add"), "Add");
+    let add = ui.find("env-add");
+    assert_eq!((add.role(), add.name()), (Some(Role::Button), Some("Add")));
+    assert!(add.disabled() && !add.focusable() && !add.clickable());
     // page.tsx:1561-1571: a checkbox named by its key.
     let flag = ui.find("other-toggle-customFlag");
     assert_eq!(
@@ -405,6 +408,41 @@ fn the_environment_and_other_rows_have_their_roles_and_names() {
     ui.type_in("other-new-key", "customNew");
     button(&ui.find("other-add-key"), "Add key");
     ui.type_in("other-new-key", "customNum");
+}
+
+/// U21p13h (b): "Add" is `disabled={!k.trim()}` (page.tsx:1061): marked,
+/// no Tab stop and no click while the KEY is blank or spaces, a named
+/// button once it holds text. Tab and Shift-Tab pass it by without sticking
+/// (`clickable_or_disabled`), and it is a stop again once enabled.
+#[test]
+fn the_environment_add_leaves_the_tab_ring_until_a_key_is_typed() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.query("environment");
+    let disabled = |ui: &mut Ui| {
+        let add = ui.find("env-add");
+        assert_eq!((add.role(), add.name()), (Some(Role::Button), Some("Add")));
+        assert!(add.disabled() && !add.focusable() && !add.clickable());
+    };
+    disabled(&mut ui);
+    // From the KEY, Tab goes to the value, then on past "Add".
+    ui.click("env-new-key");
+    let off = ui.lap("tab");
+    assert_eq!(off[0].1, Some((LINE, "value".to_owned())));
+    assert_eq!(off.last().unwrap().1, Some((LINE, "KEY".to_owned())));
+    let back = ui.lap("shift-tab");
+    assert_mirrored(&off, &back);
+
+    ui.type_in("env-new-key", "   ");
+    disabled(&mut ui);
+    ui.type_in("env-new-key", "FOO");
+    button(&ui.find("env-add"), "Add");
+    let on = ui.lap("tab");
+    assert_eq!(on.len(), off.len() + 1, "Add is a stop again");
+    assert_eq!(on[0].1, Some((LINE, "value".to_owned())));
+    assert_eq!(on[1].1, None, "Add, right after the value");
+    let back = ui.lap("shift-tab");
+    assert_mirrored(&on, &back);
 }
 
 #[test]

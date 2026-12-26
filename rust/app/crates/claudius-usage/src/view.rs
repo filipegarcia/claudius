@@ -1453,15 +1453,6 @@ impl UsageScreen {
             .as_ref()
             .is_some_and(|s| s.auto_rotate_on_rate_limit);
         let toggle = hit("accounts-auto-rotate-toggle")
-            // page.tsx:787-808: a checkbox in its `<label>`, `disabled`
-            // under two profiles.
-            .map(|d| {
-                if !few {
-                    d.pressable(Role::CheckBox, AUTO_ROTATE, c.accent)
-                } else {
-                    d.role(Role::CheckBox).aria_label(AUTO_ROTATE)
-                }
-            })
             .toggle(checked)
             .flex()
             .items_center()
@@ -1489,8 +1480,15 @@ impl UsageScreen {
             })
             .child(checkbox(checked, c).when(few, |d| d.opacity(0.5)))
             .child(AUTO_ROTATE)
-            .on_click(cx.listener(|this, _, _, cx| this.act(UsagePage::toggle_auto_rotate, cx)))
-            .a11y_disabled(few);
+            // page.tsx:787-808: a checkbox in its `<label>`, `disabled`
+            // under two profiles (out of the Tab order meanwhile).
+            .clickable_or_disabled(
+                few,
+                Role::CheckBox,
+                AUTO_ROTATE,
+                c.accent,
+                cx.listener(|this, _, _, cx| this.act(UsagePage::toggle_auto_rotate, cx)),
+            );
         let head =
             div()
                 .mb(px(12.))
@@ -1723,33 +1721,23 @@ impl UsageScreen {
                         .px(px(8.))
                         .py(px(4.))
                         .map(text_px(11., 16.))
-                        // page.tsx:875-883: named by its text, `disabled`
-                        // while a switch or delete is pending.
-                        .map(|d| {
-                            if !pending {
-                                d.pressable(
-                                    Role::Button,
-                                    if pending { "\u{2026}" } else { "Switch" },
-                                    c.accent,
-                                )
-                            } else {
-                                d.role(Role::Button).aria_label(if pending {
-                                    "\u{2026}"
-                                } else {
-                                    "Switch"
-                                })
-                            }
-                        })
                         .child(if pending { "\u{2026}" } else { "Switch" })
                         .when(pending, |d| d.opacity(0.5))
                         .when(!pending, |d| {
                             d.cursor_pointer().hover(move |s| s.bg(panel_2))
                         })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let id = id.clone();
-                            this.act(move |p| p.switch(&id), cx)
-                        }))
-                        .a11y_disabled(pending),
+                        // page.tsx:875-883: named by its text, `disabled`
+                        // while a switch or delete is pending.
+                        .clickable_or_disabled(
+                            pending,
+                            Role::Button,
+                            if pending { "\u{2026}" } else { "Switch" },
+                            c.accent,
+                            cx.listener(move |this, _, _, cx| {
+                                let id = id.clone();
+                                this.act(move |p| p.switch(&id), cx)
+                            }),
+                        ),
                 )
             })
             .child(
@@ -1759,16 +1747,6 @@ impl UsageScreen {
                     .border_color(h(c.border))
                     .bg(panel)
                     .p(px(4.))
-                    // page.tsx:885-898: an icon button named by its
-                    // `aria-label`.
-                    .map(|d| {
-                        if !pending {
-                            d.pressable(Role::Button, format!("Delete {}", prof.label), c.accent)
-                        } else {
-                            d.role(Role::Button)
-                                .aria_label(format!("Delete {}", prof.label))
-                        }
-                    })
                     .tooltip(tooltip(format!("Delete {}", prof.label)))
                     .child(icon("Trash2", 12., muted))
                     .when(pending, |d| d.opacity(0.5))
@@ -1776,11 +1754,18 @@ impl UsageScreen {
                         d.cursor_pointer()
                             .hover(move |s| s.bg(panel_2).text_color(red))
                     })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let id = del_id.clone();
-                        this.act(move |p| p.ask_delete(&id), cx)
-                    }))
-                    .a11y_disabled(pending),
+                    // page.tsx:885-898: an icon button named by its
+                    // `aria-label`, `disabled` while pending.
+                    .clickable_or_disabled(
+                        pending,
+                        Role::Button,
+                        format!("Delete {}", prof.label),
+                        c.accent,
+                        cx.listener(move |this, _, _, cx| {
+                            let id = del_id.clone();
+                            this.act(move |p| p.ask_delete(&id), cx)
+                        }),
+                    ),
             )
     }
 
@@ -1878,17 +1863,15 @@ impl UsageScreen {
                             .child(
                                 accent_button("account-oauth-start", start_label, !busy, c)
                                     // page.tsx:1183-1191: `disabled={busy}`.
-                                    .map(|d| {
-                                        if !busy {
-                                            d.pressable(Role::Button, start_label, c.accent)
-                                        } else {
-                                            d.role(Role::Button).aria_label(start_label)
-                                        }
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.act(UsagePage::start_browser_login, cx)
-                                    }))
-                                    .a11y_disabled(busy),
+                                    .clickable_or_disabled(
+                                        busy,
+                                        Role::Button,
+                                        start_label,
+                                        c.accent,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.act(UsagePage::start_browser_login, cx)
+                                        }),
+                                    ),
                             )
                             .child(
                                 link_button(
@@ -1983,17 +1966,15 @@ impl UsageScreen {
                                     )
                                     // page.tsx:1234-1242: `disabled` without a
                                     // code, or while busy.
-                                    .map(|d| {
-                                        if can_complete {
-                                            d.pressable(Role::Button, complete_label, c.accent)
-                                        } else {
-                                            d.role(Role::Button).aria_label(complete_label)
-                                        }
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.act(UsagePage::complete_browser_login, cx)
-                                    }))
-                                    .a11y_disabled(!can_complete),
+                                    .clickable_or_disabled(
+                                        !can_complete,
+                                        Role::Button,
+                                        complete_label,
+                                        c.accent,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.act(UsagePage::complete_browser_login, cx)
+                                        }),
+                                    ),
                                 )
                                 .child(
                                     link_button("account-oauth-restart", "Restart", c)
@@ -2057,17 +2038,15 @@ impl UsageScreen {
                                 .child(
                                     accent_button("account-add-submit", add_label, can_submit, c)
                                         // page.tsx:1293-1300: the form's submit.
-                                        .map(|d| {
-                                            if can_submit {
-                                                d.pressable(Role::Button, add_label, c.accent)
-                                            } else {
-                                                d.role(Role::Button).aria_label(add_label)
-                                            }
-                                        })
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.act(UsagePage::submit, cx)
-                                        }))
-                                        .a11y_disabled(!can_submit),
+                                        .clickable_or_disabled(
+                                            !can_submit,
+                                            Role::Button,
+                                            add_label,
+                                            c.accent,
+                                            cx.listener(|this, _, _, cx| {
+                                                this.act(UsagePage::submit, cx)
+                                            }),
+                                        ),
                                 )
                                 .when(oauth, |d| {
                                     d.child(
@@ -2321,15 +2300,13 @@ impl UsageScreen {
             div().flex().items_center().gap(px(8.)).child(
                 accent_button("account-add-submit", add_label, can_submit, c)
                     // page.tsx:1160-1167: the form's submit.
-                    .map(|d| {
-                        if can_submit {
-                            d.pressable(Role::Button, add_label, c.accent)
-                        } else {
-                            d.role(Role::Button).aria_label(add_label)
-                        }
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.act(UsagePage::submit, cx)))
-                    .a11y_disabled(!can_submit),
+                    .clickable_or_disabled(
+                        !can_submit,
+                        Role::Button,
+                        add_label,
+                        c.accent,
+                        cx.listener(|this, _, _, cx| this.act(UsagePage::submit, cx)),
+                    ),
             ),
         )
     }

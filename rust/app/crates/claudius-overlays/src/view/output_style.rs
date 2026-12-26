@@ -9,13 +9,12 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{Pressable as _, Role};
 use claudius_gpui_theme::ThemeName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
-    Window, div, px,
+    ParentElement as _, Render, SharedString, Styled as _, Task, Window, div, px,
 };
 
 use super::frame::Overlay;
@@ -153,17 +152,8 @@ impl OutputStyleOverlayView {
             // The current row's `bg-[var(--panel)]` and the hover's are the
             // panel's own color (the TS's tint doesn't show either).
             .when(row.current, |d| d.bg(h(c.panel)))
-            .when(busy, |d| {
-                d.opacity(0.5).role(Role::Button).aria_label(label.clone())
-            })
-            .when(!busy, |d| {
-                d.pressable(Role::Button, label, c.accent)
-                    .cursor_pointer()
-                    .hover(|d| d.bg(h(c.panel)))
-                    .on_click(move |_, _, cx| {
-                        weak.update(cx, |v, cx| v.select(&style, cx)).ok();
-                    })
-            })
+            .when(busy, |d| d.opacity(0.5))
+            .when(!busy, |d| d.cursor_pointer().hover(|d| d.bg(h(c.panel))))
             .children(check)
             .child(
                 div()
@@ -184,7 +174,11 @@ impl OutputStyleOverlayView {
                             .child(row.description),
                     ),
             )
-            .a11y_disabled(busy)
+            // `disabled={busy != null}` (OutputStyleOverlay.tsx:79): out of
+            // the Tab order while a pick is out.
+            .clickable_or_disabled(busy, Role::Button, label, c.accent, move |_, _, cx| {
+                weak.update(cx, |v, cx| v.select(&style, cx)).ok();
+            })
             .into_any_element()
     }
 }

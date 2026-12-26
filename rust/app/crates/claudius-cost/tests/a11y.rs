@@ -1050,3 +1050,78 @@ fn the_loops_table_has_its_indices_and_counts_and_no_sort() {
     assert_eq!(name(&t, 1, 1).as_deref(), Some("46"));
     assert_eq!(name(&t, 1, 4).as_deref(), Some("4m ago"));
 }
+
+// ---- T07b2d6a: a disabled control leaves the Tab order ------------------------
+
+impl Ui {
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn back_tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_prev(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+}
+
+/// The pager's Prev and Next are `<button disabled={page === 0}>` and
+/// `disabled={page >= totalPages - 1}` (SessionCostTable.tsx:149, :156): no
+/// Tab stop at their end, a stop again off it (T07b2d6a). A keyboard press
+/// that takes the page to the end leaves the focus on the button, in its
+/// place: Tab and Shift-Tab go on from it, as from Chromium's starting
+/// point, where a focus with no place left the keys stranded.
+#[test]
+fn a_disabled_pager_button_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureCostData::demo_at(NOW));
+    // The first page: Prev is no stop, so the stop before Next is the
+    // page's last session.
+    ui.tab(7 + 4 + 25 + 1);
+    let next = ui.focused().expect("Next is a stop");
+    let last_row = ui.back_tab_from(&next).expect("the stop before the pager");
+    assert_ne!(last_row, next);
+    disabled(&ui.find("cost-page-prev"), "Prev");
+    assert!(!ui.find("cost-page-prev").clickable());
+
+    // Enter on Next: the last page, Next `disabled` under the focus, which
+    // keeps its place; Shift-Tab goes on to Prev, a stop again.
+    ui.cx.update(|window, cx| window.focus(&next, cx));
+    ui.settle();
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.spend.as_ref().unwrap().table.page), 1);
+    disabled(&ui.find("cost-page-next"), "Next");
+    assert_eq!(ui.focused(), Some(next.clone()), "Next keeps its place");
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.spend.as_ref().unwrap().table.page), 1);
+    ui.keys("shift-tab");
+    let prev = ui.focused().expect("Prev, enabled");
+    assert!(
+        prev != next && prev != last_row,
+        "Shift-Tab goes on to Prev"
+    );
+    control(&ui.find("cost-page-prev"), Role::Button, "Prev");
+
+    // Enter on Prev: the first page again, Prev `disabled` under the focus;
+    // Tab goes on to Next, and Shift-Tab from Next skips Prev.
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.spend.as_ref().unwrap().table.page), 0);
+    disabled(&ui.find("cost-page-prev"), "Prev");
+    assert_eq!(ui.focused(), Some(prev.clone()), "Prev keeps its place");
+    ui.keys("tab");
+    assert_eq!(ui.focused(), Some(next.clone()), "Tab goes on to Next");
+    let before = ui.back_tab_from(&next);
+    assert!(
+        before.is_some() && before != Some(prev),
+        "Shift-Tab from Next skips Prev"
+    );
+}

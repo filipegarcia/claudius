@@ -594,6 +594,93 @@ fn tab_goes_on_to_the_file_buttons_the_flags_and_the_rules() {
     assert!(!ui.page(|p| p.list(RuleKind::Allow).contains(&first)));
 }
 
+// ---- T07b2d6a: a disabled control's place ------------------------------------
+
+impl Ui {
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// The focus a middle-button press on `selector` leaves: GPUI focuses a
+    /// focusable element on any button's press, and only a left press
+    /// clicks.
+    fn press_focus(&mut self, selector: &'static str) -> Option<FocusHandle> {
+        let at = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+            .center();
+        self.cx
+            .simulate_mouse_down(at, gpui::MouseButton::Middle, Modifiers::none());
+        self.cx
+            .simulate_mouse_up(at, gpui::MouseButton::Middle, Modifiers::none());
+        self.settle();
+        self.focused()
+    }
+
+    /// Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_next(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+}
+
+/// A rule column's submit, `<button disabled={!draft.trim()}>`
+/// (page.tsx:704), is no Tab stop while the draft is blank (T07b2d6a): Tab
+/// from the draft's field passes it by. Pressed from the keyboard it adds
+/// the rule, the draft empties and it goes disabled under the focus, but
+/// keeps its place: Shift-Tab goes back to the field, as from Chromium's
+/// starting point (a focus no frame paints never reaches `Root`'s
+/// binding). A new draft makes it a stop again.
+#[test]
+fn a_disabled_rule_submit_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.click("permission-rule-input-deny");
+    let field = ui.focused().expect("the draft's field is focused");
+    let after = ui.tab_from(&field);
+    assert!(
+        after.is_some() && after != Some(field.clone()),
+        "blank: a stop after the field"
+    );
+    let n = ui.find("permission-rule-add-deny");
+    assert_eq!(n.role(), Some(Role::Button));
+    assert!(n.disabled() && !n.focusable() && !n.clickable());
+
+    ui.type_into("permission-rule-input-deny", "WebSearch");
+    let add = ui
+        .press_focus("permission-rule-add-deny")
+        .expect("the submit is focusable");
+    assert_ne!(Some(add.clone()), after, "blank, Tab passed it by");
+    assert_eq!(ui.tab_from(&field), Some(add.clone()));
+
+    // Tab put the focus on it: Enter adds the rule and empties the draft.
+    ui.press("enter");
+    assert!(
+        ui.page(|p| p.list(RuleKind::Deny).contains(&"WebSearch".to_owned())),
+        "added"
+    );
+    let n = ui.find("permission-rule-add-deny");
+    assert!(n.disabled() && !n.focusable() && !n.clickable());
+    assert_eq!(ui.focused(), Some(add.clone()), "its place kept");
+    ui.keys("shift-tab");
+    assert_eq!(
+        ui.focused(),
+        Some(field.clone()),
+        "Shift-Tab goes on from it"
+    );
+    assert_ne!(ui.tab_from(&field), Some(add.clone()), "and Tab skips it");
+
+    // A new draft: a stop again.
+    ui.type_into("permission-rule-input-deny", "WebFetch");
+    assert!(!ui.find("permission-rule-add-deny").disabled());
+    assert_eq!(ui.tab_from(&field), Some(add));
+}
+
 // ---- text fields (U22k4a) and the Tab ring (U22i1) ---------------------------
 
 /// A stop of the Tab ring: its focus, and its text field's role and name

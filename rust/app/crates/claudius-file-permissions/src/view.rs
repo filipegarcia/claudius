@@ -237,37 +237,36 @@ impl FilePermissionsModal {
             // FilePermissionsModal.tsx:150-156: `disabled` while scanning.
             .map(|d| {
                 if not_now_disabled {
-                    d.opacity(0.5).role(Role::Button).aria_label(NOT_NOW)
+                    d.opacity(0.5)
                 } else {
-                    d.cursor_pointer()
-                        .hover(|s| s.bg(h(c.panel_2)))
-                        .pressable(Role::Button, NOT_NOW, c.accent)
-                        .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
+                    d.cursor_pointer().hover(|s| s.bg(h(c.panel_2)))
                 }
             })
-            .a11y_disabled(not_now_disabled);
+            .clickable_or_disabled(
+                not_now_disabled,
+                Role::Button,
+                NOT_NOW,
+                c.accent,
+                cx.listener(|this, _, _, cx| this.close(cx)),
+            );
         let allow_disabled = self.model.allow_disabled();
         let allow = accent_button(format!("{ID}-allow"), c, allow_disabled)
             .when(self.model.spinner(), |d| d.child(spinner()))
             .child(ALLOW)
             // FilePermissionsModal.tsx:157-164: `disabled` without the
             // bridge or while scanning.
-            .map(|d| {
-                if allow_disabled {
-                    d.role(Role::Button).aria_label(ALLOW)
-                } else {
-                    // The press disables the button under the focus, and
-                    // a focus on nothing drawn is out of Escape's reach: it
-                    // goes back to the modal, as a browser's goes to the
-                    // body.
-                    d.pressable(Role::Button, ALLOW, c.foreground)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.allow(cx);
-                            window.focus(&this.focus, cx);
-                        }))
-                }
-            })
-            .a11y_disabled(allow_disabled);
+            // The press disables the button under the focus: the focus goes
+            // back to the modal, as a browser's goes to the body.
+            .clickable_or_disabled(
+                allow_disabled,
+                Role::Button,
+                ALLOW,
+                c.foreground,
+                cx.listener(|this, _, window, cx| {
+                    this.allow(cx);
+                    window.focus(&this.focus, cx);
+                }),
+            );
         row.child(not_now).child(allow)
     }
 }

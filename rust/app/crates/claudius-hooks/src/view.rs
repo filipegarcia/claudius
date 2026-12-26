@@ -2074,15 +2074,13 @@ impl HooksScreen {
                             // `disabled={submitting}` (no tab stop). The
                             // ring is the foreground's: the accent's would
                             // not show on the accent button.
-                            .map(|d| {
-                                if f.submitting {
-                                    d.role(Role::Button).aria_label(save_label)
-                                } else {
-                                    d.pressable(Role::Button, save_label, c.foreground)
-                                        .on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
-                                }
-                            })
-                            .a11y_disabled(f.submitting),
+                            .clickable_or_disabled(
+                                f.submitting,
+                                Role::Button,
+                                save_label,
+                                c.foreground,
+                                cx.listener(|this, _, _, cx| this.submit(cx)),
+                            ),
                     ),
             )
     }

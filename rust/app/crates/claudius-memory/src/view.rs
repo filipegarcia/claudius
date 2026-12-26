@@ -1459,17 +1459,13 @@ impl MemoryScreen {
                         // `disabled={!dirty || saving}` (no tab stop). The
                         // ring is the foreground's: the accent's would not
                         // show on the accent button.
-                        .map(|d| {
-                            if can_save {
-                                d.pressable(Role::Button, save_label, c.foreground)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.act(MemoryPage::save_claude_md, cx)
-                                    }))
-                            } else {
-                                d.role(Role::Button).aria_label(save_label)
-                            }
-                        })
-                        .a11y_disabled(!can_save),
+                        .clickable_or_disabled(
+                            !can_save,
+                            Role::Button,
+                            save_label,
+                            c.foreground,
+                            cx.listener(|this, _, _, cx| this.act(MemoryPage::save_claude_md, cx)),
+                        ),
                 ),
         );
         let file = cm.active_file();
@@ -1904,17 +1900,15 @@ impl MemoryScreen {
                     // page.tsx:300-307, :782-788: an icon button, named by
                     // its `title`; the memory one is `disabled` while the
                     // list loads (no tab stop).
-                    .map(|d| {
-                        if can_toggle {
-                            d.pressable(Role::Button, add_title, c.accent)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.update_page(|p| p.toggle_create(section), cx)
-                                }))
-                        } else {
-                            d.role(Role::Button).aria_label(add_title)
-                        }
-                    })
-                    .a11y_disabled(!can_toggle),
+                    .clickable_or_disabled(
+                        !can_toggle,
+                        Role::Button,
+                        add_title,
+                        c.accent,
+                        cx.listener(move |this, _, _, cx| {
+                            this.update_page(|p| p.toggle_create(section), cx)
+                        }),
+                    ),
             );
         // page.tsx:309, :790: `border-b px-3 py-1 font-mono text-[10px]`:
         // 24 px (U13f6).
@@ -2386,17 +2380,15 @@ impl MemoryScreen {
                         // page.tsx:546-552, :951-957: named by its text;
                         // `disabled={!canSubmit}` (no tab stop). The ring
                         // is the foreground's, on the accent button.
-                        .map(|d| {
-                            if can {
-                                d.pressable(Role::Button, create_label, c.foreground)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.act(|p| p.submit_create(section), cx)
-                                    }))
-                            } else {
-                                d.role(Role::Button).aria_label(create_label)
-                            }
-                        })
-                        .a11y_disabled(!can),
+                        .clickable_or_disabled(
+                            !can,
+                            Role::Button,
+                            create_label,
+                            c.foreground,
+                            cx.listener(move |this, _, _, cx| {
+                                this.act(|p| p.submit_create(section), cx)
+                            }),
+                        ),
                 ),
         )
     }
@@ -2661,18 +2653,15 @@ impl MemoryScreen {
                     danger(format!("{sp}-edit-delete"), delete_label, can_delete)
                         // page.tsx:717-731, :1025-1039: named by its text;
                         // `disabled={deleting || submitting}` (no tab stop).
-                        .map(|d| {
-                            if can_delete {
-                                d.pressable(Role::Button, delete_label, c.accent).on_click(
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.update_page(|p| p.ask_delete(section), cx)
-                                    }),
-                                )
-                            } else {
-                                d.role(Role::Button).aria_label(delete_label)
-                            }
-                        })
-                        .a11y_disabled(!can_delete),
+                        .clickable_or_disabled(
+                            !can_delete,
+                            Role::Button,
+                            delete_label,
+                            c.accent,
+                            cx.listener(move |this, _, _, cx| {
+                                this.update_page(|p| p.ask_delete(section), cx)
+                            }),
+                        ),
                 )
                 .child(
                     primary(format!("{sp}-edit-save"), save_label, can_save, c)
@@ -2680,17 +2669,15 @@ impl MemoryScreen {
                         // `disabled={!dirty || submitting}` (no tab stop).
                         // The ring is the foreground's, on the accent
                         // button.
-                        .map(|d| {
-                            if can_save {
-                                d.pressable(Role::Button, save_label, c.foreground)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.act(|p| p.submit_edit(section), cx)
-                                    }))
-                            } else {
-                                d.role(Role::Button).aria_label(save_label)
-                            }
-                        })
-                        .a11y_disabled(!can_save),
+                        .clickable_or_disabled(
+                            !can_save,
+                            Role::Button,
+                            save_label,
+                            c.foreground,
+                            cx.listener(move |this, _, _, cx| {
+                                this.act(|p| p.submit_edit(section), cx)
+                            }),
+                        ),
                 ),
         )
     }

@@ -4057,6 +4057,1517 @@
      "target": null
     }
    }
+  ],
+  "linkCwdByMessage": [
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     []
+    ],
+    "out": [
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "a1",
+       "/repo/packages/web"
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     "/repo/packages/web",
+     "/repo/packages/web"
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       null,
+       "/repo/packages/web"
+      ]
+     ]
+    ],
+    "out": [
+     "/repo/packages/web",
+     "/repo/packages/web",
+     "/repo/packages/web",
+     "/repo/packages/web"
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "older",
+       "/repo/packages/web"
+      ]
+     ]
+    ],
+    "out": [
+     "/repo/packages/web",
+     "/repo/packages/web",
+     "/repo/packages/web",
+     "/repo/packages/web"
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       null,
+       "/repo/packages/web"
+      ],
+      [
+       "older",
+       "/repo/docs"
+      ]
+     ]
+    ],
+    "out": [
+     "/repo/docs",
+     "/repo/docs",
+     "/repo/docs",
+     "/repo/docs"
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "older",
+       "/repo/docs"
+      ],
+      [
+       "a1",
+       "/repo/packages/web"
+      ]
+     ]
+    ],
+    "out": [
+     "/repo/docs",
+     "/repo/docs",
+     "/repo/packages/web",
+     "/repo/packages/web"
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2",
+      "u3",
+      "a3"
+     ],
+     [
+      [
+       "a1",
+       "/repo/packages/web"
+      ],
+      [
+       "a2",
+       "/repo/docs"
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     "/repo/packages/web",
+     "/repo/packages/web",
+     "/repo/docs",
+     "/repo/docs"
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2",
+      "u3",
+      "a3"
+     ],
+     [
+      [
+       "a2",
+       "/repo/docs"
+      ],
+      [
+       "a1",
+       "/repo/packages/web"
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     "/repo/packages/web",
+     "/repo/packages/web",
+     "/repo/docs",
+     "/repo/docs"
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "a1",
+       "/repo/packages/web"
+      ],
+      [
+       "a1",
+       "/repo/docs"
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     "/repo/docs",
+     "/repo/docs"
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "a1",
+       "/repo/packages/web"
+      ],
+      [
+       "a1"
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "a1"
+      ],
+      [
+       "a1",
+       "/repo/packages/web"
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     "/repo/packages/web",
+     "/repo/packages/web"
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "a1"
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "a1",
+       "/repo/packages/web"
+      ],
+      [
+       "a2",
+       null
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     "/repo/packages/web",
+     "/repo/packages/web"
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "older",
+       "/repo/packages/web"
+      ],
+      [
+       "older2"
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "older",
+       "/repo/packages/web"
+      ],
+      [
+       null,
+       null
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "a2",
+       "/repo/packages/web"
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "a1",
+       "/repo"
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     "/repo",
+     "/repo"
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "a1",
+       "/repo/packages/web/"
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     "/repo/packages/web/",
+     "/repo/packages/web/"
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u1",
+      "a2"
+     ],
+     [
+      [
+       "a1",
+       "/repo/packages/web"
+      ]
+     ]
+    ],
+    "out": [
+     "/repo/packages/web",
+     null,
+     "/repo/packages/web",
+     "/repo/packages/web"
+    ]
+   },
+   {
+    "args": [
+     [
+      "a1",
+      "u1",
+      "a1",
+      "u2"
+     ],
+     [
+      [
+       "u1",
+       "/repo/packages/web"
+      ]
+     ]
+    ],
+    "out": [
+     "/repo/packages/web",
+     null,
+     "/repo/packages/web",
+     "/repo/packages/web"
+    ]
+   },
+   {
+    "args": [
+     [],
+     [
+      [
+       "a1",
+       "/repo/packages/web"
+      ]
+     ]
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     [
+      "",
+      "a1",
+      "u2"
+     ],
+     [
+      [
+       "",
+       "/repo/packages/web"
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     "/repo/packages/web",
+     "/repo/packages/web"
+    ]
+   },
+   {
+    "args": [
+     [
+      "u1",
+      "a1",
+      "u2",
+      "a2"
+     ],
+     [
+      [
+       "a1",
+       "/repo/caf\u00e9"
+      ]
+     ]
+    ],
+    "out": [
+     null,
+     null,
+     "/repo/caf\u00e9",
+     "/repo/caf\u00e9"
+    ]
+   }
+  ],
+  "rows": [
+   {
+    "args": [
+     [
+      [
+       "u1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "a1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "u2",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "a2",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "u3",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "a3",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ]
+     ],
+     [
+      [
+       "a1",
+       "/repo/packages/web"
+      ],
+      [
+       "a2",
+       "/repo/docs"
+      ]
+     ],
+     "/repo"
+    ],
+    "out": [
+     {
+      "uuid": "u1",
+      "agentCwd": null,
+      "spans": [
+       {
+        "href": "/ws1/files?path=index.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=guide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "a1",
+      "agentCwd": null,
+      "spans": [
+       {
+        "href": "/ws1/files?path=index.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=guide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "u2",
+      "agentCwd": "/repo/packages/web",
+      "spans": [
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Findex.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       {
+        "href": "/ws1/files?path=packages%2Fshared%2Fx.ts&line=2",
+        "title": "Open in Files at line 2"
+       },
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Fguide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "a2",
+      "agentCwd": "/repo/packages/web",
+      "spans": [
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Findex.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       {
+        "href": "/ws1/files?path=packages%2Fshared%2Fx.ts&line=2",
+        "title": "Open in Files at line 2"
+       },
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Fguide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "u3",
+      "agentCwd": "/repo/docs",
+      "spans": [
+       {
+        "href": "/ws1/files?path=docs%2Findex.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       {
+        "href": "/ws1/files?path=shared%2Fx.ts&line=2",
+        "title": "Open in Files at line 2"
+       },
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=docs%2Fguide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "a3",
+      "agentCwd": "/repo/docs",
+      "spans": [
+       {
+        "href": "/ws1/files?path=docs%2Findex.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       {
+        "href": "/ws1/files?path=shared%2Fx.ts&line=2",
+        "title": "Open in Files at line 2"
+       },
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=docs%2Fguide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     }
+    ]
+   },
+   {
+    "args": [
+     [
+      [
+       "u1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "a1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ]
+     ],
+     [],
+     "/repo"
+    ],
+    "out": [
+     {
+      "uuid": "u1",
+      "agentCwd": null,
+      "spans": [
+       {
+        "href": "/ws1/files?path=index.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=guide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "a1",
+      "agentCwd": null,
+      "spans": [
+       {
+        "href": "/ws1/files?path=index.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=guide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     }
+    ]
+   },
+   {
+    "args": [
+     [
+      [
+       "u1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "a1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "u2",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ]
+     ],
+     [
+      [
+       "older",
+       "/repo/packages/web"
+      ]
+     ],
+     "/repo"
+    ],
+    "out": [
+     {
+      "uuid": "u1",
+      "agentCwd": "/repo/packages/web",
+      "spans": [
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Findex.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       {
+        "href": "/ws1/files?path=packages%2Fshared%2Fx.ts&line=2",
+        "title": "Open in Files at line 2"
+       },
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Fguide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "a1",
+      "agentCwd": "/repo/packages/web",
+      "spans": [
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Findex.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       {
+        "href": "/ws1/files?path=packages%2Fshared%2Fx.ts&line=2",
+        "title": "Open in Files at line 2"
+       },
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Fguide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "u2",
+      "agentCwd": "/repo/packages/web",
+      "spans": [
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Findex.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       {
+        "href": "/ws1/files?path=packages%2Fshared%2Fx.ts&line=2",
+        "title": "Open in Files at line 2"
+       },
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Fguide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     }
+    ]
+   },
+   {
+    "args": [
+     [
+      [
+       "u1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "a1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "u2",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "a2",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ]
+     ],
+     [
+      [
+       "a1",
+       "/repo/packages/web"
+      ],
+      [
+       "a2",
+       "/repo"
+      ]
+     ],
+     "/repo"
+    ],
+    "out": [
+     {
+      "uuid": "u1",
+      "agentCwd": null,
+      "spans": [
+       {
+        "href": "/ws1/files?path=index.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=guide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "a1",
+      "agentCwd": null,
+      "spans": [
+       {
+        "href": "/ws1/files?path=index.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=guide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "u2",
+      "agentCwd": "/repo/packages/web",
+      "spans": [
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Findex.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       {
+        "href": "/ws1/files?path=packages%2Fshared%2Fx.ts&line=2",
+        "title": "Open in Files at line 2"
+       },
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Fguide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "a2",
+      "agentCwd": "/repo/packages/web",
+      "spans": [
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Findex.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       {
+        "href": "/ws1/files?path=packages%2Fshared%2Fx.ts&line=2",
+        "title": "Open in Files at line 2"
+       },
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Fguide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     }
+    ]
+   },
+   {
+    "args": [
+     [
+      [
+       "u1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "a1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "u2",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "a2",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "u3",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ]
+     ],
+     [
+      [
+       "a1",
+       "/repo/packages/web"
+      ],
+      [
+       "a2",
+       null
+      ],
+      [
+       "u3"
+      ]
+     ],
+     "/repo"
+    ],
+    "out": [
+     {
+      "uuid": "u1",
+      "agentCwd": null,
+      "spans": [
+       {
+        "href": "/ws1/files?path=index.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=guide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "a1",
+      "agentCwd": null,
+      "spans": [
+       {
+        "href": "/ws1/files?path=index.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=guide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "u2",
+      "agentCwd": "/repo/packages/web",
+      "spans": [
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Findex.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       {
+        "href": "/ws1/files?path=packages%2Fshared%2Fx.ts&line=2",
+        "title": "Open in Files at line 2"
+       },
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Fguide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "a2",
+      "agentCwd": "/repo/packages/web",
+      "spans": [
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Findex.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       {
+        "href": "/ws1/files?path=packages%2Fshared%2Fx.ts&line=2",
+        "title": "Open in Files at line 2"
+       },
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Fguide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "u3",
+      "agentCwd": null,
+      "spans": [
+       {
+        "href": "/ws1/files?path=index.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=guide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     }
+    ]
+   },
+   {
+    "args": [
+     [
+      [
+       "u1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "a1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "u2",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ]
+     ],
+     [
+      [
+       "u1",
+       "/repo/packages/web/"
+      ]
+     ],
+     "/repo/"
+    ],
+    "out": [
+     {
+      "uuid": "u1",
+      "agentCwd": null,
+      "spans": [
+       {
+        "href": "/ws1/files?path=index.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=guide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "a1",
+      "agentCwd": "/repo/packages/web/",
+      "spans": [
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Findex.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       {
+        "href": "/ws1/files?path=packages%2Fshared%2Fx.ts&line=2",
+        "title": "Open in Files at line 2"
+       },
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Fguide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "u2",
+      "agentCwd": "/repo/packages/web/",
+      "spans": [
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Findex.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       {
+        "href": "/ws1/files?path=packages%2Fshared%2Fx.ts&line=2",
+        "title": "Open in Files at line 2"
+       },
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=packages%2Fweb%2Fguide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     }
+    ]
+   },
+   {
+    "args": [
+     [
+      [
+       "u1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "a1",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ],
+      [
+       "u2",
+       [
+        "`index.ts:3`",
+        "`../shared/x.ts#L2`",
+        "`/repo/README.md`",
+        "`npm run build`",
+        "[guide](guide.md#L4)",
+        "[up](../../../etc/hosts.sh)"
+       ]
+      ]
+     ],
+     [
+      [
+       "u1",
+       "/elsewhere"
+      ]
+     ],
+     "/repo"
+    ],
+    "out": [
+     {
+      "uuid": "u1",
+      "agentCwd": null,
+      "spans": [
+       {
+        "href": "/ws1/files?path=index.ts&line=3",
+        "title": "Open in Files at line 3"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       {
+        "href": "/ws1/files?path=guide.md&line=4",
+        "title": null
+       },
+       null
+      ]
+     },
+     {
+      "uuid": "a1",
+      "agentCwd": "/elsewhere",
+      "spans": [
+       null,
+       null,
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       null,
+       null
+      ]
+     },
+     {
+      "uuid": "u2",
+      "agentCwd": "/elsewhere",
+      "spans": [
+       null,
+       null,
+       {
+        "href": "/ws1/files?path=README.md",
+        "title": "Open in Files"
+       },
+       null,
+       null,
+       null
+      ]
+     }
+    ]
+   }
   ]
  }
 }

@@ -130,12 +130,6 @@ fn footer_button(
                 format!("{selector}-hidden")
             }
         })
-        .when(disabled, |d| d.role(AxRole::Button).aria_label(label))
-        .when(!disabled, |d| {
-            d.pressable(AxRole::Button, label, ring)
-                .when_some(focus, |d, f| d.track_focus(&f))
-                .focus_visible(move |s| ring.style(s).opacity(1.))
-        })
         .aria_description(title)
         .flex()
         .items_center()
@@ -150,8 +144,17 @@ fn footer_button(
         .tooltip(tip(title.into()))
         .children(lead)
         .child(label)
-        .when_some(on, |d, on| d.on_click(on))
-        .a11y_disabled(disabled)
+        // Disabled: no Tab stop, its handle (the pinned group's, if any)
+        // kept so a focus on it keeps its place (T07b2d6a).
+        .clickable_or_disabled(disabled, AxRole::Button, label, ring, move |e, w, cx| {
+            if let Some(on) = &on {
+                on(e, w, cx)
+            }
+        })
+        .when_some(focus, |d, f| d.track_focus(&f.tab_stop(!disabled)))
+        .when(!disabled, |d| {
+            d.focus_visible(move |s| ring.style(s).opacity(1.))
+        })
 }
 
 impl TranscriptView {
@@ -423,9 +426,7 @@ impl TranscriptView {
                 .as_ref()
                 .is_some_and(|r| r.uuid == u.uuid && r.phase == RewindPhase::Loading);
             let uuid = u.uuid.clone();
-            let focus = (!loading)
-                .then(|| self.pin_focus_handle(format!("restore:{}", u.uuid), cx))
-                .flatten();
+            let focus = self.pin_focus_handle(format!("restore:{}", u.uuid), cx);
             el = el.child(footer_button(
                 format!("restore-{kind}-{}", u.uuid),
                 "restore-files-button",
@@ -447,9 +448,7 @@ impl TranscriptView {
         if u.actions {
             let rewinding = self.acts.forking.as_deref() == Some(acts::forkable_uuid(&u.uuid));
             let uuid = u.uuid.clone();
-            let focus = (!rewinding)
-                .then(|| self.pin_focus_handle(format!("fork:{}", u.uuid), cx))
-                .flatten();
+            let focus = self.pin_focus_handle(format!("fork:{}", u.uuid), cx);
             el = el.child(footer_button(
                 format!("fork-{kind}-{}", u.uuid),
                 "user-message-rewind",

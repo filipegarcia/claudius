@@ -724,3 +724,70 @@ fn remove_hint_and_approval_settings_links_are_accessible_links() {
         "Settings",
     );
 }
+
+// ---- T07b2d6a: a disabled control leaves the Tab order ------------------------
+
+impl Ui {
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn back_tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_prev(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+}
+
+/// Reconnect all is `<button disabled={reconnectingAll}>` (page.tsx:193):
+/// no Tab stop while it runs, a stop again once it settles (T07b2d6a). A
+/// keyboard Enter that starts it leaves the focus on it, in its place: the
+/// Tab key goes on to Add, as from Chromium's starting point, where a focus
+/// with no place left the key stranded.
+#[test]
+fn a_disabled_reconnect_all_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.hold(Gate::Reconnect);
+    let mut ui = open(&mut app, data);
+    // Chat, Refresh, Reconnect all, then Add.
+    ui.tab(3);
+    let all = ui.focused().expect("Reconnect all is a stop");
+    ui.tab(1);
+    let add = ui.focused().expect("Add is a stop");
+    assert_ne!(all, add);
+    assert_eq!(ui.back_tab_from(&add), Some(all.clone()));
+
+    // Enter on it: the reconnects go out and it is `disabled` meanwhile.
+    ui.cx.update(|window, cx| window.focus(&all, cx));
+    ui.settle();
+    ui.press("enter");
+    assert_eq!(reconnects(&ui), ["docs", "linear"]);
+    assert!(ui.page(|p| p.reconnecting_all));
+    let n = ui.find("mcp-reconnect-all");
+    assert_eq!(
+        (n.role(), n.name()),
+        (Some(Role::Button), Some("Reconnect all (2)"))
+    );
+    assert!(n.disabled() && !n.focusable() && !n.clickable());
+    assert_eq!(ui.focused(), Some(all.clone()), "its place kept");
+    ui.cx.simulate_keystrokes("tab");
+    ui.settle();
+    assert_eq!(ui.focused(), Some(add.clone()), "Tab goes on to Add");
+    let before = ui.back_tab_from(&add);
+    assert!(
+        before.is_some() && before != Some(all.clone()),
+        "Shift-Tab skips the disabled Reconnect all"
+    );
+
+    // Settled: a stop again.
+    ui.data.release(Gate::Reconnect);
+    ui.settle();
+    assert!(!ui.page(|p| p.reconnecting_all));
+    assert!(!ui.find("mcp-reconnect-all").disabled());
+    assert_eq!(ui.back_tab_from(&add), Some(all));
+}

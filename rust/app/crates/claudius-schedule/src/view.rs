@@ -2200,16 +2200,13 @@ impl ScheduleScreen {
                             // page.tsx:540-546: `disabled={!canSubmit}` (no
                             // tab stop); the foreground ring, as on the
                             // other accent buttons.
-                            .map(|d| {
-                                let name = if form.submitting { "Saving…" } else { "Save" };
-                                if can {
-                                    d.pressable(Role::Button, name, c.foreground)
-                                } else {
-                                    d.role(Role::Button).aria_label(name)
-                                }
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
-                            .a11y_disabled(!can),
+                            .clickable_or_disabled(
+                                !can,
+                                Role::Button,
+                                if form.submitting { "Saving…" } else { "Save" },
+                                c.foreground,
+                                cx.listener(|this, _, _, cx| this.submit(cx)),
+                            ),
                     ),
             )
             .text_color(h(c.foreground))

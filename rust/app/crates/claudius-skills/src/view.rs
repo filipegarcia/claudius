@@ -1123,16 +1123,13 @@ impl SkillsScreen {
                     // page.tsx:446-457: `disabled` (no tab stop) until the
                     // draft is dirty and while it saves. The foreground
                     // ring: the accent's would not show on the accent button.
-                    .map(|d| {
-                        let said = if e.saving { "Saving\u{2026}" } else { "Save" };
-                        if can_save {
-                            d.pressable(Role::Button, said, c.foreground)
-                        } else {
-                            d.role(Role::Button).aria_label(said)
-                        }
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.act(SkillsPage::save, cx)))
-                    .a11y_disabled(!can_save),
+                    .clickable_or_disabled(
+                        !can_save,
+                        Role::Button,
+                        if e.saving { "Saving\u{2026}" } else { "Save" },
+                        c.foreground,
+                        cx.listener(|this, _, _, cx| this.act(SkillsPage::save, cx)),
+                    ),
             );
         let area = self
             .inputs

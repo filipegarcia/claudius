@@ -220,6 +220,20 @@ impl<V: 'static, E: Clone> Ui<V, E> {
     fn take_events(&mut self) -> Vec<E> {
         std::mem::take(&mut *self.events.lock().unwrap())
     }
+
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn back_tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_prev(cx);
+        });
+        self.settle();
+        self.focused()
+    }
 }
 
 // ---- the directory picker ---------------------------------------------------------
@@ -320,6 +334,47 @@ fn the_picker_s_disabled_buttons_are_marked_and_out_of_the_tab_order() {
     // Home and Refresh are not `disabled` in the TS (:349, :364).
     ui.assert_button("dir-picker-home", "Home");
     ui.assert_button("dir-picker-refresh", "Refresh");
+}
+
+/// Up is `disabled={!data?.parent}` (DirectoryPicker.tsx:359): out of the
+/// Tab order at a folder without a parent, a stop again under one
+/// (T07b2d6a). Pressed from the keyboard into the fixture's home, it goes
+/// disabled under the focus: Chromium blurs it and Tab goes on after it;
+/// natively it keeps its place, so the Tab key still works (a focus no
+/// frame paints never reaches `Root`'s binding) and reaches Refresh.
+#[test]
+fn a_disabled_up_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let mut ui = picker(&mut app, FixtureWorkspacesData::demo(), Some(PROJECTS));
+    // Close, Home, Up, Refresh.
+    ui.tab(3);
+    let up = ui.focused().expect("Up has the focus");
+    ui.tab(1);
+    let refresh = ui.focused().expect("Refresh has the focus");
+    assert_ne!(up, refresh);
+    assert_eq!(ui.back_tab_from(&refresh), Some(up.clone()));
+
+    ui.cx.update(|window, cx| window.focus(&up, cx));
+    ui.settle();
+    ui.press("enter");
+    assert_eq!(listed(&mut ui), HOME);
+    ui.assert_disabled_button("dir-picker-up", "Up");
+    assert_eq!(ui.focused(), Some(up.clone()), "its place kept");
+    ui.press("enter");
+    assert_eq!(listed(&mut ui), HOME, "nothing to press");
+    ui.tab(1);
+    assert_eq!(ui.focused(), Some(refresh.clone()), "Tab goes on after it");
+    let before = ui.back_tab_from(&refresh);
+    assert!(
+        before.is_some() && before != Some(up.clone()),
+        "Shift-Tab passes it by"
+    );
+
+    // Under a folder with a parent again: a stop, with the handle it had.
+    ui.click("dir-picker-entry-4");
+    assert_eq!(listed(&mut ui), PROJECTS);
+    ui.assert_button("dir-picker-up", "Up");
+    assert_eq!(ui.back_tab_from(&refresh), Some(up));
 }
 
 #[test]
@@ -1933,6 +1988,41 @@ fn tab_scrolls_the_picker_s_new_folder_field_into_the_overlay() {
     ui.cx.simulate_input("x");
     ui.settle();
     assert_eq!(ui.read(|p| p.model().new_name.clone()), "x");
+}
+
+/// The new-folder name is `<input disabled={createBusy}>`
+/// (DirectoryPicker.tsx:429): while the create runs the focused field takes
+/// no text, and takes it again once the create settles.
+#[test]
+fn the_new_folder_name_takes_no_text_while_the_create_runs() {
+    let mut app = app();
+    let mut ui = picker(&mut app, FixtureWorkspacesData::demo(), Some(PROJECTS));
+    // The row opens with its field focused (DirectoryPicker.tsx:275).
+    ui.click("directory-picker-new-folder");
+    ui.cx.simulate_input("demo");
+    ui.settle();
+    let name = |ui: &mut PickerUi| ui.read(|p| p.model().new_name.clone());
+    assert_eq!(name(&mut ui), "demo");
+    let busy = |ui: &mut PickerUi, on: bool| {
+        ui.with(|p, _, cx| {
+            p.act(
+                |m| {
+                    m.create_busy = on;
+                    Vec::new()
+                },
+                cx,
+            )
+        });
+        ui.settle();
+    };
+    busy(&mut ui, true);
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(name(&mut ui), "demo", "the disabled field takes no text");
+    busy(&mut ui, false);
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(name(&mut ui), "demox");
 }
 
 #[test]

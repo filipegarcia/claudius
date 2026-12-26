@@ -1984,19 +1984,17 @@ impl ComposerView {
                         // a disabled button still shows its `title`).
                         .tooltip(tip(rules::QUEUE_UP_TITLE.into()))
                         .aria_description(rules::QUEUE_UP_TITLE)
-                        .map(|d| {
-                            if i > 0 {
-                                d.pressable(Role::Button, "Up", c.accent)
-                                    .keeps_focus()
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let id = up.clone();
-                                        this.act(window, cx, |m| m.queue_move(&id, -1.0));
-                                    }))
-                            } else {
-                                d.role(Role::Button).aria_label("Up")
-                            }
-                        })
-                        .a11y_disabled(i == 0),
+                        .keeps_focus()
+                        .clickable_or_disabled(
+                            i == 0,
+                            Role::Button,
+                            "Up",
+                            c.accent,
+                            cx.listener(move |this, _, window, cx| {
+                                let id = up.clone();
+                                this.act(window, cx, |m| m.queue_move(&id, -1.0));
+                            }),
+                        ),
                 )
                 .child(
                     self.queue_button(("queue-down", i), "ArrowDown", "Down", i + 1 < n, c)
@@ -2004,19 +2002,17 @@ impl ComposerView {
                         // QueueIndicator.tsx:112-120.
                         .tooltip(tip(rules::QUEUE_DOWN_TITLE.into()))
                         .aria_description(rules::QUEUE_DOWN_TITLE)
-                        .map(|d| {
-                            if i + 1 < n {
-                                d.pressable(Role::Button, "Down", c.accent)
-                                    .keeps_focus()
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let id = down.clone();
-                                        this.act(window, cx, |m| m.queue_move(&id, 1.0));
-                                    }))
-                            } else {
-                                d.role(Role::Button).aria_label("Down")
-                            }
-                        })
-                        .a11y_disabled(i + 1 >= n),
+                        .keeps_focus()
+                        .clickable_or_disabled(
+                            i + 1 >= n,
+                            Role::Button,
+                            "Down",
+                            c.accent,
+                            cx.listener(move |this, _, window, cx| {
+                                let id = down.clone();
+                                this.act(window, cx, |m| m.queue_move(&id, 1.0));
+                            }),
+                        ),
                 )
                 .child(
                     self.queue_button(("queue-now", i), "Send", "Send now", true, c)
@@ -2348,20 +2344,22 @@ impl ComposerView {
                             // or click cannot send again (U22g4).
                             .map(|d| {
                                 if running {
-                                    d.role(Role::Button)
-                                        .aria_label(sudo_run_label(running))
-                                        .opacity(0.5)
+                                    d.opacity(0.5)
                                 } else {
                                     d.cursor_pointer()
-                                        .pressable(Role::Button, sudo_run_label(running), c.accent)
-                                        .keeps_focus()
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            cx.stop_propagation();
-                                            this.submit_sudo(window, cx);
-                                        }))
                                 }
                             })
-                            .a11y_disabled(running),
+                            .keeps_focus()
+                            .clickable_or_disabled(
+                                running,
+                                Role::Button,
+                                sudo_run_label(running),
+                                c.accent,
+                                cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.submit_sudo(window, cx);
+                                }),
+                            ),
                     ),
             )
             .child(
@@ -2520,16 +2518,19 @@ impl ComposerView {
                 .aria_description(QUEUE_TITLE)
                 .map(|d| {
                     if send_disabled {
-                        d.role(Role::Button).aria_label("Queue").opacity(0.4)
+                        d.opacity(0.4)
                     } else {
-                        d.cursor_pointer()
-                            .hover(|d| d.bg(a(c.accent, 25.)))
-                            .pressable(Role::Button, "Queue", c.accent)
-                            .keeps_focus()
-                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+                        d.cursor_pointer().hover(|d| d.bg(a(c.accent, 25.)))
                     }
                 })
-                .a11y_disabled(send_disabled)
+                .keeps_focus()
+                .clickable_or_disabled(
+                    send_disabled,
+                    Role::Button,
+                    "Queue",
+                    c.accent,
+                    cx.listener(|this, _, window, cx| this.submit(window, cx)),
+                )
         });
         let end_btn = if pending {
             div()
@@ -2569,16 +2570,19 @@ impl ComposerView {
                 .tooltip(tip(SEND_TITLE.into()))
                 .map(|d| {
                     if send_disabled {
-                        d.role(Role::Button).aria_label(SEND_TITLE).opacity(0.4)
+                        d.opacity(0.4)
                     } else {
-                        d.cursor_pointer()
-                            .hover(|d| d.opacity(0.9))
-                            .pressable(Role::Button, SEND_TITLE, c.foreground)
-                            .keeps_focus()
-                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+                        d.cursor_pointer().hover(|d| d.opacity(0.9))
                     }
                 })
-                .a11y_disabled(send_disabled)
+                .keeps_focus()
+                .clickable_or_disabled(
+                    send_disabled,
+                    Role::Button,
+                    SEND_TITLE,
+                    c.foreground,
+                    cx.listener(|this, _, window, cx| this.submit(window, cx)),
+                )
         };
         div()
             .debug_selector(|| "composer-frame".into())

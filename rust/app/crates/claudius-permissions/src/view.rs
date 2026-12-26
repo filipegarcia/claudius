@@ -1054,17 +1054,15 @@ impl PermissionsScreen {
                             // checkbox in a `<label>`, named by the label's
                             // whole text; `disabled={loading}` (no tab stop).
                             .toggle(on)
-                            .map(|d| {
-                                if disabled {
-                                    d.role(Role::CheckBox).aria_label(flag_name(flag))
-                                } else {
-                                    d.pressable(Role::CheckBox, flag_name(flag), box_ring(on, c))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.act(|p| p.set_flag(flag, !on), cx)
-                                        }))
-                                }
-                            })
-                            .a11y_disabled(disabled),
+                            .clickable_or_disabled(
+                                disabled,
+                                Role::CheckBox,
+                                flag_name(flag),
+                                box_ring(on, c),
+                                cx.listener(move |this, _, _, cx| {
+                                    this.act(|p| p.set_flag(flag, !on), cx)
+                                }),
+                            ),
                     )
                     .child(
                         div()
@@ -1279,17 +1277,13 @@ impl PermissionsScreen {
                         // name (mirrored); `disabled` for a blank draft. The
                         // ring is the foreground's: the accent's would not
                         // show on the accent button.
-                        .map(|d| {
-                            if can {
-                                d.pressable(Role::Button, "", c.foreground)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.act(|p| p.submit(kind), cx)
-                                    }))
-                            } else {
-                                d.role(Role::Button).aria_label("")
-                            }
-                        })
-                        .a11y_disabled(!can),
+                        .clickable_or_disabled(
+                            !can,
+                            Role::Button,
+                            "",
+                            c.foreground,
+                            cx.listener(move |this, _, _, cx| this.act(|p| p.submit(kind), cx)),
+                        ),
                 ),
         );
         if let Some(refusal) = p.refusal(kind) {
@@ -1397,15 +1391,13 @@ impl PermissionsScreen {
             // page.tsx:382-397: named by its text, its `title` the
             // description; `disabled={!hasConfig}` (no tab stop).
             .aria_description(reset_title)
-            .map(|d| {
-                if has {
-                    d.pressable(Role::Button, "Reset to defaults", c.accent)
-                        .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.ask_reset(), cx)))
-                } else {
-                    d.role(Role::Button).aria_label("Reset to defaults")
-                }
-            })
-            .a11y_disabled(!has);
+            .clickable_or_disabled(
+                !has,
+                Role::Button,
+                "Reset to defaults",
+                c.accent,
+                cx.listener(|this, _, _, cx| this.act(|p| p.ask_reset(), cx)),
+            );
         let mut intro: Vec<(&str, bool, Hsla)> = vec![
             (types::AUTO_MODE_INTRO, false, muted),
             ("~/.claude/settings.json", true, fg),

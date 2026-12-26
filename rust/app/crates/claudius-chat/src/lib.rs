@@ -23,6 +23,7 @@ pub mod clock;
 pub mod find_highlight;
 pub mod fixture;
 pub mod inline_code;
+pub mod link_cwd;
 pub mod markdown;
 pub mod markdown_a11y;
 pub mod math;

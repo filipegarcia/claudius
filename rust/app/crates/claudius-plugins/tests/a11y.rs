@@ -16,8 +16,8 @@ use claudius_gpui_theme::ThemeName;
 use claudius_plugins::PluginsData;
 use claudius_plugins::data::Reply;
 use claudius_plugins::fixture::{
-    Call, DEMO_CWD, DEMO_HOME, DEMO_SESSION, FixturePluginsData, entry, extra_view, installed,
-    source_view,
+    Call, DEMO_CWD, DEMO_HOME, DEMO_SESSION, FixturePluginsData, Gate, entry, extra_view,
+    installed, source_view,
 };
 use claudius_plugins::marketplaces::{Op, Policy};
 use claudius_plugins::page::PluginsPage;
@@ -1161,4 +1161,71 @@ fn single_choice_default_enum_is_omitted_from_a11y_tree_unless_command_hooks() {
             .update(|window, _| probe::find(window, &option_selector("regionbot@acme", "region")))
             .is_none()
     );
+}
+
+// ---- T07b2d6a: a disabled control leaves the Tab order ------------------------
+
+impl Ui {
+    fn focused(&mut self) -> Option<gpui::FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn back_tab_from(&mut self, from: &gpui::FocusHandle) -> Option<gpui::FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_prev(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+}
+
+/// The install form's Install is `<button disabled={!sessionId ||
+/// !draft.trim() || submitting}>` (page.tsx:409): no Tab stop while it
+/// sends, a stop again once a ref is typed (T07b2d6a). A keyboard Enter
+/// that sends leaves the focus on it, in its place: the Tab key goes on to
+/// the form's Refresh, as from Chromium's starting point, where a focus
+/// with no place left the key stranded.
+#[test]
+fn a_disabled_install_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let data = FixturePluginsData::demo();
+    data.hold(Gate::Install);
+    let mut ui = open(&mut app, data);
+    ui.fill(Field::Ref, "dataviz");
+    // Chat, Refresh, Reload, the three tabs, the two fields, then Install
+    // and the form's Refresh.
+    ui.tab(9);
+    let install = ui.focused().expect("Install is a stop");
+    ui.tab(1);
+    let refresh = ui.focused().expect("the form's Refresh");
+    assert_ne!(install, refresh);
+    assert_eq!(ui.back_tab_from(&refresh), Some(install.clone()));
+
+    // Enter on Install: it sends, `disabled`, and keeps the focus's place.
+    ui.cx.update(|window, cx| window.focus(&install, cx));
+    ui.settle();
+    ui.press("enter");
+    assert!(ui.page(|p| p.submitting));
+    ui.disabled("plugin-install-submit", "Sending\u{2026}");
+    assert_eq!(ui.focused(), Some(install.clone()), "its place kept");
+    ui.cx.simulate_keystrokes("tab");
+    ui.settle();
+    assert_eq!(ui.focused(), Some(refresh.clone()), "Tab goes on after it");
+    let before = ui.back_tab_from(&refresh);
+    assert!(
+        before.is_some() && before != Some(install.clone()),
+        "Shift-Tab skips the disabled Install"
+    );
+
+    // Sent (the draft cleared, still disabled), then a ref typed: a stop
+    // again.
+    ui.data.release(Gate::Install);
+    ui.settle();
+    assert!(!ui.page(|p| p.submitting));
+    ui.disabled("plugin-install-submit", "Install");
+    ui.fill(Field::Ref, "dataviz");
+    ui.control("plugin-install-submit", Role::Button, "Install");
+    assert_eq!(ui.back_tab_from(&refresh), Some(install));
 }

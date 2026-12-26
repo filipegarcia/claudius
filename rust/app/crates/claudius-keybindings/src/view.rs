@@ -594,15 +594,13 @@ impl KeybindingsScreen {
                     .child(types::ADD)
                     // page.tsx:127-133: named by its text;
                     // `disabled={showRaw}` (no tab stop).
-                    .map(|d| {
-                        if can_add {
-                            d.pressable(Role::Button, types::ADD, c.accent)
-                                .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.add(), cx)))
-                        } else {
-                            d.role(Role::Button).aria_label(types::ADD)
-                        }
-                    })
-                    .a11y_disabled(!can_add),
+                    .clickable_or_disabled(
+                        !can_add,
+                        Role::Button,
+                        types::ADD,
+                        c.accent,
+                        cx.listener(|this, _, _, cx| this.act(|p| p.add(), cx)),
+                    ),
             )
             .child(
                 hit("keybindings-save")
@@ -623,15 +621,13 @@ impl KeybindingsScreen {
                     // saving label; `disabled={!dirty || saving}` (no tab
                     // stop). The ring is the foreground's: the accent's
                     // would not show on the accent button.
-                    .map(|d| {
-                        if can_save {
-                            d.pressable(Role::Button, p.save_label(), c.foreground)
-                                .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.save(), cx)))
-                        } else {
-                            d.role(Role::Button).aria_label(p.save_label())
-                        }
-                    })
-                    .a11y_disabled(!can_save),
+                    .clickable_or_disabled(
+                        !can_save,
+                        Role::Button,
+                        p.save_label(),
+                        c.foreground,
+                        cx.listener(|this, _, _, cx| this.act(|p| p.save(), cx)),
+                    ),
             )
     }
 

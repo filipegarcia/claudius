@@ -9,7 +9,10 @@
 //! - the `--panel-2` box is where gpui-base's is, to the device pixel;
 //! - its text is the accent, where the plain chip's is not;
 //! - an underline in the accent shows under the text only while the pointer
-//!   is over it.
+//!   is over it; U21p11b: where Chromium draws `underline-offset-2` (2 px
+//!   under the baseline rounded to a whole px, 1 px thick at this size:
+//!   `inline_code_view::underline`, replayed against Chromium in
+//!   `inline_code_link_golden.rs`), not where GPUI's text underline sits.
 //!
 //! `INLINE_CODE_LINK_SHOTS=<dir>` also writes the three frames as PNGs.
 //! Skipped without Metal.
@@ -23,6 +26,7 @@ use claudius_chat::TranscriptView;
 use claudius_chat::cards::FileLink;
 use claudius_chat::fixture::{CARDS_ROOT, DEMO_START_MS, FixtureTranscripts};
 use claudius_chat::script;
+use claudius_chat::view::inline_code_view;
 use claudius_gpui_theme::{ThemeName, icons::IconAssets};
 use claudius_theme::Theme as Tokens;
 use gpui::{
@@ -87,6 +91,34 @@ impl Frame {
             }
         }
         out.map(|b| (b, n))
+    }
+}
+
+impl Frame {
+    /// The device rows of `area` (window px) where `self` has at least `min`
+    /// pixels within `tol` of `c` that `before` hasn't: what a hover added.
+    fn rows_added(
+        &self,
+        before: &Frame,
+        area: Bounds<Pixels>,
+        c: Rgb,
+        tol: u8,
+        min: usize,
+    ) -> Vec<u32> {
+        let d = |v: Pixels| (f32::from(v) * self.scale) as u32;
+        let (x0, y0) = (d(area.origin.x), d(area.origin.y));
+        let (x1, y1) = (
+            d(area.origin.x + area.size.width),
+            d(area.origin.y + area.size.height),
+        );
+        (y0..y1)
+            .filter(|&y| {
+                (x0..x1)
+                    .filter(|&x| close(self.px(x, y), c, tol) && !close(before.px(x, y), c, tol))
+                    .count()
+                    >= min
+            })
+            .collect()
     }
 }
 
@@ -210,6 +242,34 @@ impl Stage {
         }
     }
 
+    /// Where GPUI puts the chip text's baseline under its top, and the
+    /// text's width: the code font at 0.875 of the 14 px reply text, one
+    /// line as tall as its ascent and descent (gpui-pre's `line_baseline`).
+    fn chip_text(&mut self) -> (Pixels, Pixels) {
+        self.cx
+            .update_window(self.handle, |_, window, _| {
+                let font = gpui::Font {
+                    family: claudius_gpui_theme::fonts::MONO.into(),
+                    ..gpui::Font::default()
+                };
+                let text: gpui::SharedString = "README.md:84".into();
+                let run = gpui::TextRun {
+                    len: text.len(),
+                    font,
+                    color: gpui::black(),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let line = window
+                    .text_system()
+                    .shape_line(text, px(14. * 0.875), &[run], None);
+                let (a, d) = (line.ascent, line.descent);
+                ((a + d + a.round() - d.round()) / 2., line.width())
+            })
+            .expect("the window")
+    }
+
     /// The link chip's bounds: the probe's record of the drawn element.
     fn chip(&mut self) -> Option<Bounds<Pixels>> {
         self.cx
@@ -275,6 +335,27 @@ fn the_link_is_gpui_bases_code_chip_in_the_accent_underlined_on_hover() {
         hover_box.3 >= link_ink.3,
         "the underline is at or below the glyphs"
     );
+    // U21p11b: the line `underline-offset-2` draws, under the text: its
+    // top 2 px under the baseline rounded to a whole px (the TS link is
+    // 11.9 px, so 1 px thick), from the text's start to its end.
+    let (baseline, text_width) = stage.chip_text();
+    let (top, thickness) = inline_code_view::underline(chip.origin.y + baseline, 14. * 0.85);
+    let added = hovered.rows_added(
+        &linked,
+        area,
+        accent,
+        40,
+        (f32::from(text_width) * 0.8) as usize,
+    );
+    let s = hovered.scale;
+    let want: Vec<u32> =
+        ((f32::from(top) * s) as u32..(f32::from(top + thickness) * s) as u32).collect();
+    assert_eq!(
+        added, want,
+        "the underline's device rows (baseline {:?} under the chip at {chip:?})",
+        baseline
+    );
+    assert_eq!(thickness, px(1.));
     // The pointer gone, so is the underline.
     stage.hover(point(px(5.), px(5.)));
     let away = stage.frame("away");

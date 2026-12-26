@@ -516,6 +516,136 @@ fn an_inline_code_path_opens_the_files_page_at_its_line() {
     assert_eq!(main.rel_path, "src/main.rs");
 }
 
+/// U21p11a's log: a reply that reads `lib.rs` and runs Claude's own `cd
+/// packages/web` (its `cwd_changed`, `source: "cd"`), then a prompt and a
+/// reply after it, and a worktree switch (the live folder only). Each turn
+/// names a file in inline code. The second item: where the `cd` falls.
+fn cd_log() -> (Vec<EventLine>, usize) {
+    let mut s = Script::new("cd", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Where is it?").running(true);
+    s.text("msg_A", "Before: `index.ts:3`.");
+    s.tool(
+        "msg_A",
+        "toolu_read_a",
+        "Read",
+        json!({"file_path": "lib.rs"}),
+    );
+    s.tool_result("toolu_read_a", "fn a() {}", false);
+    s.tool(
+        "msg_A",
+        "toolu_cd",
+        "Bash",
+        json!({"command": "cd packages/web"}),
+    );
+    s.tool_result("toolu_cd", "", false);
+    let before = s.take();
+    s.event(
+        json!({"type": "cwd_changed", "cwd": format!("{CARDS_ROOT}/packages/web"), "source": "cd"}),
+    );
+    s.result().running(false);
+    s.user("And `index.ts:5`?").running(true);
+    s.text("msg_B", "After: `index.ts:4`.");
+    s.tool(
+        "msg_B",
+        "toolu_read_b",
+        "Read",
+        json!({"file_path": "lib.rs"}),
+    );
+    s.tool_result("toolu_read_b", "fn b() {}", false);
+    s.event(json!({"type": "cwd_changed", "cwd": format!("{CARDS_ROOT}/.claude/worktrees/x"), "source": "worktree"}));
+    s.result().running(false);
+    let mut lines = before;
+    let at = lines.len();
+    lines.extend(s.lines());
+    (lines, at)
+}
+
+/// U21p11a (CC 2.1.337, `linkCwdByMessage`, MessageList.tsx:243-252,
+/// :704-705): each row resolves its file links against the folder Claude
+/// was in when it was written. The reply that ran the `cd` keeps the
+/// workspace root; the prompt and the reply after it take
+/// `packages/web`, in their inline code and their tool rows alike; the
+/// worktree switch (the live `agentCwd`) moves none. The same whether the
+/// transcript is read whole or streamed event by event (a patch).
+#[test]
+fn each_row_links_against_the_folder_it_was_written_in() {
+    let (log, at) = cd_log();
+    for streamed in [false, true] {
+        let mut app = app();
+        let src = FixtureTranscripts::new();
+        if streamed {
+            src.insert_streaming("cd", &log[..at], log[at..].to_vec());
+        } else {
+            src.insert("cd", &log);
+        }
+        let src = Arc::new(src);
+        let (view, cx) = open(&mut app, &src, "cd", 1600.);
+        update(&view, cx, |v, cx| {
+            v.set_file_link(
+                Some(FileLink {
+                    workspace_id: "ws1".into(),
+                    cwd: CARDS_ROOT.into(),
+                }),
+                cx,
+            )
+        });
+        while streamed && src.advance("cd") {
+            settle(cx);
+        }
+        for sel in [
+            "inline-code-link:index.ts:3",
+            "inline-code-link:index.ts:5",
+            "inline-code-link:index.ts:4",
+        ] {
+            click(cx, sel);
+        }
+        let actions = read(&view, cx, |v| v.actions().to_vec());
+        let hrefs: Vec<&str> = actions
+            .iter()
+            .map(|a| match a {
+                CardAction::OpenFiles(f) => f.href.as_str(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            hrefs,
+            [
+                "/ws1/files?path=index.ts&line=3",
+                "/ws1/files?path=packages%2Fweb%2Findex.ts&line=5",
+                "/ws1/files?path=packages%2Fweb%2Findex.ts&line=4",
+            ],
+            "streamed {streamed}"
+        );
+        let mut read_href = |id: &str| {
+            read(&view, cx, |v| {
+                v.transcript().rows.iter().find_map(|r| match r {
+                    Row::Assistant(a) => a.blocks.iter().find_map(|b| match b {
+                        AssistantBlock::Tool(t) if t.id == id => match &t.card {
+                            Card::Call(c) => {
+                                c.path.as_ref()?.files.as_ref().map(|f| f.href.clone())
+                            }
+                            _ => None,
+                        },
+                        _ => None,
+                    }),
+                    _ => None,
+                })
+            })
+        };
+        assert_eq!(
+            read_href("toolu_read_a").as_deref(),
+            Some("/ws1/files?path=lib.rs"),
+            "streamed {streamed}"
+        );
+        assert_eq!(
+            read_href("toolu_read_b").as_deref(),
+            Some("/ws1/files?path=packages%2Fweb%2Flib.rs"),
+            "streamed {streamed}"
+        );
+    }
+}
+
 #[test]
 fn the_answer_pill_reopens_its_question() {
     let mut app = app();

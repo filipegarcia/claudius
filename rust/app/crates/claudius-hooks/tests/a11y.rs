@@ -504,6 +504,101 @@ fn tab_goes_on_to_refresh_add_the_scope_bar_and_the_form() {
     assert!(ui.page(|p| p.form.as_ref().unwrap().is_on(Toggle::Async)));
 }
 
+// ---- T07b2d6a: a disabled control's place ------------------------------------
+
+impl Ui {
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// The focus a middle-button press on `selector` leaves: GPUI focuses a
+    /// focusable element on any button's press, and only a left press
+    /// clicks.
+    fn press_focus(&mut self, selector: &'static str) -> Option<FocusHandle> {
+        let at = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+            .center();
+        self.cx
+            .simulate_mouse_down(at, gpui::MouseButton::Middle, Modifiers::none());
+        self.cx
+            .simulate_mouse_up(at, gpui::MouseButton::Middle, Modifiers::none());
+        self.settle();
+        self.focused()
+    }
+
+    /// Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_next(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+}
+
+/// The form's `<button disabled={submitting}>` (page.tsx:892) is no Tab
+/// stop while it saves (T07b2d6a): Tab from Cancel, the stop before it,
+/// passes it by. Pressed from the keyboard, it keeps its place: the focus
+/// stays on it and Shift-Tab goes back to Cancel, as from Chromium's
+/// starting point (a focus no frame paints never reaches `Root`'s
+/// binding). A refused save leaves it a stop again.
+#[test]
+fn a_disabled_save_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let data = FixtureHooksData::demo();
+    data.hold(Gate::Add);
+    data.set_add_reply(Some(claudius_hooks::data::Reply::Failed(400)));
+    let mut ui = open(&mut app, data);
+    ui.click("hooks-add");
+    ui.screen(|s, w, cx| s.fill(Field::Command, "./notify.sh", w, cx));
+    let cancel = ui
+        .press_focus("hook-form-cancel")
+        .expect("Cancel is focusable");
+    let save = ui.press_focus("hook-form-save").expect("Save is focusable");
+    assert_ne!(save, cancel);
+    assert_eq!(ui.tab_from(&cancel), Some(save.clone()));
+
+    // Tab put the focus on Save: Enter sends the form.
+    ui.press("enter");
+    assert!(ui.page(|p| p.form.as_ref().unwrap().submitting));
+    let n = ui.find("hook-form-save");
+    assert_eq!(
+        (n.role(), n.name()),
+        (Some(Role::Button), Some("Saving\u{2026}"))
+    );
+    assert!(n.disabled() && !n.focusable() && !n.clickable());
+    assert_eq!(ui.focused(), Some(save.clone()), "its place kept");
+    let adds = |ui: &Ui| {
+        ui.data
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, Call::Add { .. }))
+            .count()
+    };
+    ui.press("enter");
+    assert_eq!(adds(&ui), 1, "Enter on it sends nothing more");
+    ui.keys("shift-tab");
+    assert_eq!(
+        ui.focused(),
+        Some(cancel.clone()),
+        "Shift-Tab goes on from it"
+    );
+    let after = ui.tab_from(&cancel);
+    assert!(
+        after.is_some() && after != Some(save.clone()),
+        "Tab skips the disabled Save"
+    );
+
+    // The POST is refused: the form stays, and Save is a stop again.
+    ui.data.release(Gate::Add);
+    ui.settle();
+    assert!(!ui.page(|p| p.form.as_ref().unwrap().submitting));
+    assert_eq!(ui.tab_from(&cancel), Some(save));
+}
+
 // ---- text fields (U22k4a) and the Tab ring (U22i1) ---------------------------
 
 /// A stop of the Tab ring: its focus, and its text field's role and name

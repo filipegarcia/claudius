@@ -1544,15 +1544,13 @@ impl WorkspaceScreen {
             // page.tsx:905-912: `disabled={!dirty || saving}` (no tab stop).
             // The ring is the foreground's: the accent's would not show on
             // the accent button.
-            .map(|d| {
-                if disabled {
-                    d.role(Role::Button).aria_label(self.page.save_label())
-                } else {
-                    d.pressable(Role::Button, self.page.save_label(), c.foreground)
-                        .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
-                }
-            })
-            .a11y_disabled(disabled);
+            .clickable_or_disabled(
+                disabled,
+                Role::Button,
+                self.page.save_label(),
+                c.foreground,
+                cx.listener(|this, _, _, cx| this.save(cx)),
+            );
         div()
             .flex_none()
             .border_t_1()

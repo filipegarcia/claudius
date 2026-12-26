@@ -30,7 +30,7 @@ use claudius_client::task_status::{TaskInfo, TaskResourceLink};
 use claudius_client::{DisplayBlock, DisplayMessage, Role, ToolResult};
 use serde_json::Value;
 
-use crate::rows::{Fold, IconRef, RowBuilder, ThinkingBody, ViewOptions};
+use crate::rows::{Fold, IconRef, LinkCwds, RowBuilder, ThinkingBody, ViewOptions};
 use crate::text;
 use crate::tool_text::{
     self, FileTarget, HandBack, JsonTokenType, PreviewType, SettledToolReason, capitalize,
@@ -728,6 +728,9 @@ pub(crate) struct Ctx<'a> {
     pending_ask: Option<&'a str>,
     /// What the row being built read through the accessors.
     pub reads: Cell<Reads>,
+    /// Each row's folder (U21p11a), and the row being built's.
+    links: &'a LinkCwds,
+    row_cwd: Cell<Option<&'a Arc<str>>>,
 }
 
 /// The session-wide inputs a message row read (U05y), noted by [`Ctx`]'s
@@ -787,6 +790,7 @@ impl<'a> Ctx<'a> {
         tasks: &'a HashMap<&'a str, &'a TaskInfo>,
         disconnected: bool,
         pending_ask: Option<&'a str>,
+        links: &'a LinkCwds,
     ) -> Self {
         Ctx {
             opts,
@@ -796,7 +800,23 @@ impl<'a> Ctx<'a> {
             expand_all: crate::verbose::expand_all(opts.verbose),
             pending_ask,
             reads: Cell::new(Reads::default()),
+            links,
+            row_cwd: Cell::new(None),
         }
+    }
+
+    /// The row of message `uuid` is being built (U21p11a).
+    pub fn enter_row(&self, uuid: &str) {
+        self.row_cwd.set(self.links.get(uuid));
+    }
+
+    /// The folder the row being built resolves its file links against
+    /// (U21p11a: `MessageList` hands each row's `FileLinkProvider` its
+    /// `agentCwd`; a subagent's trail draws inside its row): `None` for the
+    /// workspace root. Not a session-wide input ([`Reads`]): the row
+    /// carries it, so a row whose folder moved is made again.
+    pub fn link_cwd(&self) -> Option<&'a Arc<str>> {
+        self.row_cwd.get()
     }
 
     fn note(&self, f: impl FnOnce(&mut Reads)) {
@@ -1099,18 +1119,8 @@ pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) ->
     let target = tool_text::path_from_tool_input(c.input);
     // Only a call with a path reads the link (U05y).
     let link = target.as_ref().and_then(|_| ctx.file_link());
-    let agent_cwd = ctx
-        .state
-        .agent_cwd
-        .as_ref()
-        .and_then(Value::as_str)
-        .or_else(|| {
-            ctx.state
-                .cwd_markers
-                .last()
-                .and_then(|m| m.cwd.as_ref())
-                .and_then(Value::as_str)
-        });
+    // U21p11a: the row's folder (`linkCwdByMessage`), not the live one.
+    let agent_cwd = ctx.link_cwd().map(|c| &**c);
     let rel = match (&target, link) {
         (Some(t), Some(l)) => tool_text::to_workspace_relative_in(&t.path, &l.cwd, agent_cwd),
         _ => None,

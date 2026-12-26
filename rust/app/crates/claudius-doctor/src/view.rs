@@ -510,20 +510,18 @@ impl DoctorScreen {
                 )
                 // page.tsx:241-249: named by its text, described by its
                 // `title`; `disabled` (no tab stop) while its fix runs.
-                .map(|d| {
-                    if busy {
-                        d.role(Role::Button).aria_label(p.fix_label(check))
-                    } else {
-                        d.pressable(Role::Button, p.fix_label(check), c.accent)
-                    }
-                })
                 .aria_description(DoctorPage::fix_title(check))
                 .tooltip(tooltip(DoctorPage::fix_title(check)))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let id = id.clone();
-                    this.act(|p| p.fix(&id), cx);
-                }))
-                .a11y_disabled(busy),
+                .clickable_or_disabled(
+                    busy,
+                    Role::Button,
+                    p.fix_label(check),
+                    c.accent,
+                    cx.listener(move |this, _, _, cx| {
+                        let id = id.clone();
+                        this.act(|p| p.fix(&id), cx);
+                    }),
+                ),
             );
         }
         if DoctorPage::shows_link(check)

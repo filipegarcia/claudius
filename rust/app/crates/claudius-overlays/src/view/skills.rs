@@ -7,7 +7,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -208,23 +208,21 @@ impl SkillsOverlayView {
                     let toggle = tagged(format!("skills-overlay-toggle-{}", r.name))
                         .flex_none()
                         .tooltip(tooltip(r.title.clone()))
-                        .when(r.disabled, |d| {
-                            d.opacity(0.5)
-                                .role(Role::Switch)
-                                .aria_label(r.title.clone())
-                        })
-                        .when(!r.disabled, |d| {
-                            d.pressable(Role::Switch, r.title.clone(), c.accent)
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| this.toggle(&name, cx)))
-                        })
+                        .when(r.disabled, |d| d.opacity(0.5))
+                        .when(!r.disabled, |d| d.cursor_pointer())
                         .toggle(!r.off)
                         .children(if r.off {
                             icon("Circle", 12., h(c.muted))
                         } else {
                             icon("CircleDot", 12., h(step("emerald-400")))
                         })
-                        .a11y_disabled(r.disabled);
+                        .clickable_or_disabled(
+                            r.disabled,
+                            Role::Switch,
+                            r.title.clone(),
+                            c.accent,
+                            cx.listener(move |this, _, _, cx| this.toggle(&name, cx)),
+                        );
                     self.item_box()
                         .debug_selector({
                             let s = format!("skills-overlay-skill-row-{}", r.name);

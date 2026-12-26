@@ -16,7 +16,11 @@
 //!   half the descent added above and below, its corners the theme's small
 //!   radius. On top of `INLINE_CODE_CLASS` the TS link adds
 //!   `text-[var(--accent)] underline-offset-2 hover:underline`: the accent
-//!   text, underlined while the pointer is over it, a pointing hand.
+//!   text, underlined while the pointer is over it, a pointing hand. The
+//!   underline is the chip's own ([`underline`], U21p11b): GPUI's text
+//!   underline sits where GPUI puts it (0.618 of the descent under the
+//!   baseline, `underline_y_offset`) and takes no offset, so the chip draws
+//!   the line where Chromium draws `underline-offset-2`.
 //! - The `title` is the tooltip; a click opens the Files page at the line in
 //!   the same window (the view's [`OpenLink`], `CardAction::OpenFiles`).
 //! - Its accessibility node is the block plan's link
@@ -36,8 +40,9 @@ use gpui_kit::component::text::{
     markdown_ast as mdast,
 };
 use gpui_kit::{
-    App, Font, Hsla, InteractiveElement as _, ParentElement as _, Pixels, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TextRun, Window, div, px,
+    App, Bounds, Font, Hsla, InteractiveElement as _, ParentElement as _, Pixels, SharedString,
+    Size, StatefulInteractiveElement as _, Styled as _, TextRun, Window, canvas, div, fill, point,
+    px,
 };
 
 use crate::inline_code::{InlineCodeLink, InlineLinkBase};
@@ -56,6 +61,16 @@ const CODE_SCALE: f32 = 0.875;
 
 /// gpui-base's inline code padding a side (`INLINE_CODE_PADDING`).
 const CODE_PADDING: f32 = 4.;
+
+/// The TS link's size, relative to the text around it (`text-[0.85em]`):
+/// what its underline's thickness follows.
+const LINK_SCALE: f32 = 0.85;
+
+/// `underline-offset-2`: the underline's top under the baseline, in px.
+const UNDERLINE_OFFSET: f32 = 2.;
+
+/// The hover group of a link chip and its underline.
+const GROUP: &str = "inline-code-link";
 
 /// What a click on a link does: the view opens the Files page.
 pub type OpenLink = Arc<dyn Fn(&InlineCodeLink, &mut Window, &mut App) + Send + Sync>;
@@ -116,6 +131,26 @@ pub(crate) fn chip_box(
     }
 }
 
+/// The link's underline (U21p11b), as headless Chromium draws the TS
+/// link's `hover:underline underline-offset-2` (measured for Geist Mono
+/// from 8 to 30 px by `rust/scripts/inline-code-underline-golden.mjs`):
+/// `(top, thickness)` in window px for a glyph baseline at `baseline`
+/// (window px) and a link `css_px` tall. The top is `text-underline-offset:
+/// 2px` under the baseline rounded to a whole px; the thickness
+/// `text-decoration-thickness: auto`'s tenth of the font size, floored to a
+/// whole px and at least 1.
+pub fn underline(baseline: Pixels, css_px: f32) -> (Pixels, Pixels) {
+    let top = f32::from(baseline).round() + UNDERLINE_OFFSET;
+    (px(top), px((css_px / 10.).floor().max(1.)))
+}
+
+/// Where GPUI puts the baseline of a line `line_height` tall shaped with
+/// `ascent` and `descent` (gpui-pre's private `line_baseline`,
+/// `text_system.rs`): the chip's text is one such line.
+fn glyph_baseline(line_height: Pixels, ascent: Pixels, descent: Pixels) -> Pixels {
+    (line_height + ascent.round() - descent.round()) / 2.
+}
+
 impl MarkdownPlugin for InlineCodeLinks {
     fn name(&self) -> &str {
         LINK
@@ -169,6 +204,8 @@ impl MarkdownPlugin for InlineCodeLinks {
         let font_id = window.text_system().resolve_font(&font);
         let cap = window.text_system().cap_height(font_id, size);
         let b = chip_box(shaped.width(), shaped.ascent, shaped.descent, cap, size);
+        let baseline = glyph_baseline(b.height, shaped.ascent, shaped.descent);
+        let (text_width, css_px) = (shaped.width(), f32::from(context.font_size()) * LINK_SCALE);
         let radius = gpui_kit::base::Theme::global(cx).tokens.radius.sm;
         let open = self.open.clone();
         let title = link.title.clone();
@@ -182,7 +219,7 @@ impl MarkdownPlugin for InlineCodeLinks {
             .h(b.height)
             .cursor_pointer()
             .text_color(accent)
-            .hover(|s| s.underline())
+            .group(GROUP)
             .child(
                 div()
                     .absolute()
@@ -204,6 +241,37 @@ impl MarkdownPlugin for InlineCodeLinks {
                     .font(font)
                     .text_size(size)
                     .child(text),
+            )
+            // `hover:underline`: drawn as the chip paints, where its
+            // baseline lands in the window (U21p11b).
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .invisible()
+                    .group_hover(GROUP, |s| s.visible())
+                    .child(
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds: Bounds<Pixels>, _, window, _| {
+                                let (top, thickness) =
+                                    underline(bounds.origin.y + baseline, css_px);
+                                window.paint_quad(fill(
+                                    Bounds {
+                                        origin: point(bounds.origin.x + px(CODE_PADDING), top),
+                                        size: Size {
+                                            width: text_width,
+                                            height: thickness,
+                                        },
+                                    },
+                                    accent,
+                                ));
+                            },
+                        )
+                        .size_full(),
+                    ),
             )
             .tooltip(super::tip(title))
             .on_click(move |_, window, cx| {
@@ -230,6 +298,20 @@ mod tests {
         // 12.25 / 8 + 3 / 2 = 3.03125 above the capitals and below the baseline.
         assert_eq!(b.bg_top, px(11. - 8.75 - 3.03125));
         assert_eq!(b.bg_height, px(8.75 + 2. * 3.03125));
+    }
+
+    #[test]
+    fn the_underline_is_chromiums_offset_two() {
+        // 2 px under the baseline rounded to a whole px, 1 px thick under
+        // 20 px.
+        assert_eq!(underline(px(52.25), 11.9), (px(54.), px(1.)));
+        assert_eq!(underline(px(52.5), 11.9), (px(55.), px(1.)));
+        assert_eq!(underline(px(52.75), 12.25), (px(55.), px(1.)));
+        assert_eq!(underline(px(60.), 19.9), (px(62.), px(1.)));
+        assert_eq!(underline(px(60.), 20.), (px(62.), px(2.)));
+        assert_eq!(underline(px(60.), 8.), (px(62.), px(1.)));
+        // GPUI's baseline: half the line past the rounded metrics.
+        assert_eq!(glyph_baseline(px(14.5), px(11.25), px(3.25)), px(11.25));
     }
 
     #[test]

@@ -296,7 +296,9 @@ impl TranscriptView {
         let tip_uuid = u.uuid.clone();
         let tip_colors = *c;
         let toggle_focus = self.pin_focus_handle(format!("peer:{}", u.uuid), cx);
-        let open_focus = (linkable && !disabled)
+        // Disabled, the link keeps the pinned group's handle as no Tab stop,
+        // so a focus on it keeps its place (T07b2d6a).
+        let open_focus = linkable
             .then(|| self.pin_focus_handle(format!("peer-open:{}", u.uuid), cx))
             .flatten();
 
@@ -355,13 +357,6 @@ impl TranscriptView {
             div()
                 .id(SharedString::from(format!("peer-open-{}", u.uuid)))
                 .debug_selector(|| "user-message-peer-open".into())
-                .when(disabled, |d| {
-                    d.role(AxRole::Link).aria_label(aria_label.clone())
-                })
-                .when(!disabled, |d| {
-                    d.pressable(AxRole::Link, aria_label.clone(), ring)
-                        .when_some(open_focus, |d, f| d.track_focus(&f))
-                })
                 .flex()
                 .flex_shrink_0()
                 .items_center()
@@ -374,8 +369,14 @@ impl TranscriptView {
                         .hover(|s| s.bg(h(c.panel)).text_color(h(c.accent)))
                 })
                 .children(lead)
-                .when_some(on, |d, on| d.on_click(on))
-                .a11y_disabled(disabled)
+                // `disabled={opening || lookup.state === "missing"}`
+                // (PeerMessageHeader.tsx:149): no Tab stop meanwhile.
+                .clickable_or_disabled(disabled, AxRole::Link, aria_label, ring, move |e, w, cx| {
+                    if let Some(on) = &on {
+                        on(e, w, cx)
+                    }
+                })
+                .when_some(open_focus, |d, f| d.track_focus(&f.tab_stop(!disabled)))
         });
 
         div()

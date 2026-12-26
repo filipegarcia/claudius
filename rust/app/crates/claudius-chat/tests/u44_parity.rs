@@ -30,6 +30,7 @@ use claudius_chat::tool_text::{
 use claudius_chat::view::{TOO_COSTLY_NOTE, UNRENDERABLE_MESSAGE_NOTE};
 use claudius_client::api_retry::{ApiRetryState, ApiRetryUsageLimit};
 use claudius_client::effect::FetchOutcome;
+use claudius_client::link_cwd::CwdMarker;
 use claudius_client::shared::WebFetchOutcomeKind;
 use claudius_client::state::ChatState;
 use claudius_client::task_status::TaskInfo;
@@ -276,7 +277,15 @@ fn u44_area2_file_links_lines_extensionless_and_agent_cwd() {
             None,
         ),
     ]);
-    s.agent_cwd = Some(json!("/repo/packages/web"));
+    // U21p11a: Claude's own `cd` (a marker; anchored on no message, it
+    // applies from the start) moves the folder a row's paths resolve
+    // against, as `MessageList` hands each row's `FileLinkProvider` its
+    // `agentCwd`; the live `agentCwd` (a worktree switch) moves none.
+    s.agent_cwd = Some(json!("/repo/elsewhere"));
+    s.cwd_markers.push(CwdMarker {
+        after_uuid: None,
+        cwd: Some(json!("/repo/packages/web")),
+    });
     let opts = ViewOptions {
         file_link: Some(FileLink {
             workspace_id: "ws1".into(),

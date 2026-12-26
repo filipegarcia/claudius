@@ -26,6 +26,19 @@
 //                      (`text` is what the link shows).
 //   styles:            the classes of the drawn link and of a plain code span,
 //                      and whether the link opens in another window (`target`).
+//   linkCwdByMessage:  args `[uuids, markers]` (U21p11a): lib/client/
+//                      link-cwd.ts's `linkCwdByMessage`; a marker is
+//                      `[afterUuid, cwd]`, or `[afterUuid]` for one with no
+//                      `cwd` (`undefined`). out is what MessageList reads for
+//                      each uuid, in order: `linkCwds.get(uuid) ?? null`.
+//   rows:              args `[rows, markers, cwd]` (U21p11a): a transcript's
+//                      rows `[uuid, snippets]`, each row's markdown snippets
+//                      drawn under the `FileLinkProvider` MessageList gives
+//                      that row (:243-252, :704-705, copied below: the
+//                      folder `linkCwdByMessage` gives it, as `agentCwd`).
+//                      out is each row's `{ uuid, agentCwd, spans }`, a span
+//                      null unless it draws a same-window link, else that
+//                      `<a>`'s `{ href, title }`.
 // The file is ASCII, every other code unit written as a `\u` escape.
 //
 // Written to rust/app/crates/claudius-chat/tests/fixtures/inline_code_link_golden.json
@@ -121,6 +134,7 @@ register(`data:text/javascript,${encodeURIComponent(hook)}`);
 
 const { looksLikeFilePath, parseLineSuffix } = await import(join(repo, "lib/client/file-paths.ts"));
 const { FileLinkProvider } = await import(join(repo, "lib/client/file-link-context.ts"));
+const { linkCwdByMessage } = await import(join(repo, "lib/client/link-cwd.ts"));
 const { Markdown } = await import(join(repo, "components/chat/Markdown.tsx"));
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
@@ -418,6 +432,96 @@ section(
     return { tag: el.tag, class: el.attrs.class ?? null, dir: el.attrs.dir ?? null, target: el.attrs.target ?? null };
   },
   [["link"], ["code"]],
+);
+
+// U21p11a: the folder each row's links resolve against.
+const toMarkers = (markers) =>
+  markers.map(([afterUuid, ...cwd]) => (cwd.length === 0 ? { afterUuid } : { afterUuid, cwd: cwd[0] }));
+
+section(
+  "linkCwdByMessage",
+  (uuids, markers) => {
+    const linkCwds = linkCwdByMessage(uuids, toMarkers(markers));
+    return uuids.map((id) => linkCwds.get(id) ?? null);
+  },
+  [
+    [["u1", "a1", "u2", "a2"], []],
+    [["u1", "a1", "u2", "a2"], [["a1", WEB]]],
+    [["u1", "a1", "u2", "a2"], [[null, WEB]]],
+    [["u1", "a1", "u2", "a2"], [["older", WEB]]],
+    [["u1", "a1", "u2", "a2"], [[null, WEB], ["older", "/repo/docs"]]],
+    [["u1", "a1", "u2", "a2"], [["older", "/repo/docs"], ["a1", WEB]]],
+    [["u1", "a1", "u2", "a2", "u3", "a3"], [["a1", WEB], ["a2", "/repo/docs"]]],
+    [["u1", "a1", "u2", "a2", "u3", "a3"], [["a2", "/repo/docs"], ["a1", WEB]]],
+    [["u1", "a1", "u2", "a2"], [["a1", WEB], ["a1", "/repo/docs"]]],
+    [["u1", "a1", "u2", "a2"], [["a1", WEB], ["a1"]]],
+    [["u1", "a1", "u2", "a2"], [["a1"], ["a1", WEB]]],
+    [["u1", "a1", "u2", "a2"], [["a1"]]],
+    [["u1", "a1", "u2", "a2"], [["a1", WEB], ["a2", null]]],
+    [["u1", "a1", "u2", "a2"], [["older", WEB], ["older2"]]],
+    [["u1", "a1", "u2", "a2"], [["older", WEB], [null, null]]],
+    [["u1", "a1", "u2", "a2"], [["a2", WEB]]],
+    [["u1", "a1", "u2", "a2"], [["a1", REPO]]],
+    [["u1", "a1", "u2", "a2"], [["a1", `${WEB}/`]]],
+    [["u1", "a1", "u1", "a2"], [["a1", WEB]]],
+    [["a1", "u1", "a1", "u2"], [["u1", WEB]]],
+    [[], [["a1", WEB]]],
+    [["", "a1", "u2"], [["", WEB]]],
+    [["u1", "a1", "u2", "a2"], [["a1", "/repo/caf\u00e9"]]],
+  ],
+);
+
+const SPANS = [
+  "`index.ts:3`",
+  "`../shared/x.ts#L2`",
+  "`/repo/README.md`",
+  "`npm run build`",
+  "[guide](guide.md#L4)",
+  "[up](../../../etc/hosts.sh)",
+];
+/** A row's snippet drawn under `value`: its same-window `<a>`, if any. */
+function drawSpan(snippet, value) {
+  const html = renderToStaticMarkup(createElement(FileLinkProvider, { value }, createElement(Markdown, null, snippet)));
+  const a = all(parse(html), (n) => n.tag === "a")[0];
+  if (!a || a.attrs.target !== undefined) return null;
+  return { href: a.attrs.href ?? null, title: a.attrs.title ?? null };
+}
+section(
+  "rows",
+  (rows, markers, cwd) => {
+    const cwdMarkers = toMarkers(markers);
+    // MessageList.tsx:237-252, the workspace's link and one per marker's folder.
+    const fileLink = { workspaceId: "ws1", cwd };
+    const linkCwds = linkCwdByMessage(
+      rows.map(([uuid]) => uuid),
+      cwdMarkers,
+    );
+    const fileLinkByCwd = new Map();
+    for (const c of cwdMarkers) fileLinkByCwd.set(c.cwd, { ...fileLink, agentCwd: c.cwd });
+    return rows.map(([uuid, snippets]) => {
+      // MessageList.tsx:704-705.
+      const rowCwd = linkCwds.get(uuid) ?? null;
+      const rowFileLink = (rowCwd !== null ? fileLinkByCwd.get(rowCwd) : undefined) ?? fileLink;
+      return { uuid, agentCwd: rowCwd, spans: snippets.map((s) => drawSpan(s, rowFileLink)) };
+    });
+  },
+  [
+    [
+      [["u1", SPANS], ["a1", SPANS], ["u2", SPANS], ["a2", SPANS], ["u3", SPANS], ["a3", SPANS]],
+      [["a1", WEB], ["a2", "/repo/docs"]],
+      REPO,
+    ],
+    [[["u1", SPANS], ["a1", SPANS]], [], REPO],
+    [[["u1", SPANS], ["a1", SPANS], ["u2", SPANS]], [["older", WEB]], REPO],
+    [[["u1", SPANS], ["a1", SPANS], ["u2", SPANS], ["a2", SPANS]], [["a1", WEB], ["a2", REPO]], REPO],
+    [
+      [["u1", SPANS], ["a1", SPANS], ["u2", SPANS], ["a2", SPANS], ["u3", SPANS]],
+      [["a1", WEB], ["a2", null], ["u3"]],
+      REPO,
+    ],
+    [[["u1", SPANS], ["a1", SPANS], ["u2", SPANS]], [["u1", `${WEB}/`]], "/repo/"],
+    [[["u1", SPANS], ["a1", SPANS], ["u2", SPANS]], [["u1", "/elsewhere"]], REPO],
+  ],
 );
 
 // ASCII only: every other code unit (all inside strings) as a \u escape.

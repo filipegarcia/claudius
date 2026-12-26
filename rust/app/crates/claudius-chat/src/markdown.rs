@@ -338,12 +338,23 @@ pub struct MarkdownBlocks {
 }
 
 /// The registrations with the inline-code links plugin for one
-/// [`InlineLinks`] (U21p11): per theme (its colors) and, with math, per
-/// text size. All parse alike for one base: a new theme or size only
-/// swaps the renderers.
+/// workspace's [`InlineLinks`] (U21p11): per row folder (U21p11a: each row
+/// resolves against its own `agentCwd`, so the rows of one frame take
+/// turns), per theme (its colors) and, with math, per text size. All
+/// parse alike for one base: a new theme or size only swaps the
+/// renderers.
 struct LinkedExt {
     links: InlineLinks,
-    exts: Vec<((ThemeName, Option<u32>), MarkdownExtensions)>,
+    exts: Vec<(LinkedKey, MarkdownExtensions)>,
+}
+
+/// A [`LinkedExt`] registration's key: the row folder, the theme and the
+/// math text size.
+type LinkedKey = (Option<String>, ThemeName, Option<u32>);
+
+/// Whether two bases are the same workspace, maybe in another folder.
+fn same_workspace(a: &InlineLinkBase, b: &InlineLinkBase) -> bool {
+    a.workspace_id == b.workspace_id && a.cwd == b.cwd
 }
 
 impl Default for MarkdownBlocks {
@@ -369,10 +380,16 @@ impl MarkdownBlocks {
     /// Draws the inline code that reads as a file of `links`' workspace as a
     /// link to the Files page (U21p11, `InlineCode`), or none with `None`
     /// (no workspace: `useFileLink()` is null). A new base parses the blocks
-    /// again as they draw; the same base keeps them.
+    /// again as they draw; the same base keeps them. Another folder of the
+    /// same workspace (the next row's, U21p11a) keeps the registrations made
+    /// for the others, so rows in different folders draw without making
+    /// them again.
     pub fn set_inline_links(&mut self, links: Option<InlineLinks>) {
-        match (&self.links, links) {
+        match (&mut self.links, links) {
             (Some(cur), Some(new)) if cur.links.base == new.base => {}
+            (Some(cur), Some(new)) if same_workspace(&cur.links.base, &new.base) => {
+                cur.links = new;
+            }
             (None, None) => {}
             (_, links) => {
                 self.links = links.map(|links| LinkedExt {
@@ -404,8 +421,12 @@ impl MarkdownBlocks {
     /// The registration with the inline-code links plugin (U21p11), and the
     /// math plugins at `math`'s text size; `None` without links.
     fn linked_ext(&mut self, theme: ThemeName, math: Option<f32>) -> Option<MarkdownExtensions> {
-        let key = (theme, math.map(f32::to_bits));
         let linked = self.links.as_ref()?;
+        let key = (
+            linked.links.base.agent_cwd.clone(),
+            theme,
+            math.map(f32::to_bits),
+        );
         if let Some((_, ext)) = linked.exts.iter().find(|(k, _)| *k == key) {
             return Some(ext.clone());
         }
@@ -620,6 +641,8 @@ struct A11yEntry {
     text: Arc<str>,
     shown: Shown,
     plan: Arc<Plan>,
+    /// The row folder its links were resolved against (U21p11a).
+    agent_cwd: Option<String>,
     used: u64,
     /// A markdown block's open part, while it can grow without being
     /// parsed whole (U22f2).
@@ -711,15 +734,25 @@ impl A11yCache {
     }
 
     /// The inline-code file links' base the markdown plans follow (U21p11,
-    /// [`MarkdownBlocks::set_inline_links`]'s). A new one drops the
-    /// markdown plans, built again as they are read.
+    /// [`MarkdownBlocks::set_inline_links`]'s). A new workspace (or none)
+    /// drops the markdown plans, built again as they are read; another
+    /// folder of the same one (the next row's, U21p11a) keeps them, and a
+    /// plan built under another folder is built again when read.
     pub fn set_links(&mut self, links: Option<&InlineLinkBase>) {
         if self.links.as_ref() == links {
             return;
         }
+        let kept = matches!((&self.links, links), (Some(a), Some(b)) if same_workspace(a, b));
         self.links = links.cloned();
-        self.entries
-            .retain(|_, e| !matches!(e.shown, Shown::Markdown { .. }));
+        if !kept {
+            self.entries
+                .retain(|_, e| !matches!(e.shown, Shown::Markdown { .. }));
+        }
+    }
+
+    /// The row folder the links resolve against now (U21p11a).
+    fn agent_cwd(&self) -> Option<&str> {
+        self.links.as_ref().and_then(|l| l.agent_cwd.as_deref())
     }
 
     /// The plan for block `key` showing `text`, built when the block is new
@@ -728,9 +761,14 @@ impl A11yCache {
     pub fn get(&mut self, key: &str, text: &Arc<str>, shown: Shown) -> Arc<Plan> {
         self.tick += 1;
         let tick = self.tick;
+        let agent_cwd = self.links.as_ref().and_then(|l| l.agent_cwd.as_deref());
         if let Some(e) = self.entries.get_mut(key) {
             e.used = tick;
-            if e.shown == shown {
+            // A markdown plan holds the links of the folder it was built
+            // under (U21p11a).
+            let same_links =
+                !matches!(shown, Shown::Markdown { .. }) || e.agent_cwd.as_deref() == agent_cwd;
+            if e.shown == shown && same_links {
                 match update(&e.text, text) {
                     Update::Same => {
                         self.reused += 1;
@@ -772,12 +810,14 @@ impl A11yCache {
         };
         let plan = Arc::new(markdown_a11y::encode(&nodes));
         self.built += 1;
+        let agent_cwd = self.agent_cwd().map(str::to_owned);
         self.entries.insert(
             key.to_owned(),
             A11yEntry {
                 text: text.clone(),
                 shown,
                 plan: plan.clone(),
+                agent_cwd,
                 used: tick,
                 open,
             },
@@ -969,6 +1009,80 @@ mod tests {
             }
         );
         assert!(cache.plan("t:a:1").is_some() && cache.plan("t:b:0").is_none());
+    }
+
+    fn base(agent_cwd: Option<&str>) -> InlineLinkBase {
+        InlineLinkBase {
+            workspace_id: "ws1".into(),
+            cwd: "/repo".into(),
+            agent_cwd: agent_cwd.map(str::to_owned),
+        }
+    }
+
+    /// U21p11a: the rows of one frame resolve against their own folders,
+    /// taking turns at the links' base. A plan built under one folder is
+    /// kept while another row's draws, read again as it was, and built again
+    /// only when its own row's folder moved.
+    #[test]
+    fn rows_in_other_folders_keep_their_plans() {
+        let text: Arc<str> = Arc::from("See `index.ts:3`.");
+        let md = Shown::Markdown { math: false };
+        let mut cache = A11yCache::default();
+        cache.set_links(Some(&base(None)));
+        let root = cache.get("t:a:0", &text, md);
+        assert_eq!(
+            root.links()[0].1.as_ref(),
+            "/ws1/files?path=index.ts&line=3"
+        );
+        cache.set_links(Some(&base(Some("/repo/web"))));
+        assert!(cache.plan("t:a:0").is_some());
+        let web = cache.get("t:b:0", &text, md);
+        assert_eq!(
+            web.links()[0].1.as_ref(),
+            "/ws1/files?path=web%2Findex.ts&line=3"
+        );
+        cache.set_links(Some(&base(None)));
+        assert!(Arc::ptr_eq(&root, &cache.get("t:a:0", &text, md)));
+        assert_eq!(cache.stats().built, 2);
+        // Row `a`'s folder moved: its plan is built again under it.
+        cache.set_links(Some(&base(Some("/repo/web"))));
+        let moved = cache.get("t:a:0", &text, md);
+        assert_eq!(
+            moved.links()[0].1.as_ref(),
+            "/ws1/files?path=web%2Findex.ts&line=3"
+        );
+        assert_eq!(cache.stats().built, 3);
+    }
+
+    /// U21p11a: the registrations made for one folder stay while another
+    /// folder's row draws; another workspace drops them.
+    #[test]
+    fn the_link_registrations_are_kept_per_folder() {
+        let links = |agent_cwd: Option<&str>| InlineLinks {
+            base: base(agent_cwd),
+            open: Arc::new(|_, _, _| {}),
+        };
+        let mut md = MarkdownBlocks::default();
+        let count = |md: &MarkdownBlocks| md.links.as_ref().map_or(0, |l| l.exts.len());
+        md.set_inline_links(Some(links(None)));
+        md.linked_ext(ThemeName::Light, None).unwrap();
+        md.set_inline_links(Some(links(Some("/repo/web"))));
+        md.linked_ext(ThemeName::Light, None).unwrap();
+        assert_eq!(count(&md), 2);
+        assert_eq!(md.inline_links(), Some(&base(Some("/repo/web"))));
+        // Back to the first folder: its registration, none made.
+        md.set_inline_links(Some(links(None)));
+        md.linked_ext(ThemeName::Light, None).unwrap();
+        assert_eq!(count(&md), 2);
+        assert_eq!(md.inline_links(), Some(&base(None)));
+        md.set_inline_links(Some(InlineLinks {
+            base: InlineLinkBase {
+                cwd: "/other".into(),
+                ..base(None)
+            },
+            open: Arc::new(|_, _, _| {}),
+        }));
+        assert_eq!(count(&md), 0);
     }
 
     #[test]

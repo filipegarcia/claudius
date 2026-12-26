@@ -2156,7 +2156,13 @@ pub(crate) fn feedback_banner_el(
                         } else {
                             c.alpha(c.accent, 30.)
                         })
-                        .child(Input::new(input).small().cleanable(false)),
+                        // `disabled={phase === "submitting"}` (FeedbackBanner.tsx:266).
+                        .child(
+                            Input::new(input)
+                                .small()
+                                .cleanable(false)
+                                .disabled(submitting),
+                        ),
                 );
             }
 

@@ -334,17 +334,13 @@ impl DirectoryPicker {
                     .a11y(),
             )
             .child(
-                tool("dir-picker-up", "ArrowUp", "Up", m.can_go_up())
-                    .map(|d| {
-                        if m.can_go_up() {
-                            d.pressable(Role::Button, "Up", c.accent).on_click(
-                                cx.listener(|this, _, _, cx| this.act(PickerModel::up, cx)),
-                            )
-                        } else {
-                            d.role(Role::Button).aria_label("Up")
-                        }
-                    })
-                    .a11y_disabled(!m.can_go_up()),
+                tool("dir-picker-up", "ArrowUp", "Up", m.can_go_up()).clickable_or_disabled(
+                    !m.can_go_up(),
+                    Role::Button,
+                    "Up",
+                    c.accent,
+                    cx.listener(|this, _, _, cx| this.act(PickerModel::up, cx)),
+                ),
             )
             .child(
                 tool("dir-picker-refresh", "RefreshCw", "Refresh", has_data)
@@ -359,25 +355,23 @@ impl DirectoryPicker {
                     "New folder here",
                     !m.new_folder_disabled(),
                 )
-                .map(|d| {
-                    if m.new_folder_disabled() {
-                        d.role(Role::Button).aria_label("New folder here")
-                    } else {
-                        d.pressable(Role::Button, "New folder here", c.accent)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !this.model.new_folder_disabled() {
-                                    this.act(
-                                        |m| {
-                                            m.open_create();
-                                            Vec::new()
-                                        },
-                                        cx,
-                                    )
-                                }
-                            }))
-                    }
-                })
-                .a11y_disabled(m.new_folder_disabled()),
+                .clickable_or_disabled(
+                    m.new_folder_disabled(),
+                    Role::Button,
+                    "New folder here",
+                    c.accent,
+                    cx.listener(|this, _, _, cx| {
+                        if !this.model.new_folder_disabled() {
+                            this.act(
+                                |m| {
+                                    m.open_create();
+                                    Vec::new()
+                                },
+                                cx,
+                            )
+                        }
+                    }),
+                ),
             )
             .child(crumbs)
             .into_any_element()
@@ -438,7 +432,13 @@ impl DirectoryPicker {
                         .bg(h(c.panel))
                         .font_family(fonts::MONO)
                         .debug_selector(|| "directory-picker-new-folder-name".into())
-                        .child(Input::new(i).h(px(24.)).text_size(px(12.))),
+                        // `disabled={createBusy}` (DirectoryPicker.tsx:429).
+                        .child(
+                            Input::new(i)
+                                .h(px(24.))
+                                .text_size(px(12.))
+                                .disabled(m.create_busy),
+                        ),
                 )
             });
             let disabled = m.create_disabled();
@@ -462,19 +462,17 @@ impl DirectoryPicker {
                             .text_size(px(11.))
                             .px(px(10.))
                             .py(px(4.))
-                            .map(|d| {
-                                if disabled {
-                                    d.role(Role::Button).aria_label(m.create_label())
-                                } else {
-                                    d.pressable(Role::Button, m.create_label(), c.foreground)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            if !this.model.create_disabled() {
-                                                this.submit_create(cx)
-                                            }
-                                        }))
-                                }
-                            })
-                            .a11y_disabled(disabled),
+                            .clickable_or_disabled(
+                                disabled,
+                                Role::Button,
+                                m.create_label(),
+                                c.foreground,
+                                cx.listener(|this, _, _, cx| {
+                                    if !this.model.create_disabled() {
+                                        this.submit_create(cx)
+                                    }
+                                }),
+                            ),
                     )
                     .child(
                         button(
@@ -488,23 +486,21 @@ impl DirectoryPicker {
                         .px(px(10.))
                         .py(px(4.))
                         // DirectoryPicker.tsx:438-444: `disabled` while busy.
-                        .map(|d| {
-                            if m.create_busy {
-                                d.role(Role::Button).aria_label("Cancel")
-                            } else {
-                                d.pressable(Role::Button, "Cancel", c.accent)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.act(
-                                            |m| {
-                                                m.cancel_create();
-                                                Vec::new()
-                                            },
-                                            cx,
-                                        )
-                                    }))
-                            }
-                        })
-                        .a11y_disabled(m.create_busy),
+                        .clickable_or_disabled(
+                            m.create_busy,
+                            Role::Button,
+                            "Cancel",
+                            c.accent,
+                            cx.listener(|this, _, _, cx| {
+                                this.act(
+                                    |m| {
+                                        m.cancel_create();
+                                        Vec::new()
+                                    },
+                                    cx,
+                                )
+                            }),
+                        ),
                     ),
             );
         }
@@ -612,15 +608,13 @@ impl DirectoryPicker {
                     m.data.is_none(),
                     c,
                 )
-                .map(|d| {
-                    if m.data.is_none() {
-                        d.role(Role::Button).aria_label("Pick this folder")
-                    } else {
-                        d.pressable(Role::Button, "Pick this folder", c.foreground)
-                            .on_click(cx.listener(|this, _, _, cx| this.pick_current(cx)))
-                    }
-                })
-                .a11y_disabled(m.data.is_none()),
+                .clickable_or_disabled(
+                    m.data.is_none(),
+                    Role::Button,
+                    "Pick this folder",
+                    c.foreground,
+                    cx.listener(|this, _, _, cx| this.pick_current(cx)),
+                ),
             )
             .into_any_element()
     }

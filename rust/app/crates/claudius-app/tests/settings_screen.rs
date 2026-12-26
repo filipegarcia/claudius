@@ -1762,6 +1762,232 @@ fn a_save_landing_after_a_switch_leaves_the_tab_shown_alone() {
     );
 }
 
+// ---- U21p13h: the Environment add row ---------------------------------------
+
+impl Ui {
+    /// How wide `text` shapes in the window's text style at `size` px.
+    fn shaped(&mut self, size: f32, text: &str) -> f32 {
+        let text: gpui::SharedString = text.to_owned().into();
+        self.cx.update(|window, _| {
+            let style = window.text_style();
+            let run = style.to_run(text.len());
+            f32::from(
+                window
+                    .text_system()
+                    .shape_line(text.clone(), px(size), &[run], None)
+                    .width,
+            )
+        })
+    }
+}
+
+/// U21p13h (a): Enter in the add row's KEY or value box does nothing (the
+/// TS inputs have no Enter handler, page.tsx:1039-1050): the draft stays
+/// as read and the text stays in the boxes for "Add". Natively it used to
+/// write a top-level `env.__new_key` / `env.__new_value` key.
+#[test]
+fn enter_in_the_env_add_row_writes_nothing() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.query("environment");
+    ui.type_in("env-new-key", "FOO");
+    ui.enter();
+    ui.type_in("env-new-value", "bar");
+    ui.enter();
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert!(!ui.dirty(Scope::User));
+    ui.click("env-add");
+    assert_eq!(
+        ui.draft_key(Scope::User, "env"),
+        Some(json!({ "FOO": "bar" }))
+    );
+}
+
+/// U21p13h (c): "Add" trims the KEY and keeps the value as typed
+/// (`onChange({ ...value, [k.trim()]: v })`, page.tsx:1056).
+#[test]
+fn env_add_trims_the_key_but_not_the_value() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.query("environment");
+    ui.type_in("env-new-key", "  FOO ");
+    ui.type_in("env-new-value", " bar  ");
+    ui.click("env-add");
+    assert_eq!(
+        ui.draft_key(Scope::User, "env"),
+        Some(json!({ "FOO": " bar  " }))
+    );
+}
+
+/// U21p13h (d): `EnvEditor` isn't keyed (page.tsx:864), so its KEY and
+/// value outlive a re-seed: a Refresh over a changed file drops the draft,
+/// not the add row's text, which "Add" then puts in the file as read.
+#[test]
+fn the_env_add_row_keeps_its_text_through_a_reseed() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    ui.query("environment");
+    ui.type_in("env-new-key", "FOO");
+    ui.type_in("env-new-value", "bar");
+    let hand = json!({ "model": "haiku" });
+    data.write(Scope::User, W1_ROOT, hand.clone());
+    ui.click("settings-refresh");
+    assert_eq!(ui.read(|s| s.saved(Scope::User).cloned()), Some(hand));
+    ui.click("env-add");
+    assert_eq!(
+        ui.read(|s| s.draft(Scope::User).cloned()),
+        Some(json!({ "model": "haiku", "env": { "FOO": "bar" } }))
+    );
+}
+
+/// U21p13h (d): the section unmounts when a search hides it or Raw JSON
+/// replaces the form (`sEnv`, page.tsx:862), and its text goes with it:
+/// shown again, the row is empty and "Add" does nothing.
+#[test]
+fn hiding_the_environment_section_drops_the_add_rows_text() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.query("environment");
+    ui.type_in("env-new-key", "FOO");
+    ui.type_in("env-new-value", "bar");
+    ui.query("effortlevel");
+    assert!(!ui.drawn("env-new-key"));
+    ui.query("environment");
+    ui.click("env-add");
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+
+    ui.type_in("env-new-key", "BAZ");
+    ui.click("settings-mode-toggle");
+    ui.click("settings-mode-toggle");
+    ui.click("env-add");
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+}
+
+/// U21p13h (e): "Add" is `px-2 py-1` (page.tsx:1062), 8 px each side of its
+/// label (Chromium: 36.14 px for its 20.14 px label at 11 px Geist); the
+/// row is `flex gap-2` with no `items-center` (:1037), so it stretches
+/// "Add" to the boxes' height, its label centred as a `<button>`'s.
+#[test]
+fn env_add_is_px_2_and_as_tall_as_the_boxes() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.query("environment");
+    let add = ui.bounds("env-add");
+    let key = ui.bounds("env-new-key");
+    let label = ui.shaped(11., "Add");
+    let padding = f32::from(add.size.width) - label;
+    assert!(
+        (padding - 16.).abs() <= 1.,
+        "8 px each side: {} - {label} = {padding}",
+        f32::from(add.size.width)
+    );
+    assert_eq!(add.top(), key.top());
+    assert_eq!(add.size.height, key.size.height);
+}
+
+/// An environment variable whose name starts with `__` edits on Enter like
+/// any other (the add row's old editor keys, `env.__new_key`, used to send
+/// it to a top-level `env.__<name>` key).
+#[test]
+fn a_double_underscore_variable_edits_its_value() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(json!({ "env": { "__X": "1" } })));
+    ui.query("environment");
+    ui.retype("env-value-0", "2");
+    ui.enter();
+    assert_eq!(
+        ui.read(|s| s.draft(Scope::User).cloned()),
+        Some(json!({ "env": { "__X": "2" } }))
+    );
+}
+
+// ---- U21p13i: what the TS keys by `activeKey` -------------------------------
+
+/// U21p13i: "Other" and the auto-compact field are keyed by `activeKey`
+/// (`${scope}:${JSON.stringify(active?.settings ?? {})}`, page.tsx:129,
+/// :852, :898), so a read of the tab showing that differs remounts them
+/// even over an edit that blocks the re-seed: the JSON row's error, the
+/// add row's name and type, and the auto-compact inputs' text (top-level
+/// and the add row's) go, while the draft keeps the edit. A read that
+/// changes only another scope, or nothing, keeps them. "Other"'s text row
+/// keeps what was typed (the TS row shows the draft, which holds it).
+#[test]
+fn a_changed_read_over_an_edit_remounts_other_and_the_auto_compact_field() {
+    let mut app = app();
+    let data = PerCwd::with(&[
+        (Scope::User, W1_ROOT, other_file()),
+        (Scope::Project, W1_ROOT, project_file()),
+    ]);
+    let mut ui = open(&mut app, data.clone());
+    // A Refresh's reads, with an edit made while they're out: it cancels
+    // the Refresh's forced re-seed (page.tsx:191), so only `dirty` decides.
+    let refresh_over_an_edit = |ui: &mut Ui| {
+        data.hold.store(true, Ordering::SeqCst);
+        ui.click("settings-refresh");
+        ui.click("other-toggle-customFlag");
+        data.release();
+        ui.settle();
+        assert!(ui.dirty(Scope::User));
+    };
+    ui.retype("other-json-customObj", "{");
+    ui.retype("other-new-key", "newKey");
+    ui.click("other-new-type");
+    ui.click("other-new-type-number");
+    ui.retype("other-input-customStr", "typed");
+    ui.type_in("catalog-input-acw:top", "abc");
+    ui.type_in("catalog-input-acw:new-model", "claude-opus-4-8");
+    ui.type_in("catalog-input-acw:new-window", "abc");
+    let kept = |ui: &mut Ui| {
+        assert!(
+            ui.read(|s| s.other_json_error(Scope::User, "customObj").is_some()),
+            "the JSON row's error"
+        );
+        assert_eq!(ui.read(|s| s.new_key_type(Scope::User)), NewKeyType::Number);
+        assert!(ui.drawn("auto-compact-window-top-warning"));
+        assert!(ui.drawn("auto-compact-window-new-warning"));
+    };
+    kept(&mut ui);
+
+    // Only the project file changed: `activeKey` is the same.
+    data.write(
+        Scope::Project,
+        W1_ROOT,
+        json!({ "outputStyle": "Learning" }),
+    );
+    refresh_over_an_edit(&mut ui);
+    kept(&mut ui);
+
+    // The user file changed: both remount; the edit stays the draft.
+    let mut hand = other_file();
+    hand["customNew"] = json!(1);
+    data.write(Scope::User, W1_ROOT, hand.clone());
+    refresh_over_an_edit(&mut ui);
+    assert_eq!(ui.read(|s| s.saved(Scope::User).cloned()), Some(hand));
+    assert_eq!(ui.draft_key(Scope::User, "customFlag"), Some(json!(true)));
+    assert_eq!(ui.draft_key(Scope::User, "customNew"), None);
+    assert_eq!(
+        ui.read(|s| s
+            .other_json_error(Scope::User, "customObj")
+            .map(str::to_owned)),
+        None
+    );
+    assert!(!ui.drawn("other-json-error-customObj"));
+    assert_eq!(ui.read(|s| s.new_key_type(Scope::User)), NewKeyType::String);
+    assert!(!ui.drawn("auto-compact-window-top-warning"));
+    assert!(!ui.drawn("auto-compact-window-new-warning"));
+    // The add rows start empty: "Add key" and the per-model "+" add nothing.
+    ui.click("other-add-key");
+    assert_eq!(ui.draft_key(Scope::User, "newKey"), None);
+    ui.retype("catalog-input-acw:new-window", "200k");
+    ui.click("auto-compact-window-add");
+    assert_eq!(ui.draft_key(Scope::User, "modelSettings"), None);
+    // The text row still holds what was typed.
+    ui.click("other-input-customStr");
+    ui.enter();
+    assert_eq!(ui.draft_key(Scope::User, "customStr"), Some(json!("typed")));
+}
+
 // ---- following the active workspace -----------------------------------------
 
 #[test]
@@ -2879,14 +3105,15 @@ fn other_json_textarea_corner_drags_its_height() {
     assert!(!ui.read(|s| s.is_dirty(Scope::User)));
 }
 
-// ---- U21p13d: the scope tabs' text ------------------------------------------
+// ---- U21p13d, U21p13h: pixels ------------------------------------------------
 
-/// U21p13d: the scope tabs as gpui's headless Metal renderer draws them
-/// (no window on screen; skipped without Metal). An inactive tab's label
+/// The page as gpui's headless Metal renderer draws it (no window on
+/// screen; skipped without Metal). U21p13d: an inactive scope tab's label
 /// is `text-[var(--muted)]` and turns `hover:text-[var(--foreground)]`
 /// (page.tsx:368-370), on the tab's own `bg-[var(--panel)]` either way;
-/// the active tab's is the page's foreground, hovered or not.
-mod scope_tab_pixels {
+/// the active tab's is the page's foreground, hovered or not. U21p13h: the
+/// Environment row's "Add" (page.tsx:1062).
+mod page_pixels {
     use super::*;
     use claudius_gpui_theme::icons::IconAssets;
     use claudius_theme::{Rgba, Theme as Tokens};
@@ -2934,6 +3161,7 @@ mod scope_tab_pixels {
     struct Stage {
         cx: HeadlessAppContext,
         handle: AnyWindowHandle,
+        shell: Entity<Shell>,
     }
 
     impl Stage {
@@ -2980,7 +3208,11 @@ mod scope_tab_pixels {
                     )
                 })
                 .expect("the window");
-            let mut stage = Stage { cx, handle };
+            let mut stage = Stage {
+                cx,
+                handle,
+                shell: shell.clone(),
+            };
             stage.draw();
             let data: Arc<dyn SettingsData> = fixture(user_file());
             stage.cx.update(|cx| {
@@ -3147,5 +3379,135 @@ mod scope_tab_pixels {
             .max()
             .unwrap_or(0);
         assert!(moved <= 1, "the active tab doesn't hover: {moved} off");
+    }
+
+    impl Stage {
+        fn screen(&mut self) -> Entity<SettingsScreen> {
+            let shell = self.shell.clone();
+            self.cx
+                .update(|cx| shell.read(cx).settings_screen().cloned())
+                .expect("the settings screen")
+        }
+
+        fn query(&mut self, q: &str) {
+            let screen = self.screen();
+            self.cx
+                .update_window(self.handle, |_, window, cx| {
+                    screen.update(cx, |s, cx| s.set_query(q, window, cx));
+                })
+                .expect("the window");
+            self.draw();
+        }
+
+        /// Types `text` over the Environment add row's KEY.
+        fn env_key(&mut self, text: &str) {
+            let screen = self.screen();
+            let (key, _) = self
+                .cx
+                .update(|cx| screen.read(cx).env_add_inputs())
+                .expect("the add row");
+            self.cx
+                .update_window(self.handle, |_, window, cx| {
+                    key.update(cx, |s, cx| s.set_value(text.to_owned(), window, cx));
+                })
+                .expect("the window");
+            self.draw();
+        }
+
+        /// The probed control `id`'s bounds.
+        fn node(&mut self, id: &str) -> Bounds<Pixels> {
+            self.cx
+                .update_window(self.handle, |_, window, _| probe::find(window, id))
+                .expect("the window")
+                .and_then(|s| s.bounds)
+                .unwrap_or_else(|| panic!("{id} isn't drawn"))
+        }
+
+        /// "Add" as drawn now: the colour of its padding left of the label,
+        /// the card's colour in the gap left of it, and its label's pixels.
+        fn add(&mut self) -> (Tab, [u8; 3]) {
+            let b = self.node("env-add");
+            let image = self
+                .cx
+                .capture_screenshot(self.handle)
+                .expect("a screenshot");
+            let scale = image.width() as f32 / SIZE.0;
+            let dev = |v: f32| (v * scale).round() as u32;
+            let at = |x: u32, y: u32| {
+                let p = image.get_pixel(x, y);
+                [p[0], p[1], p[2]]
+            };
+            let (left, top) = (f32::from(b.left()), f32::from(b.top()));
+            let (right, bottom) = (f32::from(b.right()), f32::from(b.bottom()));
+            let mid = f32::from(b.center().y);
+            let surface = at(dev(left + 3.), dev(mid));
+            let gap = at(dev(left - 4.), dev(mid));
+            let mut pixels = Vec::new();
+            for y in dev(top + 2.)..dev(bottom - 2.) {
+                for x in dev(left + 6.)..dev(right - 6.) {
+                    pixels.push(at(x, y));
+                }
+            }
+            (Tab { surface, pixels }, gap)
+        }
+    }
+
+    /// `under` with `over` on top at `alpha`.
+    fn blend(over: [u8; 3], under: [u8; 3], alpha: f32) -> [u8; 3] {
+        let mix = |o: u8, u: u8| (o as f32 * alpha + u as f32 * (1. - alpha)).round() as u8;
+        [
+            mix(over[0], under[0]),
+            mix(over[1], under[1]),
+            mix(over[2], under[2]),
+        ]
+    }
+
+    /// U21p13h (b, e): "Add" is `bg-[var(--accent)] text-white` (page.tsx:
+    /// 1062): the accent under a white label, `disabled:opacity-40` while
+    /// the KEY is blank and `hover:opacity-90` once it isn't.
+    #[test]
+    fn env_add_is_white_on_the_accent_and_dims_while_disabled() {
+        let Some(mut stage) = Stage::open() else {
+            return;
+        };
+        let p = Tokens::of(ThemeName::Dark).palette;
+        let (accent, white) = (rgb(p.accent), [255, 255, 255]);
+        let away = point(px(SIZE.0 - 40.), px(SIZE.1 - 40.));
+        stage.pointer(away);
+        stage.query("environment");
+
+        // Blank KEY: the whole button at 40%, over the card.
+        let (off_add, gap) = stage.add();
+        let dimmed = blend(accent, gap, 0.4);
+        assert!(
+            off(off_add.surface, dimmed) <= 2,
+            "disabled: {:?}, accent {accent:?} at 40% over {gap:?} is {dimmed:?}",
+            off_add.surface
+        );
+
+        // A KEY: the accent itself, the label's core white.
+        stage.env_key("FOO");
+        let (on, _) = stage.add();
+        assert!(
+            off(on.surface, accent) <= 1,
+            "enabled: {:?} vs {accent:?}",
+            on.surface
+        );
+        assert!(
+            off(on.strongest(), white) <= 3,
+            "the label's core is white: {:?}",
+            on.strongest()
+        );
+
+        // Hovered: 90%.
+        let b = stage.node("env-add");
+        stage.pointer(point(b.left() + px(3.), b.center().y));
+        let (hovered, gap) = stage.add();
+        let ninety = blend(accent, gap, 0.9);
+        assert!(
+            off(hovered.surface, ninety) <= 2,
+            "hovered: {:?} vs {ninety:?}",
+            hovered.surface
+        );
     }
 }

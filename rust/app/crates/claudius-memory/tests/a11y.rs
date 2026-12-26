@@ -1345,3 +1345,65 @@ fn right_arrow_follows_clicks_between_resolved_segments_then_shift_tab() {
     ui.press("right");
     assert_eq!(offsets(&mut ui), [-68., -28.]);
 }
+
+// ---- T07b2d6a: a disabled control leaves the Tab order ------------------------
+
+impl Ui {
+    /// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn back_tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_prev(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+}
+
+/// The CLAUDE.md Save is `<button disabled={!dirty || saving ||
+/// encodingLocked}>` (page.tsx:180): no Tab stop while it saves, a stop
+/// again once the draft is dirty (T07b2d6a). A keyboard Enter that starts
+/// the save leaves the focus on it, in its place: the Tab key goes on to the
+/// editor, as from Chromium's starting point, where a focus with no place
+/// left the key stranded.
+#[test]
+fn a_disabled_claude_md_save_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    data.hold(Gate::Save);
+    let mut ui = open(&mut app, data);
+    ui.type_into(Slot::ClaudeMd, "x");
+    // Chat, two radios, search, three tabs, Resolved, then Save.
+    ui.tab(9);
+    let save = ui.focused().expect("Save is a stop once dirty");
+    ui.tab(1);
+    let editor = ui.focused().expect("the editor after Save");
+    assert_ne!(editor, save);
+    assert_eq!(ui.back_tab_from(&editor), Some(save.clone()));
+
+    // Enter on Save: it saves, `disabled`, and keeps the focus's place.
+    ui.cx.update(|window, cx| window.focus(&save, cx));
+    ui.settle();
+    ui.press("enter");
+    assert_eq!(ui.saves(), 1);
+    ui.disabled_button("claudemd-save", "Saving\u{2026}");
+    assert_eq!(ui.focused(), Some(save.clone()), "its place kept");
+    ui.press("enter");
+    assert_eq!(ui.saves(), 1, "which presses nothing");
+    ui.cx.simulate_keystrokes("tab");
+    ui.settle();
+    assert_eq!(ui.focused(), Some(editor.clone()), "Tab goes on after it");
+    let before = ui.back_tab_from(&editor);
+    assert!(
+        before.is_some() && before != Some(save.clone()),
+        "Shift-Tab skips the disabled Save"
+    );
+
+    // Saved (not dirty, still disabled), then dirty again: a stop again.
+    ui.data.release(Gate::Save);
+    ui.settle();
+    ui.disabled_button("claudemd-save", "Save");
+    ui.type_into(Slot::ClaudeMd, "y");
+    ui.button("claudemd-save", "Save");
+    assert_eq!(ui.back_tab_from(&editor), Some(save));
+}

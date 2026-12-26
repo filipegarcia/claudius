@@ -1615,16 +1615,13 @@ impl PluginsScreen {
                     // page.tsx:151-158: its text and its `title`; `disabled`
                     // without a session.
                     .aria_description(p.reload_title())
-                    .map(|d| {
-                        if can_reload {
-                            d.pressable(Role::Button, "Reload", c.foreground).on_click(
-                                cx.listener(|this, _, _, cx| this.act(PluginsPage::reload, cx)),
-                            )
-                        } else {
-                            d.role(Role::Button).aria_label("Reload")
-                        }
-                    })
-                    .a11y_disabled(!can_reload),
+                    .clickable_or_disabled(
+                        !can_reload,
+                        Role::Button,
+                        "Reload",
+                        c.foreground,
+                        cx.listener(|this, _, _, cx| this.act(PluginsPage::reload, cx)),
+                    ),
             )
     }
 
@@ -1761,17 +1758,13 @@ impl PluginsScreen {
                     // page.tsx:375-382: its text and its `title`; `disabled`
                     // without a session, a ref, or while sending.
                     .aria_description(p.install_title())
-                    .map(|d| {
-                        if can {
-                            d.pressable(Role::Button, install_label, c.foreground)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.act(PluginsPage::submit_install, cx)
-                                }))
-                        } else {
-                            d.role(Role::Button).aria_label(install_label)
-                        }
-                    })
-                    .a11y_disabled(!can),
+                    .clickable_or_disabled(
+                        !can,
+                        Role::Button,
+                        install_label,
+                        c.foreground,
+                        cx.listener(|this, _, _, cx| this.act(PluginsPage::submit_install, cx)),
+                    ),
             )
             .child(
                 outline_button("plugin-install-refresh", "Refresh", c, 12.)
@@ -2281,18 +2274,16 @@ impl PluginsScreen {
                 // page.tsx:619-631: its text and its `title`; `disabled`
                 // without a session or while sending.
                 .aria_description(p.catalog_install_title(&r))
-                .map(|d| {
-                    if enabled {
-                        d.pressable(Role::Button, label, c.foreground)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let send = send.clone();
-                                this.act(move |p| p.install_from_catalog(&send), cx)
-                            }))
-                    } else {
-                        d.role(Role::Button).aria_label(label)
-                    }
-                })
-                .a11y_disabled(!enabled)
+                .clickable_or_disabled(
+                    !enabled,
+                    Role::Button,
+                    label,
+                    c.foreground,
+                    cx.listener(move |this, _, _, cx| {
+                        let send = send.clone();
+                        this.act(move |p| p.install_from_catalog(&send), cx)
+                    }),
+                )
                 .into_any_element()
         };
         let _ = fg;
@@ -2521,21 +2512,19 @@ impl PluginsScreen {
             })
             .child(checkbox(rs.checked, c))
             .child(toggle_label)
-            .map(|d| {
-                if rs.toggle_disabled {
-                    d.role(Role::CheckBox)
-                        .aria_label(toggle_label)
-                        .toggle(rs.checked)
-                } else {
-                    d.pressable(Role::CheckBox, toggle_label, c.accent)
-                        .toggle(rs.checked)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let id = toggle_id.clone();
-                            this.act(move |p| p.toggle(&id), cx)
-                        }))
-                }
-            })
-            .a11y_disabled(rs.toggle_disabled);
+            .toggle(rs.checked)
+            // `<input type="checkbox" disabled={rowState.toggleDisabled}>`
+            // (page.tsx:942-949): out of the Tab order while disabled.
+            .clickable_or_disabled(
+                rs.toggle_disabled,
+                Role::CheckBox,
+                toggle_label,
+                c.accent,
+                cx.listener(move |this, _, _, cx| {
+                    let id = toggle_id.clone();
+                    this.act(move |p| p.toggle(&id), cx)
+                }),
+            );
         let head = div()
             .flex()
             .items_center()
@@ -2836,18 +2825,16 @@ impl PluginsScreen {
                     .child(source_row(&row, &m.source, c))
                     .child(
                         remove_button(format!("marketplace-remove-{i}"), can_remove, c)
-                            .map(|d| {
-                                if can_remove {
-                                    d.pressable(Role::Button, marketplaces::REMOVE_TITLE, c.accent)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            let name = name.clone();
-                                            this.act(move |p| p.remove_extra_marketplace(&name), cx)
-                                        }))
-                                } else {
-                                    d.role(Role::Button).aria_label(marketplaces::REMOVE_TITLE)
-                                }
-                            })
-                            .a11y_disabled(!can_remove),
+                            .clickable_or_disabled(
+                                !can_remove,
+                                Role::Button,
+                                marketplaces::REMOVE_TITLE,
+                                c.accent,
+                                cx.listener(move |this, _, _, cx| {
+                                    let name = name.clone();
+                                    this.act(move |p| p.remove_extra_marketplace(&name), cx)
+                                }),
+                            ),
                     ),
             );
         }
@@ -2933,17 +2920,13 @@ impl PluginsScreen {
                     .child(icon("Plus", 12., h(step("white"))))
                     // page.tsx:1222-1230: an icon button named by its
                     // `title`; `disabled` leaves the Tab order.
-                    .map(|d| {
-                        if can {
-                            d.pressable(Role::Button, marketplaces::ADD_TITLE, c.foreground)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.act(PluginsPage::submit_marketplace, cx)
-                                }))
-                        } else {
-                            d.role(Role::Button).aria_label(marketplaces::ADD_TITLE)
-                        }
-                    })
-                    .a11y_disabled(!can),
+                    .clickable_or_disabled(
+                        !can,
+                        Role::Button,
+                        marketplaces::ADD_TITLE,
+                        c.foreground,
+                        cx.listener(|this, _, _, cx| this.act(PluginsPage::submit_marketplace, cx)),
+                    ),
             )
     }
 
@@ -2978,20 +2961,15 @@ impl PluginsScreen {
                                 can_remove,
                                 c,
                             )
-                            .map(|d| {
-                                if can_remove {
-                                    d.pressable(Role::Button, marketplaces::REMOVE_TITLE, c.accent)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.act(
-                                                move |p| p.remove_policy_marketplace(list, i),
-                                                cx,
-                                            )
-                                        }))
-                                } else {
-                                    d.role(Role::Button).aria_label(marketplaces::REMOVE_TITLE)
-                                }
-                            })
-                            .a11y_disabled(!can_remove),
+                            .clickable_or_disabled(
+                                !can_remove,
+                                Role::Button,
+                                marketplaces::REMOVE_TITLE,
+                                c.accent,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.act(move |p| p.remove_policy_marketplace(list, i), cx)
+                                }),
+                            ),
                         ),
                 );
             }

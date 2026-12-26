@@ -454,6 +454,54 @@ fn the_add_forms_buttons_leave_the_tab_order_while_it_sends() {
     }
 }
 
+/// While the prompt is on its way the rows are `<input
+/// disabled={submitting}>` (AddTodosForm.tsx:115, T07b2d6c): the focused
+/// row takes no text, and Enter (a new row) and Escape (Cancel) do
+/// nothing; it takes text again once the send fails.
+#[gpui::test]
+fn the_add_rows_take_no_keys_while_it_sends() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let rail = o.rail.clone();
+    let rows = |cx: &mut VisualTestContext| {
+        rail.read_with(cx, |r, _| r.add_form().map(|f| f.rows.clone()))
+    };
+    // The form opens on its first row, focused.
+    click(o.cx, "todos-add-button");
+    o.cx.simulate_input("Ship");
+    settle(o.cx);
+    assert_eq!(
+        rows(o.cx),
+        Some(vec!["Ship".to_owned()]),
+        "the row takes text"
+    );
+
+    // ⌘/Ctrl+Enter's send, the focus left in the row.
+    rail.update(o.cx, |r, cx| r.submit_add(cx));
+    settle(o.cx);
+    assert!(rail.read_with(o.cx, |r, _| r.add_form().is_some_and(|f| f.submitting)));
+    o.cx.simulate_input("!");
+    settle(o.cx);
+    o.cx.simulate_keystrokes("enter");
+    settle(o.cx);
+    o.cx.simulate_keystrokes("escape");
+    settle(o.cx);
+    assert_eq!(
+        rows(o.cx),
+        Some(vec!["Ship".to_owned()]),
+        "the disabled row takes no text and Enter adds no row"
+    );
+    assert!(drawn(o.cx, "add-todos-form"), "Escape doesn't cancel");
+    assert_eq!(chat.held().len(), 1);
+
+    chat.answer(json!({ "ok": false, "error": "no active session" }));
+    settle(o.cx);
+    o.cx.simulate_input("!");
+    settle(o.cx);
+    assert_eq!(rows(o.cx), Some(vec!["Ship!".to_owned()]), "enabled again");
+}
+
 fn task(id: &str, status: &str, extra: Value) -> claudius_client::task_status::TaskInfo {
     let mut v = json!({ "taskId": id, "description": format!("desc {id}"), "status": status });
     for (k, x) in extra.as_object().unwrap() {

@@ -13,6 +13,7 @@ use claudius_chat::rows::{
 use claudius_chat::script;
 use claudius_chat::source::{Changed, Parts, Revision};
 use claudius_chat::verbose::Verbose;
+use claudius_client::link_cwd::CwdMarker;
 use claudius_client::state::ChatState;
 use claudius_client::types::{DisplayBlock, DisplayMessage, Role};
 
@@ -136,6 +137,85 @@ fn an_append_builds_only_the_new_row() {
     assert_eq!(b.rebuilt(), 1);
     assert!(t.rows.len() > n);
     assert_eq!(t, rows(&state, &opts));
+}
+
+/// The message rows' folders (U21p11a), top to bottom.
+fn folders(t: &Transcript) -> Vec<Option<String>> {
+    t.rows
+        .iter()
+        .filter_map(|r| match r {
+            Row::User(u) => Some(u.link_cwd.as_deref().map(str::to_owned)),
+            Row::Assistant(a) => Some(a.link_cwd.as_deref().map(str::to_owned)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// U21p11a: Claude's `cd` moves the folder of the rows after its anchor
+/// (`linkCwdByMessage`). Hinted (the source names no part for the markers:
+/// the rows compare them themselves) or walked in full, exactly those rows
+/// are made again, and the transcript is a fresh build's; a message that
+/// arrives after it takes the folder, and the marker gone, they are made
+/// again at the root.
+#[test]
+fn a_cd_marker_remakes_the_rows_after_its_anchor() {
+    let opts = ViewOptions::default();
+    let (state, mut b, mut t) = built(&opts);
+    let k = texts(&state)[texts(&state).len() / 2];
+    let anchor = state.messages[k].uuid.clone();
+    let mut moved = state.clone();
+    moved.cwd_markers.push(CwdMarker {
+        after_uuid: Some(anchor.clone()),
+        cwd: Some(serde_json::json!("/w/src")),
+    });
+    let r = row_of(&t, &anchor);
+    let after: Vec<usize> = (r + 1..t.rows.len())
+        .filter(|&i| matches!(t.rows[i], Row::User(_) | Row::Assistant(_)))
+        .collect();
+    assert!(!after.is_empty());
+    let before = t.clone();
+    assert_eq!(
+        b.update(&mut t, &moved, &opts, &Changed::Nothing),
+        Updated::Rows(after.clone())
+    );
+    assert_eq!(remade(&before, &t), after);
+    assert_eq!(t, rows(&moved, &opts));
+    let fs = folders(&t);
+    let split = fs
+        .iter()
+        .position(Option::is_some)
+        .expect("a row in the folder");
+    assert!(fs[..split].iter().all(Option::is_none));
+    assert!(fs[split..].iter().all(|f| f.as_deref() == Some("/w/src")));
+    // Walked in full from the last build: the same rows, the same result.
+    let (_, mut b2, mut t2) = built(&opts);
+    let before2 = t2.clone();
+    assert!(matches!(
+        b2.update(&mut t2, &moved, &opts, &Changed::Everything),
+        Updated::Built(_)
+    ));
+    assert_eq!(remade(&before2, &t2), after);
+    assert_eq!(t2, t);
+    // An appended reply takes the folder.
+    let mut more = moved.clone();
+    let mut m = DisplayMessage::clone(&more.messages[k]);
+    m.uuid = "appended".into();
+    let latest = more
+        .messages
+        .iter()
+        .filter_map(|m| m.created_at)
+        .fold(0.0, f64::max);
+    m.created_at = Some(latest + 1000.0);
+    more.messages.push(m.into());
+    b.update(&mut t, &more, &opts, &hint(&moved, &more));
+    assert_eq!(t, rows(&more, &opts));
+    assert_eq!(folders(&t).last().unwrap().as_deref(), Some("/w/src"));
+    // The marker gone: the rows after the anchor are at the root again.
+    let mut back = more.clone();
+    back.cwd_markers.clear();
+    b.update(&mut t, &back, &opts, &hint(&more, &back));
+    assert_eq!(t, rows(&back, &opts));
+    assert!(folders(&t).iter().all(Option::is_none));
 }
 
 #[test]
@@ -589,6 +669,24 @@ fn inputs() -> Vec<Input> {
             s.pending_asks.push(claudius_client::state::Prompt(
                 serde_json::json!({"requestId": "q", "toolUseId": id}),
             ));
+            Some(())
+        }),
+        // U21p11a: Claude's `cd`s, which move the folder the rows after
+        // their anchor resolve their file links against (each row carries
+        // its folder; the rows that read none are made again too).
+        ("a cd marker mid-transcript", |s, _| {
+            let mid = s.messages.get(s.messages.len() / 2)?.uuid.clone();
+            s.cwd_markers.push(CwdMarker {
+                after_uuid: Some(mid),
+                cwd: Some(serde_json::json!(format!("{}/src", fixture::CARDS_ROOT))),
+            });
+            Some(())
+        }),
+        ("a cd marker from before the history", |s, _| {
+            s.cwd_markers.push(CwdMarker {
+                after_uuid: Some("older-history".into()),
+                cwd: Some(serde_json::json!(format!("{}/docs", fixture::CARDS_ROOT))),
+            });
             Some(())
         }),
         ("the stream dropping", |s, _| {

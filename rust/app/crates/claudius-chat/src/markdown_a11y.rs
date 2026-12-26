@@ -103,6 +103,15 @@ pub fn blocks(text: &str, math: bool) -> Vec<A11yNode> {
 ///   block a line past a blank one can still join (`1. a\n\n2` is a list
 ///   and a paragraph, `1. a\n\n2.` one list).
 ///
+/// A fence (```` ``` ````, `~~~`, `$$`) is a hard edge both ways (U22f2a):
+/// once its opening line has ended, every line after it is its content
+/// until one closes it, so the blocks before it are closed even without a
+/// blank line (the fence interrupted them); and a fence before the last
+/// block is closed by its own line, after which the parser starts afresh.
+/// While the fence stays open, a text that starts with it is not parsed
+/// past its opening line (`open_fence`): a long code block streaming in
+/// costs a scan and a copy per delta, not a parse.
+///
 /// A definition is the one thing that reaches across blocks (a reference
 /// before or after it links only with it, and the parser decides that), so
 /// a text with one is parsed whole.
@@ -121,6 +130,9 @@ pub struct Split {
     /// the parser panicked on it (its nodes are then its source as one
     /// paragraph).
     pub whole: bool,
+    /// How many bytes of the text markdown-rs was handed: all of it, or
+    /// for a text that is one open fence only its opening line (U22f2a).
+    pub parsed: usize,
 }
 
 /// [`blocks`] of `text`, with its open part (U22f2).
@@ -132,11 +144,27 @@ pub fn split(text: &str, math: bool) -> Split {
 /// to the Files page (U21p11, `InlineCode`): the nodes of a transcript
 /// that draws those links ([`crate::inline_code`]).
 pub fn split_linked(text: &str, math: bool, links: Option<&InlineLinkBase>) -> Split {
+    let mut cx = Cx {
+        source: text,
+        math,
+        defs: HashMap::new(),
+        links,
+    };
+    if let Some((nodes, parsed)) = open_fence(text, &cx) {
+        return Split {
+            nodes,
+            closed: 0,
+            open: 0,
+            whole: false,
+            parsed,
+        };
+    }
     let all_open = |nodes| Split {
         nodes,
         closed: 0,
         open: 0,
         whole: true,
+        parsed: text.len(),
     };
     // markdown-rs 1.0.0 panics on some texts (a list item opening a fence,
     // then a line of another kind of list item: `1. ```diff\n- a`): taken
@@ -148,12 +176,6 @@ pub fn split_linked(text: &str, math: bool, links: Option<&InlineLinkBase>) -> S
     };
     let Md::Root(root) = &tree else {
         return all_open(markdown_a11y_linked(&tree, text, math, links));
-    };
-    let mut cx = Cx {
-        source: text,
-        math,
-        defs: HashMap::new(),
-        links,
     };
     definitions(&tree, &mut cx.defs);
     let (first, open) = open_part(&root.children, text);
@@ -177,14 +199,16 @@ pub fn split_linked(text: &str, math: bool, links: Option<&InlineLinkBase>) -> S
         closed,
         open,
         whole,
+        parsed: text.len(),
     }
 }
 
 /// The open part of a text whose top-level blocks are `blocks`: its first
 /// block and where its line starts. The last block is open, and so is each
 /// block before an open one, unless it isn't a list and a blank line comes
-/// between them ([`Split`]). Without blocks, or without positions, the
-/// whole text is open.
+/// between them, or it is a fence ([`Split`]); a last block that is a fence
+/// past its opening line is open alone. Without blocks, or without
+/// positions, the whole text is open.
 fn open_part(blocks: &[Md], text: &str) -> (usize, usize) {
     let Some(mut first) = blocks.len().checked_sub(1) else {
         return (0, 0);
@@ -195,20 +219,191 @@ fn open_part(blocks: &[Md], text: &str) -> (usize, usize) {
     else {
         return (0, 0);
     };
+    // Until its opening line ends, a character more may make it no fence
+    // (```` ```js` ````) and join it to the paragraph before.
+    if fenced(&blocks[first], text)
+        && text.as_bytes()[open..]
+            .iter()
+            .any(|&b| matches!(b, b'\n' | b'\r'))
+    {
+        return (first, open);
+    }
     while first > 0 {
         let Some(p) = blocks[first - 1].position() else {
             return (0, 0);
         };
         if p.end.offset <= open
-            && blank_before(text, open)
-            && !matches!(blocks[first - 1], Md::List(_))
+            && (fenced(&blocks[first - 1], text)
+                || (blank_before(text, open) && !matches!(blocks[first - 1], Md::List(_))))
         {
             break;
         }
         first -= 1;
         open = open.min(line_start(text, p.start.offset));
     }
+    // markdown-rs drops a byte order mark that starts the text it parses:
+    // a line that starts with one parses alone otherwise.
+    if text[open..].starts_with('\u{feff}') {
+        return (0, 0);
+    }
     (first, open)
+}
+
+/// Whether the top-level `block` is a fence: a `$$` block, or code whose
+/// line starts with up to three spaces and a fence sequence (indented code
+/// starts with four columns of spaces or a tab).
+fn fenced(block: &Md, text: &str) -> bool {
+    match block {
+        Md::Math(_) => true,
+        Md::Code(_) => block.position().is_some_and(|p| {
+            let line = &text.as_bytes()[line_start(text, p.start.offset)..];
+            let indent = line.iter().take_while(|&&b| b == b' ').count();
+            indent <= 3 && matches!(line.get(indent), Some(b'`' | b'~'))
+        }),
+        _ => false,
+    }
+}
+
+/// U22f2a: the nodes of a text whose first line opens a fence (```` ``` ````,
+/// `~~~`, `$$`; up to three spaces before it, so outside any container)
+/// and that has no line closing it yet, and the bytes parsed: the fence
+/// takes all the text, so its nodes are one code block (or formula) of the
+/// text after the opening line, and only that line is parsed (alone it
+/// tells a fence from inline code, ```` ``` a` ````, and gives the language
+/// as the parser decodes it). The value is taken as markdown-rs takes it:
+/// each line with up to the opening fence's indent of spaces stripped, the
+/// line endings kept, the first and last one dropped (`trim_eol`).
+///
+/// `None`, for the caller to parse, for anything else: the opening line not
+/// ended yet, a line that closes the fence (or may: a tab in its indent),
+/// and a tab where the opening fence's indent is stripped (markdown-rs
+/// reads it as columns, and drops a tab it takes part of).
+fn open_fence(text: &str, cx: &Cx) -> Option<(Vec<A11yNode>, usize)> {
+    let bytes = text.as_bytes();
+    let indent = bytes.iter().take_while(|&&b| b == b' ').count();
+    let marker = *bytes
+        .get(indent)
+        .filter(|&&b| indent <= 3 && matches!(b, b'`' | b'~' | b'$'))?;
+    let size = bytes[indent..].iter().take_while(|&&b| b == marker).count();
+    let eol = bytes.iter().position(|&b| matches!(b, b'\n' | b'\r'))?;
+    let Md::Root(root) = parse(&text[..eol])? else {
+        return None;
+    };
+    let mut fence = match <[Md; 1]>::try_from(root.children) {
+        Ok([fence @ Md::Code(_)]) if marker != b'$' => fence,
+        Ok([fence @ Md::Math(_)]) if marker == b'$' => fence,
+        _ => return None,
+    };
+    let space_or_tab = |b: &u8| matches!(b, b' ' | b'\t');
+    let mut stripped = String::new();
+    for (line, ending) in Lines::after(text, eol) {
+        // A closing line: up to three columns of indent (so at most three
+        // bytes; one that is a tab may count more, and that line is left
+        // to the parser), the marker at least as many times as it opened,
+        // spaces or tabs.
+        let b = line.as_bytes();
+        let ws = b.iter().take_while(|b| space_or_tab(b)).count();
+        let run = b[ws..].iter().take_while(|&&c| c == marker).count();
+        if ws <= 3 && run >= size && b[ws + run..].iter().all(space_or_tab) {
+            return None;
+        }
+        if indent > 0 {
+            let spaces = b.iter().take(indent).take_while(|&&c| c == b' ').count();
+            if spaces < indent && b.get(spaces) == Some(&b'\t') {
+                return None;
+            }
+            stripped.push_str(&line[spaces..]);
+            stripped.push_str(ending);
+        }
+    }
+    let value = if indent == 0 {
+        trim_eol(&text[eol..]).to_owned()
+    } else {
+        let first = &text[eol..eol + line_ending_len(bytes, eol)];
+        trim_eol(&format!("{first}{stripped}")).to_owned()
+    };
+    match &mut fence {
+        Md::Code(c) => c.value = value,
+        Md::Math(m) => m.value = value,
+        _ => return None,
+    }
+    let mut out = Vec::new();
+    block(&fence, cx, &mut out);
+    Some((out, eol))
+}
+
+/// How long the line ending at `at` is: `\r\n` is two bytes, `\n` or a lone
+/// `\r` one.
+fn line_ending_len(bytes: &[u8], at: usize) -> usize {
+    if bytes.get(at) == Some(&b'\r') && bytes.get(at + 1) == Some(&b'\n') {
+        2
+    } else {
+        1
+    }
+}
+
+/// markdown-rs's `trim_eol(value, true, true)`: a code block's value
+/// without the line ending that starts it and the one that ends it.
+fn trim_eol(value: &str) -> &str {
+    let value = value
+        .strip_prefix("\r\n")
+        .or_else(|| value.strip_prefix(['\n', '\r']))
+        .unwrap_or(value);
+    value
+        .strip_suffix("\r\n")
+        .or_else(|| value.strip_suffix(['\n', '\r']))
+        .unwrap_or(value)
+}
+
+/// The lines after the line ending at a byte offset, as markdown-rs splits
+/// them (at `\n`, `\r\n` or a lone `\r`): each line without its ending, and
+/// the ending (empty for the last line). Breaks are found with `str::find`
+/// (a `memchr`) when the text has no `\r`.
+struct Lines<'a> {
+    text: &'a str,
+    /// The line ending the next line comes after, or `None` once the last
+    /// line is out.
+    at: Option<usize>,
+    cr: bool,
+}
+
+impl<'a> Lines<'a> {
+    fn after(text: &'a str, eol: usize) -> Self {
+        Lines {
+            text,
+            at: Some(eol),
+            cr: text.as_bytes()[eol..].contains(&b'\r'),
+        }
+    }
+}
+
+impl<'a> Iterator for Lines<'a> {
+    type Item = (&'a str, &'a str);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let bytes = self.text.as_bytes();
+        let at = self.at?;
+        let start = at + line_ending_len(bytes, at);
+        let next = if self.cr {
+            bytes[start..]
+                .iter()
+                .position(|&b| matches!(b, b'\n' | b'\r'))
+        } else {
+            self.text[start..].find('\n')
+        };
+        match next {
+            Some(n) => {
+                let end = start + n;
+                self.at = Some(end);
+                let ending = &self.text[end..end + line_ending_len(bytes, end)];
+                Some((&self.text[start..end], ending))
+            }
+            None => {
+                self.at = None;
+                Some((&self.text[start..], ""))
+            }
+        }
+    }
 }
 
 /// The start of the line `at` is on (after a `\n`, a `\r` or both).

@@ -1060,18 +1060,14 @@ impl McpScreen {
                         .child(reconnect_label.clone())
                         // page.tsx:137-153: named by its text, described by
                         // its `title`; `disabled` (no tab stop) while it runs.
-                        .map(|d| {
-                            if busy {
-                                d.role(Role::Button).aria_label(reconnect_label.clone())
-                            } else {
-                                d.pressable(Role::Button, reconnect_label.clone(), c.accent)
-                            }
-                        })
                         .aria_description(reconnect_title.clone())
-                        .on_click(
+                        .clickable_or_disabled(
+                            busy,
+                            Role::Button,
+                            reconnect_label.clone(),
+                            c.accent,
                             cx.listener(|this, _, _, cx| this.act(McpPage::reconnect_all, cx)),
-                        )
-                        .a11y_disabled(busy),
+                        ),
                 )
             })
             .child(
@@ -1927,15 +1923,13 @@ impl McpScreen {
                             // page.tsx:579-585: `disabled` (no tab stop) while
                             // it saves. The foreground ring: the accent's
                             // would not show on the accent button.
-                            .map(|d| {
-                                if f.submitting {
-                                    d.role(Role::Button).aria_label("Saving…")
-                                } else {
-                                    d.pressable(Role::Button, "Save", c.foreground)
-                                }
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
-                            .a11y_disabled(f.submitting),
+                            .clickable_or_disabled(
+                                f.submitting,
+                                Role::Button,
+                                if f.submitting { "Saving…" } else { "Save" },
+                                c.foreground,
+                                cx.listener(|this, _, _, cx| this.submit(cx)),
+                            ),
                     ),
             )
     }

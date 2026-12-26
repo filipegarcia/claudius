@@ -547,6 +547,110 @@ fn an_enabled_save_is_the_last_tab_stop_and_enter_saves() {
     assert!(ui.events().contains(&PageEvent::Refresh));
 }
 
+// ---- T07b2d6a: a disabled control's place ------------------------------------
+
+impl Ui {
+    fn focused(&mut self) -> Option<gpui::FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// The focus a middle-button press on `s` leaves: GPUI focuses a
+    /// focusable element on any button's press, and only a left press
+    /// clicks.
+    fn press_focus(&mut self, s: &str) -> Option<gpui::FocusHandle> {
+        let at = self
+            .cx
+            .debug_bounds(sel(s))
+            .unwrap_or_else(|| panic!("{s} isn't on screen"))
+            .center();
+        let none = Modifiers::none();
+        self.cx
+            .simulate_mouse_down(at, gpui::MouseButton::Middle, none);
+        self.cx
+            .simulate_mouse_up(at, gpui::MouseButton::Middle, none);
+        self.settle();
+        self.focused()
+    }
+
+    /// Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn tab_from(&mut self, from: &gpui::FocusHandle) -> Option<gpui::FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_next(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+}
+
+/// `<button disabled={!dirty || saving}>` (page.tsx:905-912) is no Tab
+/// stop while disabled (T07b2d6a): Tab from the last kind, the stop before
+/// it, passes it by. Saved from the keyboard, it goes disabled under the
+/// focus and keeps its place: Shift-Tab goes back to the last kind, as from
+/// Chromium's starting point (a focus no frame paints never reaches
+/// `Root`'s binding). A new change makes it a stop again.
+#[test]
+fn a_disabled_save_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let last_kind = format!("ws-page-kind-{}", opt_in_kinds().last().unwrap());
+    let kind = ui.press_focus(&last_kind).expect("the kind is focusable");
+    let after = ui.tab_from(&kind);
+    assert!(
+        after.is_some() && after != Some(kind.clone()),
+        "clean: Tab goes past the disabled Save"
+    );
+    let n = ui.find("workspace-save");
+    assert_eq!((n.role(), n.name()), (Some(Role::Button), Some("Save")));
+    assert!(n.disabled() && !n.focusable() && !n.clickable());
+
+    ui.type_into(Field::Name, "Renamed");
+    let save = ui.tab_from(&kind).expect("a stop after the kind");
+    assert_ne!(save, kind);
+    // Tab put the focus on Save: Enter saves. The shell's refresh brings
+    // the saved workspace back, and with nothing left to save Save is
+    // disabled again under the focus.
+    ui.press("enter");
+    let patch = format!("PATCH /api/workspaces/{DEMO_ID}");
+    assert_eq!(
+        ui.data
+            .ws
+            .log()
+            .into_iter()
+            .filter(|l| l.request == patch)
+            .count(),
+        1
+    );
+    assert!(ui.events().contains(&PageEvent::Refresh));
+    let ws = ui.data.workspace(DEMO_ID);
+    ui.with(|v, _, cx| {
+        v.sync(
+            Some(RouteInfo {
+                workspace: ws,
+                ..Default::default()
+            }),
+            Some(DEMO_ID),
+            ThemeName::Dark,
+            cx,
+        )
+    });
+    assert!(ui.find("workspace-save").disabled());
+    assert_eq!(ui.focused(), Some(save.clone()), "its place kept");
+    ui.cx.simulate_keystrokes("shift-tab");
+    ui.settle();
+    assert_eq!(
+        ui.focused(),
+        Some(kind.clone()),
+        "Shift-Tab goes on from it"
+    );
+    assert_ne!(ui.tab_from(&kind), Some(save.clone()), "and Tab skips it");
+
+    // A new change: a stop again.
+    ui.type_into(Field::Name, "Renamed again");
+    assert!(!ui.find("workspace-save").disabled());
+    assert_eq!(ui.tab_from(&kind), Some(save));
+}
+
 // ---- text fields (U22k4a) ---------------------------
 
 impl Ui {

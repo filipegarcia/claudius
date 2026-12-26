@@ -28,6 +28,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use claudius_client::link_cwd::CwdMarker;
 use claudius_client::sdk_filters::is_real_user_display_message;
 use claudius_client::state::ChatState;
 use claudius_client::task_status::TaskInfo;
@@ -39,6 +40,7 @@ use serde_json::Value;
 
 use crate::cards::{self, Card, CardKind, FileLink, Reads};
 use crate::clock::ClockOptions;
+use crate::link_cwd::link_cwd_by_message;
 use crate::math;
 use crate::prepass;
 use crate::rate_limit::{self, Levers};
@@ -426,6 +428,9 @@ pub struct UserRow {
     /// Restore files (with a session) and Rewind here show: not a pure
     /// echo, and not still pending (U27, CC 2.1.295: no record yet).
     pub actions: bool,
+    /// The folder its file links resolve against (U21p11a,
+    /// `linkCwdByMessage`): `None` for the workspace root.
+    pub link_cwd: Option<Arc<str>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -493,6 +498,10 @@ pub struct AssistantRow {
     pub rate_limit_hit: Option<Box<RateLimitHit>>,
     /// `OpusHighDemandPanel`.
     pub opus_high_demand: bool,
+    /// The folder its file links resolve against, its cards' and its
+    /// subagent trails' too (U21p11a, `linkCwdByMessage`): `None` for the
+    /// workspace root.
+    pub link_cwd: Option<Arc<str>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -570,6 +579,46 @@ pub struct RowBuilder {
     /// The next in-order `memo` slot to try.
     cursor: usize,
     inputs: Option<Inputs>,
+    /// The folder each row's file links resolve against (U21p11a).
+    links: Arc<LinkCwds>,
+}
+
+/// `linkCwdByMessage` over the last build's (or patch's) messages
+/// (U21p11a, [`link_cwd_by_message`]): each row's folder, and the markers
+/// it was worked out from. A row carries its folder
+/// ([`UserRow::link_cwd`], [`AssistantRow::link_cwd`]), so a row whose
+/// folder moved is made again; its markdown reads it as it draws
+/// ([`RowBuilder::link_cwd`]).
+#[derive(Debug, Default)]
+pub(crate) struct LinkCwds {
+    markers: Vec<CwdMarker>,
+    /// The rows whose folder isn't the root, by uuid.
+    by_uuid: HashMap<String, Arc<str>>,
+}
+
+impl LinkCwds {
+    /// The folders of `uuids` (in `MessageList`'s order) under `state`'s
+    /// markers.
+    fn of<'a>(uuids: impl IntoIterator<Item = &'a str>, state: &ChatState) -> LinkCwds {
+        LinkCwds {
+            markers: state.cwd_markers.clone(),
+            by_uuid: link_cwd_by_message(uuids, &state.cwd_markers),
+        }
+    }
+
+    /// Row `uuid`'s folder; `None` for the root.
+    pub(crate) fn get(&self, uuid: &str) -> Option<&Arc<str>> {
+        self.by_uuid.get(uuid)
+    }
+}
+
+/// The folder `row` was built with (U21p11a).
+fn row_link_cwd(row: Option<&Row>) -> Option<&Arc<str>> {
+    match row? {
+        Row::User(u) => u.link_cwd.as_ref(),
+        Row::Assistant(a) => a.link_cwd.as_ref(),
+        _ => None,
+    }
 }
 
 /// The last build's layout over the state's messages.
@@ -1072,6 +1121,13 @@ impl RowBuilder {
         self.rebuilt
     }
 
+    /// The folder row `uuid`'s file links resolve against as the last
+    /// build or update left it (U21p11a, `linkCwds.get(m.uuid) ?? null`):
+    /// `None` for the workspace root.
+    pub fn link_cwd(&self, uuid: &str) -> Option<&str> {
+        self.links.get(uuid).map(|c| &**c)
+    }
+
     /// `t` brought up to `state` without a full build (U05d, U05w, U05x,
     /// U05y); `None` (and `t` as it was) when a full build must decide: a
     /// new level or fold size (every row reads them, [`moved_options`]),
@@ -1165,6 +1221,21 @@ impl RowBuilder {
                 return None;
             }
         }
+        // U21p11a: each row's folder. New markers, or a message one names
+        // arriving, can move the rows already built: those are made again
+        // in place.
+        let relinked = state.cwd_markers != self.links.markers
+            || (!appended.is_empty() && !state.cwd_markers.is_empty());
+        let links = if relinked {
+            let mut uuids = Vec::with_capacity(new_len);
+            for memo in self.memo.iter().take(old_len) {
+                uuids.push(memo.as_ref()?.message.uuid.as_str());
+            }
+            uuids.extend(appended.iter().map(|m| m.uuid.as_str()));
+            Arc::new(LinkCwds::of(uuids, state))
+        } else {
+            self.links.clone()
+        };
         // The appended prompts can take the pin.
         let real: Vec<bool> = appended
             .iter()
@@ -1276,6 +1347,7 @@ impl RowBuilder {
             || !owners.is_empty()
             || reads.any()
             || !badges.is_empty()
+            || relinked
         {
             let mut more = Vec::new();
             for (pos, memo) in self.memo.iter().enumerate().take(old_len) {
@@ -1294,7 +1366,9 @@ impl RowBuilder {
                 // whose badge changed.
                 let read = matches!(row, Row::Assistant(_)) && memo.reads.meets(reads);
                 let badged = matches!(row, Row::User(_)) && badges.contains(m.uuid.as_str());
-                if (pinned || joined || clicked || read || badged)
+                // U21p11a: a row whose folder moved.
+                let moved = relinked && row_link_cwd(Some(row)) != links.get(m.uuid.as_str());
+                if (pinned || joined || clicked || read || badged || moved)
                     && !work[..edited].iter().any(|w| w.pos == pos)
                 {
                     if !in_t(pos, memo) {
@@ -1317,7 +1391,7 @@ impl RowBuilder {
         // Build: the rows in place first, then the splices' rows.
         self.rebuilt = 0;
         let last_user = user.uuid().to_owned();
-        let ctx = cards::Ctx::new(opts, state, &tasks, disconnected, pending_ask);
+        let ctx = cards::Ctx::new(opts, state, &tasks, disconnected, pending_ask, &links);
         let mut last = self.last.take()?;
         let pills = |b: &mut RowBuilder, anchor: &str, out: &mut Vec<Row>| {
             for e in &state.system_entries {
@@ -1506,6 +1580,7 @@ impl RowBuilder {
         last.tail = tail;
         last.user = user;
         self.last = Some(last);
+        self.links = links;
         if let Some(inputs) = self.inputs.as_mut() {
             inputs.last_user = last_user;
             if inputs.opts != *opts {
@@ -1764,6 +1839,11 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> (Transcri
     let mut row_at = vec![None; order.len()];
     let arcs: Vec<&Arc<DisplayMessage>> = order.iter().map(|&i| &state.messages[i]).collect();
     let messages: Vec<&DisplayMessage> = arcs.iter().map(|m| &***m).collect();
+    // U21p11a: each row's folder, over the messages in the hook's order.
+    let links = Arc::new(LinkCwds::of(
+        messages.iter().map(|m| m.uuid.as_str()),
+        state,
+    ));
     // What's unchanged since the last build.
     let mut memos: Vec<Option<Box<Memo>>> = arcs
         .iter()
@@ -1810,6 +1890,7 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> (Transcri
         Placeholder::Splash
     };
     if placeholder != Placeholder::List {
+        b.links = links;
         pills(b, "", &mut rows);
         let t = Transcript {
             placeholder,
@@ -1852,7 +1933,7 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> (Transcri
     let old_inputs = b.inputs.take();
     let stale = Stale::between(old_inputs.as_ref(), &inputs);
     let tasks = cards::task_index(state);
-    let ctx = cards::Ctx::new(opts, state, &tasks, disconnected, pending_ask);
+    let ctx = cards::Ctx::new(opts, state, &tasks, disconnected, pending_ask, &links);
     let mut visible = verbose::visible_messages(&messages, opts.verbose)
         .into_iter()
         .peekable();
@@ -1872,7 +1953,8 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> (Transcri
                 if !stale.covers(&memo)
                     && memo.row.is_some()
                     && memo.kept == kept
-                    && joins_match(&memo.joins, m, &tasks, state) =>
+                    && joins_match(&memo.joins, m, &tasks, state)
+                    && row_link_cwd(memo.row.as_ref()) == links.get(&m.uuid) =>
             {
                 memo
             }
@@ -1910,6 +1992,7 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> (Transcri
     }
     drop(stale);
     b.inputs = Some(inputs);
+    b.links = links;
     // The working row closes the last turn (or stands alone with no turn),
     // and hides while a question waits: the agent is blocked on the user.
     if state.pending && state.pending_asks.is_empty() {
@@ -1974,8 +2057,11 @@ fn message_row(
     ctx: &cards::Ctx,
     b: &mut RowBuilder,
 ) -> (Row, Reads) {
+    // U21p11a: the row's folder, which its cards' paths read as they build.
+    ctx.enter_row(&m.uuid);
     if m.role == Role::User {
-        let row = user_row(m, last_user, ctx.state, ctx.opts, b);
+        let mut row = user_row(m, last_user, ctx.state, ctx.opts, b);
+        row.link_cwd = ctx.link_cwd().cloned();
         return (Row::User(Arc::new(row)), Reads::default());
     }
     ctx.reads.set(Reads::default());
@@ -2080,6 +2166,7 @@ fn user_row(
         pure_bash,
         copy: (!text.is_empty() && !pure_bash).then(|| b.text(format!("uc:{}", m.uuid), &text)),
         actions: !pure_bash && m.pending != Some(true),
+        link_cwd: None,
     }
 }
 
@@ -2213,6 +2300,7 @@ fn assistant_row(
         blocks,
         rate_limit_hit: m.rate_limit_hit.clone().map(Box::new),
         opus_high_demand: m.opus_high_demand == Some(true),
+        link_cwd: ctx.link_cwd().cloned(),
     }
 }
 

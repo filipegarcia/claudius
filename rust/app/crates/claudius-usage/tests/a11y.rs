@@ -1078,3 +1078,94 @@ fn the_account_table_too_with_the_removed_badge_in_the_name() {
             .all(|r| !r.row.path.starts_with(&t.table.path))
     );
 }
+
+// ---- T07b2d6a: a disabled control leaves the Tab order ------------------------
+
+impl Ui {
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn back_tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_prev(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+}
+
+/// A row's Switch and Delete are `<button disabled={isPending}>`
+/// (page.tsx:898, :908): no Tab stop while its switch is out, stops again
+/// once it lands (T07b2d6a). A keyboard Enter on Switch leaves the focus on
+/// it, in its place: the Tab key goes on past the row's disabled Delete to
+/// the next row's Switch, as from Chromium's starting point, where a focus
+/// with no place left the key stranded.
+#[test]
+fn a_disabled_switch_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let data = FixtureUsageData::demo_at(NOW);
+    data.set_mutation(Some(Answer::Pending));
+    let mut ui = open(&mut app, data);
+    // Stops 5 to 8: the first row's Delete, the second row's Switch and
+    // Delete, the third row's Switch.
+    ui.tab(5);
+    let first_delete = ui.focused().expect("the first row's Delete");
+    ui.tab(1);
+    let switch = ui.focused().expect("the second row's Switch");
+    ui.tab(1);
+    let delete = ui.focused().expect("the second row's Delete");
+    ui.tab(1);
+    let next_switch = ui.focused().expect("the third row's Switch");
+    assert_eq!(ui.back_tab_from(&delete), Some(switch.clone()));
+
+    // Enter on Switch: the switch goes out, the row's buttons `disabled`.
+    ui.cx.update(|window, cx| window.focus(&switch, cx));
+    ui.settle();
+    ui.press("enter");
+    assert_eq!(
+        ui.page(|p| p.pending_id.clone()),
+        Some("acc_51d0e9a2".into())
+    );
+    let n = ui.find("account-switch-acc_51d0e9a2");
+    disabled(&n, Role::Button, "\u{2026}");
+    assert!(!n.clickable());
+    assert_eq!(ui.focused(), Some(switch.clone()), "its place kept");
+    ui.press("enter");
+    assert_eq!(ui.count(|c| matches!(c, Call::Switch(_))), 1, "no second");
+    ui.keys("tab", 1);
+    assert_eq!(
+        ui.focused(),
+        Some(next_switch.clone()),
+        "Tab goes on past the row"
+    );
+    assert_eq!(
+        ui.back_tab_from(&next_switch),
+        Some(first_delete.clone()),
+        "Shift-Tab skips both"
+    );
+
+    // The switch landed (the page clears `pendingId`): stops again.
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.act(
+                |p| {
+                    p.pending_id = None;
+                    Vec::new()
+                },
+                cx,
+            )
+        });
+    });
+    ui.settle();
+    control(
+        &ui.find("account-switch-acc_51d0e9a2"),
+        Role::Button,
+        "Switch",
+    );
+    assert_eq!(ui.back_tab_from(&next_switch), Some(delete.clone()));
+    assert_eq!(ui.back_tab_from(&delete), Some(switch));
+}

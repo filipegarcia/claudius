@@ -547,6 +547,101 @@ fn tab_goes_through_the_form_s_fields_presets_and_buttons() {
     assert_eq!(cron(&mut ui), "*/5 * * * *");
 }
 
+// ---- T07b2d6a: a disabled control's place ------------------------------------
+
+impl Ui {
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// The focus a middle-button press on `selector` leaves: GPUI focuses a
+    /// focusable element on any button's press, and only a left press
+    /// clicks.
+    fn press_focus(&mut self, selector: &'static str) -> Option<FocusHandle> {
+        let at = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+            .center();
+        let none = gpui::Modifiers::none();
+        self.cx
+            .simulate_mouse_down(at, gpui::MouseButton::Middle, none);
+        self.cx
+            .simulate_mouse_up(at, gpui::MouseButton::Middle, none);
+        self.settle();
+        self.focused()
+    }
+
+    /// Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_next(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+}
+
+/// The form's `<button disabled={!canSubmit}>` (page.tsx:567) is no Tab
+/// stop while disabled (T07b2d6a), and `canSubmit` is false while the
+/// create runs. Pressed from the keyboard, it keeps its place: the focus
+/// stays on it and Shift-Tab goes back to Cancel, as from Chromium's
+/// starting point (a focus no frame paints never reaches `Root`'s
+/// binding). A refused create leaves it a stop again.
+#[test]
+fn a_disabled_save_leaves_the_tab_order_and_keeps_its_place() {
+    use claudius_schedule::fixture::Gate;
+    let mut app = app();
+    let data = FixtureScheduleData::demo();
+    data.hold(Gate::Create);
+    data.fail_create(Some("cron: Invalid characters, got value: x"));
+    let mut ui = open(&mut app, data);
+    ui.act(SchedulePage::open_form);
+    let cancel = ui
+        .press_focus("schedule-form-cancel")
+        .expect("Cancel is focusable");
+    let after = ui.tab_from(&cancel);
+    assert!(
+        after.is_some() && after != Some(cancel.clone()),
+        "empty: Tab goes past the disabled Save"
+    );
+    ui.fill(Field::Name, "Nightly");
+    ui.fill(Field::Prompt, "/review");
+    let save = ui
+        .press_focus("schedule-form-save")
+        .expect("Save is focusable");
+    assert_ne!(Some(save.clone()), after);
+    assert_eq!(ui.tab_from(&cancel), Some(save.clone()));
+
+    // Tab put the focus on Save: Enter creates the job.
+    ui.press("enter");
+    assert_eq!(ui.count(|c| matches!(c, Call::Create(_))), 1);
+    let n = ui.find("schedule-form-save");
+    assert_eq!(
+        (n.role(), n.name()),
+        (Some(Role::Button), Some("Saving\u{2026}"))
+    );
+    assert!(n.disabled() && !n.focusable() && !n.clickable());
+    assert_eq!(ui.focused(), Some(save.clone()), "its place kept");
+    ui.press("enter");
+    assert_eq!(ui.count(|c| matches!(c, Call::Create(_))), 1);
+    ui.cx.simulate_keystrokes("shift-tab");
+    ui.settle();
+    assert_eq!(
+        ui.focused(),
+        Some(cancel.clone()),
+        "Shift-Tab goes on from it"
+    );
+    assert_eq!(ui.tab_from(&cancel), after, "and Tab skips it");
+
+    // The create is refused: the form stays, and Save is a stop again.
+    ui.data.release(Gate::Create);
+    ui.settle();
+    assert!(ui.page(|p| p.form.as_ref().is_some_and(|f| !f.submitting)));
+    assert_eq!(ui.tab_from(&cancel), Some(save));
+}
+
 /// The text fields drawn, top to bottom, as the editors gpui-component
 /// draws name them (U22k4, through U22h5's probe).
 fn field_names(cx: &mut VisualTestContext) -> Vec<String> {

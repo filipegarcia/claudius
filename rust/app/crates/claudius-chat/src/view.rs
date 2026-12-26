@@ -330,7 +330,8 @@ const THUMB_CACHE: usize = 64;
 #[derive(Clone)]
 struct LinkRoute {
     file_link: Option<FileLink>,
-    /// Claude's folder, which a relative path resolves against (CC 2.1.337).
+    /// The folder Claude was in when the row was written, which a relative
+    /// path resolves against (CC 2.1.337, U21p11a: the row's own).
     agent_cwd: Option<String>,
     /// The inline-code links' base (U21p11).
     inline: Option<InlineLinkBase>,
@@ -2411,21 +2412,10 @@ impl TranscriptView {
     ) -> AnyElement {
         let find = self.find_highlight.clone();
         let file_link = self.opts.file_link.clone();
-        let mut agent_cwd: Option<String> = None;
-        self.source.read(&self.session_id, &mut |state| {
-            agent_cwd = state
-                .agent_cwd
-                .as_ref()
-                .and_then(serde_json::Value::as_str)
-                .or_else(|| {
-                    state
-                        .cwd_markers
-                        .last()
-                        .and_then(|m| m.cwd.as_ref())
-                        .and_then(serde_json::Value::as_str)
-                })
-                .map(str::to_owned);
-        });
+        // U21p11a: the folder this row's links resolve against
+        // (`linkCwdByMessage`, MessageList.tsx:704-705), a card's and a
+        // subagent trail's markdown its row's.
+        let agent_cwd = self.builder.link_cwd(row_uuid).map(str::to_owned);
         // U21p11 — the inline code that reads as a file of the workspace is
         // a link to the Files page (`InlineCode`, under `FileLinkProvider`).
         let base = file_link.as_ref().map(|fl| InlineLinkBase {
@@ -4014,9 +4004,9 @@ impl TranscriptView {
                         self.pill_find_styled_text(&pk("detail"), &s.uuid, "— ", t, &mut row_occ);
                     div().opacity(0.7).child(styled)
                 });
-                let toggle_focus = has_stderr
-                    .then(|| self.pin_focus_handle(format!("pill:{}", s.uuid), cx))
-                    .flatten();
+                // Disabled, the toggle keeps the pinned group's handle as no
+                // Tab stop, so a focus on it keeps its place (T07b2d6a).
+                let toggle_focus = self.pin_focus_handle(format!("pill:{}", s.uuid), cx);
                 let reason_focus = (has_stderr && *expanded)
                     .then(|| self.pin_focus_handle(format!("hook-reason:{}", s.uuid), cx))
                     .flatten();
@@ -4033,23 +4023,15 @@ impl TranscriptView {
                             .px(px(4.))
                             .py(px(2.))
                             .rounded(px(4.))
-                            .when(!has_stderr, |d| {
-                                d.role(AxRole::Button).aria_label(name.clone())
-                            })
                             .when(has_stderr, |d| {
-                                d.pressable(AxRole::Button, name.clone(), c.accent)
-                                    .when_some(toggle_focus, |d, f| d.track_focus(&f))
-                                    .aria_description(if *expanded {
-                                        "Show less of the hook output"
-                                    } else {
-                                        "Show all of the hook output"
-                                    })
-                                    .disclosure(*expanded)
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(a(step("red-500"), 10.)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.toggle(key.clone(), cx)
-                                    }))
+                                d.aria_description(if *expanded {
+                                    "Show less of the hook output"
+                                } else {
+                                    "Show all of the hook output"
+                                })
+                                .disclosure(*expanded)
+                                .cursor_pointer()
+                                .hover(|s| s.bg(a(step("red-500"), 10.)))
                             })
                             .children(icon("AlertCircle", 12., h(step("red-400"))))
                             .child(label_el)
@@ -4061,7 +4043,14 @@ impl TranscriptView {
                                     "▸"
                                 }))
                             })
-                            .a11y_disabled(!has_stderr),
+                            .clickable_or_disabled(
+                                !has_stderr,
+                                AxRole::Button,
+                                name.clone(),
+                                c.accent,
+                                cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)),
+                            )
+                            .when_some(toggle_focus, |d, f| d.track_focus(&f.tab_stop(has_stderr))),
                     )
                     .when(has_stderr, |d| {
                         // SystemPill.tsx:324-335: the reason always shows,
@@ -4672,6 +4661,7 @@ mod tests {
             pure_bash: false,
             copy: None,
             actions: false,
+            link_cwd: None,
         }))
     }
 

@@ -303,6 +303,103 @@ fn delete_is_described_by_its_title_and_save_is_disabled_until_dirty() {
     assert!(save.disabled() && !save.focusable(), "saving: disabled");
 }
 
+// ---- T07b2d6a: a disabled control's place ------------------------------------
+
+impl Ui {
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// The focus a middle-button press on `selector` leaves: GPUI focuses a
+    /// focusable element on any button's press, and only a left press
+    /// clicks.
+    fn press_focus(&mut self, selector: &'static str) -> Option<FocusHandle> {
+        let at = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+            .center();
+        self.cx
+            .simulate_mouse_down(at, gpui::MouseButton::Middle, Modifiers::none());
+        self.cx
+            .simulate_mouse_up(at, gpui::MouseButton::Middle, Modifiers::none());
+        self.settle();
+        self.focused()
+    }
+
+    /// Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_next(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+}
+
+/// `<button disabled={!dirty || saving}>` (page.tsx:450) is no Tab stop
+/// while disabled (T07b2d6a): Tab from Delete, the stop before it, passes
+/// it by. Pressed from the keyboard, it keeps its place while it saves: the
+/// focus stays on it and Shift-Tab goes back to Delete, as from Chromium's
+/// starting point (a focus no frame paints never reaches `Root`'s
+/// binding). A failed save leaves the draft dirty and Save a stop again.
+#[test]
+fn a_disabled_save_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let data = FixtureSkillsData::demo();
+    data.hold(Gate::Put);
+    data.set_put_reply(Some(claudius_skills::data::Reply::Failed("nope".into())));
+    let mut ui = open(&mut app, data);
+    let delete = ui
+        .press_focus("skill-delete-button")
+        .expect("Delete is focusable");
+    let after = ui.tab_from(&delete);
+    assert!(
+        after.is_some() && after != Some(delete.clone()),
+        "clean: Tab goes past the disabled Save"
+    );
+    ui.screen(|s, w, cx| s.edit("---\nname: x\n---\n", w, cx));
+    let save = ui
+        .press_focus("skill-save-button")
+        .expect("Save is focusable");
+    assert_ne!(Some(save.clone()), after);
+    assert_eq!(ui.tab_from(&delete), Some(save.clone()));
+
+    // Tab put the focus on Save: Enter saves.
+    ui.press("enter");
+    let puts = |ui: &Ui| {
+        ui.data
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, Call::Put { .. }))
+            .count()
+    };
+    assert_eq!(puts(&ui), 1);
+    let n = ui.find("skill-save-button");
+    assert_eq!(
+        (n.role(), n.name()),
+        (Some(Role::Button), Some("Saving\u{2026}"))
+    );
+    assert!(n.disabled() && !n.focusable() && !n.clickable());
+    assert_eq!(ui.focused(), Some(save.clone()), "its place kept");
+    ui.press("enter");
+    assert_eq!(puts(&ui), 1, "Enter on it sends nothing more");
+    ui.keys("shift-tab");
+    assert_eq!(
+        ui.focused(),
+        Some(delete.clone()),
+        "Shift-Tab goes on from it"
+    );
+    assert_eq!(ui.tab_from(&delete), after, "and Tab skips it");
+
+    // The save fails: still dirty, and Save is a stop again.
+    ui.data.release(Gate::Put);
+    ui.settle();
+    assert!(!ui.find("skill-save-button").disabled());
+    assert_eq!(ui.tab_from(&delete), Some(save));
+}
+
 /// The page after `n` Tabs and `key` on the stop they reach.
 fn nth_stop(n: usize, key: &'static str) -> Ui {
     let mut app = app();

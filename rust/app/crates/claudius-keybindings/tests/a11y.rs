@@ -611,3 +611,84 @@ fn tab_scrolls_the_focused_raw_json_into_the_body() {
         .expect("the raw view");
     assert_eq!(after.len(), before.len() + 1, "the field Tab focused");
 }
+
+// ---- T07b2d6a: a disabled control leaves the Tab order ------------------------
+
+impl Ui {
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn back_tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_prev(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+
+    /// Tab (`focus_next`) from `from`.
+    fn tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_next(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+}
+
+/// Save is `<button disabled={!dirty || saving}>` (page.tsx:134-140): no
+/// Tab stop while it saves, a stop again once the form is dirty (T07b2d6a).
+/// A keyboard Enter that starts the save leaves the focus on it, in its
+/// place: the Tab key goes on to the first row's chord, as from Chromium's
+/// starting point, where a focus with no place left the key stranded.
+#[test]
+fn a_disabled_save_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let data = FixtureKeybindingsData::demo();
+    data.hold(Gate::Write);
+    let mut ui = open(&mut app, data);
+    ui.click("keybindings-add");
+    // Add holds the focus: Tab goes on to Save, then to the first row.
+    ui.press("tab");
+    let save = ui.focused().expect("Save is a stop once dirty");
+    ui.press("tab");
+    let after = ui.focused().expect("the stop after Save");
+    assert_ne!(after, save);
+    assert_eq!(ui.back_tab_from(&after), Some(save.clone()));
+
+    // Enter on Save: it saves, `disabled`, and keeps the focus's place.
+    ui.cx.update(|window, cx| window.focus(&save, cx));
+    ui.settle();
+    ui.press("enter");
+    assert_eq!(ui.writes(), 1);
+    let n = ui.find("keybindings-save");
+    assert_eq!(
+        (n.role(), n.name()),
+        (Some(Role::Button), Some("Saving\u{2026}"))
+    );
+    assert!(n.disabled() && !n.focusable() && !n.clickable());
+    assert_eq!(ui.focused(), Some(save.clone()), "its place kept");
+    ui.press("enter");
+    assert_eq!(ui.writes(), 1, "which presses nothing");
+    ui.cx.simulate_keystrokes("tab");
+    ui.settle();
+    assert_eq!(ui.focused(), Some(after.clone()), "Tab goes on after it");
+    let before = ui.back_tab_from(&after);
+    assert!(
+        before.is_some() && before != Some(save.clone()),
+        "Shift-Tab skips the disabled Save"
+    );
+
+    // Saved (not dirty, still disabled), then dirty again: a stop again.
+    ui.data.release(Gate::Write);
+    ui.settle();
+    assert!(ui.find("keybindings-save").disabled());
+    ui.click("keybindings-add");
+    assert!(!ui.find("keybindings-save").disabled());
+    let next = ui.tab_from(&save).expect("the stop after Save");
+    assert_eq!(ui.back_tab_from(&next), Some(save));
+}

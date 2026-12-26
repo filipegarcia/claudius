@@ -472,6 +472,96 @@ fn tab_goes_on_into_the_editor_and_skips_a_disabled_save() {
     }
 }
 
+// ---- T07b2d6a: a disabled control's place ------------------------------------
+
+impl Ui {
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// The focus a middle-button press on `selector` leaves: GPUI focuses a
+    /// focusable element on any button's press, and only a left press
+    /// clicks.
+    fn press_focus(&mut self, selector: &'static str) -> Option<FocusHandle> {
+        let at = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+            .center();
+        let none = gpui::Modifiers::none();
+        self.cx
+            .simulate_mouse_down(at, gpui::MouseButton::Middle, none);
+        self.cx
+            .simulate_mouse_up(at, gpui::MouseButton::Middle, none);
+        self.settle();
+        self.focused()
+    }
+
+    /// Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_next(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+}
+
+/// `<button disabled={!dirty}>` (page.tsx:515) is no Tab stop while
+/// disabled (T07b2d6a): Tab from Delete, the stop before it, passes it by.
+/// Saved from the keyboard, it goes disabled under the focus and keeps its
+/// place: Shift-Tab goes back to Delete, as from Chromium's starting point
+/// (a focus no frame paints never reaches `Root`'s binding). A new edit
+/// makes it a stop again.
+#[test]
+fn a_disabled_save_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let mut ui = demo(&mut app);
+    ui.act(|p| p.select(AgentScope::Project, "code-reviewer"));
+    let delete = ui
+        .press_focus("agent-delete-button")
+        .expect("Delete is focusable");
+    let after = ui.tab_from(&delete);
+    assert!(
+        after.is_some() && after != Some(delete.clone()),
+        "clean: Tab goes past the disabled Save"
+    );
+    let n = ui.find("agent-save-button");
+    assert_eq!((n.role(), n.name()), (Some(Role::Button), Some("Save")));
+    assert!(n.disabled() && !n.focusable() && !n.clickable());
+
+    ui.act(|p| p.set_isolated(true));
+    let save = ui.tab_from(&delete).expect("a stop after Delete");
+    assert_ne!(Some(save.clone()), after, "Save is that stop now");
+    // Tab put the focus on Save: Enter saves, and with nothing left to
+    // save it is disabled again under the focus.
+    ui.press("enter");
+    assert_eq!(
+        ui.data
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, Call::Put { .. }))
+            .count(),
+        1
+    );
+    assert!(ui.find("agent-save-button").disabled());
+    assert_eq!(ui.focused(), Some(save.clone()), "its place kept");
+    ui.cx.simulate_keystrokes("shift-tab");
+    ui.settle();
+    assert_eq!(
+        ui.focused(),
+        Some(delete.clone()),
+        "Shift-Tab goes on from it"
+    );
+    assert_ne!(ui.tab_from(&delete), Some(save.clone()), "and Tab skips it");
+
+    // A new edit: a stop again.
+    ui.act(|p| p.set_isolated(false));
+    assert!(!ui.find("agent-save-button").disabled());
+    assert_eq!(ui.tab_from(&delete), Some(save));
+}
+
 /// The text fields drawn, top to bottom, as the editors gpui-component
 /// draws name them (U22k4, through U22h5's probe).
 fn field_names(cx: &mut VisualTestContext) -> Vec<String> {

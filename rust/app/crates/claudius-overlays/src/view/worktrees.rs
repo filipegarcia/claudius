@@ -12,7 +12,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -171,19 +171,21 @@ impl WorktreesOverlayView {
             .text_color(gpui_kit::white())
             .children(icon("Plus", 12., gpui_kit::white()))
             .child(OPEN)
-            // `disabled={w.path === cwd}`: `disabled:opacity-40`.
-            .when(row.current, |d| {
-                d.opacity(0.4).role(Role::Button).aria_label(OPEN)
-            })
+            // `disabled={w.path === cwd}`: `disabled:opacity-40`, and no
+            // Tab stop.
+            .when(row.current, |d| d.opacity(0.4))
             .when(!row.current, |d| {
-                d.pressable(Role::Button, OPEN, c.accent)
-                    .cursor_pointer()
-                    .hover(|d| d.opacity(0.9))
-                    .on_click(move |_, _, cx| {
-                        weak.update(cx, |v, cx| v.open(&path, cx)).ok();
-                    })
+                d.cursor_pointer().hover(|d| d.opacity(0.9))
             })
-            .a11y_disabled(row.current);
+            .clickable_or_disabled(
+                row.current,
+                Role::Button,
+                OPEN,
+                c.accent,
+                move |_, _, cx| {
+                    weak.update(cx, |v, cx| v.open(&path, cx)).ok();
+                },
+            );
         let red = h(step("red-300"));
         let amber = h(step("amber-300"));
         let mut meta: Vec<AnyElement> = Vec::new();

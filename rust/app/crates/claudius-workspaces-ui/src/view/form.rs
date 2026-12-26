@@ -1541,22 +1541,22 @@ impl WorkspaceForm {
                                     })
                                 }),
                         );
-                    let row = if r.ok {
-                        row.pressable(Role::Button, label, c.accent)
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.pick_model(&value, cx)),
-                            )
-                            .a11y()
-                    } else {
-                        let tip = r
-                            .error
-                            .clone()
-                            .unwrap_or_else(|| "Not available".to_owned());
-                        row.tooltip(tooltip(tip))
-                            .role(Role::Button)
-                            .aria_label(label)
-                            .a11y_disabled(true)
-                    };
+                    // `<button disabled={!r.ok}>` (ModelPicker.tsx:603).
+                    let row = row
+                        .when(!r.ok, |row| {
+                            let tip = r
+                                .error
+                                .clone()
+                                .unwrap_or_else(|| "Not available".to_owned());
+                            row.tooltip(tooltip(tip))
+                        })
+                        .clickable_or_disabled(
+                            !r.ok,
+                            Role::Button,
+                            label,
+                            c.accent,
+                            cx.listener(move |this, _, _, cx| this.pick_model(&value, cx)),
+                        );
                     rows = rows.child(row);
                 }
                 body = body.child(rows);
@@ -1670,23 +1670,20 @@ impl WorkspaceForm {
                         .text_color(muted)
                         .child(logins_note),
                 )
-                .map(|d| {
-                    let name = format!("{logins_text} {logins_note}");
-                    if logins_disabled {
-                        d.role(Role::CheckBox)
-                            .aria_label(name)
-                            .toggle(logins_on)
-                    } else {
-                        d.pressable(Role::CheckBox, name, c.accent)
-                            .toggle(logins_on)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let next = !this.model.toggle(Toggle::SandboxLogins);
-                                this.model.set_toggle(Toggle::SandboxLogins, next);
-                                cx.notify();
-                            }))
-                    }
-                })
-                .a11y_disabled(logins_disabled);
+                .toggle(logins_on)
+                // `<input type="checkbox" disabled={defaultSandboxNoFs}>`
+                // (WorkspaceForm.tsx:674-681): no Tab stop meanwhile.
+                .clickable_or_disabled(
+                    logins_disabled,
+                    Role::CheckBox,
+                    format!("{logins_text} {logins_note}"),
+                    c.accent,
+                    cx.listener(|this, _, _, cx| {
+                        let next = !this.model.toggle(Toggle::SandboxLogins);
+                        this.model.set_toggle(Toggle::SandboxLogins, next);
+                        cx.notify();
+                    }),
+                );
             div()
                 .ml(px(20.))
                 .child(check(
@@ -1794,15 +1791,13 @@ impl WorkspaceForm {
             )
             .child(
                 button("ws-form-save", m.save_label(), true, m.save_disabled(), c)
-                    .map(|d| {
-                        if m.save_disabled() {
-                            d.role(Role::Button).aria_label(m.save_label())
-                        } else {
-                            d.pressable(Role::Button, m.save_label(), c.foreground)
-                                .on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
-                        }
-                    })
-                    .a11y_disabled(m.save_disabled()),
+                    .clickable_or_disabled(
+                        m.save_disabled(),
+                        Role::Button,
+                        m.save_label(),
+                        c.foreground,
+                        cx.listener(|this, _, _, cx| this.submit(cx)),
+                    ),
             )
             .into_any_element()
     }

@@ -229,6 +229,44 @@ fn while_scanning_both_choices_are_disabled_and_tab_only_finds_the_x() {
     assert_eq!(f.scans(), 1);
 }
 
+/// "Not now" is `disabled={phase === "scanning"}` (FilePermissionsModal.tsx
+/// :152): out of the Tab order while the scan runs (T07b2d6a). A focus on
+/// it when the scan starts keeps its place, where Chromium blurs it and
+/// Tab goes on after it: past the disabled Allow, round to the X.
+#[test]
+fn a_disabled_not_now_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let f = FixturePriming::first_run();
+    f.hold_scans();
+    let mut ui = open(&mut app, Some(f.clone()));
+    let focused = |ui: &mut Ui| ui.cx.update(|window, cx| window.focused(cx));
+    // The X, "Not now", "Allow & set up".
+    ui.tab(3);
+    let allow = focused(&mut ui).expect("Allow has the focus");
+    ui.cx.update(|window, cx| window.focus_prev(cx));
+    ui.settle();
+    let not_now = focused(&mut ui).expect("Not now has the focus");
+    assert_ne!(allow, not_now);
+
+    let m = ui.modal.clone();
+    ui.cx.update(|_, cx| m.update(cx, |m, cx| m.allow(cx)));
+    ui.settle();
+    assert_eq!(ui.phase(), Phase::Scanning);
+    ui.disabled("file-permissions-not-now", "Not now");
+    assert_eq!(focused(&mut ui), Some(not_now.clone()), "its place kept");
+    ui.press("enter");
+    assert_eq!(ui.closes(), 0, "nothing to press");
+    ui.tab(1);
+    ui.press("enter");
+    assert_eq!(ui.closes(), 1, "Tab went on, past Allow, to the X");
+    // Shift-Tab from the X wraps past both choices: back to the X.
+    ui.cx.update(|window, cx| window.focus_prev(cx));
+    ui.settle();
+    let back = focused(&mut ui);
+    assert!(back != Some(not_now) && back != Some(allow));
+    assert_eq!(f.scans(), 1);
+}
+
 // FilePermissionsModal.tsx:159: `disabled={!bridge …}`.
 #[test]
 fn without_the_bridge_allow_is_disabled_and_tab_skips_it() {

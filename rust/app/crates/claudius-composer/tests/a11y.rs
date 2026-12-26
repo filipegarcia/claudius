@@ -29,8 +29,9 @@ use claudius_composer::view::{
 use claudius_composer::{ComposerTarget, ComposerView, SessionCall, rules};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
-    AppContext as _, Entity, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    MouseButton, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px, size,
+    AppContext as _, Entity, FocusHandle, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke,
+    Modifiers, MouseButton, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px,
+    size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -380,6 +381,82 @@ fn a_mouse_press_on_a_control_leaves_the_focus_in_the_box() {
 }
 
 // -------------------------------------------------------- the queue strip
+
+fn focused(cx: &mut VisualTestContext) -> Option<FocusHandle> {
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// The focus a middle-button press on `selector` leaves: GPUI focuses a
+/// focusable element on any button's press, only a left one clicks, and
+/// the composer's controls keep the focus off a left press only.
+fn press_focus(cx: &mut VisualTestContext, selector: &'static str) -> Option<FocusHandle> {
+    let b = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_mouse_down(b.center(), MouseButton::Middle, Modifiers::none());
+    cx.simulate_mouse_up(b.center(), MouseButton::Middle, Modifiers::none());
+    settle(cx);
+    focused(cx)
+}
+
+/// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
+fn back_tab_from(cx: &mut VisualTestContext, from: &FocusHandle) -> Option<FocusHandle> {
+    cx.update(|window, cx| {
+        window.focus(from, cx);
+        window.focus_prev(cx);
+    });
+    settle(cx);
+    focused(cx)
+}
+
+/// Down on the last row is `disabled` (QueueIndicator.tsx:114): out of the
+/// Tab order, and a stop again once a row is queued after it (T07b2d6a).
+/// When the row after the focused Down goes (here Remove's click, which
+/// leaves the focus where it was), that Down goes disabled under the
+/// focus: Chromium blurs it and Tab goes on after it; natively it keeps
+/// its place, so the Tab key still works and reaches the row's Send now.
+#[test]
+fn a_disabled_down_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    send(cx, "running");
+    send(cx, "alpha");
+    send(cx, "beta");
+    send(cx, "gamma");
+    assert_eq!(queued(&fx), ["alpha", "beta", "gamma"]);
+    let down = press_focus(cx, "queue-down-1").expect("Down is focusable");
+    let now = press_focus(cx, "queue-send-now-1").expect("Send now is focusable");
+    assert_ne!(down, now);
+    assert_eq!(back_tab_from(cx, &now), Some(down.clone()));
+
+    cx.update(|window, cx| window.focus(&down, cx));
+    settle(cx);
+    click(cx, "queue-remove-2");
+    assert_eq!(queued(&fx), ["alpha", "beta"]);
+    is_disabled_button(&node(cx, "queue-down-1"), "Down");
+    assert_eq!(focused(cx), Some(down.clone()), "its place kept");
+    press(cx, "enter");
+    assert_eq!(queued(&fx), ["alpha", "beta"], "nothing to press");
+    keys(cx, "tab");
+    assert_eq!(focused(cx), Some(now.clone()), "Tab goes on after it");
+    let before = back_tab_from(cx, &now);
+    assert!(
+        before.is_some() && before != Some(down.clone()),
+        "Shift-Tab passes it by"
+    );
+
+    // A row after it again: a stop, with the handle it had.
+    cx.update(|window, cx| {
+        let f = view.read(cx).focus_handle(cx);
+        window.focus(&f, cx);
+    });
+    send(cx, "delta");
+    assert_eq!(queued(&fx), ["alpha", "beta", "delta"]);
+    is_button(&node(cx, "queue-down-1"), "Down");
+    assert_eq!(back_tab_from(cx, &now), Some(down));
+}
 
 #[test]
 fn the_queue_rows_are_named_buttons_with_their_titles() {

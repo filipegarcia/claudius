@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{Pressable as _, Role};
 use claudius_gpui_theme::ThemeName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -163,19 +163,14 @@ impl Render for RenameOverlayView {
                 .line_height(px(16.))
                 .text_color(gpui_kit::white())
                 // `disabled:opacity-40`, `hover:opacity-90`.
-                .when(!can_save, |d| {
-                    d.opacity(0.4).role(Role::Button).aria_label(SAVE)
-                })
-                .when(can_save, |d| {
-                    d.pressable(Role::Button, SAVE, c.accent)
-                        .cursor_pointer()
-                        .hover(|d| d.opacity(0.9))
-                        .on_click(move |_, _, cx| {
-                            weak.update(cx, |v, cx| v.submit(cx)).ok();
-                        })
-                })
+                .when(!can_save, |d| d.opacity(0.4))
+                .when(can_save, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
                 .child(SharedString::from(SAVE))
-                .a11y_disabled(!can_save)
+                // `disabled={!title.trim()}` (RenameOverlay.tsx:40): no Tab
+                // stop while blank.
+                .clickable_or_disabled(!can_save, Role::Button, SAVE, c.accent, move |_, _, cx| {
+                    weak.update(cx, |v, cx| v.submit(cx)).ok();
+                })
         };
         let on_close = Rc::new(move |_: &mut Window, cx: &mut App| {
             weak.update(cx, |v, cx| v.close(cx)).ok();

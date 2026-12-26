@@ -999,3 +999,93 @@ fn cc_2_1_311_the_restore_preview_says_later_edits_are_overwritten() {
     assert!(!drawn(cx, "restore-files-dialog"));
     assert_eq!(src.requests().len(), 1, "no rewind");
 }
+
+/// Rewind here is `disabled={rewinding}` (UserMessage.tsx:206): out of the
+/// Tab order while its fork is out, a stop again once it settles
+/// (T07b2d6a). Enter on it starts the fork and disables it under the
+/// focus: Chromium blurs it and Shift-Tab goes on before it; natively it
+/// keeps its place (as no Tab stop), so the keys still reach gpui-kit's
+/// `Root` and Shift-Tab lands on Restore files.
+#[test]
+fn a_disabled_rewind_here_leaves_the_tab_order_and_keeps_its_place() {
+    use gpui::{AppContext as _, KeyDownEvent, KeyUpEvent, Keystroke, MouseButton, WindowOptions};
+
+    let app = app();
+    let src = Arc::new(Source::default());
+    src.set(|s| {
+        s.session_id = Some("sess-1".into());
+        s.messages = vec![user("u1", "hello there"), reply("a1", "hi")];
+    });
+    let source: Arc<dyn TranscriptSource> = src.clone();
+    let (handle, view) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|cx| TranscriptView::new(source, "tab", ThemeName::Dark, cx))
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, &app);
+    let cx = &mut cx;
+    cx.simulate_resize(size(px(900.), px(700.)));
+    settle(cx);
+    view.update(cx, |v, cx| v.set_hovered("m:u1", true, cx));
+    settle(cx);
+    let focused = |cx: &mut VisualTestContext| cx.update(|window, cx| window.focused(cx));
+    let press_focus = |cx: &mut VisualTestContext, selector: &'static str| {
+        let b = cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"));
+        cx.simulate_mouse_down(b.center(), MouseButton::Middle, Modifiers::none());
+        cx.simulate_mouse_up(b.center(), MouseButton::Middle, Modifiers::none());
+        settle(cx);
+        cx.update(|window, cx| window.focused(cx))
+    };
+    let tab_from = |cx: &mut VisualTestContext, from: &gpui::FocusHandle| {
+        cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_next(cx);
+        });
+        settle(cx);
+        cx.update(|window, cx| window.focused(cx))
+    };
+    let forking =
+        |cx: &mut VisualTestContext| cx.read(|cx| view.read(cx).forking().map(str::to_owned));
+    let rewind = press_focus(cx, "user-message-rewind").expect("Rewind here is focusable");
+    let restore = press_focus(cx, "restore-files-button").expect("Restore files is focusable");
+    assert_ne!(rewind, restore);
+    assert_eq!(tab_from(cx, &restore), Some(rewind.clone()));
+
+    // Enter on it: the fork is out (no reply yet), and it is disabled.
+    cx.update(|window, cx| window.focus(&rewind, cx));
+    settle(cx);
+    let keystroke = Keystroke::parse("enter").unwrap();
+    cx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke });
+    settle(cx);
+    assert_eq!(forking(cx).as_deref(), Some("u1"));
+    assert_eq!(src.requests().len(), 1);
+    assert_eq!(focused(cx), Some(rewind.clone()), "its place kept");
+    cx.simulate_keystrokes("shift-tab");
+    settle(cx);
+    assert_eq!(
+        focused(cx),
+        Some(restore.clone()),
+        "Shift-Tab goes on before it"
+    );
+    let after = tab_from(cx, &restore);
+    assert!(
+        after.is_some() && after != Some(rewind.clone()),
+        "Tab passes it by"
+    );
+
+    // The fork fails: a stop again, with the handle it had.
+    src.reply(500, r#"{"error":"Message not found in session"}"#);
+    settle(cx);
+    assert_eq!(forking(cx), None);
+    assert_eq!(tab_from(cx, &restore), Some(rewind));
+    assert_eq!(src.requests().len(), 1, "one fork");
+}

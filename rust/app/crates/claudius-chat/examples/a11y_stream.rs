@@ -8,7 +8,13 @@
 //! `cargo run --release -p claudius-chat --example a11y_stream` (from
 //! rust/app). `BENCH_ROUNDS` repeats each size (default 3).
 //! `BENCH_ONE_BLOCK=1` streams the reply inside one `~~~~` fence that
-//! never closes: the worst case, where the open block is the whole reply.
+//! never closes, so the open block is the whole reply: since U22f2a a
+//! text that is one open fence is split without parsing past its opening
+//! line. `BENCH_ONE_BLOCK=list` / `=quote` stream it as one list item (its
+//! lines indented under `- `) / one quote (`> ` before each line): one
+//! open block the parser still reads whole on each delta. The stats'
+//! `parsed` counts the bytes the cache hands to the split, the fence's
+//! included.
 
 use std::sync::Arc;
 
@@ -69,15 +75,21 @@ fn main() {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(3);
-    let one_block = std::env::var_os("BENCH_ONE_BLOCK").is_some();
+    // The text before the reply, and what each line break in it becomes.
+    let (start, line_break) = match std::env::var("BENCH_ONE_BLOCK").ok().as_deref() {
+        None => ("", "\n"),
+        Some("list") => ("- ", "\n  "),
+        Some("quote") => ("> ", "\n> "),
+        Some(_) => ("~~~~\n", "\n"),
+    };
     for times in sizes {
         for round in 1..=rounds {
             let mut cache = A11yCache::default();
-            let mut text = String::from(if one_block { "~~~~\n" } else { "" });
+            let mut text = String::from(start);
             let mut ms = Vec::new();
             for _ in 0..times {
                 for w in &words {
-                    text.push_str(w);
+                    text.push_str(&w.replace('\n', line_break));
                     let shown: Arc<str> = Arc::from(text.as_str());
                     let t = cpu_ms();
                     let plan = cache.get("t:live:0", &shown, Shown::Markdown { math: true });

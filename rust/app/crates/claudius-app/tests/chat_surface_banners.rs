@@ -1054,6 +1054,35 @@ fn submitting_feedback_takes_the_banners_buttons_out_of_the_tab_order() {
     assert!(bounds(cx, "feedback-banner").is_some());
 }
 
+/// FeedbackBanner.tsx:266: the comment is `<input disabled={phase ===
+/// "submitting"}>` (T07b2d6c), so while the feedback is on its way the
+/// comment, focused when Enter sent it, takes no more text.
+#[test]
+fn submitting_feedback_disables_the_comment() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    shell.update(cx, |s, _| s.set_surface_banner_clock(1_700_000_000_000.0));
+    tr.edit(|s| s.feedback_survey = Some(obj(json!({"id": "s1"}))));
+    settle(cx);
+    cx.type_in("feedback-comment-input", "Good");
+    assert_eq!(
+        cx.field_value("feedback-comment-input").as_deref(),
+        Some("Good")
+    );
+    // Enter sends (`if (e.key === "Enter" && canSend) void submit()`).
+    cx.press("enter");
+    settle(cx);
+    assert_eq!(tr.acts().len(), 1);
+    cx.simulate_input(" job");
+    settle(cx);
+    assert_eq!(
+        cx.field_value("feedback-comment-input").as_deref(),
+        Some("Good"),
+        "the disabled comment takes no text"
+    );
+    assert_eq!(tr.acts().len(), 1);
+}
+
 /// cc-parity-2.1.309-feedback-refusal's `submitThumbsUp` (:98-103) over
 /// the session's survey, then `/api/feedback` answering `status` and
 /// `body`: the client's reading of the answer (`ChatState::fetch_settled`,

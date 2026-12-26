@@ -262,10 +262,6 @@ const DEFAULT_ON_KEYS: [&str; 7] = [
     "syncClaudeAiSkills",
 ];
 
-/// The add row's editors (the React `EnvEditor`'s KEY and value inputs).
-const ENV_NEW_KEY: &str = "env.__new_key";
-const ENV_NEW_VALUE: &str = "env.__new_value";
-
 /// The React page's `THEMES` previews: (background, accent), `THEMES` order.
 const THEME_PREVIEWS: [(&str, &str); 7] = [
     ("#0b0b0c", "#d97757"),
@@ -290,6 +286,16 @@ pub(crate) enum EditKind {
 /// A setting's editor, and the subscription that keeps it alive.
 pub(crate) struct TextEditor {
     input: Entity<InputState>,
+    _subscription: Subscription,
+}
+
+/// The Environment add row's KEY and value (`EnvEditor`'s `k` and `v`,
+/// page.tsx:1010-1011), and the subscription that redraws "Add" as the KEY
+/// is typed. One for the page, not per scope: `EnvEditor` isn't keyed, so
+/// its text lives while the section is mounted (U21p13h).
+struct EnvAddRow {
+    key: Entity<InputState>,
+    value: Entity<InputState>,
     _subscription: Subscription,
 }
 
@@ -395,11 +401,12 @@ pub struct SettingsScreen {
     json_rows: HashMap<(Scope, String), other_view::JsonRow>,
     /// "Other": the add row's type, per scope ("string" until picked).
     new_key_types: HashMap<Scope, NewKeyType>,
-    /// The Environment add row's KEY and value text, carried from the
-    /// scope tab left into the one shown until its add row is made
-    /// (U21p13f): `EnvEditor` isn't keyed by scope, so its own state
-    /// outlives the tab switch (page.tsx:864, :1010-1011).
-    env_add_carry: Option<[String; 2]>,
+    /// The Environment add row while the section is mounted: the form
+    /// showing and the search keeping it (`sEnv`, page.tsx:862). A
+    /// re-seed, a scope-tab switch or a workspace switch leaves its text
+    /// (`EnvEditor` isn't keyed); Raw JSON or a search that hides the
+    /// section drops it (U21p13h).
+    env_add: Option<EnvAddRow>,
     /// U29c: whether the page is the route showing (the shell says).
     shown: bool,
     /// U29c: whether the advisor field drew on the last frame: it probes
@@ -470,7 +477,7 @@ impl SettingsScreen {
             saves_in_flight: 0,
             json_rows: HashMap::new(),
             new_key_types: HashMap::new(),
-            env_add_carry: None,
+            env_add: None,
             shown: true,
             advisor_mounted: false,
             advisor_probe: 0,
@@ -594,15 +601,6 @@ impl SettingsScreen {
             return;
         }
         let left = std::mem::replace(&mut self.active, scope);
-        let add_row = [ENV_NEW_KEY, ENV_NEW_VALUE].map(|key| {
-            self.editors
-                .get(&(left, key.to_owned()))
-                .map(|e| e.input.read(cx).value().to_string())
-        });
-        // A tab left before its add row was made carries the older text on.
-        if let [Some(key), Some(value)] = add_row {
-            self.env_add_carry = Some([key, value]);
-        }
         for s in [left, scope] {
             self.drop_edit(s);
             match self.settings_of(s) {
@@ -628,6 +626,26 @@ impl SettingsScreen {
         self.drop_raw(scope);
         self.json_rows.retain(|(s, _), _| *s != scope);
         self.new_key_types.remove(&scope);
+    }
+
+    /// What the TS keys by `activeKey` (`${scope}:${JSON.stringify(active
+    /// ?.settings ?? {})}`, page.tsx:129) remounts when the tab showing
+    /// reads differently, even over an edit that blocks the re-seed
+    /// (U21p13i): "Other" (`<OtherEditor key={activeKey}>`, :898) and the
+    /// auto-compact field (`key={`${m.key}:${activeKey}`}`, :852). So
+    /// "Other"'s JSON rows take their text from the draft again with no
+    /// error (and their default height), its add row's name empties and its
+    /// type is "string" again; the auto-compact inputs (top-level,
+    /// per-model, the add row's model and window) start from the draft, the
+    /// add row empty. "Other"'s number and text rows keep their boxes: the
+    /// TS rows hold no text of their own (each keystroke is the draft's), so
+    /// a remount shows what was typed. A scope-tab switch, which changes
+    /// `activeKey` too, re-seeds instead ([`Self::show_scope`]).
+    fn remount_keyed(&mut self, scope: Scope) {
+        self.json_rows.retain(|(s, _), _| *s != scope);
+        self.new_key_types.remove(&scope);
+        self.drop_editor(scope, other_view::NEW_KEY);
+        self.drop_editors(scope, "acw:");
     }
 
     /// The advisor field's probe (U29c: each time the field appears, as
@@ -853,6 +871,8 @@ impl SettingsScreen {
     /// that no Refresh asked to drop; a save in flight changes none of that
     /// (U21p13c). The baseline changes only with a re-seed (page.tsx:136),
     /// so a read that doesn't re-seed keeps the one a save set (:172).
+    /// A read of the tab showing that differs but doesn't re-seed still
+    /// remounts "Other" and the auto-compact field ([`Self::remount_keyed`]).
     fn read_landed(&mut self, scope: Scope, value: Value) {
         let before = self.settings_of(scope);
         let dirty = self.is_dirty(scope);
@@ -860,6 +880,11 @@ impl SettingsScreen {
         let reseed = claudius_settings::header::reseeds(before.as_ref(), &value, dirty, forced);
         if reseed {
             self.drop_edit(scope);
+        } else if scope == self.active
+            && before.as_ref().map(claudius_agent::js::stringify)
+                != Some(claudius_agent::js::stringify(&value))
+        {
+            self.remount_keyed(scope);
         }
         // `Baselines::read` keeps the baseline while told the scope is
         // being edited; here, while the read doesn't re-seed. A scope read
@@ -1015,9 +1040,7 @@ impl SettingsScreen {
             key if key.starts_with("worktree.") => {
                 set_worktree_list(&s, &key["worktree.".len()..], text)
             }
-            key if key.starts_with("env.") && !key.starts_with("env.__") => {
-                set_env(&s, &key["env.".len()..], text)
-            }
+            key if key.starts_with("env.") => set_env(&s, &key["env.".len()..], text),
             _ => set_text_key(&s, key, text),
         });
         if let Some(next) = next {
@@ -1032,32 +1055,63 @@ impl SettingsScreen {
         }
     }
 
-    /// Adds the add row's variable to the draft and clears the row.
+    /// "Add" (page.tsx:1053-1060): the KEY, trimmed as JS trims, set to the
+    /// value as typed, then both boxes empty. Nothing for a blank KEY.
     fn commit_env_add(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
-        let read = |key: &str, this: &Self| {
-            this.editors
-                .get(&(scope, key.to_owned()))
-                .map(|e| e.input.read(cx).value().trim().to_owned())
-                .unwrap_or_default()
+        let Some((key, value)) = self
+            .env_add
+            .as_ref()
+            .map(|row| (row.key.clone(), row.value.clone()))
+        else {
+            return;
         };
-        let name = read(ENV_NEW_KEY, self);
-        let value = read(ENV_NEW_VALUE, self);
+        let name = claudius_agent::js::trim(&key.read(cx).value()).to_owned();
         if name.is_empty() {
             return;
         }
-        if let Some(next) = self
-            .draft_of(scope)
-            .and_then(|s| set_env(&s, &name, &value))
-        {
+        let text = value.read(cx).value().to_string();
+        if let Some(next) = self.draft_of(scope).and_then(|s| set_env(&s, &name, &text)) {
             self.edit(scope, next, cx);
         }
-        for key in [ENV_NEW_KEY, ENV_NEW_VALUE] {
-            if let Some(editor) = self.editors.get(&(scope, key.to_owned())) {
-                editor
-                    .input
-                    .update(cx, |s, cx| s.set_value(String::new(), window, cx));
-            }
+        for input in [key, value] {
+            input.update(cx, |s, cx| s.set_value(String::new(), window, cx));
         }
+    }
+
+    /// Makes the Environment add row when the section mounts (`mounted`:
+    /// the form showing and the search keeping the section) and drops it,
+    /// text and all, when it unmounts. Neither box has an Enter handler
+    /// (page.tsx:1039-1050); "Add" follows the KEY as it's typed.
+    fn ensure_env_add(&mut self, mounted: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !mounted {
+            self.env_add = None;
+            return;
+        }
+        if self.env_add.is_some() {
+            return;
+        }
+        // page.tsx:1042, :1048: the placeholders, which are also the two
+        // fields' names (they have no label).
+        let key = cx.new(|cx| InputState::new(window, cx).placeholder("KEY"));
+        let value = cx.new(|cx| InputState::new(window, cx).placeholder("value"));
+        let subscription = cx.subscribe(&key, |_, _, ev: &InputEvent, cx| {
+            if let InputEvent::Change = ev {
+                cx.notify();
+            }
+        });
+        self.env_add = Some(EnvAddRow {
+            key,
+            value,
+            _subscription: subscription,
+        });
+    }
+
+    /// The Environment add row's KEY and value boxes, while the section is
+    /// mounted.
+    pub fn env_add_inputs(&self) -> Option<(Entity<InputState>, Entity<InputState>)> {
+        self.env_add
+            .as_ref()
+            .map(|row| (row.key.clone(), row.value.clone()))
     }
 
     /// All loaded scopes' settings (excluding failed reads).
@@ -1467,6 +1521,10 @@ impl Render for SettingsScreen {
         self.ensure_search(window, cx);
         self.prune_selects();
         let vis = self.visibility();
+        // `EnvEditor` mounts with the form and the search's `sEnv`
+        // (page.tsx:862), whatever the scope's read: the TS form shows
+        // `{}` while it loads.
+        self.ensure_env_add(!self.show_raw && vis.env, window, cx);
 
         let c = Colors::of(self.theme);
         // The page owns its scroll container so Tab's focus scrolls off-screen
@@ -1599,24 +1657,6 @@ impl Render for SettingsScreen {
                 &format!("env.{name}"),
                 EditKind::Text,
                 value,
-                window,
-                cx,
-            );
-        }
-        // page.tsx:951, :957: the add row's placeholders, which are also
-        // the two fields' names (they have no label). Made again after a
-        // scope-tab switch with the text the tab left held (U21p13f).
-        let carry = self.env_add_carry.take().unwrap_or_default();
-        for ((key, placeholder), text) in [(ENV_NEW_KEY, "KEY"), (ENV_NEW_VALUE, "value")]
-            .into_iter()
-            .zip(carry)
-        {
-            self.editor_with(
-                scope,
-                key,
-                EditKind::Text,
-                &text,
-                Some(placeholder),
                 window,
                 cx,
             );
@@ -2169,8 +2209,10 @@ impl SettingsScreen {
                         .child(SharedString::from(name.clone())),
                 );
             if let Some(input) = editor {
+                let selector = format!("env-value-{index}");
                 row = row.child(scroll::field(
                     div()
+                        .debug_selector(move || selector.clone())
                         .flex_1()
                         .min_w_0()
                         .child(Input::new(&input).text_size(px(11.))),
@@ -2194,52 +2236,58 @@ impl SettingsScreen {
             );
             list = list.child(row);
         }
-        let key_input = self
-            .editors
-            .get(&(scope, ENV_NEW_KEY.to_owned()))
-            .map(|e| e.input.clone());
-        let value_input = self
-            .editors
-            .get(&(scope, ENV_NEW_VALUE.to_owned()))
-            .map(|e| e.input.clone());
-        let mut add_row = div().flex().items_center().gap(px(8.));
-        if let Some(input) = key_input {
-            add_row = add_row.child(scroll::field(
-                div()
-                    .debug_selector(|| "env-new-key".into())
-                    .flex_1()
-                    .min_w_0()
-                    .child(Input::new(&input).text_size(px(11.))),
-            ));
+        let row = self
+            .env_add
+            .as_ref()
+            .map(|row| (row.key.clone(), row.value.clone()));
+        // `disabled={!k.trim()}` (page.tsx:1061).
+        let disabled = row
+            .as_ref()
+            .is_none_or(|(key, _)| claudius_agent::js::trim(&key.read(cx).value()).is_empty());
+        // `mt-2 flex gap-2` (page.tsx:1037): the row stretches its items, so
+        // "Add" is as tall as the boxes, its label centred as a `<button>`'s.
+        let mut add_row = div().flex().gap(px(8.));
+        if let Some((key, value)) = row {
+            for (selector, input) in [("env-new-key", key), ("env-new-value", value)] {
+                add_row = add_row.child(scroll::field(
+                    div()
+                        .debug_selector(move || selector.into())
+                        .flex_1()
+                        .min_w_0()
+                        .child(Input::new(&input).text_size(px(11.))),
+                ));
+            }
         }
-        if let Some(input) = value_input {
-            add_row = add_row.child(scroll::field(
-                div()
-                    .debug_selector(|| "env-new-value".into())
-                    .flex_1()
-                    .min_w_0()
-                    .child(Input::new(&input).text_size(px(11.))),
-            ));
-        }
-        add_row = add_row.child(
-            div()
-                .id("env-add")
-                .debug_selector(|| "env-add".into())
-                // page.tsx:960-972.
-                .pressable(Role::Button, "Add", c.accent)
-                .flex_none()
-                .px(px(10.))
-                .py(px(4.))
-                .rounded(px(6.))
-                .bg(c.accent)
-                .text_size(px(11.))
-                .cursor_pointer()
-                .child("Add")
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.commit_env_add(scope, window, cx);
-                }))
-                .a11y(),
-        );
+        let add = div()
+            .id("env-add")
+            .debug_selector(|| "env-add".into())
+            .flex_none()
+            .flex()
+            .items_center()
+            .px(px(8.))
+            .py(px(4.))
+            .rounded(px(6.))
+            .bg(c.accent)
+            .text_color(Colors::white())
+            .text_size(px(11.))
+            .child("Add");
+        // page.tsx:1053-1067: `hover:opacity-90 disabled:opacity-40`, and out
+        // of the Tab order while disabled. The ring is the foreground: the
+        // button is filled with the accent.
+        let add = if disabled {
+            add.opacity(0.4)
+        } else {
+            add.cursor_pointer().hover(|s| s.opacity(0.9))
+        };
+        add_row = add_row.child(add.clickable_or_disabled(
+            disabled,
+            Role::Button,
+            "Add",
+            c.foreground,
+            cx.listener(move |this, _, window, cx| {
+                this.commit_env_add(scope, window, cx);
+            }),
+        ));
         card_plain(c)
             .child(section_title("Environment", None, c))
             .child(list)

@@ -1681,3 +1681,305 @@ fn the_cached_plans_follow_the_links_base() {
     cache.set_links(None);
     assert!(cache.plan("t:a:0").is_none());
 }
+
+/// Fences as a stream brings them (U22f2a): open to the end or closed by a
+/// longer, indented or whitespace-trailed line, closing lines that aren't
+/// (four spaces, an info string, the other marker, too short), the opening
+/// fence's indent stripped from each line, tabs where markdown-rs counts
+/// columns, info strings with escapes and references, `$$` and `math`
+/// fences, CRLF and lone CR, a fence right after a paragraph, a list, a
+/// quote, a heading or a table, fences inside containers, a byte order mark,
+/// and texts where a fence holds what would otherwise be a definition.
+const FENCES: &[&str] = &[
+    "```rust\nfn a() {}\n",
+    "```rust\nfn a() {}\n```\n\nafter *it*",
+    "````\n```\nnot closed by three\n`````\nclosed by five\n\npara",
+    "~~~\n```\n~~\n~~~~ x\n~~~ \t\n\nafter",
+    "```\n   ```\nafter the three-space close",
+    "```\n    ```\nstill open: four spaces are content",
+    "```\n\t```\na tab before the sequence",
+    "```\n \t```\n  \t~~~\n   \t```\nstill?",
+    " ```\n x\n  y\n   z\n\tw\n \tv\n  ```\nend",
+    "   ~~~ js meta\n   a\n  b\n c\nd\n    e\n\t f\n  \tg\n   ~~~\n",
+    "  ```\n \t tab inside the strip\n",
+    "  ```\n  \t tab past the strip\n   \tmore\n",
+    "```js`\nnot a fence, inline code",
+    "``` a&amp;b\\* meta here\ncode &amp; more",
+    "``` math\ne^x\n```",
+    "```math\n\\frac12\n",
+    "~~~math\nx",
+    "$$\n\\frac12\n$$\n\nafter",
+    "$$ meta\nx\n$$$ \n",
+    "$$$\nx\n$$\n$$$x\n$$$\nafter",
+    "$$x$$\nnot a block",
+    "$$ a $ b\nnot a block either",
+    "```py\r\nprint(1)\r\n\r\n```\r\nafter\r\n",
+    "~~~\rcode\r\r~~~\rafter",
+    "```\r\ncr\r\rmixed\n\r\nend\r",
+    "  ```\r\n  a\r   b\r\n\r\n",
+    "para\n```\ncode\n```\npara two\n```\nopen at the end",
+    "para\n```js`x\nnot a fence: the paragraph takes it",
+    "para\n$$\nx\n$$\nafter",
+    "- item\n```\ncode after a list",
+    "- item\n  ```\n  in the item\n- next\n```\ntop",
+    "1. step\n\n   ```diff\n- a\n+ b\n   ```\n2. next",
+    "> ```\n> quoted\n```\ntop level",
+    "> quote\n```\nnot lazy",
+    "1. ```\n-",
+    "```\ncode\n```x\nnot closed",
+    "```\n\n\n  \n\ncode\n\n\n",
+    "```\ncaf\u{e9} \u{65e5}\u{672c} \u{1f600}\n",
+    "~~~~\n~~~\n~~~~~~\n",
+    "```",
+    "```\n",
+    "\t```\nindented code, not a fence",
+    "  \t```\nindented code too",
+    "    ```\nindented",
+    "```markdown\n~~~\ninner\n~~~\n```\nafter",
+    "text\n\n```\n[x]: /not-a-definition\n```\n\n[x]",
+    "```\n[x]: /u\n```\n\n[x]\n\n[x]: /u",
+    "| a |\n| - |\n```\ncode",
+    "# h\n```\ncode",
+    "a\n===\n```\n",
+    "```\n```\n```\n```",
+    "\u{feff}```\ncode",
+    "a\n\n\u{feff}```\ncode",
+    "``\n``\nshort",
+    "~~~ ```\ninfo with backticks is fine for tildes",
+    "```\n\u{0}nul and \u{7f}\n",
+    "```\na\n```\n- list right after\n  more",
+    "```\na\n```\nsetext right after\n---",
+    "```\na\n```\n\n\n> after blank lines",
+];
+
+/// A small xorshift (as `markdown_panic.rs`'s): the same texts and cuts
+/// every run.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+/// `markdown_panic.rs`'s generated texts (I45: list markers, fences, `$$`,
+/// quotes, indents, blank lines, definitions), with fence pieces of every
+/// kind and line endings and tabs added.
+fn generated(rng: &mut Rng) -> String {
+    const PIECES: &[&str] = &[
+        "- ", "1. ", "* ", "+ ", "2) ", "> ", "```", "~~~", "$$", "   ", "  ", " ", "\n", "\n\n",
+        "a", "a\n", "step ", "# ", "=", "---", "\n- ", "\n1. ", "\n> ", "\n   ", "[a]: b",
+        "[^1]: ", "\\", "`", "*", "<div>",
+        // U22f2a: fences opened, closed and nearly closed.
+        "\n```", "\n~~~", "\n$$", "\n````", "```js", "~~~ x y", "\n```\n", "math", "\r\n", "\r",
+        "\t", "    ", "&amp;", "\u{e9}",
+    ];
+    let len = 1 + rng.below(16);
+    (0..len).map(|_| PIECES[rng.below(PIECES.len())]).collect()
+}
+
+/// `text` handed to an [`A11yCache`] block in deltas of 1 to `most`
+/// characters, cut where `rng` says. At every delta the plan is the one a
+/// whole build of the text so far makes, and so are [`split`]'s nodes of
+/// it. The cache's stats at the end.
+fn stream_at_random_cuts(text: &str, math: bool, rng: &mut Rng, most: usize) -> A11yStats {
+    let mut cuts: Vec<usize> = text.char_indices().map(|(i, _)| i).skip(1).collect();
+    cuts.push(text.len());
+    let mut cache = A11yCache::default();
+    let mut at = rng.below(most.min(cuts.len()));
+    loop {
+        let so_far = &text[..cuts[at]];
+        let whole = blocks(so_far, math);
+        let plan = cache.get("t:m:0", &Arc::from(so_far), Shown::Markdown { math });
+        assert_eq!(
+            *plan,
+            encode(&whole),
+            "after {so_far:?} of {text:?} (math {math})\n{}",
+            dump(&whole)
+        );
+        assert_eq!(split(so_far, math).nodes, whole, "{so_far:?} (math {math})");
+        if at == cuts.len() - 1 {
+            return cache.stats();
+        }
+        at = (at + 1 + rng.below(most)).min(cuts.len() - 1);
+    }
+}
+
+/// Whether markdown-rs panics on some prefix of `text` (I45): no whole
+/// build to compare with there.
+fn some_prefix_panics(text: &str) -> bool {
+    text.char_indices()
+        .map(|(i, _)| i)
+        .skip(1)
+        .chain([text.len()])
+        .any(|c| parse(&text[..c]).is_none())
+}
+
+/// U22f2a: streamed at random cuts, texts are whole builds at every delta,
+/// with an open fence taken without a parse: the fence cases above, the
+/// growing corpus, the fixture of every block kind, [`LINES`]' random
+/// texts and `markdown_panic.rs`'s generated ones. `A11Y_FENCE_TEXTS=n`
+/// streams `n` generated texts (default 600, and a fifth as many random
+/// ones) and `A11Y_FENCE_SEED` cuts others.
+#[test]
+fn texts_streamed_at_random_cuts_are_whole_builds_at_every_delta() {
+    let env = |name: &str, default: u64| {
+        std::env::var(name)
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(default)
+    };
+    let mut rng = Rng(env("A11Y_FENCE_SEED", 0x022f_2a5e_ed00_0001));
+    for text in FENCES {
+        for math in [true, false] {
+            for most in [1, 2, 5] {
+                stream_at_random_cuts(text, math, &mut rng, most);
+            }
+        }
+    }
+    for text in GROWING.iter().chain([&EVERY_KIND]) {
+        for most in [5, 24] {
+            stream_at_random_cuts(text, true, &mut rng, most);
+        }
+    }
+    let mut skipped = 0;
+    let count = env("A11Y_FENCE_TEXTS", 600) as usize;
+    let random = random_texts(rng.next(), count / 5, 14);
+    let generated: Vec<String> = (0..count).map(|_| generated(&mut rng)).collect();
+    for text in random.iter().chain(&generated) {
+        if some_prefix_panics(text) {
+            skipped += 1;
+            continue;
+        }
+        let math = rng.below(2) == 0;
+        let most = 1 + rng.below(6);
+        stream_at_random_cuts(text, math, &mut rng, most);
+    }
+    assert!(skipped * 20 < count, "{skipped} texts panic the parser");
+}
+
+/// U22f2a: a fence is an edge of the open part: past its opening line,
+/// the blocks before it are closed even with no blank line between them,
+/// and a fence before the last block is closed (it ends at its closing
+/// line, and the parser starts afresh after it). Before its opening line
+/// ends, a character more may make the line no fence, so the paragraph
+/// before stays open with it.
+#[test]
+fn a_fence_is_an_edge_of_the_open_part() {
+    let check = |text: &str, closed: usize, open: usize| {
+        let s = split(text, true);
+        assert_eq!(s.nodes, blocks(text, true), "{text:?}");
+        assert_eq!(
+            (s.closed, s.open, s.whole),
+            (closed, open, false),
+            "{text:?}"
+        );
+    };
+    // Right after a paragraph, a list, a quote and a heading.
+    check("para\n```\ncode", 1, 5);
+    check("- a\n- b\n~~~\ncode", 1, 8);
+    check("> q\n$$\nx", 1, 4);
+    check("# h\n   ```js\nx\n", 1, 4);
+    // The opening line not ended yet: one paragraph would take it.
+    check("para\n```js", 0, 0);
+    // Ended by a lone CR, which a `\n` may still follow.
+    check("para\r```\r", 1, 5);
+    // A closed fence before the last block, with no blank line after it.
+    check("```\na\n```\npara", 1, 10);
+    check("p\n\n~~~\na\n~~~~\n- x\n- y", 2, 14);
+    // Indented code is no fence: the paragraph after it isn't split off.
+    check("    code\npara", 0, 0);
+    // A fence in a list item is the list's, which stays open with the
+    // paragraph after it.
+    check("- ```\ncode", 0, 0);
+    // markdown-rs drops a byte order mark only at the start of a text: a
+    // block whose line starts with one can't be parsed alone (U22f2 split
+    // it off, and the mark went missing from its paragraph).
+    check("a\n\n\u{feff}b", 0, 0);
+    check("\u{feff}a\n\nb", 1, 6);
+}
+
+/// U22f2a: a long fence that never closes (the bench's worst case) is
+/// parsed only as far as its opening line on each delta: the cache's open
+/// part is the fence's line (the paragraph before it closed), and a text
+/// from there is split without parsing its content. Lines that look like
+/// closing ones but aren't (an info string, four spaces of indent, the
+/// other marker, too short) keep it open; the plan stays a whole build's,
+/// and it is read whole once a real closing line comes.
+#[test]
+fn a_long_open_fence_parses_only_its_opening_line() {
+    let code: String = (0..200)
+        .map(|n| {
+            format!("fn f{n}() -> usize {{ {n} }}\n```not closing\n    ````\n~~~\n``\n \t// {n}\n")
+        })
+        .collect();
+    let text = format!("Intro, then the code:\n````rust\n{code}");
+    assert!(text.len() > 12_000, "{}", text.len());
+    let fence_at = text.find("````rust").expect("the fence");
+    let s = split(&text, true);
+    assert_eq!((s.closed, s.open, s.whole), (1, fence_at, false));
+    assert_eq!(s.nodes, blocks(&text, true));
+    let mut cache = A11yCache::default();
+    let mut so_far = String::new();
+    // Deltas of 41 bytes (the text is ASCII), so a closing-looking line
+    // arrives split across two of them as often as not.
+    for (n, delta) in text.as_bytes().chunks(41).enumerate() {
+        so_far.push_str(std::str::from_utf8(delta).expect("ASCII"));
+        let plan = cache.get(
+            "t:m:0",
+            &Arc::from(so_far.as_str()),
+            Shown::Markdown { math: true },
+        );
+        if so_far.len() > fence_at + "````rust\n".len() {
+            let tail = split(&so_far[fence_at..], true);
+            assert_eq!(
+                tail.parsed,
+                "````rust".len(),
+                "after {} bytes",
+                so_far.len()
+            );
+            assert_eq!((tail.closed, tail.open, tail.whole), (0, 0, false));
+            if n % 7 == 0 {
+                assert_eq!(*plan, encode(&blocks(&so_far, true)), "{n}");
+                assert_eq!(tail.nodes, blocks(&so_far[fence_at..], true), "{n}");
+            }
+        }
+    }
+    assert_eq!(cache.stats().built, 1, "{:?}", cache.stats());
+    assert_eq!(
+        *cache.plan("t:m:0").expect("the plan"),
+        encode(&blocks(&so_far, true))
+    );
+    let [_, code_node] = blocks(&so_far, true)
+        .try_into()
+        .expect("a paragraph and a code block");
+    assert_eq!(
+        code_node.kind,
+        Kind::Code {
+            lang: Some("rust".into())
+        }
+    );
+    assert_eq!(code_node.text, code.trim_end_matches('\n'));
+    // Closed, the fence is parsed again, whole, and after it only the
+    // block that follows.
+    let closed = format!("{so_far}````\nAfter.");
+    let s = split(&closed[fence_at..], true);
+    assert_eq!(s.parsed, closed.len() - fence_at);
+    assert_eq!(
+        (s.closed, s.open),
+        (1, closed.len() - fence_at - "After.".len())
+    );
+    let grown = cache.get(
+        "t:m:0",
+        &Arc::from(closed.as_str()),
+        Shown::Markdown { math: true },
+    );
+    assert_eq!(*grown, encode(&blocks(&closed, true)));
+}
