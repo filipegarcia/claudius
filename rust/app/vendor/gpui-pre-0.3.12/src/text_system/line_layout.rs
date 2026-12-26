@@ -495,6 +495,10 @@ struct WrapScratch {
 
 #[derive(Default)]
 struct LineLayoutCacheState {
+    // U05v: retained StyledText skips measurement for entire frames. Keep
+    // its live glyphs discoverable without pinning them or reusing wraps.
+    retained: FxHashMap<Arc<CacheKey>, std::sync::Weak<LineLayout>>,
+    frames_since_sweep: u8,
     previous_frame: FrameCache,
     current_frame: FrameCache,
 }
@@ -551,6 +555,7 @@ impl LineLayoutCache {
         let LineLayoutCacheState {
             previous_frame,
             current_frame,
+            ..
         } = &mut *state;
 
         for key in &previous_frame.used_lines[range.start.lines_index..range.end.lines_index] {
@@ -588,10 +593,23 @@ impl LineLayoutCache {
         let LineLayoutCacheState {
             previous_frame,
             current_frame,
+            retained,
+            frames_since_sweep,
         } = &mut *self.state.borrow_mut();
         std::mem::swap(previous_frame, current_frame);
-        current_frame.lines.clear();
         current_frame.wrapped_lines.clear();
+        // Drop the outgoing wraps first so cache-only lines disappear.
+        for (key, line) in current_frame.lines.drain() {
+            if Arc::strong_count(&line) > 1 {
+                retained.insert(key, Arc::downgrade(&line));
+            }
+        }
+        // Amortize cleanup of keys whose last external owner went away.
+        *frames_since_sweep += 1;
+        if *frames_since_sweep == 60 {
+            retained.retain(|_, line| line.strong_count() > 0);
+            *frames_since_sweep = 0;
+        }
         current_frame.used_lines.clear();
         current_frame.used_wrapped_lines.clear();
     }
@@ -700,8 +718,14 @@ impl LineLayoutCache {
         let LineLayoutCacheState {
             previous_frame,
             current_frame,
+            retained,
+            ..
         } = &mut *state;
-        if let Some((key, layout)) = previous_frame.lines.remove_entry(key) {
+        let hit = previous_frame.lines.remove_entry(key).or_else(|| {
+            let (key, line) = retained.remove_entry(key)?;
+            Some((key, line.upgrade()?))
+        });
+        if let Some((key, layout)) = hit {
             current_frame.lines.insert(key.clone(), layout.clone());
             current_frame.used_lines.push(key);
             layout

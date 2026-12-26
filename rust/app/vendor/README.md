@@ -171,6 +171,11 @@ browser's line box, and what `math_golden.rs` checks.
 
 ## `gpui-pre-0.3.12/`
 
+U05v keeps weak references to shaped lines that outlive the two frame
+caches. A retained Markdown layout can skip measurement for several frames
+and reuse those glyphs when the width changes. Wraps are computed afresh.
+Font changes clear the index along with the frame caches.
+
 U21p11i adds opt-in fractional line heights. Text measurement and Taffy
 retain the height until GPUI snaps the final edges to device pixels. The
 card header labels opt in to match the inherited CSS line height. T07b2d3

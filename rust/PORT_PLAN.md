@@ -295,6 +295,8 @@ RUST_LOG=claudius=info,claudius_agent=debug …             # + CLI spawn argv a
 
 ## Status
 
+Retained Markdown can skip measurement across frames and reuse the same glyphs at a new width (U05v). The vendored GPUI line cache tracks live shapes by weak reference, recomputes wraps and clears the index on font changes. Incremental syntax highlighting remains open under U05u.
+
 The updater handles Git 2.56 stash failures in both backends (I44d). Exit 128 requires a recognized untracked-file or local-overwrite diagnostic. A fatal line or failed recovery index check preserves the stash. The updater replay uses the installed Git directly and exercises recoverable and fatal exit 128 on older hosts too.
 
 On Linux, the shell and detached chat title bars start a window move on the first left-button motion after a press on the bar. A double-click toggles maximization (U21c2w2b). The platform smoke check remains open under U21c2w2c.

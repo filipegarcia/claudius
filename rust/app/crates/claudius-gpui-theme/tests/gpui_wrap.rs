@@ -631,3 +631,48 @@ fn geist_arrow_breaks_inside_shaped_clusters() {
         assert_ne!(got, Some(end), "{case}");
     }
 }
+
+/// U05v: retained Markdown can skip measurement for many frames. A new
+/// width needs new breaks but should reuse the live CoreText shaping.
+#[test]
+fn retained_glyphs_survive_idle_frames_without_pinning_dropped_lines() {
+    let mut ui = open("unrelated", 300.);
+    let shape = |cx: &mut VisualTestContext, width: f32| {
+        cx.update(|window, _| {
+            let text = SharedString::from("retained code line with several words");
+            window
+                .text_system()
+                .shape_text(
+                    text.clone(),
+                    px(SIZE),
+                    &runs(&sans(), text.len()),
+                    Some(px(width)),
+                    None,
+                )
+                .unwrap()
+                .remove(0)
+        })
+    };
+    let idle = |cx: &mut VisualTestContext| {
+        for _ in 0..4 {
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+    };
+    let wide = shape(&mut ui.cx, 900.);
+    idle(&mut ui.cx);
+    let narrow = shape(&mut ui.cx, 70.);
+    assert!(wide.wrap_boundaries.is_empty());
+    assert!(!narrow.wrap_boundaries.is_empty());
+    assert!(Arc::ptr_eq(
+        &wide.unwrapped_layout,
+        &narrow.unwrapped_layout
+    ));
+    let glyphs = Arc::downgrade(&wide.unwrapped_layout);
+    drop((wide, narrow));
+    idle(&mut ui.cx);
+    assert!(glyphs.upgrade().is_none());
+    assert!(!shape(&mut ui.cx, 70.).wrap_boundaries.is_empty());
+}

@@ -1,5 +1,7 @@
 # Native UI parity: the Playwright specs against the native app
 
+U05v (2026-12-26) adds `claudius-gpui-theme/tests/gpui_wrap.rs::retained_glyphs_survive_idle_frames_without_pinning_dropped_lines`. The app gate on 482cd988 plus U05v passed 6,664 tests with 12 ignored, including the CoreText regression. Rust Chromium passed `cc-parity-2.1.328-markdown-costly` in an isolated checkout on 65314388.
+
 U21p11i, U21p11f2a and T07b2d3 (2026-12-26) cover fractional card header heights, reply image disclosure and zoom state, and single-line Tab selection and paste. The app gate passed 6,625 tests with 12 ignored. Rust Chromium passed all 20 tests in `markdown-tmp-image`, `tool-call-answer-pill` and `cc-parity-2.1.345-workflow-resume` in an isolated project clone. Native Markdown card rendering and host actions remain open under U21p11f2b.
 
 U21p11c2 and U21p11f1 (2026-12-26) cover copying part of an inline file link in either direction and resolving Markdown preview URLs against the reply’s folder. The app gate on 31663908 passed 6,615 tests with 12 ignored. Another 386 chat tests passed on 46d24c86 with this batch. Rust Chromium passed all four checks in `cc-parity-2.1.326-markdown-paths`, `cc-parity-2.1.335-file-line-link` and `markdown-tmp-image`. The native preview cards and HTML WebView remain open.

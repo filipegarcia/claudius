@@ -9,7 +9,58 @@
 +            if byte == b'\n' || (byte == b' ' && current_segment.is_some()) {
                  continue;
              }
-@@ -712,4 +714,12 @@
+@@ -494,4 +496,8 @@
+ #[derive(Default)]
+ struct LineLayoutCacheState {
++    // U05v: retained StyledText skips measurement for entire frames. Keep
++    // its live glyphs discoverable without pinning them or reusing wraps.
++    retained: FxHashMap<Arc<CacheKey>, std::sync::Weak<LineLayout>>,
++    frames_since_sweep: u8,
+     previous_frame: FrameCache,
+     current_frame: FrameCache,
+@@ -550,3 +556,4 @@
+             previous_frame,
+             current_frame,
++            ..
+         } = &mut *state;
+@@ -587,8 +594,21 @@
+             previous_frame,
+             current_frame,
++            retained,
++            frames_since_sweep,
+         } = &mut *self.state.borrow_mut();
+         std::mem::swap(previous_frame, current_frame);
+-        current_frame.lines.clear();
+         current_frame.wrapped_lines.clear();
++        // Drop the outgoing wraps first so cache-only lines disappear.
++        for (key, line) in current_frame.lines.drain() {
++            if Arc::strong_count(&line) > 1 {
++                retained.insert(key, Arc::downgrade(&line));
++            }
++        }
++        // Amortize cleanup of keys whose last external owner went away.
++        *frames_since_sweep += 1;
++        if *frames_since_sweep == 60 {
++            retained.retain(|_, line| line.strong_count() > 0);
++            *frames_since_sweep = 0;
++        }
+         current_frame.used_lines.clear();
+         current_frame.used_wrapped_lines.clear();
+@@ -699,6 +719,12 @@
+             previous_frame,
+             current_frame,
++            retained,
++            ..
+         } = &mut *state;
+-        if let Some((key, layout)) = previous_frame.lines.remove_entry(key) {
++        let hit = previous_frame.lines.remove_entry(key).or_else(|| {
++            let (key, line) = retained.remove_entry(key)?;
++            Some((key, line.upgrade()?))
++        });
++        if let Some((key, layout)) = hit {
+             current_frame.lines.insert(key.clone(), layout.clone());
+             current_frame.used_lines.push(key);
+@@ -712,4 +738,12 @@
              if let Some(force_width) = force_width {
                  apply_force_width_to_layout(&mut layout, force_width);
 +            } else {
@@ -22,7 +73,7 @@
 +                );
              }
  
-@@ -743,5 +753,89 @@
+@@ -743,5 +777,89 @@
              .store(font_generation, Ordering::Release);
          font_generation
 +    }
@@ -49,7 +100,7 @@
 +) {
 +    if !text.contains('\t') {
 +        return;
-+    }
+     }
 +    let mut last = 0;
 +    for glyph in layout.runs.iter().flat_map(|run| &run.glyphs) {
 +        if glyph.index < last {
@@ -108,7 +159,7 @@
 +            }
 +            i += 1;
 +        }
-     }
++    }
 +    layout.width = width + shift;
  }
  
