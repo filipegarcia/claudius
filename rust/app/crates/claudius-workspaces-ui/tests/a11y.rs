@@ -225,6 +225,16 @@ impl<V: 'static, E: Clone> Ui<V, E> {
         self.cx.update(|window, cx| window.focused(cx))
     }
 
+    /// Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_next(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+
     /// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
     fn back_tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
         self.cx.update(|window, cx| {
@@ -2023,6 +2033,53 @@ fn the_new_folder_name_takes_no_text_while_the_create_runs() {
     ui.cx.simulate_input("x");
     ui.settle();
     assert_eq!(name(&mut ui), "demox");
+}
+
+/// The disabled new-folder name is out of the Tab order too (T07b2d6f):
+/// while the create runs, Tab from the field (the focus it had when the
+/// create began) and Shift-Tab back pass it by, and it is a stop again
+/// once the create settles.
+#[test]
+fn the_new_folder_name_leaves_the_tab_order_while_the_create_runs() {
+    let mut app = app();
+    let mut ui = picker(&mut app, FixtureWorkspacesData::demo(), Some(PROJECTS));
+    ui.click("directory-picker-new-folder");
+    ui.cx.simulate_input("demo");
+    ui.settle();
+    let field = ui.focused().expect("the field is focused on open");
+    let busy = |ui: &mut PickerUi, on: bool| {
+        ui.with(|p, _, cx| {
+            p.act(
+                |m| {
+                    m.create_busy = on;
+                    Vec::new()
+                },
+                cx,
+            )
+        });
+        ui.settle();
+    };
+    let next = ui.tab_from(&field).expect("a stop after the field");
+    assert_eq!(ui.back_tab_from(&next), Some(field.clone()));
+    let before = ui.back_tab_from(&field).expect("a stop before the field");
+
+    busy(&mut ui, true);
+    let after = ui.tab_from(&field).expect("a stop after the field");
+    assert_ne!(after, field);
+    assert_eq!(
+        ui.back_tab_from(&after),
+        Some(before.clone()),
+        "Shift-Tab passes the field by"
+    );
+    assert_eq!(
+        ui.tab_from(&before),
+        Some(after.clone()),
+        "Tab passes it by"
+    );
+
+    busy(&mut ui, false);
+    assert_eq!(ui.tab_from(&before), Some(field.clone()), "a stop again");
+    assert_eq!(ui.tab_from(&field), Some(next));
 }
 
 #[test]

@@ -4,8 +4,10 @@
 // U21c2t1. Measure actual glyph pixels, since scrollHeight alone cannot
 // distinguish a fixed content clip from padding that scrolls out of view.
 // U43a (below). The feedback row's geometry and the body it shares.
-// U43a1, U43b (last). The feedback boxes' insides, and the permission
+// U43a1, U43b (third). The feedback boxes' insides, and the permission
 // card's deny panel around its box.
+// U21c2t (last). Where the editor's and the feedback boxes' text goes:
+// their rows, scroll range, clip and wrap width.
 import assert from "node:assert/strict";
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
@@ -529,4 +531,215 @@ test("the feedback boxes' insides and the deny panel (U43a1, U43b)", async (t) =
     }
   }
   assert.deepEqual(await withPage(measureFeedback, launch), result);
+});
+
+// ---- U21c2t: where the editor's and the feedback boxes' text goes ---------
+//
+// The plan editor at its 1280 x 800 place (the 1022 px panel inside the
+// card's border, 55vh: 440 px tall; PlanOverlay.tsx:142, U21c2r) and the
+// three feedback boxes U43a1 measured (the plan's in the 1280 px card, the
+// deny box in the 620 and 460 px permission cards), filled with long text
+// and scrolled, on the compiled globals.css and the bundled fonts, in the
+// light palette (dark text on a light box: ink is a red channel under 128,
+// and the boxes' borders and focus border aren't). Read off 2x screenshots
+// (device pixels): each box's ink rows, scrolled through every phase of
+// its line pitch, so a fixed clip anywhere inside the box shows as a band
+// the text never reaches. And the text's wrap width: how many `M`s fit on
+// one row.
+
+// The plan the native tests type: sixty rows of capitals (cap-height ink
+// in every row, so its top marks the row).
+const EDIT_LINES = 60;
+const EDIT_TEXT = Array(EDIT_LINES).fill("MMMMMMMMMMMMMMMMMMMMMMMM").join("\n");
+// A feedback box's: twenty short rows.
+const FEEDBACK_LINES = 20;
+const FEEDBACK_TEXT = Array(FEEDBACK_LINES).fill("MMMMMMMMMMMM").join("\n");
+
+// The ink rows of `selector`'s 2x screenshot between CSS x0 and x1, as
+// device rows from the screenshot's top, and the screenshot's height.
+async function inkRows(page, selector, [x0, x1]) {
+  const png = await page.locator(selector).screenshot({ caret: "hide", scale: "device" });
+  return page.evaluate(async ([data, x0, x1]) => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + data;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    const [l, r] = [x0 * 2, x1 * 2];
+    const pixels = ctx.getImageData(l, 0, r - l, image.height).data;
+    const rows = [];
+    for (let y = 0; y < image.height; y++) {
+      for (let x = 0; x < r - l; x++) {
+        if (pixels[(y * (r - l) + x) * 4] < 128) {
+          rows.push(y);
+          break;
+        }
+      }
+    }
+    return { rows, height: image.height };
+  }, [png.toString("base64"), x0, x1]);
+}
+
+// The first device row of each run of ink rows.
+const runStarts = (rows) => rows.filter((y, i) => i === 0 || rows[i - 1] !== y - 1);
+
+// How many `ch`s fit on one row of the textarea `selector` (its height
+// freed so its scroll height follows its rows).
+async function perRow(page, selector, ch) {
+  return page.evaluate(([selector, ch]) => {
+    const el = document.querySelector(selector);
+    const [style, value] = [el.style.cssText, el.value];
+    el.style.minHeight = "0";
+    el.style.height = "0px";
+    el.value = ch;
+    const one = el.scrollHeight;
+    let n = 1;
+    while (n < 1000) {
+      el.value = ch.repeat(n + 1);
+      if (el.scrollHeight > one) break;
+      n++;
+    }
+    el.style.cssText = style;
+    el.value = value;
+    return n;
+  }, [selector, ch]);
+}
+
+// The box `selector` holding `text`, scrolled: its geometry, the rows its
+// ink starts on at the top, the ink's distance from the box's inner top
+// and bottom edges (inside a border of `border` px) at the bottom of its
+// scroll and, least, across the `phases` scroll offsets from `from`, and
+// its wrap.
+async function scrolled(page, selector, text, { border, phases, from, ink }) {
+  await page.evaluate(([selector, text]) => {
+    const el = document.querySelector(selector);
+    el.value = text;
+    el.focus();
+    el.setSelectionRange(0, 0);
+    el.scrollTop = 0;
+  }, [selector, text]);
+  const geometry = await page.evaluate((selector) => {
+    const el = document.querySelector(selector);
+    const cs = getComputedStyle(el);
+    return {
+      size: [el.offsetWidth, el.offsetHeight],
+      client: [el.clientWidth, el.clientHeight],
+      padding: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft],
+      line: cs.lineHeight,
+      scrollRange: el.scrollHeight - el.clientHeight,
+    };
+  }, selector);
+  const edge = 2 * border;
+  const distances = async () => {
+    const { rows, height } = await inkRows(page, selector, ink);
+    if (!rows.length) throw new Error(`no ink in ${selector}`);
+    return { rows, gaps: [rows[0] - edge, height - 1 - edge - rows.at(-1)] };
+  };
+  const top = (await distances()).rows;
+  const setTop = (y) => page.evaluate(([s, y]) => (document.querySelector(s).scrollTop = y, document.querySelector(s).scrollTop), [selector, y]);
+  const gaps = [];
+  for (let i = 0; i < phases; i++) {
+    assert.equal(await setTop(from + i), from + i);
+    gaps.push((await distances()).gaps);
+  }
+  assert.equal(await setTop(geometry.scrollRange), geometry.scrollRange);
+  const end = (await distances()).gaps[1];
+  return {
+    ...geometry,
+    // The first six rows' ink tops at scroll 0, from the box's inner top.
+    rowTops: runStarts(top).slice(0, 6).map((y) => y - edge),
+    end,
+    clip: [0, 1].map((side) => Math.min(...gaps.map((pair) => pair[side]))),
+    perRow: await perRow(page, selector, "M"),
+  };
+}
+
+async function measureEdges(page, version) {
+  await page.addStyleTag({ content: `${FACES}\n${globalsCss}\n${NEXT_FONTS}` });
+  await page.evaluate(() => (document.documentElement.dataset.theme = "light"));
+  const out = { version };
+  // The editor (`autoFocus`, so `--panel-2`): its ink sampled from 16 px
+  // in, over its first 8 characters.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.evaluate((className) => {
+    const box = document.createElement("textarea");
+    box.id = "plan-editor";
+    box.className = className;
+    box.spellcheck = false;
+    const panel = document.createElement("div");
+    panel.style.width = "1022px";
+    panel.append(box);
+    document.body.replaceChildren(panel);
+  }, classes);
+  await page.evaluate(() => document.fonts.ready);
+  out.editor = await scrolled(page, "#plan-editor", EDIT_TEXT, { border: 0, phases: 39, from: 390, ink: [16, 74] });
+  // The feedback boxes, from 9 px in over 8 characters: 16 px lines.
+  out.feedback = [];
+  // The plan card with a short plan (the native tests' sample), whose body
+  // doesn't scroll: no 8 px bar beside it, so the box is 990 px.
+  await card(page, { width: 1280, height: 800 });
+  await page.evaluate(() => {
+    document.querySelector('[data-testid="plan-overlay-preview"]').innerHTML = "<p>Port the prompt cards.</p>";
+  });
+  out.feedback.push({ where: "plan 1280x800", ...(await scrolled(page, '[data-testid="plan-feedback"]', FEEDBACK_TEXT, { border: 1, phases: 32, from: 96, ink: [9, 89] })) });
+  for (const [width, height] of [[1280, 800], [500, 700]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate((html) => (document.body.innerHTML = html), denyHtml());
+    await page.evaluate(() => document.fonts.ready);
+    out.feedback.push({ where: `deny ${width}x${height}`, ...(await scrolled(page, "#deny-feedback", FEEDBACK_TEXT, { border: 1, phases: 32, from: 96, ink: [9, 89] })) });
+  }
+  return out;
+}
+
+// The numbers claudius-prompts' textarea_edges.rs holds the native editor
+// and boxes to.
+test("the editor's and the feedback boxes' text scrolls to their edges and wraps at their padding (U21c2t)", async (t) => {
+  const launch = { ignoreDefaultArgs: ["--hide-scrollbars"] };
+  const result = await withPage(measureEdges, launch);
+  t.diagnostic(JSON.stringify(result));
+  const e = result.editor;
+  // The box, its 16 px padding and 19.5 px lines (`leading-relaxed`): the
+  // scroll range is the rows and both paddings less the box, and the
+  // scrollbar takes no width (macOS's overlay bar, drawn over the text at
+  // the box's right edge), so the text wraps at the box less its padding:
+  // 990 px, 137 characters of 7.2 px.
+  assert.deepEqual([e.size, e.client], [[1022, 440], [1022, 440]]);
+  assert.deepEqual(e.padding, ["16px", "16px", "16px", "16px"]);
+  assert.equal(e.line, "19.5px");
+  assert.equal(e.scrollRange, EDIT_LINES * 19.5 + 32 - 440);
+  assert.equal(e.perRow, 137);
+  // Every two rows 78 device pixels (39 px) under the last two: 19.5 px
+  // rows, not a rounded 20. Each row's text sits on a whole CSS pixel
+  // here (emulated 2x), so the rows step 40 and 38 device pixels.
+  assert.deepEqual(e.rowTops.slice(1).map((y, i) => y - e.rowTops[i]), [40, 38, 40, 38, 40]);
+  assert.equal(e.rowTops[0], 41);
+  // Scrolled through, the text reaches the box's top and bottom edges;
+  // scrolled to the end, the 16 px padding shows under the last row (its
+  // ink ends 6 px above its line's bottom).
+  assert.deepEqual(e.clip, [0, 0]);
+  assert.equal(e.end, 44);
+  for (const f of result.feedback) {
+    // The 1 px border and `p-2`: the text wraps 18 px inside the box (94,
+    // 55 and 39 `M`s of 10.286 px in 972, 568 and 408), the overlay bar
+    // again taking no width; 16 px rows; scrolled, the text reaches the
+    // border's inside edges.
+    const at = f.where;
+    const width = { "plan 1280x800": 990, "deny 1280x800": 586, "deny 500x700": 426 }[at];
+    assert.deepEqual([f.size, f.client], [[width, 50], [width - 2, 48]], at);
+    assert.deepEqual(f.padding, ["8px", "8px", "8px", "8px"], at);
+    assert.equal(f.line, "16px", at);
+    assert.equal(f.scrollRange, FEEDBACK_LINES * 16 + 16 - 48, at);
+    assert.equal(f.perRow, { "plan 1280x800": 94, "deny 1280x800": 55, "deny 500x700": 39 }[at], at);
+    // Three rows show in the 48 px inside at the top: 8 px of padding,
+    // the cap height's ink 3.5 px down each 16 px line.
+    assert.deepEqual(f.rowTops, [23, 55, 87], at);
+    assert.deepEqual(f.clip, [0, 0], at);
+    // At the end, `p-2` under the last row, whose ink ends 4 px above its
+    // line's bottom.
+    assert.equal(f.end, 24, at);
+  }
+  assert.deepEqual(await withPage(measureEdges, launch), result);
 });

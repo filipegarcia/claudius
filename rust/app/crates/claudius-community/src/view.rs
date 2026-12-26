@@ -731,10 +731,12 @@ impl CommunityScreen {
             _ => Spec::confirm(d.message(), Ids::page("community", "confirm")),
         });
         if self.inputs.is_none() {
+            // `placeholder:text-[var(--muted)]` (Composer.tsx:113, U43a2).
             let composer = cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .auto_grow(1, 6)
                     .submit_on_enter(true)
+                    .placeholder_color(claudius_gpui_theme::placeholder_muted(100.))
             });
             let nick = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. ada-lovelace"));
             let s1 = cx.subscribe_in(

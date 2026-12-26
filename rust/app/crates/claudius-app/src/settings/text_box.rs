@@ -116,8 +116,8 @@ impl TextBox {
 
     /// [`Self::input`] as `disabled={disabled}` with `disabled:opacity-*`
     /// (`opacity`, T07b2d6h), [`Shared::framed_or_disabled`]: no typing,
-    /// paste, Enter or press; still a Tab stop (T07b2d6f); the fill, the
-    /// border and the text at `opacity`.
+    /// paste, Enter or press; no Tab stop (T07b2d6f); the fill, the border
+    /// and the text at `opacity`.
     pub fn input_or_disabled(
         self,
         state: &Entity<InputState>,

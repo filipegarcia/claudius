@@ -197,7 +197,8 @@
          let underline_y_offset = underline_y_offset(line_height, layout.ascent, layout.descent);
 --- a/src/tab_stop.rs
 +++ b/src/tab_stop.rs
-@@ -11,4 +11,7 @@
+@@ -10,6 +10,9 @@
+ #[derive(Debug)]
  pub(crate) struct TabStopMap {
      current_path: TabStopPath,
 +    /// Set inside [`crate::Window::with_tab_stop_anchor`]: the history index
@@ -205,7 +206,9 @@
 +    current_anchor: Option<usize>,
      pub(crate) insertion_history: Vec<TabStopOperation>,
      by_id: FxHashMap<FocusId, TabStopNode>,
-@@ -19,4 +22,7 @@
+     order: SumTree<TabStopNode>,
+@@ -18,6 +21,9 @@
+ #[derive(Debug, Clone)]
  pub enum TabStopOperation {
      Insert(FocusHandle),
 +    /// A stop that sorts just before the operation at the given history
@@ -213,7 +216,9 @@
 +    InsertAnchored(FocusHandle, usize),
      Group(TabIndex),
      GroupEnd,
-@@ -26,5 +32,6 @@
+ }
+@@ -25,12 +31,26 @@
+ impl TabStopOperation {
      fn focus_handle(&self) -> Option<&FocusHandle> {
          match self {
 -            TabStopOperation::Insert(focus_handle) => Some(focus_handle),
@@ -221,7 +226,7 @@
 +            | TabStopOperation::InsertAnchored(focus_handle, _) => Some(focus_handle),
              _ => None,
          }
-@@ -32,4 +39,17 @@
+     }
  }
  
 +/// Where a node sorts among the nodes of the same path: at its insertion
@@ -239,7 +244,9 @@
 +
  type TabIndex = isize;
  
-@@ -46,4 +66,7 @@
+ #[derive(Debug, Default, PartialEq, Eq, Clone, Ord, PartialOrd)]
+@@ -45,15 +65,16 @@
+     /// index into the backing array of nodes. Corresponds to insertion order
      node_insertion_index: usize,
  
 +    /// Where it sorts among the nodes of the same path.
@@ -247,7 +254,8 @@
 +
      /// Whether this node is a tab stop
      tab_stop: bool,
-@@ -52,7 +75,5 @@
+ }
+ 
  impl Ord for TabStopNode {
      fn cmp(&self, other: &Self) -> std::cmp::Ordering {
 -        self.path
@@ -256,13 +264,17 @@
 +        self.path.cmp(&other.path).then(self.rank.cmp(&other.rank))
      }
  }
-@@ -68,4 +89,5 @@
+ 
+@@ -67,6 +88,7 @@
+     fn default() -> Self {
          Self {
              current_path: TabStopPath::default(),
 +            current_anchor: None,
              insertion_history: Vec::new(),
              by_id: FxHashMap::default(),
-@@ -77,10 +99,30 @@
+             order: SumTree::new(()),
+@@ -76,12 +98,32 @@
+ 
  impl TabStopMap {
      pub fn insert(&mut self, focus_handle: &FocusHandle) {
 -        self.insertion_history
@@ -296,7 +308,9 @@
 +            rank,
              tab_stop: focus_handle.tab_stop,
              path,
-@@ -101,4 +143,17 @@
+         };
+@@ -100,6 +142,19 @@
+         self.current_path.0.pop();
      }
  
 +    /// The history index the next stop gets: an anchor for
@@ -314,7 +328,9 @@
 +
      pub fn clear(&mut self) {
          *self = Self::default();
-@@ -183,8 +238,17 @@
+         self.current_path.0.clear();
+@@ -182,10 +237,19 @@
+         cursor.item()
      }
  
 -    pub fn replay(&mut self, nodes: &[TabStopOperation]) {
@@ -333,7 +349,11 @@
 +                }
                  TabStopOperation::Group(tab_index) => self.begin_group(*tab_index),
                  TabStopOperation::GroupEnd => self.end_group(),
-@@ -199,2 +263,9 @@
+             }
+@@ -196,10 +260,75 @@
+         self.insertion_history.len()
+     }
+ 
 +    pub(crate) fn has_stop_since(&self, start: usize, except: Option<&FocusHandle>) -> bool {
 +        self.insertion_history[start..]
 +            .iter()
@@ -343,7 +363,71 @@
 +
      pub(crate) fn tab_stop_count(&self) -> usize {
          self.by_id.values().filter(|node| node.tab_stop).count()
-@@ -221,9 +292,10 @@
++    }
++
++    // Claudius T07b2d6b: a place in the order between frames, for a focus
++    // whose element went (Chromium's sequential focus navigation starting
++    // point). The place is "just after a node", or the start.
++
++    /// Whether `focus_id`'s handle was inserted in this frame.
++    pub(crate) fn contains(&self, focus_id: &FocusId) -> bool {
++        self.by_id.contains_key(focus_id)
++    }
++
++    /// The handle of the node nearest before `focus_id`'s in this order
++    /// (tab stop or not) that `keep` accepts.
++    pub(crate) fn previous_kept(
++        &self,
++        focus_id: &FocusId,
++        keep: impl Fn(&FocusId) -> bool,
++    ) -> Option<FocusId> {
++        let node = self.by_id.get(focus_id)?;
++        let mut cursor = self.order.cursor::<TabStopNode>(());
++        cursor.seek(node, Bias::Left);
++        cursor.prev();
++        while let Some(item) = cursor.item() {
++            if let Some(handle) = self.focus_handle_for_order(item)
++                && keep(&handle.id)
++            {
++                return Some(handle.id);
++            }
++            cursor.prev();
++        }
++        None
++    }
++
++    /// The first stop after the place just after `after` (the start when
++    /// `None`), round to the first stop past the end.
++    pub(crate) fn next_after(&self, after: Option<&FocusId>) -> Option<FocusHandle> {
++        let Some(node) = after.and_then(|id| self.by_id.get(id)) else {
++            return self.next(None);
++        };
++        match self.next_inner(node) {
++            Some(item) => self.focus_handle_for_order(item),
++            None => self.next(None),
++        }
+     }
+ 
++    /// The last stop before the place just after `after`: `after` itself
++    /// when it is a stop. The last stop when the place is the start.
++    pub(crate) fn prev_through(&self, after: Option<&FocusId>) -> Option<FocusHandle> {
++        let Some(node) = after.and_then(|id| self.by_id.get(id)) else {
++            return self.prev(None);
++        };
++        if node.tab_stop {
++            return self.focus_handle_for_order(node);
++        }
++        match self.prev_inner(node) {
++            Some(item) => self.focus_handle_for_order(item),
++            None => self.prev(None),
++        }
++    }
++
+     fn focus_handle_for_order(&self, order: &TabStopNode) -> Option<FocusHandle> {
+         let handle = self.insertion_history[order.node_insertion_index].focus_handle();
+         debug_assert!(
+@@ -220,11 +349,12 @@
+ mod sum_tree_impl {
      use sum_tree::SeekTarget;
  
 -    use crate::tab_stop::{TabStopNode, TabStopPath};
@@ -355,31 +439,41 @@
 +        max_rank: TabStopRank,
          max_path: TabStopPath,
          pub tab_stops: usize,
-@@ -236,4 +308,5 @@
+     }
+@@ -235,6 +365,7 @@
+         fn zero() -> Self {
              TabStopOrderNodeSummary {
                  max_index: 0,
 +                max_rank: TabStopRank::default(),
                  max_path: TabStopPath::default(),
                  tab_stops: 0,
-@@ -243,4 +316,5 @@
+             }
+@@ -242,6 +373,7 @@
+ 
          fn add_summary(&mut self, summary: &Self) {
              self.max_index = summary.max_index;
 +            self.max_rank = summary.max_rank;
              self.max_path = summary.max_path.clone();
              self.tab_stops += summary.tab_stops;
-@@ -262,4 +336,5 @@
+         }
+@@ -261,6 +393,7 @@
+         fn summary(&self, _cx: <Self::Summary as sum_tree::Summary>::Context<'_>) -> Self::Summary {
              TabStopOrderNodeSummary {
                  max_index: self.node_insertion_index,
 +                max_rank: self.rank,
                  max_path: self.path.clone(),
                  tab_stops: if self.tab_stop { 1 } else { 0 },
-@@ -293,4 +368,5 @@
+             }
+@@ -292,6 +425,7 @@
+             _: <TabStopOrderNodeSummary as sum_tree::Summary>::Context<'_>,
          ) {
              self.node_insertion_index = summary.max_index;
 +            self.rank = summary.max_rank;
              self.path = summary.max_path.clone();
          }
-@@ -303,10 +379,6 @@
+     }
+@@ -302,12 +436,8 @@
+             cursor_location: &TabStopNode,
              _: <TabStopOrderNodeSummary as sum_tree::Summary>::Context<'_>,
          ) -> std::cmp::Ordering {
 -            Iterator::cmp(self.path.0.iter(), cursor_location.path.0.iter()).then(
@@ -392,24 +486,58 @@
 +                .then(self.rank.cmp(&cursor_location.rank))
          }
      }
+ }
 --- a/src/window.rs
 +++ b/src/window.rs
-@@ -1074,4 +1074,8 @@
- }
-
+@@ -1071,6 +1071,36 @@
+     dispatch_tree_index: usize,
+     accessed_element_states_index: usize,
+     line_layout_index: LineLayoutIndex,
++}
++
 +/// A place in a frame's Tab order, from [`Window::tab_stop_anchor`].
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub struct TabStopAnchor(usize);
 +
++/// Claudius T07b2d6b: where a focus whose element went still is, as
++/// Chromium keeps the sequential focus navigation starting point where a
++/// removed focused node was: Tab goes to the first stop after that place,
++/// Shift-Tab to the last one before it. Kept for the rendered frame while
++/// the focus stays on the handle that went, after GPUI blurs it once it is
++/// dropped (`App::release_dropped_focus_handles`), and when a focus-lost
++/// listener moves the focus to an ancestor: the page's body, in Chromium's
++/// terms. Any other focus, a traversal, or the handle drawn again ends it.
++#[derive(Clone, Debug)]
++pub(crate) struct FocusPlace {
++    /// The handle whose element went.
++    departed: FocusId,
++    /// The focus this place is for: `departed`, none once it was blurred,
++    /// or the ancestor that stands in for it.
++    holder: Option<FocusId>,
++    /// The place is just after this handle's node in the rendered frame's
++    /// order (the nearest node before the departed one still drawn), or the
++    /// order's start.
++    after: Option<FocusId>,
++    /// The focus handles and views above the departed handle when it was
++    /// last drawn, innermost first: while it has the focus, keys dispatch
++    /// from the innermost one still drawn, so the window's bindings (gpui-kit
++    /// `Root`'s Tab) still match.
++    ancestors: SmallVec<[crate::DispatchMark; 8]>,
+ }
+ 
  #[derive(Clone, Default)]
- pub(crate) struct PaintIndex {
-@@ -1295,4 +1299,5 @@
+@@ -1294,6 +1324,9 @@
+     /// Incremented every time focus moves. Used to invalidate a
      /// pending keyboard activation state when focus changes.
      pub(crate) focus_generation: u64,
 +    pending_tab_focus: bool,
++    /// Claudius T07b2d6b: see [`FocusPlace`].
++    focus_place: Option<FocusPlace>,
      pending_input: Option<PendingInput>,
      pending_modifier: ModifierState,
-@@ -2255,12 +2260,5 @@
+     pub(crate) pending_input_observers: SingleSubscriberSet<AnyObserver>,
+@@ -2254,14 +2287,7 @@
+             let mut cx = cx.to_async();
              Box::new(move || {
                  handle
 -                    .update(&mut cx, |_, window, _cx| {
@@ -423,27 +551,57 @@
 +                    .update(&mut cx, |_, window, _cx| window.window_control_area())
                      .with_context(|| {
                          format!(
-@@ -2417,4 +2415,5 @@
+                             "hit-testing window controls for window {:?}",
+@@ -2416,6 +2442,8 @@
+             focus: None,
              focus_enabled: true,
              focus_generation: 0,
 +            pending_tab_focus: false,
++            focus_place: None,
              pending_input: None,
              pending_modifier: ModifierState::default(),
-@@ -2624,4 +2623,5 @@
+             pending_input_observers: SingleSubscriberSet::new(),
+@@ -2623,6 +2651,18 @@
+             return;
          }
-
+ 
++        // Claudius T07b2d6b: a focus-lost listener that moves the focus to
++        // an ancestor of the handle that went stands in for it, as the body
++        // does in Chromium, keeping its place; any other focus drops it.
++        self.focus_place = self
++            .focus_place
++            .take()
++            .filter(|_| self.focus_lost_path.contains(&handle.id))
++            .map(|place| FocusPlace {
++                holder: Some(handle.id),
++                ..place
++            });
 +        self.pending_tab_focus = false;
          self.focus = Some(handle.id);
          self.focus_generation = self.focus_generation.wrapping_add(1);
-@@ -2642,4 +2642,5 @@
+         self.clear_pending_keystrokes(cx);
+@@ -2641,6 +2681,17 @@
+         if self.focus.is_some() {
              self.focus_generation = self.focus_generation.wrapping_add(1);
          }
 +        self.pending_tab_focus = false;
++        // Claudius T07b2d6b: blurring the handle that went (GPUI does once
++        // it is dropped) leaves its place, as Chromium's body focus does.
++        self.focus_place = self
++            .focus_place
++            .take()
++            .filter(|place| place.holder == self.focus && self.focus == Some(place.departed))
++            .map(|place| FocusPlace {
++                holder: None,
++                ..place
++            });
          self.focus = None;
          self.refresh();
-@@ -2652,4 +2653,10 @@
      }
-
+@@ -2651,14 +2702,26 @@
+         self.focus_enabled = false;
+     }
+ 
 +    /// True for focus listeners when the new focus came from Tab traversal.
 +    /// A window reactivation or direct focus request preserves the selection.
 +    pub fn pending_tab_focus(&self) -> bool {
@@ -452,47 +610,133 @@
 +
      /// Move focus to next tab stop.
      pub fn focus_next(&mut self, cx: &mut App) {
-@@ -2659,5 +2666,6 @@
-
-         if let Some(handle) = self.rendered_frame.tab_stops.next(self.focus.as_ref()) {
+         if !self.focus_enabled {
+             return;
+         }
+ 
+-        if let Some(handle) = self.rendered_frame.tab_stops.next(self.focus.as_ref()) {
 -            self.focus(&handle, cx)
++        // Claudius T07b2d6b: from the place of a focus whose element went.
++        let next = match self.take_focus_place() {
++            Some(after) => self.rendered_frame.tab_stops.next_after(after.as_ref()),
++            None => self.rendered_frame.tab_stops.next(self.focus.as_ref()),
++        };
++        if let Some(handle) = next {
 +            self.focus(&handle, cx);
 +            self.pending_tab_focus = true;
          }
      }
-@@ -2670,5 +2678,6 @@
-
-         if let Some(handle) = self.rendered_frame.tab_stops.prev(self.focus.as_ref()) {
+ 
+@@ -2668,9 +2731,62 @@
+             return;
+         }
+ 
+-        if let Some(handle) = self.rendered_frame.tab_stops.prev(self.focus.as_ref()) {
 -            self.focus(&handle, cx)
++        let prev = match self.take_focus_place() {
++            Some(after) => self.rendered_frame.tab_stops.prev_through(after.as_ref()),
++            None => self.rendered_frame.tab_stops.prev(self.focus.as_ref()),
++        };
++        if let Some(handle) = prev {
 +            self.focus(&handle, cx);
 +            self.pending_tab_focus = true;
++        }
++    }
++
++    /// Claudius T07b2d6b: the place the focus holds in the rendered frame's
++    /// order, if its element went ([`FocusPlace`]), given up for a
++    /// traversal: `Some(after)` for the place just after `after`'s node, or
++    /// the order's start.
++    fn take_focus_place(&mut self) -> Option<Option<FocusId>> {
++        let place = self.focus_place.take()?;
++        (place.holder == self.focus).then_some(place.after)
++    }
++
++    /// Claudius T07b2d6b: the focus's [`FocusPlace`] in a frame just drawn
++    /// (`new`), from the one before it (`old`) and the place it had there.
++    /// A focus whose handle `old` drew and `new` doesn't gets the place just
++    /// after the nearest node before it in `old`'s order that `new` still
++    /// draws; a kept place moves the same way when its node goes. No place
++    /// for a focus `new` draws, or one no frame drew.
++    fn next_focus_place(
++        focus: Option<FocusId>,
++        place: Option<FocusPlace>,
++        old: &Frame,
++        new: &Frame,
++    ) -> Option<FocusPlace> {
++        let drawn = |id: &FocusId| new.dispatch_tree.focusable_node_id(*id).is_some();
++        let kept = |id: &FocusId| new.tab_stops.contains(id);
++        let moved = |after: Option<FocusId>| match after {
++            Some(id) if !kept(&id) => old.tab_stops.previous_kept(&id, kept),
++            after => after,
++        };
++        if let Some(place) = place.filter(|place| place.holder == focus) {
++            if focus == Some(place.departed) && drawn(&place.departed) {
++                return None;
++            }
++            return Some(FocusPlace {
++                after: moved(place.after),
++                ..place
++            });
          }
++        let focus = focus?;
++        if drawn(&focus) || !old.tab_stops.contains(&focus) {
++            return None;
++        }
++        Some(FocusPlace {
++            departed: focus,
++            holder: Some(focus),
++            after: old.tab_stops.previous_kept(&focus, kept),
++            ancestors: old.dispatch_tree.ancestor_marks(focus),
++        })
      }
-@@ -3753,4 +3762,5 @@
+ 
+     /// Accessor for the text system.
+@@ -3748,10 +3864,18 @@
+         let previous_focus_path = self.rendered_frame.focus_path();
+         let previous_window_active = self.rendered_frame.window_active;
+         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
++        // Claudius T07b2d6b: before the frame that was drawn is cleared.
++        self.focus_place = Self::next_focus_place(
++            self.focus,
++            self.focus_place.take(),
++            &self.next_frame,
++            &self.rendered_frame,
++        );
+         self.next_frame.clear();
+         let current_focus_path = self.rendered_frame.focus_path();
          let current_window_active = self.rendered_frame.window_active;
          let mut focus_before_listeners = self.focus;
 +        let generation_before_listeners = self.focus_generation;
-
+ 
          if previous_focus_path != current_focus_path
-@@ -3787,4 +3797,9 @@
-         }
-
+             || previous_window_active != current_window_active
+@@ -3784,6 +3908,11 @@
+             self.focus_listeners
+                 .clone()
+                 .retain(|listener| listener(&event, self, cx));
++        }
++
 +        // A listener can start another traversal for the next frame.
 +        if self.focus_generation == generation_before_listeners {
 +            self.pending_tab_focus = false;
-+        }
-+
+         }
+ 
          debug_assert!(self.rendered_entity_stack.is_empty());
-         self.record_entities_accessed(cx);
-@@ -4344,4 +4359,5 @@
+@@ -4343,6 +4472,7 @@
+         self.next_frame.tab_stops.replay(
              &self.rendered_frame.tab_stops.insertion_history
                  [range.start.tab_handle_index..range.end.tab_handle_index],
 +            range.start.tab_handle_index,
          );
  
-@@ -4730,4 +4746,35 @@
-     }
-
+         self.text_system
+@@ -4727,6 +4857,37 @@
+             );
+             result
+         }
++    }
++
 +    /// Where the next tab stop painted in this frame goes in the Tab order.
 +    /// Stops painted inside [`Self::with_tab_stop_anchor`] with it sort just
 +    /// before that stop, and after every stop painted before it: an element
@@ -522,11 +766,11 @@
 +        let result = f(self);
 +        self.next_frame.tab_stops.set_anchor(outer);
 +        result
-+    }
-+
+     }
+ 
      /// Executes the given closure within the context of a tab group.
-     #[inline]
-@@ -5567,4 +5614,16 @@
+@@ -5566,6 +5727,18 @@
+         self.next_frame.window_control_hitboxes.push((area, hitbox));
      }
  
 +    /// The control area under the mouse in the rendered frame, what the
@@ -543,6 +787,36 @@
 +
      /// Sets the key context for the current element. This context will be used to translate
      /// keybindings into actions.
+     ///
+@@ -6759,7 +6932,28 @@
+                     .dispatch_tree
+                     .focusable_node_id(focus_id)
+             })
++            .or_else(|| self.departed_focus_node_id(focus_id))
+             .unwrap_or_else(|| self.rendered_frame.dispatch_tree.root_node_id())
++    }
++
++    /// Claudius T07b2d6b: for the window's focus, while it is the handle
++    /// whose element went or none since, the node of the innermost focus
++    /// handle or view above where it was that is still drawn (Chromium
++    /// sends the keys to the body then, where the page's own key listeners
++    /// still hear them). `focus_id` is `None` for a dropped handle too.
++    fn departed_focus_node_id(&self, focus_id: Option<FocusId>) -> Option<DispatchNodeId> {
++        let place = self.focus_place.as_ref()?;
++        let departed = place.holder.is_none_or(|holder| holder == place.departed);
++        if place.holder != self.focus
++            || !departed
++            || !(focus_id.is_none() || focus_id == self.focus)
++        {
++            return None;
++        }
++        place
++            .ancestors
++            .iter()
++            .find_map(|mark| self.rendered_frame.dispatch_tree.marked_node_id(*mark))
+     }
+ 
+     fn dispatch_action_on_node(
 --- a/src/text_system/line_wrapper.rs
 +++ b/src/text_system/line_wrapper.rs
 @@ -542,11 +542,107 @@
@@ -749,3 +1023,57 @@
 +                            size.into()
                          },
                      )
+--- a/src/key_dispatch.rs
++++ b/src/key_dispatch.rs
+@@ -68,6 +68,14 @@
+ #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+ pub(crate) struct DispatchNodeId(usize);
+ 
++/// Claudius T07b2d6b: a dispatch node known across frames, by the focus
++/// handle or the view it carries.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub(crate) enum DispatchMark {
++    Focus(FocusId),
++    View(EntityId),
++}
++
+ pub(crate) struct DispatchTree {
+     node_stack: Vec<DispatchNodeId>,
+     pub(crate) context_stack: Vec<KeyContext>,
+@@ -611,8 +619,36 @@
+     pub fn root_node_id(&self) -> DispatchNodeId {
+         debug_assert!(!self.nodes.is_empty());
+         DispatchNodeId(0)
++    }
++
++    /// Claudius T07b2d6b: the focus handles and views on the nodes above
++    /// `focus_id`'s, innermost first.
++    pub fn ancestor_marks(&self, focus_id: FocusId) -> SmallVec<[DispatchMark; 8]> {
++        let mut marks = SmallVec::new();
++        let mut current = self
++            .focusable_node_id(focus_id)
++            .and_then(|node_id| self.node(node_id).parent);
++        while let Some(node_id) = current {
++            let node = self.node(node_id);
++            if let Some(focus_id) = node.focus_id {
++                marks.push(DispatchMark::Focus(focus_id));
++            }
++            if let Some(view_id) = node.view_id {
++                marks.push(DispatchMark::View(view_id));
++            }
++            current = node.parent;
++        }
++        marks
+     }
+ 
++    /// Claudius T07b2d6b: the node carrying `mark` in this tree.
++    pub fn marked_node_id(&self, mark: DispatchMark) -> Option<DispatchNodeId> {
++        match mark {
++            DispatchMark::Focus(focus_id) => self.focusable_node_id(focus_id),
++            DispatchMark::View(view_id) => self.view_node_ids.get(&view_id).copied(),
++        }
++    }
++
+     pub fn active_node_id(&self) -> Option<DispatchNodeId> {
+         self.node_stack.last().copied()
+     }

@@ -271,6 +271,64 @@ impl TabStopMap {
         self.by_id.values().filter(|node| node.tab_stop).count()
     }
 
+    // Claudius T07b2d6b: a place in the order between frames, for a focus
+    // whose element went (Chromium's sequential focus navigation starting
+    // point). The place is "just after a node", or the start.
+
+    /// Whether `focus_id`'s handle was inserted in this frame.
+    pub(crate) fn contains(&self, focus_id: &FocusId) -> bool {
+        self.by_id.contains_key(focus_id)
+    }
+
+    /// The handle of the node nearest before `focus_id`'s in this order
+    /// (tab stop or not) that `keep` accepts.
+    pub(crate) fn previous_kept(
+        &self,
+        focus_id: &FocusId,
+        keep: impl Fn(&FocusId) -> bool,
+    ) -> Option<FocusId> {
+        let node = self.by_id.get(focus_id)?;
+        let mut cursor = self.order.cursor::<TabStopNode>(());
+        cursor.seek(node, Bias::Left);
+        cursor.prev();
+        while let Some(item) = cursor.item() {
+            if let Some(handle) = self.focus_handle_for_order(item)
+                && keep(&handle.id)
+            {
+                return Some(handle.id);
+            }
+            cursor.prev();
+        }
+        None
+    }
+
+    /// The first stop after the place just after `after` (the start when
+    /// `None`), round to the first stop past the end.
+    pub(crate) fn next_after(&self, after: Option<&FocusId>) -> Option<FocusHandle> {
+        let Some(node) = after.and_then(|id| self.by_id.get(id)) else {
+            return self.next(None);
+        };
+        match self.next_inner(node) {
+            Some(item) => self.focus_handle_for_order(item),
+            None => self.next(None),
+        }
+    }
+
+    /// The last stop before the place just after `after`: `after` itself
+    /// when it is a stop. The last stop when the place is the start.
+    pub(crate) fn prev_through(&self, after: Option<&FocusId>) -> Option<FocusHandle> {
+        let Some(node) = after.and_then(|id| self.by_id.get(id)) else {
+            return self.prev(None);
+        };
+        if node.tab_stop {
+            return self.focus_handle_for_order(node);
+        }
+        match self.prev_inner(node) {
+            Some(item) => self.focus_handle_for_order(item),
+            None => self.prev(None),
+        }
+    }
+
     fn focus_handle_for_order(&self, order: &TabStopNode) -> Option<FocusHandle> {
         let handle = self.insertion_history[order.node_insertion_index].focus_handle();
         debug_assert!(

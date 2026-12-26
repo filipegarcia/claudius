@@ -1077,6 +1077,32 @@ pub(crate) struct PrepaintStateIndex {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TabStopAnchor(usize);
 
+/// Claudius T07b2d6b: where a focus whose element went still is, as
+/// Chromium keeps the sequential focus navigation starting point where a
+/// removed focused node was: Tab goes to the first stop after that place,
+/// Shift-Tab to the last one before it. Kept for the rendered frame while
+/// the focus stays on the handle that went, after GPUI blurs it once it is
+/// dropped (`App::release_dropped_focus_handles`), and when a focus-lost
+/// listener moves the focus to an ancestor: the page's body, in Chromium's
+/// terms. Any other focus, a traversal, or the handle drawn again ends it.
+#[derive(Clone, Debug)]
+pub(crate) struct FocusPlace {
+    /// The handle whose element went.
+    departed: FocusId,
+    /// The focus this place is for: `departed`, none once it was blurred,
+    /// or the ancestor that stands in for it.
+    holder: Option<FocusId>,
+    /// The place is just after this handle's node in the rendered frame's
+    /// order (the nearest node before the departed one still drawn), or the
+    /// order's start.
+    after: Option<FocusId>,
+    /// The focus handles and views above the departed handle when it was
+    /// last drawn, innermost first: while it has the focus, keys dispatch
+    /// from the innermost one still drawn, so the window's bindings (gpui-kit
+    /// `Root`'s Tab) still match.
+    ancestors: SmallVec<[crate::DispatchMark; 8]>,
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct PaintIndex {
     scene_index: usize,
@@ -1299,6 +1325,8 @@ pub struct Window {
     /// pending keyboard activation state when focus changes.
     pub(crate) focus_generation: u64,
     pending_tab_focus: bool,
+    /// Claudius T07b2d6b: see [`FocusPlace`].
+    focus_place: Option<FocusPlace>,
     pending_input: Option<PendingInput>,
     pending_modifier: ModifierState,
     pub(crate) pending_input_observers: SingleSubscriberSet<AnyObserver>,
@@ -2415,6 +2443,7 @@ impl Window {
             focus_enabled: true,
             focus_generation: 0,
             pending_tab_focus: false,
+            focus_place: None,
             pending_input: None,
             pending_modifier: ModifierState::default(),
             pending_input_observers: SingleSubscriberSet::new(),
@@ -2622,6 +2651,17 @@ impl Window {
             return;
         }
 
+        // Claudius T07b2d6b: a focus-lost listener that moves the focus to
+        // an ancestor of the handle that went stands in for it, as the body
+        // does in Chromium, keeping its place; any other focus drops it.
+        self.focus_place = self
+            .focus_place
+            .take()
+            .filter(|_| self.focus_lost_path.contains(&handle.id))
+            .map(|place| FocusPlace {
+                holder: Some(handle.id),
+                ..place
+            });
         self.pending_tab_focus = false;
         self.focus = Some(handle.id);
         self.focus_generation = self.focus_generation.wrapping_add(1);
@@ -2642,6 +2682,16 @@ impl Window {
             self.focus_generation = self.focus_generation.wrapping_add(1);
         }
         self.pending_tab_focus = false;
+        // Claudius T07b2d6b: blurring the handle that went (GPUI does once
+        // it is dropped) leaves its place, as Chromium's body focus does.
+        self.focus_place = self
+            .focus_place
+            .take()
+            .filter(|place| place.holder == self.focus && self.focus == Some(place.departed))
+            .map(|place| FocusPlace {
+                holder: None,
+                ..place
+            });
         self.focus = None;
         self.refresh();
     }
@@ -2664,7 +2714,12 @@ impl Window {
             return;
         }
 
-        if let Some(handle) = self.rendered_frame.tab_stops.next(self.focus.as_ref()) {
+        // Claudius T07b2d6b: from the place of a focus whose element went.
+        let next = match self.take_focus_place() {
+            Some(after) => self.rendered_frame.tab_stops.next_after(after.as_ref()),
+            None => self.rendered_frame.tab_stops.next(self.focus.as_ref()),
+        };
+        if let Some(handle) = next {
             self.focus(&handle, cx);
             self.pending_tab_focus = true;
         }
@@ -2676,10 +2731,62 @@ impl Window {
             return;
         }
 
-        if let Some(handle) = self.rendered_frame.tab_stops.prev(self.focus.as_ref()) {
+        let prev = match self.take_focus_place() {
+            Some(after) => self.rendered_frame.tab_stops.prev_through(after.as_ref()),
+            None => self.rendered_frame.tab_stops.prev(self.focus.as_ref()),
+        };
+        if let Some(handle) = prev {
             self.focus(&handle, cx);
             self.pending_tab_focus = true;
         }
+    }
+
+    /// Claudius T07b2d6b: the place the focus holds in the rendered frame's
+    /// order, if its element went ([`FocusPlace`]), given up for a
+    /// traversal: `Some(after)` for the place just after `after`'s node, or
+    /// the order's start.
+    fn take_focus_place(&mut self) -> Option<Option<FocusId>> {
+        let place = self.focus_place.take()?;
+        (place.holder == self.focus).then_some(place.after)
+    }
+
+    /// Claudius T07b2d6b: the focus's [`FocusPlace`] in a frame just drawn
+    /// (`new`), from the one before it (`old`) and the place it had there.
+    /// A focus whose handle `old` drew and `new` doesn't gets the place just
+    /// after the nearest node before it in `old`'s order that `new` still
+    /// draws; a kept place moves the same way when its node goes. No place
+    /// for a focus `new` draws, or one no frame drew.
+    fn next_focus_place(
+        focus: Option<FocusId>,
+        place: Option<FocusPlace>,
+        old: &Frame,
+        new: &Frame,
+    ) -> Option<FocusPlace> {
+        let drawn = |id: &FocusId| new.dispatch_tree.focusable_node_id(*id).is_some();
+        let kept = |id: &FocusId| new.tab_stops.contains(id);
+        let moved = |after: Option<FocusId>| match after {
+            Some(id) if !kept(&id) => old.tab_stops.previous_kept(&id, kept),
+            after => after,
+        };
+        if let Some(place) = place.filter(|place| place.holder == focus) {
+            if focus == Some(place.departed) && drawn(&place.departed) {
+                return None;
+            }
+            return Some(FocusPlace {
+                after: moved(place.after),
+                ..place
+            });
+        }
+        let focus = focus?;
+        if drawn(&focus) || !old.tab_stops.contains(&focus) {
+            return None;
+        }
+        Some(FocusPlace {
+            departed: focus,
+            holder: Some(focus),
+            after: old.tab_stops.previous_kept(&focus, kept),
+            ancestors: old.dispatch_tree.ancestor_marks(focus),
+        })
     }
 
     /// Accessor for the text system.
@@ -3757,6 +3864,13 @@ impl Window {
         let previous_focus_path = self.rendered_frame.focus_path();
         let previous_window_active = self.rendered_frame.window_active;
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
+        // Claudius T07b2d6b: before the frame that was drawn is cleared.
+        self.focus_place = Self::next_focus_place(
+            self.focus,
+            self.focus_place.take(),
+            &self.next_frame,
+            &self.rendered_frame,
+        );
         self.next_frame.clear();
         let current_focus_path = self.rendered_frame.focus_path();
         let current_window_active = self.rendered_frame.window_active;
@@ -6818,7 +6932,28 @@ impl Window {
                     .dispatch_tree
                     .focusable_node_id(focus_id)
             })
+            .or_else(|| self.departed_focus_node_id(focus_id))
             .unwrap_or_else(|| self.rendered_frame.dispatch_tree.root_node_id())
+    }
+
+    /// Claudius T07b2d6b: for the window's focus, while it is the handle
+    /// whose element went or none since, the node of the innermost focus
+    /// handle or view above where it was that is still drawn (Chromium
+    /// sends the keys to the body then, where the page's own key listeners
+    /// still hear them). `focus_id` is `None` for a dropped handle too.
+    fn departed_focus_node_id(&self, focus_id: Option<FocusId>) -> Option<DispatchNodeId> {
+        let place = self.focus_place.as_ref()?;
+        let departed = place.holder.is_none_or(|holder| holder == place.departed);
+        if place.holder != self.focus
+            || !departed
+            || !(focus_id.is_none() || focus_id == self.focus)
+        {
+            return None;
+        }
+        place
+            .ancestors
+            .iter()
+            .find_map(|mark| self.rendered_frame.dispatch_tree.marked_node_id(*mark))
     }
 
     fn dispatch_action_on_node(

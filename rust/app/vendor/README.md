@@ -249,6 +249,27 @@ except for its own handle. This includes cached paint and bare controls.
 The Chromium replay in `claudius-a11y/tests/scroller.rs` covers negative
 Tab indices and changes to a child's Tab stop.
 
+T07b2d6b keeps the place of a focus whose element goes (`window.rs`,
+`tab_stop.rs`, `key_dispatch.rs`). Chromium blurs a removed focused node
+to the body and keeps its sequential focus navigation starting point where
+the node was, so Tab goes to the stop after that place and Shift-Tab to the
+one before it. GPUI left the focus on a handle no frame draws (or, once
+that handle was dropped, on nothing): `focus_next` started over at the
+window's first stop, and keys dispatched from the root view, outside
+gpui-kit `Root`'s key context, so the Tab key did nothing. Each draw now
+records, for a focus the previous frame drew and the new one doesn't, the
+nearest node before it in the previous frame's Tab order that the new frame
+still draws (`FocusPlace`); `focus_next` / `focus_prev` go on from just
+after it, and the place moves back the same way while its node goes. It is
+kept while the focus stays on that handle, after GPUI blurs the dropped
+handle, and when a focus-lost listener moves the focus to one of its
+ancestors (the app shell's fallback, which plays Chromium's body); any other
+focus drops it. Until then keys dispatch from the innermost focus handle or
+view above where the focus was that is still drawn.
+`crates/claudius-a11y/tests/disabled.rs` checks a removed control, a
+replaced container and the shell's fallback against
+`rust/scripts/removed-focus.test.mjs` (headless Chromium).
+
 U21c2w2 moves the window-control hit test (the loop the window hands
 `on_hit_test_window_control`, which Windows' `WM_NCHITTEST` runs) into
 `Window::window_control_area`, and the callback calls it. A test on any
@@ -264,8 +285,8 @@ To refresh, copy the published library's `src/`, `resources/`, `build.rs`,
 manifest's example and test targets. Apply `gpui-pre-0.3.12.patch` with
 `patch -p1` inside the copy. The copy also trims two blank doc lines in
 `src/_accessibility.rs`. Remove the Cargo override once upstream
-passes the same wrap, baseline and tab-stop tests and has a way to order
-a stop other than by paint.
+passes the same wrap, baseline and tab-stop tests, keeps a removed focus's
+place, and has a way to order a stop other than by paint.
 
 ## `gpui-base-0.10.0/`
 
@@ -345,6 +366,59 @@ plain text and a full selection keeps the original Markdown behavior.
 Other objects, including formulas, retain atomic selection. The inline
 file link test in `claudius-chat/tests/cards.rs` drags in both directions.
 
+T07b2d6f: a disabled input leaves the Tab order, as a disabled `<input>`
+does. gpui-base built every input's focus handle `tab_stop(true)`, and
+gpui-component's `Input` only sets the state's `disabled` flag, so Tab and
+Shift-Tab still landed on a disabled field. `InputBaseState::set_disabled`
+(and the `disabled` builder) now make the handle no Tab stop while the input
+is disabled and give it back its own flag once enabled
+(`src/input/base/state.rs`, `sync_tab_stop`). The editor element still
+tracks the handle, so a focus it held when it went disabled keeps its place,
+and Tab goes on from there as from Chromium's starting point. Tested in
+`claudius-a11y/tests/disabled.rs` and with Tab in the four places the TS
+disables a field while it sends: the add-todo rows (`claudius-panels`), the
+feedback comment (`claudius-app`), the picker's new-folder name
+(`claudius-workspaces-ui`) and the sudo password (`claudius-composer`).
+
+U21d1b: the editor's AccessKit node is marked disabled while the input is
+(`.a11y_disabled(self.disabled)` on the element `Render for
+InputBaseState` draws, inside its `.test_support()` observation), so a
+disabled field reads as one to assistive technology and test support
+reports `ElementSnapshot::disabled()`. `claudius-ui-driver`'s `Drive::fill`
+uses that to tell a disabled field from a covered one
+(`claudius-ui-driver/tests/fill.rs`).
+
+U43a2: an input's placeholder colour can follow the web. gpui-base painted
+every placeholder in the editor style's `muted_foreground`, which
+gpui-component sets from its theme on every draw; Tailwind v4's preflight
+paints every `::placeholder` in `color-mix(in oklab, currentcolor 50%,
+transparent)`, the input's text colour at half its alpha, unless a
+`placeholder:` class overrides it. The new `PlaceholderColor`
+(`Muted(alpha)`, gpui-kit's own default at 1, or `Text(alpha)`) is set
+app-wide with `set_default_placeholder_color` and per input with the
+`placeholder_color` builder or `set_placeholder_color`
+(`src/input/base/state.rs`); `TextElement` paints the resolved colour
+(`src/input/base/element.rs`), dimmed as before when disabled.
+`claudius_gpui_theme::init` makes `Text(0.5)` the default, and the inputs
+whose TS class overrides it take `Muted(..)`. Covered by
+`claudius-prompts/tests/feedback_fields.rs` (Metal pixels) and
+`claudius-gpui-theme/tests/placeholder.rs`.
+
+U21c2t gives a multi-line input a caller padding,
+`InputBaseState::padding(Edges)` (`src/input/base/state.rs`,
+`src/input/base/element.rs`), for a box drawn as a CSS textarea. The input
+pads its text by it in place of the padding its frame sets
+(gpui-component's by `Size`, which `set_editor_paddings` now ignores), so
+the text scrolls through the padding to the input's edges, where the input
+clips it; the rows in the padding are laid out (`calculate_visible_range`
+widens its window by it); the scrollbar runs down the right edge; and the
+wrap width is the input less its padding, with no `RIGHT_MARGIN` (the
+padding gives the caret its room). Inputs without one keep every number.
+The plan editor and the feedback boxes use it, with gpui-pre's fractional
+line height (U21p11i) on the editor's 19.5 px rows;
+`claudius-prompts/tests/textarea_edges.rs` checks rows, wrap, scroll range
+and Metal pixels against headless Chromium.
+
 ### Files
 
 - `gpui-base-0.10.0/`: the published crate's `src/`, `README.md`,
@@ -365,11 +439,83 @@ public way to set a run's triple-click unit (this builder, a public
 `SelectableTabText` uses it; `tab_text_selection.rs` must still pass. The
 I45 part can go once the markdown-rs the app resolves no longer panics on
 `markdown_panic.rs`'s texts (its first test then fails) or gpui-kit catches
-parser panics itself. On a
+parser panics itself. The input parts (T07b2d6f, U21d1b, U43a2) can go once
+gpui-kit takes a disabled input out of the Tab order, marks its editor's
+node disabled and lets an input set its placeholder colour; the tests named
+above must still pass. On a
 gpui-kit bump without it, copy the new published crate here as above, apply
 the patch (fix the hunks by hand if they don't apply), regenerate the `.patch`
 with `diff -u` against the pristine crate, and rename both and the `[patch]`
 path to the new version.
+
+## `gpui-component-0.10.0/`
+
+GPUI Kit's `gpui-component` 0.10.0 from crates.io (upstream
+[longbridge/gpui-kit](https://github.com/longbridge/gpui-kit) commit
+`f697c3133d55c64fa8a5b67926147fb3dadd276d`, `crates/component`), Apache-2.0
+(`LICENSE-APACHE`), archive SHA-256
+`607c90f6985ac2b96e54102338994eaea143aff521375c6f9e7fc7ecb3ba3646`.
+`gpui-kit` (`=0.10.0`) takes it through the `[patch.crates-io]` entry in
+`rust/app/Cargo.toml`; `cargo tree -i gpui-component` shows the one copy.
+
+### Why
+
+U05u: every markdown `TextView`'s fenced code block is highlighted by the
+syntect backend's `highlight_code` (the app builds gpui-kit with `syntect`,
+not `tree-sitter`). gpui-base caches a block's styles on the block, but each
+parse of a streaming reply makes a new block, so the whole fence was parsed
+again on every delta: in `claudius-chat`'s `frames` bench (`BENCH_FENCE=10`,
+a 400-line fence streaming at the end of a 10k-row transcript) syntect was
+89% of the main thread's frame samples, and a code delta's frame p95 18-21
+ms (39-41% of frames over 8.33 ms).
+
+Syntect parses line by line, and the state a line starts in depends only on
+the lines before it. The patch (`src/highlighter/syntect_backend.rs`, each
+part marked `Claudius U05u`) keeps, per thread, the last 4 blocks it
+highlighted: their code, highlight names and parser states (`ParseState` and
+`ScopeStack`, with the highlight count and where the last highlight ended,
+which the next line can extend) at line starts, at most 1,024 states a block
+(past that every other one is dropped and the spacing doubles). A block is
+matched with the kept block of its language that shares the most whole lines
+with it and parsed from the last kept state at or before the first line that
+differs (for a growing fence, its last line); the same code parses nothing.
+The names don't depend on the theme (the resolver turns them into styles on
+each call), so the theme isn't part of the key. The parse loop moved into a
+`Parse` struct, so the whole-text parse (`capture_names`, the input
+highlighter) runs the same code. `highlight_code` is public now, with
+`#[doc(hidden)] highlighter::code_block_testing` (the uncached parse, the
+lines parsed, what is kept, `clear`) for
+`crates/claudius-chat/tests/incremental_highlight.rs`: the styles equal a
+fresh parse's at every streamed prefix of real code in 8 languages (random
+chunks, CRLF), after random edits with tokens that open or close strings and
+comments, with 9 KB lines, with the language and theme changing and six
+blocks streaming in turns; an append parses one line, an edit its line and
+the ones after; at most 4 blocks and 1,024 states a block. In
+`src/text/mod.rs` only the syntect highlighter's doc comment changes. With
+it, the same bench: syntect 1.6% of frame samples, a code delta's frame p95
+1.67 ms, none over 8.33 ms.
+
+### Files
+
+- `gpui-component-0.10.0/`: the published crate's `src/`, `locales/` (read
+  by `rust-i18n` at build time), `build.rs`, `README.md`, `LICENSE-APACHE` and
+  normalized `Cargo.toml`, with the manifest's test targets omitted (their
+  files aren't copied; dev-dependencies of a `[patch]` path crate are not
+  resolved), and the patch applied. Upstream formatting (`rustfmt --edition
+  2024` clean); `cargo fmt --all` does not walk it.
+- `gpui-component-0.10.0.patch`: the patch, pristine to vendored
+  (`patch -p1 -d gpui-component-0.10.0 < gpui-component-0.10.0.patch` on a
+  fresh copy of the published crate).
+
+### Updating or dropping it
+
+Drop the `[patch.crates-io]` entry and this directory once gpui-kit's
+syntect backend resumes a changed block itself (an upstream PR is the user's
+call); `incremental_highlight.rs` then needs another way to reach the
+uncached parse and the lines parsed. On a gpui-kit bump without it, copy the
+new published crate here as above, apply the patch (fix the hunks by hand if
+they don't apply), regenerate the `.patch` with `diff -u` against the
+pristine crate, and rename both and the `[patch]` path to the new version.
 
 ## `markdown-1.0.0/`
 

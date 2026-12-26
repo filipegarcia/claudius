@@ -213,6 +213,7 @@ impl EditorScrollbarSnapshot {
                 last_layout.line_number_width,
                 scroll_size,
                 state.editor_paddings,
+                state.right_margin(),
             ),
             cursor_scroll_offset,
             soft_wrap: state.soft_wrap,
@@ -229,6 +230,8 @@ impl EditorScrollbarLayout {
         line_number_width: Pixels,
         scroll_size: Size<Pixels>,
         paddings: Edges<Pixels>,
+        // Claudius U21c2t: the state's (`InputBaseState::right_margin`).
+        right_margin: Pixels,
     ) -> Self {
         let left = if line_number_width == px(0.) {
             px(0.)
@@ -250,7 +253,7 @@ impl EditorScrollbarLayout {
         Self {
             bounds,
             scroll_size: size(
-                scroll_size.width - left + paddings.right + RIGHT_MARGIN,
+                scroll_size.width - left + paddings.right + right_margin,
                 scroll_size.height,
             ),
             scroll_viewport_size: size(bounds.size.width, input_bounds.size.height),
@@ -1019,7 +1022,7 @@ impl<M: InputModeKind> TextElement<M> {
                     if selection_changed {
                         // Right-aligned carets are clamped instead of scrolling.
                         let safety_margin = match last_layout.text_align {
-                            TextAlign::Left => RIGHT_MARGIN,
+                            TextAlign::Left => state.right_margin(),
                             TextAlign::Right => px(0.),
                             TextAlign::Center => CURSOR_WIDTH,
                         };
@@ -1451,6 +1454,15 @@ impl<M: InputModeKind> TextElement<M> {
         // directly to a display-row range.
         let viewport_top = (-scroll_top).max(px(0.));
         let viewport_bottom = viewport_top + input_height;
+        // Claudius U21c2t: under a caller's padding the text scrolls through
+        // it to the input's edges, so the rows there are laid out too.
+        let (viewport_top, viewport_bottom) = match state.caller_padding {
+            Some(padding) => (
+                (viewport_top - padding.top).max(px(0.)),
+                viewport_bottom + padding.bottom,
+            ),
+            None => (viewport_top, viewport_bottom),
+        };
         let line_height_f = f32::from(line_height);
         let first_display =
             ((f32::from(viewport_top) / line_height_f).floor() as usize).min(display_count - 1);
@@ -3222,10 +3234,12 @@ impl<M: InputModeKind> Element for TextElement<M> {
         let dim = |color: Hsla| if disabled { color.opacity(0.5) } else { color };
         let fg = dim(text_style.color);
         let (display_text, text_color) = if is_empty {
-            (
-                &Rope::from(placeholder.as_str()),
-                dim(state.editor_style.muted_foreground),
-            )
+            // Claudius U43a2: the input's placeholder colour (gpui-kit's
+            // `muted_foreground` unless the input or the app sets another).
+            let placeholder_color = state
+                .resolved_placeholder_color(cx)
+                .resolve(text_style.color, state.editor_style.muted_foreground);
+            (&Rope::from(placeholder.as_str()), dim(placeholder_color))
         } else if state.masked {
             (
                 &Rope::from(MASK_CHAR.to_string().repeat(text.chars().count())),
@@ -3240,8 +3254,11 @@ impl<M: InputModeKind> Element for TextElement<M> {
             Self::layout_line_numbers(&state, &text, text_size, &text_style, window);
 
         let mut bounds = bounds;
+        // Claudius U21c2t: gpui-base's `RIGHT_MARGIN`, or none under a
+        // caller's padding.
+        let right_margin = state.right_margin();
         let wrap_width = if multi_line && state.soft_wrap {
-            Some(bounds.size.width - line_number_width - RIGHT_MARGIN)
+            Some(bounds.size.width - line_number_width - right_margin)
         } else {
             None
         };
@@ -3268,7 +3285,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
 
         let line_height = window.line_height();
         let token_elements = self.measure_tokens(
-            (bounds.size.width - line_number_width - RIGHT_MARGIN).max(px(1.)),
+            (bounds.size.width - line_number_width - right_margin).max(px(1.)),
             line_height,
             bounds.size.height,
             window,
@@ -3499,8 +3516,8 @@ impl<M: InputModeKind> Element for TextElement<M> {
         // last content row, so take the max rather than summing — summing
         // left a band of empty space the cursor could never reach.
         let mut scroll_size = size(
-            if longest_line_width + line_number_width + RIGHT_MARGIN > bounds.size.width {
-                longest_line_width + line_number_width + RIGHT_MARGIN
+            if longest_line_width + line_number_width + right_margin > bounds.size.width {
+                longest_line_width + line_number_width + right_margin
             } else {
                 longest_line_width
             },
@@ -6496,8 +6513,13 @@ mod tests {
             left: px(7.),
         };
 
-        let layout =
-            EditorScrollbarLayout::new(input_bounds, px(40.), size(px(1000.), px(200.)), paddings);
+        let layout = EditorScrollbarLayout::new(
+            input_bounds,
+            px(40.),
+            size(px(1000.), px(200.)),
+            paddings,
+            RIGHT_MARGIN,
+        );
 
         assert_eq!(
             layout.bounds,
@@ -6506,8 +6528,13 @@ mod tests {
         assert_eq!(layout.scroll_size, size(px(972.), px(200.)));
         assert_eq!(layout.scroll_viewport_size, size(px(262.), px(80.)));
 
-        let layout_without_gutter =
-            EditorScrollbarLayout::new(input_bounds, px(0.), size(px(500.), px(120.)), paddings);
+        let layout_without_gutter = EditorScrollbarLayout::new(
+            input_bounds,
+            px(0.),
+            size(px(500.), px(120.)),
+            paddings,
+            RIGHT_MARGIN,
+        );
 
         assert_eq!(
             layout_without_gutter.bounds,

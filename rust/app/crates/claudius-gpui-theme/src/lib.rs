@@ -22,6 +22,9 @@
 //!   last line) and [`tab_text`] (`tab-size: 8` for `pre` / `pre-wrap`).
 //! - [`text_box`]: a TS `<input>`'s box for gpui-component's single-line
 //!   `Input`, whose own `h` sizes multi-line inputs only.
+//! - [`PLACEHOLDER`]: Tailwind preflight's placeholder colour, which [`init`]
+//!   gives every input; [`placeholder_muted`] for the TS's
+//!   `placeholder:text-[var(--muted)]` overrides.
 
 pub mod clamp;
 pub mod code;
@@ -45,6 +48,7 @@ use claudius_theme::{Rgba, Theme as Tokens};
 pub use corners::{clipped_fill, clipped_fill_bottom, clipped_fill_corners, inner_radius};
 use gpui_kit::{
     App, Hsla,
+    base::input::{PlaceholderColor, set_default_placeholder_color},
     component::{Theme, ThemeConfig, ThemeMode},
 };
 use serde_json::{Map, Value, json};
@@ -116,10 +120,24 @@ pub fn apply(name: ThemeName, cx: &mut App) {
     });
 }
 
+/// Tailwind v4 preflight's `::placeholder` colour, `color-mix(in oklab,
+/// currentcolor 50%, transparent)`: the input's own text colour at half its
+/// alpha (U43a2). Every TS `<input>` and `<textarea>` paints its placeholder
+/// in it unless a `placeholder:` class says otherwise, so [`init`] makes it
+/// the default of every native input (gpui-kit's is `muted_foreground`).
+pub const PLACEHOLDER: PlaceholderColor = PlaceholderColor::Text(0.5);
+
+/// `placeholder:text-[var(--muted)]`, and with `/N` `pct` below 100: the
+/// palette's `--muted` (gpui-component's `muted_foreground`) at `pct`%
+/// alpha, for the inputs whose TS class overrides [`PLACEHOLDER`] (U43a2).
+pub fn placeholder_muted(pct: f32) -> PlaceholderColor {
+    PlaceholderColor::Muted(pct / 100.)
+}
+
 /// Adds the bundled fonts ([`fonts::load`]), registers `light` and `dark`
 /// as the two modes' palettes, then applies `name` (the user's saved
-/// `data-theme`, `ThemeName::DEFAULT` when none). Call after
-/// `gpui_kit::init`.
+/// `data-theme`, `ThemeName::DEFAULT` when none), and makes [`PLACEHOLDER`]
+/// every input's placeholder colour. Call after `gpui_kit::init`.
 ///
 /// # Panics
 ///
@@ -133,6 +151,7 @@ pub fn init(name: ThemeName, cx: &mut App) {
         theme.dark_theme = dark;
     });
     apply(name, cx);
+    set_default_placeholder_color(PLACEHOLDER, cx);
 }
 
 /// The palette's seven chart colors (`--series-1` … `--series-6`,

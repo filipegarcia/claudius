@@ -235,12 +235,13 @@ pub trait Drive {
     /// nothing.
     ///
     /// Panics when the selector isn't drawn (as every verb), when it names
-    /// no text field or more than one, and when the field can't be edited:
-    /// disabled or under something else (the click doesn't focus it or it
-    /// refuses keystrokes), read-only (its value stays), or invalid input for
-    /// an `OtpInput` (non-digits or longer than its length). A field that
-    /// exposes no value (a password) can't be checked for read-only, nor known
-    /// to be empty.
+    /// no text field or more than one, and when the field can't be edited,
+    /// each with its own message: disabled (before any click, as
+    /// Playwright's "element is not enabled"), under something else (the
+    /// click doesn't focus it), read-only (its value stays), or, for an
+    /// `OtpInput`, disabled (it refuses keystrokes) or given invalid input
+    /// (non-digits or longer than its length). A field that exposes no value
+    /// (a password) can't be checked for read-only, nor known to be empty.
     fn fill(&mut self, selector: &str, text: &str);
     /// Keystrokes, GPUI's syntax: `"cmd-alt-g"`, `"tab space"`.
     fn press(&mut self, keystrokes: &str);
@@ -750,12 +751,18 @@ fn fill_inner(
     text: &str,
 ) {
     let field = lookup(cx);
+    // A disabled field is refused untouched, as Playwright's `fill` waits
+    // for an enabled one: no click, so the focus stays where it was.
+    assert!(
+        !field.disabled,
+        "{desc} can't be filled: the field is disabled"
+    );
     cx.click(field.bounds.center());
     let field = lookup(cx);
     assert!(
         field.focused,
         "{desc} can't be filled: the click didn't focus the field \
-         (is it disabled, or under something else?)"
+         (is something drawn over it?)"
     );
     let before = field.value;
     if text.is_empty() && before.as_deref() == Some("") {

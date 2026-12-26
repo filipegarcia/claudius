@@ -454,6 +454,66 @@ fn the_add_forms_buttons_leave_the_tab_order_while_it_sends() {
     }
 }
 
+/// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
+fn back_tab_from(cx: &mut VisualTestContext, from: &FocusHandle) -> Option<FocusHandle> {
+    cx.update(|window, cx| {
+        window.focus(from, cx);
+        window.focus_prev(cx);
+    });
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// The disabled rows (`<input disabled={submitting}>`, AddTodosForm.tsx:115)
+/// are out of the Tab order too (T07b2d6f), so while the prompt is on its
+/// way Tab and Shift-Tab pass the whole form by, from the row the focus was
+/// in when it went; once the send fails the rows are stops again.
+#[gpui::test]
+fn the_add_rows_leave_the_tab_order_while_it_sends() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let rail = o.rail.clone();
+    click(o.cx, "todos-add-button");
+    o.cx.update(|w, cx| rail.update(cx, |r, cx| r.set_add_row(0, "Write tests", w, cx)));
+    click(o.cx, "add-todo-another");
+    o.cx.update(|w, cx| rail.update(cx, |r, cx| r.set_add_row(1, "Ship", w, cx)));
+    settle(o.cx);
+    let rows: Vec<FocusHandle> = ["add-todo-input-0", "add-todo-input-1"]
+        .into_iter()
+        .map(|r| press_focus(o.cx, r).unwrap_or_else(|| panic!("{r} is focusable")))
+        .collect();
+    let remove = press_focus(o.cx, "add-todo-remove-0").expect("the x is focusable");
+    assert_eq!(tab_from(o.cx, &rows[0]), Some(remove.clone()));
+    assert_eq!(tab_from(o.cx, &remove), Some(rows[1].clone()));
+    assert_eq!(back_tab_from(o.cx, &rows[1]), Some(remove));
+
+    // ⌘/Ctrl+Enter's send, the focus left in the second row.
+    o.cx.update(|window, cx| window.focus(&rows[1], cx));
+    rail.update(o.cx, |r, cx| r.submit_add(cx));
+    settle(o.cx);
+    assert!(rail.read_with(o.cx, |r, _| r.add_form().is_some_and(|f| f.submitting)));
+    let after = tab_from(o.cx, &rows[1]).expect("a stop past the form");
+    assert!(!rows.contains(&after), "Tab passes the first row by");
+    let before = back_tab_from(o.cx, &after).expect("a stop before the form");
+    assert!(!rows.contains(&before), "Shift-Tab passes both rows by");
+    assert_eq!(tab_from(o.cx, &before), Some(after.clone()));
+    assert_eq!(
+        back_tab_from(o.cx, &rows[0]),
+        Some(before.clone()),
+        "Shift-Tab from the first row goes on before the form"
+    );
+
+    chat.answer(json!({ "ok": false, "error": "no active session" }));
+    settle(o.cx);
+    assert_eq!(
+        tab_from(o.cx, &before),
+        Some(rows[0].clone()),
+        "the rows are stops again"
+    );
+    assert_ne!(back_tab_from(o.cx, &after), Some(before));
+}
+
 /// While the prompt is on its way the rows are `<input
 /// disabled={submitting}>` (AddTodosForm.tsx:115, T07b2d6c): the focused
 /// row takes no text, and Enter (a new row) and Escape (Cancel) do

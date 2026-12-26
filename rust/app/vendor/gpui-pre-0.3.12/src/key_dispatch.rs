@@ -68,6 +68,14 @@ use std::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(crate) struct DispatchNodeId(usize);
 
+/// Claudius T07b2d6b: a dispatch node known across frames, by the focus
+/// handle or the view it carries.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum DispatchMark {
+    Focus(FocusId),
+    View(EntityId),
+}
+
 pub(crate) struct DispatchTree {
     node_stack: Vec<DispatchNodeId>,
     pub(crate) context_stack: Vec<KeyContext>,
@@ -611,6 +619,34 @@ impl DispatchTree {
     pub fn root_node_id(&self) -> DispatchNodeId {
         debug_assert!(!self.nodes.is_empty());
         DispatchNodeId(0)
+    }
+
+    /// Claudius T07b2d6b: the focus handles and views on the nodes above
+    /// `focus_id`'s, innermost first.
+    pub fn ancestor_marks(&self, focus_id: FocusId) -> SmallVec<[DispatchMark; 8]> {
+        let mut marks = SmallVec::new();
+        let mut current = self
+            .focusable_node_id(focus_id)
+            .and_then(|node_id| self.node(node_id).parent);
+        while let Some(node_id) = current {
+            let node = self.node(node_id);
+            if let Some(focus_id) = node.focus_id {
+                marks.push(DispatchMark::Focus(focus_id));
+            }
+            if let Some(view_id) = node.view_id {
+                marks.push(DispatchMark::View(view_id));
+            }
+            current = node.parent;
+        }
+        marks
+    }
+
+    /// Claudius T07b2d6b: the node carrying `mark` in this tree.
+    pub fn marked_node_id(&self, mark: DispatchMark) -> Option<DispatchNodeId> {
+        match mark {
+            DispatchMark::Focus(focus_id) => self.focusable_node_id(focus_id),
+            DispatchMark::View(view_id) => self.view_node_ids.get(&view_id).copied(),
+        }
     }
 
     pub fn active_node_id(&self) -> Option<DispatchNodeId> {

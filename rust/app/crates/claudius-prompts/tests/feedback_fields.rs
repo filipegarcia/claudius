@@ -28,7 +28,8 @@ use std::sync::Arc;
 use claudius_gpui_theme::icons::IconAssets;
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_prompts::target::samples;
-use claudius_prompts::view::style::{Colors, a};
+use claudius_prompts::view::feedback;
+use claudius_prompts::view::style::{Colors, a, h};
 use claudius_prompts::{ChatPrompts, FixturePrompts, PromptTarget};
 use claudius_theme::Rgba;
 use gpui::{
@@ -237,9 +238,8 @@ fn both_feedback_boxes_are_chromium_s_inside() {
 }
 
 /// A press in the box's padding above or below the text focuses the
-/// textarea, as on a textarea's own padding: the input's frame is 6 px in
-/// from the box's top and bottom (the box pads what the small input
-/// doesn't).
+/// textarea, as on a textarea's own padding (the input pads its own text,
+/// U21c2t; before, its frame was 6 px in from the box's top and bottom).
 #[test]
 fn a_press_on_a_box_s_padding_focuses_it() {
     for card in [Card::Plan, Card::Permission] {
@@ -417,6 +417,34 @@ impl Stage {
     }
 }
 
+impl Stage {
+    /// The device pixel in the window rect (x, y, w, h) farthest from `bg`:
+    /// in text, a glyph's fully covered pixel, the ink's own colour.
+    fn farthest_from(&mut self, (x, y, w, h): (f32, f32, f32, f32), bg: [u8; 3]) -> [u8; 3] {
+        let image = self.cx.capture_screenshot(self.handle).expect("a frame");
+        let width = image.width() as usize;
+        let scale = width as f32 / WINDOW.0;
+        let raw = image.into_raw();
+        let span = |from: f32, len: f32| (from * scale) as usize..((from + len) * scale) as usize;
+        let mut far = (0, bg);
+        for py in span(y, h) {
+            for px in span(x, w) {
+                let i = (py * width + px) * 4;
+                let p = [raw[i], raw[i + 1], raw[i + 2]];
+                let d: u32 = p
+                    .iter()
+                    .zip(bg)
+                    .map(|(a, b)| u32::from(a.abs_diff(b)))
+                    .sum();
+                if d > far.0 {
+                    far = (d, p);
+                }
+            }
+        }
+        far.1
+    }
+}
+
 fn bytes(c: Rgba) -> [u8; 3] {
     let c = gpui::Rgba::from(claudius_gpui_theme::hsla(c));
     let byte = |v: f32| (v * 255.).round() as u8;
@@ -499,6 +527,58 @@ fn both_feedback_boxes_draw_chromium_s_colours() {
                 let got = s.pixel(x, y);
                 assert!(off(got, want) <= 3, "{at}: {what} {got:?}, not {want:?}");
             }
+        }
+    }
+}
+
+/// U43a2: both boxes paint their placeholder in Tailwind preflight's
+/// `::placeholder` colour, `color-mix(in oklab, currentcolor 50%,
+/// transparent)`: the box's text colour (`--foreground`) at 50%, which
+/// `plan-editor-clip.test.mjs`'s third test reads off Chromium. (Natively
+/// it was gpui-kit's `muted_foreground`, `--muted`.) Read off a glyph's
+/// fully covered pixels: the placeholder's first line's pixel farthest
+/// from the box's background, blurred, in the dark and light palettes.
+/// Chromium's, the same pixel of the plan card's box in a 2x screenshot
+/// (headless Chromium 2026-12-26, the mjs test's page): (129, 129, 132)
+/// on --panel-2 dark, (133, 132, 132) light.
+#[test]
+fn both_feedback_boxes_draw_preflight_s_placeholder_colour() {
+    if !metal() {
+        return;
+    }
+    for card in [Card::Plan, Card::Permission] {
+        let mut app = app();
+        let (_, cx) = open(&mut app, card, WINDOW);
+        let b = bounds(cx, card.selectors().1);
+        let inset = feedback::INSET;
+        let line = (
+            f32::from(b.left()) + inset,
+            f32::from(b.top()) + inset,
+            f32::from(b.size.width) - 2. * inset,
+            feedback::LEADING,
+        );
+        for (theme, text, ink) in [
+            (ThemeName::Dark, [231, 231, 234], [129, 129, 132]),
+            (ThemeName::Light, [26, 26, 31], [133, 132, 132]),
+        ] {
+            let c = Colors::of(theme);
+            let (inside, _, _) = chromium(theme);
+            // Chromium's `--foreground` (the mjs test's `COLORS.text`), at
+            // 50% over --panel-2 Chromium's ink.
+            assert_eq!(bytes(c.foreground), text, "{theme:?}");
+            let want = over(a(c.foreground, 50.), inside);
+            assert!(off(want, ink) <= 1, "{theme:?}: {want:?}, {ink:?}");
+            let muted = over(h(c.muted), inside);
+            assert!(off(ink, muted) > 10, "{theme:?}: --muted is apart");
+
+            let mut s = Stage::new(theme, card);
+            s.blur();
+            let got = s.farthest_from(line, inside);
+            let at = format!("{card:?} {theme:?}");
+            assert!(
+                off(got, ink) <= 3,
+                "{at}: the placeholder's ink {got:?}, not Chromium's {ink:?}"
+            );
         }
     }
 }

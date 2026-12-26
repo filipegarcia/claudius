@@ -376,25 +376,25 @@ fn run_and_the_field_are_disabled_while_a_command_runs() {
     let password = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| view.read(cx).sudo_input().read(cx).value().to_string())
     };
-    // The ring in the card is the field and Cancel: gpui-component keeps a
-    // disabled input in the Tab order (its `tab_index` is never applied),
-    // where the TS's disabled `<input>` is out of it. Run is not a stop.
+    // The ring in the card is Cancel alone: the disabled field is out of
+    // the Tab order, as the TS's disabled `<input>` (T07b2d6f; it was a
+    // stop), and Run is not a stop.
     let mut walk = Vec::new();
-    for key in ["tab", "tab", "tab", "shift-tab", "shift-tab", "tab"] {
+    for key in ["tab", "tab", "shift-tab", "shift-tab", "tab"] {
         keys(cx, key);
         assert!(in_card(&view, cx), "{key} left the card");
         walk.push(at(&view, cx));
     }
-    assert_eq!(
-        walk,
-        [
-            "password", "control", "password", "control", "password", "control"
-        ]
-    );
-    keys(cx, "tab");
-    // On the disabled field: no text goes in, and Enter sends nothing,
-    // even with a password in it (`disabled={running}` on the submit
-    // button stops the form's implicit submission).
+    assert_eq!(walk, ["control"; 5]);
+    // A focus on the disabled field (as one it had when the command
+    // started): no text goes in, and Enter sends nothing, even with a
+    // password in it (`disabled={running}` on the submit button stops the
+    // form's implicit submission).
+    view.update_in(cx, |v, window, cx| {
+        let field = v.sudo_input().read(cx).focus_handle(cx);
+        window.focus(&field, cx);
+    });
+    settle(cx);
     assert_eq!(at(&view, cx), "password");
     typed(cx, "hunter2");
     assert_eq!(password(cx), "", "a disabled field takes no text");
@@ -530,9 +530,17 @@ fn sudo_input_border_tracks_focus_and_disabled_state() {
     });
     settle(cx);
     assert!(drawn(cx, "composer-sudo-input"));
-    // Disabled while running -> `--border`, even when Tab lands on it.
+    // Disabled while running -> `--border`. Tab passes it by (T07b2d6f),
+    // and a focus on it still leaves it `--border`.
     assert_eq!(current(cx), border);
     keys(cx, "tab");
+    assert_eq!(at(&view, cx), "control");
+    assert_eq!(current(cx), border);
+    view.update_in(cx, |v, window, cx| {
+        let field = v.sudo_input().read(cx).focus_handle(cx);
+        window.focus(&field, cx);
+    });
+    settle(cx);
     assert_eq!(at(&view, cx), "password");
     assert_eq!(current(cx), border);
 

@@ -25,6 +25,19 @@ use serde_json::{Value, json};
 struct Host {
     prompts: ChatPrompts,
     focus: FocusHandle,
+    /// Stops before and after the prompts (the transcript's last control
+    /// and the composer), when given.
+    around: Option<(FocusHandle, FocusHandle)>,
+}
+
+/// A stop the host draws around the prompts.
+fn stop(id: &'static str, handle: &FocusHandle) -> impl IntoElement {
+    div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .w(px(40.))
+        .h(px(20.))
+        .track_focus(&handle.clone().tab_stop(true))
 }
 
 impl Render for Host {
@@ -42,10 +55,16 @@ impl Render for Host {
                     }
                 }),
             )
+            .children(
+                self.around
+                    .as_ref()
+                    .map(|(before, _)| stop("before", before)),
+            )
             .child(self.prompts.banner.clone())
             .child(div().flex_1().debug_selector(|| "transcript".into()))
             .child(self.prompts.inline.clone())
             .child(self.prompts.docked_permission.clone())
+            .children(self.around.as_ref().map(|(_, after)| stop("after", after)))
             .child(self.prompts.overlays.clone())
     }
 }
@@ -67,6 +86,14 @@ fn open(
     app: &mut TestAppContext,
     fixture: Arc<FixturePrompts>,
 ) -> (Entity<Host>, VisualTestContext) {
+    open_host(app, fixture, false)
+}
+
+fn open_host(
+    app: &mut TestAppContext,
+    fixture: Arc<FixturePrompts>,
+    around: bool,
+) -> (Entity<Host>, VisualTestContext) {
     probe::enable();
     let target: Arc<dyn PromptTarget> = fixture;
     let (handle, host) = app
@@ -78,6 +105,7 @@ fn open(
                     Host {
                         prompts: ChatPrompts::new(target, ThemeName::Dark, cx),
                         focus,
+                        around: around.then(|| (cx.focus_handle(), cx.focus_handle())),
                     }
                 })
             })
@@ -367,6 +395,92 @@ fn a_disabled_next_is_out_of_the_tab_order_until_an_option_is_chosen() {
     let n = node(&mut cx, "ask-next");
     assert!(!n.disabled() && n.focusable() && n.clickable());
     assert_eq!(step_from(&mut cx, &before, false), Some(next), "a stop now");
+}
+
+/// T07b2d6b: AskUserQuestion's footer as Chromium runs it
+/// (`rust/scripts/removed-focus.test.mjs`, the real component inline
+/// between a button before and one after). React keeps Next's `<button>`
+/// for Submit, so a focus on Next stays on the button: on a disabled
+/// Submit (Chromium blurs it, its starting point on it) Tab goes on to the
+/// stop after the card and Shift-Tab to Back; on an enabled one the focus
+/// shows there. Back, on the last question, goes when it is pressed: its
+/// place stays, so Tab goes to Next and Shift-Tab to the Other row. With
+/// the real Tab key under gpui-kit's `Root`.
+#[test]
+fn next_is_submit_s_button_and_back_leaves_its_place() {
+    let opened = || {
+        let t = FixturePrompts::new("s1");
+        t.event(samples::ask_two("a1"));
+        let mut app = app();
+        let (host, mut cx) = open_host(&mut app, t, true);
+        let (_, after) = cx.update(|_, cx| host.read(cx).around.clone().unwrap());
+        (app, host, cx, after)
+    };
+    let click = |cx: &mut VisualTestContext, id: &'static str| {
+        let b = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("{id} is drawn"));
+        cx.simulate_click(b.center(), Modifiers::none());
+        settle(cx);
+    };
+    let focused = |cx: &mut VisualTestContext| cx.update(|window, cx| window.focused(cx));
+
+    // Next with the last question unanswered: Submit is disabled.
+    for back in [false, true] {
+        let (_app, _host, mut cx, after) = opened();
+        click(&mut cx, "ask-option-0");
+        let button = press_focus(&mut cx, "ask-next").expect("Next takes the focus");
+        press(&mut cx, "enter");
+        assert!(
+            node(&mut cx, "ask-submit").disabled(),
+            "the last question is open"
+        );
+        assert_eq!(
+            focused(&mut cx),
+            Some(button.clone()),
+            "Submit is Next's button"
+        );
+        keys(&mut cx, if back { "shift-tab" } else { "tab" });
+        let got = focused(&mut cx);
+        if back {
+            assert_eq!(got, press_focus(&mut cx, "ask-prev"), "Shift-Tab: Back");
+        } else {
+            assert_eq!(got, Some(after), "Tab: past the card");
+        }
+    }
+
+    // The last question answered first: Submit is enabled, and the focus
+    // is on it.
+    let (_app, _host, mut cx, after) = opened();
+    click(&mut cx, "ask-tab-1");
+    click(&mut cx, "ask-option-1");
+    click(&mut cx, "ask-prev");
+    click(&mut cx, "ask-option-0");
+    let button = press_focus(&mut cx, "ask-next").expect("Next takes the focus");
+    press(&mut cx, "enter");
+    assert!(!node(&mut cx, "ask-submit").disabled());
+    assert_eq!(focused(&mut cx), Some(button.clone()));
+    keys(&mut cx, "tab");
+    assert_eq!(focused(&mut cx), Some(after));
+    keys(&mut cx, "shift-tab");
+    assert_eq!(focused(&mut cx), Some(button));
+    keys(&mut cx, "shift-tab");
+    let got = focused(&mut cx);
+    assert_eq!(got, press_focus(&mut cx, "ask-prev"));
+
+    // Back pressed on the last question goes with the focus.
+    for back in [false, true] {
+        let (_app, _host, mut cx, _) = opened();
+        click(&mut cx, "ask-option-0");
+        click(&mut cx, "ask-next");
+        let _ = press_focus(&mut cx, "ask-prev").expect("Back takes the focus");
+        press(&mut cx, "enter");
+        assert!(cx.debug_bounds("ask-prev").is_none(), "Back went");
+        keys(&mut cx, if back { "shift-tab" } else { "tab" });
+        let got = focused(&mut cx);
+        let want = press_focus(&mut cx, if back { "ask-option-other" } else { "ask-next" });
+        assert_eq!(got, want, "back: {back}");
+    }
 }
 
 #[test]

@@ -14,8 +14,12 @@ publish = false
 gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
 # gpui-kit's `test` module (find / click / press by element id, the AccessKit
 # role and label queries, IME composition), re-exported as `kit`. Its
-# `test-support` feature resolves online (U21b): the lock gains the optional
-# `gpui-fast*` crates (never built) and wgpu 30.0.1 (Linux only).
+# `test-support` feature resolves online (U21b): the weak
+# `gpui-fast?/test-support` in gpui-kit, gpui-base and gpui-component put the
+# optional `gpui-fast*` 0.1.17 crates in the lock (never built), and
+# gpui-fast-wgpu's `=30.0.1` holds the wgpu that gpui-pre-wgpu builds (Linux
+# only) at 30.0.1. The gpui-fast releases that relax it (0.1.20+) need
+# gpui-pre 0.3.15+, so the pin goes with gpui-kit 0.12+ (U21b2).
 gpui-kit = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

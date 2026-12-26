@@ -413,18 +413,22 @@ fn fill_panics_on_a_field_that_cannot_be_edited() {
     let (f, cx) = form(&mut app);
     cx.fill("fl-name", "mine");
 
-    for (selector, pick) in [
-        ("fl-off", (|f| &f.off) as fn(&Form) -> &Entity<InputState>),
-        ("fl-under", |f| &f.under),
+    // Each its own message (U21d1b): the disabled field is told by its
+    // editor's disabled flag, the covered one by the click that missed it.
+    for (selector, pick, why) in [
+        (
+            "fl-off",
+            (|f| &f.off) as fn(&Form) -> &Entity<InputState>,
+            "the field is disabled",
+        ),
+        (
+            "fl-under",
+            |f| &f.under,
+            "the click didn't focus the field (is something drawn over it?)",
+        ),
     ] {
         let msg = panic_of(|| cx.fill(selector, "x"));
-        assert_eq!(
-            msg,
-            format!(
-                "`{selector}` can't be filled: the click didn't focus the field \
-                 (is it disabled, or under something else?)"
-            )
-        );
+        assert_eq!(msg, format!("`{selector}` can't be filled: {why}"));
         assert_eq!(held(&f, cx, pick), "");
     }
     // Neither took the focus or the text from the field that had it.

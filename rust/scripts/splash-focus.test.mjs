@@ -230,3 +230,27 @@ test("a press on a disabled Save takes the focus off a field, Tab starting from 
     }
   });
 });
+
+// T07b2d6b: a field with the focus when the save lands goes with the
+// editor. The starting point stays where it was, which is before the chips
+// that replace the rows (React removes the editor's nodes, then inserts the
+// chips): Tab goes to the first chip, Shift-Tab to the button before the
+// splash.
+test("a field that goes when the save lands leaves the focus before the chips", async () => {
+  await withSplash(async (s) => {
+    for (const field of ['[data-testid="splash-name-field"]', '[data-testid="splash-input-1"]']) {
+      for (const [step, lands] of [["Tab", "A one"], ["Shift+Tab", "before"]]) {
+        await s.open();
+        await s.page.click(PENCIL);
+        await s.settle();
+        assert.equal(await s.key("Enter"), "body");
+        await s.page.click(field);
+        await s.settle();
+        await s.answer(200, SAVED);
+        assert.equal(await s.page.locator(field).count(), 0);
+        assert.equal(await s.focused(), "body");
+        assert.equal(await s.key(step), lands, `${field} ${step}`);
+      }
+    }
+  });
+});

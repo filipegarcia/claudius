@@ -3,9 +3,11 @@
 //! A gpui-kit `Input` / `Textarea` / `Editor` draws one native editor
 //! element, which gpui-base registers with its test support (the workspace's
 //! test builds turn `test-support` on): its bounds, whether it holds the
-//! focus, and its value where the field exposes one (a password doesn't).
-//! It doesn't say whether the field is disabled or read-only: `fill` learns
-//! that from what the field does (no focus on a click, a value that stays).
+//! focus, whether it is disabled (the editor's AccessKit node carries the
+//! flag, U21d1b), and its value where the field exposes one (a password
+//! doesn't). It doesn't say whether the field is read-only or covered:
+//! `fill` learns that from what the field does (a value that stays, no
+//! focus on a click).
 //! The driver finds the editor by where it is drawn, inside the selector's
 //! element, so a `debug_selector` on the field's frame names the field.
 //!
@@ -46,6 +48,8 @@ pub(crate) struct Field {
     pub bounds: Bounds<Pixels>,
     /// Whether the editor holds the keyboard focus.
     pub focused: bool,
+    /// Whether the field is disabled (its editor's node says so).
+    pub disabled: bool,
     /// The field's value; `None` when it exposes none (a password).
     pub value: Option<String>,
 }
@@ -74,6 +78,7 @@ pub(crate) fn fields_in(cx: &mut VisualTestContext, within: Bounds<Pixels>) -> V
             .map(|e| Field {
                 bounds: e.bounds(),
                 focused: e.focused() == Some(true),
+                disabled: e.disabled() == Some(true),
                 value: e.value().map(str::to_owned),
             })
             .collect()
@@ -115,6 +120,7 @@ pub(crate) fn lookup_label(cx: &mut VisualTestContext, name: Name<'_>, why: &str
                             Field {
                                 bounds: e.bounds(),
                                 focused: e.focused() == Some(true),
+                                disabled: e.disabled() == Some(true),
                                 value: e.value().map(str::to_owned),
                             },
                         ));

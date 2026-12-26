@@ -79,7 +79,12 @@ impl CommandPaletteView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(PLACEHOLDER));
+        // `placeholder:text-[var(--muted)]` (CommandPalette.tsx:329, U43a2).
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(PLACEHOLDER)
+                .placeholder_color(claudius_gpui_theme::placeholder_muted(100.))
+        });
         let sub = cx.subscribe(
             &input,
             |this: &mut Self, input, ev: &InputEvent, cx| match ev {

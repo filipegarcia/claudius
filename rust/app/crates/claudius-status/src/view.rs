@@ -717,7 +717,10 @@ impl StatusLineView {
             return;
         }
         let input = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder("Search models");
+            // `placeholder:text-[var(--muted)]` (ModelPicker.tsx:425, U43a2).
+            let mut s = InputState::new(window, cx)
+                .placeholder("Search models")
+                .placeholder_color(claudius_gpui_theme::placeholder_muted(100.));
             if !self.model_search_query.is_empty() {
                 s.set_value(self.model_search_query.clone(), window, cx);
             }

@@ -26,9 +26,9 @@ use claudius_gpui_theme::{ThemeName, fonts};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::channel::oneshot;
 use gpui::{
-    AppContext as _, Bounds, Context, Entity, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke,
-    Modifiers, ParentElement as _, Pixels, Render, Styled as _, TestAppContext, TestDispatcher,
-    VisualTestContext, Window, div, px, size,
+    AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement, KeyDownEvent,
+    KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Pixels, Render, Styled as _,
+    TestAppContext, TestDispatcher, VisualTestContext, Window, div, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -1183,8 +1183,7 @@ fn a_press_on_a_disabled_button_moves_the_focus_to_where_it_is() {
 }
 
 /// The editor under gpui-kit's `Root` (the app's window), so the Tab key
-/// goes through `Root`'s binding as in the app: a focus outside the frame
-/// strands it (`claudius-a11y/tests/disabled.rs`).
+/// goes through `Root`'s binding as in the app.
 fn open_rooted(
     app: &mut TestAppContext,
     src: Arc<dyn TranscriptSource>,
@@ -1303,5 +1302,103 @@ fn a_focus_on_a_disabled_button_keeps_its_place_for_the_tab_key() {
         keys(cx, "tab");
         assert_eq!(focused(&view, cx).as_deref(), Some(name));
         assert_eq!(handle(cx), *h);
+    }
+}
+
+/// The view between a stop before it and one after it (the page's button
+/// before the splash and its composer after, as in `splash-focus.test.mjs`).
+struct Between {
+    view: Entity<TranscriptView>,
+    before: gpui::FocusHandle,
+    after: gpui::FocusHandle,
+}
+
+impl Render for Between {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let stop = |id: &'static str, h: &gpui::FocusHandle| {
+            div()
+                .id(id)
+                .w(px(40.))
+                .h(px(20.))
+                .track_focus(&h.clone().tab_stop(true))
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .font_family(fonts::SANS)
+            .child(stop("before", &self.before))
+            .child(div().flex_1().flex().child(self.view.clone()))
+            .child(stop("after", &self.after))
+    }
+}
+
+/// T07b2d6b: a field with the focus when a save lands goes with the editor.
+/// Chromium keeps its starting point where the field was, before the chips
+/// React inserts in the rows' place: Tab goes to the first chip, Shift-Tab
+/// to the stop before the splash (`splash-focus.test.mjs`). Before, GPUI's
+/// focus went with the field's dropped handle and the Tab key, under
+/// `Root`, did nothing.
+#[test]
+fn a_field_that_goes_when_the_save_lands_leaves_the_focus_before_the_chips() {
+    for (field, name) in [("splash-name-field", "name"), ("splash-input-1", "input-1")] {
+        for back in [false, true] {
+            let app = app();
+            let src = Source::with_get(CUSTOMIZED);
+            let (handle, between) = app
+                .update(|cx| {
+                    gpui_kit::open_window(gpui::WindowOptions::default(), cx, |_, cx| {
+                        let view = cx.new(|cx| {
+                            let mut v =
+                                TranscriptView::new(src.clone(), "tab", ThemeName::Dark, cx);
+                            v.set_now(NOW, cx);
+                            v
+                        });
+                        cx.new(|cx| Between {
+                            view,
+                            before: cx.focus_handle(),
+                            after: cx.focus_handle(),
+                        })
+                    })
+                })
+                .unwrap();
+            let mut cx = VisualTestContext::from_window(handle, &app);
+            let cx = &mut cx;
+            cx.simulate_resize(size(px(900.), px(700.)));
+            settle(cx);
+            let (view, before) = cx.update(|_, cx| {
+                (
+                    between.read(cx).view.clone(),
+                    between.read(cx).before.clone(),
+                )
+            });
+            click(cx, "splash-edit");
+            assert_eq!(focused(&view, cx).as_deref(), Some("save"));
+            press(cx, "enter");
+            assert!(cx.update(|_, cx| view.read(cx).splash_saving()));
+            click(cx, field);
+            assert_eq!(focused(&view, cx).as_deref(), Some(name));
+            src.answer(ok(
+                r#"{"examples":["Mine"],"customized":true,"displayName":{"override":null,"fallback":"Ada"}}"#,
+            ));
+            settle(cx);
+            assert!(draft(&view, cx).is_none());
+            cx.simulate_keystrokes(if back { "shift-tab" } else { "tab" });
+            settle(cx);
+            let got = cx.update(|window, cx| window.focused(cx));
+            let want = if back {
+                Some(before)
+            } else {
+                // The first chip's own handle: a middle press gives it the
+                // focus without pressing it.
+                let at = bounds(cx, "splash-example-0").center();
+                cx.simulate_mouse_down(at, gpui::MouseButton::Middle, Modifiers::none());
+                cx.simulate_mouse_up(at, gpui::MouseButton::Middle, Modifiers::none());
+                settle(cx);
+                cx.update(|window, cx| window.focused(cx))
+            };
+            assert!(want.is_some());
+            assert_eq!(got, want, "{field}: back {back}");
+        }
     }
 }

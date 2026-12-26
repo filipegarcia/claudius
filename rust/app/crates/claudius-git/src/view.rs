@@ -1610,7 +1610,12 @@ impl GitScreen {
         }
         self.focus = Some(cx.focus_handle());
         let message = cx.new(|cx| TextareaState::new(window, cx).rows(3));
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search branches…"));
+        // `placeholder:text-[var(--muted)]` (BranchSwitcher.tsx:477, U43a2).
+        let filter = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Search branches…")
+                .placeholder_color(claudius_gpui_theme::placeholder_muted(100.))
+        });
         self._subscriptions = vec![
             cx.subscribe(
                 &message,
@@ -4237,8 +4242,12 @@ impl GitScreen {
         if self.console_input.is_some() {
             return;
         }
-        let input =
-            cx.new(|cx| InputState::new(window, cx).placeholder(git_console::PROMPT_PLACEHOLDER));
+        // `placeholder:text-[var(--muted)]/60` (GitConsole.tsx:438, U43a2).
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(git_console::PROMPT_PLACEHOLDER)
+                .placeholder_color(claudius_gpui_theme::placeholder_muted(60.))
+        });
         let sub = cx.subscribe(
             &input,
             |this: &mut Self, input, ev: &InputEvent, cx| match ev {

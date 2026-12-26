@@ -481,6 +481,13 @@ pub struct SurfaceBanners {
     feedback_attach_transcript: bool,
     feedback_result: Option<FeedbackResult>,
     feedback_timer: Option<Task<()>>,
+    /// The thumbs-down `<button>`'s focus handle, which the thanks and fail
+    /// rows' Dismiss take over (T07b2d6b): React reconciles the result row's
+    /// children against the prompt row's by position, and both have a
+    /// `<button>` 4th (FeedbackBanner.tsx:146-160, :204-211, :233). So a
+    /// Send or comment that goes under the focus leaves Chromium's starting
+    /// point after the result's Dismiss (`rust/scripts/removed-focus.test.mjs`).
+    feedback_down: Option<FocusHandle>,
     // TokenExpiringPanel mount timestamp snapshot
     token_expiring_mounted_at: Option<f64>,
 }
@@ -625,6 +632,9 @@ pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &m
     if this.surface_banners.recap_focus.is_none() {
         this.surface_banners.recap_focus = Some(RecapFocus::new(cx));
     }
+    if this.surface_banners.feedback_down.is_none() {
+        this.surface_banners.feedback_down = Some(cx.focus_handle());
+    }
     // 1. Focus composer after a committed Enter rename (deferred one frame).
     if this.surface_banners.recap_pending_focus_composer {
         this.surface_banners.recap_pending_focus_composer = false;
@@ -729,8 +739,12 @@ pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &m
         )
         && this.surface_banners.feedback_input.is_none()
     {
-        let input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Optional: tell us more\u{2026}"));
+        // `placeholder:text-[var(--muted)]` (FeedbackBanner.tsx:269, U43a2).
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Optional: tell us more\u{2026}")
+                .placeholder_color(claudius_gpui_theme::placeholder_muted(100.))
+        });
         let sub = cx.subscribe_in(
             &input,
             window,
@@ -1838,6 +1852,14 @@ pub(crate) fn feedback_banner_el(
     let c = Colors::of(this.theme);
     let wide = this.surface_banners.width >= px(SM_BREAKPOINT_PX);
     let phase = this.surface_banners.feedback_phase;
+    // The thumbs-down's `<button>`, the result rows' Dismiss: a Tab stop
+    // while enabled.
+    let down = |stop: bool| {
+        this.surface_banners
+            .feedback_down
+            .as_ref()
+            .map(|h| h.clone().tab_stop(stop))
+    };
 
     match phase {
         FeedbackPhase::Ok => Some(
@@ -1884,6 +1906,7 @@ pub(crate) fn feedback_banner_el(
                         .cursor_pointer()
                         .child(icon(IconName::X, 14., c.muted))
                         .on_click(cx.listener(|this, _, _, cx| this.close_feedback_banner(cx)))
+                        .when_some(down(true), |d, h| d.track_focus(&h))
                         .a11y(),
                 )
                 .a11y_live(Live::Polite)
@@ -2011,6 +2034,7 @@ pub(crate) fn feedback_banner_el(
                         .cursor_pointer()
                         .child(icon(IconName::X, 14., c.muted))
                         .on_click(cx.listener(|this, _, _, cx| this.close_feedback_banner(cx)))
+                        .when_some(down(true), |d, h| d.track_focus(&h))
                         .a11y(),
                 )
                 .a11y_live(Live::Polite)
@@ -2139,7 +2163,8 @@ pub(crate) fn feedback_banner_el(
                             cx.listener(|this, _, _, cx| {
                                 this.toggle_feedback_rating(FeedbackRating::Down, cx);
                             }),
-                        ),
+                        )
+                        .when_some(down(!submitting), |d, h| d.track_focus(&h)),
                 );
 
             if let Some(input) = &this.surface_banners.feedback_input {

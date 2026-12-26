@@ -107,6 +107,7 @@ impl PermissionView {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .rows(2)
+                .padding(feedback::padding())
                 .placeholder("Why are you denying this? (sent back to Claude as the deny message)")
         });
         let sub = cx.subscribe(&input, |this: &mut Self, input, e: &InputEvent, cx| {

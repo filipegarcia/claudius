@@ -141,8 +141,11 @@ impl ReleaseNotesScreen {
         }
         if self.search.is_none() {
             let input = cx.new(|cx| {
+                // `placeholder:text-[var(--muted)]` (release-notes/page.tsx:94,
+                // U43a2).
                 InputState::new(window, cx)
                     .placeholder("Search releases by version or change\u{2026}")
+                    .placeholder_color(claudius_gpui_theme::placeholder_muted(100.))
             });
             let sub = cx.subscribe(&input, |this: &mut Self, input, ev: &InputEvent, cx| {
                 if let InputEvent::Change = ev {

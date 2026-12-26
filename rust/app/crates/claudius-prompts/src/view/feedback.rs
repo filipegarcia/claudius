@@ -20,14 +20,20 @@
 //! box. Natively the box was gpui-component's default Medium input (10 /
 //! 8 px of padding, 14 px text on 20 px lines, the input theme's colours
 //! and focus ring) and the label had no tracking.
+//!
+//! U21c2t: scrolled, Chromium's text runs through the box's padding to the
+//! border, and it wraps 18 px inside the box (the border and the padding;
+//! macOS's overlay scrollbar takes no width). The input pads its text
+//! itself (gpui-base's caller padding), so it fills the box inside the
+//! border: it clipped its text, and drew its scrollbar, 6 px inside the
+//! box when the box padded part of the 8, and wrapped 10 px short.
 
 use claudius_a11y::tab_leaves;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use gpui_kit::component::input::{Textarea, TextareaState};
-use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::{
-    App, Div, Entity, Focusable as _, Hsla, InteractiveElement as _, MouseButton,
-    ParentElement as _, SharedString, Styled as _, Window, div, px, relative,
+    App, Div, Edges, Entity, Focusable as _, Hsla, InteractiveElement as _, MouseButton,
+    ParentElement as _, Pixels, SharedString, Styled as _, Window, div, px, relative,
 };
 
 use super::style::{Colors, PAGE_LEADING, a, h};
@@ -58,19 +64,14 @@ pub const RADIUS: f32 = 6.;
 /// Where the text starts, from the box's outer edges: the border and `p-2`.
 pub const INSET: f32 = BORDER + PADDING;
 
-/// gpui-component's input pads a textarea's rows by its size, inside its
-/// scroll box (`Size::input_px` / `input_py`), and no size pads 8 px all
-/// round: the small one pads 8 at the sides and 2 above and below, and the
-/// box the other 6.
-const SIZE: Size = Size::Small;
-
-/// The box's own padding: what [`PADDING`] leaves past the input's (0 px
-/// left and right, 6 px above and below).
-pub fn box_padding() -> (f32, f32) {
-    (
-        PADDING - f32::from(SIZE.input_px()),
-        PADDING - f32::from(SIZE.input_py()),
-    )
+/// The input's padding, the box's `p-2`: the input pads its own text (a
+/// caller padding, U21c2t), so its text scrolls through the padding to the
+/// border, its scrollbar runs down the border's inside, and it wraps at the
+/// box less the border and padding, as the textarea. (gpui-component pads
+/// by its size, and no size pads 8 px all round.) Set on the state:
+/// `TextareaState::padding`.
+pub fn padding() -> Edges<Pixels> {
+    Edges::all(px(PADDING))
 }
 
 /// The box's border: `border-[var(--border)]`, and
@@ -108,10 +109,11 @@ pub fn label(text: &str, selector: &'static str, c: &Colors) -> Div {
 /// The box `selector` names around `input`, in its line box (padded
 /// [`LINE_DESCENT`] below: a margin would collapse through a parent's
 /// bottom). The input draws no frame of its own (`appearance(false)`: no
-/// border, ring or background): the box paints them, and its padding plus
-/// the input's own make [`PADDING`]. Its type is set on the textarea: the
-/// input's frame takes only its own style. A press on the box's own
-/// padding focuses the input, as one on a textarea's padding does.
+/// border, ring or background): the box paints them, and the input fills
+/// it inside the border, padding its text [`PADDING`] itself
+/// ([`padding`], set on `input`). Its type is set on the textarea: the
+/// input's frame takes only its own style. A press on the box's border
+/// focuses the input too.
 pub fn textarea(
     input: &Entity<TextareaState>,
     selector: &'static str,
@@ -121,7 +123,6 @@ pub fn textarea(
 ) -> Div {
     let handle = input.focus_handle(cx);
     let focused = handle.is_focused(window);
-    let (pad_x, pad_y) = box_padding();
     div().pb(px(LINE_DESCENT)).child(
         tab_leaves(div())
             .debug_selector(move || selector.into())
@@ -133,12 +134,9 @@ pub fn textarea(
             .border_color(border(c, focused))
             .rounded(px(RADIUS))
             .bg(h(c.panel_2))
-            .px(px(pad_x))
-            .py(px(pad_y))
             .child(
                 Textarea::new(input)
                     .appearance(false)
-                    .with_size(SIZE)
                     .text_size(px(TEXT))
                     .line_height(px(LEADING))
                     .text_color(h(c.foreground))

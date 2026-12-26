@@ -170,6 +170,9 @@ debug = false
 gpui-pre = { path = "vendor/gpui-pre-0.3.12" }
 # A run's triple-click unit set by its caller (U36c2y1, vendor/README.md).
 gpui-base = { path = "vendor/gpui-base-0.10.0" }
+# A code block's syntect highlighting resumes from its first changed line
+# (U05u, vendor/README.md).
+gpui-component = { path = "vendor/gpui-component-0.10.0" }
 # Lists after an item that ends in an unclosed fence parse (and no longer
 # panic), upstream PR wooorm/markdown-rs#267 (I45a), and a table after a row
 # ending in `|` and a lazy line is a table, issue #298 (U22f2e;

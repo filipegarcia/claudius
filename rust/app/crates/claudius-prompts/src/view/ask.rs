@@ -65,6 +65,12 @@ pub struct AskView {
     option_handles: Vec<FocusHandle>,
     /// Tab-stop focus handle for the "Other" row button.
     other_button: FocusHandle,
+    /// Next's and Submit's focus handle (T07b2d6b): React keeps the one
+    /// `<button>` for both (`{!isLast ? <button>Next</button> :
+    /// <button>Submit</button>}`, AskUserQuestionPrompt.tsx:817-836), so a
+    /// focus on Next stays on Submit when the last question comes, and on
+    /// Next when Back leaves it.
+    primary: FocusHandle,
     /// CC 2.1.337 — inline Escape from Other leaves the field for the Other row;
     /// the next activation of Other resumes the field instead of toggling it off.
     resume_other: bool,
@@ -129,6 +135,7 @@ impl AskView {
             focused_gen: 0,
             option_handles,
             other_button: cx.focus_handle().tab_stop(true),
+            primary: cx.focus_handle(),
             resume_other: false,
             pointer_row: None,
             backdrop_press: false,
@@ -1138,6 +1145,9 @@ impl AskView {
                 )),
             );
         }
+        // One handle for Next and Submit (React's one `<button>`), a Tab
+        // stop while enabled (`pressable_or_disabled`'s rule).
+        let primary = |enabled: bool| self.primary.clone().tab_stop(enabled);
         right = if !self.form.is_last() {
             right.child(
                 button("ask-next", "Next", Look::Primary, true, !ready, &c)
@@ -1147,14 +1157,17 @@ impl AskView {
                             this.form.next();
                             cx.notify();
                         }))
-                    }),
+                    })
+                    .track_focus(&primary(ready)),
             )
         } else {
             let all = self.form.all_ready();
             right.child(
-                button("ask-submit", "Submit", Look::Primary, true, !all, &c).when(all, |b| {
-                    b.on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
-                }),
+                button("ask-submit", "Submit", Look::Primary, true, !all, &c)
+                    .when(all, |b| {
+                        b.on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
+                    })
+                    .track_focus(&primary(all)),
             )
         };
         div()

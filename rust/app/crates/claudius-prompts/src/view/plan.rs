@@ -6,10 +6,9 @@ use claudius_context_menu::MenuKeys as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::{TextView, TextViewState, TextViewStyle};
-use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, DragMoveEvent, Entity, EventEmitter, FocusHandle, Font,
+    App, AppContext as _, Context, DragMoveEvent, Edges, Entity, EventEmitter, FocusHandle, Font,
     FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, ParentElement as _, Render, Role, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, TextLayout, TextRun,
@@ -103,19 +102,6 @@ impl PlanView {
     /// (PlanOverlay.tsx:91), 12 px at 1.625, 19.5 px lines.
     pub const EDITOR_TEXT: f32 = 12.;
     pub const EDITOR_LEADING: f32 = 1.625;
-    /// gpui-component's input pads its rows by its size (`Size::input_px`
-    /// / `input_py`, inside its scroll box), and no size pads 16 px: the
-    /// largest (12 / 10 px) is the textarea's, the box the rest.
-    const EDITOR_SIZE: Size = Size::Large;
-
-    /// The editor box's own padding: what [`Self::EDITOR_INSET`] leaves
-    /// past the input's (4 px left and right, 6 px above and below).
-    pub fn editor_box_padding() -> (f32, f32) {
-        (
-            Self::EDITOR_INSET - f32::from(Self::EDITOR_SIZE.input_px()),
-            Self::EDITOR_INSET - f32::from(Self::EDITOR_SIZE.input_py()),
-        )
-    }
 
     /// The editor's background (PlanOverlay.tsx:91): `bg-[var(--panel)]`,
     /// `focus:bg-[var(--panel-2)]` while the textarea has the focus.
@@ -313,6 +299,7 @@ impl PlanView {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .rows(2)
+                .padding(feedback::padding())
                 .placeholder(
                     "e.g. Keep the old API as a deprecated alias \u{2014} sent to Claude, which keeps planning",
                 )
@@ -393,7 +380,22 @@ impl PlanView {
                 e.clone()
             }
             None => {
-                let e = cx.new(|cx| TextareaState::new(window, cx).rows(24).default_value(draft));
+                // The textarea's padding is the input's own (gpui-base's
+                // caller padding, U21c2t): its text scrolls through it to
+                // the box's edges, its scrollbar runs down the box's right
+                // edge, and it wraps at the box less the padding (no size
+                // of gpui-component's pads 16 px, and the frame's padding
+                // sat outside the input's clip). The TS textarea sets no
+                // `rows`: its default two are under 55vh in any window (24
+                // made the input's text area taller than the box, 480 px
+                // in 408 at 800 px, so a long plan's end never scrolled
+                // into view).
+                let e = cx.new(|cx| {
+                    TextareaState::new(window, cx)
+                        .rows(2)
+                        .padding(Edges::all(px(Self::EDITOR_INSET)))
+                        .default_value(draft)
+                });
                 let sub = cx.subscribe_in(
                     &e,
                     window,
@@ -593,17 +595,26 @@ impl Render for PlanView {
             // `bg-[var(--panel)] focus:bg-[var(--panel-2)]`, its text 16 px
             // in, `font-mono text-xs leading-relaxed`. So the input draws
             // no frame of its own (`appearance(false)`: no border, ring or
-            // background), the box paints the colours, and the box's
-            // padding plus the input's own make the 16 px.
+            // background), the box paints the colours, and the input fills
+            // the box, padding its text the 16 px itself (made in `edit`).
             (Some(editor), true) => {
                 let focused = self.editor_focused(window, cx);
-                let (pad_x, pad_y) = Self::editor_box_padding();
+                let mut textarea = Textarea::new(editor)
+                    .appearance(false)
+                    // On the textarea: the input sets its own size and
+                    // line height, and only its own style overrides them.
+                    .font_family(fonts::MONO)
+                    .text_size(px(Self::EDITOR_TEXT))
+                    .line_height(relative(Self::EDITOR_LEADING))
+                    .h_full();
+                // 19.5 px rows: GPUI rounds a line height to a whole pixel
+                // (20) unless the style keeps it fractional (U21p11i), and
+                // the input lays out, paints and hit-tests its rows by it.
+                textarea.text_style().fractional_line_height = Some(true);
                 tab_leaves(div())
                     .debug_selector(|| "plan-overlay-editor".into())
                     .relative()
                     .h(px(Self::editor_height(self.editor_height, f32::from(vh))))
-                    .px(px(pad_x))
-                    .py(px(pad_y))
                     .font_family(fonts::MONO)
                     // The background, clipped as the panel clips it where a
                     // short window's body scrolls the box under the panel's
@@ -612,19 +623,7 @@ impl Render for PlanView {
                         Self::editor_background(&c, focused),
                         PANEL_RADIUS,
                     ))
-                    .child(
-                        Textarea::new(editor)
-                            .appearance(false)
-                            .with_size(Self::EDITOR_SIZE)
-                            // On the textarea: the input sets its own size
-                            // and line height, and only its own style
-                            // overrides them. GPUI rounds an input's line
-                            // to a whole pixel: 19.5 px is drawn 20.
-                            .font_family(fonts::MONO)
-                            .text_size(px(Self::EDITOR_TEXT))
-                            .line_height(relative(Self::EDITOR_LEADING))
-                            .h_full(),
-                    )
+                    .child(textarea)
                     .child(resize::resizer("plan-overlay-editor-resize").on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, e: &MouseDownEvent, window, _| {

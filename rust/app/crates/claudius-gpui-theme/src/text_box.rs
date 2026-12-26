@@ -157,14 +157,16 @@ impl TextBox {
     /// (`opacity`, T07b2d6h), its text `fg`. Disabled, the `Input` takes its
     /// own flag: no typing, no paste, no Enter, no mouse press (it sets the
     /// state's flag from it on every draw, so `InputState::set_disabled`
-    /// alone doesn't hold). It stays a Tab stop (T07b2d6f), and its editor's
-    /// AccessKit node isn't marked disabled. The box dims as a whole: its
-    /// fill and border at `opacity`, and its text, which the `Input` already
-    /// draws at half its alpha, made up to `opacity`. (GPUI has no group
-    /// opacity: each part is drawn at `opacity` over what is under it, as a
-    /// dimmed `div().opacity(..)` button's are. The placeholder stays the
-    /// `Input`'s muted colour at half, U43a2; a prefix the `Input` draws is
-    /// halved by gpui-component, so a page draws its icon outside the box.)
+    /// alone doesn't hold), leaves the Tab order (T07b2d6f) and marks its
+    /// editor's AccessKit node disabled (U21d1b). The box dims as a whole:
+    /// its fill and border at `opacity`, and its text, which the `Input`
+    /// already draws at half its alpha, made up to `opacity`. (GPUI has no
+    /// group opacity: each part is drawn at `opacity` over what is under it,
+    /// as a dimmed `div().opacity(..)` button's are. The placeholder,
+    /// [`crate::PLACEHOLDER`]'s half of the text colour, dims with the text,
+    /// to `opacity` of preflight's, as Chromium's (U43a2); a prefix the
+    /// `Input` draws is halved by gpui-component, so a page draws its icon
+    /// outside the box.)
     pub fn framed_or_disabled(
         self,
         input: Input,

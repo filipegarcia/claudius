@@ -1054,6 +1054,72 @@ fn submitting_feedback_takes_the_banners_buttons_out_of_the_tab_order() {
     assert!(bounds(cx, "feedback-banner").is_some());
 }
 
+/// T07b2d6b: the result row replaces the prompt row under the focus.
+/// React keeps the prompt row's 4th child, the thumbs-down `<button>`, as
+/// the thanks and fail rows' Dismiss, and drops Send and the comment; so a
+/// focus on Send (disabled while it sends) or in the comment (Enter) leaves
+/// Chromium's starting point after Dismiss: Tab goes past the banner,
+/// Shift-Tab to Dismiss (`rust/scripts/removed-focus.test.mjs`, the real
+/// FeedbackBanner). Natively Dismiss takes the thumbs-down's handle, and
+/// the window keeps the place of the control that went through the shell's
+/// focus-lost fallback (its root takes the focus).
+#[test]
+fn a_result_row_leaves_the_focus_after_its_dismiss() {
+    let ok = FeedbackResult {
+        ok: true,
+        stored: true,
+        forwarded: true,
+        reason: None,
+    };
+    let fail = FeedbackResult {
+        ok: false,
+        stored: true,
+        forwarded: false,
+        reason: None,
+    };
+    for (comment, result) in [(false, &ok), (true, &ok), (false, &fail)] {
+        for back in [false, true] {
+            let mut app = app();
+            let (shell, cx, tr) = open(&mut app);
+            shell.update(cx, |s, _| s.set_surface_banner_clock(1_700_000_000_000.0));
+            tr.edit(|s| s.feedback_survey = Some(obj(json!({"id": "s1"}))));
+            settle(cx);
+            let down = press_focus(cx, "feedback-thumbs-down").expect("focusable");
+            click(cx, "feedback-thumbs-up");
+            if comment {
+                cx.type_in("feedback-comment-input", "x");
+                cx.press("enter");
+            } else {
+                click(cx, "feedback-send");
+            }
+            settle(cx);
+            assert_eq!(tr.acts().len(), 1, "sent");
+            shell.update(cx, |s, cx| s.resolve_feedback_result(result.clone(), cx));
+            settle(cx);
+            let row = if result.ok {
+                "feedback-banner"
+            } else {
+                "feedback-banner-fail"
+            };
+            assert!(bounds(cx, row).is_some() && bounds(cx, "feedback-send").is_none());
+            cx.update(|window, cx| {
+                if back {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
+                }
+            });
+            settle(cx);
+            let got = cx.update(|window, cx| window.focused(cx));
+            let what = format!("comment {comment}, ok {}, back {back}", result.ok);
+            let dismiss = press_focus(cx, "feedback-dismiss");
+            assert_eq!(dismiss, Some(down.clone()), "Dismiss is the thumbs-down's");
+            let want = if back { dismiss } else { tab_from(cx, &down) };
+            assert_eq!(got, want, "{what}");
+        }
+    }
+}
+
 /// FeedbackBanner.tsx:266: the comment is `<input disabled={phase ===
 /// "submitting"}>` (T07b2d6c), so while the feedback is on its way the
 /// comment, focused when Enter sent it, takes no more text.
@@ -1081,6 +1147,56 @@ fn submitting_feedback_disables_the_comment() {
         "the disabled comment takes no text"
     );
     assert_eq!(tr.acts().len(), 1);
+}
+
+/// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
+fn back_tab_from(
+    cx: &mut VisualTestContext,
+    from: &gpui::FocusHandle,
+) -> Option<gpui::FocusHandle> {
+    cx.update(|window, cx| {
+        window.focus(from, cx);
+        window.focus_prev(cx);
+    });
+    settle(cx);
+    cx.update(|window, cx| window.focused(cx))
+}
+
+/// The disabled comment (FeedbackBanner.tsx:266, `<input disabled>`) is out
+/// of the Tab order too (T07b2d6f): once Enter sends the feedback, Tab from
+/// the comment (where the focus stays) passes the banner's disabled
+/// buttons by, and Shift-Tab back passes the comment and the thumbs by.
+#[test]
+fn submitting_feedback_takes_the_comment_out_of_the_tab_order() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    shell.update(cx, |s, _| s.set_surface_banner_clock(1_700_000_000_000.0));
+    tr.edit(|s| s.feedback_survey = Some(obj(json!({"id": "s1"}))));
+    settle(cx);
+    let down = press_focus(cx, "feedback-thumbs-down").expect("the thumb is focusable");
+    let attach = press_focus(cx, "feedback-attach-transcript").expect("the checkbox is focusable");
+    cx.type_in("feedback-comment-input", "Good");
+    let comment = cx
+        .update(|window, cx| window.focused(cx))
+        .expect("the comment has the focus");
+    // The thumbs, the comment, the transcript toggle (FeedbackBanner.tsx:231-275).
+    assert_eq!(tab_from(cx, &down), Some(comment.clone()));
+    assert_eq!(tab_from(cx, &comment), Some(attach.clone()));
+    assert_eq!(back_tab_from(cx, &attach), Some(comment.clone()));
+
+    cx.update(|window, cx| window.focus(&comment, cx));
+    cx.press("enter");
+    settle(cx);
+    assert_eq!(tr.acts().len(), 1);
+    let after = tab_from(cx, &comment).expect("a stop past the banner");
+    assert_ne!(after, attach, "Tab passes the disabled toggle by");
+    let before = back_tab_from(cx, &after).expect("a stop before the banner");
+    assert!(
+        before != comment && before != down,
+        "Shift-Tab passes the comment and the thumbs by"
+    );
+    assert_eq!(back_tab_from(cx, &comment), Some(before.clone()));
+    assert_eq!(tab_from(cx, &before), Some(after));
 }
 
 /// cc-parity-2.1.309-feedback-refusal's `submitThumbsUp` (:98-103) over

@@ -1169,8 +1169,11 @@ fn field(
     cx: &mut Context<TranscriptView>,
 ) -> Field {
     let input = cx.new(|cx| {
+        // `placeholder:text-[var(--muted)]`, the name's and each
+        // suggestion's (SplashScreen.tsx:150, :289, U43a2).
         InputState::new(window, cx)
             .placeholder(placeholder.clone())
+            .placeholder_color(claudius_gpui_theme::placeholder_muted(100.))
             .default_value(text)
     });
     let sub = cx.subscribe_in(

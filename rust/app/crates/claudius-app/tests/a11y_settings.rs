@@ -1819,7 +1819,8 @@ impl Ui {
         self.settle();
     }
 
-    /// Focuses `input` (a disabled box stays a Tab stop, T07b2d6f).
+    /// Focuses `input`, as code does (a disabled box takes it too, as one
+    /// keeps a focus it had when it went disabled; T07b2d6f).
     fn focus_input(&mut self, input: &Entity<gpui_kit::component::input::InputState>) {
         self.cx
             .update(|window, cx| input.update(cx, |s, cx| s.focus(window, cx)));
@@ -1828,6 +1829,36 @@ impl Ui {
 
     fn value_of(&mut self, input: &Entity<gpui_kit::component::input::InputState>) -> String {
         self.cx.read(|cx| input.read(cx).value().to_string())
+    }
+
+    /// The refresh interval's editor's disabled flag, as test support
+    /// reads it off its AccessKit node.
+    fn refresh_editor_disabled(&mut self) -> Option<bool> {
+        use gpui_kit::test::TestQueryExt as _;
+        self.cx.update(|window, _| {
+            let editors: Vec<_> = window
+                .elements()
+                .into_iter()
+                .filter(|e| {
+                    e.path()
+                        .last()
+                        .is_some_and(|id| id.to_string() == "input-state")
+                        && e.label() == Some("Refresh interval (s)")
+                })
+                .collect();
+            assert_eq!(editors.len(), 1, "one refresh interval editor");
+            editors[0].disabled()
+        })
+    }
+
+    /// Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_next(cx);
+        });
+        self.settle();
+        self.focused()
     }
 
     fn input_disabled(&mut self, input: &Entity<gpui_kit::component::input::InputState>) -> bool {
@@ -1842,11 +1873,10 @@ impl Ui {
 
 /// T07b2d6h: "Refresh interval (s)" is `disabled={!(draft.statusLine as
 /// StatusLineConfig | undefined)?.command}` (page.tsx:670). With a status
-/// line but no command its box is disabled: a click doesn't focus it, and
-/// focused anyway (it stays a Tab stop, T07b2d6f) it takes no typing, and
-/// Enter writes nothing, even over text code put there. A command enables
-/// it; Enter then writes the interval. (The editor's AccessKit node isn't
-/// marked disabled: gpui-base's, a follow-up.)
+/// line but no command its box is disabled: a click doesn't focus it, nor
+/// does Tab (T07b2d6f), its editor reads as disabled (U21d1b), and focused
+/// anyway it takes no typing, and Enter writes nothing, even over text code
+/// put there. A command enables it; Enter then writes the interval.
 #[test]
 fn the_refresh_interval_is_disabled_without_a_command() {
     let mut app = app();
@@ -1862,6 +1892,14 @@ fn the_refresh_interval_is_disabled_without_a_command() {
         })
     };
     assert!(!focused(&mut ui), "a click doesn't focus it");
+    // Its editor reads as disabled (U21d1b), and it is no Tab stop
+    // (T07b2d6f): Shift-Tab back from the stop after it passes it by.
+    assert_eq!(ui.refresh_editor_disabled(), Some(true));
+    let handle = ui
+        .cx
+        .update(|_, cx| gpui::Focusable::focus_handle(refresh.read(cx), cx));
+    let after = ui.tab_from(&handle).expect("a stop after it");
+    assert_ne!(ui.back_tab_from(&after), Some(handle.clone()));
     ui.focus_input(&refresh);
     ui.cx.simulate_input("30");
     ui.settle();
@@ -1879,6 +1917,8 @@ fn the_refresh_interval_is_disabled_without_a_command() {
     ui.focus_input(&command);
     ui.keys("enter");
     assert!(!ui.input_disabled(&refresh), "a command: enabled");
+    assert_eq!(ui.refresh_editor_disabled(), None);
+    assert_eq!(ui.back_tab_from(&after), Some(handle), "a Tab stop again");
     ui.focus_input(&refresh);
     ui.keys("enter");
     assert_eq!(

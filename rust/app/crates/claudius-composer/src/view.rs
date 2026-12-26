@@ -509,10 +509,13 @@ impl ComposerView {
     ) -> Self {
         let placeholder = rules::placeholder(false, false);
         let editor = cx.new(|cx| {
+            // `placeholder:text-[var(--muted)]/70` (PromptInput.tsx:2686,
+            // U43a2).
             TextareaState::new(window, cx)
                 .auto_grow(1, MAX_ROWS)
                 .submit_on_enter(true)
                 .placeholder(placeholder)
+                .placeholder_color(claudius_gpui_theme::placeholder_muted(70.))
         });
         let sudo = cx.new(|cx| {
             InputState::new(window, cx)

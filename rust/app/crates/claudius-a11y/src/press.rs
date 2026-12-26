@@ -50,18 +50,16 @@
 //! **Its place while disabled.** Chromium blurs a focused button that goes
 //! disabled (and one a mouse press lands on) but keeps its sequential focus
 //! navigation starting point on it: Tab goes on after it, Shift-Tab before
-//! it. A GPUI focus on a handle no frame paints has no place: `focus_next`
-//! starts from the window's first stop, and under gpui-kit's `Root` the Tab
-//! key does nothing at all, the keys no longer reaching `Root`'s binding
-//! (`tests/disabled.rs`). So a disabled control keeps its focus handle as
-//! no Tab stop (GPUI orders such a handle without stopping on it,
-//! gpui-pre `tab_stop.rs`): the keyboard passes it by, a focus it held (or
-//! a mouse press gives it) stays in its place, and Tab and Shift-Tab go on
-//! from there, with no ring and nothing to click. Assistive technology
-//! isn't told it is focusable ([`crate::extra::Extra::focus_hidden`]). One
-//! difference stays: once enabled again a control that kept the focus has
-//! it (and the ring, after a key), where Chromium's focus stayed on the
-//! body.
+//! it. So a disabled control keeps its focus handle as no Tab stop (GPUI
+//! orders such a handle without stopping on it, gpui-pre `tab_stop.rs`):
+//! the keyboard passes it by, a focus it held (or a mouse press gives it)
+//! stays in its place, and Tab and Shift-Tab go on from there, with no ring
+//! and nothing to click. Assistive technology isn't told it is focusable
+//! ([`crate::extra::Extra::focus_hidden`]). One difference stays: once
+//! enabled again a control that kept the focus has it (and the ring, after
+//! a key), where Chromium's focus stayed on the body. (A control that goes
+//! away under the focus leaves its place behind too: the vendored GPUI
+//! window keeps it, T07b2d6b, `tests/disabled.rs`.)
 
 use claudius_gpui_theme::{ThemeName, hsla};
 use claudius_theme::{Rgba, Theme as Tokens};

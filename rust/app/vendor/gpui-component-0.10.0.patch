@@ -1,0 +1,429 @@
+--- a/src/highlighter/mod.rs
++++ b/src/highlighter/mod.rs
+@@ -16,8 +16,12 @@
+ // The lighter highlighter, used when tree-sitter is not enabled.
+ #[cfg(all(feature = "syntect", not(feature = "tree-sitter")))]
+ mod syntect_backend;
++// Claudius U05u: `highlight_code` is public, with test hooks for its kept
++// parses.
+ #[cfg(all(feature = "syntect", not(feature = "tree-sitter")))]
+-pub(crate) use syntect_backend::{highlight_code, input_highlighter_factory};
++pub(crate) use syntect_backend::input_highlighter_factory;
++#[cfg(all(feature = "syntect", not(feature = "tree-sitter")))]
++pub use syntect_backend::{code_block_testing, highlight_code};
+ 
+ #[cfg(not(any(feature = "tree-sitter", feature = "syntect")))]
+ pub(crate) fn input_highlighter_factory() -> gpui_base::input::InputHighlighterFactory {
+--- a/src/highlighter/syntect_backend.rs
++++ b/src/highlighter/syntect_backend.rs
+@@ -47,7 +47,16 @@
+ 
+ /// Styles for one code block of a text view, or nothing for a language
+ /// syntect does not know.
+-pub(crate) fn highlight_code(
++///
++/// Claudius U05u: a text view highlights a block again whenever its code
++/// changes, which for a fence still streaming in is every delta, and parsing
++/// the whole block each time made syntect most of the frame. Syntect parses
++/// line by line from a state that depends only on the lines before, so each
++/// thread keeps the last few blocks' parser states at line starts
++/// ([`CodeBlockParses`]), and a block that begins with the same lines as one
++/// of them is parsed only from the first line that changed. The styles are
++/// the same as parsing the whole block.
++pub fn highlight_code(
+     language: &str,
+     code: &str,
+     resolver: &dyn HighlightStyleResolver,
+@@ -55,9 +64,253 @@
+     let Some(syntax) = find_syntax(language) else {
+         return Vec::new();
+     };
+-    resolve_styles(&parse(syntax, code), &(0..code.len()), resolver)
++    CODE_BLOCKS.with(|parses| match parses.try_borrow_mut() {
++        Ok(mut parses) => {
++            resolve_styles(parses.highlights(syntax, code), &(0..code.len()), resolver)
++        }
++        // Only if the resolver highlights a code block itself.
++        Err(_) => resolve_styles(&parse(syntax, code), &(0..code.len()), resolver),
++    })
+ }
+ 
++thread_local! {
++    /// Claudius U05u: this thread's kept code block parses.
++    static CODE_BLOCKS: RefCell<CodeBlockParses> = RefCell::default();
++}
++
++/// Claudius U05u: how many code blocks each thread keeps parsed. A streaming
++/// fence is highlighted on every delta; any other block only when a text view
++/// builds a new one for it, so a few cover the fence and its neighbours.
++const CODE_BLOCKS_KEPT: usize = 4;
++
++/// Claudius U05u: the most parser states kept for one block. Past it every
++/// other one is dropped and the spacing between them doubles, so a long block
++/// costs at most this many states and re-parses fewer unchanged lines than the
++/// spacing before the one that changed.
++const RESUMES_KEPT: usize = 1024;
++
++/// Claudius U05u: the last few code blocks a thread highlighted, most recent
++/// first, with the scope names they looked up.
++#[derive(Default)]
++struct CodeBlockParses {
++    blocks: Vec<CodeBlockParse>,
++    names: HashMap<Scope, Option<&'static str>>,
++    lines_parsed: u64,
++}
++
++/// Claudius U05u: one code block's parse and its parser states at line starts.
++struct CodeBlockParse {
++    syntax: &'static SyntaxReference,
++    code: String,
++    /// The parse at the end of `code`.
++    parse: Parse,
++    /// States at the start of every `spacing`-th line, by line, from line 0.
++    resumes: Vec<Resume>,
++    spacing: usize,
++}
++
++/// Claudius U05u: syntect's state at the start of a line, and the highlights
++/// before it.
++struct Resume {
++    line: usize,
++    offset: usize,
++    parser: ParseState,
++    scopes: ScopeStack,
++    /// How many highlights there were.
++    highlights: usize,
++    /// Where the last of them ended: the line's first highlight is joined to
++    /// it when it carries on with the same name.
++    last_end: usize,
++}
++
++/// Claudius U05u: what a new version of a block shares with a parsed one.
++struct Shared {
++    /// The bytes at the start that are the same.
++    bytes: usize,
++    /// The whole lines among them, and where the first line after them starts.
++    lines: usize,
++    line_start: usize,
++    /// The new version is the parsed code.
++    same: bool,
++}
++
++impl CodeBlockParses {
++    /// The highlights of `code`, parsed from the first line it doesn't share
++    /// with the kept block it shares the most whole lines with.
++    fn highlights(&mut self, syntax: &'static SyntaxReference, code: &str) -> &Highlights {
++        let mut best: Option<(usize, Shared)> = None;
++        for (index, block) in self.blocks.iter().enumerate() {
++            if !std::ptr::eq(block.syntax, syntax) {
++                continue;
++            }
++            let shared = block.shared(code);
++            if best.as_ref().is_none_or(|(_, most)| {
++                (shared.line_start, shared.bytes) > (most.line_start, most.bytes)
++            }) {
++                best = Some((index, shared));
++            }
++        }
++        let block = match best {
++            Some((index, shared)) if shared.same || shared.bytes > 0 => {
++                let mut block = self.blocks.remove(index);
++                if !shared.same {
++                    self.lines_parsed += block.update(code, shared.lines, &mut self.names);
++                }
++                block
++            }
++            _ => {
++                self.blocks.truncate(CODE_BLOCKS_KEPT - 1);
++                let mut block = CodeBlockParse::new(syntax);
++                self.lines_parsed += block.update(code, 0, &mut self.names);
++                block
++            }
++        };
++        self.blocks.insert(0, block);
++        &self.blocks[0].parse.highlights
++    }
++}
++
++impl CodeBlockParse {
++    fn new(syntax: &'static SyntaxReference) -> Self {
++        let parse = Parse::new(syntax);
++        Self {
++            syntax,
++            code: String::new(),
++            resumes: vec![Resume::at(0, &parse)],
++            parse,
++            spacing: 1,
++        }
++    }
++
++    fn shared(&self, code: &str) -> Shared {
++        let (old, new) = (self.code.as_bytes(), code.as_bytes());
++        let len = old.len().min(new.len());
++        let mut bytes = 0;
++        // Slices compare with `memcmp`; the last few bytes one by one.
++        while bytes + 64 <= len && old[bytes..bytes + 64] == new[bytes..bytes + 64] {
++            bytes += 64;
++        }
++        while bytes < len && old[bytes] == new[bytes] {
++            bytes += 1;
++        }
++        let prefix = &old[..bytes];
++        Shared {
++            bytes,
++            lines: prefix.iter().filter(|&&byte| byte == b'\n').count(),
++            line_start: prefix
++                .iter()
++                .rposition(|&byte| byte == b'\n')
++                .map_or(0, |newline| newline + 1),
++            same: bytes == self.code.len() && bytes == code.len(),
++        }
++    }
++
++    /// Parses `code`, whose first `lines` lines are the parsed code's, from
++    /// the last state kept at or before line `lines`. Returns the lines
++    /// parsed.
++    fn update(
++        &mut self,
++        code: &str,
++        lines: usize,
++        names: &mut HashMap<Scope, Option<&'static str>>,
++    ) -> u64 {
++        let at = self.resumes.partition_point(|resume| resume.line <= lines) - 1;
++        self.resumes.truncate(at + 1);
++        let resume = &self.resumes[at];
++        resume.restore(&mut self.parse);
++        let (mut line, from) = (resume.line, resume.offset);
++        self.code.truncate(from);
++        self.code.push_str(&code[from..]);
++        let mut parsed = 0;
++        for text in LinesWithEndings::from(&code[from..]) {
++            self.keep(line);
++            self.parse.line(text, names);
++            parsed += 1;
++            line += 1;
++        }
++        // The line after a final newline starts at the end: appending to the
++        // code resumes there.
++        if code.ends_with('\n') {
++            self.keep(line);
++        }
++        parsed
++    }
++
++    /// Keeps the state at the start of `line`, the next line to parse.
++    fn keep(&mut self, line: usize) {
++        if line % self.spacing != 0 || self.resumes.last().is_some_and(|last| last.line >= line) {
++            return;
++        }
++        self.resumes.push(Resume::at(line, &self.parse));
++        if self.resumes.len() > RESUMES_KEPT {
++            self.spacing *= 2;
++            let spacing = self.spacing;
++            self.resumes.retain(|resume| resume.line % spacing == 0);
++        }
++    }
++}
++
++impl Resume {
++    fn at(line: usize, parse: &Parse) -> Self {
++        Self {
++            line,
++            offset: parse.offset,
++            parser: parse.parser.clone(),
++            scopes: parse.scopes.clone(),
++            highlights: parse.highlights.len(),
++            last_end: parse.highlights.last().map_or(0, |(range, _)| range.end),
++        }
++    }
++
++    fn restore(&self, parse: &mut Parse) {
++        parse.parser.clone_from(&self.parser);
++        parse.scopes.clone_from(&self.scopes);
++        parse.highlights.truncate(self.highlights);
++        if let Some((range, _)) = parse.highlights.last_mut() {
++            range.end = self.last_end;
++        }
++        parse.offset = self.offset;
++    }
++}
++
++/// Claudius U05u: hooks for tests outside the crate, not a stable API.
++#[doc(hidden)]
++pub mod code_block_testing {
++    use super::*;
++
++    /// [`highlight_code`] as it was before blocks were kept: syntect over the
++    /// whole block.
++    pub fn highlight_code_uncached(
++        language: &str,
++        code: &str,
++        resolver: &dyn HighlightStyleResolver,
++    ) -> Vec<(Range<usize>, HighlightStyle)> {
++        let Some(syntax) = find_syntax(language) else {
++            return Vec::new();
++        };
++        resolve_styles(&parse(syntax, code), &(0..code.len()), resolver)
++    }
++
++    /// The lines syntect has parsed for [`highlight_code`] on this thread.
++    pub fn lines_parsed() -> u64 {
++        CODE_BLOCKS.with(|parses| parses.borrow().lines_parsed)
++    }
++
++    /// How many blocks this thread keeps, and their parser states in all.
++    pub fn kept() -> (usize, usize) {
++        CODE_BLOCKS.with(|parses| {
++            let parses = parses.borrow();
++            let resumes = parses.blocks.iter().map(|block| block.resumes.len());
++            (parses.blocks.len(), resumes.sum())
++        })
++    }
++
++    /// Forgets this thread's blocks.
++    pub fn clear() {
++        CODE_BLOCKS.with(|parses| parses.borrow_mut().blocks.clear());
++    }
++}
++
+ /// Highlight names for `text`, for presentations that resolve styles later.
+ pub(crate) fn capture_names(language: &str, text: &str) -> Vec<(Range<usize>, SharedString)> {
+     let Some(syntax) = find_syntax(language) else {
+@@ -93,54 +346,90 @@
+ 
+ /// Runs syntect over `text` and keeps the spans that map to a highlight name.
+ fn parse(syntax: &SyntaxReference, text: &str) -> Highlights {
+-    let syntaxes = &*SYNTAXES;
+-    let mut parser = ParseState::new(syntax);
+-    let mut scopes = ScopeStack::new();
+     let mut names = HashMap::<Scope, Option<&'static str>>::new();
+-    let mut highlights = Highlights::new();
+-    let mut offset = 0;
++    let mut parse = Parse::new(syntax);
++    for line in LinesWithEndings::from(text) {
++        parse.line(line, &mut names);
++    }
++    parse.highlights
++}
+ 
+-    let mut push = |range: Range<usize>, scopes: &ScopeStack, highlights: &mut Highlights| {
+-        if range.is_empty() {
+-            return;
++/// Syntect partway through a text: its state at `offset`, and the highlights
++/// before it. Claudius U05u: a struct so a code block's parse can be kept and
++/// resumed ([`CodeBlockParse`]).
++struct Parse {
++    parser: ParseState,
++    scopes: ScopeStack,
++    highlights: Highlights,
++    offset: usize,
++}
++
++impl Parse {
++    fn new(syntax: &SyntaxReference) -> Self {
++        Self {
++            parser: ParseState::new(syntax),
++            scopes: ScopeStack::new(),
++            highlights: Highlights::new(),
++            offset: 0,
+         }
+-        // The innermost scope that names something wins, so the quotes of a
+-        // string — `punctuation.definition.string` inside `string` — color as
+-        // the string rather than as punctuation.
+-        let name = scopes
+-            .scopes
+-            .iter()
+-            .rev()
+-            .find_map(|scope| *names.entry(*scope).or_insert_with(|| semantic_name(*scope)));
+-        if let Some(name) = name {
+-            match highlights.last_mut() {
+-                Some((last, last_name)) if last.end == range.start && *last_name == name => {
+-                    last.end = range.end;
+-                }
+-                _ => highlights.push((range, name)),
+-            }
+-        }
+-    };
++    }
+ 
+-    for line in LinesWithEndings::from(text) {
++    /// Parses `line`, which starts at `offset` and ends with its newline
++    /// unless it is the text's last.
++    fn line(&mut self, line: &str, names: &mut HashMap<Scope, Option<&'static str>>) {
++        let offset = self.offset;
+         // A line syntect cannot parse keeps the scopes it started with; the
+         // next line starts over from them rather than losing the document.
+-        if let Ok(operations) = parser.parse_line(line, syntaxes) {
++        if let Ok(operations) = self.parser.parse_line(line, &SYNTAXES) {
+             let mut cursor = 0;
+             for (index, operation) in operations {
+-                push(offset + cursor..offset + index, &scopes, &mut highlights);
+-                let _ = scopes.apply(&operation);
++                push(
++                    offset + cursor..offset + index,
++                    &self.scopes,
++                    names,
++                    &mut self.highlights,
++                );
++                let _ = self.scopes.apply(&operation);
+                 cursor = index;
+             }
+             push(
+                 offset + cursor..offset + line.len(),
+-                &scopes,
+-                &mut highlights,
++                &self.scopes,
++                names,
++                &mut self.highlights,
+             );
+         }
+-        offset += line.len();
++        self.offset += line.len();
+     }
+-    highlights
++}
++
++/// Adds `range` under the highlight name of `scopes`, joined to the last
++/// highlight when that ends where it starts with the same name.
++fn push(
++    range: Range<usize>,
++    scopes: &ScopeStack,
++    names: &mut HashMap<Scope, Option<&'static str>>,
++    highlights: &mut Highlights,
++) {
++    if range.is_empty() {
++        return;
++    }
++    // The innermost scope that names something wins, so the quotes of a
++    // string — `punctuation.definition.string` inside `string` — color as
++    // the string rather than as punctuation.
++    let name = scopes
++        .scopes
++        .iter()
++        .rev()
++        .find_map(|scope| *names.entry(*scope).or_insert_with(|| semantic_name(*scope)));
++    if let Some(name) = name {
++        match highlights.last_mut() {
++            Some((last, last_name)) if last.end == range.start && *last_name == name => {
++                last.end = range.end;
++            }
++            _ => highlights.push((range, name)),
++        }
++    }
+ }
+ 
+ /// The theme's highlight name for a TextMate scope, or `None` to let an
+--- a/src/text/mod.rs
++++ b/src/text/mod.rs
+@@ -125,8 +125,9 @@
+     }
+ }
+ 
+-/// The syntect counterpart: syntect keeps no state between calls, and the
+-/// highlights of an unchanged block are cached by the text view itself.
++/// The syntect counterpart: the highlights of an unchanged block are cached
++/// by the text view itself. Claudius U05u: a changed one is parsed from its
++/// first changed line ([`crate::highlighter::highlight_code`]).
+ #[cfg(all(feature = "syntect", not(feature = "tree-sitter")))]
+ pub(crate) fn component_code_block_highlighter(
+     highlight_theme: std::sync::Arc<crate::highlighter::HighlightTheme>,

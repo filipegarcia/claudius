@@ -899,10 +899,10 @@ fn the_plan_editor_is_the_box_itself() {
     // 12 px Geist Mono: 0.6 em, 7.2 px a character.
     assert_eq!(PlanView::EDITOR_TEXT, 12.);
     assert!((f32::from(ten.size.width) - 72.).abs() < 0.01, "{ten:?}");
-    // `leading-relaxed` is 1.625 x 12 = 19.5 px; gpui-base's input lays its
-    // rows at `Window::line_height()`, which rounds to a whole pixel.
+    // `leading-relaxed` is 1.625 x 12 = 19.5 px, kept fractional (U21c2t:
+    // GPUI rounded the input's line height to 20).
     assert_eq!(PlanView::EDITOR_LEADING * PlanView::EDITOR_TEXT, 19.5);
-    assert_eq!(line, Some(px(20.)));
+    assert_eq!(line, Some(px(19.5)));
 
     // `focus:bg-[var(--panel-2)]`: the box's colour follows the focus.
     let c = Colors::of(ThemeName::Dark);
