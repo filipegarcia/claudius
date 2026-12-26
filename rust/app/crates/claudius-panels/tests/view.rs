@@ -2197,3 +2197,43 @@ fn activity_panel_collapses_to_slim_stripe_with_cues_and_expands() {
     assert!(!drawn(o.cx, "activity-panel-collapsed"));
     assert!(drawn(o.cx, "activity-panel-collapse"));
 }
+
+// ---- U21p13n: the to-do rows --------------------------------------------------
+
+/// U21p13n: a to-do row's field is the TS's `rounded border-transparent
+/// bg-[var(--panel)] px-2 py-1 text-[11px]` box on the page's 1.5 line
+/// (AddTodosForm.tsx:107-122, as headless Chromium draws it:
+/// `rust/scripts/text-inputs-chromium.test.mjs`): 26.5 px, the text 9 px
+/// in on a 16.5 px line (GPUI's 17) 5 px down; not gpui-component's 32 px
+/// input.
+#[gpui::test]
+fn an_add_todo_row_is_the_ts_s_box() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    click(o.cx, "todos-add-button");
+    let frame =
+        o.cx.debug_bounds("add-todo-input-0")
+            .expect("the row's field is drawn");
+    let line =
+        o.cx.update(|window, _| {
+            claudius_a11y::probe::fields(window)
+                .into_iter()
+                .find(|f| frame.contains(&f.bounds.center()))
+                .map(|f| f.bounds)
+        })
+        .expect("the row holds a text field");
+    let at = |v: gpui::Pixels| f32::from(v);
+    let (h, x, l, y) = (
+        at(frame.size.height),
+        at(line.left() - frame.left()),
+        at(line.size.height),
+        at(line.top() - frame.top()),
+    );
+    let drawn = format!("{h} px tall, its text {x} px in on a {l} px line {y} px down");
+    assert_eq!(h, 26.5, "{drawn}");
+    assert!((x - 9.).abs() <= 0.5, "{drawn}");
+    assert_eq!(l, 17., "{drawn}");
+    // `py-1` under the border, the 17 px line centred on the 16.5.
+    assert!((y - 4.75).abs() <= 0.5, "{drawn}");
+}

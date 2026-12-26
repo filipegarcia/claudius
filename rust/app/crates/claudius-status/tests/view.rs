@@ -616,3 +616,52 @@ fn a_local_clock_pins_the_timers_and_keeps_local_times() {
     settle(cx);
     assert_eq!(model(&view, cx).elapsed.as_deref(), Some("14s"));
 }
+
+// ---- U21p13n: the model search ------------------------------------------------
+
+/// U21p13n: the model search is the TS's `rounded border px-2 py-1` label
+/// around a `text-[11px]` line on the page's 1.5 (ModelPicker.tsx:412-427,
+/// as headless Chromium draws it: `rust/scripts/text-inputs-chromium.test.mjs`):
+/// 26.5 px, the text 27 px in (the border, `px-2`, the 12 px icon and
+/// `gap-1.5`) on a 16.5 px line (GPUI's 17) 5 px down; not 42 px around
+/// gpui-component's 32 px input.
+#[gpui::test]
+fn the_model_search_is_the_ts_s_box() {
+    let mut app = app();
+    let chat = FixtureStatus::new("s1");
+    chat.update(|s| s.model = json!("opus"));
+    let models: Vec<Value> = (0..picker::MODEL_SEARCH_THRESHOLD + 1)
+        .map(|i| json!({ "value": format!("m{i}"), "displayName": format!("Model {i}") }))
+        .collect();
+    chat.reply(
+        &picker::models_url(Some("s1")).unwrap(),
+        200,
+        json!({ "models": models }),
+    );
+    let (_view, cx) = open(&mut app, &chat, 1200.);
+    click(cx, "status-line-model");
+    let frame = cx
+        .debug_bounds("model-picker-search")
+        .expect("the search is drawn");
+    let line = cx
+        .update(|window, _| {
+            claudius_a11y::probe::fields(window)
+                .into_iter()
+                .find(|f| frame.contains(&f.bounds.center()))
+                .map(|f| f.bounds)
+        })
+        .expect("the search holds a text field");
+    let at = |v: gpui::Pixels| f32::from(v);
+    let (h, x, l, y) = (
+        at(frame.size.height),
+        at(line.left() - frame.left()),
+        at(line.size.height),
+        at(line.top() - frame.top()),
+    );
+    let drawn = format!("{h} px tall, its text {x} px in on a {l} px line {y} px down");
+    assert_eq!(h, 26.5, "{drawn}");
+    assert!((x - 27.).abs() <= 0.5, "{drawn}");
+    assert_eq!(l, 17., "{drawn}");
+    // `py-1` under the border, the 17 px line centred on the 16.5.
+    assert!((y - 4.75).abs() <= 0.5, "{drawn}");
+}

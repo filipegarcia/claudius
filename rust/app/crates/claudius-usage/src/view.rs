@@ -62,6 +62,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -471,13 +472,12 @@ impl UsageScreen {
             self.select_open = None;
         }
         let open = self.select_open;
-        // `px-2 py-1 text-xs` on `panel`, the accent border when focused;
-        // as tall as the page's native inputs beside them, the text where
-        // theirs starts (38 px, 18 px in; the TS's are all 26 px, 9 in).
+        // `px-2 py-1 text-xs` on `panel`, the accent border when focused:
+        // Chromium draws them 28 px tall where the fields with the same
+        // classes are 26, their text 13 px in against 9 (U21p13n).
         let look = select::Look {
-            pad_x: 17.,
             pad_y: 4.,
-            height: Some(38.),
+            height: Some(TextBox::XS.pad(8., 4.).select_height()),
             on_panel: true,
             focus_accent: true,
             ..select::Look::default()
@@ -488,6 +488,8 @@ impl UsageScreen {
                 .label(w.label())
                 .open(open == Some(w))
                 .look(look)
+                .line_height(TextBox::XS.line)
+                .text_inset(text_box::SELECT_INNER_X)
         };
         let kind = form.as_ref().map(|f| {
             spec(
@@ -1785,15 +1787,17 @@ impl UsageScreen {
                 // app/usage/page.tsx: border-[var(--border)] focus:border-[var(--accent)]
                 .border_color(if focused { h(c.accent) } else { h(c.border) })
                 .bg(h(c.panel))
+                // `px-2 py-1 [font-mono] text-xs` (page.tsx:946, :1023):
+                // 26 px around a bare line (U21p13n).
                 .px(px(8.))
-                .py(px(2.))
+                .py(px(4.))
                 .child(
-                    Input::new(state)
-                        .aria_label(slot.label())
-                        .appearance(false)
-                        .when(mono, |d| d.font_family(fonts::MONO))
-                        .h(px(20.))
-                        .text_size(px(12.)),
+                    if mono {
+                        TextBox::XS.mono()
+                    } else {
+                        TextBox::XS
+                    }
+                    .bare(Input::new(state).aria_label(slot.label())),
                 ),
         )
         .into_any_element()

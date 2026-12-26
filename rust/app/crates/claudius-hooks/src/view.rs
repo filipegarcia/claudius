@@ -35,6 +35,7 @@
 use std::sync::Arc;
 
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -1096,14 +1097,11 @@ impl HooksScreen {
                 )
                 .when_some(search, |d, s| {
                     d.child(
-                        div().flex_1().min_w_0().child(
-                            Input::new(&s)
-                                .appearance(false)
-                                .h(px(20.))
-                                .text_size(px(12.))
-                                // page.tsx:118.
-                                .aria_label("Search hooks"),
-                        ),
+                        // The box's `pl-8 pr-7`, its `text-xs` line (U21p13n).
+                        div().flex_1().min_w_0().child(TextBox::XS.bare(
+                            // page.tsx:118.
+                            Input::new(&s).aria_label("Search hooks"),
+                        )),
                     )
                 })
                 .when(query_set, |d| {
@@ -1666,14 +1664,19 @@ impl HooksScreen {
         };
         // A `Field`'s `<label>` names its control (page.tsx:797-803).
         // (Tab's focus scrolls a field's frame into view, U22k2d.)
+        // `px-2 py-1.5 [font-mono] text-xs` (page.tsx:608-612): the frame
+        // draws the box around a bare line (U21p13n).
         let line = |sel: &str, input: &Entity<InputState>, mono: bool, name: &'static str| {
+            let look = if mono {
+                TextBox::XS.mono()
+            } else {
+                TextBox::XS
+            };
             scroll::field(
-                input_frame(format!("hook-form-{sel}"), mono, c).child(
-                    Input::new(input)
-                        .h(px(28.))
-                        .text_size(px(12.))
-                        .aria_label(name),
-                ),
+                input_frame(format!("hook-form-{sel}"), mono, c)
+                    .px(px(8.))
+                    .py(px(6.))
+                    .child(look.bare(Input::new(input).aria_label(name))),
             )
         };
         let area_px = self.area_height();

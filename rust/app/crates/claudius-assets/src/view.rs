@@ -36,6 +36,7 @@ use std::sync::Arc;
 use chrono::Local;
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Ring, Role, scroll};
 use claudius_dialog::{Ids, PageDialog, Spec};
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
@@ -848,15 +849,8 @@ impl AssetsScreen {
                 .px(px(8.))
                 .child(icon("Search", 12., muted))
                 .when_some(search, |d, s| {
-                    d.child(
-                        div().w(px(224.)).child(
-                            Input::new(&s)
-                                .appearance(false)
-                                .h(px(16.))
-                                .px_0()
-                                .text_size(px(12.)),
-                        ),
-                    )
+                    // `w-56` on the bar's `text-xs` line (U21p13n).
+                    d.child(div().w(px(224.)).child(TextBox::XS.bare(Input::new(&s))))
                 }),
         )
     }

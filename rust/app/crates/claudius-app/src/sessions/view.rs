@@ -18,6 +18,7 @@ use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
 use claudius_chat::markdown::MarkdownBlocks;
 use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
 use claudius_gpui_theme::clamp::clamped_text;
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_notifications::NotificationCenter;
 use claudius_theme::{color, tailwind};
@@ -1197,13 +1198,23 @@ impl SessionsScreen {
                             .debug_selector(|| "sessions-search".into())
                             .w_full()
                             .max_w(px(448.))
+                            // `py-1 pl-8 pr-7 text-xs` (page.tsx:333): the
+                            // icon `left-2.5`, 10 px from the box's edge, the
+                            // text 33 px in (U21p13n).
                             .child(
-                                Input::new(&self.search)
-                                    .aria_label("Search sessions")
-                                    .prefix(icon(IconName::Search, 14., c.muted))
-                                    .cleanable(true)
-                                    .h(px(26.))
-                                    .text_size(px(12.)),
+                                TextBox::XS
+                                    .pad(0., 4.)
+                                    .framed(
+                                        Input::new(&self.search)
+                                            .aria_label("Search sessions")
+                                            .prefix(icon(IconName::Search, 14., c.muted))
+                                            .cleanable(true),
+                                        c.border,
+                                        c.panel_2,
+                                    )
+                                    .pl(px(9.))
+                                    .pr(px(28.))
+                                    .gap(px(9.)),
                             ),
                     )
                     .child(self.transcripts_toggle(l.search_transcripts(), c, cx)),
@@ -1694,12 +1705,12 @@ impl SessionsScreen {
                         .on_action(cx.listener(|this, _: &InputEscape, window, cx| {
                             this.cancel_rename(window, cx)
                         }))
-                        .child(
-                            Input::new(&self.rename)
-                                .aria_label("Session title")
-                                .h(px(24.))
-                                .text_size(px(12.)),
-                        ),
+                        // `px-2 py-0.5 text-xs` ([id]/page.tsx:217, U21p13n).
+                        .child(TextBox::XS.pad(8., 2.).framed(
+                            Input::new(&self.rename).aria_label("Session title"),
+                            c.border,
+                            c.panel_2,
+                        )),
                 )
                 .child(
                     div()

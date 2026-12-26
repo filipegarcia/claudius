@@ -25,9 +25,11 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use claudius_agent::js;
+use claudius_client::shared::SEARCH_FOUND_PREVIEW;
 use claudius_client::state::ChatState;
 use claudius_client::task_status::{TaskInfo, TaskResourceLink};
-use claudius_client::{DisplayBlock, DisplayMessage, Role, ToolResult};
+use claudius_client::{DisplayBlock, DisplayMessage, Role, SearchFound, ToolResult};
 use serde_json::Value;
 
 use crate::rows::{Fold, IconRef, LinkCwds, RowBuilder, ThinkingBody, ViewOptions};
@@ -310,6 +312,8 @@ pub struct CallCard {
     pub detached: bool,
     pub status: CallStatus,
     pub preview: Option<FilePreviewCard>,
+    /// CC 2.1.336 — a finished Grep / Glob's count and found files.
+    pub found: Option<FoundCard>,
     /// The expanded part, only while open.
     pub body: Option<CallBody>,
 }
@@ -458,6 +462,102 @@ impl FilePreviewCard {
             (PreviewType::Image, _) => "preview",
             (PreviewType::Html, true) => "html preview",
             (PreviewType::Html, false) => "render",
+        }
+    }
+}
+
+/// CC 2.1.336 — "[VSCode] Improved Grep and Glob rows: found files open as
+/// links under the row, and counts say what they count" (`ToolCall.tsx`
+/// :239-243): a finished (`ok`) Grep / Glob's `result.found`
+/// (`lib/shared/search-found.ts`, claudius-client's [`SearchFound`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FoundCard {
+    /// `searchFoundLabel`: "10 files", "40 of 312 files", "15 matches in 3
+    /// files", "No files found" (`tool-call-found-count`, :454-461).
+    pub label: String,
+    /// The count's `title`.
+    pub title: &'static str,
+    /// The list under the row (`tool-call-found-files`, :527-575): `None`
+    /// with no filenames (Grep's count and content modes list none), and in
+    /// a subagent's trail (`TaskBlock.tsx`:358 passes `showFoundFiles={false}`,
+    /// so an Explore agent's searches keep only their counts).
+    pub files: Option<FoundFiles>,
+}
+
+impl FoundCard {
+    /// The count's `title`: what the number counts.
+    pub fn title_for(tool: &str) -> &'static str {
+        if tool == "Glob" {
+            "Files matching the pattern"
+        } else {
+            "What this search found"
+        }
+    }
+}
+
+/// The found files' `<ul>`: up to [`SEARCH_FOUND_PREVIEW`] of them until
+/// "Show N more" is clicked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FoundFiles {
+    /// The "Show N more" / "Show fewer" toggle's key, `found:<card key>`:
+    /// like `showAllFound`, the card's own state outside its expander, so
+    /// opening or closing the card leaves it (`Toggle::is_part_of`).
+    pub key: String,
+    /// `aria-label`: "Files found by Grep".
+    pub label: String,
+    /// The files that show, in the engine's order.
+    pub items: Vec<FoundFile>,
+    /// "and N more not listed": the engine counted more files than it kept
+    /// (`numFiles` over the paths), once every kept path shows.
+    pub unlisted: Option<String>,
+    /// The toggle, when more than [`SEARCH_FOUND_PREVIEW`] paths came back.
+    pub more: Option<FoundMore>,
+}
+
+/// One found file: a Files link when it resolves inside the workspace
+/// (`toWorkspaceRelative` against the row's folder), else muted text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FoundFile {
+    /// The path as the engine gave it (the plain text's `title`).
+    pub path: String,
+    /// `TruncatedPath` of what shows (the workspace-relative path for a
+    /// link, the engine's path otherwise): the directory, then the name.
+    pub head: String,
+    pub tail: String,
+    /// `filesHref(workspaceId, rel)` (no line).
+    pub files: Option<FilesLink>,
+}
+
+impl FoundFile {
+    /// What shows: `head` then `tail`.
+    pub fn text(&self) -> String {
+        format!("{}{}", self.head, self.tail)
+    }
+
+    /// The `title`: "Open {rel} in Files" on a link, the path on text.
+    pub fn title(&self) -> String {
+        match &self.files {
+            Some(l) => format!("Open {} in Files", l.rel_path),
+            None => self.path.clone(),
+        }
+    }
+}
+
+/// "Show N more" / "Show fewer".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FoundMore {
+    /// Every path shows (`showAllFound`).
+    pub expanded: bool,
+    /// The paths past [`SEARCH_FOUND_PREVIEW`].
+    pub hidden: usize,
+}
+
+impl FoundMore {
+    pub fn label(self) -> String {
+        if self.expanded {
+            "Show fewer".to_owned()
+        } else {
+            format!("Show {} more", self.hidden)
         }
     }
 }
@@ -902,6 +1002,7 @@ pub(crate) fn card(
                 resource_links: mcp.and_then(|t| t.resource_links.as_deref()),
                 task_status: mcp.map(|t| t.status.as_str()),
                 settled: None,
+                show_found_files: true,
             };
             Card::Call(call_card(ctx, b, key, &call))
         }
@@ -1046,6 +1147,8 @@ pub(crate) struct Call<'a> {
     pub resource_links: Option<&'a [TaskResourceLink]>,
     pub task_status: Option<&'a str>,
     pub settled: Option<SettledToolReason>,
+    /// `showFoundFiles` (CC 2.1.336): a subagent's trail passes false.
+    pub show_found_files: bool,
 }
 
 /// `ToolCall`'s render, as data.
@@ -1187,6 +1290,12 @@ pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) ->
             files: files.clone(),
         }
     });
+    // CC 2.1.336 (ToolCall.tsx:239-243): a finished Grep / Glob's found
+    // files and counts, from the engine's structured output.
+    let found = match (c.name, status, c.result.and_then(|r| r.found.as_deref())) {
+        ("Grep" | "Glob", CallStatus::Ok, Some(f)) => found_card(ctx, &key, c, f),
+        _ => None,
+    };
     let body = open.then(|| call_body(ctx, b, &key, c, plan, feedback_text, &target, status));
     CallCard {
         name: c.name.to_owned(),
@@ -1215,8 +1324,78 @@ pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) ->
         detached,
         status,
         preview,
+        found,
         body,
         key,
+    }
+}
+
+/// `searchFoundLabel` and the found-files list (ToolCall.tsx:242-244,
+/// :454-461, :527-575) for the call's `found`.
+fn found_card(ctx: &Ctx, key: &str, c: &Call, f: &SearchFound) -> Option<FoundCard> {
+    let label = claudius_client::shared::search_found_label(c.name, f)?;
+    let files =
+        (c.show_found_files && !f.filenames.is_empty()).then(|| found_files(ctx, key, c.name, f));
+    Some(FoundCard {
+        label,
+        title: FoundCard::title_for(c.name),
+        files,
+    })
+}
+
+fn found_files(ctx: &Ctx, key: &str, name: &str, f: &SearchFound) -> FoundFiles {
+    let fkey = format!("found:{key}");
+    let expanded = toggled(ctx.opts, &fkey);
+    // Only a call that lists files reads the link (U05y); each resolves
+    // against the row's folder (U21p11a), as the header's path does.
+    let link = ctx.file_link();
+    let agent_cwd = ctx.link_cwd().map(|c| &**c);
+    let n = f.filenames.len();
+    let shown = if expanded {
+        &f.filenames[..]
+    } else {
+        &f.filenames[..n.min(SEARCH_FOUND_PREVIEW)]
+    };
+    let items = shown
+        .iter()
+        .map(|path| {
+            let files = link.and_then(|l| {
+                let rel = tool_text::to_workspace_relative_in(path, &l.cwd, agent_cwd)?;
+                Some(FilesLink {
+                    workspace_id: l.workspace_id.clone(),
+                    href: tool_text::files_href(&l.workspace_id, &rel),
+                    rel_path: rel,
+                })
+            });
+            let text = files
+                .as_ref()
+                .map_or(path.as_str(), |l| l.rel_path.as_str());
+            let (head, tail) = tool_text::split_path_for_truncation(text);
+            FoundFile {
+                path: path.clone(),
+                head: head.to_owned(),
+                tail: tail.to_owned(),
+                files,
+            }
+        })
+        .collect();
+    // `numFiles - filenames.length`, as JS prints the difference.
+    let unlisted = ((expanded || n <= SEARCH_FOUND_PREVIEW) && f.num_files > n as f64).then(|| {
+        format!(
+            "and {} more not listed",
+            js::number_to_string(f.num_files - n as f64)
+        )
+    });
+    let more = n
+        .checked_sub(SEARCH_FOUND_PREVIEW)
+        .filter(|&hidden| hidden > 0)
+        .map(|hidden| FoundMore { expanded, hidden });
+    FoundFiles {
+        key: fkey,
+        label: format!("Files found by {name}"),
+        items,
+        unlisted,
+        more,
     }
 }
 
@@ -1558,6 +1737,8 @@ fn sub_message(
                         resource_links: None,
                         task_status: None,
                         settled,
+                        // TaskBlock.tsx:358: the count stays, the list goes.
+                        show_found_files: false,
                     };
                     SubBlock::Tool(Box::new(call_card(ctx, b, k, &call)))
                 }

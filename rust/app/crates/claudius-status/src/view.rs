@@ -38,6 +38,7 @@ use std::time::Duration;
 use claudius_a11y::{A11yExt as _, A11yExtra, Live, Pressable as _, Role};
 use claudius_client::prompt_cache::PromptCacheTtl;
 use claudius_client::state::ChatState;
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
@@ -1794,13 +1795,13 @@ fn model_panel(
                     .py(px(4.))
                     .children(icon("Search", 12., hsla(c.muted)));
                 if let Some(input) = &this.model_search {
+                    // A `text-[11px]` line on the panel's 1.5: the label is
+                    // 26.5 px (ModelPicker.tsx:414-425, U21p13n).
                     field = field.child(
-                        div().flex_1().min_w_0().child(
-                            Input::new(input)
-                                .appearance(false)
-                                .text_size(px(11.))
-                                .h(px(18.)),
-                        ),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(TextBox::PX11.bare(Input::new(input))),
                     );
                 } else {
                     field = field.child(

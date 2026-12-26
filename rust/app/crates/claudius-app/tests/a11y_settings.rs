@@ -1801,3 +1801,158 @@ fn the_import_dialog_s_disabled_buttons_keep_their_place() {
     assert_eq!(ui.focused(), Some(close), "Shift-Tab goes on to Close");
     assert!(ui.in_dialog());
 }
+
+// ---- T07b2d6h: the text controls the TS disables ----------------------------
+
+impl Ui {
+    /// The settings editor `key` of the User scope.
+    fn editor(&mut self, key: &str) -> Entity<gpui_kit::component::input::InputState> {
+        self.read(|s| s.text_input(Scope::User, key))
+            .unwrap_or_else(|| panic!("no editor {key}"))
+    }
+
+    /// Puts `text` in `input`, as code does (a disabled box takes it too).
+    fn set_text(&mut self, input: &Entity<gpui_kit::component::input::InputState>, text: &str) {
+        self.cx.update(|window, cx| {
+            input.update(cx, |s, cx| s.set_value(text.to_owned(), window, cx))
+        });
+        self.settle();
+    }
+
+    /// Focuses `input` (a disabled box stays a Tab stop, T07b2d6f).
+    fn focus_input(&mut self, input: &Entity<gpui_kit::component::input::InputState>) {
+        self.cx
+            .update(|window, cx| input.update(cx, |s, cx| s.focus(window, cx)));
+        self.settle();
+    }
+
+    fn value_of(&mut self, input: &Entity<gpui_kit::component::input::InputState>) -> String {
+        self.cx.read(|cx| input.read(cx).value().to_string())
+    }
+
+    fn input_disabled(&mut self, input: &Entity<gpui_kit::component::input::InputState>) -> bool {
+        self.cx
+            .read(|cx| input.read(cx).presentation().is_disabled())
+    }
+
+    fn user_draft(&mut self) -> Option<Value> {
+        self.read(|s| s.draft(Scope::User).cloned())
+    }
+}
+
+/// T07b2d6h: "Refresh interval (s)" is `disabled={!(draft.statusLine as
+/// StatusLineConfig | undefined)?.command}` (page.tsx:670). With a status
+/// line but no command its box is disabled: a click doesn't focus it, and
+/// focused anyway (it stays a Tab stop, T07b2d6f) it takes no typing, and
+/// Enter writes nothing, even over text code put there. A command enables
+/// it; Enter then writes the interval. (The editor's AccessKit node isn't
+/// marked disabled: gpui-base's, a follow-up.)
+#[test]
+fn the_refresh_interval_is_disabled_without_a_command() {
+    let mut app = app();
+    let file = json!({ "statusLine": { "type": "command", "refreshInterval": 5 } });
+    let mut ui = open(&mut app, fixture(file));
+    let refresh = ui.editor("statusLine.refreshInterval");
+    assert!(ui.input_disabled(&refresh), "no command: disabled");
+
+    ui.click("settings-input-statusLine.refreshInterval");
+    let focused = |ui: &mut Ui| {
+        ui.cx.update(|window, cx| {
+            gpui::Focusable::focus_handle(refresh.read(cx), cx).is_focused(window)
+        })
+    };
+    assert!(!focused(&mut ui), "a click doesn't focus it");
+    ui.focus_input(&refresh);
+    ui.cx.simulate_input("30");
+    ui.settle();
+    assert_eq!(ui.value_of(&refresh), "5", "no typing");
+    ui.keys("enter");
+    ui.set_text(&refresh, "30");
+    ui.focus_input(&refresh);
+    ui.keys("enter");
+    assert_eq!(ui.user_draft(), None, "Enter wrote nothing");
+    assert!(!ui.read(|s| s.is_dirty(Scope::User)));
+
+    // A command enables it.
+    let command = ui.editor("statusLine.command");
+    ui.set_text(&command, "/bin/sl.sh");
+    ui.focus_input(&command);
+    ui.keys("enter");
+    assert!(!ui.input_disabled(&refresh), "a command: enabled");
+    ui.focus_input(&refresh);
+    ui.keys("enter");
+    assert_eq!(
+        ui.user_draft(),
+        Some(
+            json!({ "statusLine": { "type": "command", "command": "/bin/sl.sh", "refreshInterval": 30.0 } })
+        ),
+        "Enter wrote the interval"
+    );
+}
+
+/// T07b2d6h: the auto-compact field's add button is `disabled={newModel.trim()
+/// === "" || parseAutoCompactWindowInput(newWindow).kind !== "set"}`
+/// (page.tsx:2522): marked, no Tab stop and no click while the model is
+/// blank or the window is blank or doesn't parse; a named button once both
+/// hold, and it adds the window.
+#[test]
+fn the_auto_compact_add_is_disabled_until_a_model_and_a_window_are_typed() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(json!({})));
+    ui.query("autocompact");
+    let (model, window) = (ui.editor("acw:new-model"), ui.editor("acw:new-window"));
+    ui.disabled_button("auto-compact-window-add", "Add");
+    ui.set_text(&window, "200k");
+    ui.disabled_button("auto-compact-window-add", "Add");
+    ui.set_text(&model, "   ");
+    ui.disabled_button("auto-compact-window-add", "Add");
+    ui.set_text(&model, " claude-x ");
+    button(&ui.find("auto-compact-window-add"), "Add");
+    for (text, why) in [("soon", "ignored"), ("", "remove")] {
+        ui.set_text(&window, text);
+        let add = ui.find("auto-compact-window-add");
+        assert!(
+            add.disabled() && !add.focusable() && !add.clickable(),
+            "{why}"
+        );
+        ui.click("auto-compact-window-add");
+        assert_eq!(
+            ui.user_draft()
+                .and_then(|d| d.get("modelSettings").cloned()),
+            None,
+            "{why}: nothing added"
+        );
+    }
+    ui.set_text(&window, "auto");
+    button(&ui.find("auto-compact-window-add"), "Add");
+    ui.click("auto-compact-window-add");
+    assert_eq!(
+        ui.user_draft(),
+        Some(json!({ "modelSettings": { "claude-x": { "autoCompactWindow": "auto" } } }))
+    );
+    // The row emptied: disabled again.
+    ui.disabled_button("auto-compact-window-add", "Add");
+}
+
+/// T07b2d6h: the collision's rename box is `disabled={busy}`
+/// (ImportHealDialog.tsx:280): while a step runs it is disabled and,
+/// focused anyway, takes no typing.
+#[test]
+fn the_rename_box_is_disabled_while_a_step_runs() {
+    let mut app = app();
+    let (mut ui, _) = importing(&mut app, vec![paused_collision()], true);
+    let rename = ui
+        .read(|s| s.import_rename_input())
+        .expect("the rename box");
+    assert!(!ui.input_disabled(&rename));
+    ui.type_in("import-collision-rename-input", "Laptop");
+    assert_eq!(ui.value_of(&rename), "Laptop");
+
+    // The step never answers (`Stuck`).
+    ui.click("import-collision-skip");
+    assert!(ui.input_disabled(&rename), "busy: disabled");
+    ui.focus_input(&rename);
+    ui.cx.simulate_input(" copy");
+    ui.settle();
+    assert_eq!(ui.value_of(&rename), "Laptop", "no typing");
+}

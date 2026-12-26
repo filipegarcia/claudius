@@ -732,6 +732,16 @@ impl SettingsScreen {
             field = field.child(row);
         }
         let new_window = typed("acw:new-window").unwrap_or_default();
+        // page.tsx:2522: `disabled={newModel.trim() === "" ||
+        // parseAutoCompactWindowInput(newWindow).kind !== "set"}`,
+        // `disabled:opacity-40` (:2530, T07b2d6h).
+        let add_disabled = claudius_agent::js::trim(&typed("acw:new-model").unwrap_or_default())
+            .is_empty()
+            || !matches!(auto_compact::parse_input(&new_window, true), Parsed::Set(_));
+        let add = small_button("auto-compact-window-add".into(), "Add", c)
+            .text_color(c.accent)
+            .aria_description("Add a per-model window");
+        let add = if add_disabled { add.opacity(0.4) } else { add };
         field = field.child(
             div()
                 .flex()
@@ -754,16 +764,15 @@ impl SettingsScreen {
                     TextBox::MONO_11,
                     c,
                 )))
-                .child(
-                    small_button("auto-compact-window-add".into(), "Add", c)
-                        .text_color(c.accent)
-                        .pressable(Role::Button, "Add", c.accent)
-                        .aria_description("Add a per-model window")
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.add_model_window(scope, window, cx);
-                        }))
-                        .a11y(),
-                ),
+                .child(add.clickable_or_disabled(
+                    add_disabled,
+                    Role::Button,
+                    "Add",
+                    c.accent,
+                    cx.listener(move |this, _, window, cx| {
+                        this.add_model_window(scope, window, cx);
+                    }),
+                )),
         );
         if !claudius_agent::js::trim(&new_window).is_empty()
             && let Some(w) = auto_compact::input_warning(&new_window, true, true)

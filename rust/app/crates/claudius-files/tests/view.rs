@@ -1651,3 +1651,75 @@ fn local_settings_root_renders_badge_and_browses_files() {
         "opening a file in local-settings root updates URL with root=extra:0"
     );
 }
+
+// ---- U21p13n: the text boxes --------------------------------------------------
+
+impl Screen<'_> {
+    /// The box `selector` draws, and the line of the text field inside it
+    /// (its editor, as `claudius_a11y`'s probe finds it).
+    fn text_box(
+        &mut self,
+        selector: &str,
+    ) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let frame = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't drawn"));
+        let line = self.cx.update(|window, _| {
+            claudius_a11y::probe::fields(window)
+                .into_iter()
+                .find(|f| frame.contains(&f.bounds.center()))
+                .map(|f| f.bounds)
+        });
+        (
+            frame,
+            line.unwrap_or_else(|| panic!("{selector} holds no text field")),
+        )
+    }
+
+    /// U21p13n: `selector` is the TS's box as headless Chromium draws it
+    /// (`rust/scripts/text-inputs-chromium.test.mjs`): `height` tall, its
+    /// text `left` px in, on a `line` px line `top` px down. GPUI lays the
+    /// line out at a whole pixel, centred on the TS's.
+    #[track_caller]
+    fn assert_text_box(&mut self, selector: &str, height: f32, left: f32, top: f32, line: f32) {
+        let (frame, editor) = self.text_box(selector);
+        let at = |v: gpui::Pixels| f32::from(v);
+        let (h, x, l, y) = (
+            at(frame.size.height),
+            at(editor.left() - frame.left()),
+            at(editor.size.height),
+            at(editor.top() - frame.top()),
+        );
+        let top = top + (line - line.round()) / 2.;
+        let drawn = format!(
+            "{selector}: {h} px tall, its text {x} px in on a {l} px line {y} px down; the TS's {height}, {left}, {line}, {top}"
+        );
+        assert_eq!(h, height, "{drawn}");
+        assert!((x - left).abs() <= 0.5, "{drawn}");
+        assert_eq!(l, line.round(), "{drawn}");
+        assert!((y - top).abs() <= 0.5, "{drawn}");
+    }
+}
+
+/// U21p13n: the page's text boxes are the TS's: the search `py-1 pl-8 pr-7
+/// text-xs` (page.tsx:373-380) and find in folder the same in `font-mono`
+/// (FindInFolder.tsx:162-174), 26 px, the icon 10 px and the text 33 px in
+/// on a 16 px line 5 px down; find in file `w-64 px-2 py-0.5 font-mono
+/// text-xs` (FindInFile.tsx:151-167), 22 px, the text 9 px in, 3 px down.
+/// Not gpui-component's 32 px input.
+#[test]
+fn the_text_boxes_are_the_ts_s() {
+    let mut page = app();
+    let mut s = open(&mut page, demo());
+    s.assert_text_box("files-search", 26., 33., 5., 16.);
+    s.open_file("notes.txt");
+    s.focus_editor();
+    s.keys("cmd-f");
+    s.assert_text_box("files-find-input", 22., 9., 3., 16.);
+    let mut folder = app();
+    let mut s = open(&mut folder, demo());
+    s.keys("cmd-shift-f");
+    s.assert_text_box("files-folder-find-input", 26., 33., 5., 16.);
+}

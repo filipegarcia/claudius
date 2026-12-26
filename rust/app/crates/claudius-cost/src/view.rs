@@ -43,6 +43,7 @@ use std::time::Duration;
 
 use claudius_a11y::table::{SortDirection, TableExt as _};
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -1099,14 +1100,13 @@ impl CostScreen {
                         .py(px(4.))
                         .debug_selector(move || (*id).into())
                         .child(
+                            // `px-2 py-1 font-mono text-sm` (LimitsPanel.tsx:105):
+                            // 30 px around a bare line (U21p13n).
                             // LimitsPanel.tsx:214-218: the `<label>` wraps
                             // the field; its first line names it.
-                            Input::new(&inputs[i])
-                                .aria_label(*label)
-                                .appearance(false)
-                                .font_family(fonts::MONO)
-                                .h(px(20.))
-                                .text_size(px(14.)),
+                            TextBox::SM
+                                .mono()
+                                .bare(Input::new(&inputs[i]).aria_label(*label)),
                         ),
                 )
             });

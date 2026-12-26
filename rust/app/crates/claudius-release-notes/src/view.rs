@@ -35,6 +35,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role};
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -666,9 +667,11 @@ impl ReleaseNotesScreen {
             .border_1()
             .border_color(h(c.border))
             .bg(h(c.panel))
+            // `py-1.5 pl-8 pr-3 text-sm` (page.tsx:94): 34 px around a bare
+            // line (U21p13n).
             .pl(px(32.))
             .pr(px(12.))
-            .py(px(4.))
+            .py(px(6.))
             .child(
                 div()
                     .absolute()
@@ -677,13 +680,10 @@ impl ReleaseNotesScreen {
             )
             .when_some(self.search.as_ref().map(|(s, _)| s.clone()), |d, s| {
                 d.child(
-                    div().flex_1().min_w_0().child(
-                        Input::new(&s)
-                            .aria_label("Search the changelog")
-                            .appearance(false)
-                            .h(px(22.))
-                            .text_size(px(14.)),
-                    ),
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(TextBox::SM.bare(Input::new(&s).aria_label("Search the changelog"))),
                 )
             });
 

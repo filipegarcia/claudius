@@ -20,6 +20,8 @@
 //!   [`tracking`] (`letter-spacing`, `tracking-wide`), [`resize`]
 //!   (`resize-y`'s corner), [`clamp`] (`line-clamp-N` with Chromium's
 //!   last line) and [`tab_text`] (`tab-size: 8` for `pre` / `pre-wrap`).
+//! - [`text_box`]: a TS `<input>`'s box for gpui-component's single-line
+//!   `Input`, whose own `h` sizes multi-line inputs only.
 
 pub mod clamp;
 pub mod code;
@@ -32,6 +34,7 @@ pub mod motion;
 pub mod resize;
 pub mod rounded;
 pub mod tab_text;
+pub mod text_box;
 pub mod thin_scroll;
 pub mod tracking;
 

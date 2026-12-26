@@ -349,8 +349,9 @@ fn a_long_json_token_stays_whole_and_scrolls_sideways_while_words_wrap() {
         pre.size.width
     );
     // `{`, `"token": `, the token, the words over several lines, `}`:
-    // the words wrapped (each 15 px line).
-    let lines = (f32::from(text.size.height) / 15.).round() as usize;
+    // the words wrapped (each line the column's 28 px: `text-[11px]` sets
+    // no line height, U21p11g).
+    let lines = (f32::from(text.size.height) / 28.).round() as usize;
     assert!(lines >= 7, "{lines} lines");
     // Broken inside the token at the box width, it would take more lines
     // than the words do now (2000 px over a box under 900).

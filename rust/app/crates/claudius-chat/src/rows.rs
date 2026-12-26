@@ -1017,7 +1017,8 @@ impl<'a> Stale<'a> {
 }
 
 /// Whose rows a toggle key ([`Toggle::key`], a card part's
-/// `tool:{uuid}:{index}/…`, a preview's `preview:tool:…`) changes.
+/// `tool:{uuid}:{index}/…`, a preview's `preview:tool:…`, a found-files
+/// list's `found:tool:…`) changes.
 enum Owner<'a> {
     /// A message's: the uuids the key can name (a uuid may hold `:`, so
     /// each prefix of the key's rest that ends before a `:`).
@@ -1028,7 +1029,10 @@ enum Owner<'a> {
 
 /// The owner of `key`; `None` for a key of no known kind.
 fn key_owner(key: &str) -> Option<Owner<'_>> {
-    let key = key.strip_prefix("preview:").unwrap_or(key);
+    let key = key
+        .strip_prefix("preview:")
+        .or_else(|| key.strip_prefix("found:"))
+        .unwrap_or(key);
     let (kind, rest) = key.split_once(':')?;
     match kind {
         "pill" => Some(Owner::Pill(rest)),

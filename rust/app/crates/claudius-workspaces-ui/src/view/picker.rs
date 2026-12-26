@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
@@ -421,23 +422,27 @@ impl DirectoryPicker {
             // (Tab's focus scrolls the field's frame into view, U22k2e.)
             let input = self.name_input.as_ref().map(|(i, _)| {
                 let focused = !m.create_busy && i.read(cx).focus_handle(cx).is_focused(window);
+                // `rounded-sm px-2 py-1 font-mono text-xs` (DirectoryPicker.tsx:430):
+                // 26 px around a bare line, `rounded-sm`'s 4 px corners
+                // (U21p13n).
                 scroll::field(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .rounded(px(2.))
+                        .rounded(px(4.))
                         .border_1()
                         // DirectoryPicker.tsx:429: border-[var(--border)] focus:border-[var(--accent)]
                         .border_color(if focused { h(c.accent) } else { h(c.border) })
                         .bg(h(c.panel))
                         .font_family(fonts::MONO)
                         .debug_selector(|| "directory-picker-new-folder-name".into())
+                        .px(px(8.))
+                        .py(px(4.))
                         // `disabled={createBusy}` (DirectoryPicker.tsx:429).
                         .child(
-                            Input::new(i)
-                                .h(px(24.))
-                                .text_size(px(12.))
-                                .disabled(m.create_busy),
+                            TextBox::XS
+                                .mono()
+                                .bare(Input::new(i).disabled(m.create_busy)),
                         ),
                 )
             });

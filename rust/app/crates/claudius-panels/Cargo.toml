@@ -35,6 +35,9 @@ indexmap = "2"
 serde_json.workspace = true
 
 [dev-dependencies]
+# The probe's text fields (`probe::fields`, U22h5) need the toolkit's
+# `test-support` feature: tests only.
+claudius-a11y = { workspace = true, features = ["test-support"] }
 anyhow = "1"
 # The screenshot example's PNGs.
 image = { version = "0.25", default-features = false, features = ["png"] }

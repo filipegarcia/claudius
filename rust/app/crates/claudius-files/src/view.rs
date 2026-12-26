@@ -28,6 +28,7 @@ use std::time::Duration;
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Role, area_handle};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::tab_text::tab_text;
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -187,6 +188,18 @@ fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView 
 fn sel(s: impl Into<String>) -> impl Fn() -> String {
     let s = s.into();
     move || s.clone()
+}
+
+/// A search box, `py-1 pl-8 pr-7 [font-mono] text-xs` on `bg` (page.tsx:380,
+/// FindInFolder.tsx:174): `input` with its `Search` prefix drawn as the TS's
+/// `<input>`, the icon `left-2.5` (10 px from the box's edge) and the text
+/// `pl-8` (33 px in) (U21p13n).
+fn search_box(input: Input, look: TextBox, bg: Hsla, c: &Colors) -> Input {
+    look.pad(0., 4.)
+        .framed(input, c.border, bg)
+        .pl(px(9.))
+        .pr(px(28.))
+        .gap(px(9.))
 }
 
 /// An icon button (`h-6 w-6 rounded`).
@@ -949,17 +962,17 @@ impl FilesScreen {
                         .debug_selector(sel("files-search"))
                         .w_full()
                         .max_w(px(448.))
-                        .child(
+                        .child(search_box(
                             Input::new(&self.search)
                                 // page.tsx:347.
                                 .aria_label("Search files")
                                 .prefix(icon("Search", 14., muted))
                                 .cleanable(true)
-                                .disabled(ws.is_none())
-                                .h(px(26.))
-                                .text_size(px(12.))
-                                .line_height(px(16.)),
-                        ),
+                                .disabled(ws.is_none()),
+                            TextBox::XS,
+                            c.panel_2,
+                            c,
+                        )),
                 ),
             )
             .child(
@@ -1862,15 +1875,14 @@ impl FilesScreen {
                         this.page.close_find();
                         cx.notify();
                     }))
-                    .child(
-                        Input::new(&self.find_input)
-                            // FindInFile.tsx:166.
-                            .aria_label("Find in file")
-                            .h(px(22.))
-                            .font_family(fonts::MONO)
-                            .text_size(px(12.))
-                            .line_height(px(16.)),
-                    ),
+                    // `w-64 px-2 py-0.5 font-mono text-xs` on the background
+                    // (FindInFile.tsx:167, U21p13n).
+                    .child(TextBox::XS.mono().pad(8., 2.).framed(
+                        // FindInFile.tsx:166.
+                        Input::new(&self.find_input).aria_label("Find in file"),
+                        c.border,
+                        c.background,
+                    )),
             )
             .child(
                 div()
@@ -2004,22 +2016,22 @@ impl FilesScreen {
             .line_height(px(16.))
             .child(
                 div()
+                    .debug_selector(sel("files-folder-find-input"))
                     .flex_1()
                     .on_action(cx.listener(|this, _: &InputEscape, _, cx| {
                         this.page.close_folder_find();
                         cx.notify();
                     }))
-                    .child(
+                    .child(search_box(
                         Input::new(&self.folder_input)
                             // FindInFolder.tsx:173.
                             .aria_label("Find in folder")
                             .prefix(icon("Search", 14., muted))
-                            .cleanable(true)
-                            .h(px(26.))
-                            .font_family(fonts::MONO)
-                            .text_size(px(12.))
-                            .line_height(px(16.)),
-                    ),
+                            .cleanable(true),
+                        TextBox::XS.mono(),
+                        c.background,
+                        c,
+                    )),
             )
             .child(
                 div()

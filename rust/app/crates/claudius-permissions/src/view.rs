@@ -38,6 +38,7 @@
 use std::sync::Arc;
 
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -1242,15 +1243,13 @@ impl PermissionsScreen {
             .bg(h(c.panel_2))
             .font_family(fonts::MONO)
             .when_some(input, |d, i| {
+                // `px-2 py-1 font-mono text-xs` (page.tsx:700): the input's
+                // own padding is the `px-2`, its line the `text-xs` (U21p13n).
                 d.child(
-                    div().flex_1().min_w_0().child(
-                        Input::new(&i)
-                            .appearance(false)
-                            .h(px(20.))
-                            .px(px(8.))
-                            .py(px(0.))
-                            .text_size(px(12.)),
-                    ),
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(TextBox::XS.mono().bare(Input::new(&i)).px(px(8.))),
                 )
             })
             .a11y_invalid(invalid.then_some(Invalid::True));

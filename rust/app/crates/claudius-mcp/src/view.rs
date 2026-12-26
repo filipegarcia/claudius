@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
+use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -508,12 +509,11 @@ impl McpScreen {
             self.select_open = None;
         }
         let open = self.select_open;
+        // All three are `px-2 py-1.5 text-xs` in the TS, and Chromium
+        // draws the selects 32 px tall beside the 30 px Name field, their
+        // text 13 px in against its 9 (U21p13n).
         let look = select::Look {
-            // As tall as the Name field beside them, the text where its
-            // starts (all three are `px-2 py-1.5 text-xs` in the TS; the
-            // native field is 34 px, its text 11 px in).
-            height: Some(34.),
-            pad_x: 10.,
+            height: Some(TextBox::XS.pad(8., 6.).select_height()),
             ..select::Look::default()
         };
         let spec = |which: FormSelect, labels: Vec<&'static str>, keys: Vec<&'static str>, at| {
@@ -522,6 +522,8 @@ impl McpScreen {
                 .label(which.label())
                 .open(open == Some(which))
                 .look(look)
+                .line_height(TextBox::XS.line)
+                .text_inset(text_box::SELECT_INNER_X)
         };
         let scope = form.map(|(s, _)| {
             spec(
@@ -1712,14 +1714,14 @@ impl McpScreen {
         let transports = self.form_select(FormSelect::Transport, cx);
         // Each control is named by its `Field`'s `<label>` (page.tsx:591-598).
         // (Tab's focus scrolls a field's frame into view, U22k2c.)
+        // `px-2 py-1.5 font-mono text-xs` (page.tsx:760): the frame draws
+        // the box around a bare line (U21p13n).
         let line = |sel: &str, label: &'static str, input: &Entity<InputState>| {
             scroll::field(
-                input_frame(format!("mcp-form-{sel}"), c).child(
-                    Input::new(input)
-                        .aria_label(label)
-                        .h(px(28.))
-                        .text_size(px(12.)),
-                ),
+                input_frame(format!("mcp-form-{sel}"), c)
+                    .px(px(8.))
+                    .py(px(6.))
+                    .child(TextBox::XS.mono().bare(Input::new(input).aria_label(label))),
             )
         };
         // `resize-y` through Tailwind's preflight: the corner drags the

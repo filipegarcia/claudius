@@ -690,8 +690,12 @@ impl SettingsScreen {
                                 div()
                                     .w(px(176.))
                                     .debug_selector(|| "import-collision-rename-input".into())
-                                    // ImportHealDialog.tsx:282.
-                                    .child(TextBox::SANS_XS_TIGHT.input(&rename, c)),
+                                    // ImportHealDialog.tsx:278-283: `disabled={busy}`,
+                                    // `disabled:opacity-40` (T07b2d6h).
+                                    .child(
+                                        TextBox::SANS_XS_TIGHT
+                                            .input_or_disabled(&rename, c, busy, 0.4),
+                                    ),
                             ))
                             .child(button(
                                 secondary(

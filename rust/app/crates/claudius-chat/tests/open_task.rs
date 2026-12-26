@@ -270,7 +270,9 @@ fn open_centers_a_task_card_partway_down_a_tall_row() {
 fn open_clamps_near_top_and_bottom_of_list() {
     let mut s = Script::new("s", DEMO_START_MS);
     s.ready().replay_done();
-    // Top Task card in the very first turn.
+    // Top Task card in the very first turn, with no subagent trail: open,
+    // its center sits above the 500 px viewport's middle (with a trail its
+    // 28px lines, U21p11g, put it right on it).
     s.user("First turn")
         .tool(
             "m_top",
@@ -282,7 +284,6 @@ fn open_clamps_near_top_and_bottom_of_list() {
                 "subagent_type": "Explore"
             }),
         )
-        .sub_text("toolu_top", "sm_top", "Top result.")
         .tool_result("toolu_top", "Top done.", false);
     // Middle filler so the list is much taller than the 500 px viewport.
     for i in 0..10 {

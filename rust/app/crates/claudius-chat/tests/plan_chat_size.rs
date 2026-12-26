@@ -735,8 +735,10 @@ fn a_long_drafted_report_scrolls_in_a_box_of_24rem() {
         "tool-call:SendFeedback",
         "tool-call-feedback-scrollbar",
     );
-    // Its one caption line and the section's padding.
-    assert!(under < px(40.), "{under:?} under the box");
+    // Its caption's `mt-1` and one line, on the column's 28px (U21p11g),
+    // the section's `pb-2` and the card's border: 41px, as
+    // rust/scripts/tool-cards-layout.test.mjs measures the TS card.
+    assert_eq!(under, px(41.), "{under:?} under the box");
 
     // A short report: no scrollbar, the whole width.
     let mut s = Script::new("s", DEMO_START_MS);

@@ -1649,3 +1649,79 @@ fn an_auto_workspace_checks_auto_and_not_the_unset_radio() {
     assert_eq!(checked_modes(&mut ui), ["unset"]);
     assert_eq!(ui.read(|v| v.page().mode.clone()), "");
 }
+
+// ---- U21p13n: the text boxes --------------------------------------------------
+
+impl Ui {
+    /// The box `selector` draws, and the line of the text field inside it
+    /// (its editor, as `claudius_a11y`'s probe finds it).
+    fn text_box(
+        &mut self,
+        selector: &str,
+    ) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let frame = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't drawn"));
+        let line = self.cx.update(|window, _| {
+            claudius_a11y::probe::fields(window)
+                .into_iter()
+                .find(|f| frame.contains(&f.bounds.center()))
+                .map(|f| f.bounds)
+        });
+        (
+            frame,
+            line.unwrap_or_else(|| panic!("{selector} holds no text field")),
+        )
+    }
+
+    /// U21p13n: `selector` is the TS's box as headless Chromium draws it
+    /// (`rust/scripts/text-inputs-chromium.test.mjs`): `height` tall, its
+    /// text `left` px in, on a `line` px line `top` px down. GPUI lays the
+    /// line out at a whole pixel, centred on the TS's.
+    #[track_caller]
+    fn assert_text_box(&mut self, selector: &str, height: f32, left: f32, top: f32, line: f32) {
+        let (frame, editor) = self.text_box(selector);
+        let at = |v: gpui::Pixels| f32::from(v);
+        let (h, x, l, y) = (
+            at(frame.size.height),
+            at(editor.left() - frame.left()),
+            at(editor.size.height),
+            at(editor.top() - frame.top()),
+        );
+        let top = top + (line - line.round()) / 2.;
+        let drawn = format!(
+            "{selector}: {h} px tall, its text {x} px in on a {l} px line {y} px down; the TS's {height}, {left}, {line}, {top}"
+        );
+        assert_eq!(h, height, "{drawn}");
+        assert!((x - left).abs() <= 0.5, "{drawn}");
+        assert_eq!(l, line.round(), "{drawn}");
+        assert!((y - top).abs() <= 0.5, "{drawn}");
+    }
+}
+
+/// U21p13n: the page's text boxes are the TS's (page.tsx): the search `py-1
+/// pl-8 pr-7 text-xs` (:401-406), 26 px, its icon 10 px and its text 33 px
+/// in on a 16 px line 5 px down; the name `px-2 py-1.5 text-sm` (:447-451),
+/// 34 px on a 20 px line; the root, the model and the branch fields `px-2
+/// py-1.5 font-mono text-xs` (:458-463, :645-649, :732-772), 30 px on a
+/// 16 px line, the text 9 px in, 7 px down. Not a frame around
+/// gpui-component's own bordered 32 px input.
+#[test]
+fn the_text_boxes_are_the_ts_s() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = demo(app);
+    ui.assert_text_box("ws-page-search", 26., 33., 5., 16.);
+    ui.assert_text_box("ws-page-name", 34., 9., 7., 20.);
+    for sel in [
+        "workspace-root-input",
+        "ws-page-model",
+        "ws-page-pattern",
+        "ws-page-template",
+        "ws-page-sample",
+    ] {
+        ui.assert_text_box(sel, 30., 9., 7., 16.);
+    }
+}

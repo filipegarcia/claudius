@@ -25,6 +25,7 @@ use claudius_a11y::{
     A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves,
 };
 use claudius_gpui_theme::clamp::clamped_text;
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -675,13 +676,13 @@ impl SkillsScreen {
                 )
                 .when_some(search, |d, s| {
                     d.child(
+                        // The box's `pl-8 pr-7`, its `text-xs` line (U21p13n).
                         div().flex_1().min_w_0().child(
-                            Input::new(&s)
-                                // page.tsx:238: `aria-label`.
-                                .aria_label("Search skills")
-                                .appearance(false)
-                                .h(px(20.))
-                                .text_size(px(12.)),
+                            TextBox::XS.bare(
+                                Input::new(&s)
+                                    // page.tsx:238: `aria-label`.
+                                    .aria_label("Search skills"),
+                            ),
                         ),
                     )
                 })

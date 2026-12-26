@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::frame::FrameProps;
 use claudius_overlays::{Dismiss, Overlay};
@@ -722,14 +723,21 @@ impl WorkspaceForm {
         let name = field_name(field);
         // (Tab's focus scrolls a field's frame into view, U22k2e.)
         match self.inputs.get(&field) {
+            // `px-2 py-1.5 [font-mono] text-xs` (WorkspaceForm.tsx:356,
+            // :594-628), the name's `px-2 py-1.5 text-sm` (:347): the frame
+            // draws the box around a bare line (U21p13n).
             Some(Text::Line(i)) => scroll::field(
                 input_frame(sel, c)
+                    .px(px(8.))
+                    .py(px(6.))
                     .when(mono, |d| d.font_family(fonts::MONO))
                     .child(
-                        Input::new(i)
-                            .h(px(28.))
-                            .text_size(px(12.))
-                            .when_some(name, |i, name| i.aria_label(name)),
+                        match (field, mono) {
+                            (Field::Name, _) => TextBox::SM,
+                            (_, true) => TextBox::XS.mono(),
+                            (_, false) => TextBox::XS,
+                        }
+                        .bare(Input::new(i).when_some(name, |i, name| i.aria_label(name))),
                     ),
             )
             .into_any_element(),

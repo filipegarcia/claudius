@@ -51,6 +51,7 @@ use claudius_a11y::{
     A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role, Toggled, scroll, tab_leaves,
 };
 use claudius_context_menu::MenuKeys as _;
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -2130,6 +2131,7 @@ impl GitScreen {
             .text_color(h(c.foreground))
             .child(
                 div()
+                    .debug_selector(|| "branch-switcher-search-row".into())
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -2142,13 +2144,9 @@ impl GitScreen {
                         div()
                             .flex_1()
                             .debug_selector(|| "branch-switcher-search".into())
+                            // A bare `text-xs` line (BranchSwitcher.tsx:477, U21p13n).
                             .when_some(self.branch_filter.as_ref(), |d, f| {
-                                d.child(
-                                    Input::new(f)
-                                        .appearance(false)
-                                        .h(px(20.))
-                                        .text_size(px(12.)),
-                                )
+                                d.child(TextBox::XS.bare(Input::new(f)))
                             }),
                     )
                     .child(
@@ -5665,13 +5663,10 @@ impl GitScreen {
                     .flex_1()
                     .min_w_0()
                     .when(running || disabled, |d| d.opacity(0.5))
+                    // A bare line in the form's `font-mono text-[11px]`, on
+                    // the page's 1.5 (GitConsole.tsx:408, :438, U21p13n).
                     .when_some(self.console_input.as_ref(), |d, i| {
-                        d.child(
-                            Input::new(i)
-                                .appearance(false)
-                                .h(px(18.))
-                                .text_size(px(11.)),
-                        )
+                        d.child(TextBox::PX11.mono().bare(Input::new(i)))
                     }),
             )
             .child(

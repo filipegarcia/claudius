@@ -1537,3 +1537,71 @@ fn copy_conversation_failure_shows_explanation_and_resets() {
         .expect("reset copy button a11y node");
     assert_eq!(reset_node.name(), Some("Copy"));
 }
+
+// ---- U21p13n: the text boxes --------------------------------------------------
+
+impl Ui {
+    /// The box `selector` draws, and the line of the text field inside it
+    /// (its editor, as `claudius_a11y`'s probe finds it).
+    fn text_box(
+        &mut self,
+        selector: &str,
+    ) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let frame = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't drawn"));
+        let line = self.cx.update(|window, _| {
+            claudius_a11y::probe::fields(window)
+                .into_iter()
+                .find(|f| frame.contains(&f.bounds.center()))
+                .map(|f| f.bounds)
+        });
+        (
+            frame,
+            line.unwrap_or_else(|| panic!("{selector} holds no text field")),
+        )
+    }
+
+    /// U21p13n: `selector` is the TS's box as headless Chromium draws it
+    /// (`rust/scripts/text-inputs-chromium.test.mjs`): `height` tall, its
+    /// text `left` px in, on a `line` px line `top` px down. GPUI lays the
+    /// line out at a whole pixel, centred on the TS's.
+    #[track_caller]
+    fn assert_text_box(&mut self, selector: &str, height: f32, left: f32, top: f32, line: f32) {
+        let (frame, editor) = self.text_box(selector);
+        let at = |v: gpui::Pixels| f32::from(v);
+        let (h, x, l, y) = (
+            at(frame.size.height),
+            at(editor.left() - frame.left()),
+            at(editor.size.height),
+            at(editor.top() - frame.top()),
+        );
+        let top = top + (line - line.round()) / 2.;
+        let drawn = format!(
+            "{selector}: {h} px tall, its text {x} px in on a {l} px line {y} px down; the TS's {height}, {left}, {line}, {top}"
+        );
+        assert_eq!(h, height, "{drawn}");
+        assert!((x - left).abs() <= 0.5, "{drawn}");
+        assert_eq!(l, line.round(), "{drawn}");
+        assert!((y - top).abs() <= 0.5, "{drawn}");
+    }
+}
+
+/// U21p13n: the search is the TS's `py-1 pl-8 pr-7 text-xs` box
+/// (sessions/page.tsx:321-334): 26 px, the icon 10 px and the text 33 px in
+/// on a 16 px line 5 px down; a session's rename box `px-2 py-0.5 text-xs`
+/// (sessions/[id]/page.tsx:209-217), 22 px, the text 9 px in, 3 px down.
+/// Not gpui-component's 32 px input.
+#[test]
+fn the_search_and_the_rename_box_are_the_ts_s() {
+    let mut list = app();
+    let mut ui = open(&mut list);
+    ui.click("nav-nav.sessions");
+    ui.assert_text_box("sessions-search", 26., 33., 5., 16.);
+    let mut detail = app();
+    let mut ui = on_session(&mut detail);
+    ui.click("session-rename");
+    ui.assert_text_box("session-rename-input", 22., 9., 3., 16.);
+}

@@ -1447,3 +1447,83 @@ fn header_boxes(
     }
     b.wrong
 }
+
+// ---- U21p13n: the text boxes --------------------------------------------------
+
+impl Ui {
+    /// The box `selector` draws, and the line of the text field inside it
+    /// (its editor, as `claudius_a11y`'s probe finds it).
+    fn text_box(
+        &mut self,
+        selector: &str,
+    ) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let frame = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't drawn"));
+        let line = self.cx.update(|window, _| {
+            claudius_a11y::probe::fields(window)
+                .into_iter()
+                .find(|f| frame.contains(&f.bounds.center()))
+                .map(|f| f.bounds)
+        });
+        (
+            frame,
+            line.unwrap_or_else(|| panic!("{selector} holds no text field")),
+        )
+    }
+
+    /// U21p13n: `selector` is the TS's box as headless Chromium draws it
+    /// (`rust/scripts/text-inputs-chromium.test.mjs`): `height` tall, its
+    /// text `left` px in, on a `line` px line `top` px down. GPUI lays the
+    /// line out at a whole pixel, centred on the TS's.
+    #[track_caller]
+    fn assert_text_box(&mut self, selector: &str, height: f32, left: f32, top: f32, line: f32) {
+        let (frame, editor) = self.text_box(selector);
+        let at = |v: gpui::Pixels| f32::from(v);
+        let (h, x, l, y) = (
+            at(frame.size.height),
+            at(editor.left() - frame.left()),
+            at(editor.size.height),
+            at(editor.top() - frame.top()),
+        );
+        let top = top + (line - line.round()) / 2.;
+        let drawn = format!(
+            "{selector}: {h} px tall, its text {x} px in on a {l} px line {y} px down; the TS's {height}, {left}, {line}, {top}"
+        );
+        assert_eq!(h, height, "{drawn}");
+        assert!((x - left).abs() <= 0.5, "{drawn}");
+        assert_eq!(l, line.round(), "{drawn}");
+        assert!((y - top).abs() <= 0.5, "{drawn}");
+    }
+}
+
+/// U21p13n: the search is the TS's `py-1 pl-8 pr-7 text-xs` box
+/// (page.tsx:116-121): 26 px, its text 33 px in (the border and `pl-8`) on
+/// a 16 px line 5 px down, not gpui-component's 32 px input with 10 px of
+/// padding of its own on a 20 px line.
+#[test]
+fn the_search_is_the_ts_s_box() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.assert_text_box("hooks-search", 26., 33., 5., 16.);
+}
+
+/// U21p13n: the form's fields are the TS's `px-2 py-1.5 [font-mono]
+/// text-xs` boxes (page.tsx:608-612, :770-776): 30 px, the text 9 px in on
+/// a 16 px line 7 px down; not a 34 px frame around gpui-component's own
+/// bordered 32 px input.
+#[test]
+fn the_form_s_fields_are_the_ts_s_boxes() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hooks-add");
+    for sel in [
+        "hook-form-matcher",
+        "hook-form-command",
+        "hook-form-timeout",
+    ] {
+        ui.assert_text_box(sel, 30., 9., 7., 16.);
+    }
+}

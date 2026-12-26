@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role, scroll};
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{fonts, inner_radius};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -146,11 +147,15 @@ pub fn icon_section_with(
             }
             // (Tab's focus scrolls the letter field's frame into view, U22k2e.)
             let field = letter.map(|i| {
+                // `w-16 px-2 py-1 font-mono text-xs` (WorkspaceForm.tsx:406):
+                // the frame draws the box around a bare line (U21p13n).
                 scroll::field(
                     input_frame("icon-letter", c)
                         .w(px(64.))
+                        .px(px(8.))
+                        .py(px(4.))
                         .font_family(fonts::MONO)
-                        .child(Input::new(i).h(px(24.)).text_size(px(12.))),
+                        .child(TextBox::XS.mono().bare(Input::new(i))),
                 )
             });
             div()

@@ -15,7 +15,7 @@
 
 use claudius_gpui_theme::fonts;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::{Entity, Styled, px};
+use gpui_kit::{Entity, Hsla, Styled, px};
 
 use crate::ui::Colors;
 
@@ -88,7 +88,8 @@ impl TextBox {
         on_panel: false,
     };
     /// `px-2 py-1 text-xs`: 26 px. The import's rename box
-    /// (ImportHealDialog.tsx:282).
+    /// (ImportHealDialog.tsx:282), and the header's search box with its own
+    /// `pl-8 pr-7` (page.tsx:301, U21p13o).
     pub const SANS_XS_TIGHT: TextBox = TextBox {
         mono: false,
         ..TextBox::MONO_XS_TIGHT
@@ -121,14 +122,51 @@ impl TextBox {
             .line_height(px(self.line))
             .rounded(px(RADIUS))
             .border_color(c.border)
-            .bg(if self.on_panel { c.panel } else { c.panel_2 });
+            .bg(self.surface(c));
         if self.mono {
             input.font_family(fonts::MONO)
         } else {
             input
         }
     }
+
+    /// [`Self::input`] as `disabled={disabled}` with `disabled:opacity-*`
+    /// (`opacity`, T07b2d6h). Disabled, the `Input` takes its own flag: no
+    /// typing, no paste, no Enter, no mouse press (it sets the state's flag
+    /// from it on every draw, so `InputState::set_disabled` alone doesn't
+    /// hold). It stays a Tab stop (T07b2d6f), and its editor's AccessKit
+    /// node isn't marked disabled. The box dims as a whole: its surface
+    /// and border at `opacity`, and its text, which the `Input` already
+    /// draws at half its alpha, made up to `opacity`. (GPUI has no group
+    /// opacity: each part is drawn at `opacity` over what is under it, as a
+    /// dimmed `div().opacity(..)` button's are. The placeholder stays the
+    /// `Input`'s muted colour at half, U43a2.)
+    pub fn input_or_disabled(
+        self,
+        state: &Entity<InputState>,
+        c: &Colors,
+        disabled: bool,
+        opacity: f32,
+    ) -> Input {
+        let input = self.input(state, c).disabled(disabled);
+        if !disabled {
+            return input;
+        }
+        input
+            .bg(self.surface(c).opacity(opacity))
+            .border_color(c.border.opacity(opacity))
+            .text_color(c.foreground.opacity(opacity / DISABLED_TEXT))
+    }
+
+    /// `bg-[var(--panel)]` or `bg-[var(--panel-2)]`.
+    fn surface(self, c: &Colors) -> Hsla {
+        if self.on_panel { c.panel } else { c.panel_2 }
+    }
 }
+
+/// How much of its text colour's alpha gpui-base's input keeps while
+/// disabled (`base/element.rs`: `color.opacity(0.5)`).
+const DISABLED_TEXT: f32 = 0.5;
 
 /// `border`: 1 px.
 const BORDER: f32 = 1.;

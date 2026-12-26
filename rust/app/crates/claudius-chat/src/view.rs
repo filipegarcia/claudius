@@ -38,7 +38,7 @@ mod working_view;
 pub use block_a11y::{Pushed, link_click, link_menu};
 pub use card_view::{
     CardAction, FEEDBACK_LEADING, FEEDBACK_TEXT, PLAN_LEADING, PLAN_LEADING_2XL, PREVIEW_MAX_H,
-    content_name,
+    content_name, found_toggle_strut,
 };
 use inline_code_view::{InlineLinks, OpenLink};
 pub use lightbox::label as lightbox_label;

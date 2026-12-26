@@ -31,6 +31,9 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+# The probe's text fields (`probe::fields`, U22h5) need the toolkit's
+# `test-support` feature: tests only.
+claudius-a11y = { workspace = true, features = ["test-support"] }
 anyhow = "1"
 # The scripted `Transport` of the data tests.
 async-trait = "0.1"

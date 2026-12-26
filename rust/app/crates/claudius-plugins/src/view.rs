@@ -51,6 +51,7 @@ use claudius_a11y::{
 };
 use claudius_dialog::{Ids as DialogIds, PageDialog, Spec as DialogSpec};
 use claudius_gpui_theme::clamp::clamped_text;
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_select::{self as select, Answer, Ids, Look, PageSelect, Spec};
@@ -1038,12 +1039,14 @@ fn option_field(
             .flex_none()
             .items_center()
             .w(px(160.))
-            .h(px(26.))
             .rounded(px(6.))
             .border_1()
             .border_color(h(c.border))
             .bg(h(c.panel_2))
-            // No padding of its own: the input's is 10 px (the TS's `px-2`: 8).
+            // `px-2 py-1` around a `text-[11px]` line on the page's 1.5:
+            // 26.5 px (U21p13n).
+            .px(px(8.))
+            .py(px(4.))
             .font_family(fonts::MONO)
             .when_some(focus, |d, focus| {
                 d.on_mouse_down_out(move |_, window, cx| {
@@ -1055,11 +1058,9 @@ fn option_field(
             .when_some(input, |d, s| {
                 d.child(
                     div().flex_1().min_w_0().child(
-                        Input::new(&s)
-                            .appearance(false)
-                            .aria_label(label.to_owned())
-                            .h(px(20.))
-                            .text_size(px(11.)),
+                        TextBox::PX11
+                            .mono()
+                            .bare(Input::new(&s).aria_label(label.to_owned())),
                     ),
                 )
             }),
@@ -1282,13 +1283,12 @@ fn field_box(
         .px(px(8.))
         .font_family(fonts::MONO)
         .when_some(input.cloned(), |d, s| {
+            // Its `text-xs` line (U21p13n).
             d.child(
                 div().flex_1().min_w_0().child(
-                    Input::new(&s)
-                        .appearance(false)
-                        .when_some(label, |i, label| i.aria_label(label))
-                        .h(px(20.))
-                        .text_size(px(12.)),
+                    TextBox::XS
+                        .mono()
+                        .bare(Input::new(&s).when_some(label, |i, label| i.aria_label(label))),
                 ),
             )
         })
@@ -1996,13 +1996,12 @@ impl PluginsScreen {
                             .child(icon("Search", 12., muted)),
                     )
                     .when_some(search, |d, s| {
+                        // The box's `pl-7 pr-2`, its `text-xs` line (U21p13n).
                         d.child(
-                            div().flex_1().min_w_0().child(
-                                Input::new(&s)
-                                    .appearance(false)
-                                    .h(px(20.))
-                                    .text_size(px(12.)),
-                            ),
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(TextBox::XS.bare(Input::new(&s))),
                         )
                     }),
             ))

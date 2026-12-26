@@ -684,6 +684,390 @@ fn staged_and_detached_results_get_badges_unless_they_failed() {
     assert!(!c.staged && !c.detached);
 }
 
+// ------------------------------------------------ found files (U21p11e)
+
+/// A finished `name` call whose `result.found` is `found` (what
+/// claudius-client's `read_search_found` reads off `tool_use_result`).
+fn found_result(found: Value) -> ToolResult {
+    let mut r = result("done", false);
+    r.found = Some(Box::new(
+        serde_json::from_value(found).expect("a SearchFound"),
+    ));
+    r
+}
+
+fn found_call(name: &str, found: Value, o: &ViewOptions) -> CallCard {
+    only_call(
+        &one(tool_use(
+            "x",
+            name,
+            json!({"pattern": "p"}),
+            Some(found_result(found)),
+        )),
+        o,
+    )
+}
+
+/// `n` paths under the fixture's workspace.
+fn found_paths(n: usize) -> Vec<String> {
+    (0..n)
+        .map(|i| format!("{CARDS_ROOT}/src/mod{i}/index.ts"))
+        .collect()
+}
+
+#[test]
+fn grep_and_glob_rows_count_what_they_found_with_the_tool_s_title() {
+    let o = linked(ViewOptions::default());
+    let glob = found_call(
+        "Glob",
+        json!({"numFiles": 10, "filenames": found_paths(10)}),
+        &o,
+    );
+    let f = glob.found.unwrap();
+    assert_eq!(
+        (f.label.as_str(), f.title),
+        ("10 files", "Files matching the pattern")
+    );
+    let grep = found_call(
+        "Grep",
+        json!({"mode": "files_with_matches", "numFiles": 3, "filenames": found_paths(3)}),
+        &o,
+    );
+    let f = grep.found.unwrap();
+    assert_eq!(
+        (f.label.as_str(), f.title),
+        ("3 files", "What this search found")
+    );
+    assert_eq!(f.files.unwrap().label, "Files found by Grep");
+    // Count mode lists no files: the count, and no list.
+    let count = found_call(
+        "Grep",
+        json!({"mode": "count", "numFiles": 3, "filenames": [], "numMatches": 15}),
+        &o,
+    );
+    let f = count.found.unwrap();
+    assert_eq!(f.label, "15 matches in 3 files");
+    assert_eq!(f.files, None);
+}
+
+#[test]
+fn only_a_finished_grep_or_glob_counts() {
+    let o = linked(ViewOptions::default());
+    let found = json!({"numFiles": 1, "filenames": ["a.ts"]});
+    let c = found_call("Glob", found.clone(), &o);
+    assert_eq!(c.found.map(|f| f.label).as_deref(), Some("1 file"));
+    // Another tool with the same fields.
+    assert_eq!(found_call("Read", found.clone(), &o).found, None);
+    // A failed search.
+    let mut r = found_result(found.clone());
+    r.is_error = Some(true);
+    let c = only_call(&one(tool_use("x", "Glob", json!({}), Some(r))), &o);
+    assert_eq!(c.found, None);
+    // Still running, and finished with no structured output.
+    let c = only_call(&one(tool_use("x", "Glob", json!({}), None)), &o);
+    assert_eq!(c.found, None);
+    let c = only_call(
+        &one(tool_use(
+            "x",
+            "Glob",
+            json!({}),
+            Some(result("a.ts", false)),
+        )),
+        &o,
+    );
+    assert_eq!(c.found, None);
+}
+
+#[test]
+fn the_list_shows_eight_files_until_show_more_and_all_of_them_after() {
+    let mut o = linked(ViewOptions::default());
+    let found = json!({"numFiles": 10, "filenames": found_paths(10)});
+    let files = found_call("Glob", found.clone(), &o)
+        .found
+        .unwrap()
+        .files
+        .unwrap();
+    assert_eq!(files.items.len(), SEARCH_FOUND_PREVIEW);
+    assert_eq!(files.items.len(), 8);
+    let more = files.more.unwrap();
+    assert_eq!(more.label(), "Show 2 more");
+    assert_eq!(files.unlisted, None);
+    let first = &files.items[0];
+    assert_eq!(
+        (first.head.as_str(), first.tail.as_str()),
+        ("src/mod0/", "index.ts")
+    );
+    assert_eq!(first.title(), "Open src/mod0/index.ts in Files");
+    assert_eq!(
+        first.files.as_ref().unwrap().href,
+        "/ws1/files?path=src%2Fmod0%2Findex.ts"
+    );
+    // "Show 2 more": every file, then "Show fewer".
+    assert!(files.key.starts_with("found:tool:"));
+    o.toggled.insert(files.key.clone());
+    let all = found_call("Glob", found, &o).found.unwrap().files.unwrap();
+    assert_eq!(all.items.len(), 10);
+    assert_eq!(all.more.unwrap().label(), "Show fewer");
+    assert_eq!(all.items[9].text(), "src/mod9/index.ts");
+}
+
+#[test]
+fn files_the_engine_counted_but_did_not_keep_are_and_n_more_not_listed() {
+    let mut o = linked(ViewOptions::default());
+    // Eight kept of nine: no toggle, the note at once.
+    let files = found_call(
+        "Glob",
+        json!({"numFiles": 9, "filenames": found_paths(8)}),
+        &o,
+    )
+    .found
+    .unwrap()
+    .files
+    .unwrap();
+    assert_eq!(files.more, None);
+    assert_eq!(files.unlisted.as_deref(), Some("and 1 more not listed"));
+    // Twelve kept of twenty: the note once every kept file shows.
+    let found = json!({"numFiles": 20, "filenames": found_paths(12), "truncated": true});
+    let files = found_call("Glob", found.clone(), &o)
+        .found
+        .unwrap()
+        .files
+        .unwrap();
+    assert_eq!(files.unlisted, None);
+    assert_eq!(files.more.unwrap().label(), "Show 4 more");
+    o.toggled.insert(files.key);
+    let files = found_call("Glob", found, &o).found.unwrap().files.unwrap();
+    assert_eq!(files.unlisted.as_deref(), Some("and 8 more not listed"));
+    assert_eq!(files.more.unwrap().label(), "Show fewer");
+    // The difference as JS prints it.
+    let files = found_call("Grep", json!({"numFiles": 10.5, "filenames": ["a.ts"]}), &o)
+        .found
+        .unwrap()
+        .files
+        .unwrap();
+    assert_eq!(files.unlisted.as_deref(), Some("and 9.5 more not listed"));
+}
+
+#[test]
+fn a_found_file_outside_the_workspace_is_text_and_none_links_without_one() {
+    let found = json!({"numFiles": 4, "filenames": [
+        format!("{CARDS_ROOT}/src/main.rs"),
+        "README.md",
+        "/etc/cron.d/system-job",
+        CARDS_ROOT,
+    ]});
+    let files = found_call("Glob", found.clone(), &linked(ViewOptions::default()))
+        .found
+        .unwrap()
+        .files
+        .unwrap();
+    let links: Vec<_> = files
+        .items
+        .iter()
+        .map(|i| i.files.as_ref().map(|l| l.rel_path.as_str()))
+        .collect();
+    assert_eq!(links, [Some("src/main.rs"), Some("README.md"), None, None]);
+    // Text shows the engine's path, titled by it.
+    let plain = &files.items[2];
+    assert_eq!(
+        (plain.head.as_str(), plain.tail.as_str()),
+        ("/etc/cron.d/", "system-job")
+    );
+    assert_eq!(plain.title(), "/etc/cron.d/system-job");
+    // No workspace: every file is text.
+    let files = found_call("Glob", found, &ViewOptions::default())
+        .found
+        .unwrap()
+        .files
+        .unwrap();
+    assert!(files.items.iter().all(|i| i.files.is_none()));
+    assert_eq!(files.items[0].text(), format!("{CARDS_ROOT}/src/main.rs"));
+}
+
+#[test]
+fn found_files_resolve_against_their_rows_folder() {
+    // Claude's `cd packages/web` after the first reply (U21p11a): that
+    // reply's relative paths stay at the root, the next one's resolve
+    // against the folder.
+    let o = linked(ViewOptions::default());
+    let found = || {
+        Some(found_result(
+            json!({"numFiles": 2, "filenames": ["src/index.ts", "../shared/x.ts"]}),
+        ))
+    };
+    let mut s = ChatState::new("t");
+    s.replaying = false;
+    let mut u = DisplayMessage::new("u1", Role::User, vec![B::text("go")]);
+    u.created_at = Some(1.0);
+    let mut a1 = DisplayMessage::new(
+        "a1",
+        Role::Assistant,
+        vec![tool_use("before", "Glob", json!({}), found())],
+    );
+    a1.created_at = Some(2.0);
+    let mut a2 = DisplayMessage::new(
+        "a2",
+        Role::Assistant,
+        vec![tool_use("after", "Glob", json!({}), found())],
+    );
+    a2.created_at = Some(3.0);
+    s.messages = vec![u.into(), a1.into(), a2.into()];
+    s.cwd_markers.push(claudius_client::link_cwd::CwdMarker {
+        after_uuid: Some("a1".into()),
+        cwd: Some(json!(format!("{CARDS_ROOT}/packages/web"))),
+    });
+    let t = rows(&s, &o);
+    let rels = |id: &str| -> Vec<Option<String>> {
+        call(&t, id)
+            .found
+            .unwrap()
+            .files
+            .unwrap()
+            .items
+            .iter()
+            .map(|i| i.files.as_ref().map(|l| l.rel_path.clone()))
+            .collect()
+    };
+    assert_eq!(rels("before"), [Some("src/index.ts".to_owned()), None]);
+    assert_eq!(
+        rels("after"),
+        [
+            Some("packages/web/src/index.ts".to_owned()),
+            Some("packages/shared/x.ts".to_owned())
+        ]
+    );
+}
+
+#[test]
+fn a_subagent_trail_keeps_the_found_count_but_not_the_list() {
+    let mut s = one(tool_use(
+        "t",
+        "Task",
+        json!({"description": "Find", "prompt": "Look", "subagent_type": "Explore"}),
+        Some(result("Done", false)),
+    ));
+    claudius_client::record_set(
+        &mut s.subagent_messages,
+        "t",
+        vec![
+            DisplayMessage::new(
+                "sub",
+                Role::Assistant,
+                vec![tool_use(
+                    "g",
+                    "Grep",
+                    json!({"pattern": "p"}),
+                    Some(found_result(
+                        json!({"numFiles": 3, "filenames": found_paths(3)}),
+                    )),
+                )],
+            )
+            .into(),
+        ],
+    );
+    let task_key = find(&rows(&s, &ViewOptions::default()), "t")
+        .key()
+        .to_owned();
+    let o = linked(opened(&[&task_key]));
+    let body = task(&rows(&s, &o), "t").body.unwrap();
+    let SubMessage::Assistant { blocks, .. } = &body.inner[0] else {
+        panic!("{:?}", body.inner)
+    };
+    let SubBlock::Tool(c) = &blocks[0] else {
+        panic!("{blocks:?}")
+    };
+    let f = c.found.as_ref().unwrap();
+    assert_eq!(f.label, "3 files");
+    assert_eq!(f.files, None);
+}
+
+#[test]
+fn show_more_is_the_card_s_own_state_outside_its_expander() {
+    // Opening or closing the card leaves "Show N more" as it was
+    // (`showAllFound` is ToolCall's state, not the body's).
+    assert!(!Toggle::is_part_of("found:tool:a:1", "tool:a:1"));
+    assert!(!Toggle::follows_level("found:tool:a:1"));
+    let mut o = linked(ViewOptions::default());
+    let found = json!({"numFiles": 10, "filenames": found_paths(10)});
+    let c = found_call("Glob", found.clone(), &o);
+    o.toggled.insert(c.found.unwrap().files.unwrap().key);
+    o.toggled.insert(c.key);
+    let c = found_call("Glob", found, &o);
+    assert!(c.open);
+    assert_eq!(c.found.unwrap().files.unwrap().items.len(), 10);
+}
+
+#[test]
+fn a_workspace_arriving_relinks_a_kept_found_list() {
+    // The list reads the file link (U05y): a row built before the
+    // workspace was known is made again once it is.
+    let s = one(tool_use(
+        "x",
+        "Glob",
+        json!({"pattern": "p"}),
+        Some(found_result(
+            json!({"numFiles": 1, "filenames": ["README.md"]}),
+        )),
+    ));
+    let mut b = RowBuilder::default();
+    let first = b.build(&s, &ViewOptions::default());
+    assert!(
+        call(&first, "x").found.unwrap().files.unwrap().items[0]
+            .files
+            .is_none()
+    );
+    let next = b.build(&s, &linked(ViewOptions::default()));
+    let item = &call(&next, "x").found.unwrap().files.unwrap().items[0];
+    assert_eq!(
+        item.files.as_ref().unwrap().href,
+        "/ws1/files?path=README.md"
+    );
+}
+
+#[test]
+fn show_more_remakes_only_its_own_row() {
+    // `found:<card key>` names its card's message (`key_owner`), so the
+    // click patches that row and keeps the others.
+    let found = || {
+        Some(found_result(
+            json!({"numFiles": 10, "filenames": found_paths(10)}),
+        ))
+    };
+    let mut s = ChatState::new("t");
+    s.replaying = false;
+    let mut u = DisplayMessage::new("u1", Role::User, vec![B::text("go")]);
+    u.created_at = Some(1.0);
+    let mut a1 = DisplayMessage::new(
+        "a1",
+        Role::Assistant,
+        vec![tool_use("g1", "Glob", json!({}), found())],
+    );
+    a1.created_at = Some(2.0);
+    let mut a2 = DisplayMessage::new(
+        "a2",
+        Role::Assistant,
+        vec![tool_use("g2", "Glob", json!({}), found())],
+    );
+    a2.created_at = Some(3.0);
+    s.messages = vec![u.into(), a1.into(), a2.into()];
+    let mut o = linked(ViewOptions::default());
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&s, &o);
+    let first = t.clone();
+    o.toggled
+        .insert(call(&t, "g1").found.unwrap().files.unwrap().key);
+    let updated = b.update(&mut t, &s, &o, &crate::source::Changed::Nothing);
+    assert!(
+        matches!(updated, crate::rows::Updated::Rows(ref r) if r.len() == 1),
+        "{updated:?}"
+    );
+    assert_eq!(call(&t, "g1").found.unwrap().files.unwrap().items.len(), 10);
+    assert!(Arc::ptr_eq(
+        &assistant_arc(&first, "a2"),
+        &assistant_arc(&t, "a2")
+    ));
+}
+
 // ------------------------------------------------------------ FilePreview
 
 fn image_state(r: ToolResult) -> ChatState {

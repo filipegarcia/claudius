@@ -49,6 +49,7 @@ use claudius_core::schedule_form::SCHEDULE_EFFORT_LEVELS;
 use claudius_gpui_theme::clamp::{Drawn, clamped_text};
 use claudius_gpui_theme::motion::pulse;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
+use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -601,13 +602,16 @@ impl ScheduleScreen {
             // page.tsx:515: its `<Field label>`.
             .label("Effort (optional)")
             .open(self.effort_open)
+            // Both it and the Model field beside it are `px-2 py-1.5
+            // text-xs` in the TS; Chromium draws the select 32 px tall
+            // against the field's 30, its text 13 px in against 9
+            // (U21p13n).
             .look(select::Look {
-                // As tall as the Model field beside it, the text where
-                // its starts (both are `px-2 py-1.5 text-xs` in the TS).
                 height: Some(EFFORT_HEIGHT),
-                pad_x: 10.,
                 ..select::Look::default()
             })
+            .line_height(TextBox::XS.line)
+            .text_inset(text_box::SELECT_INNER_X)
         });
         select::sync(&mut self.effort_select, spec, cx);
     }
@@ -832,8 +836,8 @@ fn effort_values() -> Vec<&'static str> {
         .collect()
 }
 
-/// The effort select's height: the Model field's beside it.
-const EFFORT_HEIGHT: f32 = 34.;
+/// The effort select's height: `px-2 py-1.5 text-xs` as a `<select>`.
+const EFFORT_HEIGHT: f32 = TextBox::XS.pad(8., 6.).select_height();
 
 fn hit(id: impl Into<String>) -> Stateful<Div> {
     let id: String = id.into();
@@ -2060,15 +2064,20 @@ impl ScheduleScreen {
         };
         // Each field is named by its `<Field label>` (page.tsx:834-840).
         // (Tab's focus scrolls a field's frame into view, U22k2c.)
+        // `px-2 py-1.5 text-sm` (the name, page.tsx:505) or `px-2 py-1.5
+        // font-mono text-xs` (:525, :537): the frame draws the box around a
+        // bare line (U21p13n).
         let line = |sel: &str, label: &'static str, input: &Entity<InputState>, mono: bool| {
+            let look = if mono {
+                TextBox::XS.mono()
+            } else {
+                TextBox::SM
+            };
             scroll::field(
-                input_frame(sel, h(c.border), c).child(
-                    Input::new(input)
-                        .aria_label(label)
-                        .h(px(30.))
-                        .text_size(px(if mono { 12. } else { 14. }))
-                        .when(mono, |d| d.font_family(fonts::MONO)),
-                ),
+                input_frame(sel, h(c.border), c)
+                    .px(px(8.))
+                    .py(px(6.))
+                    .child(look.bare(Input::new(input).aria_label(label))),
             )
         };
         let v = &form.fields;
@@ -2308,16 +2317,20 @@ impl ScheduleScreen {
             .flex_col()
             .gap(px(8.))
             .child(
+                // `px-2 py-1.5 font-mono text-sm` (CronEditor.tsx:25): the
+                // frame draws the box around a bare line (U21p13n).
                 scroll::field(
-                    input_frame("cron", border, c).child(
-                        Input::new(&i.cron)
-                            // The `<Field label>` around the editor names
-                            // its first control, this field.
-                            .aria_label("Cron expression")
-                            .h(px(30.))
-                            .text_size(px(14.))
-                            .font_family(fonts::MONO),
-                    ),
+                    input_frame("cron", border, c)
+                        .px(px(8.))
+                        .py(px(6.))
+                        .child(
+                            TextBox::SM.mono().bare(
+                                Input::new(&i.cron)
+                                    // The `<Field label>` around the editor names
+                                    // its first control, this field.
+                                    .aria_label("Cron expression"),
+                            ),
+                        ),
                 ),
             )
             .child(presets)

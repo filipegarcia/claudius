@@ -3692,6 +3692,330 @@ mod page_pixels {
             left + 9.
         );
     }
+
+    // ---- U21p13o, T07b2d6h ---------------------------------------------------
+
+    impl Stage {
+        /// The page over `data`.
+        fn open_data(data: Arc<dyn SettingsData>) -> Option<Stage> {
+            let mut stage = Stage::open()?;
+            let shell = stage.shell.clone();
+            stage.cx.update(|cx| {
+                shell.update(cx, |s, cx| {
+                    s.set_settings_data(data, "/launch/dir".into(), cx);
+                })
+            });
+            stage.draw();
+            Some(stage)
+        }
+
+        fn screenshot(&mut self) -> Shot {
+            let image = self
+                .cx
+                .capture_screenshot(self.handle)
+                .expect("a screenshot");
+            let scale = image.width() as f32 / SIZE.0;
+            Shot { image, scale }
+        }
+
+        /// Puts `text` in the editor `input`.
+        fn set_text(&mut self, input: &Entity<gpui_kit::component::input::InputState>, text: &str) {
+            self.cx
+                .update_window(self.handle, |_, window, cx| {
+                    input.update(cx, |s, cx| s.set_value(text.to_owned(), window, cx));
+                })
+                .expect("the window");
+            self.draw();
+        }
+    }
+
+    /// A screenshot, read in the page's pixels.
+    struct Shot {
+        image: image::RgbaImage,
+        scale: f32,
+    }
+
+    impl Shot {
+        fn dev(&self, v: f32) -> u32 {
+            (v * self.scale).floor() as u32
+        }
+
+        fn at(&self, x: f32, y: f32) -> [u8; 3] {
+            let p = self.image.get_pixel(self.dev(x), self.dev(y));
+            [p[0], p[1], p[2]]
+        }
+
+        /// The device pixels of `area` farther than 24 from `surface`, as
+        /// the page's `(left, top, right, bottom)` bounds of that ink, and
+        /// its pixel farthest from `surface`.
+        fn ink(&self, area: Bounds<Pixels>, surface: [u8; 3]) -> Option<([f32; 4], [u8; 3])> {
+            let (x0, y0) = (
+                self.dev(f32::from(area.left())),
+                self.dev(f32::from(area.top())),
+            );
+            let (x1, y1) = (
+                self.dev(f32::from(area.right())),
+                self.dev(f32::from(area.bottom())),
+            );
+            let mut found: Option<([u32; 4], [u8; 3])> = None;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let p = self.image.get_pixel(x, y);
+                    let p = [p[0], p[1], p[2]];
+                    if off(p, surface) <= 24 {
+                        continue;
+                    }
+                    let (b, strongest) = found.get_or_insert(([x, y, x, y], p));
+                    *b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
+                    if off(p, surface) > off(*strongest, surface) {
+                        *strongest = p;
+                    }
+                }
+            }
+            found.map(|(b, p)| (b.map(|v| v as f32 / self.scale), p))
+        }
+    }
+
+    fn area(left: f32, top: f32, right: f32, bottom: f32) -> Bounds<Pixels> {
+        Bounds::from_corners(point(px(left), px(top)), point(px(right), px(bottom)))
+    }
+
+    /// U21p13o: the search box as drawn (page.tsx:296-312): `bg-[var(--panel-2)]`;
+    /// the search icon's ink inside its 14 px box 10 px in, centred, muted
+    /// (lucide's magnifier fills 20/24 of it); the text from 33 px in; the
+    /// clear button's X inside the middle 12 px of its 20 px box, muted, and
+    /// `hover:text-[var(--foreground)]`.
+    #[test]
+    fn the_search_box_draws_its_icon_its_text_and_its_clear_x_in_place() {
+        let Some(mut stage) = Stage::open() else {
+            return;
+        };
+        let p = Tokens::of(ThemeName::Dark).palette;
+        let (panel_2, muted, fg) = (rgb(p.panel_2), rgb(p.muted), rgb(p.foreground));
+        let away = point(px(SIZE.0 - 40.), px(SIZE.1 - 40.));
+        stage.pointer(away);
+        stage.query("mod");
+        let b = stage.field_frame("Search settings");
+        let (left, top) = (f32::from(b.left()), f32::from(b.top()));
+        let (right, bottom) = (f32::from(b.right()), f32::from(b.bottom()));
+        assert_eq!(bottom - top, 26., "the box is 26 px");
+        let shot = stage.screenshot();
+        let mid = top + 13.;
+        let surface = shot.at(left + 4., mid);
+        assert!(off(surface, panel_2) <= 1, "panel-2: {surface:?}");
+
+        // The icon: all its ink inside its box, its core muted.
+        let (ink, strongest) = shot
+            .ink(area(left + 2., top + 2., left + 30., bottom - 2.), surface)
+            .expect("the search icon's ink");
+        let [l, t, r, bt] = ink;
+        assert!(
+            l >= left + 10. && r <= left + 24. && t >= top + 6. && bt <= top + 20.,
+            "the icon's ink {ink:?} is inside its box at {}, {} (14 px)",
+            left + 10.,
+            top + 6.
+        );
+        assert!(
+            r - l >= 10. && bt - t >= 10.,
+            "the icon is drawn whole: {ink:?}"
+        );
+        assert!(
+            off(strongest, muted) <= 10,
+            "muted: {strongest:?} vs {muted:?}"
+        );
+
+        // The text from 33 px in.
+        let (text, _) = shot
+            .ink(area(left + 28., top + 3., left + 60., bottom - 3.), surface)
+            .expect("the text's ink");
+        assert!(
+            (text[0] - (left + 33.)).abs() <= 1.5,
+            "the text starts at {}, 33 px in at {}",
+            text[0],
+            left + 33.
+        );
+
+        // The X: inside the middle 12 px of the clear button.
+        let clear = stage.node("settings-search-clear");
+        let (cl, ct) = (f32::from(clear.left()), f32::from(clear.top()));
+        assert_eq!((right - f32::from(clear.right()), ct - top), (6., 3.));
+        let (x, rest) = shot
+            .ink(area(cl, ct, cl + 20., ct + 20.), surface)
+            .expect("the X's ink");
+        assert!(
+            x[0] >= cl + 4. && x[2] <= cl + 16. && x[1] >= ct + 4. && x[3] <= ct + 16.,
+            "the X's ink {x:?} is inside the middle 12 px of {cl}, {ct}"
+        );
+        assert!(
+            off(rest, muted) <= 12,
+            "the X is muted: {rest:?} vs {muted:?}"
+        );
+        stage.pointer(clear.center());
+        let shot = stage.screenshot();
+        let (_, hovered) = shot
+            .ink(area(cl, ct, cl + 20., ct + 20.), surface)
+            .expect("the hovered X's ink");
+        assert!(
+            off(hovered, fg) < off(hovered, muted),
+            "hovered, the X is the foreground: {hovered:?}"
+        );
+    }
+
+    /// The box named `name`: its surface 4 px in at mid-height, the colour
+    /// under it 3 px left of it, and its text's most covered pixel.
+    fn dimmed(stage: &mut Stage, name: &str) -> ([u8; 3], [u8; 3], [u8; 3]) {
+        let b = stage.field_frame(name);
+        let (left, top) = (f32::from(b.left()), f32::from(b.top()));
+        let (right, bottom) = (f32::from(b.right()), f32::from(b.bottom()));
+        let shot = stage.screenshot();
+        let mid = (top + bottom) / 2.;
+        let surface = shot.at(left + 4., mid);
+        let under = shot.at(left - 3., mid);
+        let (_, text) = shot
+            .ink(area(left + 6., top + 3., right - 4., bottom - 3.), surface)
+            .unwrap_or_else(|| panic!("{name}: no text"));
+        (surface, under, text)
+    }
+
+    /// T07b2d6h: the status line's refresh interval is `disabled={!command}`
+    /// with `disabled:opacity-50` (page.tsx:670, :685): without a command
+    /// its surface is panel-2 at half over the card and its text the
+    /// foreground at half; with one, both at full.
+    #[test]
+    fn the_refresh_interval_dims_to_half_without_a_command() {
+        let Some(mut stage) =
+            Stage::open_with(json!({ "statusLine": { "type": "command", "refreshInterval": 5 } }))
+        else {
+            return;
+        };
+        let p = Tokens::of(ThemeName::Dark).palette;
+        let (panel_2, fg) = (rgb(p.panel_2), rgb(p.foreground));
+        stage.query("refresh");
+        let (surface, under, text) = dimmed(&mut stage, "Refresh interval (s)");
+        let half = blend(panel_2, under, 0.5);
+        assert!(
+            off(surface, half) <= 2,
+            "disabled: {surface:?}, panel-2 at 50% over {under:?} is {half:?}"
+        );
+        let ink = blend(fg, surface, 0.5);
+        assert!(off(text, ink) <= 6, "the text at 50%: {text:?} vs {ink:?}");
+
+        let screen = stage.screen();
+        let command = stage
+            .cx
+            .update(|cx| {
+                screen
+                    .read(cx)
+                    .text_input(Scope::User, "statusLine.command")
+            })
+            .expect("the command box");
+        stage.set_text(&command, "/bin/sl.sh");
+        stage
+            .cx
+            .update_window(stage.handle, |_, window, cx| {
+                command.update(cx, |s, cx| s.focus(window, cx));
+            })
+            .expect("the window");
+        stage.draw();
+        stage
+            .cx
+            .update_window(stage.handle, |_, window, cx| {
+                window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
+            })
+            .expect("the window");
+        stage.draw();
+        assert_eq!(
+            stage.cx.update(|cx| screen
+                .read(cx)
+                .draft(Scope::User)
+                .and_then(|d| d["statusLine"]["command"].as_str().map(str::to_owned))),
+            Some("/bin/sl.sh".to_owned()),
+            "the command is set"
+        );
+        let (surface, _, text) = dimmed(&mut stage, "Refresh interval (s)");
+        assert!(off(surface, panel_2) <= 1, "enabled: {surface:?}");
+        assert!(off(text, fg) <= 6, "the text at full: {text:?} vs {fg:?}");
+    }
+
+    /// The fixture's import, its second request held (a step in flight).
+    struct HeldSecond(Arc<FixtureSettingsData>, AtomicUsize);
+
+    impl SettingsData for HeldSecond {
+        fn settings(&self, scope: Scope, cwd: &str) -> SettingsFuture<Value> {
+            self.0.settings(scope, cwd)
+        }
+        fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SaveFuture {
+            self.0.save(scope, cwd, settings)
+        }
+        fn export_bundle(&self) -> SettingsFuture<Vec<u8>> {
+            self.0.export_bundle()
+        }
+        fn import_bundle(&self, text: String) -> SettingsFuture<Value> {
+            if self.1.fetch_add(1, Ordering::SeqCst) == 0 {
+                self.0.import_bundle(text)
+            } else {
+                Box::pin(futures::future::pending())
+            }
+        }
+        fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SaveFuture {
+            self.0.save_patch(scope, cwd, patch)
+        }
+        fn resolve_import(&self, id: &str, ws: i64, decision: Value) -> SettingsFuture<Value> {
+            self.0.resolve_import(id, ws, decision)
+        }
+        fn cancel_import(&self, import_id: &str) -> SettingsFuture<()> {
+            self.0.cancel_import(import_id)
+        }
+        fn advisor_access(&self) -> SettingsFuture<(bool, bool)> {
+            self.0.advisor_access()
+        }
+    }
+
+    /// T07b2d6h: the import's rename box is `disabled={busy}` with
+    /// `disabled:opacity-40` (ImportHealDialog.tsx:280, :282): while a step
+    /// runs its surface is panel-2 at 40% over the dialog and its text the
+    /// foreground at 40%.
+    #[test]
+    fn the_rename_box_dims_to_40_percent_while_a_step_runs() {
+        let data = Arc::new(
+            FixtureSettingsData::new(HashMap::from([(Scope::User, user_file())]))
+                .with_import(vec![paused_collision()]),
+        );
+        let Some(mut stage) = Stage::open_data(Arc::new(HeldSecond(data, AtomicUsize::new(0))))
+        else {
+            return;
+        };
+        let p = Tokens::of(ThemeName::Dark).palette;
+        let (panel_2, fg) = (rgb(p.panel_2), rgb(p.foreground));
+        let screen = stage.screen();
+        let post = |stage: &mut Stage| {
+            stage
+                .cx
+                .update(|cx| screen.update(cx, |s, cx| s.post_bundle("{}".into(), cx)));
+            stage.draw();
+        };
+        post(&mut stage);
+        let rename = stage
+            .cx
+            .update(|cx| screen.read(cx).import_rename_input())
+            .expect("the rename box");
+        stage.set_text(&rename, "Laptop copy");
+        let name = "Rename incoming\u{2026}";
+        let (surface, _, text) = dimmed(&mut stage, name);
+        assert!(off(surface, panel_2) <= 1, "enabled: {surface:?}");
+        assert!(off(text, fg) <= 6, "the text at full: {text:?} vs {fg:?}");
+
+        // A step in flight.
+        post(&mut stage);
+        let (surface, under, text) = dimmed(&mut stage, name);
+        let dim = blend(panel_2, under, 0.4);
+        assert!(
+            off(surface, dim) <= 2,
+            "busy: {surface:?}, panel-2 at 40% over {under:?} is {dim:?}"
+        );
+        let ink = blend(fg, surface, 0.4);
+        assert!(off(text, ink) <= 6, "the text at 40%: {text:?} vs {ink:?}");
+    }
 }
 
 // ---- U21p13l: the text boxes --------------------------------------------------
@@ -3980,4 +4304,49 @@ fn the_rename_box_is_the_ts_s_box() {
     ui.assert_look("import-collision-rename-input", SANS_XS_TIGHT, rename);
     let (frame, _) = ui.text_box("import-collision-rename-input");
     assert_eq!(f32::from(frame.size.width), 176.);
+}
+
+/// `py-1 pl-8 pr-7 text-xs` (page.tsx:301): 26 px, the text 33 px in.
+const SEARCH: Look = Look {
+    pad_x: 32.,
+    ..SANS_XS_TIGHT
+};
+
+/// U21p13o: the header's search box is the TS's `py-1 pl-8 pr-7 text-xs`
+/// in the UI face (page.tsx:298-302), as headless Chromium draws it
+/// (`rust/scripts/settings-inputs-chromium.test.mjs`): 26 px tall and
+/// `max-w-md` (448 px) wide, its text 33 px in from the left and 29 px clear
+/// of the right; its search icon (:296) 14 px, 10 px in and centred; its
+/// clear button (:304-312) 20 px, 6 px in from the right and centred.
+/// gpui-component's `Input::h` sizes only a multi-line box, so the old
+/// `.h(px(26.))` left it at its 32 px default, and it had no icon.
+#[test]
+fn the_search_box_is_the_ts_s_box() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.query("mod");
+    let search = ui.read(|s| s.search_input()).expect("the search box");
+    ui.assert_look("settings-search", SEARCH, search);
+    let at = |v: gpui::Pixels| f32::from(v);
+    let (frame, text) = ui.text_box("settings-search");
+    assert_eq!(at(frame.size.width), 448., "max-w-md");
+    assert_eq!(at(frame.right() - text.right()), 29., "pr-7 and the border");
+
+    let icon = ui.bounds("settings-search-icon");
+    assert_eq!((at(icon.size.width), at(icon.size.height)), (14., 14.));
+    assert_eq!(at(icon.left() - frame.left()), 10., "left-2.5");
+    assert_eq!(at(icon.top() - frame.top()), 6., "centred");
+
+    let clear = ui.bounds("settings-search-clear");
+    assert_eq!((at(clear.size.width), at(clear.size.height)), (20., 20.));
+    assert_eq!(at(frame.right() - clear.right()), 6., "right-1.5");
+    assert_eq!(at(clear.top() - frame.top()), 3., "centred");
+
+    // Cleared, the box keeps its size and its icon, without the button.
+    ui.click("settings-search-clear");
+    assert_eq!(ui.read(|s| s.query().to_owned()), "");
+    assert!(!ui.drawn("settings-search-clear"));
+    let (empty, _) = ui.text_box("settings-search");
+    assert_eq!(at(empty.size.height), 26.);
+    assert!(ui.drawn("settings-search-icon"));
 }

@@ -13,6 +13,18 @@
 //! element stops rendering (the call settles). A `<pre>`
 //! lays out as its [`PreBox`]: `white-space: pre` keeps each line whole and
 //! the box scrolls sideways.
+//!
+//! Cursors follow the TS elements (U21p11h): a link (`<a href>`, `<Link>`)
+//! and a `<summary className="cursor-pointer">` show the pointer; a
+//! `<button>` with no `cursor-pointer` keeps the arrow, as Tailwind v4's
+//! preflight leaves it (the headers' toggles, the Answer pill, Run in
+//! background, Resume, the file preview's toggle and zoom, and the native
+//! "Show more" fold).
+//!
+//! The card texts that set a size and no line height (`text-[10px]`,
+//! `text-[11px]`, `text-[9px]`) take the message column's
+//! (`leading-7 2xl:leading-8`, `TranscriptView::reply_leading`) below a
+//! header, as `rust/scripts/tool-cards-layout.test.mjs` measures (U21p11g).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -22,10 +34,10 @@ use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{fonts, inner_radius};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Div, Element, ElementId, FontWeight, GlobalElementId,
-    HighlightStyle, Hsla, InspectorElementId, InteractiveElement as _, IntoElement, LayoutId,
-    ObjectFit, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled,
-    StyledImage as _, Window, div, img, px,
+    AnyElement, App, Bounds, Context, Div, Element, ElementId, FontFeatures, FontWeight,
+    GlobalElementId, HighlightStyle, Hsla, InspectorElementId, InteractiveElement as _,
+    IntoElement, LayoutId, ObjectFit, ParentElement as _, Pixels, SharedString,
+    StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div, img, px,
 };
 
 use super::frames::{Frames, animated};
@@ -33,8 +45,9 @@ use super::pre_wrap::PreWrapText;
 use super::{Colors, TranscriptView, a, h, icon, kb, key_scroll, step, text_px, tip};
 use crate::cards::{
     CallBody, CallCard, CallMain, CallStatus, Card, Chip, ChipMark, ChipTone, Details, EditorLink,
-    FilePreviewCard, FilesLink, GoalCard, GoalState, JsonView, MdText, PULSE_SECS, PreBox, PreFold,
-    PreText, ResultTone, SubBlock, SubMessage, TaskCard, WorkflowCard, pulse_opacity,
+    FilePreviewCard, FilesLink, FoundFiles, GoalCard, GoalState, JsonView, MdText, PULSE_SECS,
+    PreBox, PreFold, PreText, ResultTone, SubBlock, SubMessage, TaskCard, WorkflowCard,
+    pulse_opacity,
 };
 use crate::find_highlight;
 use crate::rows::{Fold, ToolRow};
@@ -174,9 +187,13 @@ fn pre_scroll(
     )
 }
 
-/// A section label (`text-[10px] uppercase tracking-wide text-muted`).
-fn label(c: &Colors, text: &str) -> Div {
-    text_px(div(), 10., 14.)
+/// A section label (`text-[10px] uppercase tracking-wide text-muted`):
+/// 10px text that sets no line height, so on the column's (`leading`,
+/// U21p11g), as every card text below a header that sets only a size.
+fn label(c: &Colors, text: &str, leading: f32) -> Div {
+    let selector = format!("card-label:{text}");
+    text_px(div(), 10., leading)
+        .debug_selector(move || selector)
         .mb(px(4.))
         .text_color(h(c.muted))
         .child(text.to_uppercase())
@@ -268,6 +285,35 @@ fn accent_pill(c: &Colors, text: impl IntoElement) -> Div {
         .child(text)
 }
 
+/// Geist's ascent and descent per em (`hhea`: 1005 and 295 of 1000 units),
+/// as Chromium rounds them per size: what places an inline box's baseline.
+fn geist_ascent_descent(size: f32) -> (f32, f32) {
+    ((size * 1.005).round(), (size * 0.295).round())
+}
+
+/// The found list's "Show N more" `<li>` (ToolCall.tsx:565-575, U21p11e):
+/// the `<li>` sets no font of its own, so its line is a strut of the
+/// column's text (`--chat-text`, `chat_text` px) on the column's line height
+/// (`leading`), and the 10px button, an inline-block that takes the same
+/// line height, sits on the strut's baseline. Chromium puts each box's
+/// baseline its rounded ascent below its top, plus half the leading left
+/// over, floored; the line spans both. Returns the space above the button
+/// and below it: 2px and 0 for the 14px text on 28px lines, as
+/// `rust/scripts/search-found-layout.test.mjs` measures.
+pub fn found_toggle_strut(chat_text: f32, leading: f32) -> (f32, f32) {
+    let above = |size: f32| {
+        let (ascent, descent) = geist_ascent_descent(size);
+        ((leading - ascent - descent) / 2.).floor() + ascent
+    };
+    let (strut, button) = (above(chat_text), above(10.));
+    ((strut - button).max(0.), (button - strut).max(0.))
+}
+
+/// `tabular-nums`: OpenType tabular figures.
+fn tabular_nums() -> FontFeatures {
+    FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
+}
+
 fn chevron(open: bool, size: f32, color: Hsla) -> Option<gpui_kit::component::Icon> {
     icon(
         if open { "ChevronDown" } else { "ChevronRight" },
@@ -353,7 +399,6 @@ impl TranscriptView {
                         .border_color(h(c.border))
                         .bg(h(c.panel_2))
                         .text_color(h(c.muted))
-                        .cursor_pointer()
                         .hover(|s| s.text_color(h(c.foreground)))
                         .child({
                             let label = text.clone();
@@ -368,13 +413,16 @@ impl TranscriptView {
     }
 
     /// A `<pre>`: a scroll box laid out as `b`, then its fold button. The
-    /// box holds its text's node (U22f4).
+    /// box holds its text's node (U22f4). `size` / `line`: its text, 12 /
+    /// 16px for ToolCall's `text-xs`, 11px on the column's line height for
+    /// the other cards' `text-[11px]` (U21p11g).
     #[allow(clippy::too_many_arguments)]
     fn pre(
         &mut self,
         p: &PreText,
         b: PreBox,
         size: f32,
+        line: f32,
         color: Hsla,
         selector: &'static str,
         row_uuid: &str,
@@ -382,7 +430,7 @@ impl TranscriptView {
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> Div {
-        let scroll = text_px(div(), size, size * 4. / 3.)
+        let scroll = text_px(div(), size, line)
             .debug_selector(move || selector.into())
             .rounded(px(4.))
             .bg(h(c.panel_2))
@@ -411,11 +459,12 @@ impl TranscriptView {
     /// [`label`] with its static text (U22f4): the DOM's text (CSS
     /// uppercases it), under `key`.
     fn section_label(&mut self, key: &str, c: &Colors, text: &str) -> AnyElement {
+        let leading = self.reply_leading();
         self.text_a11y(
             &format!("{key}/label"),
             text,
             TextShape::Text,
-            label(c, text),
+            label(c, text, leading),
         )
     }
 
@@ -423,7 +472,8 @@ impl TranscriptView {
     fn summary<T>(&self, d: &Details<T>, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
         let key = d.key.clone();
         let open = d.body.is_some();
-        text_px(div(), 10., 14.)
+        // `text-[10px]` on the column's line height (U21p11g).
+        text_px(div(), 10., self.reply_leading())
             .id(sid(format!("details-{}", d.key)))
             .debug_selector(move || format!("details:{}", d.summary))
             // A `<summary>` (TaskBlock.tsx:227-228, 257-258,
@@ -486,10 +536,13 @@ impl TranscriptView {
     ) -> AnyElement {
         let foldable = j.lines > crate::cards::JSON_COLLAPSED_LINES;
         let key = j.key.clone();
+        // `text-[10px]` / `text-[11px]` on the column's line height
+        // (U21p11g): the fold's `<summary>` and each line of the dump.
+        let leading = self.reply_leading();
         let mut out = div().flex().flex_col();
         if foldable {
             out = out.child(
-                text_px(div(), 10., 14.)
+                text_px(div(), 10., leading)
                     .id(sid(format!("json-fold-{}", j.key)))
                     .debug_selector(|| "json-block-fold".into())
                     // JsonBlock.tsx:58-60: the `<summary>`, `expanded` while
@@ -523,7 +576,7 @@ impl TranscriptView {
             }
             let a11y_key = format!("json:{}", j.key);
             let plan = self.text_plan(&a11y_key, &text, TextShape::Pre);
-            let scroll = text_px(div(), 11., 15.)
+            let scroll = text_px(div(), 11., leading)
                 .debug_selector(|| "json-block".into())
                 .rounded(px(4.))
                 .bg(h(c.panel_2))
@@ -597,7 +650,6 @@ impl TranscriptView {
                     d.flex_1()
                 }
             })
-            .cursor_pointer()
             .children(chevron(t.open, 14., h(c.foreground)))
             .children(icon(t.icon, 14., h(c.accent)))
             .child(
@@ -688,7 +740,6 @@ impl TranscriptView {
                 .py(px(2.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(fg)
-                .cursor_pointer()
                 .children(icon("MessageCircleQuestion", 12., fg))
                 .child(pill.label())
                 .tooltip(tip(pill.title().into()))
@@ -741,6 +792,12 @@ impl TranscriptView {
             .child(header);
         if let Some(p) = &t.preview {
             card = card.child(self.preview(p, c, cx));
+        }
+        // ToolCall.tsx:527-575: under the row, outside the expander like the
+        // file preview above.
+        if let Some(files) = t.found.as_ref().and_then(|f| f.files.as_ref()) {
+            let scope = tool_use_id.unwrap_or(&t.key);
+            card = card.child(self.found_files(files, scope, c, cx));
         }
         if let Some(body) = &t.body {
             card = card.child(self.call_body(&t.key, body, t.status, row_uuid, row_occ, c, cx));
@@ -865,7 +922,6 @@ impl TranscriptView {
                                     .px(px(8.))
                                     .py(px(2.))
                                     .text_color(muted)
-                                    .cursor_pointer()
                                     .when(moving, |el| el.opacity(0.6))
                                     .hover(|s| s.bg(h(c.panel)).text_color(h(c.foreground)))
                                     .children(icon(
@@ -918,6 +974,32 @@ impl TranscriptView {
                 });
             }
             CallStatus::Ok => {
+                // ToolCall.tsx:454-461 (CC 2.1.336): the count, before the
+                // check, described by what it counts.
+                if let Some(f) = &t.found {
+                    let label = f.label.clone();
+                    d = d.child(
+                        text_px(div(), 10., 14.)
+                            .id(sid(format!("found-count-{}", t.key)))
+                            .debug_selector(|| "tool-call-found-count".into())
+                            // `tabular-nums`.
+                            .font_features(tabular_nums())
+                            .text_color(muted)
+                            .child(
+                                div()
+                                    .debug_selector(move || {
+                                        format!("tool-call-found-count:{label}")
+                                    })
+                                    .child(self.titled_a11y(
+                                        &k("found"),
+                                        &f.label,
+                                        f.title,
+                                        f.label.clone(),
+                                    )),
+                            )
+                            .tooltip(tip(f.title.into())),
+                    );
+                }
                 if let Some(outcome) = &t.fetch_outcome {
                     use claudius_client::shared::WebFetchOutcomeKind;
                     let (color, title) = match outcome.kind {
@@ -1026,6 +1108,9 @@ impl TranscriptView {
             .flex()
             .flex_col();
         let section = || div().px(px(12.)).py(px(8.)).flex().flex_col();
+        // The body sets no line height: its `text-[10px]` texts (the
+        // labels, the note, the "Open" link) are on the column's (U21p11g).
+        let leading = self.reply_leading();
         d = d.child(match &body.main {
             // ToolCall.tsx:398-406 (CC 2.1.300): the plan preview follows
             // Settings → Chat size, `text-[length:var(--chat-text)]
@@ -1085,7 +1170,8 @@ impl TranscriptView {
                         &format!("{key}/feedback-note"),
                         "Review and send this report from /feedback.",
                         TextShape::Text,
-                        text_px(div(), 10., 14.)
+                        text_px(div(), 10., leading)
+                            .debug_selector(|| "tool-call-feedback-note".into())
                             .mt(px(4.))
                             .flex()
                             .gap(px(4.))
@@ -1101,22 +1187,30 @@ impl TranscriptView {
                 has_rest_json,
                 json,
             } => {
-                let head = text_px(div(), 10., 14.)
+                // ToolCall.tsx:611-622: a flex row, so the "Open" link (an
+                // `inline-flex` box on the same line height) makes it 6px
+                // taller.
+                let head = text_px(div(), 10., leading)
+                    .debug_selector(|| "tool-call-input-head".into())
                     .mb(px(4.))
                     .flex()
                     .items_center()
                     .gap(px(8.))
                     .text_color(h(c.muted))
-                    .child(self.text_a11y(
-                        &format!("{key}/input/label"),
-                        "input",
-                        TextShape::Text,
-                        "INPUT",
-                    ))
+                    .child(
+                        self.text_a11y(
+                            &format!("{key}/input/label"),
+                            "input",
+                            TextShape::Text,
+                            div()
+                                .debug_selector(|| "tool-call-input-label".into())
+                                .child("INPUT"),
+                        ),
+                    )
                     .when_some(editor.clone(), |d, link| {
                         let title = link.title();
                         d.child(
-                            text_px(div(), 10., 14.)
+                            text_px(div(), 10., leading)
                                 .id("tool-call-open")
                                 .debug_selector(|| "tool-call-open".into())
                                 // ToolCall.tsx:428-434: a link named "Open",
@@ -1171,11 +1265,13 @@ impl TranscriptView {
                     .handle(handle);
                     // ToolCall.tsx's field: its label `<div>`, then its
                     // `<pre>`, each text read in that order (U22f4).
+                    let label_sel = format!("tool-call-field-label:{}", field.label);
                     let field_label = self.text_a11y(
                         &format!("{scroll_key}/label"),
                         &field.label,
                         TextShape::Text,
-                        text_px(div(), 10., 14.)
+                        text_px(div(), 10., leading)
+                            .debug_selector(move || label_sel)
                             .mb(px(4.))
                             .font_family(fonts::MONO)
                             .text_color(h(c.muted))
@@ -1202,6 +1298,7 @@ impl TranscriptView {
                         json,
                         PreBox::CALL_INPUT,
                         12.,
+                        16.,
                         h(c.foreground),
                         "tool-call-input",
                         row_uuid,
@@ -1231,7 +1328,8 @@ impl TranscriptView {
                 &format!("{key}/result/label"),
                 r.label,
                 TextShape::Text,
-                label(c, r.label).debug_selector(move || format!("tool-call-result-label:{name}")),
+                label(c, r.label, leading)
+                    .debug_selector(move || format!("tool-call-result-label:{name}")),
             );
             d = d.child(
                 div()
@@ -1244,6 +1342,7 @@ impl TranscriptView {
                         &r.text,
                         PreBox::CALL_RESULT,
                         12.,
+                        16.,
                         color,
                         selector,
                         row_uuid,
@@ -1295,10 +1394,169 @@ impl TranscriptView {
         d
     }
 
+    /// The found files' `<ul>` (ToolCall.tsx:530-575, CC 2.1.336): each
+    /// file a Files link, or muted text outside the workspace; then "and N
+    /// more not listed" and the "Show N more" / "Show fewer" toggle. The
+    /// selectors are the TS `data-testid`s scoped by `scope` (the call's
+    /// tool_use id): `tool-call-found-files:{scope}`, and
+    /// `tool-call-found-file:{scope}:{i}` / `…-file-plain:{scope}:{i}`,
+    /// `…-unlisted:{scope}`, `…-more:{scope}` inside it.
+    fn found_files(
+        &mut self,
+        f: &FoundFiles,
+        scope: &str,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // `space-y-0.5 border-t px-3 py-1.5`.
+        let mut list = div()
+            .id(sid(format!("found-files-{}", f.key)))
+            .debug_selector({
+                let scope = scope.to_owned();
+                move || format!("tool-call-found-files:{scope}")
+            })
+            .role(AxRole::List)
+            .aria_label(f.label.clone())
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .border_t_1()
+            .border_color(h(c.border))
+            .px(px(12.))
+            .py(px(6.));
+        for (i, file) in f.items.iter().enumerate() {
+            let title = file.title();
+            // `TruncatedPath`: the directory end-ellipsed, the name whole.
+            let path = |d: Div| {
+                d.flex()
+                    .min_w_0()
+                    .when(!file.head.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(file.head.clone()),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .child(file.tail.clone()),
+                    )
+            };
+            let inner = match &file.files {
+                // :541-549: a link named by the path it shows, its `title`
+                // the description.
+                Some(link) => {
+                    let link = link.clone();
+                    let sel = format!("tool-call-found-file:{scope}:{i}");
+                    path(div())
+                        .id(sid(format!("found-file-{i}")))
+                        .debug_selector(move || sel)
+                        .pressable(AxRole::Link, file.text(), c.accent)
+                        .aria_description(title.clone())
+                        .text_color(a(c.foreground, 85.))
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(h(c.accent)).underline())
+                        .tooltip(tip(title))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.act(CardAction::OpenFiles(link.clone()), window, cx)
+                        }))
+                        .a11y()
+                        .into_any_element()
+                }
+                // :551-553: a `<span title={f}>` of the path's text (U22f4c).
+                None => {
+                    let sel = format!("tool-call-found-file-plain:{scope}:{i}");
+                    let el = path(div())
+                        .id(sid(format!("found-file-{i}")))
+                        .debug_selector(move || sel)
+                        .text_color(h(c.muted))
+                        .tooltip(tip(title.clone()));
+                    let text = file.text();
+                    self.titled_a11y(&format!("{}/{i}", f.key), &text, &title, el)
+                }
+            };
+            // `<li className="flex min-w-0 items-center font-mono text-xs">`.
+            list = list.child(
+                text_px(div(), 12., 16.)
+                    .id(sid(format!("found-item-{i}")))
+                    .role(AxRole::ListItem)
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .font_family(fonts::MONO)
+                    .child(inner)
+                    .a11y(),
+            );
+        }
+        let leading = self.reply_leading();
+        if let Some(text) = &f.unlisted {
+            // :559-564: `text-[10px]`, the reply's line height.
+            let sel = format!("tool-call-found-unlisted:{scope}");
+            let el = text_px(div(), 10., leading)
+                .debug_selector(move || sel)
+                .text_color(h(c.muted))
+                .child(text.clone());
+            list = list.child(
+                div()
+                    .id("found-unlisted")
+                    .role(AxRole::ListItem)
+                    .child(self.text_a11y(
+                        &format!("{}/unlisted", f.key),
+                        text,
+                        TextShape::Text,
+                        el,
+                    ))
+                    .a11y(),
+            );
+        }
+        if let Some(more) = f.more {
+            // :565-575: a button named by its text, inline in a line of
+            // the column's text.
+            let label = more.label();
+            let key = f.key.clone();
+            let sel = format!("tool-call-found-more:{scope}");
+            let (above, below) = found_toggle_strut(self.chat_text, leading);
+            list = list.child(
+                div()
+                    .id("found-more-item")
+                    .role(AxRole::ListItem)
+                    .flex()
+                    .pt(px(above))
+                    .pb(px(below))
+                    .child(
+                        text_px(div(), 10., leading)
+                            .id("found-more")
+                            .debug_selector(move || sel)
+                            .pressable(AxRole::Button, label.clone(), c.accent)
+                            .text_color(h(c.muted))
+                            // No `cursor-pointer`: Tailwind v4's preflight
+                            // leaves a `<button>` the arrow.
+                            .hover(|s| s.text_color(h(c.foreground)).underline())
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)),
+                            )
+                            .child(label)
+                            .a11y(),
+                    )
+                    .a11y(),
+            );
+        }
+        list.a11y().into_any_element()
+    }
+
     /// `FilePreview`.
     fn preview(&mut self, p: &FilePreviewCard, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
         let key = p.key.clone();
-        let head = text_px(div(), 11., 16.)
+        // FilePreview.tsx:48-67: `text-[11px]` and its `text-[10px]` spans
+        // set no line height, so the row is the column's line plus `py-1`
+        // (U21p11g).
+        let leading = self.reply_leading();
+        let head = text_px(div(), 11., leading)
             .id(sid(format!("preview-{}", p.key)))
             .debug_selector(|| "file-preview-toggle".into())
             // FilePreview.tsx:48-67: a button named by its text (the file
@@ -1318,7 +1576,6 @@ impl TranscriptView {
             .py(px(4.))
             .rounded_t(inner_radius(px(6.), px(1.)))
             .when(!p.open, |d| d.rounded_b(inner_radius(px(6.), px(1.))))
-            .cursor_pointer()
             .hover(|s| s.bg(h(c.panel_2)))
             .children(chevron(p.open, 12., h(c.muted)))
             .children(icon(
@@ -1331,7 +1588,7 @@ impl TranscriptView {
                 h(c.accent),
             ))
             .child(
-                text_px(div(), 10., 14.)
+                text_px(div(), 10., leading)
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
@@ -1341,7 +1598,7 @@ impl TranscriptView {
                     .child(p.file_name.clone()),
             )
             .child(
-                text_px(div(), 10., 14.)
+                text_px(div(), 10., leading)
                     .ml_auto()
                     .flex_none()
                     .text_color(h(c.muted))
@@ -1391,7 +1648,6 @@ impl TranscriptView {
                             .rounded(px(4.))
                             .border_1()
                             .border_color(h(c.border))
-                            .cursor_pointer()
                             // FilePreview.tsx:78.
                             .tooltip(tip("Click to zoom".to_owned()))
                             .child(
@@ -1502,7 +1758,6 @@ impl TranscriptView {
             .gap(px(8.))
             .px(px(12.))
             .py(px(6.))
-            .cursor_pointer()
             .hover(|s| s.bg(a(c.panel_2, 40.)))
             .children(chevron(t.open, 14., muted))
             .children(icon("Bot", 14., h(c.accent)))
@@ -1553,6 +1808,9 @@ impl TranscriptView {
                     }),
             )
             .a11y();
+        // TaskBlock.tsx:224-296: the body's texts set a size and no line
+        // height, so each line is the column's (U21p11g).
+        let leading = self.reply_leading();
         let body = t.body.as_ref().map(|body| {
             let mut d = div()
                 .debug_selector(|| "task-body".into())
@@ -1570,6 +1828,7 @@ impl TranscriptView {
                             text,
                             PreBox::TASK_PROMPT,
                             11.,
+                            leading,
                             h(c.foreground),
                             "task-prompt",
                             row_uuid,
@@ -1590,7 +1849,8 @@ impl TranscriptView {
                     err.clone(),
                 );
                 d = d.child(
-                    text_px(div(), 11., 16.)
+                    text_px(div(), 11., leading)
+                        .debug_selector(|| "task-error".into())
                         .mb(px(8.))
                         .rounded(px(6.))
                         .border_1()
@@ -1603,9 +1863,18 @@ impl TranscriptView {
                 );
             }
             if let Some(note) = body.empty_note {
-                d = d.child(text_px(div(), 11., 16.).italic().text_color(muted).child(
-                    self.text_a11y(&format!("{}/empty", t.key), note, TextShape::Text, note),
-                ));
+                d = d.child(
+                    text_px(div(), 11., leading)
+                        .debug_selector(|| "task-empty".into())
+                        .italic()
+                        .text_color(muted)
+                        .child(self.text_a11y(
+                            &format!("{}/empty", t.key),
+                            note,
+                            TextShape::Text,
+                            note,
+                        )),
+                );
             } else {
                 let mut list = div().flex().flex_col().gap(px(8.));
                 for m in &body.inner {
@@ -1629,6 +1898,7 @@ impl TranscriptView {
                                 &ret.text,
                                 PreBox::TASK_RETURNED,
                                 11.,
+                                leading,
                                 color,
                                 "task-returned",
                                 row_uuid,
@@ -1643,7 +1913,7 @@ impl TranscriptView {
                                         &format!("{}/provenance:{i}", t.key),
                                         note,
                                         TextShape::Para,
-                                        text_px(div(), 10., 14.)
+                                        text_px(div(), 10., leading)
                                             .debug_selector(|| "task-handback-provenance".into())
                                             .mt(px(4.))
                                             .italic()
@@ -1706,12 +1976,14 @@ impl TranscriptView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = h(c.muted);
+        // `text-[11px]` / `text-[10px]`: the column's line height (U21p11g).
+        let leading = self.reply_leading();
         match m {
             // TaskBlock.tsx:311-314: the label and the text, static text
             // (U22f4).
             SubMessage::User { uuid, text } => {
                 let styled = self.find_styled_text(row_uuid, text, row_occ);
-                text_px(div(), 11., 16.)
+                text_px(div(), 11., leading)
                     .debug_selector(|| "subagent-prompt".into())
                     .rounded(px(6.))
                     .bg(a(c.panel_2, 60.))
@@ -1722,18 +1994,24 @@ impl TranscriptView {
                             &format!("sub:{uuid}/label"),
                             "→ subagent",
                             TextShape::Text,
-                            text_px(div(), 10., 14.)
+                            text_px(div(), 10., leading)
+                                .debug_selector(|| "subagent-prompt-label".into())
                                 .mb(px(2.))
                                 .text_color(muted)
                                 .child("→ SUBAGENT"),
                         ),
                     )
-                    .child(self.text_a11y(
-                        &format!("sub:{uuid}/text"),
-                        text,
-                        TextShape::Text,
-                        div().font_family(fonts::MONO).child(styled),
-                    ))
+                    .child(
+                        self.text_a11y(
+                            &format!("sub:{uuid}/text"),
+                            text,
+                            TextShape::Text,
+                            div()
+                                .debug_selector(|| "subagent-prompt-text".into())
+                                .font_family(fonts::MONO)
+                                .child(styled),
+                        ),
+                    )
                     .into_any_element()
             }
             SubMessage::Assistant { uuid, blocks } => {
@@ -1764,14 +2042,15 @@ impl TranscriptView {
                         SubBlock::Tool(call) => self.call(call, None, row_uuid, row_occ, c, cx),
                     });
                 }
-                text_px(div(), 11., 16.)
+                text_px(div(), 11., leading)
                     .debug_selector(|| "subagent-message".into())
                     .rounded(px(6.))
                     .bg(a(c.panel, 40.))
                     .px(px(8.))
                     .py(px(4.))
                     .child(
-                        text_px(div(), 10., 14.)
+                        text_px(div(), 10., leading)
+                            .debug_selector(|| "subagent-message-label".into())
                             .mb(px(2.))
                             .flex()
                             .items_center()
@@ -1833,7 +2112,6 @@ impl TranscriptView {
             .gap(px(8.))
             .px(px(12.))
             .py(px(6.))
-            .cursor_pointer()
             .hover(|s| s.bg(a(c.panel_2, 40.)))
             .children(chevron(w.open, 14., muted))
             .children(icon("Workflow", 14., h(c.accent)))
@@ -1871,6 +2149,11 @@ impl TranscriptView {
                     }),
             )
             .a11y();
+        // The header row and the body set no line height (U21p11g): the
+        // Resume `<button>` (preflight's `font: inherit`) and the body's
+        // `text-[11px]` / `text-[10px]` / `text-[9px]` texts take the
+        // column's, so Resume makes the header 6px taller than the toggle.
+        let leading = self.reply_leading();
         let resume_btn = w.resume_draft.as_ref().map(|draft| {
             let draft_click = draft.clone();
             let aria = match &w.run_id {
@@ -1878,7 +2161,7 @@ impl TranscriptView {
                 None => "Resume workflow".into(),
             };
             let accent = h(c.accent);
-            text_px(div(), 10., 14.)
+            text_px(div(), 10., leading)
                 .id(sid(format!("workflow-resume-{}", w.key)))
                 .debug_selector(|| "workflow-resume".into())
                 .pressable(AxRole::Button, aria, c.accent)
@@ -1894,7 +2177,6 @@ impl TranscriptView {
                 .px(px(6.))
                 .py(px(2.))
                 .text_color(accent)
-                .cursor_pointer()
                 .hover(|s| s.bg(a(c.accent, 20.)))
                 .children(icon("RotateCcw", 12., accent))
                 .child("Resume")
@@ -1917,7 +2199,7 @@ impl TranscriptView {
         // WorkflowBlock.tsx:189-298: the body's texts (U22f4).
         let k = |part: &str| format!("{}/{part}", w.key);
         let body = w.body.as_ref().map(|b| {
-            let mut d = text_px(div(), 11., 16.)
+            let mut d = text_px(div(), 11., leading)
                 .debug_selector(|| "workflow-body".into())
                 .border_t_1()
                 .border_color(a(c.accent, 20.))
@@ -1931,12 +2213,16 @@ impl TranscriptView {
                     &k("description"),
                     desc,
                     TextShape::Para,
-                    div().text_color(muted).child(desc.clone()),
+                    div()
+                        .debug_selector(|| "workflow-description".into())
+                        .text_color(muted)
+                        .child(desc.clone()),
                 ));
             }
             if let Some((summary, pulse)) = &b.live_summary {
                 d = d.child(
                     div()
+                        .debug_selector(|| "workflow-live-summary".into())
                         .flex()
                         .items_start()
                         .gap(px(6.))
@@ -1985,8 +2271,10 @@ impl TranscriptView {
             if !b.phases.is_empty() {
                 let mut ol = div().flex().flex_col().gap(px(4.));
                 for (n, title, detail) in &b.phases {
+                    let phase_sel = format!("workflow-phase:{n}");
                     ol = ol.child(
                         div()
+                            .debug_selector(move || phase_sel)
                             .flex()
                             .gap(px(8.))
                             .child(
@@ -2042,7 +2330,8 @@ impl TranscriptView {
                             &k("phases/note"),
                             note,
                             TextShape::Para,
-                            text_px(div(), 9., 12.)
+                            text_px(div(), 9., leading)
+                                .debug_selector(|| "workflow-phases-note".into())
                                 .mt(px(4.))
                                 .text_color(a(c.muted, 70.))
                                 .child(note),
@@ -2082,7 +2371,8 @@ impl TranscriptView {
             }
             if b.run_id.is_some() || b.transcript_dir.is_some() {
                 d = d.child(
-                    text_px(div(), 10., 14.)
+                    text_px(div(), 10., leading)
+                        .debug_selector(|| "workflow-run".into())
                         .flex()
                         .flex_col()
                         .gap(px(2.))
@@ -2147,6 +2437,7 @@ impl TranscriptView {
                             p,
                             PreBox::WORKFLOW_SCRIPT,
                             11.,
+                            leading,
                             h(c.foreground),
                             "workflow-script",
                             row_uuid,
@@ -2234,7 +2525,6 @@ fn goal(
         .gap(px(8.))
         .px(px(12.))
         .py(px(6.))
-        .cursor_pointer()
         .hover(|s| s.bg(a(c.panel_2, 40.)))
         .children(chevron(g.open, 14., muted))
         .children(icon("Target", 14., h(c.accent)))
@@ -2273,10 +2563,13 @@ fn goal(
             ),
         )
         .a11y();
-    // ProposeGoalBlock.tsx:115-139: the body's texts (U22f4).
+    // ProposeGoalBlock.tsx:115-139: the body's texts (U22f4), on the
+    // column's line height (U21p11g).
     let k = |part: &str| format!("{}/{part}", g.key);
+    let leading = view.reply_leading();
     let body = g.body.as_ref().map(|b| {
-        text_px(div(), 11., 16.)
+        text_px(div(), 11., leading)
+            .debug_selector(|| "propose-goal-body".into())
             .border_t_1()
             .border_color(a(c.accent, 20.))
             .px(px(12.))
@@ -2295,6 +2588,7 @@ fn goal(
                                 cond,
                                 TextShape::Text,
                                 text_px(div(), 11., 20.)
+                                    .debug_selector(|| "goal-condition".into())
                                     .rounded(px(4.))
                                     .bg(h(c.panel_2))
                                     .px(px(8.))
@@ -2307,7 +2601,11 @@ fn goal(
                             &k("condition/text"),
                             "Proposing a goal…",
                             TextShape::Para,
-                            div().italic().text_color(muted).child("Proposing a goal…"),
+                            div()
+                                .debug_selector(|| "goal-proposing".into())
+                                .italic()
+                                .text_color(muted)
+                                .child("Proposing a goal…"),
                         ),
                     }),
             )
@@ -2316,7 +2614,8 @@ fn goal(
                     &k("note"),
                     b.note,
                     TextShape::Para,
-                    text_px(div(), 10., 14.)
+                    text_px(div(), 10., leading)
+                        .debug_selector(|| "goal-note".into())
                         .text_color(a(c.muted, 80.))
                         .child(b.note),
                 ),

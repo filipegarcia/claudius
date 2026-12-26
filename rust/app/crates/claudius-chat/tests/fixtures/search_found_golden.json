@@ -1,0 +1,1775 @@
+{
+ "sections": {
+  "toolCall": [
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "lib/shared/cron.ts\nlib/shared/schedule-due.ts\nlib/shared/schedule-form.ts\nlib/shared/schedule-skip.ts\nlib/server/scheduler.ts\nlib/server/scheduler-store.ts\ncomponents/schedule/ScheduleForm.tsx\napp/schedule/page.tsx\ntests/unit/cron.test.ts\n/etc/cron.d/system-job",
+      "isError": false,
+      "found": {
+       "numFiles": 10,
+       "filenames": [
+        "lib/shared/cron.ts",
+        "lib/shared/schedule-due.ts",
+        "lib/shared/schedule-form.ts",
+        "lib/shared/schedule-skip.ts",
+        "lib/server/scheduler.ts",
+        "lib/server/scheduler-store.ts",
+        "components/schedule/ScheduleForm.tsx",
+        "app/schedule/page.tsx",
+        "tests/unit/cron.test.ts",
+        "/etc/cron.d/system-job"
+       ],
+       "truncated": false
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "10 files",
+      "title": "Files matching the pattern"
+     },
+     "list": {
+      "label": "Files found by Glob",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/shared/",
+        "tail": "cron.ts",
+        "title": "Open lib/shared/cron.ts in Files",
+        "href": "/ws1/files?path=lib%2Fshared%2Fcron.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/shared/",
+        "tail": "schedule-due.ts",
+        "title": "Open lib/shared/schedule-due.ts in Files",
+        "href": "/ws1/files?path=lib%2Fshared%2Fschedule-due.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/shared/",
+        "tail": "schedule-form.ts",
+        "title": "Open lib/shared/schedule-form.ts in Files",
+        "href": "/ws1/files?path=lib%2Fshared%2Fschedule-form.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/shared/",
+        "tail": "schedule-skip.ts",
+        "title": "Open lib/shared/schedule-skip.ts in Files",
+        "href": "/ws1/files?path=lib%2Fshared%2Fschedule-skip.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/server/",
+        "tail": "scheduler.ts",
+        "title": "Open lib/server/scheduler.ts in Files",
+        "href": "/ws1/files?path=lib%2Fserver%2Fscheduler.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/server/",
+        "tail": "scheduler-store.ts",
+        "title": "Open lib/server/scheduler-store.ts in Files",
+        "href": "/ws1/files?path=lib%2Fserver%2Fscheduler-store.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "components/schedule/",
+        "tail": "ScheduleForm.tsx",
+        "title": "Open components/schedule/ScheduleForm.tsx in Files",
+        "href": "/ws1/files?path=components%2Fschedule%2FScheduleForm.tsx"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "app/schedule/",
+        "tail": "page.tsx",
+        "title": "Open app/schedule/page.tsx in Files",
+        "href": "/ws1/files?path=app%2Fschedule%2Fpage.tsx"
+       }
+      ],
+      "unlisted": null,
+      "more": "Show 2 more"
+     }
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "lib/shared/cron.ts\nlib/shared/schedule-due.ts\nlib/shared/schedule-form.ts\nlib/shared/schedule-skip.ts\nlib/server/scheduler.ts\nlib/server/scheduler-store.ts\ncomponents/schedule/ScheduleForm.tsx\napp/schedule/page.tsx\ntests/unit/cron.test.ts\n/etc/cron.d/system-job",
+      "isError": false,
+      "found": {
+       "numFiles": 10,
+       "filenames": [
+        "lib/shared/cron.ts",
+        "lib/shared/schedule-due.ts",
+        "lib/shared/schedule-form.ts",
+        "lib/shared/schedule-skip.ts",
+        "lib/server/scheduler.ts",
+        "lib/server/scheduler-store.ts",
+        "components/schedule/ScheduleForm.tsx",
+        "app/schedule/page.tsx",
+        "tests/unit/cron.test.ts",
+        "/etc/cron.d/system-job"
+       ],
+       "truncated": false
+      }
+     },
+     "/repo",
+     null,
+     true
+    ],
+    "out": {
+     "count": {
+      "text": "10 files",
+      "title": "Files matching the pattern"
+     },
+     "list": {
+      "label": "Files found by Glob",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/shared/",
+        "tail": "cron.ts",
+        "title": "Open lib/shared/cron.ts in Files",
+        "href": "/ws1/files?path=lib%2Fshared%2Fcron.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/shared/",
+        "tail": "schedule-due.ts",
+        "title": "Open lib/shared/schedule-due.ts in Files",
+        "href": "/ws1/files?path=lib%2Fshared%2Fschedule-due.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/shared/",
+        "tail": "schedule-form.ts",
+        "title": "Open lib/shared/schedule-form.ts in Files",
+        "href": "/ws1/files?path=lib%2Fshared%2Fschedule-form.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/shared/",
+        "tail": "schedule-skip.ts",
+        "title": "Open lib/shared/schedule-skip.ts in Files",
+        "href": "/ws1/files?path=lib%2Fshared%2Fschedule-skip.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/server/",
+        "tail": "scheduler.ts",
+        "title": "Open lib/server/scheduler.ts in Files",
+        "href": "/ws1/files?path=lib%2Fserver%2Fscheduler.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/server/",
+        "tail": "scheduler-store.ts",
+        "title": "Open lib/server/scheduler-store.ts in Files",
+        "href": "/ws1/files?path=lib%2Fserver%2Fscheduler-store.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "components/schedule/",
+        "tail": "ScheduleForm.tsx",
+        "title": "Open components/schedule/ScheduleForm.tsx in Files",
+        "href": "/ws1/files?path=components%2Fschedule%2FScheduleForm.tsx"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "app/schedule/",
+        "tail": "page.tsx",
+        "title": "Open app/schedule/page.tsx in Files",
+        "href": "/ws1/files?path=app%2Fschedule%2Fpage.tsx"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "tests/unit/",
+        "tail": "cron.test.ts",
+        "title": "Open tests/unit/cron.test.ts in Files",
+        "href": "/ws1/files?path=tests%2Funit%2Fcron.test.ts"
+       },
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "/etc/cron.d/",
+        "tail": "system-job",
+        "title": "/etc/cron.d/system-job",
+        "href": null
+       }
+      ],
+      "unlisted": null,
+      "more": "Show fewer"
+     }
+    }
+   },
+   {
+    "args": [
+     "Grep",
+     {
+      "pattern": "nextFireAfter"
+     },
+     {
+      "content": "Found 3 files",
+      "isError": false,
+      "found": {
+       "mode": "files_with_matches",
+       "numFiles": 3,
+       "filenames": [
+        "lib/shared/cron.ts",
+        "lib/server/scheduler.ts",
+        "tests/unit/cron.test.ts"
+       ]
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "3 files",
+      "title": "What this search found"
+     },
+     "list": {
+      "label": "Files found by Grep",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/shared/",
+        "tail": "cron.ts",
+        "title": "Open lib/shared/cron.ts in Files",
+        "href": "/ws1/files?path=lib%2Fshared%2Fcron.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "lib/server/",
+        "tail": "scheduler.ts",
+        "title": "Open lib/server/scheduler.ts in Files",
+        "href": "/ws1/files?path=lib%2Fserver%2Fscheduler.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "tests/unit/",
+        "tail": "cron.test.ts",
+        "title": "Open tests/unit/cron.test.ts in Files",
+        "href": "/ws1/files?path=tests%2Funit%2Fcron.test.ts"
+       }
+      ],
+      "unlisted": null,
+      "more": null
+     }
+    }
+   },
+   {
+    "args": [
+     "Grep",
+     {
+      "pattern": "nextFireAfter",
+      "output_mode": "count"
+     },
+     {
+      "content": "lib/shared/cron.ts:9",
+      "isError": false,
+      "found": {
+       "mode": "count",
+       "numFiles": 3,
+       "filenames": [],
+       "numMatches": 15
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "15 matches in 3 files",
+      "title": "What this search found"
+     },
+     "list": null
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "lib/shared/cron.ts\nlib/shared/schedule-due.ts\nlib/shared/schedule-form.ts\nlib/shared/schedule-skip.ts\nlib/server/scheduler.ts\nlib/server/scheduler-store.ts\ncomponents/schedule/ScheduleForm.tsx\napp/schedule/page.tsx\ntests/unit/cron.test.ts\n/etc/cron.d/system-job",
+      "isError": false,
+      "found": {
+       "numFiles": 10,
+       "filenames": [
+        "lib/shared/cron.ts",
+        "lib/shared/schedule-due.ts",
+        "lib/shared/schedule-form.ts",
+        "lib/shared/schedule-skip.ts",
+        "lib/server/scheduler.ts",
+        "lib/server/scheduler-store.ts",
+        "components/schedule/ScheduleForm.tsx",
+        "app/schedule/page.tsx",
+        "tests/unit/cron.test.ts",
+        "/etc/cron.d/system-job"
+       ],
+       "truncated": false
+      }
+     },
+     null,
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "10 files",
+      "title": "Files matching the pattern"
+     },
+     "list": {
+      "label": "Files found by Glob",
+      "items": [
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "lib/shared/",
+        "tail": "cron.ts",
+        "title": "lib/shared/cron.ts",
+        "href": null
+       },
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "lib/shared/",
+        "tail": "schedule-due.ts",
+        "title": "lib/shared/schedule-due.ts",
+        "href": null
+       },
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "lib/shared/",
+        "tail": "schedule-form.ts",
+        "title": "lib/shared/schedule-form.ts",
+        "href": null
+       },
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "lib/shared/",
+        "tail": "schedule-skip.ts",
+        "title": "lib/shared/schedule-skip.ts",
+        "href": null
+       },
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "lib/server/",
+        "tail": "scheduler.ts",
+        "title": "lib/server/scheduler.ts",
+        "href": null
+       },
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "lib/server/",
+        "tail": "scheduler-store.ts",
+        "title": "lib/server/scheduler-store.ts",
+        "href": null
+       },
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "components/schedule/",
+        "tail": "ScheduleForm.tsx",
+        "title": "components/schedule/ScheduleForm.tsx",
+        "href": null
+       },
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "app/schedule/",
+        "tail": "page.tsx",
+        "title": "app/schedule/page.tsx",
+        "href": null
+       }
+      ],
+      "unlisted": null,
+      "more": "Show 2 more"
+     }
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 3,
+       "filenames": [
+        "/repo/src/a.ts",
+        "/repo",
+        "/repository/b.ts"
+       ]
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "3 files",
+      "title": "Files matching the pattern"
+     },
+     "list": {
+      "label": "Files found by Glob",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/",
+        "tail": "a.ts",
+        "title": "Open src/a.ts in Files",
+        "href": "/ws1/files?path=src%2Fa.ts"
+       },
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "/",
+        "tail": "repo",
+        "title": "/repo",
+        "href": null
+       },
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "/repository/",
+        "tail": "b.ts",
+        "title": "/repository/b.ts",
+        "href": null
+       }
+      ],
+      "unlisted": null,
+      "more": null
+     }
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 2,
+       "filenames": [
+        "c:\\repo\\src\\a.ts",
+        "D:\\other\\b.ts"
+       ]
+      }
+     },
+     "C:\\Repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "2 files",
+      "title": "Files matching the pattern"
+     },
+     "list": {
+      "label": "Files found by Glob",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/",
+        "tail": "a.ts",
+        "title": "Open src/a.ts in Files",
+        "href": "/ws1/files?path=src%2Fa.ts"
+       },
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "D:\\other\\",
+        "tail": "b.ts",
+        "title": "D:\\other\\b.ts",
+        "href": null
+       }
+      ],
+      "unlisted": null,
+      "more": null
+     }
+    }
+   },
+   {
+    "args": [
+     "Grep",
+     {
+      "pattern": "nextFireAfter"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 5,
+       "filenames": [
+        "src/index.ts",
+        "../shared/x.ts",
+        "/repo/README.md",
+        "/elsewhere/a.ts",
+        "../../../up.ts"
+       ]
+      }
+     },
+     "/repo",
+     "/repo/packages/web",
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "5 files",
+      "title": "What this search found"
+     },
+     "list": {
+      "label": "Files found by Grep",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "packages/web/src/",
+        "tail": "index.ts",
+        "title": "Open packages/web/src/index.ts in Files",
+        "href": "/ws1/files?path=packages%2Fweb%2Fsrc%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "packages/shared/",
+        "tail": "x.ts",
+        "title": "Open packages/shared/x.ts in Files",
+        "href": "/ws1/files?path=packages%2Fshared%2Fx.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "",
+        "tail": "README.md",
+        "title": "Open README.md in Files",
+        "href": "/ws1/files?path=README.md"
+       },
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "/elsewhere/",
+        "tail": "a.ts",
+        "title": "/elsewhere/a.ts",
+        "href": null
+       },
+       {
+        "testid": "tool-call-found-file-plain",
+        "head": "../../../",
+        "tail": "up.ts",
+        "title": "../../../up.ts",
+        "href": null
+       }
+      ],
+      "unlisted": null,
+      "more": null
+     }
+    }
+   },
+   {
+    "args": [
+     "Grep",
+     {
+      "pattern": "nextFireAfter"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 1,
+       "filenames": [
+        "src/index.ts"
+       ]
+      }
+     },
+     "/repo",
+     "/repo",
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "1 file",
+      "title": "What this search found"
+     },
+     "list": {
+      "label": "Files found by Grep",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/",
+        "tail": "index.ts",
+        "title": "Open src/index.ts in Files",
+        "href": "/ws1/files?path=src%2Findex.ts"
+       }
+      ],
+      "unlisted": null,
+      "more": null
+     }
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 20,
+       "filenames": [
+        "/repo/src/mod0/index.ts",
+        "/repo/src/mod1/index.ts",
+        "/repo/src/mod2/index.ts",
+        "/repo/src/mod3/index.ts",
+        "/repo/src/mod4/index.ts",
+        "/repo/src/mod5/index.ts",
+        "/repo/src/mod6/index.ts",
+        "/repo/src/mod7/index.ts",
+        "/repo/src/mod8/index.ts",
+        "/repo/src/mod9/index.ts",
+        "/repo/src/mod10/index.ts",
+        "/repo/src/mod11/index.ts"
+       ],
+       "truncated": true
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "20+ files",
+      "title": "Files matching the pattern"
+     },
+     "list": {
+      "label": "Files found by Glob",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod0/",
+        "tail": "index.ts",
+        "title": "Open src/mod0/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod0%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod1/",
+        "tail": "index.ts",
+        "title": "Open src/mod1/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod1%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod2/",
+        "tail": "index.ts",
+        "title": "Open src/mod2/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod2%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod3/",
+        "tail": "index.ts",
+        "title": "Open src/mod3/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod3%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod4/",
+        "tail": "index.ts",
+        "title": "Open src/mod4/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod4%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod5/",
+        "tail": "index.ts",
+        "title": "Open src/mod5/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod5%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod6/",
+        "tail": "index.ts",
+        "title": "Open src/mod6/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod6%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod7/",
+        "tail": "index.ts",
+        "title": "Open src/mod7/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod7%2Findex.ts"
+       }
+      ],
+      "unlisted": null,
+      "more": "Show 4 more"
+     }
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 20,
+       "filenames": [
+        "/repo/src/mod0/index.ts",
+        "/repo/src/mod1/index.ts",
+        "/repo/src/mod2/index.ts",
+        "/repo/src/mod3/index.ts",
+        "/repo/src/mod4/index.ts",
+        "/repo/src/mod5/index.ts",
+        "/repo/src/mod6/index.ts",
+        "/repo/src/mod7/index.ts",
+        "/repo/src/mod8/index.ts",
+        "/repo/src/mod9/index.ts",
+        "/repo/src/mod10/index.ts",
+        "/repo/src/mod11/index.ts"
+       ],
+       "truncated": true
+      }
+     },
+     "/repo",
+     null,
+     true
+    ],
+    "out": {
+     "count": {
+      "text": "20+ files",
+      "title": "Files matching the pattern"
+     },
+     "list": {
+      "label": "Files found by Glob",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod0/",
+        "tail": "index.ts",
+        "title": "Open src/mod0/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod0%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod1/",
+        "tail": "index.ts",
+        "title": "Open src/mod1/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod1%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod2/",
+        "tail": "index.ts",
+        "title": "Open src/mod2/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod2%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod3/",
+        "tail": "index.ts",
+        "title": "Open src/mod3/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod3%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod4/",
+        "tail": "index.ts",
+        "title": "Open src/mod4/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod4%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod5/",
+        "tail": "index.ts",
+        "title": "Open src/mod5/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod5%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod6/",
+        "tail": "index.ts",
+        "title": "Open src/mod6/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod6%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod7/",
+        "tail": "index.ts",
+        "title": "Open src/mod7/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod7%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod8/",
+        "tail": "index.ts",
+        "title": "Open src/mod8/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod8%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod9/",
+        "tail": "index.ts",
+        "title": "Open src/mod9/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod9%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod10/",
+        "tail": "index.ts",
+        "title": "Open src/mod10/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod10%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod11/",
+        "tail": "index.ts",
+        "title": "Open src/mod11/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod11%2Findex.ts"
+       }
+      ],
+      "unlisted": "and 8 more not listed",
+      "more": "Show fewer"
+     }
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 9,
+       "filenames": [
+        "/repo/src/mod0/index.ts",
+        "/repo/src/mod1/index.ts",
+        "/repo/src/mod2/index.ts",
+        "/repo/src/mod3/index.ts",
+        "/repo/src/mod4/index.ts",
+        "/repo/src/mod5/index.ts",
+        "/repo/src/mod6/index.ts",
+        "/repo/src/mod7/index.ts"
+       ]
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "9 files",
+      "title": "Files matching the pattern"
+     },
+     "list": {
+      "label": "Files found by Glob",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod0/",
+        "tail": "index.ts",
+        "title": "Open src/mod0/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod0%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod1/",
+        "tail": "index.ts",
+        "title": "Open src/mod1/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod1%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod2/",
+        "tail": "index.ts",
+        "title": "Open src/mod2/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod2%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod3/",
+        "tail": "index.ts",
+        "title": "Open src/mod3/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod3%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod4/",
+        "tail": "index.ts",
+        "title": "Open src/mod4/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod4%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod5/",
+        "tail": "index.ts",
+        "title": "Open src/mod5/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod5%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod6/",
+        "tail": "index.ts",
+        "title": "Open src/mod6/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod6%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod7/",
+        "tail": "index.ts",
+        "title": "Open src/mod7/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod7%2Findex.ts"
+       }
+      ],
+      "unlisted": "and 1 more not listed",
+      "more": null
+     }
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 8,
+       "filenames": [
+        "/repo/src/mod0/index.ts",
+        "/repo/src/mod1/index.ts",
+        "/repo/src/mod2/index.ts",
+        "/repo/src/mod3/index.ts",
+        "/repo/src/mod4/index.ts",
+        "/repo/src/mod5/index.ts",
+        "/repo/src/mod6/index.ts",
+        "/repo/src/mod7/index.ts"
+       ]
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "8 files",
+      "title": "Files matching the pattern"
+     },
+     "list": {
+      "label": "Files found by Glob",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod0/",
+        "tail": "index.ts",
+        "title": "Open src/mod0/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod0%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod1/",
+        "tail": "index.ts",
+        "title": "Open src/mod1/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod1%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod2/",
+        "tail": "index.ts",
+        "title": "Open src/mod2/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod2%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod3/",
+        "tail": "index.ts",
+        "title": "Open src/mod3/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod3%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod4/",
+        "tail": "index.ts",
+        "title": "Open src/mod4/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod4%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod5/",
+        "tail": "index.ts",
+        "title": "Open src/mod5/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod5%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod6/",
+        "tail": "index.ts",
+        "title": "Open src/mod6/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod6%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod7/",
+        "tail": "index.ts",
+        "title": "Open src/mod7/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod7%2Findex.ts"
+       }
+      ],
+      "unlisted": null,
+      "more": null
+     }
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 9,
+       "filenames": [
+        "/repo/src/mod0/index.ts",
+        "/repo/src/mod1/index.ts",
+        "/repo/src/mod2/index.ts",
+        "/repo/src/mod3/index.ts",
+        "/repo/src/mod4/index.ts",
+        "/repo/src/mod5/index.ts",
+        "/repo/src/mod6/index.ts",
+        "/repo/src/mod7/index.ts",
+        "/repo/src/mod8/index.ts"
+       ]
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "9 files",
+      "title": "Files matching the pattern"
+     },
+     "list": {
+      "label": "Files found by Glob",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod0/",
+        "tail": "index.ts",
+        "title": "Open src/mod0/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod0%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod1/",
+        "tail": "index.ts",
+        "title": "Open src/mod1/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod1%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod2/",
+        "tail": "index.ts",
+        "title": "Open src/mod2/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod2%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod3/",
+        "tail": "index.ts",
+        "title": "Open src/mod3/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod3%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod4/",
+        "tail": "index.ts",
+        "title": "Open src/mod4/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod4%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod5/",
+        "tail": "index.ts",
+        "title": "Open src/mod5/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod5%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod6/",
+        "tail": "index.ts",
+        "title": "Open src/mod6/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod6%2Findex.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "src/mod7/",
+        "tail": "index.ts",
+        "title": "Open src/mod7/index.ts in Files",
+        "href": "/ws1/files?path=src%2Fmod7%2Findex.ts"
+       }
+      ],
+      "unlisted": null,
+      "more": "Show 1 more"
+     }
+    }
+   },
+   {
+    "args": [
+     "Grep",
+     {
+      "pattern": "nextFireAfter"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 10.5,
+       "filenames": [
+        "a.ts",
+        "b.ts",
+        "c.ts"
+       ]
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "10.5 files",
+      "title": "What this search found"
+     },
+     "list": {
+      "label": "Files found by Grep",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "",
+        "tail": "a.ts",
+        "title": "Open a.ts in Files",
+        "href": "/ws1/files?path=a.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "",
+        "tail": "b.ts",
+        "title": "Open b.ts in Files",
+        "href": "/ws1/files?path=b.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "",
+        "tail": "c.ts",
+        "title": "Open c.ts in Files",
+        "href": "/ws1/files?path=c.ts"
+       }
+      ],
+      "unlisted": "and 7.5 more not listed",
+      "more": null
+     }
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 100,
+       "filenames": [
+        "a.ts"
+       ],
+       "totalMatches": 312,
+       "countIsComplete": false
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "100 of 312+ files",
+      "title": "Files matching the pattern"
+     },
+     "list": {
+      "label": "Files found by Glob",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "",
+        "tail": "a.ts",
+        "title": "Open a.ts in Files",
+        "href": "/ws1/files?path=a.ts"
+       }
+      ],
+      "unlisted": "and 99 more not listed",
+      "more": null
+     }
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 1,
+       "filenames": [
+        "a.ts"
+       ]
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "1 file",
+      "title": "Files matching the pattern"
+     },
+     "list": {
+      "label": "Files found by Glob",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "",
+        "tail": "a.ts",
+        "title": "Open a.ts in Files",
+        "href": "/ws1/files?path=a.ts"
+       }
+      ],
+      "unlisted": null,
+      "more": null
+     }
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "No files found",
+      "isError": false,
+      "found": {
+       "numFiles": 0,
+       "filenames": []
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "No files found",
+      "title": "Files matching the pattern"
+     },
+     "list": null
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 2,
+       "filenames": [
+        "a.ts",
+        "b.ts"
+       ],
+       "timedOut": true
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "2+ files",
+      "title": "Files matching the pattern"
+     },
+     "list": {
+      "label": "Files found by Glob",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "",
+        "tail": "a.ts",
+        "title": "Open a.ts in Files",
+        "href": "/ws1/files?path=a.ts"
+       },
+       {
+        "testid": "tool-call-found-file",
+        "head": "",
+        "tail": "b.ts",
+        "title": "Open b.ts in Files",
+        "href": "/ws1/files?path=b.ts"
+       }
+      ],
+      "unlisted": null,
+      "more": null
+     }
+    }
+   },
+   {
+    "args": [
+     "Grep",
+     {
+      "pattern": "nextFireAfter",
+      "output_mode": "content"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "mode": "content",
+       "numFiles": 2,
+       "filenames": [],
+       "numLines": 8
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "8 lines",
+      "title": "What this search found"
+     },
+     "list": null
+    }
+   },
+   {
+    "args": [
+     "Grep",
+     {
+      "pattern": "nextFireAfter",
+      "output_mode": "content"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "mode": "content",
+       "numFiles": 2,
+       "filenames": [],
+       "numLines": 40,
+       "totalLines": 90
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "40 of 90 lines",
+      "title": "What this search found"
+     },
+     "list": null
+    }
+   },
+   {
+    "args": [
+     "Grep",
+     {
+      "pattern": "nextFireAfter"
+     },
+     {
+      "content": "",
+      "isError": false,
+      "found": {
+       "numFiles": 40,
+       "filenames": [
+        "a.ts"
+       ],
+       "totalFiles": 312
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "40 of 312 files",
+      "title": "What this search found"
+     },
+     "list": {
+      "label": "Files found by Grep",
+      "items": [
+       {
+        "testid": "tool-call-found-file",
+        "head": "",
+        "tail": "a.ts",
+        "title": "Open a.ts in Files",
+        "href": "/ws1/files?path=a.ts"
+       }
+      ],
+      "unlisted": "and 39 more not listed",
+      "more": null
+     }
+    }
+   },
+   {
+    "args": [
+     "Grep",
+     {
+      "pattern": "nextFireAfter"
+     },
+     {
+      "content": "No files found",
+      "isError": false,
+      "found": {
+       "numFiles": 0,
+       "filenames": []
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": {
+      "text": "No files found",
+      "title": "What this search found"
+     },
+     "list": null
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     {
+      "content": "boom",
+      "isError": true,
+      "found": {
+       "numFiles": 1,
+       "filenames": [
+        "a.ts"
+       ]
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": null,
+     "list": null
+    }
+   },
+   {
+    "args": [
+     "Glob",
+     {
+      "pattern": "**/*{cron,schedul}*"
+     },
+     null,
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": null,
+     "list": null
+    }
+   },
+   {
+    "args": [
+     "Read",
+     {
+      "file_path": "/repo/a.ts"
+     },
+     {
+      "content": "x",
+      "isError": false,
+      "found": {
+       "numFiles": 1,
+       "filenames": [
+        "a.ts"
+       ]
+      }
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": null,
+     "list": null
+    }
+   },
+   {
+    "args": [
+     "Grep",
+     {
+      "pattern": "nextFireAfter"
+     },
+     {
+      "content": "Found 0 files",
+      "isError": false
+     },
+     "/repo",
+     null,
+     false
+    ],
+    "out": {
+     "count": null,
+     "list": null
+    }
+   }
+  ],
+  "taskBlock": [
+   {
+    "args": [
+     [
+      [
+       "Grep",
+       {
+        "pattern": "nextFireAfter"
+       },
+       {
+        "content": "Found 3 files",
+        "isError": false,
+        "found": {
+         "mode": "files_with_matches",
+         "numFiles": 3,
+         "filenames": [
+          "lib/shared/cron.ts",
+          "lib/server/scheduler.ts",
+          "tests/unit/cron.test.ts"
+         ]
+        }
+       }
+      ],
+      [
+       "Glob",
+       {
+        "pattern": "**/*{cron,schedul}*"
+       },
+       {
+        "content": "lib/shared/cron.ts\nlib/shared/schedule-due.ts\nlib/shared/schedule-form.ts\nlib/shared/schedule-skip.ts\nlib/server/scheduler.ts\nlib/server/scheduler-store.ts\ncomponents/schedule/ScheduleForm.tsx\napp/schedule/page.tsx\ntests/unit/cron.test.ts\n/etc/cron.d/system-job",
+        "isError": false,
+        "found": {
+         "numFiles": 10,
+         "filenames": [
+          "lib/shared/cron.ts",
+          "lib/shared/schedule-due.ts",
+          "lib/shared/schedule-form.ts",
+          "lib/shared/schedule-skip.ts",
+          "lib/server/scheduler.ts",
+          "lib/server/scheduler-store.ts",
+          "components/schedule/ScheduleForm.tsx",
+          "app/schedule/page.tsx",
+          "tests/unit/cron.test.ts",
+          "/etc/cron.d/system-job"
+         ],
+         "truncated": false
+        }
+       }
+      ],
+      [
+       "Grep",
+       {
+        "pattern": "nextFireAfter",
+        "output_mode": "count"
+       },
+       {
+        "content": "lib/shared/cron.ts:9",
+        "isError": false,
+        "found": {
+         "mode": "count",
+         "numFiles": 3,
+         "filenames": [],
+         "numMatches": 15
+        }
+       }
+      ]
+     ]
+    ],
+    "out": [
+     {
+      "count": {
+       "text": "3 files",
+       "title": "What this search found"
+      },
+      "list": null
+     },
+     {
+      "count": {
+       "text": "10 files",
+       "title": "Files matching the pattern"
+      },
+      "list": null
+     },
+     {
+      "count": {
+       "text": "15 matches in 3 files",
+       "title": "What this search found"
+      },
+      "list": null
+     }
+    ]
+   }
+  ],
+  "styles": [
+   {
+    "args": [
+     "count"
+    ],
+    "out": {
+     "tag": "span",
+     "class": "tabular-nums text-[10px] text-[var(--muted)]"
+    }
+   },
+   {
+    "args": [
+     "list"
+    ],
+    "out": {
+     "tag": "ul",
+     "class": "space-y-0.5 border-t border-[var(--border)] px-3 py-1.5"
+    }
+   },
+   {
+    "args": [
+     "linkItem"
+    ],
+    "out": {
+     "tag": "li",
+     "class": "flex min-w-0 items-center font-mono text-xs"
+    }
+   },
+   {
+    "args": [
+     "link"
+    ],
+    "out": {
+     "tag": "a",
+     "class": "flex min-w-0 text-[var(--foreground)]/85 hover:text-[var(--accent)] hover:underline"
+    }
+   },
+   {
+    "args": [
+     "linkHead"
+    ],
+    "out": {
+     "tag": "span",
+     "class": "min-w-0 truncate"
+    }
+   },
+   {
+    "args": [
+     "linkTail"
+    ],
+    "out": {
+     "tag": "span",
+     "class": "shrink-0 whitespace-pre"
+    }
+   },
+   {
+    "args": [
+     "plain"
+    ],
+    "out": {
+     "tag": "span",
+     "class": "flex min-w-0 text-[var(--muted)]"
+    }
+   },
+   {
+    "args": [
+     "unlisted"
+    ],
+    "out": {
+     "tag": "li",
+     "class": "text-[10px] text-[var(--muted)]"
+    }
+   },
+   {
+    "args": [
+     "moreItem"
+    ],
+    "out": {
+     "tag": "li",
+     "class": ""
+    }
+   },
+   {
+    "args": [
+     "more"
+    ],
+    "out": {
+     "tag": "button",
+     "class": "text-[10px] text-[var(--muted)] hover:text-[var(--foreground)] hover:underline",
+     "type": "button"
+    }
+   },
+   {
+    "args": [
+     "column"
+    ],
+    "out": {
+     "tag": "div",
+     "class": "space-y-1 text-[length:var(--chat-text)] leading-7 2xl:leading-8"
+    }
+   }
+  ]
+ }
+}

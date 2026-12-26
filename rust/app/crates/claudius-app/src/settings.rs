@@ -1310,6 +1310,12 @@ impl SettingsScreen {
         let subscription = cx.subscribe(
             &input,
             move |this: &mut Self, input, ev: &InputEvent, cx| match ev {
+                // A disabled box (`TextBox::input_or_disabled`) commits
+                // nothing, as the TS's disabled `<input>` takes no input
+                // (T07b2d6h). gpui-base binds Enter only on an editable
+                // input (`base/state.rs` ~5307-5317), so this holds should
+                // a disabled one ever send it.
+                InputEvent::PressEnter { .. } if input.read(cx).presentation().is_disabled() => {}
                 InputEvent::PressEnter { .. } => {
                     let text = input.read(cx).value().to_string();
                     match kind {
@@ -3479,8 +3485,17 @@ impl SettingsScreen {
             .get("outputStyle")
             .and_then(Value::as_str)
             .map(str::to_owned);
+        // page.tsx:670: the refresh interval is `disabled={!(draft.statusLine
+        // as StatusLineConfig | undefined)?.command}`, `disabled:opacity-50`
+        // (:685), T07b2d6h.
+        let no_command = !claudius_agent::js::prop(
+            claudius_agent::js::prop(Some(draft), "statusLine"),
+            "command",
+        )
+        .is_some_and(claudius_agent::js::truthy);
         // Named by its `Field`'s `<label>` (page.tsx:879-885).
         let text_of = |key: &str, label: &'static str| {
+            let disabled = key == "statusLine.refreshInterval" && no_command;
             self.editors
                 .get(&(scope, key.to_owned()))
                 .map(|e| {
@@ -3488,7 +3503,9 @@ impl SettingsScreen {
                     div()
                         .debug_selector(move || selector.clone())
                         .child(scroll::field(
-                            TextBox::MONO_XS.input(&e.input, c).aria_label(label),
+                            TextBox::MONO_XS
+                                .input_or_disabled(&e.input, c, disabled, 0.5)
+                                .aria_label(label),
                         ))
                 })
                 .map(IntoElement::into_any_element)

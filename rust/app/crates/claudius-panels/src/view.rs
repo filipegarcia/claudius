@@ -36,6 +36,7 @@ use claudius_client::state::ChatState;
 use claudius_core::js_string::{from_units, units};
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
 use claudius_gpui_theme::clamp::clamped_text;
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_status::StatusLineView;
 use claudius_status::view::{PickerAnchor, Popup};
@@ -2185,12 +2186,14 @@ fn add_form(
                         // `disabled={submitting}` (AddTodosForm.tsx:115): the
                         // Input sets its state's flag on every draw, so the
                         // `set_disabled` in `submit_add` alone didn't hold.
-                        .child(
-                            Input::new(input)
-                                .h(px(24.))
-                                .text_size(px(11.))
-                                .disabled(submitting),
-                        ),
+                        // `rounded border border-transparent bg-[var(--panel)]
+                        // px-2 py-1 text-[11px]` on the page's 1.5
+                        // (AddTodosForm.tsx:117-121): 26.5 px (U21p13n).
+                        .child(TextBox::PX11.pad(8., 4.).radius(4.).framed(
+                            Input::new(input).disabled(submitting),
+                            gpui_kit::transparent_black(),
+                            c.panel(),
+                        )),
                 )
                 .when(many, |d| {
                     d.child(

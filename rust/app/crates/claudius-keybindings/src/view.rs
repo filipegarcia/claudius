@@ -27,6 +27,7 @@
 
 use std::sync::Arc;
 
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -790,13 +791,13 @@ impl KeybindingsScreen {
                 .font_family(fonts::MONO)
                 .text_size(px(12.))
                 .child(match state {
-                    // The input's own padding is the `px-2`.
-                    Some(s) => Input::new(&s)
-                        .appearance(false)
+                    // The input's own padding is the `px-2`, its line the
+                    // `text-xs` (U21p13n).
+                    Some(s) => TextBox::XS
+                        .mono()
+                        .bare(Input::new(&s))
                         .w_full()
-                        .h(px(18.))
                         .px(px(8.))
-                        .text_size(px(12.))
                         .into_any_element(),
                     None => div()
                         .px(px(8.))

@@ -5,7 +5,8 @@
 // here), inside the ancestors that set its inherited line height, over the
 // compiled globals.css and the bundled Geist / Geist Mono. The numbers are
 // the ones claudius-app's `settings_screen.rs` pins for the native boxes
-// (U21p13l).
+// (U21p13l), and for the header's search box with its icon and clear button
+// (U21p13o).
 //
 // A box's height is its border, its padding and its line: `text-xs` sets a
 // 16 px line (Tailwind v4's unitless `calc(1 / 0.75)`), while `text-[11px]` /
@@ -41,6 +42,7 @@ const picker = between(page, "function ModelPickerCatalogField(", "function Mode
 const pricing = between(page, "function ModelPricingCatalogField(", "function AutoCompactWindowCatalogField(");
 const acw = between(page, "function AutoCompactWindowCatalogField(", "function PerModelAutoCompactRow(");
 const perModel = between(page, "function PerModelAutoCompactRow(", "function AutoCompactWindowWarning(");
+const header = between(page, "<header className=", "</header>");
 const rate = read("components/settings/RateLimitWarningSection.tsx");
 const heal = read("components/settings/ImportHealDialog.tsx");
 
@@ -78,6 +80,14 @@ const C = {
   rateRow: pick(rate, /<div className="([^"]+)">\s*<label className="[^"]+" htmlFor="rate-limit-threshold-input"/),
   rateInput: pick(rate, /id="rate-limit-threshold-input"[\s\S]*?className="([^"]+)"/),
   rename: pick(heal, /data-testid="import-collision-rename-input"\s+className="([^"]+)"/),
+  // The header's search box (page.tsx:282-313, U21p13o).
+  header: pick(page, /<header className="([^"]+)">/),
+  searchOuter: pick(header, /<div className="([^"]+)">\s*<div className="[^"]+">\s*<Search /),
+  searchWrap: pick(header, /<div className="([^"]+)">\s*<Search /),
+  searchIcon: pick(header, /<Search className="([^"]+)" \/>/),
+  search: pick(header, /aria-label="Search settings"\s+className="([^"]+)"/),
+  searchClear: pick(header, /aria-label="Clear search"\s+className="([^"]+)"/),
+  searchX: pick(between(header, 'aria-label="Clear search"', "</button>"), /<X className="([^"]+)" \/>/),
 };
 
 const { compile: compileGlobals } = await import(import.meta.resolve("@tailwindcss/node"));
@@ -110,6 +120,17 @@ const section = (inner) => `<section class="${C.section}"><h2 class="text-sm fon
 // A `Field`: its caps label, then the control.
 const field = (inner) => `<label class="${C.fieldLabel}"><div class="mb-1 text-[10px] uppercase tracking-wide">L</div>${inner}</label>`;
 const input = (name, cls, value = "x") => `<input data-m="${name}" value="${value}" class="${cls}">`;
+// A lucide-react icon's <svg> (its 24 px attributes, sized by the class).
+const icon = (name, cls) =>
+  `<svg data-m="${name}" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="lucide ${cls}"></svg>`;
+// The header (800 px wide, so `max-w-md` holds the box), "Settings" and the
+// search box with its icon and, holding text, its clear button.
+const SEARCH =
+  `<header data-m="header" class="${C.header}"><span class="font-medium">Settings</span><div class="${C.searchOuter}"><div data-m="searchWrap" class="${C.searchWrap}">` +
+  icon("searchIcon", C.searchIcon) +
+  `<input data-m="search" value="mod" placeholder="Search settings" class="${C.search}">` +
+  `<button data-m="searchClear" class="${C.searchClear}">${icon("searchX", C.searchX)}</button></div></div><button class="rounded-md border px-2 py-0.5">Refresh</button></header>` +
+  `<header class="${C.header}"><div class="${C.searchOuter}"><div class="${C.searchWrap}"><input data-m="searchEmpty" value="" placeholder="Search settings" class="${C.search}"></div></div></header>`;
 
 const CASES = section(
   [
@@ -127,7 +148,8 @@ const CASES = section(
   ].join(""),
 ) +
   `<section class="${C.section}"><div class="${C.rateRow}"><label class="text-[11px]">Custom threshold</label>${input("rate", C.rateInput, "80")}</div></section>` +
-  `<div class="flex items-center gap-2">${input("rename", C.rename, "")}</div>`;
+  `<div class="flex items-center gap-2">${input("rename", C.rename, "")}</div>` +
+  SEARCH;
 
 // Each `[data-m]` box: its border box, padding, border, radius, font and
 // line, from the page's left and top.
@@ -143,6 +165,8 @@ async function measure(pg) {
       const r = el.getBoundingClientRect();
       const s = getComputedStyle(el);
       out[el.dataset.m] = {
+        x: r.left,
+        y: r.top,
         width: r.width,
         height: r.height,
         padding: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat),
@@ -151,6 +175,12 @@ async function measure(pg) {
         family: s.fontFamily.split(",")[0].replace(/"/g, "").trim(),
         size: parseFloat(s.fontSize),
         line: parseFloat(s.lineHeight),
+        color: s.color,
+        background: s.backgroundColor,
+        borderColor: s.borderTopColor,
+        placeholder: el.tagName === "INPUT" ? getComputedStyle(el, "::placeholder").color : null,
+        // The text's start: where a caret at 0 is drawn.
+        textLeft: el.tagName === "INPUT" ? r.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft) : null,
       };
     }
     return out;
@@ -218,4 +248,49 @@ test("the Environment add row stretches Add to its boxes", () => {
   // `mt-2 flex gap-2`, no `items-center`: "Add" is as tall as the boxes.
   assert.equal(m.envAdd.height, 26.5);
   assert.equal(m.envKey.height, 26.5);
+});
+
+// U21p13o: the header's search box (page.tsx:296-313) is `py-1 pl-8 pr-7
+// text-xs` in the UI face: 26 px, `max-w-md`, the text 33 px in (the border
+// and `pl-8`), 29 px clear of the right edge (`pr-7`). The search icon is
+// `absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2`: 14 px, 10 px in,
+// centred; the clear button `absolute right-1.5 top-1/2 h-5 w-5
+// -translate-y-1/2 rounded`: 20 px, 6 px from the right, centred, its X
+// 12 px in its middle. Both muted; the placeholder is the text colour at 50%
+// (Tailwind v4's preflight, U43a2).
+test("the header's search box, its icon and its clear button", () => {
+  const s = m.search;
+  assert.equal(s.height, 26);
+  assert.equal(s.width, 448);
+  assert.deepEqual(s.padding, [4, 28, 4, 32]);
+  assert.equal(s.border, 1);
+  assert.equal(s.radius, 6);
+  assert.equal(s.family, "Geist");
+  assert.equal(s.size, 12);
+  assert.equal(s.line, 16);
+  assert.equal(s.textLeft - s.x, 33);
+  assert.equal(s.background, m.rename.background, "bg-[var(--panel-2)]");
+  assert.equal(s.borderColor, m.rename.borderColor, "border-[var(--border)]");
+  assert.equal(m.searchEmpty.height, 26);
+  // Centred in the `h-9` header, under its 1 px bottom border.
+  assert.equal(m.header.height, 36);
+  assert.equal(s.y - m.header.y, 4.5);
+
+  const i = m.searchIcon;
+  assert.deepEqual([i.width, i.height], [14, 14]);
+  assert.equal(i.x - s.x, 10);
+  assert.equal(i.y - s.y, 6);
+
+  const b = m.searchClear;
+  assert.deepEqual([b.width, b.height], [20, 20]);
+  assert.equal(s.x + s.width - (b.x + b.width), 6);
+  assert.equal(b.y - s.y, 3);
+  assert.equal(b.radius, 4);
+  const x = m.searchX;
+  assert.deepEqual([x.width, x.height], [12, 12]);
+  assert.deepEqual([x.x - b.x, x.y - b.y], [4, 4]);
+
+  assert.equal(i.color, b.color, "both text-[var(--muted)]");
+  assert.notEqual(i.color, s.color);
+  assert.match(s.placeholder, /^oklab\(.* \/ 0\.5\)$/, "currentcolor at 50%");
 });

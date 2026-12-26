@@ -49,6 +49,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, icons};
 use claudius_status::modes::MODE_META;
 use claudius_theme::{Rgba, color, tailwind};
@@ -881,14 +882,14 @@ fn radio(
         .a11y()
 }
 
-/// A plain text field's frame (`rounded-md border bg-[var(--panel-2)]`),
-/// the field named `name` (its `<label>`'s title).
+/// A plain text field's frame (`rounded-md border bg-[var(--panel-2)]
+/// px-2 py-1.5`) around its bare line in `look` (U21p13n), the field named
+/// `name` (its `<label>`'s title).
 fn input_box(
     selector: String,
     input: Option<&Entity<InputState>>,
     name: Option<&'static str>,
-    mono: bool,
-    size: f32,
+    look: TextBox,
     c: &Colors,
 ) -> Div {
     tag(div(), selector)
@@ -897,13 +898,12 @@ fn input_box(
         .border_1()
         .border_color(h(c.border))
         .bg(h(c.panel_2))
-        .when(mono, |d| d.font_family(fonts::MONO))
-        .children(input.map(|i| {
-            Input::new(i)
-                .h(px(30.))
-                .text_size(px(size))
-                .when_some(name, |i, name| i.aria_label(name))
-        }))
+        .px(px(8.))
+        .py(px(6.))
+        .when(look.mono, |d| d.font_family(fonts::MONO))
+        .children(
+            input.map(|i| look.bare(Input::new(i).when_some(name, |i, name| i.aria_label(name)))),
+        )
 }
 
 /// A field's accessible name: its `<label>`'s title (page.tsx:446, :456,
@@ -932,7 +932,13 @@ impl WorkspaceScreen {
     /// A field in its frame. Tab's focus scrolls the frame into the body
     /// (U22k2d1).
     fn field_box(&self, field: Field, mono: bool, c: &Colors) -> scroll::FocusField {
-        let size = if mono { 12. } else { 14. };
+        // `px-2 py-1.5 font-mono text-xs` (page.tsx:463), the name's `px-2
+        // py-1.5 text-sm` (:451).
+        let look = if mono {
+            TextBox::XS.mono()
+        } else {
+            TextBox::SM
+        };
         // The root keeps its `data-testid` (page.tsx:459).
         let selector = match field {
             Field::Root => "workspace-root-input".to_owned(),
@@ -942,8 +948,7 @@ impl WorkspaceScreen {
             selector,
             self.input(field),
             field_name(field),
-            mono,
-            size,
+            look,
             c,
         ))
     }
@@ -993,7 +998,9 @@ impl WorkspaceScreen {
                     .max_w(px(448.))
                     .child(
                         // `py-1 text-xs` and its border: 26 px, as
-                        // the other pages' search boxes.
+                        // the other pages' search boxes. The icon is
+                        // `left-2.5` (10 px from the box's edge) and the
+                        // text `pl-8` (33 px, U21p13n).
                         tag(div(), "ws-page-search")
                             .flex()
                             .items_center()
@@ -1003,20 +1010,19 @@ impl WorkspaceScreen {
                             .border_1()
                             .border_color(h(c.border))
                             .bg(h(c.panel_2))
-                            .pl(px(10.))
+                            .pl(px(9.))
                             .pr(px(28.))
-                            .gap(px(6.))
+                            .gap(px(9.))
                             .child(icon("Search", 14., muted))
                             .child(div().flex_1().min_w_0().children(
                                 self.input(Field::Search).map(|i| {
-                                    Input::new(i)
-                                        .appearance(false)
-                                        .h(px(20.))
-                                        .text_size(px(12.))
+                                    TextBox::XS.bare(
                                         // page.tsx:405.
-                                        .when_some(field_name(Field::Search), |i, name| {
-                                            i.aria_label(name)
-                                        })
+                                        Input::new(i)
+                                            .when_some(field_name(Field::Search), |i, name| {
+                                                i.aria_label(name)
+                                            }),
+                                    )
                                 }),
                             )),
                     )

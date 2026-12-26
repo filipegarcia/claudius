@@ -835,12 +835,24 @@ fn the_effort_select_takes_the_browsers_keys() {
     for key in ["default", "low", "medium", "high", "xhigh", "max"] {
         assert!(ui.drawn(&format!("schedule-effort-{key}")), "{key}");
     }
-    // As tall as the Model field beside it, on its line, in the 10rem column.
+    // On the Model field's line, in the 10rem column, and as Chromium
+    // draws the TS's `<select>` with the field's `px-2 py-1.5 text-xs`
+    // (U21p13n): 32 px against the field's 30, its 16 px line centred,
+    // its text 13 px in.
     let trigger = ui.cx.debug_bounds("schedule-effort-select").unwrap();
     let model = ui.cx.debug_bounds("schedule-form-model").unwrap();
+    let text = ui.cx.debug_bounds("schedule-effort-select-text").unwrap();
     assert_eq!(
-        (trigger.top(), trigger.size.height),
-        (model.top(), model.size.height)
+        (trigger.top(), trigger.size.height, model.size.height),
+        (model.top(), gpui::px(32.), gpui::px(30.))
+    );
+    assert_eq!(
+        (
+            text.left() - trigger.left(),
+            text.top() - trigger.top(),
+            text.size.height
+        ),
+        (gpui::px(13.), gpui::px(8.), gpui::px(16.))
     );
     assert_eq!(trigger.size.width, gpui::px(160.));
     // Escape closes it without picking.
@@ -1419,4 +1431,72 @@ fn the_cron_editor_describes_a_90_minute_step_as_every_hour() {
     assert_eq!(ui.drawn_text("schedule-cron-description"), "At 12:00 AM");
     let form = ui.drawn_text("schedule-form");
     assert!(!form.contains("30 hours"), "{form:?}");
+}
+
+// ---- U21p13n: the text boxes --------------------------------------------------
+
+impl Ui {
+    /// The box `selector` draws, and the line of the text field inside it
+    /// (its editor, as `claudius_a11y`'s probe finds it).
+    fn text_box(
+        &mut self,
+        selector: &str,
+    ) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let frame = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't drawn"));
+        let line = self.cx.update(|window, _| {
+            claudius_a11y::probe::fields(window)
+                .into_iter()
+                .find(|f| frame.contains(&f.bounds.center()))
+                .map(|f| f.bounds)
+        });
+        (
+            frame,
+            line.unwrap_or_else(|| panic!("{selector} holds no text field")),
+        )
+    }
+
+    /// U21p13n: `selector` is the TS's box as headless Chromium draws it
+    /// (`rust/scripts/text-inputs-chromium.test.mjs`): `height` tall, its
+    /// text `left` px in, on a `line` px line `top` px down. GPUI lays the
+    /// line out at a whole pixel, centred on the TS's.
+    #[track_caller]
+    fn assert_text_box(&mut self, selector: &str, height: f32, left: f32, top: f32, line: f32) {
+        let (frame, editor) = self.text_box(selector);
+        let at = |v: gpui::Pixels| f32::from(v);
+        let (h, x, l, y) = (
+            at(frame.size.height),
+            at(editor.left() - frame.left()),
+            at(editor.size.height),
+            at(editor.top() - frame.top()),
+        );
+        let top = top + (line - line.round()) / 2.;
+        let drawn = format!(
+            "{selector}: {h} px tall, its text {x} px in on a {l} px line {y} px down; the TS's {height}, {left}, {line}, {top}"
+        );
+        assert_eq!(h, height, "{drawn}");
+        assert!((x - left).abs() <= 0.5, "{drawn}");
+        assert_eq!(l, line.round(), "{drawn}");
+        assert!((y - top).abs() <= 0.5, "{drawn}");
+    }
+}
+
+/// U21p13n: the form's fields are the TS's boxes (page.tsx:501-537,
+/// CronEditor.tsx:19-27): the name `px-2 py-1.5 text-sm` and the cron `px-2
+/// py-1.5 font-mono text-sm`, 34 px on a 20 px line; the working directory
+/// and the model `px-2 py-1.5 font-mono text-xs`, 30 px on a 16 px line;
+/// the text 9 px in, 7 px down. Not a frame around gpui-component's own
+/// bordered 32 px input.
+#[test]
+fn the_form_s_fields_are_the_ts_s_boxes() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.click("schedule-new");
+    ui.assert_text_box("schedule-form-name", 34., 9., 7., 20.);
+    ui.assert_text_box("schedule-form-cron", 34., 9., 7., 20.);
+    ui.assert_text_box("schedule-form-cwd", 30., 9., 7., 16.);
+    ui.assert_text_box("schedule-form-model", 30., 9., 7., 16.);
 }
