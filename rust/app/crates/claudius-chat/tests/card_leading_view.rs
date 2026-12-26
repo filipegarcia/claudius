@@ -14,7 +14,7 @@
 //! Each expectation is the script's `BASE` table at `l = 28` and its `XL`
 //! table at `l = 32`, as `[y, height]` from the card's top (a ToolCall) or
 //! its body's top (TaskBlock, WorkflowBlock, ProposeGoalBlock, whose
-//! headers hold `text-xs`-relative 19.33px pills natively drawn 20px).
+//! headers hold `text-xs`-relative 19.33px pills).
 //! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
@@ -352,6 +352,10 @@ fn a_tasks_body_texts_and_pres_are_on_the_columns_lines() {
     for (width, l) in WIDTHS {
         let mut app = app();
         let cx = open(&mut app, &task_lines(false), width);
+        // Chromium measures 19.328125px before final device-pixel snapping.
+        let chip = cx.update(|window, _| window.pixel_snap(px(19.328125)));
+        assert_eq!(bounds(cx, "task-toggle").size.height, chip + px(12.));
+        assert_eq!(bounds(cx, "status-chip").size.height, chip);
         click(cx, "task-toggle");
         click(cx, "details:Spawn prompt");
         click(cx, "details:Returned to parent");
@@ -609,4 +613,34 @@ fn a_proposed_goals_label_and_note_are_on_the_columns_lines() {
             ],
         );
     }
+}
+
+#[test]
+fn three_header_lines_keep_fractional_leading_until_the_outer_edges_snap() {
+    use gpui::{
+        Context, InteractiveElement, IntoElement, ParentElement, Render, Styled, Window, div,
+    };
+
+    struct Stack;
+    impl Render for Stack {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .debug_selector(|| "stack".into())
+                    .children((0..3).map(|_| {
+                        let mut line = div().text_size(px(10.)).line_height(px(40. / 3.));
+                        line.text_style().fractional_line_height = Some(true);
+                        line.border_1().py(px(2.)).child("Running")
+                    })),
+            )
+        }
+    }
+
+    let mut app = app();
+    let (_, cx) = app.add_window_view(|_, _| Stack);
+    settle(cx);
+    // Three 13⅓px lines plus 6px of padding and borders per pill.
+    assert_eq!(bounds(cx, "stack").size.height, px(58.));
 }

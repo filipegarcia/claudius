@@ -171,6 +171,12 @@ browser's line box, and what `math_golden.rs` checks.
 
 ## `gpui-pre-0.3.12/`
 
+U21p11i adds opt-in fractional line heights. Text measurement and Taffy
+retain the height until GPUI snaps the final edges to device pixels. The
+card header labels opt in to match the inherited CSS line height. T07b2d3
+tracks forward and backward Tab traversal through focus notification so
+single-line fields can distinguish it from a direct focus request.
+
 U13f8 patches the single shared GPUI text layout used by native screens.
 When a word fits but its following spaces exceed the wrap width, the spaces
 stay on that line. The next glyph still sees the full advance of the spaces.
@@ -257,6 +263,11 @@ passes the same wrap, baseline and tab-stop tests and has a way to order
 a stop other than by paint.
 
 ## `gpui-base-0.10.0/`
+
+T07b2d3 selects single-line input text on Tab entry and converts each
+pasted CRLF, CR or LF to one space. Direct focus preserves the selection.
+The app workspace exercises both directions and Cmd-V in
+`claudius-a11y/tests/tab.rs`.
 
 GPUI Kit's `gpui-base` 0.10.0 from crates.io (upstream
 [longbridge/gpui-kit](https://github.com/longbridge/gpui-kit) commit

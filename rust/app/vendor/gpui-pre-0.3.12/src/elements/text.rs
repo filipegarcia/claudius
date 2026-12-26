@@ -640,18 +640,21 @@ impl TextLayout {
     ) -> LayoutId {
         let text_style = window.text_style();
         let font_size = text_style.font_size.to_pixels(window.rem_size());
-        let line_height = window.pixel_snap(
-            text_style
-                .line_height
-                .to_pixels(font_size.into(), window.rem_size()),
-        );
+        let mut style = crate::Style::default();
+        let height = text_style.line_height.to_pixels(font_size.into(), window.rem_size());
+        let line_height = if text_style.fractional_line_height {
+            style.text.fractional_line_height = Some(true);
+            height
+        } else {
+            window.pixel_snap(height)
+        };
 
         let runs = if let Some(runs) = runs {
             runs
         } else {
             vec![text_style.to_run(text.len())]
         };
-        window.request_measured_layout(Default::default(), {
+        window.request_measured_layout(style, {
             let element_state = self.clone();
 
             move |known_dimensions, available_space, window, cx| {

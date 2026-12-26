@@ -1298,6 +1298,7 @@ pub struct Window {
     /// Incremented every time focus moves. Used to invalidate a
     /// pending keyboard activation state when focus changes.
     pub(crate) focus_generation: u64,
+    pending_tab_focus: bool,
     pending_input: Option<PendingInput>,
     pending_modifier: ModifierState,
     pub(crate) pending_input_observers: SingleSubscriberSet<AnyObserver>,
@@ -2413,6 +2414,7 @@ impl Window {
             focus: None,
             focus_enabled: true,
             focus_generation: 0,
+            pending_tab_focus: false,
             pending_input: None,
             pending_modifier: ModifierState::default(),
             pending_input_observers: SingleSubscriberSet::new(),
@@ -2620,6 +2622,7 @@ impl Window {
             return;
         }
 
+        self.pending_tab_focus = false;
         self.focus = Some(handle.id);
         self.focus_generation = self.focus_generation.wrapping_add(1);
         self.clear_pending_keystrokes(cx);
@@ -2638,6 +2641,7 @@ impl Window {
         if self.focus.is_some() {
             self.focus_generation = self.focus_generation.wrapping_add(1);
         }
+        self.pending_tab_focus = false;
         self.focus = None;
         self.refresh();
     }
@@ -2648,6 +2652,12 @@ impl Window {
         self.focus_enabled = false;
     }
 
+    /// True for focus listeners when the new focus came from Tab traversal.
+    /// A window reactivation or direct focus request preserves the selection.
+    pub fn pending_tab_focus(&self) -> bool {
+        self.pending_tab_focus
+    }
+
     /// Move focus to next tab stop.
     pub fn focus_next(&mut self, cx: &mut App) {
         if !self.focus_enabled {
@@ -2655,7 +2665,8 @@ impl Window {
         }
 
         if let Some(handle) = self.rendered_frame.tab_stops.next(self.focus.as_ref()) {
-            self.focus(&handle, cx)
+            self.focus(&handle, cx);
+            self.pending_tab_focus = true;
         }
     }
 
@@ -2666,7 +2677,8 @@ impl Window {
         }
 
         if let Some(handle) = self.rendered_frame.tab_stops.prev(self.focus.as_ref()) {
-            self.focus(&handle, cx)
+            self.focus(&handle, cx);
+            self.pending_tab_focus = true;
         }
     }
 
@@ -3749,6 +3761,7 @@ impl Window {
         let current_focus_path = self.rendered_frame.focus_path();
         let current_window_active = self.rendered_frame.window_active;
         let mut focus_before_listeners = self.focus;
+        let generation_before_listeners = self.focus_generation;
 
         if previous_focus_path != current_focus_path
             || previous_window_active != current_window_active
@@ -3781,6 +3794,11 @@ impl Window {
             self.focus_listeners
                 .clone()
                 .retain(|listener| listener(&event, self, cx));
+        }
+
+        // A listener can start another traversal for the next frame.
+        if self.focus_generation == generation_before_listeners {
+            self.pending_tab_focus = false;
         }
 
         debug_assert!(self.rendered_entity_stack.is_empty());

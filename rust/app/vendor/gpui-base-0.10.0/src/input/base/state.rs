@@ -3320,7 +3320,7 @@ impl<M: InputModeKind> InputBaseState<M> {
     }
 
     /// Inserts the clipboard text the way `Paste` does: one atomic edit,
-    /// newlines dropped on a single-line input, one line per selection when
+    /// newlines spaced on a single-line input, one line per selection when
     /// the counts match on a multi-line one. A clipboard without text (an
     /// image, say) is left alone rather than replacing the selection with
     /// nothing.
@@ -3337,7 +3337,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.undo_manager.set_pending_intent(EditIntent::Atomic);
 
         if !self.is_multi_line() {
-            new_text = new_text.replace('\n', "");
+            new_text = new_text.replace("\r\n", " ").replace(['\r', '\n'], " ");
             self.replace_text_in_range_silent(None, &new_text, window, cx);
             return;
         }
@@ -4075,7 +4075,13 @@ impl<M: InputModeKind> InputBaseState<M> {
             && window.is_window_active()
     }
 
-    fn on_focus(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_single_line()
+            && window.pending_tab_focus()
+            && self.focus_handle.is_focused(window)
+        {
+            self.select_all(window, cx);
+        }
         self.blink_cursor.update(cx, |cursor, cx| {
             cursor.start(cx);
         });
@@ -9084,7 +9090,7 @@ mod tests {
             input.update(cx, |state, cx| {
                 state.set_value("", window, cx);
                 state.paste(&Paste, window, cx);
-                assert_eq!(state.value(), "abcd");
+                assert_eq!(state.value(), "a b c d");
             });
         });
 

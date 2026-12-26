@@ -316,3 +316,41 @@ fn a_textarea_alone_in_a_modal_keeps_the_focus() {
     assert_eq!(ui.walk("shift-tab", 2), [Stop::Area; 2]);
     assert_eq!(ui.text(), "", "kept, but not indented");
 }
+
+#[test]
+fn traversal_selects_single_line_text_and_paste_spaces_each_line_break() {
+    let mut app = app();
+    let mut ui = open(&mut app, Shape::Wrapped);
+    let field = ui.cx.read(|cx| ui.page.read(cx).before.clone());
+    ui.cx.update(|window, cx| {
+        field.update(cx, |state, cx| {
+            state.set_value("🦀 old", window, cx);
+            state.set_selected_range(0..0, cx);
+        });
+    });
+    assert_eq!(ui.keys("tab"), Stop::Before);
+    assert_eq!(
+        ui.cx.read(|cx| field.read(cx).selected_range()),
+        0.."🦀 old".len()
+    );
+    ui.cx.update(|_, cx| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("a\r\nb\rc\n\nd".into()));
+    });
+    ui.keys("cmd-v");
+    assert_eq!(
+        ui.cx.read(|cx| field.read(cx).value().to_string()),
+        "a b c  d"
+    );
+    assert_eq!(ui.keys("tab"), Stop::Area);
+    assert_eq!(ui.keys("shift-tab"), Stop::Before);
+    assert_eq!(ui.cx.read(|cx| field.read(cx).selected_range()), 0..8);
+
+    // Direct focus after a keyboard event does not reselect the field.
+    assert_eq!(ui.keys("tab"), Stop::Area);
+    ui.cx.update(|window, cx| {
+        field.update(cx, |state, cx| state.set_selected_range(2..2, cx));
+        window.focus(&field.read(cx).focus_handle(cx), cx);
+    });
+    ui.settle();
+    assert_eq!(ui.cx.read(|cx| field.read(cx).selected_range()), 2..2);
+}

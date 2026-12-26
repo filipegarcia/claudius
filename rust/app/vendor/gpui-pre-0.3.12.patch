@@ -343,16 +343,22 @@
      }
 --- a/src/window.rs
 +++ b/src/window.rs
-@@ -1073,4 +1073,8 @@
-     line_layout_index: LineLayoutIndex,
+@@ -1074,4 +1074,8 @@
  }
-+
+
 +/// A place in a frame's Tab order, from [`Window::tab_stop_anchor`].
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub struct TabStopAnchor(usize);
- 
++
  #[derive(Clone, Default)]
-@@ -2255,12 +2259,5 @@
+ pub(crate) struct PaintIndex {
+@@ -1295,4 +1299,5 @@
+     /// pending keyboard activation state when focus changes.
+     pub(crate) focus_generation: u64,
++    pending_tab_focus: bool,
+     pending_input: Option<PendingInput>,
+     pending_modifier: ModifierState,
+@@ -2255,12 +2260,5 @@
              Box::new(move || {
                  handle
 -                    .update(&mut cx, |_, window, _cx| {
@@ -366,17 +372,76 @@
 +                    .update(&mut cx, |_, window, _cx| window.window_control_area())
                      .with_context(|| {
                          format!(
-@@ -4344,4 +4341,5 @@
+@@ -2417,4 +2415,5 @@
+             focus_enabled: true,
+             focus_generation: 0,
++            pending_tab_focus: false,
+             pending_input: None,
+             pending_modifier: ModifierState::default(),
+@@ -2624,4 +2623,5 @@
+         }
+
++        self.pending_tab_focus = false;
+         self.focus = Some(handle.id);
+         self.focus_generation = self.focus_generation.wrapping_add(1);
+@@ -2642,4 +2642,5 @@
+             self.focus_generation = self.focus_generation.wrapping_add(1);
+         }
++        self.pending_tab_focus = false;
+         self.focus = None;
+         self.refresh();
+@@ -2652,4 +2653,10 @@
+     }
+
++    /// True for focus listeners when the new focus came from Tab traversal.
++    /// A window reactivation or direct focus request preserves the selection.
++    pub fn pending_tab_focus(&self) -> bool {
++        self.pending_tab_focus
++    }
++
+     /// Move focus to next tab stop.
+     pub fn focus_next(&mut self, cx: &mut App) {
+@@ -2659,5 +2666,6 @@
+
+         if let Some(handle) = self.rendered_frame.tab_stops.next(self.focus.as_ref()) {
+-            self.focus(&handle, cx)
++            self.focus(&handle, cx);
++            self.pending_tab_focus = true;
+         }
+     }
+@@ -2670,5 +2678,6 @@
+
+         if let Some(handle) = self.rendered_frame.tab_stops.prev(self.focus.as_ref()) {
+-            self.focus(&handle, cx)
++            self.focus(&handle, cx);
++            self.pending_tab_focus = true;
+         }
+     }
+@@ -3753,4 +3762,5 @@
+         let current_window_active = self.rendered_frame.window_active;
+         let mut focus_before_listeners = self.focus;
++        let generation_before_listeners = self.focus_generation;
+
+         if previous_focus_path != current_focus_path
+@@ -3787,4 +3797,9 @@
+         }
+
++        // A listener can start another traversal for the next frame.
++        if self.focus_generation == generation_before_listeners {
++            self.pending_tab_focus = false;
++        }
++
+         debug_assert!(self.rendered_entity_stack.is_empty());
+         self.record_entities_accessed(cx);
+@@ -4344,4 +4359,5 @@
              &self.rendered_frame.tab_stops.insertion_history
                  [range.start.tab_handle_index..range.end.tab_handle_index],
 +            range.start.tab_handle_index,
          );
  
-@@ -4728,4 +4726,35 @@
-             result
-         }
-+    }
-+
+@@ -4730,4 +4746,35 @@
+     }
+
 +    /// Where the next tab stop painted in this frame goes in the Tab order.
 +    /// Stops painted inside [`Self::with_tab_stop_anchor`] with it sort just
 +    /// before that stop, and after every stop painted before it: an element
@@ -406,9 +471,11 @@
 +        let result = f(self);
 +        self.next_frame.tab_stops.set_anchor(outer);
 +        result
-     }
- 
-@@ -5567,4 +5596,16 @@
++    }
++
+     /// Executes the given closure within the context of a tab group.
+     #[inline]
+@@ -5567,4 +5614,16 @@
      }
  
 +    /// The control area under the mouse in the rendered frame, what the
@@ -549,3 +616,85 @@
              ("aaa (hello)", "aaa (hello", 4),
              ("aaa αβγδε", "aaa αβγδ", 4),
              ("aaa a\u{a0}b", "aaa a\u{a0}", 4),
+--- a/src/elements/text.rs
++++ b/src/elements/text.rs
+@@ -641,9 +641,12 @@
+         let text_style = window.text_style();
+         let font_size = text_style.font_size.to_pixels(window.rem_size());
+-        let line_height = window.pixel_snap(
+-            text_style
+-                .line_height
+-                .to_pixels(font_size.into(), window.rem_size()),
+-        );
++        let mut style = crate::Style::default();
++        let height = text_style.line_height.to_pixels(font_size.into(), window.rem_size());
++        let line_height = if text_style.fractional_line_height {
++            style.text.fractional_line_height = Some(true);
++            height
++        } else {
++            window.pixel_snap(height)
++        };
+
+         let runs = if let Some(runs) = runs {
+@@ -652,5 +655,5 @@
+             vec![text_style.to_run(text.len())]
+         };
+-        window.request_measured_layout(Default::default(), {
++        window.request_measured_layout(style, {
+             let element_state = self.clone();
+
+--- a/src/style.rs
++++ b/src/style.rs
+@@ -454,4 +454,7 @@
+     /// The line height to use, in pixels or fractions
+     pub line_height: DefiniteLength,
++
++    /// Preserve fractional line heights until final edge snapping (U21p11i).
++    pub fractional_line_height: bool,
+
+     /// The font weight, e.g. bold
+@@ -493,4 +496,5 @@
+             font_size: rems(1.).into(),
+             line_height: phi(),
++            fractional_line_height: false,
+             font_weight: FontWeight::default(),
+             font_style: FontStyle::default(),
+@@ -553,5 +557,6 @@
+     /// Returns the rounded line height in pixels.
+     pub fn line_height_in_pixels(&self, rem_size: Pixels) -> Pixels {
+-        self.line_height.to_pixels(self.font_size, rem_size).round()
++        let height = self.line_height.to_pixels(self.font_size, rem_size);
++        if self.fractional_line_height { height } else { height.round() }
+     }
+
+--- a/src/taffy.rs
++++ b/src/taffy.rs
+@@ -28,4 +28,5 @@
+ struct NodeContext {
+     measure: NodeMeasureFn,
++    fractional_height: bool,
+ }
+ pub struct TaffyLayoutEngine {
+@@ -102,5 +103,8 @@
+
+         self.taffy
+-            .new_leaf_with_context(taffy_style, NodeContext { measure })
++            .new_leaf_with_context(taffy_style, NodeContext {
++                measure,
++                fractional_height: style.text.fractional_line_height.unwrap_or(false),
++            })
+             .expect(EXPECT_MESSAGE)
+             .into()
+@@ -271,5 +275,11 @@
+                                 cx,
+                             );
+-                            snap_measured_size_to_device_pixels(measured_size, scale_factor).into()
++                            let mut size =
++                                snap_measured_size_to_device_pixels(measured_size, scale_factor);
++                            // Let adjacent fractional lines accumulate before snapping edges.
++                            if node_context.fractional_height {
++                                size.height = measured_size.height.0.max(0.) * scale_factor;
++                            }
++                            size.into()
+                         },
+                     )

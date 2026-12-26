@@ -199,6 +199,14 @@ fn label(c: &Colors, text: &str, leading: f32) -> Div {
         .child(text.to_uppercase())
 }
 
+/// A text-xs header passes its unitless 16/12 leading to smaller text.
+/// Keep the fractional height through flex layout, including bordered pills.
+fn header_text(size: f32) -> Div {
+    let mut label = text_px(div(), size, size * 4. / 3.);
+    label.text_style().fractional_line_height = Some(true);
+    label
+}
+
 /// `STATUS_CHIP`'s border, background and text.
 fn chip_colors(c: &Colors, tone: ChipTone) -> (Hsla, Hsla, Hsla) {
     let tint = |name: &str, text: &str| (a(step(name), 30.), a(step(name), 10.), h(step(text)));
@@ -221,7 +229,7 @@ fn chip(c: &Colors, chip: &Chip, key: &str, frames: &Frames) -> Div {
             .bg(fg)
             .when(dim, |d| d.opacity(0.4))
     };
-    text_px(div(), 10., 14.)
+    header_text(10.)
         .debug_selector(|| "status-chip".into())
         .flex()
         .items_center()
@@ -253,7 +261,7 @@ fn chip(c: &Colors, chip: &Chip, key: &str, frames: &Frames) -> Div {
 
 /// A tinted badge (`rounded-md border … px-1.5 py-0.5 text-[10px]`).
 fn badge(name: &str, text_step: &str) -> Div {
-    text_px(div(), 10., 14.)
+    header_text(10.)
         .flex()
         .items_center()
         .gap(px(4.))
@@ -269,7 +277,7 @@ fn badge(name: &str, text_step: &str) -> Div {
 
 /// The accent-tinted pill (the agent type, the workflow name).
 fn accent_pill(c: &Colors, text: impl IntoElement) -> Div {
-    text_px(div(), 10., 14.)
+    header_text(10.)
         .min_w_0()
         .overflow_hidden()
         .whitespace_nowrap()
@@ -659,22 +667,18 @@ impl TranscriptView {
                     .child(title_styled),
             )
             .when(t.plan_suffix, |d| {
-                d.child(
-                    text_px(div(), 10., 14.)
-                        .text_color(h(c.muted))
-                        .child("— Plan"),
-                )
+                d.child(header_text(10.).text_color(h(c.muted)).child("— Plan"))
             })
             .when_some(t.schedule_action.clone(), |d, act| {
                 d.child(
-                    text_px(div(), 10., 14.)
+                    header_text(10.)
                         .text_color(h(c.muted))
                         .child(format!("— {act}")),
                 )
             })
             .a11y();
         let path = t.path.as_ref().map(|p| {
-            let row = text_px(div(), 10., 14.)
+            let row = header_text(10.)
                 .id(sid(format!("path-{}", t.key)))
                 .debug_selector(|| "tool-call-path".into())
                 .flex()
@@ -722,7 +726,7 @@ impl TranscriptView {
             } else {
                 (h(c.border), h(c.panel_2), h(c.muted))
             };
-            let pill_el = text_px(div(), 10., 14.)
+            let pill_el = header_text(10.)
                 .id(sid(format!("answer-{}", t.key)))
                 .debug_selector(|| "tool-call-answer-pill".into())
                 // ToolCall.tsx:285-300: a button named by its text, its
@@ -816,7 +820,7 @@ impl TranscriptView {
             let count = n.to_string();
             let title = format!("{n} file{} returned", if n == 1 { "" } else { "s" });
             d = d.child(
-                text_px(div(), 10., 14.)
+                header_text(10.)
                     .id("tool-call-resource-links-badge")
                     .debug_selector(|| "tool-call-resource-links-badge".into())
                     .flex()
@@ -860,7 +864,7 @@ impl TranscriptView {
                 if let Some(desc) = &t.progress_description {
                     let desc_text = desc.clone();
                     d = d.child(
-                        text_px(div(), 10., 14.)
+                        header_text(10.)
                             .debug_selector(|| "tool-call-progress-description".into())
                             .max_w(px(220.))
                             .truncate()
@@ -877,7 +881,7 @@ impl TranscriptView {
                     match phase {
                         SkillBgPhase::Moved => {
                             d = d.child(
-                                text_px(div(), 10., 14.)
+                                header_text(10.)
                                     .debug_selector(|| "tool-call-run-in-background-moved".into())
                                     .text_color(h(step("sky-300")))
                                     .child("Moving to background…"),
@@ -896,7 +900,7 @@ impl TranscriptView {
                                 )
                             };
                             d = d.child(
-                                text_px(div(), 10., 14.)
+                                header_text(10.)
                                     .id(sid(format!("bg-refused-{tool_use_id}")))
                                     .debug_selector(|| "tool-call-run-in-background-refused".into())
                                     .text_color(h(step("amber-400")))
@@ -908,7 +912,7 @@ impl TranscriptView {
                             let moving = phase == SkillBgPhase::Moving;
                             let id_click = tool_use_id.clone();
                             d = d.child(
-                                text_px(div(), 10., 14.)
+                                header_text(10.)
                                     .id(sid(format!("bg-btn-{tool_use_id}")))
                                     .debug_selector(|| "tool-call-run-in-background".into())
                                     .pressable(AxRole::Button, "Run in background", c.accent)
@@ -948,7 +952,7 @@ impl TranscriptView {
                     let text =
                         self.titled_a11y(&k("elapsed"), &label, ELAPSED_TITLE, label.clone());
                     d = d.child(
-                        text_px(div(), 10., 14.)
+                        header_text(10.)
                             .id("tool-call-elapsed")
                             .debug_selector(move || format!("tool-call-elapsed:{sel}"))
                             .text_color(muted)
@@ -979,7 +983,7 @@ impl TranscriptView {
                 if let Some(f) = &t.found {
                     let label = f.label.clone();
                     d = d.child(
-                        text_px(div(), 10., 14.)
+                        header_text(10.)
                             .id(sid(format!("found-count-{}", t.key)))
                             .debug_selector(|| "tool-call-found-count".into())
                             // `tabular-nums`.
@@ -1017,7 +1021,7 @@ impl TranscriptView {
                     };
                     let label = outcome.label.clone();
                     d = d.child(
-                        text_px(div(), 10., 14.)
+                        header_text(10.)
                             .id(sid(format!("fetch-outcome-{}", t.key)))
                             .debug_selector(|| "tool-call-fetch-outcome".into())
                             .flex()
@@ -1046,7 +1050,7 @@ impl TranscriptView {
             CallStatus::Interrupted(reason) => {
                 let amber = h(step("amber-400"));
                 d = d.child(
-                    text_px(div(), 10., 14.)
+                    header_text(10.)
                         .id("tool-call-interrupted")
                         .debug_selector(|| "tool-call-interrupted".into())
                         .flex()
@@ -1067,7 +1071,7 @@ impl TranscriptView {
                 let (text, title) = CallStatus::not_run_text(rejected);
                 let reason = CallStatus::not_run_reason(rejected);
                 d = d.child(
-                    text_px(div(), 10., 14.)
+                    header_text(10.)
                         .id("tool-call-not-run")
                         .debug_selector(|| "tool-call-not-run".into())
                         .flex()
@@ -1804,7 +1808,7 @@ impl TranscriptView {
                     })
                     .child(chip(c, &t.chip, &t.key, &self.frames))
                     .when_some(t.stats.clone(), |d, s| {
-                        d.child(text_px(div(), 10., 14.).text_color(muted).child(s))
+                        d.child(header_text(10.).text_color(muted).child(s))
                     }),
             )
             .a11y();
@@ -2118,7 +2122,7 @@ impl TranscriptView {
             .child(div().flex_none().text_color(muted).child("Workflow"))
             .child(accent_pill(c, name_styled).flex_shrink(1.))
             .when_some(w.phases_label.clone(), |d, l| {
-                d.child(text_px(div(), 10., 14.).flex_none().text_color(muted).child(l))
+                d.child(header_text(10.).flex_none().text_color(muted).child(l))
             })
             .when_some(w.size.clone(), |d, s| {
                 d.child(
@@ -2145,7 +2149,7 @@ impl TranscriptView {
                     .whitespace_nowrap()
                     .child(chip(c, &w.chip, &w.key, &self.frames))
                     .when_some(w.stats.clone(), |d, s| {
-                        d.child(text_px(div(), 10., 14.).text_color(muted).child(s))
+                        d.child(header_text(10.).text_color(muted).child(s))
                     }),
             )
             .a11y();
@@ -2532,7 +2536,7 @@ fn goal(
         .when_some(g.condition.as_deref(), |d, cond| {
             let styled = view.find_styled_text(row_uuid, cond, row_occ);
             d.child(
-                text_px(div(), 11., 16.)
+                header_text(11.)
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
@@ -2543,7 +2547,7 @@ fn goal(
         })
         .child(
             div().ml_auto().flex_none().child(
-                text_px(div(), 10., 14.)
+                header_text(10.)
                     .debug_selector(|| "goal-chip".into())
                     .flex()
                     .items_center()

@@ -723,3 +723,39 @@
                  .ok_or(RangeHighlightError::InvalidRange(ix))?;
              pieces.extend(
                  leaf_ranges
+--- a/src/input/base/state.rs
++++ b/src/input/base/state.rs
+@@ -3321,5 +3321,5 @@
+
+     /// Inserts the clipboard text the way `Paste` does: one atomic edit,
+-    /// newlines dropped on a single-line input, one line per selection when
++    /// newlines spaced on a single-line input, one line per selection when
+     /// the counts match on a multi-line one. A clipboard without text (an
+     /// image, say) is left alone rather than replacing the selection with
+@@ -3338,5 +3338,5 @@
+
+         if !self.is_multi_line() {
+-            new_text = new_text.replace('\n', "");
++            new_text = new_text.replace("\r\n", " ").replace(['\r', '\n'], " ");
+             self.replace_text_in_range_silent(None, &new_text, window, cx);
+             return;
+@@ -4076,5 +4076,11 @@
+     }
+
+-    fn on_focus(&mut self, _: &mut Window, cx: &mut Context<Self>) {
++    fn on_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
++        if self.is_single_line()
++            && window.pending_tab_focus()
++            && self.focus_handle.is_focused(window)
++        {
++            self.select_all(window, cx);
++        }
+         self.blink_cursor.update(cx, |cursor, cx| {
+             cursor.start(cx);
+@@ -9085,5 +9091,5 @@
+                 state.set_value("", window, cx);
+                 state.paste(&Paste, window, cx);
+-                assert_eq!(state.value(), "abcd");
++                assert_eq!(state.value(), "a b c d");
+             });
+         });

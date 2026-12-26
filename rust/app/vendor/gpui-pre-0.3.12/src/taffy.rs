@@ -27,6 +27,7 @@ type NodeMeasureFn = StackSafe<Box<MeasureFn>>;
 
 struct NodeContext {
     measure: NodeMeasureFn,
+    fractional_height: bool,
 }
 pub struct TaffyLayoutEngine {
     taffy: TaffyTree<NodeContext>,
@@ -101,7 +102,10 @@ impl TaffyLayoutEngine {
         let measure = StackSafe::new(measure);
 
         self.taffy
-            .new_leaf_with_context(taffy_style, NodeContext { measure })
+            .new_leaf_with_context(taffy_style, NodeContext {
+                measure,
+                fractional_height: style.text.fractional_line_height.unwrap_or(false),
+            })
             .expect(EXPECT_MESSAGE)
             .into()
     }
@@ -270,7 +274,13 @@ impl TaffyLayoutEngine {
                                 window,
                                 cx,
                             );
-                            snap_measured_size_to_device_pixels(measured_size, scale_factor).into()
+                            let mut size =
+                                snap_measured_size_to_device_pixels(measured_size, scale_factor);
+                            // Let adjacent fractional lines accumulate before snapping edges.
+                            if node_context.fractional_height {
+                                size.height = measured_size.height.0.max(0.) * scale_factor;
+                            }
+                            size.into()
                         },
                     )
                 },

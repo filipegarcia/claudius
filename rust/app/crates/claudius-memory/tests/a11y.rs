@@ -958,8 +958,9 @@ fn tab_scrolls_the_focused_memory_field_into_its_pane() {
     ui.settle();
     let after = ui.page(|p| p.auto.edit.as_ref().map(|e| e.description.clone()));
     let (before, after) = (before.expect("a form"), after.expect("a form"));
-    assert_eq!(after.len(), before.len() + 1, "the field Tab focused");
-    assert!(after.contains('x'));
+    // Tab selects the whole single-line description (T07b2d3).
+    assert_eq!(before, "senior engineer, prefers terse answers");
+    assert_eq!(after, "x", "typing replaces the description Tab selected");
 }
 
 /// page.tsx:836's rule pane: the rule's Body (page.tsx:1012, a textarea
