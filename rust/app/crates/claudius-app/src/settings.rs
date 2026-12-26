@@ -29,7 +29,7 @@ use claudius_settings::{
 };
 use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::input::TextareaState;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::{
     App, AppContext as _, Context, Div, DragMoveEvent, Entity, FontWeight, InteractiveElement as _,
@@ -50,6 +50,9 @@ mod raw_view;
 mod search_view;
 mod select_view;
 mod shortcuts_card;
+mod text_box;
+
+use text_box::TextBox;
 
 /// What the page asks of the shell.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -642,9 +645,24 @@ impl SettingsScreen {
     /// a remount shows what was typed. A scope-tab switch, which changes
     /// `activeKey` too, re-seeds instead ([`Self::show_scope`]).
     fn remount_keyed(&mut self, scope: Scope) {
+        self.unmount_other(scope);
+        self.unmount_auto_compact(scope);
+    }
+
+    /// Drops what "Other" holds of its own for `scope` (`JsonRow`'s text,
+    /// error and height, `AddKeyRow`'s name and type): what an unmount of
+    /// `<OtherEditor>` loses. Its number and text rows keep their boxes
+    /// (see [`Self::remount_keyed`]).
+    fn unmount_other(&mut self, scope: Scope) {
         self.json_rows.retain(|(s, _), _| *s != scope);
         self.new_key_types.remove(&scope);
         self.drop_editor(scope, other_view::NEW_KEY);
+    }
+
+    /// Drops the auto-compact field's inputs for `scope` (`rawTop`,
+    /// `newModel`, `newWindow` and each per-model row's `raw`): what an
+    /// unmount of `AutoCompactWindowCatalogField` loses.
+    fn unmount_auto_compact(&mut self, scope: Scope) {
         self.drop_editors(scope, "acw:");
     }
 
@@ -1112,6 +1130,14 @@ impl SettingsScreen {
         self.env_add
             .as_ref()
             .map(|row| (row.key.clone(), row.value.clone()))
+    }
+
+    /// The text box `key` of `scope` (a catalog box's `catalog-input-<key>`
+    /// key, `"model"`, `"env.<name>"`, `"other:<key>"`, …), once made.
+    pub fn text_input(&self, scope: Scope, key: &str) -> Option<Entity<InputState>> {
+        self.editors
+            .get(&(scope, key.to_owned()))
+            .map(|e| e.input.clone())
     }
 
     /// All loaded scopes' settings (excluding failed reads).
@@ -1726,14 +1752,28 @@ impl Render for SettingsScreen {
         ] {
             self.editor_with(scope, key, EditKind::Text, &text, placeholder, window, cx);
         }
-        let catalog_metas: Vec<&'static catalog::SettingMeta> = vis
-            .catalog
-            .iter()
-            .flat_map(|(_, metas)| metas.iter().copied())
-            .collect();
+        // The form's catalog fields mount only with the form (page.tsx:587).
+        let catalog_metas: Vec<&'static catalog::SettingMeta> = if self.show_raw {
+            Vec::new()
+        } else {
+            vis.catalog
+                .iter()
+                .flat_map(|(_, metas)| metas.iter().copied())
+                .collect()
+        };
+        // "Other" (`sOther`, page.tsx:893) and the auto-compact field (its
+        // catalog row, :846) unmount when Raw JSON or a search hides them,
+        // and what they hold of their own goes with them (U21p13k), as the
+        // Environment add row's text does: shown again, they start from the
+        // draft.
+        if !catalog_metas.iter().any(|m| m.key == "autoCompactWindow") {
+            self.unmount_auto_compact(scope);
+        }
         self.catalog_editors(scope, &draft, &catalog_metas, window, cx);
         if vis.other && !self.show_raw {
             self.other_editors(scope, &draft, window, cx);
+        } else {
+            self.unmount_other(scope);
         }
 
         // The sections, in the React page's order, as the search keeps them.
@@ -2215,7 +2255,8 @@ impl SettingsScreen {
                         .debug_selector(move || selector.clone())
                         .flex_1()
                         .min_w_0()
-                        .child(Input::new(&input).text_size(px(11.))),
+                        // page.tsx:1024: `bg-[var(--panel)]` on the row's tint.
+                        .child(TextBox::MONO_11.panel().input(&input, c)),
                 ));
             }
             row = row.child(
@@ -2254,7 +2295,8 @@ impl SettingsScreen {
                         .debug_selector(move || selector.into())
                         .flex_1()
                         .min_w_0()
-                        .child(Input::new(&input).text_size(px(11.))),
+                        // page.tsx:1045, :1051.
+                        .child(TextBox::MONO_11.input(&input, c)),
                 ));
             }
         }
@@ -2396,13 +2438,15 @@ impl SettingsScreen {
             .get(&(self.active, "rateLimitWarning.custom".to_owned()))
             .map(|e| {
                 // RateLimitWarningSection.tsx:77-80: `<label htmlFor>`.
-                scroll::field(
-                    Input::new(&e.input)
-                        .aria_label("Custom threshold")
-                        .w(px(80.))
-                        .text_size(px(12.)),
-                )
-                .into_any_element()
+                div()
+                    .debug_selector(|| "rate-limit-custom".into())
+                    .child(scroll::field(
+                        TextBox::MONO_XS_TIGHT
+                            .input(&e.input, c)
+                            .aria_label("Custom threshold")
+                            .w(px(80.)),
+                    ))
+                    .into_any_element()
             })
             .unwrap_or_else(|| div().child("").into_any_element());
         let description = RATE_LIMIT_PRESETS
@@ -2494,13 +2538,15 @@ impl SettingsScreen {
             .get(&(self.active, "contextWarning.custom".to_owned()))
             .map(|e| {
                 // ContextWarningSection.tsx:70-73: `<label htmlFor>`.
-                scroll::field(
-                    Input::new(&e.input)
-                        .aria_label("Custom threshold")
-                        .w(px(80.))
-                        .text_size(px(12.)),
-                )
-                .into_any_element()
+                div()
+                    .debug_selector(|| "context-warning-custom".into())
+                    .child(scroll::field(
+                        TextBox::MONO_XS_TIGHT
+                            .input(&e.input, c)
+                            .aria_label("Custom threshold")
+                            .w(px(80.)),
+                    ))
+                    .into_any_element()
             })
             .unwrap_or_else(|| div().child("").into_any_element());
         let description = CONTEXT_PRESETS
@@ -3054,9 +3100,6 @@ impl SettingsScreen {
             .a11y();
         let auto = div()
             .id("chat-auto")
-            // ChatSizeSection.tsx:123-132: `disabled` while both are automatic.
-            .pressable(Role::Button, "Auto", c.accent)
-            .tab_stop(!both_auto)
             .aria_description("Restore the responsive default")
             .px(px(8.))
             .py(px(3.))
@@ -3068,13 +3111,21 @@ impl SettingsScreen {
             .text_color(if both_auto { c.border } else { c.muted })
             .cursor_pointer()
             .child("Auto")
-            .on_click(cx.listener(move |_, _, _, cx| {
-                cx.emit(SettingsEvent::ChatSize {
-                    col: None,
-                    text: None,
-                });
-            }))
-            .a11y_disabled(both_auto);
+            // ChatSizeSection.tsx:123-132: `disabled` while both are
+            // automatic: no Tab stop and no press, a focus it held kept in
+            // its place (T07b2d6d).
+            .clickable_or_disabled(
+                both_auto,
+                Role::Button,
+                "Auto",
+                c.accent,
+                cx.listener(move |_, _, _, cx| {
+                    cx.emit(SettingsEvent::ChatSize {
+                        col: None,
+                        text: None,
+                    });
+                }),
+            );
         // ChatSizeSection.tsx:257,272,290: `leading-6 2xl:leading-7` on the
         // sample prompt and `leading-7 2xl:leading-8` on the sample reply.
         let is_2xl = density::is_2xl(width);
@@ -3282,12 +3333,15 @@ impl SettingsScreen {
             self.editors
                 .get(&(scope, key.to_owned()))
                 .map(|e| {
-                    scroll::field(
-                        Input::new(&e.input)
-                            .aria_label(format!("{label} {hint}"))
-                            .text_size(px(12.)),
-                    )
-                    .into_any_element()
+                    let selector = format!("settings-input-{key}");
+                    div()
+                        .debug_selector(move || selector.clone())
+                        .child(scroll::field(
+                            TextBox::MONO_XS
+                                .input(&e.input, c)
+                                .aria_label(format!("{label} {hint}")),
+                        ))
+                        .into_any_element()
                 })
                 .unwrap_or_else(|| div().child("").into_any_element())
         };
@@ -3341,7 +3395,14 @@ impl SettingsScreen {
         let text_of = |key: &str, label: &'static str| {
             self.editors
                 .get(&(scope, key.to_owned()))
-                .map(|e| scroll::field(Input::new(&e.input).aria_label(label).text_size(px(12.))))
+                .map(|e| {
+                    let selector = format!("settings-input-{key}");
+                    div()
+                        .debug_selector(move || selector.clone())
+                        .child(scroll::field(
+                            TextBox::MONO_XS.input(&e.input, c).aria_label(label),
+                        ))
+                })
                 .map(IntoElement::into_any_element)
                 .unwrap_or_else(|| div().child("").into_any_element())
         };
@@ -3422,7 +3483,14 @@ impl SettingsScreen {
         let text_of = |key: &str, label: &'static str| {
             self.editors
                 .get(&(scope, key.to_owned()))
-                .map(|e| scroll::field(Input::new(&e.input).aria_label(label).text_size(px(12.))))
+                .map(|e| {
+                    let selector = format!("settings-input-{key}");
+                    div()
+                        .debug_selector(move || selector.clone())
+                        .child(scroll::field(
+                            TextBox::MONO_XS.input(&e.input, c).aria_label(label),
+                        ))
+                })
                 .map(IntoElement::into_any_element)
                 .unwrap_or_else(|| div().child("").into_any_element())
         };

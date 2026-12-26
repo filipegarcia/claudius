@@ -195,22 +195,21 @@ impl SettingsScreen {
             .text_color(Colors::white())
             .child(icon(IconName::Save, 12., Colors::white()))
             .child(header::save_label(self.saving()));
-        // `disabled={!dirty || saving}`: marked, and out of the Tab order.
-        // The ring is the foreground: the button is filled with the accent.
+        // `disabled={!dirty || saving}`: marked, out of the Tab order, and a
+        // focus it held kept in its place (T07b2d6d). The ring is the
+        // foreground: the button is filled with the accent.
         let save = if enabled {
-            save.pressable(
-                Role::Button,
-                header::save_label(self.saving()),
-                c.foreground,
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.save_active(cx)))
+            save
         } else {
-            save.role(Role::Button)
-                .aria_label(header::save_label(self.saving()))
-                .opacity(0.4)
-                .cursor_default()
-        }
-        .a11y_disabled(!enabled);
+            save.opacity(0.4).cursor_default()
+        };
+        let save = save.clickable_or_disabled(
+            !enabled,
+            Role::Button,
+            header::save_label(self.saving()),
+            c.foreground,
+            cx.listener(|this, _, _, cx| this.save_active(cx)),
+        );
         div()
             .flex()
             .flex_none()

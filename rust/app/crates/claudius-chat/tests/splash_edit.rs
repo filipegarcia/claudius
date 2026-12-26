@@ -1181,3 +1181,127 @@ fn a_press_on_a_disabled_button_moves_the_focus_to_where_it_is() {
         assert_eq!(focused(&view, cx).as_deref(), Some(lands), "{step}");
     }
 }
+
+/// The editor under gpui-kit's `Root` (the app's window), so the Tab key
+/// goes through `Root`'s binding as in the app: a focus outside the frame
+/// strands it (`claudius-a11y/tests/disabled.rs`).
+fn open_rooted(
+    app: &mut TestAppContext,
+    src: Arc<dyn TranscriptSource>,
+) -> (Entity<TranscriptView>, VisualTestContext) {
+    let (handle, host) = app
+        .update(|cx| {
+            gpui_kit::open_window(gpui::WindowOptions::default(), cx, |_, cx| {
+                let view = cx.new(|cx| {
+                    let mut v = TranscriptView::new(src, "tab", ThemeName::Dark, cx);
+                    v.set_now(NOW, cx);
+                    v
+                });
+                cx.new(|_| Host { view })
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(900.), px(700.)));
+    settle(&mut cx);
+    let view = cx.update(|_, cx| host.read(cx).view.clone());
+    (view, cx)
+}
+
+#[test]
+fn a_focus_on_a_disabled_button_keeps_its_place_for_the_tab_key() {
+    // T07b2d6e: Save, Cancel and Reset are `clickable_or_disabled`. While a
+    // save is out they are no Tab stops, but each keeps its handle, so a
+    // focus that reaches one anyway (a programmatic focus, GPUI's focus
+    // transfer on a non-left press) stays in its place and the Tab key goes
+    // on from there, as from Chromium's starting point; once the save is
+    // back each is a stop again.
+    let mut app = app();
+    let src = Source::with_get(CUSTOMIZED);
+    let (view, mut cx) = open_rooted(&mut app, src.clone());
+    let cx = &mut cx;
+    let keys = |cx: &mut VisualTestContext, keys: &str| {
+        cx.simulate_keystrokes(keys);
+        settle(cx);
+    };
+    let handle =
+        |cx: &mut VisualTestContext| cx.update(|window, cx| window.focused(cx)).expect("a focus");
+    // (The Tab key needs a focus under `Root`: none yet.)
+    for _ in 0..5 {
+        tab(cx);
+    }
+    assert_eq!(focused(&view, cx).as_deref(), Some("edit"));
+    press(cx, "enter");
+    assert_eq!(focused(&view, cx).as_deref(), Some("save"));
+    let save = handle(cx);
+    keys(cx, "tab");
+    assert_eq!(focused(&view, cx).as_deref(), Some("cancel"));
+    let cancel = handle(cx);
+    keys(cx, "tab");
+    assert_eq!(focused(&view, cx).as_deref(), Some("reset"));
+    let reset = handle(cx);
+    keys(cx, "shift-tab shift-tab shift-tab");
+    assert_eq!(focused(&view, cx).as_deref(), Some("add"));
+    let add = handle(cx);
+    keys(cx, "tab");
+    press(cx, "enter");
+    assert!(cx.update(|_, cx| view.read(cx).splash_saving()));
+    for name in ["Saving\u{2026}", "Cancel", "Reset to defaults"] {
+        assert_disabled(cx, name);
+    }
+    let focus = |cx: &mut VisualTestContext, h: &gpui::FocusHandle| {
+        cx.update(|window, cx| window.focus(h, cx));
+        settle(cx);
+    };
+
+    // The Tab key passes the three by, both ways.
+    focus(cx, &add);
+    keys(cx, "tab");
+    assert_eq!(focused(&view, cx).as_deref(), Some("name"));
+    keys(cx, "shift-tab");
+    assert_eq!(focused(&view, cx).as_deref(), Some("add"));
+
+    // A focus on one of them keeps its place: Tab goes on after it (past
+    // the other disabled ones, round to the name field), Shift-Tab before
+    // it, and Enter presses nothing.
+    for (h, name, after, before) in [
+        (&save, "save", "name", "add"),
+        (&cancel, "cancel", "name", "add"),
+        (&reset, "reset", "name", "add"),
+    ] {
+        focus(cx, h);
+        assert_eq!(focused(&view, cx).as_deref(), Some(name));
+        press(cx, "enter");
+        assert_eq!(src.sent().len(), 1, "{name} presses nothing");
+        keys(cx, "tab");
+        assert_eq!(
+            focused(&view, cx).as_deref(),
+            Some(after),
+            "Tab from {name}"
+        );
+        focus(cx, h);
+        keys(cx, "shift-tab");
+        assert_eq!(
+            focused(&view, cx).as_deref(),
+            Some(before),
+            "Shift-Tab from {name}"
+        );
+    }
+
+    // The save fails: the three are stops again, with the handles they had.
+    focus(cx, &cancel);
+    src.answer(FetchOutcome::Response {
+        status: 500,
+        body: String::new(),
+    });
+    settle(cx);
+    for name in ["Save", "Cancel", "Reset to defaults"] {
+        assert_enabled(cx, name);
+    }
+    focus(cx, &add);
+    for (h, name) in [(&save, "save"), (&cancel, "cancel"), (&reset, "reset")] {
+        keys(cx, "tab");
+        assert_eq!(focused(&view, cx).as_deref(), Some(name));
+        assert_eq!(handle(cx), *h);
+    }
+}

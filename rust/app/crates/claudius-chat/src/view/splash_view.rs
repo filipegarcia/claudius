@@ -36,7 +36,10 @@
 //! on), leaving its starting point on the button: Tab goes on after it and
 //! Shift-Tab before it, even once it is enabled again. Natively the anchor
 //! stands for the button ([`Anchor::On`]): painted where it is, the button
-//! no Tab stop while the anchor has the focus.
+//! no Tab stop while the anchor has the focus. The disabled button keeps
+//! its own handle too, as no Tab stop (`clickable_or_disabled`, T07b2d6e):
+//! a focus that reaches it anyway keeps its place, and the Tab key goes on
+//! from there.
 //!
 //! **The toolbar's first `<button>`.** React keeps the pencil's `<button>`
 //! for Save when the editor opens, and Save's for the pencil when it
@@ -1079,12 +1082,14 @@ impl TranscriptView {
             .into_any_element()
     }
 
-    /// Save, Cancel or Reset, as `<button disabled={saving}>`. Enabled: a
-    /// Button named `label`, over its focus handle (a Tab stop unless the
-    /// anchor stands for it), that runs `press`. While a save is out:
-    /// marked disabled, neither focusable nor clickable, no Tab stop, and a
-    /// mouse press on it leaves the focus to the anchor standing for it
-    /// (Chromium blurs what had the focus and starts Tab from the button).
+    /// Save, Cancel or Reset, as `<button disabled={saving}>`
+    /// (`clickable_or_disabled`). Enabled: a Button named `label`, over its
+    /// focus handle (a Tab stop unless the anchor stands for it), that runs
+    /// `press`. While a save is out: marked disabled, neither focusable nor
+    /// clickable, and its handle no Tab stop, kept so a focus on it keeps
+    /// its place and Tab and Shift-Tab go on from there (T07b2d6e). A left
+    /// press on it leaves the focus to the anchor standing for it (Chromium
+    /// blurs what had the focus and starts Tab from the button).
     fn splash_tool(
         &self,
         button: Stateful<Div>,
@@ -1094,26 +1099,30 @@ impl TranscriptView {
         cx: &mut Context<Self>,
         press: fn(&mut Self, &mut Window, &mut Context<Self>),
     ) -> A11yExtra<Stateful<Div>> {
-        if self.splash.saving {
-            return button
-                .role(AxRole::Button)
-                .aria_label(label)
-                .on_mouse_down(
+        let saving = self.splash.saving;
+        let stop = !saving && self.splash.anchor_at != Some(Anchor::On(tool));
+        let handle = self.splash.focus.as_ref().map(|f| f.tool(tool).clone());
+        button
+            .when(saving, |d| {
+                // GPUI registers its focus transfer to the handle before
+                // this, and the bubble phase runs listeners in reverse: this
+                // goes first, and `prevent_default` skips the transfer.
+                d.on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {
                         window.prevent_default();
                         this.splash_stand_for(tool, window, cx);
                     }),
                 )
-                .a11y_disabled(true);
-        }
-        let stop = self.splash.anchor_at != Some(Anchor::On(tool));
-        let handle = self.splash.focus.as_ref().map(|f| f.tool(tool).clone());
-        button
-            .pressable(AxRole::Button, label, c.accent)
+            })
+            .clickable_or_disabled(
+                saving,
+                AxRole::Button,
+                label,
+                c.accent,
+                cx.listener(move |this, _, window, cx| press(this, window, cx)),
+            )
             .when_some(handle, |d, f| d.track_focus(&f.tab_stop(stop)))
-            .on_click(cx.listener(move |this, _, window, cx| press(this, window, cx)))
-            .a11y()
     }
 
     /// The pencil (SplashScreen.tsx:248-258): named and titled "Edit

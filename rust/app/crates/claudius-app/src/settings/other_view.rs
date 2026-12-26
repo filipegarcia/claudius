@@ -23,7 +23,7 @@ use claudius_settings::catalog::{self, update_key};
 use claudius_settings::other::{self, NewKey, NewKeyType, RowKind};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::{
     AppContext as _, Context, Div, Entity, InteractiveElement as _, MouseButton, MouseDownEvent,
     ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
@@ -33,7 +33,9 @@ use serde_json::Value;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role, scroll, tab_leaves};
 
-use super::{EditKind, SettingsScreen, TextEditor, card_plain, catalog_view, field, section_title};
+use super::{
+    EditKind, SettingsScreen, TextBox, TextEditor, card_plain, catalog_view, field, section_title,
+};
 use crate::ui::{Colors, icon, tooltip};
 
 /// The section's subtitle (page.tsx:841).
@@ -443,11 +445,11 @@ impl SettingsScreen {
                             .debug_selector(move || selector.clone())
                             .flex_1()
                             .min_w_0()
-                            .font_family(claudius_gpui_theme::fonts::MONO)
                             // page.tsx:1577-1606: named by its `Field`'s `<label>`, the key.
-                            .children(input.map(|i| {
-                                Input::new(&i).aria_label(key.clone()).text_size(px(12.))
-                            })),
+                            .children(
+                                input
+                                    .map(|i| TextBox::MONO_XS.input(&i, c).aria_label(key.clone())),
+                            ),
                     ))
                     .child(remove);
                 field(&key, control, c)
@@ -585,16 +587,21 @@ impl SettingsScreen {
         if let Some(title) = check.title() {
             add = add.aria_description(title);
         }
-        let add = if check.addable() {
-            add.cursor_pointer()
-                .pressable(Role::Button, "Add key", c.foreground)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.add_other_key(scope, window, cx);
-                }))
+        let disabled = !check.addable();
+        let add = if disabled {
+            add.opacity(0.4)
         } else {
-            add.role(Role::Button).aria_label("Add key").opacity(0.4)
-        }
-        .a11y_disabled(!check.addable());
+            add.cursor_pointer()
+        };
+        let add = add.clickable_or_disabled(
+            disabled,
+            Role::Button,
+            "Add key",
+            c.foreground,
+            cx.listener(move |this, _, window, cx| {
+                this.add_other_key(scope, window, cx);
+            }),
+        );
         div()
             .debug_selector(|| "other-add-row".into())
             .mt(px(4.))
@@ -610,8 +617,8 @@ impl SettingsScreen {
                     .debug_selector(|| "other-new-key".into())
                     .flex_1()
                     .min_w(px(160.))
-                    .font_family(claudius_gpui_theme::fonts::MONO)
-                    .children(input.map(|i| Input::new(&i).text_size(px(11.)))),
+                    // page.tsx:1805.
+                    .children(input.map(|i| TextBox::MONO_11.input(&i, c))),
             ))
             .child(types)
             .child(add)

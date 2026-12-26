@@ -1609,3 +1609,195 @@ fn settings_horizontal_scrollers_require_overflow() {
         );
     }
 }
+
+// ---- T07b2d6d: a disabled control leaves the Tab order and keeps its place ----
+
+/// The fixture, with each save left in flight (the patch is recorded).
+struct SlowSave(Arc<FixtureSettingsData>);
+
+impl SettingsData for SlowSave {
+    fn settings(&self, scope: Scope, cwd: &str) -> SettingsFuture<Value> {
+        self.0.settings(scope, cwd)
+    }
+    fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SaveFuture {
+        self.0.save(scope, cwd, settings)
+    }
+    fn export_bundle(&self) -> SettingsFuture<Vec<u8>> {
+        self.0.export_bundle()
+    }
+    fn import_bundle(&self, text: String) -> SettingsFuture<Value> {
+        self.0.import_bundle(text)
+    }
+    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SaveFuture {
+        drop(self.0.save_patch(scope, cwd, patch));
+        Box::pin(futures::future::pending())
+    }
+    fn resolve_import(&self, id: &str, index: i64, decision: Value) -> SettingsFuture<Value> {
+        self.0.resolve_import(id, index, decision)
+    }
+    fn cancel_import(&self, import_id: &str) -> SettingsFuture<()> {
+        self.0.cancel_import(import_id)
+    }
+    fn advisor_access(&self) -> SettingsFuture<(bool, bool)> {
+        self.0.advisor_access()
+    }
+}
+
+impl Ui {
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    fn focus(&mut self, handle: &FocusHandle) {
+        self.cx.update(|window, cx| window.focus(handle, cx));
+        self.settle();
+    }
+
+    /// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
+    fn back_tab_from(&mut self, from: &FocusHandle) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| {
+            window.focus(from, cx);
+            window.focus_prev(cx);
+        });
+        self.settle();
+        self.focused()
+    }
+
+    /// The control Tab focuses next: its handle, and the one after it.
+    #[track_caller]
+    fn next_two(&mut self) -> (FocusHandle, FocusHandle) {
+        self.keys("tab");
+        let control = self.focused().expect("a stop");
+        self.keys("tab");
+        let after = self.focused().expect("the stop after it");
+        assert_ne!(after, control);
+        assert_eq!(self.back_tab_from(&after), Some(control.clone()));
+        (control, after)
+    }
+
+    /// The focus stayed on `control`, disabled, in its place: Tab goes on
+    /// to `after`, and Shift-Tab from `after` passes `control` by.
+    #[track_caller]
+    fn kept_its_place(&mut self, control: &FocusHandle, after: &FocusHandle) {
+        assert_eq!(self.focused().as_ref(), Some(control), "its place kept");
+        self.keys("tab");
+        assert_eq!(self.focused().as_ref(), Some(after), "Tab goes on after it");
+        let before = self.back_tab_from(after);
+        assert!(
+            before.is_some() && before.as_ref() != Some(control),
+            "Shift-Tab passes it by"
+        );
+    }
+}
+
+/// Save is `<button disabled={!dirty || saving}>` (page.tsx:318-325): a
+/// keyboard Enter that starts the save leaves it disabled ("Saving…") and
+/// the focus in its place, so Tab goes on to the User tab, where the focus
+/// used to be lost with the button's handle (T07b2d6d).
+#[test]
+fn a_disabled_save_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, Arc::new(SlowSave(data.clone())));
+    ui.query("syncClaudeAiPlugins");
+    ui.click("flag-syncClaudeAiPlugins");
+    // The search box, its clear button, Refresh, the mode toggle, then Save.
+    ui.click("settings-search");
+    for _ in 0..3 {
+        ui.keys("tab");
+    }
+    let (save, after) = ui.next_two();
+    ui.focus(&save);
+    ui.press("enter");
+    assert_eq!(data.patches().len(), 1);
+    let n = ui.find("save-draft");
+    assert_eq!(
+        (n.role(), n.name()),
+        (Some(Role::Button), Some("Saving\u{2026}"))
+    );
+    assert!(n.disabled() && !n.focusable() && !n.clickable());
+    assert_eq!(ui.focused(), Some(save.clone()), "its place kept");
+    ui.press("enter");
+    assert_eq!(data.patches().len(), 1, "which presses nothing");
+    ui.kept_its_place(&save, &after);
+    button(&ui.one(Role::Button, "User"), "User");
+}
+
+/// "Auto" is `disabled={colAuto && textAuto}` (ChatSizeSection.tsx:126):
+/// no Tab stop and no press at the automatic sizes (it used to stay
+/// focusable and clickable, only out of the Tab order); once a size is
+/// set, a stop after "Full", and an Enter on it, which makes both sizes
+/// automatic again, keeps the focus in its place (T07b2d6d).
+#[test]
+fn a_disabled_auto_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    let auto = ui.find("chat-auto");
+    assert!(auto.disabled() && !auto.focusable() && !auto.clickable());
+    // Fit holds the focus: Tab goes on to Full, then to Auto.
+    ui.click_node("chat-fit");
+    ui.keys("tab");
+    let (auto, after) = ui.next_two();
+    button(&ui.find("chat-auto"), "Auto");
+    ui.focus(&auto);
+    ui.press("enter");
+    let n = ui.find("chat-auto");
+    assert!(n.disabled() && !n.focusable() && !n.clickable());
+    ui.kept_its_place(&auto, &after);
+}
+
+/// "Add key" is `disabled={!trimmed || duplicate}` (page.tsx:1703-1711): a
+/// keyboard Enter that adds the key empties the name box, which disables
+/// it, and the focus stays in its place (T07b2d6d).
+#[test]
+fn a_disabled_add_key_leaves_the_tab_order_and_keeps_its_place() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.query("other");
+    ui.type_in("other-new-key", "customNew");
+    // The name box holds the focus: Tab goes on to the type, then "Add key".
+    ui.keys("tab");
+    let (add, after) = ui.next_two();
+    button(&ui.find("other-add-key"), "Add key");
+    ui.focus(&add);
+    ui.press("enter");
+    assert!(ui.read(|s| {
+        s.draft(Scope::User)
+            .is_some_and(|d| d.get("customNew") == Some(&json!("")))
+    }));
+    ui.disabled_button("other-add-key", "Add key");
+    ui.kept_its_place(&add, &after);
+}
+
+/// The import dialog's buttons are `disabled={busy}` (ImportHealDialog.tsx
+/// :132, :188, :197): an Enter on "Skip this workspace" leaves the focus
+/// on it while the step runs, and a press on the disabled "Cancel import"
+/// takes the focus without cancelling; Tab goes on from either to Close,
+/// the one stop left (T07b2d6d).
+#[test]
+fn the_import_dialog_s_disabled_buttons_keep_their_place() {
+    let mut app = app();
+    let (mut ui, data) = importing(&mut app, vec![paused_missing_root()], true);
+    // Close, "Pick new folder…", "Skip this workspace", "Cancel import".
+    ui.walk_inside("tab", 4);
+    let cancel = ui.focused().expect("Cancel import");
+    ui.walk_inside("shift-tab", 1);
+    let skip = ui.focused().expect("Skip this workspace");
+    ui.walk_inside("shift-tab", 2);
+    let close = ui.focused().expect("Close");
+    // The step never answers (`Stuck`).
+    ui.focus(&skip);
+    ui.press("enter");
+    ui.disabled_button("import-heal-skip", "Skip this workspace");
+    ui.disabled_button("import-cancel", "Cancel import");
+    assert_eq!(ui.focused(), Some(skip.clone()), "its place kept");
+    ui.keys("tab");
+    assert_eq!(ui.focused(), Some(close.clone()), "Tab goes on to Close");
+
+    ui.click_node("import-cancel");
+    assert!(data.cancelled().is_empty() && ui.importing());
+    assert_eq!(ui.focused(), Some(cancel), "a press takes the focus");
+    ui.keys("shift-tab");
+    assert_eq!(ui.focused(), Some(close), "Shift-Tab goes on to Close");
+    assert!(ui.in_dialog());
+}

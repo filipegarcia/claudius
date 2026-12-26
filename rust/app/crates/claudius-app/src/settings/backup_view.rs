@@ -12,7 +12,7 @@ use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_settings::import::{
     ImportDecision, ImportPause, ImportProgress, ImportWorkspace, counts_line, log_line,
 };
-use gpui_kit::component::input::{Input, InputState, Textarea};
+use gpui_kit::component::input::{InputState, Textarea};
 use gpui_kit::{
     AnchoredPositionMode, AnyElement, AppContext as _, Context, Div, Entity, FocusHandle,
     FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
@@ -27,7 +27,7 @@ use claudius_overlays::frame::FrameProps;
 use claudius_overlays::view::frame::Handler;
 
 use super::catalog_view::tint;
-use super::{SettingsScreen, card_plain, section_title};
+use super::{SettingsScreen, TextBox, card_plain, section_title};
 use crate::ui::Colors;
 
 /// The paste box's placeholder (`PASTE_HINT`).
@@ -100,7 +100,8 @@ fn secondary(id: &'static str, label: &str, disabled: bool, c: &Colors) -> State
 
 /// A button of the Backup card or of the import dialog, as a `<button
 /// disabled={…}>`: a pressable Button named `name`; while `disabled`, the
-/// named Button marked disabled, out of the Tab order and with no press.
+/// named Button marked disabled, out of the Tab order and with no press,
+/// a focus it held kept in its place (`clickable_or_disabled`, T07b2d6d).
 fn button(
     b: Stateful<Div>,
     name: &'static str,
@@ -109,13 +110,13 @@ fn button(
     cx: &mut Context<SettingsScreen>,
     press: impl Fn(&mut SettingsScreen, &mut Window, &mut Context<SettingsScreen>) + 'static,
 ) -> A11yExtra<Stateful<Div>> {
-    if disabled {
-        b.role(Role::Button).aria_label(name)
-    } else {
-        b.pressable(Role::Button, name, ring)
-            .on_click(cx.listener(move |this, _, window, cx| press(this, window, cx)))
-    }
-    .a11y_disabled(disabled)
+    b.clickable_or_disabled(
+        disabled,
+        Role::Button,
+        name,
+        ring,
+        cx.listener(move |this, _, window, cx| press(this, window, cx)),
+    )
 }
 
 /// The red box (`border-red-500/30 bg-red-500/10 text-red-300`).
@@ -168,6 +169,11 @@ impl SettingsScreen {
             .ok();
         })
         .detach();
+    }
+
+    /// The collision panel's "Rename incoming…" box, while it shows.
+    pub fn import_rename_input(&self) -> Option<Entity<InputState>> {
+        self.import.rename.clone()
     }
 
     /// "Paste JSON instead": opens the paste box.
@@ -597,16 +603,18 @@ impl SettingsScreen {
                     let b = b.aria_description(
                         "Cancels the remaining steps. Workspaces already imported stay.",
                     );
-                    if busy {
-                        b.role(Role::Button)
-                            .aria_label("Cancel import")
-                            .opacity(0.4)
+                    let b = if busy {
+                        b.opacity(0.4)
                     } else {
                         b.cursor_pointer()
-                            .pressable(Role::Button, "Cancel import", c.accent)
-                            .on_click(cx.listener(|this, _, _, cx| this.cancel_import(cx)))
-                    }
-                    .a11y_disabled(busy)
+                    };
+                    b.clickable_or_disabled(
+                        busy,
+                        Role::Button,
+                        "Cancel import",
+                        c.accent,
+                        cx.listener(|this, _, _, cx| this.cancel_import(cx)),
+                    )
                 }),
         )
     }
@@ -682,7 +690,8 @@ impl SettingsScreen {
                                 div()
                                     .w(px(176.))
                                     .debug_selector(|| "import-collision-rename-input".into())
-                                    .child(Input::new(&rename).text_size(px(12.))),
+                                    // ImportHealDialog.tsx:282.
+                                    .child(TextBox::SANS_XS_TIGHT.input(&rename, c)),
                             ))
                             .child(button(
                                 secondary(

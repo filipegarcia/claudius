@@ -1884,6 +1884,9 @@ fn env_add_is_px_2_and_as_tall_as_the_boxes() {
     );
     assert_eq!(add.top(), key.top());
     assert_eq!(add.size.height, key.size.height);
+    // U21p13l: the boxes are the TS's 26.5 px (`py-1`, the 1.5 line of
+    // `text-[11px]`), so "Add" is too (Chromium: 26.5 px).
+    assert_eq!(f32::from(add.size.height), 26.5);
 }
 
 /// An environment variable whose name starts with `__` edits on Enter like
@@ -1986,6 +1989,84 @@ fn a_changed_read_over_an_edit_remounts_other_and_the_auto_compact_field() {
     ui.click("other-input-customStr");
     ui.enter();
     assert_eq!(ui.draft_key(Scope::User, "customStr"), Some(json!("typed")));
+}
+
+// ---- U21p13k: "Other" and the auto-compact field unmount when hidden --------
+
+/// U21p13k: "Other" (`{sOther && …}`, page.tsx:893) and the auto-compact
+/// field (its catalog row, :846) unmount when a search or Raw JSON hides
+/// them (both are form-only, :587), and what they hold of their own goes
+/// with them, as the Environment add row's text does (U21p13h): the JSON
+/// row's text and error, the add row's name and type, and the auto-compact
+/// inputs' text (top-level, a per-model row's, the add row's). Shown again,
+/// they start from the draft. Natively they used to keep it all.
+#[test]
+fn hiding_other_and_the_auto_compact_field_drops_what_they_hold() {
+    let mut app = app();
+    let mut file = other_file();
+    file["modelSettings"] = json!({ "claude-opus-4-8": { "autoCompactWindow": 200000 } });
+    let mut ui = open(&mut app, fixture(file));
+    let type_all = |ui: &mut Ui| {
+        ui.retype("other-json-customObj", "{");
+        ui.retype("other-new-key", "newKey");
+        ui.click("other-new-type");
+        ui.click("other-new-type-number");
+        ui.retype("catalog-input-acw:top", "abc");
+        ui.retype("catalog-input-acw:model:claude-opus-4-8", "abc");
+        ui.retype("catalog-input-acw:new-model", "claude-sonnet-4-6");
+        ui.retype("catalog-input-acw:new-window", "abc");
+        assert!(ui.read(|s| s.other_json_error(Scope::User, "customObj").is_some()));
+        assert_eq!(ui.read(|s| s.new_key_type(Scope::User)), NewKeyType::Number);
+        for note in [
+            "auto-compact-window-top-warning",
+            "auto-compact-window-model-warning",
+            "auto-compact-window-new-warning",
+        ] {
+            assert!(ui.drawn(note), "{note}");
+        }
+    };
+    let dropped = |ui: &mut Ui, how: &str| {
+        assert_eq!(
+            ui.read(|s| s
+                .other_json_error(Scope::User, "customObj")
+                .map(str::to_owned)),
+            None,
+            "{how}: the JSON row's error"
+        );
+        assert!(!ui.drawn("other-json-error-customObj"), "{how}");
+        assert_eq!(
+            ui.read(|s| s.new_key_type(Scope::User)),
+            NewKeyType::String,
+            "{how}: the add row's type"
+        );
+        for note in [
+            "auto-compact-window-top-warning",
+            "auto-compact-window-model-warning",
+            "auto-compact-window-new-warning",
+        ] {
+            assert!(!ui.drawn(note), "{how}: {note}");
+        }
+        // The add rows are empty: "Add key" and the per-model "+" add nothing.
+        ui.click("other-add-key");
+        ui.retype("catalog-input-acw:new-window", "200k");
+        ui.click("auto-compact-window-add");
+        assert_eq!(
+            ui.read(|s| s.draft(Scope::User).cloned()),
+            None,
+            "{how}: nothing typed reached the draft"
+        );
+    };
+
+    type_all(&mut ui);
+    ui.query("effortlevel");
+    assert!(!ui.drawn("other-add-row") && !ui.drawn("catalog-input-acw:top"));
+    ui.query("");
+    dropped(&mut ui, "a search");
+
+    type_all(&mut ui);
+    ui.click("settings-mode-toggle");
+    ui.click("settings-mode-toggle");
+    dropped(&mut ui, "Raw JSON");
 }
 
 // ---- following the active workspace -----------------------------------------
@@ -3166,6 +3247,11 @@ mod page_pixels {
 
     impl Stage {
         fn open() -> Option<Stage> {
+            Stage::open_with(user_file())
+        }
+
+        /// The page over `user` as the user file.
+        fn open_with(user: Value) -> Option<Stage> {
             if let Err(e) = MetalHeadlessRenderer::new() {
                 eprintln!("no Metal renderer ({e}): skipped");
                 return None;
@@ -3214,7 +3300,7 @@ mod page_pixels {
                 shell: shell.clone(),
             };
             stage.draw();
-            let data: Arc<dyn SettingsData> = fixture(user_file());
+            let data: Arc<dyn SettingsData> = fixture(user);
             stage.cx.update(|cx| {
                 shell.update(cx, |s, cx| {
                     s.set_settings_data(data, "/launch/dir".into(), cx);
@@ -3414,6 +3500,29 @@ mod page_pixels {
             self.draw();
         }
 
+        /// The border box (gpui-component's `Input` frame) of the text box
+        /// named `name` (`""`: one with neither a label nor a placeholder).
+        fn field_frame(&mut self, name: &str) -> Bounds<Pixels> {
+            use gpui_kit::test::TestQueryExt as _;
+            self.cx
+                .update_window(self.handle, |_, window, _| {
+                    let elements = window.elements();
+                    let state = elements.iter().find(|e| {
+                        e.path()
+                            .last()
+                            .is_some_and(|id| id.to_string() == "input-state")
+                            && e.label().unwrap_or_default() == name
+                    })?;
+                    let frame = &state.path()[..state.path().len() - 2];
+                    elements
+                        .iter()
+                        .find(|e| e.path() == frame)
+                        .map(|e| e.bounds())
+                })
+                .expect("the window")
+                .unwrap_or_else(|| panic!("no text box {name}"))
+        }
+
         /// The probed control `id`'s bounds.
         fn node(&mut self, id: &str) -> Bounds<Pixels> {
             self.cx
@@ -3510,4 +3619,365 @@ mod page_pixels {
             hovered.surface
         );
     }
+
+    /// U21p13l: the Environment add row's boxes are `rounded-md border
+    /// border-[var(--border)] bg-[var(--panel-2)]` (page.tsx:1045, :1051):
+    /// the panel-2 surface inside a 1 px border of the palette's border,
+    /// its corners rounded off, and a variable's value box is
+    /// `bg-[var(--panel)]` (:1024) on its row's panel-2 (gpui-component's
+    /// own surface is the border colour at 30%, over whatever is under
+    /// it). The KEY's placeholder sits 9 px in (the border and `px-2`).
+    #[test]
+    fn the_env_add_boxes_are_panel_2_in_a_border() {
+        let Some(mut stage) = Stage::open_with(json!({ "env": { "FOO": "" } })) else {
+            return;
+        };
+        let p = Tokens::of(ThemeName::Dark).palette;
+        let (panel, panel_2, border) = (rgb(p.panel), rgb(p.panel_2), rgb(p.border));
+        stage.query("environment");
+        let b = stage.field_frame("KEY");
+        let value = stage.field_frame("");
+        let image = stage
+            .cx
+            .capture_screenshot(stage.handle)
+            .expect("a screenshot");
+        let scale = image.width() as f32 / SIZE.0;
+        let dev = |v: f32| (v * scale).floor() as u32;
+        let at = |x: u32, y: u32| {
+            let q = image.get_pixel(x, y);
+            [q[0], q[1], q[2]]
+        };
+        let (left, top) = (f32::from(b.left()), f32::from(b.top()));
+        let (right, bottom) = (f32::from(b.right()), f32::from(b.bottom()));
+        let mid = f32::from(b.center().y);
+        // Inside the padding, left of the placeholder.
+        let surface = at(dev(left + 4.), dev(mid));
+        assert!(
+            off(surface, panel_2) <= 1,
+            "the surface is panel-2: {surface:?} vs {panel_2:?}"
+        );
+        // The variable's (empty) value box.
+        let row_value = at(
+            dev(f32::from(value.center().x)),
+            dev(f32::from(value.center().y)),
+        );
+        assert!(
+            off(row_value, panel) <= 1,
+            "the value box is panel: {row_value:?} vs {panel:?}"
+        );
+        // The border's device pixels on all four sides.
+        for (x, y, side) in [
+            (dev(left), dev(mid), "left"),
+            (dev(right) - 1, dev(mid), "right"),
+            (dev(left + 20.), dev(top), "top"),
+            (dev(left + 20.), dev(bottom) - 1, "bottom"),
+        ] {
+            let edge = at(x, y);
+            assert!(
+                off(edge, border) <= 2,
+                "{side} border: {edge:?} vs {border:?}"
+            );
+        }
+        // The corner is rounded off: its outermost pixel isn't the border.
+        let corner = at(dev(left), dev(top));
+        assert!(off(corner, border) > 2, "the corner is cut: {corner:?}");
+        // The placeholder's ink starts at the text's left, 9 px in.
+        let row: Vec<u32> = (dev(left + 2.)..dev(left + 20.))
+            .filter(|&x| (dev(top + 3.)..dev(bottom - 3.)).any(|y| off(at(x, y), panel_2) > 24))
+            .collect();
+        let first = *row.first().expect("the placeholder's ink") as f32 / scale;
+        assert!(
+            (first - (left + 9.)).abs() <= 1.5,
+            "the placeholder starts at {first}, the text's left {}",
+            left + 9.
+        );
+    }
+}
+
+// ---- U21p13l: the text boxes --------------------------------------------------
+
+/// A TS text box as headless Chromium draws it
+/// (`rust/scripts/settings-inputs-chromium.test.mjs`): its height, its
+/// padding left and right, and above and below, its face, size and line;
+/// a 1 px border, a 6 px radius.
+#[derive(Clone, Copy, Debug)]
+struct Look {
+    height: f32,
+    pad_x: f32,
+    pad_y: f32,
+    mono: bool,
+    size: f32,
+    line: f32,
+}
+
+/// `px-2 py-1.5 font-mono text-xs`.
+const MONO_XS: Look = Look {
+    height: 30.,
+    pad_x: 8.,
+    pad_y: 6.,
+    mono: true,
+    size: 12.,
+    line: 16.,
+};
+/// `px-2 py-1 font-mono text-[11px]`, the page's 1.5 line.
+const MONO_11: Look = Look {
+    height: 26.5,
+    pad_x: 8.,
+    pad_y: 4.,
+    mono: true,
+    size: 11.,
+    line: 16.5,
+};
+/// `px-2 py-1 text-[11px]`.
+const SANS_11: Look = Look {
+    mono: false,
+    ..MONO_11
+};
+/// `px-1.5 py-1 font-mono text-[10px]`.
+const MONO_10: Look = Look {
+    height: 25.,
+    pad_x: 6.,
+    pad_y: 4.,
+    mono: true,
+    size: 10.,
+    line: 15.,
+};
+/// `px-2 py-1 font-mono text-xs`.
+const MONO_XS_TIGHT: Look = Look {
+    height: 26.,
+    pad_x: 8.,
+    pad_y: 4.,
+    mono: true,
+    size: 12.,
+    line: 16.,
+};
+/// `px-2 py-1 text-xs`.
+const SANS_XS_TIGHT: Look = Look {
+    mono: false,
+    ..MONO_XS_TIGHT
+};
+
+impl Ui {
+    /// The text box inside `selector`: its border box (gpui-component's
+    /// `Input` frame) and its editor's text box (the `input-state` element).
+    fn text_box(
+        &mut self,
+        selector: &str,
+    ) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+        use gpui_kit::test::TestQueryExt as _;
+        self.reveal(selector);
+        let name: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let within = self.bounds(name);
+        self.cx
+            .update(|window, _| {
+                let elements = window.elements();
+                let state = elements.iter().find(|e| {
+                    e.path()
+                        .last()
+                        .is_some_and(|id| id.to_string() == "input-state")
+                        && within.contains(&e.bounds().center())
+                })?;
+                let frame = &state.path()[..state.path().len() - 2];
+                let frame = elements.iter().find(|e| e.path() == frame)?;
+                Some((frame.bounds(), state.bounds()))
+            })
+            .unwrap_or_else(|| panic!("{selector} holds no text box"))
+    }
+
+    /// The width `text` shapes to in the mono or the UI face at `size`.
+    fn shaped_in(&mut self, mono: bool, size: f32, text: &str) -> f32 {
+        let text: gpui::SharedString = text.to_owned().into();
+        self.cx.update(|window, _| {
+            let mut style = window.text_style();
+            style.font_family = if mono {
+                claudius_gpui_theme::fonts::MONO
+            } else {
+                claudius_gpui_theme::fonts::SANS
+            }
+            .into();
+            let run = style.to_run(text.len());
+            f32::from(
+                window
+                    .text_system()
+                    .shape_line(text.clone(), px(size), &[run], None)
+                    .width,
+            )
+        })
+    }
+
+    /// The box inside `selector` is drawn as `look`; its editor `input`
+    /// lays its text out in `look`'s face and size, on `look`'s line as
+    /// GPUI rounds it to a whole pixel (16.5 px is 17), centred in the
+    /// box's padding box.
+    #[track_caller]
+    fn assert_look(
+        &mut self,
+        selector: &str,
+        look: Look,
+        input: Entity<gpui_kit::component::input::InputState>,
+    ) {
+        let (frame, text) = self.text_box(selector);
+        let at = |v: gpui::Pixels| f32::from(v);
+        assert_eq!(at(frame.size.height), look.height, "{selector}: height");
+        assert_eq!(
+            at(text.left() - frame.left()),
+            1. + look.pad_x,
+            "{selector}: the text's left"
+        );
+        let top = at(text.top() - frame.top());
+        let centred = 1. + look.pad_y + (look.line - look.line.round()) / 2.;
+        assert!(
+            (top - centred).abs() <= 0.5,
+            "{selector}: the line's top {top}, centred at {centred}"
+        );
+        let (line, value, drawn) = self.cx.read(|cx| {
+            let s = input.read(cx);
+            let value = s.value().to_string();
+            let drawn = s
+                .range_to_bounds(&(0..value.len()))
+                .map(|b| f32::from(b.size.width));
+            (s.line_height().map(f32::from), value, drawn)
+        });
+        assert_eq!(line, Some(look.line.round()), "{selector}: line");
+        assert!(!value.is_empty(), "{selector}: no text to shape");
+        let shaped = self.shaped_in(look.mono, look.size, &value);
+        let drawn = drawn.unwrap_or_else(|| panic!("{selector}: text not laid out"));
+        assert!(
+            (drawn - shaped).abs() < 0.01,
+            "{selector}: {value:?} drawn {drawn} wide, {shaped} in the {} face at {} px",
+            if look.mono { "mono" } else { "UI" },
+            look.size
+        );
+    }
+
+    fn input_of(&mut self, key: &str) -> Entity<gpui_kit::component::input::InputState> {
+        self.read(|s| s.text_input(Scope::User, key))
+            .unwrap_or_else(|| panic!("no editor {key}"))
+    }
+}
+
+/// U21p13l: each text box of the form is the TS's box, not
+/// gpui-component's 32 px default in the UI face: its height, padding,
+/// face, size and line as Chromium draws the TS's markup, per section:
+/// Model & UI, Memory, Worktree, the catalog and "Other"'s rows `px-2
+/// py-1.5 font-mono text-xs` (30 px); the Environment boxes, "Other"'s add
+/// row, the auto-compact field, the model picker's ids and the rates'
+/// models `px-2 py-1 font-mono text-[11px]` (26.5 px); the picker's labels
+/// the same in the UI face; the pricing multiplier and the rates' prices
+/// `px-1.5 py-1 font-mono text-[10px]` (25 px); the custom thresholds `px-2
+/// py-1 font-mono text-xs` (26 px). `w-20` and `w-28` boxes keep their
+/// widths.
+#[test]
+fn each_text_box_is_the_ts_s_box() {
+    let mut app = app();
+    let file = json!({
+        "model": "opus",
+        "env": { "FOO": "bar" },
+        "customStr": "hi",
+        "customNum": 3,
+        "cleanupPeriodDays": 30,
+        "autoCompactWindow": 200000,
+        "modelSettings": { "claude-opus-4-8": { "autoCompactWindow": 300000 } },
+        "modelPicker": { "entries": [{ "id": "claude-opus-4-8", "label": "Opus" }] },
+        "modelPricing": { "discountMultiplier": 0.9, "rates": { "opus": { "input": 15 } } },
+        "autoMemoryDirectory": "~/notes",
+        "worktree": { "sparsePaths": ["apps/web"] },
+    });
+    let mut ui = open(&mut app, fixture(file));
+    // The empty boxes get text to shape.
+    ui.type_in("env-new-key", "KEY_1");
+    ui.type_in("env-new-value", "v a l");
+    ui.type_in("other-new-key", "newKey");
+    ui.type_in("catalog-input-acw:new-model", "claude-x");
+    ui.type_in("catalog-input-acw:new-window", "200k");
+    let (env_key, env_value) = ui.read(|s| s.env_add_inputs()).expect("the add row");
+    let boxes: [(&str, &str, Look); 21] = [
+        ("settings-input-model", "model", MONO_XS),
+        (
+            "settings-input-autoMemoryDirectory",
+            "autoMemoryDirectory",
+            MONO_XS,
+        ),
+        (
+            "settings-input-worktree.sparsePaths",
+            "worktree.sparsePaths",
+            MONO_XS,
+        ),
+        (
+            "catalog-input-catalog:cleanupPeriodDays",
+            "catalog:cleanupPeriodDays",
+            MONO_XS,
+        ),
+        ("other-input-customStr", "other:customStr", MONO_XS),
+        ("other-input-customNum", "other:customNum", MONO_XS),
+        ("env-value-0", "env.FOO", MONO_11),
+        ("env-new-key", "", MONO_11),
+        ("env-new-value", "", MONO_11),
+        ("other-new-key", "other-new:name", MONO_11),
+        ("catalog-input-acw:top", "acw:top", MONO_11),
+        (
+            "catalog-input-acw:model:claude-opus-4-8",
+            "acw:model:claude-opus-4-8",
+            MONO_11,
+        ),
+        ("catalog-input-acw:new-model", "acw:new-model", MONO_11),
+        ("catalog-input-acw:new-window", "acw:new-window", MONO_11),
+        ("catalog-input-mp:id:0", "mp:id:0", MONO_11),
+        ("catalog-input-pr:key:0", "pr:key:0", MONO_11),
+        ("catalog-input-mp:label:0", "mp:label:0", SANS_11),
+        ("catalog-input-pr:discount", "pr:discount", MONO_10),
+        ("catalog-input-pr:input:0", "pr:input:0", MONO_10),
+        (
+            "rate-limit-custom",
+            "rateLimitWarning.custom",
+            MONO_XS_TIGHT,
+        ),
+        (
+            "context-warning-custom",
+            "contextWarning.custom",
+            MONO_XS_TIGHT,
+        ),
+    ];
+    for (selector, key, look) in boxes {
+        let input = match selector {
+            "env-new-key" => env_key.clone(),
+            "env-new-value" => env_value.clone(),
+            _ => ui.input_of(key),
+        };
+        ui.assert_look(selector, look, input);
+    }
+    // `w-20` and `w-28`.
+    for (selector, width) in [
+        ("rate-limit-custom", 80.),
+        ("context-warning-custom", 80.),
+        ("catalog-input-pr:discount", 80.),
+        ("catalog-input-acw:model:claude-opus-4-8", 112.),
+        ("catalog-input-acw:new-window", 112.),
+    ] {
+        let (frame, _) = ui.text_box(selector);
+        assert_eq!(f32::from(frame.size.width), width, "{selector}: width");
+    }
+}
+
+/// U21p13l: the import's rename box is `w-44 px-2 py-1 text-xs` in the UI
+/// face (ImportHealDialog.tsx:282): 176 x 26 px.
+#[test]
+fn the_rename_box_is_the_ts_s_box() {
+    let mut app = app();
+    let data = Arc::new(
+        FixtureSettingsData::new(HashMap::from([(Scope::User, user_file())]))
+            .with_import(vec![paused_collision()]),
+    );
+    let mut ui = open(&mut app, data);
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.post_bundle("{}".into(), cx)));
+    ui.settle();
+    ui.type_in("import-collision-rename-input", "Laptop copy");
+    let rename = ui
+        .read(|s| s.import_rename_input())
+        .expect("the rename box");
+    ui.assert_look("import-collision-rename-input", SANS_XS_TIGHT, rename);
+    let (frame, _) = ui.text_box("import-collision-rename-input");
+    assert_eq!(f32::from(frame.size.width), 176.);
 }

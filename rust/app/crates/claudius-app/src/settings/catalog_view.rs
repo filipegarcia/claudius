@@ -15,7 +15,6 @@ use claudius_settings::catalog::{
     self, AttributionState, BoolChoice, CatalogType, NumberEdit, SettingMeta,
 };
 use gpui_kit::base::TestTextExt as _;
-use gpui_kit::component::input::Input;
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
@@ -25,7 +24,7 @@ use serde_json::{Map, Value};
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role, scroll};
 
-use super::{EditKind, SettingsScreen, card_plain, section_title};
+use super::{EditKind, SettingsScreen, TextBox, card_plain, section_title};
 use crate::ui::Colors;
 
 /// The subtitle every catalog section carries (page.tsx:791).
@@ -197,8 +196,15 @@ pub(super) fn amber_note(id: &'static str, text: String) -> impl IntoElement {
         .child(text)
 }
 
-/// An editor, or nothing before it exists.
-fn input_of(screen: &SettingsScreen, scope: Scope, key: &str) -> AnyElement {
+/// An editor drawn as the TS's `look` (U21p13l), or nothing before it
+/// exists.
+fn input_of(
+    screen: &SettingsScreen,
+    scope: Scope,
+    key: &str,
+    look: TextBox,
+    c: &Colors,
+) -> AnyElement {
     let selector = format!("catalog-input-{key}");
     screen
         .editors
@@ -208,7 +214,7 @@ fn input_of(screen: &SettingsScreen, scope: Scope, key: &str) -> AnyElement {
                 div()
                     .w_full()
                     .debug_selector(move || selector.clone())
-                    .child(Input::new(&e.input).text_size(px(12.))),
+                    .child(look.input(&e.input, c)),
             )
             .into_any_element()
         })
@@ -478,7 +484,7 @@ impl SettingsScreen {
                     }
                 })
             }
-            _ => input_of(self, scope, &editor_key(meta.key)),
+            _ => input_of(self, scope, &editor_key(meta.key), TextBox::MONO_XS, c),
         };
         field_box(meta.key, c)
             .child(field_head(
@@ -630,7 +636,7 @@ impl SettingsScreen {
                 "autoCompactWindow",
                 self.override_note_text(scope, "autoCompactWindow"),
             ))
-            .child(input_of(self, scope, "acw:top"));
+            .child(input_of(self, scope, "acw:top", TextBox::MONO_11, c));
         // The top input's note: its typed text is ignored, or the file holds
         // a non-number; else an out-of-range number.
         let top_text = typed("acw:top").unwrap_or_default();
@@ -695,7 +701,13 @@ impl SettingsScreen {
                             .text_color(c.muted)
                             .child(SharedString::from(model.clone())),
                     )
-                    .child(div().w(px(112.)).child(input_of(self, scope, &key)))
+                    .child(div().w(px(112.)).child(input_of(
+                        self,
+                        scope,
+                        &key,
+                        TextBox::MONO_11,
+                        c,
+                    )))
                     .child(
                         small_button(format!("acw-remove-{i}"), "Remove", c)
                             .pressable(Role::Button, "Remove", c.accent)
@@ -728,12 +740,20 @@ impl SettingsScreen {
                 .pt(px(6.))
                 .border_t_1()
                 .border_color(c.border)
-                .child(div().flex_1().child(input_of(self, scope, "acw:new-model")))
-                .child(
-                    div()
-                        .w(px(112.))
-                        .child(input_of(self, scope, "acw:new-window")),
-                )
+                .child(div().flex_1().child(input_of(
+                    self,
+                    scope,
+                    "acw:new-model",
+                    TextBox::MONO_11,
+                    c,
+                )))
+                .child(div().w(px(112.)).child(input_of(
+                    self,
+                    scope,
+                    "acw:new-window",
+                    TextBox::MONO_11,
+                    c,
+                )))
                 .child(
                     small_button("auto-compact-window-add".into(), "Add", c)
                         .text_color(c.accent)
@@ -815,12 +835,16 @@ impl SettingsScreen {
                         self,
                         scope,
                         &format!("mp:id:{i}"),
+                        TextBox::MONO_11,
+                        c,
                     )))
-                    .child(
-                        div()
-                            .w(px(150.))
-                            .child(input_of(self, scope, &format!("mp:label:{i}"))),
-                    )
+                    .child(div().w(px(150.)).child(input_of(
+                        self,
+                        scope,
+                        &format!("mp:label:{i}"),
+                        TextBox::SANS_11,
+                        c,
+                    )))
                     .child(
                         small_button(format!("model-picker-entry-remove-{i}"), "Remove", c)
                             .pressable(Role::Button, "Remove", c.accent)
@@ -906,7 +930,13 @@ impl SettingsScreen {
                             .test_text("Pricing multiplier:")
                             .child("Pricing multiplier:"),
                     )
-                    .child(div().w(px(80.)).child(input_of(self, scope, "pr:discount"))),
+                    .child(div().w(px(80.)).child(input_of(
+                        self,
+                        scope,
+                        "pr:discount",
+                        TextBox::MONO_10,
+                        c,
+                    ))),
             );
         if let Some(w) = catalog::pricing_multiplier_warning(discount) {
             field = field.child(amber_note("model-pricing-discount-warning", w));
@@ -924,6 +954,8 @@ impl SettingsScreen {
                     self,
                     scope,
                     &format!("pr:{field_name}:{i}"),
+                    TextBox::MONO_10,
+                    c,
                 )));
             }
             list = list.child(
@@ -944,6 +976,8 @@ impl SettingsScreen {
                                 self,
                                 scope,
                                 &format!("pr:key:{i}"),
+                                TextBox::MONO_11,
+                                c,
                             )))
                             .child(
                                 small_button(format!("model-pricing-rate-remove-{i}"), "Remove", c)
