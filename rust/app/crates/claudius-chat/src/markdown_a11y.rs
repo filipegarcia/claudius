@@ -38,6 +38,7 @@
 //! native view draws (they describe it): a link is whatever gpui-base makes
 //! clickable, an unclaimed `$…$` is its literal source.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 pub use claudius_a11y::block::{A11yNode, Kind, Plan, code_name, encode};
@@ -115,6 +116,15 @@ pub fn blocks(text: &str, math: bool) -> Vec<A11yNode> {
 /// A definition is the one thing that reaches across blocks (a reference
 /// before or after it links only with it, and the parser decides that), so
 /// a text with one is parsed whole.
+///
+/// When the last block is a list or a quote, the open part starts inside it
+/// (U22f2b: a long list is one top-level block, and was parsed whole on
+/// each delta): its children close as the top level's do (the same rules a
+/// level down, a blank line being one with only the containers' `>` on it),
+/// and a list's items when the next one's first line has ended. The closed
+/// children's nodes are kept in the [`Path`]'s frames, and the open part
+/// from its line on is parsed after lines that open the containers around
+/// it ([`Path`]), then merged into them, so the nodes are a whole build's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Split {
     /// The text's nodes: [`blocks`]'s.
@@ -122,7 +132,9 @@ pub struct Split {
     /// How many of `nodes`, from the first, are the closed blocks'.
     pub closed: usize,
     /// Where the open part starts, a line start: the text from here on,
-    /// grown or not, parses alone to the nodes from `nodes[closed]` on.
+    /// grown or not, parses alone (after `path`'s opening lines) to the
+    /// nodes from `nodes[closed]` on (merged into `path`'s frames); but
+    /// not once it has a `|` if the path is stale ([`Path`], [`split_open`]).
     pub open: usize,
     /// The text has to be parsed whole when it grows: it has a link or
     /// footnote definition, or a top-level node whose place counts its
@@ -130,9 +142,13 @@ pub struct Split {
     /// the parser panicked on it (its nodes are then its source as one
     /// paragraph).
     pub whole: bool,
-    /// How many bytes of the text markdown-rs was handed: all of it, or
-    /// for a text that is one open fence only its opening line (U22f2a).
+    /// How many bytes markdown-rs was handed: the text (after `path`'s
+    /// opening lines), or for a text that is one open fence only its
+    /// opening line (U22f2a).
     pub parsed: usize,
+    /// The containers the open part starts inside of (U22f2b), with their
+    /// closed children's nodes: the next [`split_open`]'s.
+    pub path: Path,
 }
 
 /// [`blocks`] of `text`, with its open part (U22f2).
@@ -144,49 +160,99 @@ pub fn split(text: &str, math: bool) -> Split {
 /// to the Files page (U21p11, `InlineCode`): the nodes of a transcript
 /// that draws those links ([`crate::inline_code`]).
 pub fn split_linked(text: &str, math: bool, links: Option<&InlineLinkBase>) -> Split {
-    let mut cx = Cx {
-        source: text,
+    split_open(text, Path::default(), math, links)
+}
+
+/// The next split of a text that grew (U22f2b): `tail` is the text from
+/// the last split's [`Split::open`] on and `path` its [`Split::path`]. The
+/// tail is parsed after the lines that open `path`'s containers, and its
+/// tree merged into them: the nodes are those of the text from the last
+/// split's `closed` top-level node on, as a whole build makes them. `open`
+/// is relative to `tail`. With no path, [`split_linked`] of `tail`.
+///
+/// `whole`, with no nodes, when the tail doesn't parse alone as it does
+/// after the text before it: the tree doesn't fit the path's frames, or
+/// the path is [`stale`](Path) and the tail has a `|`.
+pub fn split_open(tail: &str, path: Path, math: bool, links: Option<&InlineLinkBase>) -> Split {
+    let Path { frames, stale } = path;
+    let cx = Cx {
+        source: tail,
         math,
         defs: HashMap::new(),
         links,
     };
-    if let Some((nodes, parsed)) = open_fence(text, &cx) {
+    if frames.is_empty()
+        && let Some((nodes, parsed)) = open_fence(tail, &cx)
+    {
         return Split {
             nodes,
             closed: 0,
             open: 0,
             whole: false,
             parsed,
+            // A fence's lines never start a table.
+            path: Path {
+                frames: Vec::new(),
+                stale,
+            },
         };
     }
+    if stale && tail.contains('|') {
+        return Split {
+            nodes: Vec::new(),
+            closed: 0,
+            open: 0,
+            whole: true,
+            parsed: 0,
+            path: Path::default(),
+        };
+    }
+    let lines = Path::opening_lines(&frames);
+    let source = if lines.is_empty() {
+        Cow::Borrowed(tail)
+    } else {
+        Cow::Owned(lines + tail)
+    };
+    let plen = source.len() - tail.len();
     let all_open = |nodes| Split {
         nodes,
         closed: 0,
         open: 0,
         whole: true,
-        parsed: text.len(),
+        parsed: source.len(),
+        path: Path::default(),
     };
     // markdown-rs 1.0.0 panics on some texts (a list item opening a fence,
     // then a line of another kind of list item: `1. ```diff\n- a`): taken
     // by [`parse`] as a text that didn't parse, as `math` takes a panic in
     // RaTeX, so an open part parsed alone never panics where its whole text
     // wouldn't.
-    let Some(tree) = parse(text) else {
-        return all_open(plain(text, None));
+    let Some(tree) = parse(&source) else {
+        return all_open(plain(tail, None));
     };
     let Md::Root(root) = &tree else {
-        return all_open(markdown_a11y_linked(&tree, text, math, links));
+        return all_open(markdown_a11y_linked(&tree, tail, math, links));
+    };
+    let mut cx = Cx {
+        source: &source,
+        ..cx
     };
     definitions(&tree, &mut cx.defs);
-    let (first, open) = open_part(&root.children, text);
+    let blocks = &root.children;
+    // Each top-level block's nodes, the first one merged into the frames.
     let mut nodes = Vec::new();
-    root.children[..first]
-        .iter()
-        .for_each(|c| block(c, &cx, &mut nodes));
-    let closed = nodes.len();
-    root.children[first..]
-        .iter()
-        .for_each(|c| block(c, &cx, &mut nodes));
+    let mut ends = Vec::with_capacity(blocks.len());
+    for (n, b) in blocks.iter().enumerate() {
+        if n == 0 && !frames.is_empty() {
+            match spine(&frames, b, &cx) {
+                Some(node) => nodes.push(node),
+                None => return all_open(Vec::new()),
+            }
+        } else {
+            block(b, &cx, &mut nodes);
+        }
+        ends.push(nodes.len());
+    }
     let whole = has_definition(&tree)
         || nodes.iter().any(|n| {
             matches!(
@@ -194,13 +260,112 @@ pub fn split_linked(text: &str, math: bool, links: Option<&InlineLinkBase>) -> S
                 Kind::ListItem | Kind::Row | Kind::ColumnHeader | Kind::Cell
             )
         });
+    let (first, open) = open_part(blocks, &source);
+    let t = Tail {
+        s: &source,
+        cx: &cx,
+    };
+    let moved = if frames.is_empty() || first > 0 {
+        // The open part starts on a top-level block of the text (past the
+        // frames' container, which closed): inside it, when it is the last
+        // one and a list or a quote that can be split.
+        let closed = first.checked_sub(1).map_or(0, |b| ends[b]);
+        let inner = (first + 1 == blocks.len())
+            .then(|| descend(&blocks[first], &t))
+            .flatten();
+        Some(match inner {
+            Some((frames, at)) => (closed, at, frames),
+            None => (closed, open, Vec::new()),
+        })
+    } else if let [only] = blocks.as_slice() {
+        // The frames' container is all the tree: further inside it, maybe.
+        advance(&frames, only, &nodes[0], &t).map(|(frames, at)| (0, at, frames))
+    } else {
+        // It is open with the blocks after it (a list a line may still
+        // join): where it was.
+        None
+    };
+    // Past a line that may leave the table construct's state stale, only
+    // while what is open has no `|` ([`Path`]); else where it was, which
+    // still parses alone.
+    let moved = moved.and_then(|(closed, at, frames)| {
+        let stale = stale || stale_table(blocks, &source, plen, at);
+        (!stale || !source[at..].contains('|')).then_some((closed, at, frames, stale))
+    });
+    let (closed, at, frames, stale) = moved.unwrap_or((0, plen, frames, stale));
     Split {
         nodes,
         closed,
-        open,
+        open: at.saturating_sub(plen),
         whole,
-        parsed: text.len(),
+        parsed: source.len(),
+        path: Path { frames, stale },
     }
+}
+
+/// Whether a line of `text` from `from` to `to` (a line start) may leave
+/// markdown-rs's table construct with `seen` set ([`Path`]): one the
+/// construct may take for a head row (a paragraph's or a heading's), that
+/// ends in `|` and has a line after it that may be lazy (inside a quote or
+/// an item) or open a container (the last line of a top-level block right
+/// before a list or a quote, `pierced` that one's line). More lines than
+/// do: a line that the next one continues resets it, and so does the next
+/// row the construct reads.
+fn stale_table(blocks: &[Md], text: &str, from: usize, to: usize) -> bool {
+    fn piped(
+        node: &Md,
+        inside: bool,
+        pierced: Option<usize>,
+        text: &str,
+        from: usize,
+        to: usize,
+    ) -> bool {
+        match node {
+            Md::Paragraph(_) | Md::Heading(_) => {
+                let Some(p) = node.position() else {
+                    return true;
+                };
+                let bytes = text.as_bytes();
+                let mut s = p.start.offset;
+                loop {
+                    let e = bytes[s..]
+                        .iter()
+                        .position(|&b| matches!(b, b'\n' | b'\r'))
+                        .map_or(bytes.len(), |i| s + i);
+                    let last = e >= p.end.offset;
+                    let line = &bytes[s..e.min(p.end.offset)];
+                    let pipe = line.iter().rev().find(|&&b| !matches!(b, b' ' | b'\t'));
+                    let next = e + 1 + usize::from(bytes.get(e..e + 2) == Some(b"\r\n"));
+                    if pipe == Some(&b'|')
+                        && s >= from
+                        && e < to
+                        && (inside || (last && pierced == Some(next)))
+                    {
+                        return true;
+                    }
+                    if last {
+                        return false;
+                    }
+                    s = next;
+                }
+            }
+            _ => node.children().is_some_and(|c| {
+                let inside = inside || matches!(node, Md::Blockquote(_) | Md::ListItem(_));
+                c.iter().any(|c| piped(c, inside, None, text, from, to))
+            }),
+        }
+    }
+    blocks.iter().enumerate().any(|(n, b)| {
+        let pierced = match blocks.get(n + 1) {
+            Some(c @ (Md::Blockquote(_) | Md::List(_))) => {
+                c.position().map(|p| line_start(text, p.start.offset))
+            }
+            _ => None,
+        };
+        b.position()
+            .is_none_or(|p| p.end.offset >= from && p.start.offset < to)
+            && piped(b, false, pierced, text, from, to)
+    })
 }
 
 /// The open part of a text whose top-level blocks are `blocks`: its first
@@ -249,17 +414,16 @@ fn open_part(blocks: &[Md], text: &str) -> (usize, usize) {
     (first, open)
 }
 
-/// Whether the top-level `block` is a fence: a `$$` block, or code whose
-/// line starts with up to three spaces and a fence sequence (indented code
-/// starts with four columns of spaces or a tab).
+/// Whether `block` is a fence: a `$$` block, or code that starts with a
+/// fence sequence (markdown-rs starts a fence's position at its sequence,
+/// past the indent, and indented code's at its indent, a space or a tab;
+/// so this holds inside containers too, U22f2b).
 fn fenced(block: &Md, text: &str) -> bool {
     match block {
         Md::Math(_) => true,
-        Md::Code(_) => block.position().is_some_and(|p| {
-            let line = &text.as_bytes()[line_start(text, p.start.offset)..];
-            let indent = line.iter().take_while(|&&b| b == b' ').count();
-            indent <= 3 && matches!(line.get(indent), Some(b'`' | b'~'))
-        }),
+        Md::Code(_) => block
+            .position()
+            .is_some_and(|p| matches!(text.as_bytes().get(p.start.offset), Some(b'`' | b'~'))),
         _ => false,
     }
 }
@@ -430,6 +594,719 @@ fn blank_before(text: &str, at: usize) -> bool {
     before[line_start(before, before.len())..]
         .bytes()
         .all(|b| b == b' ' || b == b'\t')
+}
+
+/// U22f2b: the containers the open part starts inside of, from the top
+/// level down: the last top-level block when it is a list or a quote, then
+/// a list's last item, an item's or a quote's last child, and so on. Each
+/// frame keeps its closed children's nodes; the open part, from its line
+/// on, is parsed after lines that open the same containers
+/// ([`Path::opening_lines`]), and its tree merged into the frames
+/// ([`spine`]).
+///
+/// Why that parses as the whole text does: the open part's first line is
+/// a container line (its `>`s and indents), and each container is stateless
+/// past its first line but for an item's content indent, which the opening
+/// line repeats (with its marker, so the items after it join its list).
+/// The open part starts after a blank line inside the containers (or a
+/// fence, as at the top level), so the parser starts it afresh, as after
+/// the opening lines; or on a list item's own line, which the parser takes
+/// for an item there as it did after the item before (alone it has fewer
+/// constraints: none that a paragraph before puts on interrupting it). A
+/// list's looseness reaches back (a blank line later makes all of its
+/// items keep their paragraphs), so a list frame keeps its closed items
+/// drawn both ways, and what decides it.
+///
+/// One thing reaches past a closed block in markdown-rs, at the top level
+/// too: its table construct counts a row's cells in scratch state that a
+/// head row ending in `|` leaves set when the next line is lazy or opens a
+/// container (`gfm_table.rs`, `head_delimiter_start` resets the count but
+/// not `seen`). The next head row that starts with `|` then counts a cell
+/// too many and is no table (`> x |\n\n| a |\n|-` is a quote and a
+/// paragraph; `| a |\n|-` alone a table; micromark, the TS's parser, keeps
+/// no such state and makes both tables). So a path past such a line is
+/// `stale` ([`stale_table`]): its open part is parsed alone only while it
+/// has no `|`, and the text whole after.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Path {
+    frames: Vec<Frame>,
+    /// The closed text may have left the table construct's `seen` set.
+    stale: bool,
+}
+
+impl Path {
+    /// How many containers deep the open part starts: 0 at the top level.
+    pub fn depth(&self) -> usize {
+        self.frames.len()
+    }
+
+    /// The lines the open part is parsed after: one per frame that opens
+    /// its container, so that the open part's first line continues each of
+    /// them, as it does in the text (markdown-rs doesn't always parse a
+    /// line that opens a container as one that continues it:
+    /// `> >     code\n> >     c` is two code blocks, one when the quotes
+    /// opened on a line before). A quote opens with a blank line in it; an
+    /// item with nothing after its marker (its content indent is then the
+    /// marker's width plus one, and the next line can't be blank, which the
+    /// open part's isn't); a list with its item, or on the open part's line
+    /// when that is its item's. Nothing for no quote or item.
+    fn opening_lines(frames: &[Frame]) -> String {
+        let (mut lines, mut cont) = (String::new(), String::new());
+        for f in frames {
+            match &f.kind {
+                FrameKind::Quote => {
+                    lines.push_str(&cont);
+                    lines.push_str(">\n");
+                    cont.push_str("> ");
+                }
+                FrameKind::List { .. } => {}
+                FrameKind::Item { size, opener, .. } => {
+                    lines.push_str(&cont);
+                    lines.push_str(opener);
+                    lines.push('\n');
+                    cont.extend(std::iter::repeat_n(' ', *size));
+                }
+            }
+        }
+        lines
+    }
+}
+
+/// One container of a [`Path`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Frame {
+    kind: FrameKind,
+    /// The nodes of its closed children: a quote's blocks; a list's items
+    /// (as a loose list draws them); an item's marker, check box and
+    /// blocks.
+    closed: Vec<A11yNode>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum FrameKind {
+    Quote,
+    List {
+        ordered: bool,
+        start: u32,
+        /// The closed part makes the list loose: a blank line between its
+        /// items (up to the last) or inside a closed one. With the rest
+        /// (the last item's and the items' after it), its looseness.
+        fixed: bool,
+        /// The closed items as a tight list draws them (left empty once
+        /// `fixed`: never drawn then).
+        tight: Vec<A11yNode>,
+    },
+    /// A list's last item, which the open part is inside of.
+    Item {
+        /// Its content indent (markdown-rs's container `size`).
+        size: usize,
+        /// The line that opens an item as indented ([`item_opener`]).
+        opener: String,
+        /// A blank line comes between two of its children before the open
+        /// part, which makes its list loose.
+        spread: bool,
+    },
+}
+
+impl Frame {
+    fn spread(&self) -> bool {
+        matches!(self.kind, FrameKind::Item { spread: true, .. })
+    }
+}
+
+/// `frame`, then `below`.
+fn prepend(frame: Frame, below: Vec<Frame>) -> Vec<Frame> {
+    let mut frames = Vec::with_capacity(below.len() + 1);
+    frames.push(frame);
+    frames.extend(below);
+    frames
+}
+
+/// The node of `node`, the tree's first top-level block or a container's
+/// first child, merged into the frame of its container (`frames[0]`) and
+/// the ones below: each container's closed children from its frame, then
+/// the tree's. `None` when the tree doesn't continue the frames'
+/// containers (never seen: the text is then parsed whole).
+fn spine(frames: &[Frame], node: &Md, cx: &Cx) -> Option<A11yNode> {
+    let (frame, deeper) = frames.split_first()?;
+    match (&frame.kind, node) {
+        (FrameKind::Quote, Md::Blockquote(q)) => {
+            let mut children = frame.closed.clone();
+            render(deeper, &q.children, None, cx, &mut children)?;
+            Some(A11yNode::new(Kind::Quote, "").with(children))
+        }
+        (
+            FrameKind::List {
+                ordered,
+                start,
+                fixed,
+                tight,
+            },
+            Md::List(l),
+        ) if l.ordered == *ordered => {
+            let (item_frame, below) = item_frame(deeper)?;
+            let loose = *fixed || item_frame.is_some_and(Frame::spread) || list_loose(l);
+            let mut items = if loose {
+                frame.closed.clone()
+            } else {
+                tight.clone()
+            };
+            let mut rest = l.children.as_slice();
+            if let Some(item_frame) = item_frame {
+                let (first, others) = rest.split_first()?;
+                items.push(merged_item(item_frame, below, first, loose, cx)?);
+                rest = others;
+            }
+            for c in rest {
+                let n = start + items.len() as u32;
+                items.push(item(c, marker(*ordered, n), loose, cx));
+            }
+            Some(list_node(*ordered, *start, items))
+        }
+        _ => None,
+    }
+}
+
+/// A list frame's next frames, `deeper`, split into its last item's frame
+/// (when the open part is inside that item) and the ones below it. `None`
+/// when the next frame isn't an item's.
+fn item_frame(deeper: &[Frame]) -> Option<(Option<&Frame>, &[Frame])> {
+    match deeper.split_first() {
+        None => Some((None, deeper)),
+        Some((
+            f @ Frame {
+                kind: FrameKind::Item { .. },
+                ..
+            },
+            below,
+        )) => Some((Some(f), below)),
+        Some(_) => None,
+    }
+}
+
+/// The item `node` (the tree's first item, which the opening lines made),
+/// merged into its frame and the ones `below` it.
+fn merged_item(
+    frame: &Frame,
+    below: &[Frame],
+    node: &Md,
+    loose: bool,
+    cx: &Cx,
+) -> Option<A11yNode> {
+    let Md::ListItem(i) = node else {
+        return None;
+    };
+    // The opening line has no check box ([`inside`]).
+    if i.checked.is_some() {
+        return None;
+    }
+    let mut children = frame.closed.clone();
+    render(below, &i.children, Some(loose), cx, &mut children)?;
+    Some(A11yNode::new(Kind::ListItem, "").with(children))
+}
+
+/// `blocks`, the tree's top-level blocks or a container's children, pushed
+/// to `out`: the first merged into `frames` when there are any. `loose`:
+/// they are an item's, in a list that loose or not.
+fn render(
+    frames: &[Frame],
+    blocks: &[Md],
+    loose: Option<bool>,
+    cx: &Cx,
+    out: &mut Vec<A11yNode>,
+) -> Option<()> {
+    let rest = if frames.is_empty() {
+        blocks
+    } else {
+        let (first, rest) = blocks.split_first()?;
+        out.push(spine(frames, first, cx)?);
+        rest
+    };
+    for b in rest {
+        match loose {
+            Some(loose) => item_child(b, loose, cx, out),
+            None => block(b, cx, out),
+        }
+    }
+    Some(())
+}
+
+/// The parsed text the frames are found in: the opening lines, then the
+/// open part.
+struct Tail<'a> {
+    s: &'a str,
+    cx: &'a Cx<'a>,
+}
+
+/// Frames into `node`, a list or a quote that is the last block of the open
+/// part (or of a frame's container), and where the open part starts in
+/// `t.s` inside it. `None` when it can't start inside it.
+fn descend(node: &Md, t: &Tail) -> Option<(Vec<Frame>, usize)> {
+    match node {
+        Md::Blockquote(q) => {
+            let ch = &q.children;
+            let f = open_child(ch, t.s, false);
+            let mut closed = Vec::new();
+            ch[..f].iter().for_each(|c| block(c, t.cx, &mut closed));
+            let frame = Frame {
+                kind: FrameKind::Quote,
+                closed,
+            };
+            let (below, at) = inside(ch, f, false, t)?;
+            Some((prepend(frame, below), at))
+        }
+        Md::List(l) => {
+            let items = &l.children;
+            let last = items.last()?;
+            let (f, gap) = items_closed(items, t.s);
+            if f == 0 && items.len() > 1 {
+                return None;
+            }
+            let start = l.start.unwrap_or(1);
+            // Loose for good: a closed item is, or a blank line comes between
+            // two of them; but a blank line before a last item whose line
+            // hasn't ended may not stay between items, and when only it would
+            // make the list loose, nothing closes yet.
+            let fixed = items[..f].iter().any(item_spread)
+                || if gap {
+                    (0..f).any(|k| loose_gap(items, k, t.s))
+                } else {
+                    l.spread
+                };
+            if gap && !fixed {
+                return None;
+            }
+            let (closed, tight) = closed_items(&items[..f], l.ordered, start, fixed, t.cx);
+            let frame = Frame {
+                kind: FrameKind::List {
+                    ordered: l.ordered,
+                    start,
+                    fixed,
+                    tight,
+                },
+                closed,
+            };
+            // Into the last item when it is the open part's only one.
+            let mark = marker(l.ordered, start + f as u32);
+            let found = (f + 1 == items.len())
+                .then(|| descend_item(last, mark, list_loose(l), t))
+                .flatten();
+            match found {
+                Some((below, at)) => Some((prepend(frame, below), at)),
+                None if f > 0 => Some((
+                    vec![frame],
+                    line_start(t.s, items[f].position()?.start.offset),
+                )),
+                None => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// [`descend`] into a list's last item `node`, its marker `mark`, in a list
+/// that is `loose` (so far).
+fn descend_item(node: &Md, mark: String, loose: bool, t: &Tail) -> Option<(Vec<Frame>, usize)> {
+    let Md::ListItem(i) = node else {
+        return None;
+    };
+    let (size, opener) = item_opener(node, t.s)?;
+    let ch = &i.children;
+    let f = open_child(ch, t.s, true);
+    // A blank line between two of its children makes it loose.
+    if f > 0 && !loose {
+        return None;
+    }
+    let mut closed = item_head(mark, i.checked);
+    ch[..f]
+        .iter()
+        .for_each(|c| item_child(c, loose, t.cx, &mut closed));
+    let frame = Frame {
+        kind: FrameKind::Item {
+            size,
+            opener,
+            spread: f > 0,
+        },
+        closed,
+    };
+    let (below, at) = inside(ch, f, true, t)?;
+    Some((prepend(frame, below), at))
+}
+
+/// Where the open part starts among a container's children `ch`, `f` the
+/// first open one: inside the last, a list or a quote, when it can; else
+/// on `f`'s line, when a child closed before it. In an item (`item`), not
+/// on a paragraph that starts with `[`: after the opening line it would be
+/// the item's first paragraph, where the parser takes `[ ]` for a task's
+/// check box.
+fn inside(ch: &[Md], f: usize, item: bool, t: &Tail) -> Option<(Vec<Frame>, usize)> {
+    if f + 1 == ch.len()
+        && let Some(found) = descend(&ch[f], t)
+    {
+        return Some(found);
+    }
+    if f == 0 {
+        return None;
+    }
+    let start = ch[f].position()?.start.offset;
+    if item && t.s.as_bytes().get(start) == Some(&b'[') {
+        return None;
+    }
+    Some((Vec::new(), line_start(t.s, start)))
+}
+
+/// How many of a list's `items` are closed: those before an item whose
+/// first line has ended (until then a character more may make it no item,
+/// `- - -` a rule, or no item of this list). So all but the last once its
+/// line has ended, else all but the last two: a stream's delta that ends a
+/// line most often starts the next item too. And whether a blank line comes
+/// before a last item whose line hasn't ended: whether that one makes the
+/// list loose isn't known yet (the list may end there), and the list's
+/// looseness (`List::spread`) counts it, so the caller decides from the
+/// closed items' ([`loose_gap`]).
+fn items_closed(items: &[Md], s: &str) -> (usize, bool) {
+    let Some(last) = items.len().checked_sub(1).filter(|&n| n > 0) else {
+        return (0, false);
+    };
+    let line_of = |k: usize| items[k].position().map(|p| line_start(s, p.start.offset));
+    let Some(at) = line_of(last) else {
+        return (0, false);
+    };
+    let (f, gap) = if s[at..].bytes().any(|b| matches!(b, b'\n' | b'\r')) {
+        (last, false)
+    } else {
+        let Some(p) = items[last - 1].position() else {
+            return (0, false);
+        };
+        (last - 1, blank_line_before(s, p.end.offset, at))
+    };
+    // markdown-rs drops a byte order mark that starts the text it parses:
+    // the open part can't start with one.
+    match line_of(f) {
+        Some(open) if !s[open..].starts_with('\u{feff}') => (f, gap),
+        _ => (0, false),
+    }
+}
+
+/// Whether the blank line between `items[k]` and the next one surely makes
+/// their list loose: it comes after a paragraph (markdown-rs's `list_loose`
+/// leaves out one right after an item's marker or an empty quote's `>`;
+/// only a paragraph is taken here).
+fn loose_gap(items: &[Md], k: usize, s: &str) -> bool {
+    let (Some(item @ Md::ListItem(i)), Some(next)) = (items.get(k), items.get(k + 1)) else {
+        return false;
+    };
+    matches!(i.children.last(), Some(Md::Paragraph(_)))
+        && item
+            .position()
+            .zip(next.position())
+            .is_some_and(|(p, n)| blank_line_before(s, p.end.offset, line_start(s, n.start.offset)))
+}
+
+/// The nodes of a list's closed `items` from its first, as a loose list
+/// draws them and, unless the list is `fixed` loose, as a tight one does.
+fn closed_items(
+    items: &[Md],
+    ordered: bool,
+    start: u32,
+    fixed: bool,
+    cx: &Cx,
+) -> (Vec<A11yNode>, Vec<A11yNode>) {
+    let draw = |loose| {
+        items
+            .iter()
+            .zip(start..)
+            .map(|(c, n)| item(c, marker(ordered, n), loose, cx))
+            .collect()
+    };
+    (draw(true), if fixed { Vec::new() } else { draw(false) })
+}
+
+/// A list item's content indent as markdown-rs counts it (its container's
+/// `size`: the indent before the marker, the marker, and the one to four
+/// spaces after it; one when the rest of the line is blank or starts with
+/// five), and a line that opens an item as indented with nothing after its
+/// marker: `-`, `  *`, `11.` (the item's bullet or delimiter, so the items
+/// after it join its list; the number is any). `None` for a tab before the
+/// content, a first line not ended yet, or an indent no such line has (a
+/// bullet's past 5, a number's past 14).
+fn item_opener(node: &Md, s: &str) -> Option<(usize, String)> {
+    let b = s.as_bytes().get(node.position()?.start.offset..)?;
+    let indent = b.iter().take_while(|&&c| c == b' ').count();
+    let digits = b[indent..]
+        .iter()
+        .take_while(|c| c.is_ascii_digit())
+        .count();
+    let marker = *b.get(indent + digits)?;
+    let ordered = digits > 0;
+    if indent > 3
+        || digits > 9
+        || !matches!(
+            (ordered, marker),
+            (false, b'-' | b'*' | b'+') | (true, b'.' | b')')
+        )
+    {
+        return None;
+    }
+    let after = indent + digits + 1;
+    let eol = after
+        + b[after..]
+            .iter()
+            .position(|&c| matches!(c, b'\n' | b'\r'))?;
+    let line = &b[after..eol];
+    let spaces = line.iter().take_while(|&&c| c == b' ').count();
+    if line.get(spaces) == Some(&b'\t') {
+        return None;
+    }
+    let size = if spaces == line.len() || spaces > 4 {
+        after + 1
+    } else {
+        after + spaces
+    };
+    // Up to three spaces before the marker (four would be indented code),
+    // up to nine digits.
+    let opener = if ordered {
+        let pad = size.saturating_sub(11);
+        let d = size.checked_sub(2 + pad).filter(|d| (1..=9).contains(d))?;
+        if pad > 3 {
+            return None;
+        }
+        format!("{}{}{}", " ".repeat(pad), "1".repeat(d), marker as char)
+    } else {
+        let pad = size.checked_sub(2).filter(|&p| p <= 3)?;
+        format!("{}{}", " ".repeat(pad), marker as char)
+    };
+    Some((size, opener))
+}
+
+/// The first open one of a container's children `blocks` (U22f2b):
+/// [`open_part`]'s rules a level down, a blank line being one with nothing
+/// but the containers' marks on it (`>`, spaces, tabs). In an item (`item`)
+/// a blank line has to come before the open part, after a fence too: two of
+/// an item's children with one between make its list loose, which its
+/// frames count on. 0 when all of them are open.
+fn open_child(blocks: &[Md], text: &str, item: bool) -> usize {
+    let Some(mut first) = blocks.len().checked_sub(1) else {
+        return 0;
+    };
+    let Some(mut open) = blocks[first]
+        .position()
+        .map(|p| line_start(text, p.start.offset))
+    else {
+        return 0;
+    };
+    let blank_after = |b: &Md, open: usize| {
+        b.position()
+            .is_some_and(|p| p.end.offset <= open && blank_line_before(text, p.end.offset, open))
+    };
+    let fence_alone = fenced(&blocks[first], text)
+        && text.as_bytes()[open..]
+            .iter()
+            .any(|&b| matches!(b, b'\n' | b'\r'))
+        && (!item || (first > 0 && blank_after(&blocks[first - 1], open)));
+    while first > 0 && !fence_alone {
+        let prev = &blocks[first - 1];
+        let Some(p) = prev.position() else {
+            return 0;
+        };
+        let list = matches!(prev, Md::List(_));
+        let closed = if item {
+            !list && blank_after(prev, open)
+        } else {
+            p.end.offset <= open && (fenced(prev, text) || (!list && blank_after(prev, open)))
+        };
+        if closed {
+            break;
+        }
+        first -= 1;
+        open = open.min(line_start(text, p.start.offset));
+    }
+    if text[open..].starts_with('\u{feff}') {
+        return 0;
+    }
+    first
+}
+
+/// Whether the line before the one starting at `open` is blank inside
+/// containers (nothing but `>`, spaces and tabs) and starts at or after
+/// `end`, where the block before ends.
+fn blank_line_before(text: &str, end: usize, open: usize) -> bool {
+    let Some(before) = text.get(..open) else {
+        return false;
+    };
+    let Some(before) = before
+        .strip_suffix('\n')
+        .map(|b| b.strip_suffix('\r').unwrap_or(b))
+        .or_else(|| before.strip_suffix('\r'))
+    else {
+        return false;
+    };
+    let start = line_start(before, before.len());
+    start >= end
+        && before[start..]
+            .bytes()
+            .all(|b| matches!(b, b' ' | b'\t' | b'>'))
+}
+
+/// The next frames of a tail parsed after `frames`' opening lines
+/// (U22f2b), `node` being the tree's container for `frames[0]` and
+/// `rendered` its merged node, and where the open part starts in `t.s`: the
+/// frames kept, their closed children grown by the tree's that closed, and
+/// new ones where it now starts further in. `None` when it starts no
+/// further on than before.
+fn advance(
+    frames: &[Frame],
+    node: &Md,
+    rendered: &A11yNode,
+    t: &Tail,
+) -> Option<(Vec<Frame>, usize)> {
+    let (frame, deeper) = frames.split_first()?;
+    match (&frame.kind, node) {
+        (FrameKind::Quote, Md::Blockquote(q)) => {
+            advance_children(frame, deeper, &q.children, rendered, None, t)
+        }
+        (
+            FrameKind::List {
+                ordered,
+                start,
+                fixed,
+                tight,
+            },
+            Md::List(l),
+        ) => {
+            let items = &l.children;
+            let (item_frame, below) = item_frame(deeper)?;
+            let loose = *fixed || item_frame.is_some_and(Frame::spread) || list_loose(l);
+            let done = frame.closed.len();
+            let (f, gap) = items_closed(items, t.s);
+            if f == 0 {
+                // Further inside its last item, maybe.
+                let [only] = items.as_slice() else {
+                    return None;
+                };
+                let (below, at) = match item_frame {
+                    Some(item_frame) => {
+                        let Md::ListItem(i) = only else {
+                            return None;
+                        };
+                        let merged = rendered.children.get(done)?;
+                        let (kept, at) = advance_children(
+                            item_frame,
+                            below,
+                            &i.children,
+                            merged,
+                            Some(loose),
+                            t,
+                        )?;
+                        (kept, at)
+                    }
+                    None => descend_item(only, marker(*ordered, start + done as u32), loose, t)?,
+                };
+                return Some((prepend(frame.clone(), below), at));
+            }
+            // The items before the open part's (the last, or the last two)
+            // closed: drawn both ways (the merged one too) unless that makes
+            // the list loose for good (as in [`descend`]).
+            let spine_spread = item_frame.is_some_and(Frame::spread) || item_spread(&items[0]);
+            let fixed = *fixed
+                || spine_spread
+                || items[1..f].iter().any(item_spread)
+                || if gap {
+                    (0..f).any(|k| loose_gap(items, k, t.s))
+                } else {
+                    l.spread
+                };
+            if gap && !fixed {
+                return None;
+            }
+            let mut closed = frame.closed.clone();
+            let mut tight = if fixed { Vec::new() } else { tight.clone() };
+            for (k, c) in items[..f].iter().enumerate() {
+                let n = start + (done + k) as u32;
+                let draw = |loose| match item_frame.filter(|_| k == 0) {
+                    Some(item_frame) => merged_item(item_frame, below, c, loose, t.cx),
+                    None => Some(item(c, marker(*ordered, n), loose, t.cx)),
+                };
+                closed.push(draw(true)?);
+                if !fixed {
+                    tight.push(draw(false)?);
+                }
+            }
+            let kept = Frame {
+                kind: FrameKind::List {
+                    ordered: *ordered,
+                    start: *start,
+                    fixed,
+                    tight,
+                },
+                closed,
+            };
+            let open = &items[f];
+            let mark = marker(*ordered, start + (done + f) as u32);
+            let found = (f + 1 == items.len())
+                .then(|| descend_item(open, mark, loose, t))
+                .flatten();
+            Some(match found {
+                Some((below, at)) => (prepend(kept, below), at),
+                None => (vec![kept], line_start(t.s, open.position()?.start.offset)),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// [`advance`] at a quote's or an item's children `ch` (`loose`: an item's,
+/// in a list that loose or not), `frame` being the container's and
+/// `rendered` its merged node.
+fn advance_children(
+    frame: &Frame,
+    deeper: &[Frame],
+    ch: &[Md],
+    rendered: &A11yNode,
+    loose: Option<bool>,
+    t: &Tail,
+) -> Option<(Vec<Frame>, usize)> {
+    let item = loose.is_some();
+    let f = open_child(ch, t.s, item);
+    let done = frame.closed.len();
+    if f == 0 {
+        // Further inside its one child, maybe.
+        let [only] = ch else {
+            return None;
+        };
+        let (below, at) = if deeper.is_empty() {
+            descend(only, t)?
+        } else {
+            advance(deeper, only, rendered.children.get(done)?, t)?
+        };
+        return Some((prepend(frame.clone(), below), at));
+    }
+    if loose == Some(false) {
+        return None;
+    }
+    let mut closed = frame.closed.clone();
+    let mut rest = &ch[..f];
+    if !deeper.is_empty() {
+        // The child the frames below were for closed: its merged node.
+        closed.push(rendered.children.get(done)?.clone());
+        rest = &rest[1..];
+    }
+    for c in rest {
+        match loose {
+            Some(loose) => item_child(c, loose, t.cx, &mut closed),
+            None => block(c, t.cx, &mut closed),
+        }
+    }
+    let kind = match &frame.kind {
+        FrameKind::Item { size, opener, .. } => FrameKind::Item {
+            size: *size,
+            opener: opener.clone(),
+            spread: true,
+        },
+        other => other.clone(),
+    };
+    let (below, at) = inside(ch, f, item, t)?;
+    Some((prepend(Frame { kind, closed }, below), at))
 }
 
 /// Whether `node` is or holds a link or footnote definition.
@@ -724,24 +1601,51 @@ fn marker(ordered: bool, n: u32) -> String {
 /// items, so every item keeps its paragraphs (mdast-util-to-hast's
 /// `listLoose`).
 fn item(node: &Md, mark: String, loose: bool, cx: &Cx) -> A11yNode {
-    let mut children = vec![A11yNode::new(Kind::Marker, mark)];
     let (checked, blocks): (Option<bool>, &[Md]) = match node {
         Md::ListItem(i) => (i.checked, &i.children),
         other => (None, std::slice::from_ref(other)),
     };
-    if let Some(checked) = checked {
-        children.push(A11yNode::new(Kind::CheckBox { checked }, ""));
-    }
+    let mut children = item_head(mark, checked);
     for b in blocks {
-        match b {
-            // A tight list's paragraph is its runs (`<li>text</li>`).
-            Md::Paragraph(p) if !loose => {
-                children.extend(inlines(&p.children, cx).into_iter().map(Run::node));
-            }
-            other => block(other, cx, &mut children),
-        }
+        item_child(b, loose, cx, &mut children);
     }
     A11yNode::new(Kind::ListItem, "").with(children)
+}
+
+/// An item's first nodes: its marker, then a task's check box.
+fn item_head(mark: String, checked: Option<bool>) -> Vec<A11yNode> {
+    let mut head = vec![A11yNode::new(Kind::Marker, mark)];
+    if let Some(checked) = checked {
+        head.push(A11yNode::new(Kind::CheckBox { checked }, ""));
+    }
+    head
+}
+
+/// One of an item's blocks, `b`: a tight list's paragraph is its runs
+/// (`<li>text</li>`).
+fn item_child(b: &Md, loose: bool, cx: &Cx, out: &mut Vec<A11yNode>) {
+    match b {
+        Md::Paragraph(p) if !loose => {
+            out.extend(inlines(&p.children, cx).into_iter().map(Run::node))
+        }
+        other => block(other, cx, out),
+    }
+}
+
+/// Whether a list is loose: a blank line between its items, or between two
+/// of an item's children (mdast-util-to-hast's `listLoose`).
+fn list_loose(l: &markdown::mdast::List) -> bool {
+    l.spread || l.children.iter().any(item_spread)
+}
+
+/// Whether `node` is an item with a blank line between two of its children.
+fn item_spread(node: &Md) -> bool {
+    matches!(node, Md::ListItem(i) if i.spread)
+}
+
+/// A list's node, its `items` drawn.
+fn list_node(ordered: bool, start: u32, items: Vec<A11yNode>) -> A11yNode {
+    A11yNode::new(Kind::List { ordered, start }, "").with(items)
 }
 
 fn block(node: &Md, cx: &Cx, out: &mut Vec<A11yNode>) {
@@ -764,26 +1668,14 @@ fn block(node: &Md, cx: &Cx, out: &mut Vec<A11yNode>) {
         }
         Md::List(l) => {
             let start = l.start.unwrap_or(1);
-            let loose = l.spread
-                || l.children
-                    .iter()
-                    .any(|c| matches!(c, Md::ListItem(i) if i.spread));
+            let loose = list_loose(l);
             let items = l
                 .children
                 .iter()
                 .zip(start..)
                 .map(|(c, n)| item(c, marker(l.ordered, n), loose, cx))
                 .collect();
-            out.push(
-                A11yNode::new(
-                    Kind::List {
-                        ordered: l.ordered,
-                        start,
-                    },
-                    "",
-                )
-                .with(items),
-            );
+            out.push(list_node(l.ordered, start, items));
         }
         // An item outside a list (the parser never makes one).
         Md::ListItem(i) => out.push(item(node, marker(false, 1), i.spread, cx)),

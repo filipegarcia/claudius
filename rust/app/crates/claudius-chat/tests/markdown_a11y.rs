@@ -1545,11 +1545,21 @@ fn random_texts_grow_into_whole_builds() {
         // part the one before left.
         let step = [1, 1, 1, 2, 3, 5][n % 6];
         let stats = stream_into_cache(text, math, step, n % 2);
-        if !text.contains("]:") && text.len() > 1 {
+        if !text.contains("]:") && text.len() > 1 && !may_go_stale(text) {
             assert_eq!(stats.built, 1, "{text:?}: {stats:?}");
         }
     }
     assert!(skipped * 5 < count, "{skipped} of {count} panic the parser");
+}
+
+/// Whether a line of `text` before its last ends in `|`: one that may leave
+/// markdown-rs's table state stale, after which the cache builds a text
+/// whole again once its open part has a `|` (U22f2b).
+fn may_go_stale(text: &str) -> bool {
+    let lines: Vec<&str> = text.split(['\n', '\r']).collect();
+    lines[..lines.len() - 1]
+        .iter()
+        .any(|l| l.trim_end_matches([' ', '\t']).ends_with('|'))
 }
 
 /// U22f2: markdown-rs panics on these texts, whole (1.0.0 with PR #267,
@@ -1982,4 +1992,468 @@ fn a_long_open_fence_parses_only_its_opening_line() {
         Shown::Markdown { math: true },
     );
     assert_eq!(*grown, encode(&blocks(&closed, true)));
+}
+
+/// Lists and quotes as a stream brings them (U22f2b): long lists, items
+/// holding paragraphs, code, nested lists and quotes; tight lists turning
+/// loose (a blank line between two items, or between an item's children)
+/// and blank lines that don't (trailing ones, two of them in a row, inside a
+/// fence); lazy lines; ordered lists, their starts and delimiters; another
+/// marker starting another list; task items, and an item's paragraph that
+/// starts with `[`; items that start blank, empty items; quotes with lazy
+/// lines, nested quotes and lists in quotes, quotes in items; content
+/// indents of every width (the widest a bullet's or a number's opening line
+/// can't give); tabs; CRLF; the bench's reply shapes; and what made the
+/// rules (a line a paragraph lets interrupt it, quotes opened before
+/// indented code, a list a line joins past a blank one).
+const CONTAINERS: &[&str] = &[
+    "- one\n- two\n- three\n\n- four, loose now\n- five\n\nafter\n\n- tight again\n- yes",
+    "1. a\n1. b\n1. c\n\n   para in c\n2. d\n10. e\n\n3) other delimiter\n4) x\n\n7. seven\n8. eight",
+    "5. start at five\n6. six\n7. seven\n- a bullet list now\n- more\n+ a plus list\n+ more\n* star\n* * *\n- after the rule",
+    "- a\n  indented, still a\nlazy line\n- b\n\n  para\n\n  ```js\n  code\n\n  more code\n  ```\n\n  - nested\n  - nested two\n\n    nested para\n\n  > quote in item\n  > more\nlazy quote\n\n  back in item\n- c",
+    "> quote\n> more\nlazy\n>\n> second para\n>\n> - list in quote\n> - two\n>\n>   para in item\n>\n> > nested quote\n> > more\n>\n> after nested\n\nout",
+    "- [ ] task one\n- [x] task two\n- item\n\n  [ ] not a task: a second paragraph\n\n  [also not]\n- [ ]\n- [x]\n  [ ] lazy\n- last",
+    "- a\n- b\n\n\n- c after two blanks\n-\n- an empty one above\n\n-\n\n  after an empty one\n- d\n\n\n  two blanks inside d\n- e",
+    "- a\n  - b\n    - c\n      - d\n\n        para d\n\n      para c\n\n    para b\n\n  para a\n\n- e\n  - f\n\n- g",
+    "-   four\n\n    para\n\n-    five\n\n     para\n\n  -  two before\n\n     para\n\n10.  ten\n\n     para\n\n123456789. big\n\n           para\n\n   -    seven wide\n\n        para",
+    "-\ttab\n\n\tpara\n\n- a\n\n\t\tcode?\n\n>\tquote tab\n>\n>\tmore\n\n1.\tx\n\n\ty",
+    "- a\r\n- b\r\n\r\n  para\r\n\r\n> q\r\n>\r\n> r\r\n\r\n- c\r- d\r\r  e\r",
+    "- Here is how:\n  \n  - Each **x** is `y`.\n  - Only y\n  - While z\n  \n  ```ts\n  export function f(): boolean {\n    return true;\n  }\n  ```\n  \n  That's it.Here again:\n  \n  - Each\n  - Only\n  \n  ```ts\n  more\n  ```\n  \n  Done.",
+    "> Here is how:\n> \n> - Each **x** is `y`.\n> - Only y\n> - While z\n> \n> ```ts\n> export function f(): boolean {\n>   return true;\n> }\n> ```\n> \n> That's it.Here again:\n> \n> - Each\n> \n> ```ts\n> more\n> ```\n> \n> Done.",
+    "-\n  starts on the next line\n\n  para\n-\n\n  not in the item\n-\n- \n  x",
+    "- para\n  ```\n  code\n  ```\n  after\n- b\n  ~~~\n  open\n\n  still code",
+    "- > - a\n  > - b\n  >\n  >   para\n  > - c\n- d\n\n  > e\n  >\n  > f\n  > - g\n  >\n  > h",
+    "para\n- a list interrupts\n- two\n\npara\n2. no: a 2 can't interrupt\n1. but a 1 can\n2. and then 2\n\n-\n\nempty item",
+    "- a\n  ===\n- b\n\n  c | d\n  --|--\n  1 | 2\n- e\n  ---\n- f\n\n  g\n  ---",
+    "- $$\n  x\n  $$\n\n  para $y$ and $$z$$\n- `code`\n\n> $$\n> z\n> $$\n>\n> after",
+    "- a\n\n  ***\n\n  b\n- ---\n- c\n\n  # heading\n\n      indented code\n\n  d",
+    "> ```\n> code\nnot lazy\n> new quote\n>\n> ~~~\n> open fence\n>\n> still",
+    "1. one\n\n   ```\n   code\n   ```\n2. two\n\n   - a\n   - b\n\n   after\n3. three\n\n   > q\n\n   after q",
+    "* a\n\n    * b\n\n        * c\n\n            indented code in c?\n\n    back in b?",
+    "> > > deep\n> > >\n> > > deeper para\n> >\n> > mid\n>\n> top\n\n> - a\n>\n>   - b\n>\n>     c\n>\n>   d",
+    "- a\n\n      code in a\n\n  b\n\n       more code?\n\n- \tc\n\n  d",
+    "+ x\n+ y\n\n  + nested\n  + nested\n\n    para\n\n  back\n+ z\n\n- other list",
+    // A paragraph's next line is one that would interrupt it, in an item
+    // too: these quotes hold a paragraph (alone, a list).
+    "- a\n\n  p\n  > 2. x\n  > 3. y\n\n  q\n  > -\n  > z\n",
+    // Indented code in a quote that opened on a line before (on its own
+    // line, two code blocks).
+    "> > p\n> >\n> >     code\n> >     c\n>\n> - a\n>\n>   > b\n>   >\n>   >     code\n>   >     d",
+    // A list takes a line past a blank one, inside a quote or an item.
+    "> 1. a\n>\n> 2. b\n>\n> 3\n\n- x\n\n  1. a\n\n  2. b\n\n  3",
+    // A blank line before an item whose line hasn't ended: the list may
+    // end there (a rule, a paragraph), and the blank line then makes it no
+    // looser.
+    "- a\n- b\n\n- - -\n\n* c\n* d\n\n*x\n\n> - e\n> - f\n>\n> - - -",
+    // Unless the items before make it loose anyway (a blank line after a
+    // paragraph, or inside an item), or may not (after a bare marker, an
+    // empty quote).
+    "- a\n\n  a2\n- b\n\n- - -\n\n* c\n\n* d\n\n*x\n\n+\n\n+ e\n\n+x\n\n1. >\n\n2. f\n\n3.x",
+];
+
+/// The containers [`containers`] puts lines in: how its first line starts,
+/// how a line inside it does, and its blank line. Lists of every marker,
+/// delimiter and content indent (the widest a bullet's opening line gives,
+/// and past it), quotes, both nested either way, tabs, and no container.
+const CONTEXTS: &[(&str, &str, &str)] = &[
+    ("- ", "  ", ""),
+    ("* ", "  ", "  "),
+    ("+ ", "  ", ""),
+    ("1. ", "   ", ""),
+    ("2) ", "   ", "   "),
+    ("10. ", "    ", ""),
+    ("-   ", "    ", ""),
+    ("   -  ", "      ", ""),
+    ("-     ", "  ", ""),
+    ("> ", "> ", ">"),
+    ("> ", "> ", "> "),
+    ("> > ", "> > ", "> >"),
+    ("> - ", ">   ", ">"),
+    ("> 1. ", ">    ", ">"),
+    ("- > ", "  > ", "  >"),
+    ("- - ", "    ", ""),
+    ("1. - ", "     ", ""),
+    ("  - ", "    ", ""),
+    ("-\t", "\t", ""),
+    ("-", "  ", ""),
+    ("", "", ""),
+];
+const BODIES: &[&str] = &[
+    "text",
+    "text",
+    "more text",
+    "[ ] task",
+    "[x] done",
+    "[link",
+    "```",
+    "~~~",
+    "$$",
+    "# h",
+    "---",
+    "***",
+    "===",
+    "| a |",
+    "|---|",
+    "    code",
+    "- nested",
+    "1. nested",
+    "2. nested",
+    "*emph",
+    "`code`",
+    "<div>",
+    "a $b$ c",
+    "> q",
+    "",
+    " ",
+];
+
+/// `count` texts from `rng` (U22f2b): runs of lines in one of
+/// [`CONTEXTS`] (its first line, then lines inside it, blank lines, lazy
+/// lines without its marks, and its first line again: a sibling item),
+/// each line one of [`BODIES`], the runs one line or a blank one apart, the
+/// line endings mixed.
+fn containers(rng: &mut Rng, count: usize) -> Vec<String> {
+    (0..count)
+        .map(|_| {
+            let mut text = String::new();
+            for run in 0..1 + rng.below(4) {
+                if run > 0 {
+                    text.push_str(if rng.below(3) == 0 { "\n" } else { "\n\n" });
+                }
+                let (first, inside, blank) = CONTEXTS[rng.below(CONTEXTS.len())];
+                for line in 0..1 + rng.below(9) {
+                    if line > 0 {
+                        text.push_str(match rng.below(20) {
+                            0 => "\r\n",
+                            1 => "\r",
+                            _ => "\n",
+                        });
+                    }
+                    let body = BODIES[rng.below(BODIES.len())];
+                    match (line, rng.below(8)) {
+                        (0, _) | (_, 0) => text.push_str(first),
+                        (_, 1 | 2) => {
+                            text.push_str(blank);
+                            continue;
+                        }
+                        (_, 3) => {}
+                        _ => text.push_str(inside),
+                    }
+                    text.push_str(body);
+                }
+            }
+            text
+        })
+        .collect()
+}
+
+/// U22f2b: lists and quotes streamed at random cuts are whole builds at
+/// every delta, their open part split inside them: [`CONTAINERS`], and
+/// [`containers`]' random texts. `A11Y_CONTAINER_TEXTS=n` streams `n` of
+/// them (default 400) and `A11Y_CONTAINER_SEED` draws others.
+#[test]
+fn lists_and_quotes_streamed_at_random_cuts_are_whole_builds_at_every_delta() {
+    let env = |name: &str, default: u64| {
+        std::env::var(name)
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(default)
+    };
+    let mut rng = Rng(env("A11Y_CONTAINER_SEED", 0x022f_2b5e_ed00_0001));
+    for text in CONTAINERS {
+        for math in [true, false] {
+            for most in [1, 3, 9] {
+                let stats = stream_at_random_cuts(text, math, &mut rng, most);
+                // Built as it first shows, then only extended.
+                assert_eq!(stats.built, 1, "{text:?}: {stats:?}");
+            }
+        }
+        stream_into_cache(text, true, 1, 0);
+    }
+    let count = env("A11Y_CONTAINER_TEXTS", 400) as usize;
+    let (mut skipped, mut inside, mut deep) = (0, 0, 0);
+    for text in containers(&mut rng, count) {
+        if some_prefix_panics(&text) {
+            skipped += 1;
+            continue;
+        }
+        let math = rng.below(2) == 0;
+        let most = 1 + rng.below(6);
+        stream_at_random_cuts(&text, math, &mut rng, most);
+        // How deep its open part ever starts, a line at a time.
+        let depth = text
+            .match_indices('\n')
+            .map(|(i, _)| split(&text[..=i], math).path.depth())
+            .max()
+            .unwrap_or(0);
+        inside += usize::from(depth > 0);
+        deep += usize::from(depth > 2);
+    }
+    assert!(skipped * 20 < count, "{skipped} texts panic the parser");
+    // The texts do split inside lists and quotes, some of them deep.
+    assert!(
+        inside * 3 > count && deep * 20 > count,
+        "{inside} of {count} split inside, {deep} deeper than two"
+    );
+}
+
+/// U22f2b: when the open part's last block is a list or a quote, it starts
+/// inside it: on its last item's line once that line has ended, after a
+/// blank line inside an item or a quote (on its next child's line), deeper
+/// still in nested ones; and not where that wouldn't parse alone.
+#[test]
+fn a_list_or_a_quote_is_split_inside() {
+    let check = |text: &str, closed: usize, open: usize, depth: usize| {
+        let s = split(text, true);
+        assert_eq!(s.nodes, blocks(text, true), "{text:?}");
+        assert_eq!(
+            (s.closed, s.open, s.path.depth(), s.whole),
+            (closed, open, depth, false),
+            "{text:?}"
+        );
+    };
+    // A list's last item, once its line has ended; until then the last
+    // two (a delta that ends a line starts the next item), but the list
+    // when a blank line comes before the last (it may end there, and then
+    // the blank line makes it no looser); for one item, the list.
+    check("# A\n\n- x\n- y\n- z\n", 1, 13, 1);
+    check("# A\n\n- x\n- y\n- z", 1, 9, 1);
+    check("- x\n\n- y\n- z", 0, 5, 1);
+    check("- x\n- y\n\n- z", 0, 0, 0);
+    // Unless the closed items make the list loose anyway: a blank line
+    // after a paragraph between two of them, or one inside one.
+    check("- x\n\n- y\n\n- z", 0, 5, 1);
+    check("- x\n\n  more\n- y\n\n- z", 0, 12, 1);
+    // Only after a paragraph: after a bare marker the list (left to the
+    // parse); an empty quote's item takes the blank line, and is loose.
+    check("+\n\n+ y\n\n+ z", 0, 0, 0);
+    check("1. >\n\n2. y\n\n3. z", 0, 6, 1);
+    // A delta that ends an item's line, adds a blank one and starts an item,
+    // past items already closed: the list may still end there (a rule), so
+    // the blank line doesn't close the open part's first item yet.
+    let mut cache = A11yCache::default();
+    for text in [
+        "- a\n- b\n- c",
+        "- a\n- b\n- c\n\n- -",
+        "- a\n- b\n- c\n\n- - -",
+    ] {
+        let plan = cache.get("t:m:0", &Arc::from(text), Shown::Markdown { math: true });
+        assert_eq!(*plan, encode(&blocks(text, true)), "{text:?}");
+    }
+    assert_eq!(cache.stats().built, 1);
+    check("- x\n- y", 0, 0, 0);
+    // A number's item: its own number in the list's run.
+    check("3. x\n4. y\n", 0, 5, 1);
+    // Inside the last item, after a blank line: the list frame, the item's.
+    check("- x\n- y\n\n  more\n", 0, 9, 2);
+    // Its first child is a paragraph, then a list: inside that list too.
+    check("- x\n\n  - a\n  - b\n", 0, 11, 3);
+    // A quote's child after a blank quote line, and a quote in a quote.
+    check("> a\n>\n> b", 0, 6, 1);
+    check("> a\n>\n> > b\n> >\n> > c", 0, 16, 2);
+    // A list in a quote.
+    check("> - a\n> - b\n", 0, 6, 2);
+    // No blank line between an item's children: the item's own line.
+    check("- x\n- y\n  ```\n  code", 0, 4, 1);
+    // A paragraph starting with `[` would be the opened item's check box.
+    check("- x\n- y\n\n  [ ] z", 0, 4, 1);
+    // A tab before an item's content: no opening line for it.
+    check("-\tx\n\n\ty", 0, 0, 0);
+    // Five spaces or more after the marker: the content indent is the
+    // marker's and one (here indented code, then a paragraph).
+    check("-      a\n\n  b\n\n  c", 0, 15, 2);
+    // A content indent wider than an opening line can give: a bullet's
+    // past 5 (three spaces, the marker, four), a number's past 14.
+    check("   -    x\n\n        y", 0, 0, 0);
+    check("   123456789.  x\n\n               y", 0, 0, 0);
+    check("   123456789. x\n\n              y", 0, 17, 2);
+    // A list after a paragraph with no blank line is open with it.
+    check("p\n- a\n- b\n", 0, 0, 0);
+    // A definition: parsed whole.
+    let s = split("[d]: /u\n\n- a\n- b\n", true);
+    assert!(s.whole);
+}
+
+/// U22f2b: the work a delta costs inside one long list or quote is bounded
+/// by the block it lands in, not the list: a 24 KB reply streamed a word at
+/// a time as a list of many items (tight, then loose, then ordered; and
+/// with each line's end in the delta that starts the next item), as one
+/// item holding it all, as one quote, and as a list in a quote, is built
+/// once and then only extended, and no delta parses more than about one
+/// block and its opening lines, where before U22f2b a delta in it parsed
+/// all of it (the bench's `BENCH_ONE_BLOCK=list` and `=quote`).
+#[test]
+fn a_long_list_or_quote_parses_only_its_open_block_on_each_delta() {
+    let section = |n: usize| {
+        format!(
+            "Part {n} says *why*, with a [link](https://example.com/{n}).\n\n\
+             - first point\n- second point, with `code`\n\n\
+             ```rust\nfn part_{n}() -> usize {{\n    {n}\n}}\n```\n\n"
+        )
+    };
+    let reply: String = (0..150).map(section).collect();
+    let indented = |first: &str, rest: &str| {
+        let body = reply.trim_end().replace('\n', &format!("\n{rest}"));
+        format!("{first}{body}")
+    };
+    let item = |n: usize, marker: &str, gap: &str| {
+        format!(
+            "{marker} Item {n} says *why*, with a [link](https://example.com/{n}) and `code`.\n{gap}"
+        )
+    };
+    let tight: String = (0..300).map(|n| item(n, "-", "")).collect();
+    let loose: String = (0..300).map(|n| item(n, "*", "\n")).collect();
+    let ordered: String = (1..300).map(|n| item(n, &format!("{n}."), "")).collect();
+    let quoted_list: String = (0..300)
+        .map(|n| format!("> {}", item(n, "+", "")))
+        .collect();
+    // A delta that ends a line also starts the next one (the bench's
+    // `=items`): the last item's line never ends at a delta.
+    let merged = |words: Vec<String>| {
+        let mut out: Vec<String> = Vec::new();
+        for w in words {
+            match out.last_mut() {
+                Some(last) if last.ends_with('\n') => last.push_str(&w),
+                _ => out.push(w),
+            }
+        }
+        out
+    };
+    let shapes = [
+        ("tight items", tight.clone(), false),
+        ("loose items", loose.clone(), false),
+        ("ordered items", ordered, false),
+        ("one item", indented("- ", "  "), false),
+        ("one quote", indented("> ", "> "), false),
+        ("a list in a quote", quoted_list, false),
+        (
+            "tight items, a line's end with the next's start",
+            tight,
+            true,
+        ),
+        (
+            "loose items, a line's end with the next's start",
+            loose,
+            true,
+        ),
+    ];
+    for (name, text, merge) in shapes {
+        let mut cache = A11yCache::default();
+        let (mut so_far, mut parsed, mut most, mut whole) = (String::new(), 0, 0, 0);
+        let words = script::word_chunks(&text);
+        let words = if merge { merged(words) } else { words };
+        for (n, word) in words.iter().enumerate() {
+            so_far.push_str(word);
+            let shown: Arc<str> = Arc::from(so_far.as_str());
+            let plan = cache.get("t:m:0", &shown, Shown::Markdown { math: true });
+            let now = cache.stats().parsed;
+            most = most.max(now - parsed);
+            parsed = now;
+            whole += so_far.len();
+            if n % 97 == 0 {
+                assert_eq!(*plan, encode(&blocks(&so_far, true)), "{name}: {so_far:?}");
+            }
+        }
+        let stats = cache.stats();
+        assert!(so_far.len() > 20_000, "{name}: {}", so_far.len());
+        assert_eq!(
+            (stats.built, stats.extended),
+            (1, words.len() - 1),
+            "{name}"
+        );
+        assert!(most < 200, "{name}: a delta parsed {most} bytes");
+        assert!(
+            stats.parsed * 50 < whole,
+            "{name}: {} bytes parsed in all, {whole} for a whole build per delta",
+            stats.parsed
+        );
+        assert_eq!(
+            *cache.plan("t:m:0").expect("the plan"),
+            encode(&blocks(&so_far, true)),
+            "{name}"
+        );
+    }
+}
+
+/// U22f2c: the cache's `parsed` counts what markdown-rs was handed: a delta
+/// in a long open fence costs its opening line (U22f2a), not the fence so
+/// far; one in an item's paragraph, the paragraph after the line that opens
+/// the item (U22f2b).
+#[test]
+fn the_cache_counts_the_bytes_markdown_rs_parsed() {
+    let math = Shown::Markdown { math: true };
+    let mut cache = A11yCache::default();
+    let mut text = String::from("Intro.\n\n````rust\n");
+    cache.get("t:m:0", &Arc::from(text.as_str()), math);
+    assert_eq!(cache.stats().parsed, text.len());
+    for n in 0..40 {
+        text.push_str(&format!("let x{n} = {n};\n"));
+        let before = cache.stats().parsed;
+        let plan = cache.get("t:m:0", &Arc::from(text.as_str()), math);
+        assert_eq!(cache.stats().parsed - before, "````rust".len(), "{n}");
+        assert_eq!(*plan, encode(&blocks(&text, true)), "{n}");
+    }
+    let mut cache = A11yCache::default();
+    let mut text = String::from("- a\n\n  b");
+    cache.get("t:m:0", &Arc::from(text.as_str()), math);
+    for word in [" c", " d", " e"] {
+        text.push_str(word);
+        let before = cache.stats().parsed;
+        cache.get("t:m:0", &Arc::from(text.as_str()), math);
+        // `-\n`, then `  b c…`.
+        assert_eq!(
+            cache.stats().parsed - before,
+            2 + text.len() - "- a\n\n".len(),
+            "{text:?}"
+        );
+    }
+    assert_eq!(cache.stats().built, 1);
+}
+
+/// U22f2b: markdown-rs's table construct leaves scratch state set after a
+/// head row that ends in `|` when the next line is lazy or opens a
+/// container, and the next head row that starts with `|` is then no table
+/// (alone, it is one). A text split past such a line is parsed whole once
+/// its open part has a `|`, at the top level too (where U22f2 split it
+/// wrongly), and split as before while it has none, or when no such line
+/// came (tables after lists and quotes, tables in items).
+#[test]
+fn a_table_after_a_stale_table_state_is_a_whole_builds() {
+    let tables = |nodes: &[A11yNode]| dump(nodes).matches("table ").count();
+    let stale: &[(&str, usize)] = &[
+        // A lazy line in a quote, a blank line: a paragraph, alone a table.
+        ("> x\n| a |\n\n| a |\n|-", 0),
+        // A quote's last line, a heading between.
+        ("> x |\n\n# h\n\n| b |\n|-|\n| 1 |\n", 0),
+        // A line before a quote that opens on the next one.
+        ("a |\n> # q\n\n| b |\n|-", 0),
+        // Inside an item: a quote's last line, a rule between.
+        ("1. a\n\n   > b |\n\n   ---\n\n   | c |\n   |-", 0),
+        // Deep in a list (the random texts' first find).
+        (
+            "- > 1. nested\n\n- > a $b$ c\n  > [link\n  > [ ] task\n| a |\n- > $$\n  >\n  > \
+             *emph\n  >\n  >\n\n- > ~~~\n- > | a |\n  > |---|\n[ ] task",
+            0,
+        ),
+        // A table between resets it: the second one is a table.
+        ("> x |\n\n| a |\n|-|\n\n| b |\n|-|\n", 1),
+    ];
+    for &(text, n) in stale {
+        assert_eq!(tables(&blocks(text, true)), n, "{text:?}");
+        for math in [true, false] {
+            for (step, from) in [(1, 0), (2, 1), (5, 0), (9, 3)] {
+                stream_into_cache(text, math, step, from);
+            }
+        }
+    }
+    for text in [
+        // No `|` after the line: split as before.
+        "> x |\n\n# h\n\n- a\n- b\n\nSome text.\n\n- c\n",
+        // No such line.
+        "| a |\n|-|\n| 1 |\n\n- x\n- y\n\n> q\n\n| b |\n|-|\n| 2 |\n",
+        "- x\n\n  | a |\n  |-|\n  | 1 |\n\n- y\n\n  | b |\n  |-|\n",
+    ] {
+        let stats = stream_into_cache(text, true, 1, 0);
+        assert_eq!(stats.built, 1, "{text:?}: {stats:?}");
+    }
 }

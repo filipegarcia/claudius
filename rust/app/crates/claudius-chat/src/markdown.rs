@@ -650,12 +650,15 @@ struct A11yEntry {
 }
 
 /// Where a markdown block's open part starts ([`markdown_a11y::Split`]):
-/// when the block grows, its text from `at` on is parsed again and the
-/// plan keeps its first `closed` top-level nodes (U22f2).
-#[derive(Clone, Copy, Debug)]
+/// when the block grows, its text from `at` on is parsed again (after
+/// `path`'s opening lines, U22f2b) and the plan keeps its first `closed`
+/// top-level nodes (U22f2).
+#[derive(Clone, Debug)]
 struct Open {
     at: usize,
     closed: usize,
+    /// The lists and quotes it starts inside of (U22f2b).
+    path: markdown_a11y::Path,
 }
 
 /// What the accessibility cache did, for the tests and the bench.
@@ -671,7 +674,9 @@ pub struct A11yStats {
     /// only its open part (U22f2).
     pub extended: usize,
     /// Bytes of markdown parsed, whole texts and open parts (U22f2: what a
-    /// delta costs).
+    /// delta costs): what markdown-rs was handed ([`markdown_a11y::Split`]'s
+    /// `parsed`, U22f2c), an open fence's opening line only and an open
+    /// part with its opening lines.
     pub parsed: usize,
 }
 
@@ -775,15 +780,8 @@ impl A11yCache {
                         return e.plan.clone();
                     }
                     Update::Append(_) => {
-                        if let (Shown::Markdown { math }, Some(open)) = (shown, e.open)
-                            && Self::extend(
-                                e,
-                                open,
-                                text,
-                                math,
-                                self.links.as_ref(),
-                                &mut self.parsed,
-                            )
+                        if let Shown::Markdown { math } = shown
+                            && Self::extend(e, text, math, self.links.as_ref(), &mut self.parsed)
                         {
                             self.extended += 1;
                             return e.plan.clone();
@@ -795,11 +793,12 @@ impl A11yCache {
         }
         let (nodes, open) = match shown {
             Shown::Markdown { math } => {
-                self.parsed += text.len();
                 let split = markdown_a11y::split_linked(text, math, self.links.as_ref());
+                self.parsed += split.parsed;
                 let open = (!split.whole).then_some(Open {
                     at: split.open,
                     closed: split.closed,
+                    path: split.path,
                 });
                 (split.nodes, open)
             }
@@ -826,24 +825,29 @@ impl A11yCache {
     }
 
     /// Brings `e`'s plan up to `text`, `e.text` grown, by parsing again its
-    /// open part from `open.at` (U22f2): the plan drops the open part's
-    /// nodes and takes the new ones, its closed blocks' are left as they
-    /// are. `false` when the grown text has to be parsed whole (the open
-    /// part now holds a definition). `links`: the inline-code links' base
-    /// (U21p11). `parsed` counts the bytes parsed.
+    /// open part from `open.at` (U22f2), inside the lists and quotes it
+    /// starts in (U22f2b): the plan drops the open part's nodes and takes
+    /// the new ones, its closed blocks' are left as they are. `false` when
+    /// it has no open part, or the grown text has to be parsed whole (the
+    /// open part now holds a definition, or a `|` after a line that may
+    /// leave markdown-rs's table state stale, [`markdown_a11y::Path`]).
+    /// `links`: the inline-code links' base (U21p11). `parsed` counts the
+    /// bytes parsed (U22f2c).
     fn extend(
         e: &mut A11yEntry,
-        open: Open,
         text: &Arc<str>,
         math: bool,
         links: Option<&InlineLinkBase>,
         parsed: &mut usize,
     ) -> bool {
+        let Some(open) = e.open.take() else {
+            return false;
+        };
         let Some(tail) = text.get(open.at..) else {
             return false;
         };
-        *parsed += tail.len();
-        let split = markdown_a11y::split_linked(tail, math, links);
+        let split = markdown_a11y::split_open(tail, open.path, math, links);
+        *parsed += split.parsed;
         if split.whole {
             return false;
         }
@@ -855,6 +859,7 @@ impl A11yCache {
         e.open = Some(Open {
             at: open.at + split.open,
             closed: open.closed + split.closed,
+            path: split.path,
         });
         e.text = text.clone();
         true

@@ -11,10 +11,12 @@
 //! never closes, so the open block is the whole reply: since U22f2a a
 //! text that is one open fence is split without parsing past its opening
 //! line. `BENCH_ONE_BLOCK=list` / `=quote` stream it as one list item (its
-//! lines indented under `- `) / one quote (`> ` before each line): one
-//! open block the parser still reads whole on each delta. The stats'
-//! `parsed` counts the bytes the cache hands to the split, the fence's
-//! included.
+//! lines indented under `- `) / one quote (`> ` before each line), and
+//! `=items` as a list of many items (`- ` before each line): one open block
+//! the parser read whole on each delta until U22f2b split the open part
+//! inside lists and quotes. The stats' `parsed` counts the bytes
+//! markdown-rs was handed (U22f2c): an open fence's opening line, an open
+//! part with the lines that open its containers.
 
 use std::sync::Arc;
 
@@ -79,6 +81,7 @@ fn main() {
     let (start, line_break) = match std::env::var("BENCH_ONE_BLOCK").ok().as_deref() {
         None => ("", "\n"),
         Some("list") => ("- ", "\n  "),
+        Some("items") => ("- ", "\n- "),
         Some("quote") => ("> ", "\n> "),
         Some(_) => ("~~~~\n", "\n"),
     };
