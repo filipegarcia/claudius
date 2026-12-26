@@ -716,7 +716,11 @@ fn a_failed_reset_changes_nothing() {
     assert_eq!(draft(&view, cx), before);
     assert!(drawn(cx, "splash-reset"));
     assert!(!button(cx, "Reset to defaults").disabled());
-    assert_eq!(focused(&view, cx).as_deref(), Some("reset"));
+    // Reset lost the focus when it went disabled (T07b2d4) and doesn't get
+    // it back: Shift-Tab goes on before it, to Cancel.
+    assert_eq!(focused(&view, cx).as_deref(), Some("anchor"));
+    back_tab(cx);
+    assert_eq!(focused(&view, cx).as_deref(), Some("cancel"));
 }
 
 #[test]
@@ -818,25 +822,38 @@ fn the_keyboard_walks_into_the_editor_and_back() {
     assert_eq!(focused(&view, cx).as_deref(), Some("edit"));
     press(cx, "enter");
     assert!(draft(&view, cx).is_some());
-    // The pencil went with the focus on it: the focus is where it was (no
-    // control has it), and Tab goes on from there, to Save (Chromium's
-    // sequential focus navigation starting point).
-    assert_eq!(focused(&view, cx).as_deref(), Some("anchor"));
-    assert!(drawn(cx, "splash-focus-anchor"));
-    tab(cx);
+    // React keeps the pencil's `<button>` for Save: the focus is on Save
+    // (Chromium, SplashScreen.tsx: `splash-focus.test.mjs`).
     assert_eq!(focused(&view, cx).as_deref(), Some("save"));
     assert!(!drawn(cx, "splash-focus-anchor"));
     tab(cx);
     assert_eq!(focused(&view, cx).as_deref(), Some("cancel"));
-    // Enter on Cancel closes it; Tab from there reaches the pencil again.
+    // Enter on Cancel closes it with the focus on it: the focus is where
+    // it was, after the pencil (Save's `<button>` is the pencil's now), so
+    // Shift-Tab reaches the pencil and Tab goes on past it.
     press(cx, "enter");
     assert!(draft(&view, cx).is_none());
     assert_eq!(focused(&view, cx).as_deref(), Some("anchor"));
-    tab(cx);
+    assert!(drawn(cx, "splash-focus-anchor"));
+    back_tab(cx);
     assert_eq!(focused(&view, cx).as_deref(), Some("edit"));
-    // Shift-Tab from the editor's start goes back into the grid: "Add
-    // suggestion", then the last row's trash button.
+    assert!(!drawn(cx, "splash-focus-anchor"));
+    // Again, then Tab from where Cancel was: past the pencil (nothing
+    // follows the splash in this window, so Tab wraps to the first chip,
+    // which is no splash control, and Shift-Tab back to the pencil).
     press(cx, "enter");
+    assert_eq!(focused(&view, cx).as_deref(), Some("save"));
+    tab(cx);
+    press(cx, "enter");
+    assert_eq!(focused(&view, cx).as_deref(), Some("anchor"));
+    tab(cx);
+    assert_eq!(focused(&view, cx), None);
+    back_tab(cx);
+    assert_eq!(focused(&view, cx).as_deref(), Some("edit"));
+    press(cx, "enter");
+    assert_eq!(focused(&view, cx).as_deref(), Some("save"));
+    // Shift-Tab from Save goes back into the grid: "Add suggestion", then
+    // the last row's trash button.
     back_tab(cx);
     assert_eq!(focused(&view, cx).as_deref(), Some("add"));
     back_tab(cx);
@@ -962,5 +979,205 @@ fn the_fixture_saves_and_resets_from_memory() {
     click(cx2, "splash-save");
     for chip in FALLBACK_EXAMPLES {
         assert_eq!(named(cx2, Role::Button, chip).len(), 1, "{chip}");
+    }
+}
+
+/// Save, Cancel and Reset as their `<button disabled>`: marked disabled,
+/// neither focusable nor clickable, no node VoiceOver can focus.
+fn assert_disabled(cx: &mut VisualTestContext, name: &str) {
+    let b = button(cx, name);
+    assert!(b.disabled(), "{name} is disabled");
+    assert!(!b.focusable() && !b.clickable(), "{name} is out of reach");
+}
+
+fn assert_enabled(cx: &mut VisualTestContext, name: &str) {
+    let b = button(cx, name);
+    assert!(!b.disabled(), "{name} is enabled");
+    assert!(b.focusable() && b.clickable(), "{name} is in reach");
+}
+
+/// Opens the editor over customized chips (so Reset shows) and walks the
+/// keyboard to `control` from the pencil.
+fn keyboard_to<'a>(
+    app: &'a mut TestAppContext,
+    control: &str,
+) -> (
+    Arc<Source>,
+    Entity<TranscriptView>,
+    &'a mut VisualTestContext,
+) {
+    let src = Source::with_get(CUSTOMIZED);
+    let (view, cx) = open(app, src.clone(), 900., 700.);
+    for _ in 0..5 {
+        tab(cx);
+    }
+    press(cx, "enter");
+    while focused(&view, cx).as_deref() != Some(control) {
+        tab(cx);
+    }
+    (src, view, cx)
+}
+
+#[test]
+fn the_buttons_a_save_disables_leave_the_tab_order() {
+    let mut app = app();
+    let (src, view, cx) = keyboard_to(&mut app, "save");
+    press(cx, "enter");
+    assert!(cx.update(|_, cx| view.read(cx).splash_saving()));
+    assert_eq!(src.sent().len(), 1);
+    // `<button disabled>` (T07b2d4): Chromium blurs the focused Save, and
+    // none of the three is focusable or reached by Tab until the save is
+    // back.
+    for name in ["Saving\u{2026}", "Cancel", "Reset to defaults"] {
+        assert_disabled(cx, name);
+    }
+    assert_eq!(focused(&view, cx).as_deref(), Some("anchor"));
+    // Enter and Space press nothing now.
+    press(cx, "enter");
+    press(cx, "space");
+    assert_eq!(src.sent().len(), 1);
+    // Shift-Tab goes on before Save; Tab from "Add suggestion" skips the
+    // three (and wraps to the name field: nothing follows the splash in
+    // this window), Shift-Tab from there comes back to "Add suggestion".
+    back_tab(cx);
+    assert_eq!(focused(&view, cx).as_deref(), Some("add"));
+    tab(cx);
+    assert_eq!(focused(&view, cx).as_deref(), Some("name"));
+    back_tab(cx);
+    assert_eq!(focused(&view, cx).as_deref(), Some("add"));
+    // It fails: the three are back in the Tab order.
+    src.answer(FetchOutcome::Response {
+        status: 500,
+        body: String::new(),
+    });
+    settle(cx);
+    for name in ["Save", "Cancel", "Reset to defaults"] {
+        assert_enabled(cx, name);
+    }
+    assert_eq!(focused(&view, cx).as_deref(), Some("add"));
+    tab(cx);
+    assert_eq!(focused(&view, cx).as_deref(), Some("save"));
+    tab(cx);
+    assert_eq!(focused(&view, cx).as_deref(), Some("cancel"));
+    tab(cx);
+    assert_eq!(focused(&view, cx).as_deref(), Some("reset"));
+}
+
+#[test]
+fn tab_goes_on_from_where_the_disabled_save_is() {
+    // Chromium over SplashScreen.tsx (`splash-focus.test.mjs`): the body
+    // keeps the focus, and Tab starts from Save, after it or before it,
+    // while it's disabled and once it's enabled again.
+    for (outcome, step, lands) in [
+        (None, "tab", Some("name")),
+        (None, "shift-tab", Some("add")),
+        (Some(500), "tab", Some("cancel")),
+        (Some(500), "shift-tab", Some("add")),
+    ] {
+        let mut app = app();
+        let (src, view, cx) = keyboard_to(&mut app, "save");
+        press(cx, "enter");
+        if let Some(status) = outcome {
+            src.answer(FetchOutcome::Response {
+                status,
+                body: String::new(),
+            });
+            settle(cx);
+            assert!(draft(&view, cx).is_some());
+        }
+        // The focus doesn't come back to an enabled Save either.
+        assert_eq!(focused(&view, cx).as_deref(), Some("anchor"), "{outcome:?}");
+        assert!(drawn(cx, "splash-focus-anchor"));
+        if step == "tab" {
+            tab(cx);
+        } else {
+            back_tab(cx);
+        }
+        assert_eq!(focused(&view, cx).as_deref(), lands, "{outcome:?} {step}");
+    }
+}
+
+#[test]
+fn a_save_that_lands_leaves_the_focus_after_the_pencil() {
+    // Save's `<button>` is the pencil's once the editor closes, and the
+    // starting point that was on it with it: Shift-Tab reaches the pencil,
+    // Tab goes on past it.
+    for step in ["tab", "shift-tab"] {
+        let mut app = app();
+        let (src, view, cx) = keyboard_to(&mut app, "save");
+        press(cx, "enter");
+        src.answer(ok(
+            r#"{"examples":["Mine"],"customized":true,"displayName":{"override":null,"fallback":"Ada"}}"#,
+        ));
+        settle(cx);
+        assert!(draft(&view, cx).is_none());
+        assert_eq!(focused(&view, cx).as_deref(), Some("anchor"));
+        if step == "tab" {
+            tab(cx);
+            // The first chip (Tab wraps: nothing follows the splash here).
+            assert_eq!(focused(&view, cx), None);
+        } else {
+            back_tab(cx);
+            assert_eq!(focused(&view, cx).as_deref(), Some("edit"));
+        }
+    }
+}
+
+#[test]
+fn tab_goes_on_from_where_the_disabled_reset_is_or_was() {
+    // Reset pressed from the keyboard: Chromium blurs it, Tab goes on after
+    // it (past the count) and Shift-Tab before it (to Cancel once that's
+    // enabled again), also once Reset went (neither customized nor named).
+    let gone = r#"{"examples":["One"],"customized":false,"displayName":{"override":null,"fallback":"Ada"}}"#;
+    // `None`: still on its way; `ok("")`: not JSON, so the reset failed.
+    for (outcome, stays, step, lands) in [
+        (None, true, "tab", "name"),
+        (None, true, "shift-tab", "add"),
+        (Some(ok("")), true, "tab", "name"),
+        (Some(ok("")), true, "shift-tab", "cancel"),
+        (Some(ok(gone)), false, "tab", "name"),
+        (Some(ok(gone)), false, "shift-tab", "cancel"),
+    ] {
+        let mut app = app();
+        let (src, view, cx) = keyboard_to(&mut app, "reset");
+        press(cx, "enter");
+        assert_eq!(src.sent()[0].method, "DELETE");
+        assert_disabled(cx, "Reset to defaults");
+        if let Some(o) = outcome {
+            src.answer(o);
+            settle(cx);
+        }
+        assert_eq!(drawn(cx, "splash-reset"), stays);
+        assert_eq!(focused(&view, cx).as_deref(), Some("anchor"));
+        if step == "tab" {
+            tab(cx);
+        } else {
+            back_tab(cx);
+        }
+        assert_eq!(focused(&view, cx).as_deref(), Some(lands), "{stays} {step}");
+    }
+}
+
+#[test]
+fn a_press_on_a_disabled_button_moves_the_focus_to_where_it_is() {
+    // Chromium: a mouse press on a disabled `<button>` takes the focus off
+    // the field that had it, and Tab starts from the button.
+    for (step, lands) in [("tab", "name"), ("shift-tab", "add")] {
+        let mut app = app();
+        let src = Source::with_get(CUSTOMIZED);
+        let (view, cx) = open(&mut app, src.clone(), 900., 700.);
+        click(cx, "splash-edit");
+        click(cx, "splash-save");
+        click(cx, "splash-input-1");
+        assert_eq!(focused(&view, cx).as_deref(), Some("input-1"));
+        click(cx, "splash-save");
+        assert_eq!(focused(&view, cx).as_deref(), Some("anchor"));
+        assert_eq!(src.sent().len(), 1);
+        if step == "tab" {
+            tab(cx);
+        } else {
+            back_tab(cx);
+        }
+        assert_eq!(focused(&view, cx).as_deref(), Some(lands), "{step}");
     }
 }

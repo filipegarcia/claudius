@@ -185,6 +185,12 @@ pub struct ShellState {
     /// The last guard ask's number: a late answer to an earlier one (its
     /// `AbortController` aborted) matches no ask out.
     asks: u64,
+    /// The list's entries, by identity (U21p6b12): bumped each time a read
+    /// brings a list that isn't the one held, as `useWorkspaces` swaps its
+    /// `items` for the answer's freshly parsed entries unless the answer is
+    /// byte-identical (useWorkspaces.ts:104-109). An optimistic edit keeps
+    /// them ([`Self::workspaces_edited`]).
+    workspaces_stamp: u64,
 }
 
 impl Default for ShellState {
@@ -211,6 +217,7 @@ impl Default for ShellState {
             live_chat: false,
             guard: None,
             asks: 0,
+            workspaces_stamp: 0,
         }
     }
 }
@@ -282,6 +289,18 @@ impl ShellState {
 
     pub fn workspaces(&self) -> &[Workspace] {
         &self.workspaces
+    }
+
+    /// The list's entries' identity (U21p6b12): a new stamp is a new
+    /// object for every entry, `activeId`'s included, so code keyed on the
+    /// active workspace's object runs again, the Files page's roots read
+    /// (files/page.tsx:110-131) among it, even when its id and root stay.
+    /// It moves when a read brings any change to any entry, another
+    /// workspace's or the order included; a byte-identical answer (a
+    /// refetch on focus, another window's select), a failed read and an
+    /// optimistic edit ([`Self::workspaces_edited`]) keep it.
+    pub fn workspaces_stamp(&self) -> u64 {
+        self.workspaces_stamp
     }
 
     /// The workspace the rails and shortcuts act on.
@@ -561,7 +580,13 @@ impl ShellState {
         Vec::new()
     }
 
+    /// `GET /api/workspaces` answered: the list, the store's hint, and the
+    /// guard's next step. A list that isn't the one held moves
+    /// [`Self::workspaces_stamp`] (useWorkspaces.ts:104-109).
     pub fn workspaces_loaded(&mut self, list: WorkspaceList) -> Vec<Effect> {
+        if list.workspaces != self.workspaces {
+            self.workspaces_stamp += 1;
+        }
         let was_withheld = self.is_checking_workspace();
         let prev_active = self.store_active.clone();
         self.workspaces = list.workspaces;
@@ -602,6 +627,21 @@ impl ShellState {
             }];
         }
         Vec::new()
+    }
+
+    /// An optimistic edit of the list, ahead of the write and the re-read
+    /// that follow it: [`Self::workspaces_loaded`] keeping
+    /// [`Self::workspaces_stamp`]. A rail reorder is
+    /// `useWorkspaces.reorder`'s, which lists the same entry objects in the
+    /// new order (useWorkspaces.ts:244-247), and a rail's new tile order is
+    /// `SideNav`'s own state until `update`'s re-read brings the entry back
+    /// with a new `updatedAt` (SideNav.tsx:398-399, workspaces-store.ts
+    /// `updateWorkspace`): neither makes a new `active`.
+    pub fn workspaces_edited(&mut self, list: WorkspaceList) -> Vec<Effect> {
+        let stamp = self.workspaces_stamp;
+        let effects = self.workspaces_loaded(list);
+        self.workspaces_stamp = stamp;
+        effects
     }
 
     /// `GET /api/workspaces/<id>` answered the guard's ask `ask` with
@@ -1239,6 +1279,44 @@ mod tests {
             ],
             active_id: active_id.map(str::to_owned),
         }
+    }
+
+    /// U21p6b12: the entries' identity moves on any change to the list
+    /// a read brings, as `useWorkspaces` keeps its `items` only for a
+    /// byte-identical answer (useWorkspaces.ts:104-109); an optimistic
+    /// reorder keeps it (`reorder` lists the same entries, :244-247).
+    #[test]
+    fn the_workspaces_stamp_moves_on_any_change_a_read_brings() {
+        let mut s = ShellState::new();
+        s.workspaces_loaded(list(Some(W1)));
+        let stamp = s.workspaces_stamp();
+
+        // ── the same list (another window's select), a failed read: kept
+        s.workspaces_loaded(list(Some(W2)));
+        s.workspaces_load_failed();
+        assert_eq!(s.workspaces_stamp(), stamp);
+
+        // ── another entry, a field the shell doesn't read, the order
+        let mut l = list(Some(W1));
+        l.workspaces[2].name = "Three".into();
+        s.workspaces_loaded(l.clone());
+        assert_eq!(s.workspaces_stamp(), stamp + 1);
+        l.workspaces[0].extra.insert(
+            "defaults".into(),
+            serde_json::json!({ "additionalDirectories": ["/tmp/shared"] }),
+        );
+        s.workspaces_loaded(l.clone());
+        assert_eq!(s.workspaces_stamp(), stamp + 2);
+        l.workspaces.swap(0, 1);
+        s.workspaces_loaded(l.clone());
+        assert_eq!(s.workspaces_stamp(), stamp + 3);
+
+        // ── an optimistic reorder, and the re-read that confirms it: kept
+        l.workspaces.swap(0, 1);
+        s.workspaces_edited(l.clone());
+        assert_eq!(s.workspaces()[0].id, W1);
+        s.workspaces_loaded(l);
+        assert_eq!(s.workspaces_stamp(), stamp + 3);
     }
 
     #[test]

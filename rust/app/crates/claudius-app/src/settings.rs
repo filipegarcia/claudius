@@ -311,8 +311,9 @@ pub struct SettingsScreen {
     /// sends nothing, a read or a Refresh leave it.
     notice: Option<String>,
     /// Each scope's file as the last good read reported it (`scopes[].path`,
-    /// useSettings.ts:8): what a failed save names (`fileFor`). A failed
-    /// read or a workspace switch keeps them until a read lands.
+    /// useSettings.ts:8): what a failed save names (`fileFor`), the scope
+    /// bar shows and the override notes name (U21p13b). A failed read or a
+    /// workspace switch keeps them until a read lands.
     paths: HashMap<Scope, String>,
     /// The palette the app is on, outlined in "Web app theme" (`None` when the
     /// app follows the system).
@@ -377,6 +378,9 @@ pub struct SettingsScreen {
     force_reseed: HashSet<Scope>,
     /// Reads in flight: the header's "loading…" (`useSettings().loading`).
     reads_in_flight: usize,
+    /// How many reads have landed: a failed save puts the file back as it
+    /// was only when none landed while it was in flight (U21p13a).
+    reads_landed: u64,
     /// The last read's failure, in the header until a read lands
     /// (`useSettings().error`).
     read_error: Option<String>,
@@ -452,6 +456,7 @@ impl SettingsScreen {
             raw_dirty: HashSet::new(),
             force_reseed: HashSet::new(),
             reads_in_flight: 0,
+            reads_landed: 0,
             read_error: None,
             saves_in_flight: 0,
             json_rows: HashMap::new(),
@@ -775,6 +780,7 @@ impl SettingsScreen {
             }
         };
         self.read_error = None;
+        self.reads_landed += 1;
         self.paths = scopes
             .iter()
             .filter_map(|s| s.path.clone().map(|path| (s.scope, path)))
@@ -849,12 +855,29 @@ impl SettingsScreen {
     /// from its baseline (U33): nothing at all when none do (that counts as
     /// saved, and leaves the strip as it is). The page shows it at once; a
     /// successful save clears the strip, makes `next` the baseline and reads
-    /// the scopes back (`useSettings`' refetch); a failed one says why,
-    /// keeps the edit as the draft and reads the scopes back.
+    /// the scopes back (`useSettings`' refetch); a failed one says why and
+    /// changes nothing else (U21p13a: `save` resolves `false` and `onSave`
+    /// leaves the page as it was, page.tsx:171): the file as read before the
+    /// save comes back (unless a read landed meanwhile), the edit stays the
+    /// draft (the Form's draft as edited, blank model-picker rows and all;
+    /// in Raw JSON the Form's draft and the typed text) and nothing is read.
     fn save(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
         if self.raw_error.as_ref().is_some_and(|(s, _)| *s == scope) {
             self.raw_error = None;
         }
+        // What a failed save puts back.
+        let kept_draft = if self.show_raw {
+            self.drafts.get(&scope).cloned()
+        } else {
+            Some(next.clone())
+        };
+        let kept_raw = self.raw_dirty.contains(&scope);
+        let kept_read = self
+            .loaded
+            .iter()
+            .find(|(s, _)| *s == scope)
+            .map(|(_, r)| r.clone());
+        let reads_landed = self.reads_landed;
         let next = if self.show_raw {
             next
         } else {
@@ -888,13 +911,24 @@ impl SettingsScreen {
                     // The page moved to another workspace meanwhile.
                     return;
                 }
-                match reply {
-                    Ok(()) => this.baselines.saved(scope, &next),
-                    Err(_) => {
-                        this.drafts.entry(scope).or_insert(next);
+                if reply.is_ok() {
+                    this.baselines.saved(scope, &next);
+                    this.reload(cx);
+                    return;
+                }
+                if this.reads_landed == reads_landed {
+                    match kept_read {
+                        Some(read) => this.apply(scope, read),
+                        None => this.loaded.retain(|(s, _)| *s != scope),
                     }
                 }
-                this.reload(cx);
+                // An edit made meanwhile is the newer draft.
+                if let Some(draft) = kept_draft {
+                    this.drafts.entry(scope).or_insert(draft);
+                }
+                if kept_raw && this.raw.contains_key(&scope) {
+                    this.raw_dirty.insert(scope);
+                }
             })
             .ok();
         })
@@ -999,15 +1033,21 @@ impl SettingsScreen {
     }
 
     /// CC 2.1.327 — precedence note when a higher-precedence scope also sets
-    /// `key` to a scalar.
+    /// `key` to a scalar, naming that scope's file as the read reported it
+    /// (`settingOverriddenBy(key, scope, settings.scopes)`, page.tsx:104;
+    /// U21p13b). A source that reports no path gets the route's default
+    /// (`default_scope_path`).
     pub(super) fn override_note_text(&self, scope: Scope, key: &str) -> Option<String> {
         let paths: Vec<(Scope, String, &Value)> = self
             .loaded
             .iter()
             .filter_map(|(s, r)| {
-                r.as_ref()
-                    .ok()
-                    .map(|v| (*s, override_note::default_scope_path(*s, &self.cwd), v))
+                let path = self
+                    .paths
+                    .get(s)
+                    .cloned()
+                    .unwrap_or_else(|| override_note::default_scope_path(*s, &self.cwd));
+                r.as_ref().ok().map(|v| (*s, path, v))
             })
             .collect();
         let scopes: Vec<override_note::ScopeSettings<'_>> = paths
@@ -3391,9 +3431,23 @@ impl SettingsScreen {
 }
 
 impl SettingsScreen {
-    /// The React page's scope tabs: User, Project, Local.
+    /// The scope bar's file path (page.tsx:377-379, U21p13b): the active
+    /// scope's file as the last good read reported it (`active?.path ??
+    /// "—"`), so a failed read or a workspace switch keeps the last one.
+    pub fn scope_path(&self) -> String {
+        self.paths
+            .get(&self.active)
+            .cloned()
+            .unwrap_or_else(|| "\u{2014}".to_owned())
+    }
+
+    /// The React page's scope bar (page.tsx:362-380): the tabs User,
+    /// Project and Local (`flex items-center gap-2`), then the active
+    /// scope's file (`ml-2 truncate font-mono text-[10px]
+    /// text-[var(--muted)]`).
     fn scope_tabs(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
-        let mut tabs = div().flex().gap(px(6.));
+        let path = SharedString::from(self.scope_path());
+        let mut tabs = div().flex().items_center().gap(px(8.));
         for (index, scope) in Scope::ALL.into_iter().enumerate() {
             let selected = self.active == scope;
             tabs = tabs.child(
@@ -3418,7 +3472,18 @@ impl SettingsScreen {
                     .a11y(),
             );
         }
-        tabs
+        tabs.child(
+            div()
+                .debug_selector(|| "settings-scope-path".into())
+                .ml(px(8.))
+                .min_w_0()
+                .truncate()
+                .font_family(claudius_gpui_theme::fonts::MONO)
+                .text_size(px(10.))
+                .text_color(c.muted)
+                .test_text(path.clone())
+                .child(path),
+        )
     }
 
     /// The React page's "Web app theme": one button per palette.

@@ -439,6 +439,83 @@ fn the_links_record_their_action() {
     assert_eq!(e.url, format!("vscode://file/{CARDS_ROOT}/src/main.rs:12"));
 }
 
+/// U21p11 (CC 2.1.335, `cc-parity-2.1.335-file-line-link`): a reply's
+/// inline code that reads as a file of the workspace is a link to the Files
+/// page at the line it names (`Markdown.tsx`'s `InlineCode`): drawn in the
+/// line as the code chip, titled "Open in Files at line N", and a click
+/// opens `/<ws>/files?path=…&line=N` in this window. A span that is no
+/// workspace file stays code, and so does every span with no workspace.
+#[test]
+fn an_inline_code_path_opens_the_files_page_at_its_line() {
+    let mut app = app();
+    let reply = format!(
+        "It's covered in `README.md:84` \u{2014} not `npm run build`, nor `/elsewhere/a.ts`, but `{CARDS_ROOT}/src/main.rs#L3`."
+    );
+    let src = source(
+        "one",
+        &script::turn("one", DEMO_START_MS, "Where is the dev setup?", &reply),
+    );
+    let (view, cx) = open(&mut app, &src, "one", 800.);
+    let link = "inline-code-link:README.md:84";
+    assert!(!drawn(cx, link), "no workspace: plain code");
+    update(&view, cx, |v, cx| {
+        v.set_file_link(
+            Some(FileLink {
+                workspace_id: "ws1".into(),
+                cwd: CARDS_ROOT.into(),
+            }),
+            cx,
+        )
+    });
+    assert!(drawn(cx, link));
+    let abs: &'static str = format!("inline-code-link:{CARDS_ROOT}/src/main.rs#L3").leak();
+    assert!(drawn(cx, abs));
+    assert!(!drawn(cx, "inline-code-link:npm run build"));
+    assert!(!drawn(cx, "inline-code-link:/elsewhere/a.ts"));
+    // In the reply's first line, after "It's covered in ", one line tall.
+    let state = read(&view, cx, |v| {
+        v.transcript().rows.iter().find_map(|r| match r {
+            Row::Assistant(m) => v.markdown_state(&m.uuid, 0),
+            _ => None,
+        })
+    })
+    .expect("the reply's markdown");
+    let block = cx.update(|_, cx| state.read(cx).bounds());
+    let chip = cx.debug_bounds(link).unwrap();
+    assert!(
+        chip.origin.x > block.origin.x + px(60.),
+        "{chip:?} in {block:?}"
+    );
+    assert!(chip.origin.y >= block.origin.y && chip.origin.y < block.origin.y + px(10.));
+    assert!(
+        chip.size.height > px(10.) && chip.size.height < px(24.),
+        "{chip:?}"
+    );
+
+    // Its title shows on a hover.
+    let tooltip = "tooltip: Open in Files at line 84";
+    assert!(!drawn(cx, tooltip));
+    cx.simulate_mouse_move(chip.center(), None, Modifiers::none());
+    settle(cx);
+    cx.executor().advance_clock(Duration::from_millis(600));
+    settle(cx);
+    assert!(drawn(cx, tooltip));
+
+    click(cx, link);
+    click(cx, abs);
+    let actions = read(&view, cx, |v| v.actions().to_vec());
+    let [CardAction::OpenFiles(readme), CardAction::OpenFiles(main)] = actions.as_slice() else {
+        panic!("{actions:?}")
+    };
+    assert_eq!(readme.href, "/ws1/files?path=README.md&line=84");
+    assert_eq!(
+        (readme.workspace_id.as_str(), readme.rel_path.as_str()),
+        ("ws1", "README.md")
+    );
+    assert_eq!(main.href, "/ws1/files?path=src%2Fmain.rs&line=3");
+    assert_eq!(main.rel_path, "src/main.rs");
+}
+
 #[test]
 fn the_answer_pill_reopens_its_question() {
     let mut app = app();

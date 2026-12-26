@@ -289,6 +289,14 @@ impl TextViewState {
         self.parsed_content.document.source.clone()
     }
 
+    /// Claudius I45: whether the text shown is one markdown-rs panicked on
+    /// (as of the last parse that landed), so this view shows it as it is:
+    /// one paragraph, line breaks and spaces kept. After an append, only
+    /// what that append parsed again (the last block on) is shown so.
+    pub fn parse_failed(&self) -> bool {
+        self.parsed_content.unparsed
+    }
+
     /// Set whether the text is selectable, default false.
     pub fn selectable(mut self, selectable: bool) -> Self {
         self.selectable = selectable;
@@ -1280,6 +1288,9 @@ impl Render for TextViewState {
 pub(crate) struct ParsedContent {
     pub(crate) document: ParsedDocument,
     pub(crate) node_cx: node::NodeContext,
+    /// Claudius I45: the document ends with text markdown-rs panicked on,
+    /// shown as it is ([`TextViewState::parse_failed`]).
+    pub(crate) unparsed: bool,
 }
 
 struct UpdateFuture {
@@ -1431,10 +1442,20 @@ fn parse_content(
         source.push_str(&options.pending_text);
     }
 
-    let new_document = match format {
+    let parsed = match format {
         TextViewFormat::Markdown => format::markdown::parse(&source, &mut node_cx),
         TextViewFormat::Html => format::html::parse(&source, &mut node_cx),
-    }?;
+    };
+    // Claudius I45: a text markdown-rs panicked on shows as it is, and the
+    // parser's document keeps it, so an append after it parses on with it.
+    let unparsed = parsed
+        .as_ref()
+        .is_err_and(|err| err.as_ref() == format::markdown::PANICKED);
+    let new_document = if unparsed {
+        format::markdown::unparsed_document(&source, &node_cx)
+    } else {
+        parsed?
+    };
 
     if options.append {
         content.document.source =
@@ -1444,6 +1465,9 @@ fn parse_content(
     } else {
         content.document = new_document;
     }
+    // Claudius I45: an unparsed document is one block, so it is the last
+    // and the next append parses it again.
+    content.unparsed = unparsed;
 
     Ok(content)
 }

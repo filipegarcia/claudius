@@ -63,6 +63,7 @@ fn info(root: Option<&str>, path: Option<&str>) -> RouteInfo {
     RouteInfo {
         on_files: true,
         workspace: Some((WS.into(), ROOT.into())),
+        list: 0,
         root: root.map(str::to_owned),
         path: path.map(str::to_owned),
         line: None,
@@ -885,6 +886,312 @@ fn leaving_the_route_unmounts_and_coming_back_mounts_again() {
     assert_eq!(s.count(roots), 2);
 }
 
+/// U21p6b10: another client moves the workspace's root while its Files
+/// page shows. React keeps the page (files/page.tsx:63-131): `wsId` and
+/// the trees' keys stay and only `active` changes, so the roots are read
+/// again (:110-131) and nothing else is. The open file, its draft and its
+/// editor stay, and so do the trees, with the old root's rows, open
+/// folders and search results (FileTree.tsx:83-112, :132-177 read again
+/// only on a new `workspaceId`, `root` or query) until Save's `refreshKey`
+/// remounts them. The header shows the new root, and Save writes the draft
+/// to the same relative path, which the server resolves under the new root.
+#[test]
+fn a_new_root_keeps_the_page() {
+    let mut app = app();
+    let at = |root: &str| RouteInfo {
+        workspace: Some((WS.into(), root.into())),
+        ..info(None, Some("src/main.rs"))
+    };
+    let mut s = open_at(&mut app, demo(), at(ROOT));
+    assert_eq!(s.editor_text().as_deref(), Some(MAIN));
+    s.click("files-row-data/");
+    s.focus_editor();
+    s.keys("cmd-a");
+    s.typed("fn main() {}\n");
+    assert!(s.drawn("files-dirty"));
+    s.click("files-search");
+    s.typed("lib");
+    s.wait();
+    assert!(s.drawn("files-hit-src/lib.rs"));
+    let editor = |s: &mut Screen| {
+        s.cx.read(|cx| s.view.read(cx).editor().map(|e| e.entity_id()))
+    };
+    let before_editor = editor(&mut s);
+    let tree = s.page(|p| p.trees[0].id);
+    let before = s.requests().len();
+
+    s.view.update_in(s.cx, |v, window, cx| {
+        v.sync_route(at("/Users/me/moved"), window, cx)
+    });
+    s.wait();
+    assert_eq!(
+        s.requests()[before..],
+        [Request::Roots],
+        "nothing else read"
+    );
+    assert_eq!(
+        s.page(|p| p.workspace.clone()),
+        Some((WS.into(), "/Users/me/moved".into()))
+    );
+    assert_eq!(editor(&mut s), before_editor, "the same editor");
+    assert_eq!(s.editor_text().as_deref(), Some("fn main() {}\n"));
+    assert!(s.drawn("files-dirty"));
+    assert_eq!(
+        s.page(|p| (p.trees[0].id, p.query.clone())),
+        (tree, "lib".into())
+    );
+    assert!(s.drawn("files-hit-src/lib.rs"), "the old root's hits");
+
+    // ── the search cleared: the tree as it was, its folders open
+    s.view
+        .update_in(s.cx, |v, window, cx| v.type_search("", window, cx));
+    s.settle();
+    assert!(s.drawn("files-row-src/main.rs"));
+    assert!(s.drawn("files-row-data/metrics.parquet"));
+    assert_eq!(s.requests()[before..], [Request::Roots]);
+
+    // ── Save: the draft to the same path, then the trees remount
+    s.focus_editor();
+    s.keys("cmd-s");
+    assert_eq!(
+        s.requests()[before + 1],
+        Request::Save {
+            root: "primary".into(),
+            rel: "src/main.rs".into(),
+            text: "fn main() {}\n".into(),
+        }
+    );
+    assert_eq!(
+        s.data.text("primary", "src/main.rs").as_deref(),
+        Some("fn main() {}\n")
+    );
+    assert_ne!(s.page(|p| p.trees[0].id), tree);
+}
+
+/// U21p6b12: another client edits the workspace list while the Files
+/// page shows, the workspace's id and root unchanged (here its
+/// `defaults.additionalDirectories`, which the server's `/roots` then
+/// lists). `useWorkspaces` swaps its `items` for the answer's new entries
+/// (useWorkspaces.ts:104-109), so `active` is a new object and the roots
+/// effect runs again (files/page.tsx:110-131): the new extra root's group
+/// shows. The editor and its draft stay; a frame with the same stamp reads
+/// nothing, and a new stamp with a new root reads the roots once.
+#[test]
+fn a_list_change_shows_the_extra_roots_another_client_added() {
+    let mut app = app();
+    let at = |list: u64, root: &str| RouteInfo {
+        workspace: Some((WS.into(), root.into())),
+        list,
+        ..info(None, Some("src/main.rs"))
+    };
+    let mut s = open_at(&mut app, demo(), at(0, ROOT));
+    assert_eq!(s.editor_text().as_deref(), Some(MAIN));
+    s.focus_editor();
+    s.keys("cmd-a");
+    s.typed("fn main() {}\n");
+    assert!(s.drawn("files-dirty"));
+    let editor = |s: &mut Screen| {
+        s.cx.read(|cx| s.view.read(cx).editor().map(|e| e.entity_id()))
+    };
+    let before_editor = editor(&mut s);
+    let route = |s: &mut Screen, r: RouteInfo| {
+        s.view
+            .update_in(s.cx, |v, window, cx| v.sync_route(r, window, cx));
+        s.settle();
+    };
+    s.data.add_root("extra:0", "/Users/me/shared", "workspace");
+    let before = s.requests().len();
+
+    route(&mut s, at(1, ROOT));
+    assert_eq!(s.requests()[before], Request::Roots);
+    assert_eq!(s.count(|r| matches!(r, Request::Roots)), 2);
+    assert!(s.drawn("files-group-extra:0"), "the new extra root's group");
+    assert!(s.drawn("files-group-primary"));
+    assert_eq!(editor(&mut s), before_editor, "the same editor");
+    assert_eq!(s.editor_text().as_deref(), Some("fn main() {}\n"));
+    assert!(s.drawn("files-dirty"));
+
+    // ── the same stamp again: nothing is read
+    let before = s.requests().len();
+    route(&mut s, at(1, ROOT));
+    assert_eq!(s.requests().len(), before);
+
+    // ── a new stamp with a new root: one read
+    route(&mut s, at(2, "/Users/me/moved"));
+    assert_eq!(s.requests()[before..], [Request::Roots]);
+}
+
+/// The fixture with its `/roots` reads held, each until the test answers
+/// it, in any order.
+struct HeldRoots {
+    inner: FixtureFilesData,
+    held: Mutex<Vec<Option<RootsReply>>>,
+}
+
+type RootsReply = futures::channel::oneshot::Sender<
+    claudius_files::data::FilesResult<Vec<claudius_files::data::WorkspaceRoot>>,
+>;
+
+impl HeldRoots {
+    /// Answers the `i`th roots read with `roots` (a primary root at
+    /// `primary`, and an extra one at `extra`).
+    fn answer(&self, i: usize, primary: &str, extra: Option<&str>) {
+        use claudius_files::data::WorkspaceRoot;
+        let root = |id: &str, abs: &str, source: &str| WorkspaceRoot {
+            id: id.into(),
+            abs_path: abs.into(),
+            source: source.into(),
+        };
+        let mut roots = vec![root("primary", primary, "primary")];
+        roots.extend(extra.map(|e| root("extra:0", e, "workspace")));
+        let tx = self.held.lock().unwrap()[i].take().expect("held");
+        tx.send(Ok(roots)).ok();
+    }
+
+    fn reads(&self) -> usize {
+        self.held.lock().unwrap().len()
+    }
+}
+
+mod held_roots {
+    use claudius_files::FilesData;
+    use claudius_files::data::{
+        ContentSearch, FileContent, FilesFuture, Listing, SearchResult, WorkspaceRoot,
+    };
+    use claudius_files::rules::NewKind;
+    use futures::FutureExt as _;
+
+    use super::HeldRoots;
+
+    impl FilesData for HeldRoots {
+        fn roots(&self, _ws: &str) -> FilesFuture<Vec<WorkspaceRoot>> {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            self.held.lock().unwrap().push(Some(tx));
+            rx.map(|r| r.unwrap_or_else(|_| Err("dropped".into())))
+                .boxed()
+        }
+        fn list(&self, ws: &str, root: Option<&str>, path: &str) -> FilesFuture<Listing> {
+            self.inner.list(ws, root, path)
+        }
+        fn search(&self, ws: &str, root: Option<&str>, q: &str) -> FilesFuture<SearchResult> {
+            self.inner.search(ws, root, q)
+        }
+        fn read(&self, ws: &str, root: &str, rel: &str) -> FilesFuture<FileContent> {
+            self.inner.read(ws, root, rel)
+        }
+        fn save(&self, ws: &str, root: &str, rel: &str, text: &str) -> FilesFuture<()> {
+            self.inner.save(ws, root, rel, text)
+        }
+        fn delete(&self, ws: &str, root: &str, rel: &str) -> FilesFuture<()> {
+            self.inner.delete(ws, root, rel)
+        }
+        fn rename(&self, ws: &str, root: &str, rel: &str, next: &str) -> FilesFuture<()> {
+            self.inner.rename(ws, root, rel, next)
+        }
+        fn create(&self, ws: &str, root: &str, path: &str, kind: NewKind) -> FilesFuture<()> {
+            self.inner.create(ws, root, path, kind)
+        }
+        fn content_search(
+            &self,
+            ws: &str,
+            root: &str,
+            folder: &str,
+            q: &str,
+            case_sensitive: bool,
+        ) -> FilesFuture<ContentSearch> {
+            self.inner
+                .content_search(ws, root, folder, q, case_sensitive)
+        }
+        fn reveal(&self, ws: &str, root: Option<&str>, rel: &str) -> FilesFuture<()> {
+            self.inner.reveal(ws, root, rel)
+        }
+        fn image(&self, ws: &str, root: &str, rel: &str) -> FilesFuture<(Vec<u8>, String)> {
+            self.inner.image(ws, root, rel)
+        }
+    }
+}
+
+/// U21p6b13: a roots read the page superseded lands late and is dropped,
+/// as the TS's effect's `cancelled` drops it (files/page.tsx:113-131): a
+/// read from before leaving the page answered on another workspace's Files
+/// page (the unmount's cleanup cancelled it, :128-130), and the previous
+/// root's read answered after the new root's. Neither shows its extra root.
+#[test]
+fn a_superseded_roots_read_that_lands_late_is_dropped() {
+    let mut app = app();
+    let data = Arc::new(HeldRoots {
+        inner: demo(),
+        held: Mutex::new(Vec::new()),
+    });
+    let shared: Arc<dyn claudius_files::FilesData> = data.clone();
+    let (view, cx) = app.add_window_view(|window, cx| FilesScreen::new(shared, window, cx));
+    cx.simulate_resize(size(px(1280.), px(820.)));
+    let settle = |cx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+    };
+    let route = |cx: &mut VisualTestContext, r: RouteInfo| {
+        view.update_in(cx, |v, window, cx| v.sync_route(r, window, cx));
+        settle(cx);
+    };
+    let drawn = |cx: &mut VisualTestContext, s: &'static str| cx.debug_bounds(s).is_some();
+    let roots = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            view.read(cx)
+                .page()
+                .roots
+                .iter()
+                .flatten()
+                .map(|r| r.abs_path.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    let at = |ws: &str, root: &str| RouteInfo {
+        workspace: Some((ws.into(), root.into())),
+        ..info(None, None)
+    };
+
+    // ── the mount's read, out when the page is left, answered on another
+    // workspace's page
+    route(cx, at(WS, ROOT));
+    assert!(drawn(cx, "files-row-README.md"));
+    route(
+        cx,
+        RouteInfo {
+            on_files: false,
+            ..at(WS, ROOT)
+        },
+    );
+    route(cx, at("wks_other", "/Users/me/other"));
+    assert_eq!(data.reads(), 2);
+    data.answer(1, "/Users/me/other", None);
+    settle(cx);
+    data.answer(0, ROOT, Some("/Users/me/w1-only"));
+    settle(cx);
+    assert_eq!(
+        roots(cx),
+        ["/Users/me/other"],
+        "w1's read doesn't land on wks_other's page"
+    );
+    assert!(!drawn(cx, "files-group-extra:0"));
+
+    // ── the previous root's read, answered after the new root's
+    route(cx, at("wks_other", "/Users/me/moved"));
+    route(cx, at("wks_other", "/Users/me/again"));
+    assert_eq!(data.reads(), 4);
+    data.answer(3, "/Users/me/again", None);
+    settle(cx);
+    data.answer(2, "/Users/me/moved", Some("/Users/me/stale"));
+    settle(cx);
+    assert_eq!(roots(cx), ["/Users/me/again"], "the late read is dropped");
+    assert!(!drawn(cx, "files-group-extra:0"));
+}
+
 /// What the user sees at a point of the editor's empty lower half: the
 /// color of the topmost quad painted there (text is sprites, not quads),
 /// and how many opaque quads lie under it.
@@ -1063,7 +1370,8 @@ fn text_xs_places_use_a_16_px_line_height() {
 /// The aside opens at the top when the route comes back to the page, and
 /// on another workspace, as the browser mounts `files/page.tsx` afresh; a
 /// URL change on the page (`router.replace(…, { scroll: false })`) and a
-/// re-render keep it (U21p6e).
+/// re-render keep it (U21p6e), and so does a new root of the same
+/// workspace, which keeps the page (U21p6b10).
 #[test]
 fn coming_back_to_the_page_opens_the_aside_at_the_top() {
     let mut app = app();
@@ -1102,6 +1410,16 @@ fn coming_back_to_the_page_opens_the_aside_at_the_top() {
     );
     route(&mut s, info(None, None));
     assert_eq!(y(&mut s), 0.);
+    // The same workspace over a new root (another client moved it).
+    scroll(&mut s, 250.);
+    route(
+        &mut s,
+        RouteInfo {
+            workspace: Some((WS.into(), "/Users/me/moved".into())),
+            ..info(None, None)
+        },
+    );
+    assert_eq!(y(&mut s), -250.);
     // Another workspace's Files page.
     scroll(&mut s, 200.);
     assert_eq!(y(&mut s), -200.);

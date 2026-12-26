@@ -291,6 +291,26 @@ hard line the carets at that hard line's start and end;
 from either visual line, past its end, `break-words`, and triple-click drags
 across hard lines).
 
+I45: markdown-rs 1.0.0 (the latest release) panics on some short texts a
+reply writes: a list item that opens a code fence or `$$`, then a line of the
+other kind of list item (`` 1. ```\n- ``, a numbered step whose diff lines aren't
+indented: "mismatched (non-jsx): ListOrdered / ListUnordered"; upstream
+wooorm/markdown-rs#299, fix in the open PR #267), and on rarer ones
+("Cannot push to non-parent", "mismatched (non-jsx): document / Paragraph").
+`TextViewState` parses a small text on the UI thread and a large or streamed
+one on its background parser, so such a text took the app down. The patch
+(`src/text/format/markdown.rs`, `src/text/state.rs`, about +45 lines, each
+part marked `Claudius I45`) catches the panic in `format::markdown::parse`
+(a failed parse, the new `PANICKED` error; `reparse_as_prose` keeps such a
+literal) and makes `parse_content` show such a text as it is
+(`unparsed_document`: one paragraph spanning it, line breaks and spaces
+kept, so an append parses on with it and the background parser's document
+stays whole), flagged on `ParsedContent::unparsed`, which the new public
+`TextViewState::parse_failed` reads. `claudius-chat`'s transcript (and the
+Sessions page) put `MarkdownErrorBoundary`'s note under such a block;
+`crates/claudius-chat/tests/markdown_panic.rs` checks it (the state on the UI
+thread, past 4 KB, and streamed; the transcript; generated texts).
+
 ### Files
 
 - `gpui-base-0.10.0/`: the published crate's `src/`, `README.md`,
@@ -308,7 +328,10 @@ across hard lines).
 Drop the `[patch.crates-io]` entry and this directory once gpui-kit exposes a
 public way to set a run's triple-click unit (this builder, a public
 `with_paragraph` that can span runs, or a public selection range) and
-`SelectableTabText` uses it; `tab_text_selection.rs` must still pass. On a
+`SelectableTabText` uses it; `tab_text_selection.rs` must still pass. The
+I45 part can go once the markdown-rs the app resolves no longer panics on
+`markdown_panic.rs`'s texts (its first test then fails) or gpui-kit catches
+parser panics itself. On a
 gpui-kit bump without it, copy the new published crate here as above, apply
 the patch (fix the hunks by hand if they don't apply), regenerate the `.patch`
 with `diff -u` against the pristine crate, and rename both and the `[patch]`

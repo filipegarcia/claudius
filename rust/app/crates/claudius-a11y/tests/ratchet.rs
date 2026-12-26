@@ -39,7 +39,10 @@ const CEILING: &[(&str, usize)] = &[
     // 1: the window titlebar's drag-region double-click (`ui.rs`, not a control).
     ("claudius-app", 1),
     ("claudius-assets", 0),
-    ("claudius-chat", 3),
+    // 4 (U21p11, 2026-12-26): adds the inline code chip's pointer click
+    // (`view/inline_code_view.rs`); the block's a11y plan carries its link
+    // node, so a `.pressable` would put a second one in the tree.
+    ("claudius-chat", 4),
     ("claudius-community", 1),
     ("claudius-composer", 0),
     ("claudius-cost", 0),

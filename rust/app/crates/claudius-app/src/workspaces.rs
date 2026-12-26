@@ -158,14 +158,15 @@ impl Shell {
         let Some(next) = reorder(&ids, source, target) else {
             return;
         };
-        // Optimistic, as `useWorkspaces.reorder`; the re-read below brings
-        // the store's own `activeId` back.
+        // Optimistic, as `useWorkspaces.reorder`, over the same entries
+        // (U21p6b12); the re-read below brings the store's own `activeId`
+        // back.
         let workspaces = next
             .iter()
             .filter_map(|id| list.iter().find(|w| &w.id == id).cloned())
             .collect();
         let active_id = self.state.active_workspace().map(|w| w.id.clone());
-        let effects = self.state.workspaces_loaded(WorkspaceList {
+        let effects = self.state.workspaces_edited(WorkspaceList {
             workspaces,
             active_id,
         });

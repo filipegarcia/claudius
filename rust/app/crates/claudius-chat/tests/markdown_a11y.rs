@@ -15,9 +15,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use claudius_chat::inline_code::InlineLinkBase;
 use claudius_chat::markdown::{A11yCache, A11yStats, Shown};
 use claudius_chat::markdown_a11y::{
     A11yNode, Kind, Plan, blocks, code_name, dump, encode, markdown_a11y, parse, plain, split,
+    split_linked,
 };
 use claudius_chat::rows::{AssistantBlock, Row, UserSegment, ViewOptions, rows};
 use claudius_chat::{fixture, script};
@@ -1519,13 +1521,13 @@ fn random_texts_grow_into_whole_builds() {
     let mut skipped = 0;
     for (n, text) in random_texts(seed, count, 14).iter().enumerate() {
         // markdown-rs panics on some of them, whole (a list item opening a
-        // fence, then another kind of list item, is enough): no plan to
-        // compare with, but the cache takes them as plain text, and no
-        // panic gets out of it.
+        // fence, then another kind of list item, is enough; `parse` takes
+        // the panic as no tree, I45): no plan to compare with, but the
+        // cache takes them as plain text, and no panic gets out of it.
         let cuts = text.char_indices().map(|(i, _)| i).skip(1);
         if cuts
             .chain([text.len()])
-            .any(|c| std::panic::catch_unwind(|| parse(&text[..c])).is_err())
+            .any(|c| parse(&text[..c]).is_none())
         {
             let mut cache = A11yCache::default();
             for (c, _) in text.char_indices().skip(1) {
@@ -1560,7 +1562,8 @@ fn a_text_the_parser_panics_on_is_its_plain_text() {
         "1. Apply this:\n\n   ```diff\n- a\n+ b\n   ```",
         "*emph\n-\n---\n  text\n-",
     ] {
-        assert!(std::panic::catch_unwind(|| parse(text)).is_err());
+        // `parse` takes the panic as no tree (I45).
+        assert!(parse(text).is_none());
         let s = split(text, true);
         assert_eq!(
             (s.nodes, s.closed, s.open, s.whole),
@@ -1581,4 +1584,102 @@ fn a_text_the_parser_panics_on_is_its_plain_text() {
             encode(&plain(text, None))
         );
     }
+}
+
+/// U21p11: under a workspace, the inline code that reads as one of its
+/// files is a link (`InlineCode`'s `<Link>`): named by its text, pointing at
+/// the Files page at the line, described by the title; other code stays a
+/// text run, and so does all of it without a workspace.
+#[test]
+fn an_inline_code_file_link_is_a_link_node_with_its_title() {
+    let base = InlineLinkBase {
+        workspace_id: "ws1".into(),
+        cwd: "/repo".into(),
+        agent_cwd: None,
+    };
+    let text =
+        "It's covered in `README.md:84` \u{2014} run `npm run build` or *see `/elsewhere/a.ts`*.";
+    let split = split_linked(text, true, Some(&base));
+    let [p] = split.nodes.as_slice() else {
+        panic!("{}", dump(&split.nodes))
+    };
+    assert_eq!(
+        dump(&split.nodes),
+        "paragraph \"It's covered in README.md:84 \u{2014} run npm run build or see /elsewhere/a.ts.\"\n\
+         \x20 text \"It's covered in \"\n\
+         \x20 link </ws1/files?path=README.md&line=84> \"README.md:84\" desc=\"Open in Files at line 84\"\n\
+         \x20 text \" \u{2014} run npm run build or see /elsewhere/a.ts.\"\n"
+    );
+    assert_eq!(p.text, blocks(text, true)[0].text);
+    // Without the workspace: no link, the nodes `blocks` makes.
+    assert_eq!(split_linked(text, true, None).nodes, blocks(text, true));
+    // In a heading, a list item and a link's text too, as the view claims
+    // them there; with no line, "Open in Files".
+    let nodes = split_linked("# `src/a.ts`\n\n- `b.rs#L3`", false, Some(&base)).nodes;
+    assert_eq!(
+        dump(&nodes),
+        "heading 1 \"src/a.ts\"\n\
+         \x20 link </ws1/files?path=src%2Fa.ts> ^ desc=\"Open in Files\"\n\
+         list\n\
+         \x20 item\n\
+         \x20   marker \"\u{2022}\"\n\
+         \x20   link </ws1/files?path=b.rs&line=3> \"b.rs#L3\" desc=\"Open in Files at line 3\"\n"
+    );
+    // The encoded node: a link with the URL, the name and the description;
+    // its Click arrives as the URL.
+    let plan = encode(&split.nodes);
+    let link = find(&plan, Role::Link);
+    assert_eq!(link.len(), 1);
+    assert_eq!(link[0].label(), Some("README.md:84"));
+    assert_eq!(link[0].description(), Some("Open in Files at line 84"));
+    assert_eq!(link[0].url(), Some("/ws1/files?path=README.md&line=84"));
+    assert_eq!(
+        plan.links()[0].1.as_ref(),
+        "/ws1/files?path=README.md&line=84"
+    );
+}
+
+/// U21p11: the cache's markdown plans follow the links' base: a new base
+/// (another workspace, a `cd`) builds them again with its links, the same
+/// base keeps them, a plain text's plan stays.
+#[test]
+fn the_cached_plans_follow_the_links_base() {
+    let base = |cwd: &str| InlineLinkBase {
+        workspace_id: "ws1".into(),
+        cwd: cwd.into(),
+        agent_cwd: None,
+    };
+    let text: Arc<str> = Arc::from("See `src/a.ts:3`.");
+    let mut cache = A11yCache::default();
+    let unlinked = cache.get("t:a:0", &text, Shown::Markdown { math: false });
+    assert!(unlinked.links().is_empty());
+    cache.get_str("plain:x", "plain", Shown::TooDeep);
+    cache.set_links(Some(&base("/repo")));
+    assert!(cache.plan("t:a:0").is_none() && cache.plan("plain:x").is_some());
+    let linked = cache.get("t:a:0", &text, Shown::Markdown { math: false });
+    assert_eq!(
+        linked.links()[0].1.as_ref(),
+        "/ws1/files?path=src%2Fa.ts&line=3"
+    );
+    cache.set_links(Some(&base("/repo")));
+    let again = cache.get("t:a:0", &text, Shown::Markdown { math: false });
+    assert!(Arc::ptr_eq(&linked, &again));
+    // A grown text extends with the links.
+    let grown = cache.get(
+        "t:a:0",
+        &Arc::from("See `src/a.ts:3`.\n\nAnd `b.md`."),
+        Shown::Markdown { math: false },
+    );
+    assert_eq!(grown.links().len(), 2);
+    assert_eq!(cache.stats().extended, 1);
+    // Under another root, an absolute path of the first is no file.
+    cache.set_links(Some(&base("/other")));
+    let abs = cache.get(
+        "t:a:0",
+        &Arc::from("`/repo/x.ts`"),
+        Shown::Markdown { math: false },
+    );
+    assert!(abs.links().is_empty());
+    cache.set_links(None);
+    assert!(cache.plan("t:a:0").is_none());
 }

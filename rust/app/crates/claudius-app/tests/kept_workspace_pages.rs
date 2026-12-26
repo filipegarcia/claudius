@@ -15,7 +15,8 @@
 //! - Files keeps the open file and its draft, reloads its roots and trees
 //!   under the active workspace's id, keeps the route's pathname, and saves
 //!   the draft there (page.tsx:201-208); it reads nothing while the guard
-//!   asks;
+//!   asks, and keeps the page when another client moves the active
+//!   workspace's root (U21p6b10);
 //! - the Git file page reads the route's id (git/file/page.tsx:28): it stays
 //!   on docs-site and its failing status poll shows the error banner over
 //!   the last status (GitFileWindow.tsx:72-77);
@@ -748,6 +749,74 @@ fn files_keep_the_draft_and_save_it_under_the_active_workspace() {
     assert_eq!(open.as_deref(), Some("README.md"));
     assert!(!dirty);
     assert!(files.log()[before..].contains(&(next.id.clone(), "read")));
+}
+
+/// Files when another client moves the root of the workspace the kept page
+/// reads (U21p6b10): only `active` changes (files/page.tsx:64-65), as on a
+/// listed route (workspaces_fixture.rs), so the page stays under the
+/// route's pathname with its open file, draft and trees, and reads its
+/// roots again, nothing else (:110-131).
+#[test]
+fn files_keep_the_draft_when_the_active_workspace_s_root_moves() {
+    use claudius_files::FilesData;
+    use claudius_files::fixture::FixtureFilesData;
+
+    let mut app = app();
+    let (fixture, shell, cx) = open(&mut app);
+    let files = Arc::new(ByWorkspace {
+        inner: FixtureFilesData::builtin(),
+        log: Mutex::new(Vec::new()),
+    });
+    let data: Arc<dyn FilesData> = files.clone();
+    shell.update(cx, |s, cx| s.set_files_data(data, cx));
+    let page = WorkspacePage::Files {
+        root: None,
+        path: Some("README.md".into()),
+        line: None,
+    };
+    go(cx, &shell, W3, page.clone());
+    let screen = cx.read(|cx| shell.read(cx).files_screen()).unwrap();
+    let shown = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let p = screen.read(cx).page();
+            (
+                p.workspace.clone(),
+                p.pathname.clone(),
+                p.open.as_ref().map(|o| o.rel_path.clone()),
+                p.draft.clone(),
+                p.dirty,
+                p.trees.iter().map(|t| t.id).collect::<Vec<_>>(),
+            )
+        })
+    };
+    screen.update(cx, |s, cx| s.act(cx, |p| p.edit("draft from docs-site\n")));
+    settle(cx);
+    let next = delete_docs_site(cx, &shell, &fixture, page.clone());
+    let trees = shown(cx).5;
+    let before = files.log().len();
+
+    let root = format!("{}-moved", next.root_path);
+    let other = fixture.workspaces_data();
+    assert!(
+        other
+            .update(&next.id, serde_json::json!({ "rootPath": root }))
+            .now_or_never()
+            .expect("answers at once")
+    );
+    settle(cx);
+    assert_eq!(route(cx, &shell), Route::page(W3, page));
+    assert_eq!(
+        shown(cx),
+        (
+            Some((next.id.clone(), root)),
+            format!("/{W3}/files"),
+            Some("README.md".into()),
+            "draft from docs-site\n".into(),
+            true,
+            trees,
+        )
+    );
+    assert_eq!(files.log()[before..], [(next.id.clone(), "roots")]);
 }
 
 /// The Files page reads nothing while the guard asks about the route's

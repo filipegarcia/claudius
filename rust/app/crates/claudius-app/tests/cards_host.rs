@@ -167,6 +167,35 @@ fn a_cards_path_opens_the_files_route_in_the_routes_workspace() {
     }
 }
 
+/// U21p11 (`cc-parity-2.1.335-file-line-link`): a reply's inline code that
+/// names a file of the route's workspace and a line (`README.md:84` in the
+/// spec) opens the Files route at that line, in this window.
+#[test]
+fn a_replys_inline_code_path_opens_the_files_route_at_its_line() {
+    let mut app = app();
+    let mut s = Script::new(ids::DEMO, DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Where does the README explain the dev setup?");
+    s.text(
+        "msg_1",
+        "It's covered in `src/main.rs:12` \u{2014} the rest of that section walks through it.",
+    );
+    let (shell, cx) = open(&mut app, &s.lines(), &[]);
+    click(cx, "inline-code-link:src/main.rs:12");
+    match route(&shell, cx) {
+        Route::Workspace {
+            id,
+            page: WorkspacePage::Files { root, path, line },
+        } => {
+            assert_eq!(id, WS);
+            assert_eq!(root, None);
+            assert_eq!(path.as_deref(), Some("src/main.rs"));
+            assert_eq!(line, Some(12));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn open_goes_to_the_saved_editors_url() {
     let mut app = app();

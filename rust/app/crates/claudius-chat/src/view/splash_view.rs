@@ -23,12 +23,28 @@
 //! shifts the values up and drops the last field.
 //!
 //! **Focus.** The component moves no focus: a control that goes away
-//! under the focus (the pencil, Save / Cancel when the editor closes,
-//! Reset, "Add suggestion" at 12, the last row's trash) leaves Chromium's
-//! sequential focus navigation starting point where it was, so Tab and
-//! Shift-Tab go on from there. Natively the focus moves to an invisible
-//! anchor painted in that place (not a Tab stop, no node), which leaves as
-//! soon as the focus does.
+//! under the focus (Cancel when the editor closes, Reset, "Add suggestion"
+//! at 12, the last row's trash) leaves Chromium's sequential focus
+//! navigation starting point where it was, so Tab and Shift-Tab go on from
+//! there. Natively the focus moves to an invisible anchor painted in that
+//! place (not a Tab stop, no node), which leaves as soon as the focus does.
+//!
+//! **Disabled (T07b2d4).** While a Save or Reset is out, Save, Cancel and
+//! Reset are `<button disabled>`: marked disabled, neither focusable nor
+//! clickable, out of the Tab order, back in it once re-enabled. Chromium
+//! blurs a focused button that goes disabled (and one a mouse press lands
+//! on), leaving its starting point on the button: Tab goes on after it and
+//! Shift-Tab before it, even once it is enabled again. Natively the anchor
+//! stands for the button ([`Anchor::On`]): painted where it is, the button
+//! no Tab stop while the anchor has the focus.
+//!
+//! **The toolbar's first `<button>`.** React keeps the pencil's `<button>`
+//! for Save when the editor opens, and Save's for the pencil when it
+//! closes (the fragment's children are reconciled against the lone
+//! button by position): a focus on the pencil stays on Save, and a Cancel
+//! that goes under the focus, or a Save whose answer lands, leaves it
+//! after the pencil (`rust/scripts/splash-focus.test.mjs`: SplashScreen.tsx
+//! in headless Chromium).
 //!
 //! [`TranscriptSource::splash_examples`]: crate::source::TranscriptSource::splash_examples
 //! [`TranscriptSource::splash_save`]: crate::source::TranscriptSource::splash_save
@@ -36,7 +52,7 @@
 
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role as AxRole};
+use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role as AxRole};
 use claudius_client::effect::FetchOutcome;
 use claudius_gpui_theme::tracking::{TRACKING_TIGHT, tracked_text};
 use claudius_gpui_theme::{ThemeName, icons};
@@ -44,9 +60,10 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight, Hsla,
-    Image, ImageFormat, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    StatefulInteractiveElement as _, Styled, Subscription, Window, div, img, px,
+    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight,
+    Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled, Subscription, Window,
+    div, img, px,
 };
 
 use super::{Colors, RowAction, TranscriptView, a, h, tip};
@@ -130,10 +147,29 @@ struct SplashFocus {
 enum Anchor {
     /// After the last row, before "Add suggestion".
     GridEnd,
-    /// The toolbar's start (before Save, or the pencil).
-    ToolbarStart,
-    /// After Cancel (where Reset was).
-    AfterCancel,
+    /// After the pencil: the editor closed under the focus.
+    AfterPencil,
+    /// Where a toolbar button is (Reset: or was, after Cancel), standing
+    /// for it: that button is no Tab stop while the anchor has the focus.
+    On(Tool),
+}
+
+/// The buttons a save disables.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tool {
+    Save,
+    Cancel,
+    Reset,
+}
+
+impl SplashFocus {
+    fn tool(&self, tool: Tool) -> &FocusHandle {
+        match tool {
+            Tool::Save => &self.save,
+            Tool::Cancel => &self.cancel,
+            Tool::Reset => &self.reset,
+        }
+    }
 }
 
 /// A lucide icon in the text color around it (`currentColor`).
@@ -266,7 +302,19 @@ impl TranscriptView {
             name: None,
             rows: Vec::new(),
         });
-        self.splash_reanchor(|f| vec![&f.pencil], Anchor::ToolbarStart, window, cx);
+        if let Some(f) = &self.splash.focus {
+            if f.pencil.is_focused(window) {
+                // The pencil's `<button>` is Save's now: the focus (and a
+                // keyboard focus's ring) stays on it.
+                let save = f.save.clone();
+                window.focus(&save, cx);
+            } else if f.anchor.is_focused(window)
+                && self.splash.anchor_at == Some(Anchor::AfterPencil)
+            {
+                // (A press that didn't focus the pencil: VoiceOver's.)
+                self.splash.anchor_at = Some(Anchor::On(Tool::Save));
+            }
+        }
         cx.notify();
     }
 
@@ -278,16 +326,49 @@ impl TranscriptView {
         self.splash_close(window, cx);
     }
 
-    /// The editor closes: a toolbar control that had the focus leaves it
-    /// at the toolbar's start.
+    /// The editor closes. Save's `<button>` is the pencil's now, so a focus
+    /// on Save stays on the pencil; one on Cancel or Reset, or the anchor
+    /// standing for a toolbar button, is left after the pencil.
     fn splash_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.splash.edit = None;
+        if let Some(f) = &self.splash.focus {
+            if f.save.is_focused(window) {
+                let pencil = f.pencil.clone();
+                window.focus(&pencil, cx);
+            } else if f.anchor.is_focused(window)
+                && matches!(self.splash.anchor_at, Some(Anchor::On(_)))
+            {
+                self.splash.anchor_at = Some(Anchor::AfterPencil);
+            }
+        }
         self.splash_reanchor(
-            |f| vec![&f.save, &f.cancel, &f.reset],
-            Anchor::ToolbarStart,
+            |f| vec![&f.cancel, &f.reset],
+            Anchor::AfterPencil,
             window,
             cx,
         );
+        cx.notify();
+    }
+
+    /// A Save or Reset went out: a toolbar button that had the focus loses
+    /// it, as a focused `<button>` does when it goes disabled, to the
+    /// anchor standing for it.
+    fn splash_disabled_under_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(f) = &self.splash.focus else { return };
+        if let Some(tool) = [Tool::Save, Tool::Cancel, Tool::Reset]
+            .into_iter()
+            .find(|t| f.tool(*t).is_focused(window))
+        {
+            self.splash_stand_for(tool, window, cx);
+        }
+    }
+
+    /// The anchor takes the focus where `tool` is, standing for it.
+    fn splash_stand_for(&mut self, tool: Tool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(f) = &self.splash.focus else { return };
+        let anchor = f.anchor.clone();
+        self.splash.anchor_at = Some(Anchor::On(tool));
+        window.focus(&anchor, cx);
         cx.notify();
     }
 
@@ -321,6 +402,7 @@ impl TranscriptView {
             return;
         };
         self.splash.saving = true;
+        self.splash_disabled_under_focus(window, cx);
         let life = self.splash.life;
         cx.spawn_in(window, async move |this, cx| {
             let outcome = rx
@@ -351,23 +433,24 @@ impl TranscriptView {
             return;
         };
         self.splash.saving = true;
+        self.splash_disabled_under_focus(window, cx);
         let life = self.splash.life;
+        // Reset going (neither customized nor named any more) can't take
+        // the focus with it: it lost it when it went disabled, and the
+        // anchor standing for it stays where it was, after Cancel.
         cx.spawn_in(window, async move |this, cx| {
             let outcome = rx
                 .await
                 .unwrap_or_else(|_| FetchOutcome::Failed(NO_TRANSPORT.into()));
-            let _ = this.update_in(cx, |v, window, cx| {
+            let _ = this.update(cx, |v, cx| {
                 if v.splash.life != life {
                     return;
                 }
                 v.splash.saving = false;
-                if v.splash.data.read_reset(&outcome) {
-                    if let Some(edit) = &mut v.splash.edit {
-                        edit.draft.reset(&v.splash.data);
-                    }
-                    if !v.splash.data.can_reset() {
-                        v.splash_reanchor(|f| vec![&f.reset], Anchor::AfterCancel, window, cx);
-                    }
+                if v.splash.data.read_reset(&outcome)
+                    && let Some(edit) = &mut v.splash.edit
+                {
+                    edit.draft.reset(&v.splash.data);
                 }
                 cx.notify();
             });
@@ -896,14 +979,15 @@ impl TranscriptView {
             .gap(px(splash::TOOLBAR_GAP))
             .text_size(px(splash::TOOLBAR_TEXT))
             .line_height(px(splash::TOOLBAR_LEADING))
-            .text_color(h(c.muted))
-            .children(self.splash_anchor(Anchor::ToolbarStart));
+            .text_color(h(c.muted));
         let Some(edit) = &self.splash.edit else {
-            return bar.child(self.splash_pencil(c, cx)).into_any_element();
+            return bar
+                .child(self.splash_pencil(c, cx))
+                .children(self.splash_anchor(Anchor::AfterPencil))
+                .into_any_element();
         };
         let rows = edit.draft.examples.len();
         let saving = self.splash.saving;
-        let f = self.splash.focus.as_ref();
         let (accent, fg) = (c.accent, c.foreground);
         let label = if saving {
             splash::SAVING_LABEL
@@ -913,8 +997,6 @@ impl TranscriptView {
         let save = div()
             .id("splash-save")
             .debug_selector(|| "splash-save".into())
-            .pressable(AxRole::Button, label, c.accent)
-            .when_some(f.map(|f| f.save.clone()), |d, f| d.track_focus(&f))
             .flex()
             .items_center()
             .gap(px(splash::TOOL_GAP))
@@ -926,15 +1008,12 @@ impl TranscriptView {
             .py(px(splash::TOOL_PY))
             .hover(move |s| s.border_color(a(accent, 60.)).text_color(h(fg)))
             .when(saving, |d| d.opacity(0.5))
-            .on_click(cx.listener(|this, _, window, cx| this.splash_commit(window, cx)))
             .children(glyph("Check", splash::TOOL_ICON))
-            .child(label)
-            .a11y_disabled(saving);
+            .child(label);
+        let save = self.splash_tool(save, Tool::Save, label, c, cx, Self::splash_commit);
         let cancel = div()
             .id("splash-cancel")
             .debug_selector(|| "splash-cancel".into())
-            .pressable(AxRole::Button, splash::CANCEL_LABEL, c.accent)
-            .when_some(f.map(|f| f.cancel.clone()), |d, f| d.track_focus(&f))
             .flex()
             .items_center()
             .gap(px(splash::TOOL_GAP))
@@ -945,16 +1024,20 @@ impl TranscriptView {
             .py(px(splash::TOOL_PY))
             .hover(move |s| s.text_color(h(fg)))
             .when(saving, |d| d.opacity(0.5))
-            .on_click(cx.listener(|this, _, window, cx| this.splash_cancel_edit(window, cx)))
             .children(glyph("X", splash::TOOL_ICON))
-            .child(splash::CANCEL_LABEL)
-            .a11y_disabled(saving);
+            .child(splash::CANCEL_LABEL);
+        let cancel = self.splash_tool(
+            cancel,
+            Tool::Cancel,
+            splash::CANCEL_LABEL,
+            c,
+            cx,
+            Self::splash_cancel_edit,
+        );
         let reset = self.splash.data.can_reset().then(|| {
-            div()
+            let reset = div()
                 .id("splash-reset")
                 .debug_selector(|| "splash-reset".into())
-                .pressable(AxRole::Button, splash::RESET_LABEL, c.accent)
-                .when_some(f.map(|f| f.reset.clone()), |d, f| d.track_focus(&f))
                 // The `title`, which also describes the button.
                 .aria_description(splash::RESET_TITLE)
                 .flex()
@@ -968,14 +1051,23 @@ impl TranscriptView {
                 .hover(move |s| s.text_color(h(fg)))
                 .when(saving, |d| d.opacity(0.5))
                 .tooltip(tip(splash::RESET_TITLE.into()))
-                .on_click(cx.listener(|this, _, window, cx| this.splash_reset_defaults(window, cx)))
                 .children(glyph("RotateCcw", splash::TOOL_ICON))
-                .child(splash::RESET_LABEL)
-                .a11y_disabled(saving)
+                .child(splash::RESET_LABEL);
+            self.splash_tool(
+                reset,
+                Tool::Reset,
+                splash::RESET_LABEL,
+                c,
+                cx,
+                Self::splash_reset_defaults,
+            )
         });
-        bar.child(save)
+        bar.children(self.splash_anchor(Anchor::On(Tool::Save)))
+            .child(save)
+            .children(self.splash_anchor(Anchor::On(Tool::Cancel)))
             .child(cancel)
-            .children(self.splash_anchor(Anchor::AfterCancel))
+            // Reset's place, also once it went.
+            .children(self.splash_anchor(Anchor::On(Tool::Reset)))
             .children(reset)
             .child(
                 div()
@@ -985,6 +1077,43 @@ impl TranscriptView {
                     .child(self.splash.data.count_label(rows)),
             )
             .into_any_element()
+    }
+
+    /// Save, Cancel or Reset, as `<button disabled={saving}>`. Enabled: a
+    /// Button named `label`, over its focus handle (a Tab stop unless the
+    /// anchor stands for it), that runs `press`. While a save is out:
+    /// marked disabled, neither focusable nor clickable, no Tab stop, and a
+    /// mouse press on it leaves the focus to the anchor standing for it
+    /// (Chromium blurs what had the focus and starts Tab from the button).
+    fn splash_tool(
+        &self,
+        button: Stateful<Div>,
+        tool: Tool,
+        label: &'static str,
+        c: &Colors,
+        cx: &mut Context<Self>,
+        press: fn(&mut Self, &mut Window, &mut Context<Self>),
+    ) -> A11yExtra<Stateful<Div>> {
+        if self.splash.saving {
+            return button
+                .role(AxRole::Button)
+                .aria_label(label)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        window.prevent_default();
+                        this.splash_stand_for(tool, window, cx);
+                    }),
+                )
+                .a11y_disabled(true);
+        }
+        let stop = self.splash.anchor_at != Some(Anchor::On(tool));
+        let handle = self.splash.focus.as_ref().map(|f| f.tool(tool).clone());
+        button
+            .pressable(AxRole::Button, label, c.accent)
+            .when_some(handle, |d, f| d.track_focus(&f.tab_stop(stop)))
+            .on_click(cx.listener(move |this, _, window, cx| press(this, window, cx)))
+            .a11y()
     }
 
     /// The pencil (SplashScreen.tsx:248-258): named and titled "Edit

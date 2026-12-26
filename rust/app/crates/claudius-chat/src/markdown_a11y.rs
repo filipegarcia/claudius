@@ -18,6 +18,7 @@
 //!    | heading | [`Kind::Heading`], named by its text | `h1`…`h6`, :361-369 |
 //!    | paragraph | [`Kind::Paragraph`], its text as the value, its runs as children | `p`, :329-335 |
 //!    | text, emphasis, strong, delete, inline code, break | [`Kind::Text`] runs (no node of their own) | default `em` / `strong` / `del`; `InlineCode`, :40-68 |
+//!    | inline code a file link claims (U21p11, [`split_linked`]) | [`Kind::Link`] to its Files URL, named by its text, described by its title | `InlineCode`'s `<Link title>`, :51-63 |
 //!    | link, resolved link reference | [`Kind::Link`], named by its text | `a` → `MarkdownLink`, :90-128 |
 //!    | list | [`Kind::List`] | `ul` :336-342, `ol` with `start` :343-353 |
 //!    | list item | [`Kind::ListItem`]: a [`Kind::Marker`], then a [`Kind::CheckBox`] for a task, then its blocks (a tight list's paragraphs are unwrapped, as mdast-util-to-hast does) | default `li`; remark-gfm's disabled `<input type="checkbox">` |
@@ -43,6 +44,8 @@ pub use claudius_a11y::block::{A11yNode, Kind, Plan, code_name, encode};
 use markdown::ParseOptions;
 use markdown::mdast::Node as Md;
 
+use crate::inline_code::InlineLinkBase;
+
 /// gpui-base's `MarkdownExtensions::parse_options` with the transcript's
 /// `raw_html(false)`: GFM, math text (single dollars on) and math flow, no
 /// raw HTML, no front matter.
@@ -58,9 +61,14 @@ pub fn parse_options() -> ParseOptions {
 }
 
 /// `text`'s mdast, as gpui-base parses the transcript's markdown.
-/// `markdown-rs` only fails on MDX, which is off: `None` never happens.
+/// `markdown-rs` only fails on MDX, which is off, but 1.0.0 panics on some
+/// texts (I45: a list item opening a fence, then a line of another kind of
+/// list item, `1. ```\n-`): `None` then, as gpui-base shows such a text as
+/// it is.
 pub fn parse(text: &str) -> Option<Md> {
-    markdown::to_mdast(text, &parse_options()).ok()
+    std::panic::catch_unwind(|| markdown::to_mdast(text, &parse_options()))
+        .ok()?
+        .ok()
 }
 
 /// A markdown block's nodes: [`parse`] then [`markdown_a11y`]. A text that
@@ -117,6 +125,13 @@ pub struct Split {
 
 /// [`blocks`] of `text`, with its open part (U22f2).
 pub fn split(text: &str, math: bool) -> Split {
+    split_linked(text, math, None)
+}
+
+/// [`split`], the inline code that reads as a file under `links` a link
+/// to the Files page (U21p11, `InlineCode`): the nodes of a transcript
+/// that draws those links ([`crate::inline_code`]).
+pub fn split_linked(text: &str, math: bool, links: Option<&InlineLinkBase>) -> Split {
     let all_open = |nodes| Split {
         nodes,
         closed: 0,
@@ -125,18 +140,20 @@ pub fn split(text: &str, math: bool) -> Split {
     };
     // markdown-rs 1.0.0 panics on some texts (a list item opening a fence,
     // then a line of another kind of list item: `1. ```diff\n- a`): taken
-    // as a text that didn't parse, as `math` takes a panic in RaTeX, so an
-    // open part parsed alone never panics where its whole text wouldn't.
-    let Some(tree) = std::panic::catch_unwind(|| parse(text)).ok().flatten() else {
+    // by [`parse`] as a text that didn't parse, as `math` takes a panic in
+    // RaTeX, so an open part parsed alone never panics where its whole text
+    // wouldn't.
+    let Some(tree) = parse(text) else {
         return all_open(plain(text, None));
     };
     let Md::Root(root) = &tree else {
-        return all_open(markdown_a11y(&tree, text, math));
+        return all_open(markdown_a11y_linked(&tree, text, math, links));
     };
     let mut cx = Cx {
         source: text,
         math,
         defs: HashMap::new(),
+        links,
     };
     definitions(&tree, &mut cx.defs);
     let (first, open) = open_part(&root.children, text);
@@ -244,10 +261,22 @@ pub fn plain(text: &str, note: Option<&str>) -> Vec<A11yNode> {
 /// `root` was parsed from; `math` is `<Markdown math>` (the formulas the
 /// view's plugins typeset, [`crate::math::claim`]).
 pub fn markdown_a11y(root: &Md, source: &str, math: bool) -> Vec<A11yNode> {
+    markdown_a11y_linked(root, source, math, None)
+}
+
+/// [`markdown_a11y`] with the inline-code file links under `links`
+/// ([`split_linked`]).
+pub fn markdown_a11y_linked(
+    root: &Md,
+    source: &str,
+    math: bool,
+    links: Option<&InlineLinkBase>,
+) -> Vec<A11yNode> {
     let mut cx = Cx {
         source,
         math,
         defs: HashMap::new(),
+        links,
     };
     definitions(root, &mut cx.defs);
     let mut out = Vec::new();
@@ -264,6 +293,8 @@ struct Cx<'a> {
     /// The link definitions by identifier, the first one winning (as
     /// gpui-base's `collect_definitions`).
     defs: HashMap<String, String>,
+    /// The inline-code file links' base (U21p11), when they are drawn.
+    links: Option<&'a InlineLinkBase>,
 }
 
 fn definitions(node: &Md, defs: &mut HashMap<String, String>) {
@@ -280,7 +311,12 @@ fn definitions(node: &Md, defs: &mut HashMap<String, String>) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Run {
     Text(String),
-    Link { text: String, url: String },
+    /// `title`: the description (an inline-code file link's, U21p11).
+    Link {
+        text: String,
+        url: String,
+        title: Option<String>,
+    },
     Image(String),
     Math(String),
 }
@@ -296,7 +332,11 @@ impl Run {
     fn node(self) -> A11yNode {
         match self {
             Run::Text(t) => A11yNode::new(Kind::Text, t),
-            Run::Link { text, url } => A11yNode::new(Kind::Link { url }, text),
+            Run::Link { text, url, title } => {
+                let mut node = A11yNode::new(Kind::Link { url }, text);
+                node.description = title;
+                node
+            }
             Run::Image(alt) => A11yNode::new(Kind::Image, alt),
             Run::Math(tex) => A11yNode::new(Kind::Math { display: false }, tex),
         }
@@ -375,7 +415,11 @@ fn unclaimed_math(literal: &str, cx: &Cx, runs: &mut Vec<Run>) {
         let mut prose = parse_options();
         prose.constructs.math_text = false;
         prose.constructs.math_flow = false;
-        if let Ok(Md::Root(root)) = markdown::to_mdast(literal, &prose)
+        // I45: a literal markdown-rs panics on stays literal, as gpui-base's.
+        if let Ok(Ok(Md::Root(root))) =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                markdown::to_mdast(literal, &prose)
+            }))
             && let [Md::Paragraph(p)] = root.children.as_slice()
             && !p.children.iter().all(|c| matches!(c, Md::Text(_)))
         {
@@ -383,6 +427,7 @@ fn unclaimed_math(literal: &str, cx: &Cx, runs: &mut Vec<Run>) {
                 source: literal,
                 math: false,
                 defs: cx.defs.clone(),
+                links: cx.links,
             };
             p.children.iter().for_each(|c| inline(c, &inner, runs));
             return;
@@ -394,13 +439,21 @@ fn unclaimed_math(literal: &str, cx: &Cx, runs: &mut Vec<Run>) {
 fn inline(node: &Md, cx: &Cx, runs: &mut Vec<Run>) {
     match node {
         Md::Text(t) => push_text(runs, &collapse(&t.value)),
-        Md::InlineCode(c) => push_text(runs, &c.value),
+        Md::InlineCode(c) => match cx.links.and_then(|l| l.link(&c.value)) {
+            Some(link) => runs.push(Run::Link {
+                text: link.text,
+                url: link.href,
+                title: Some(link.title),
+            }),
+            None => push_text(runs, &c.value),
+        },
         Md::Break(_) => push_text(runs, "\n"),
         Md::Link(l) => {
             let text = text_of(&inlines(&l.children, cx));
             runs.push(Run::Link {
                 text,
                 url: l.url.clone(),
+                title: None,
             });
         }
         Md::LinkReference(l) => {
@@ -409,6 +462,7 @@ fn inline(node: &Md, cx: &Cx, runs: &mut Vec<Run>) {
                 Some(url) => runs.push(Run::Link {
                     text: text_of(&inner),
                     url: url.clone(),
+                    title: None,
                 }),
                 // Not a link without its definition: its text.
                 None => inner.into_iter().for_each(|r| match r {

@@ -790,6 +790,26 @@ fn the_welcome_page_s_calls_to_action_are_a_button_and_a_link() {
 }
 
 #[test]
+fn the_welcome_title_is_a_level_1_heading_under_the_mark() {
+    let mut app = app();
+    let mut ui = welcome(&mut app, true, |_| {});
+    // WelcomeSplash.tsx:117-118: `<ClaudiusMark>` (`role="img"`, named by
+    // its `title` prop, "Claudius") and the `<h1>`, as the splash's.
+    let mark = ui.find("welcome-mark");
+    assert_eq!(
+        (mark.role(), mark.name()),
+        (Some(Role::Image), Some("Claudius"))
+    );
+    let title = ui.find("welcome-title");
+    assert_eq!(
+        (title.role(), title.name()),
+        (Some(Role::Heading), Some("Welcome to Claudius"))
+    );
+    assert_eq!(title.node().level(), Some(1));
+    assert!(!title.focusable() && !title.clickable());
+}
+
+#[test]
 fn the_sign_in_controls_have_their_names_and_disabled_states() {
     let mut app = app();
     let mut ui = welcome(&mut app, false, |d| {

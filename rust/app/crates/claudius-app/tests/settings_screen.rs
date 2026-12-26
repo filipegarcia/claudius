@@ -809,12 +809,19 @@ fn a_failed_save_keeps_the_draft_and_says_why() {
         Some(user_file())
     );
 
-    // A hand edit lands, then a read while the edit is unsaved: the
-    // baseline isn't re-seeded under the draft (page.tsx:117).
+    // A hand edit lands, then another failed save: nothing is read after
+    // it (U21p13a: only a save that lands refetches, useSettings.ts:89-94),
+    // so the page still holds the file as first read, and the baseline
+    // stays.
     let hand = json!({ "model": "haiku", "effortLevel": "low", "theme": "dark" });
     data.write(Scope::User, W1_ROOT, hand.clone());
+    let reads = data.reads().len();
     ui.click("save-draft");
-    assert_eq!(ui.read(|s| s.saved(Scope::User).cloned()), Some(hand));
+    assert_eq!(data.reads().len(), reads);
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(user_file())
+    );
     assert_eq!(
         ui.read(|s| s.baseline(Scope::User).cloned()),
         Some(user_file())
@@ -986,6 +993,230 @@ fn the_save_error_strip_stays_until_a_save_lands() {
     assert_eq!(data.patches().len(), 1);
     assert_eq!(ui.notice(), None);
     assert!(!ui.drawn("settings-save-error"));
+}
+
+impl Ui {
+    /// The text drawn inside `selector` (text components and `test_text`),
+    /// in paint order, joined with `"\n"`.
+    fn drawn_text(&mut self, selector: &str) -> String {
+        let name: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let within = self
+            .cx
+            .debug_bounds(name)
+            .unwrap_or_else(|| panic!("{selector} isn't drawn"));
+        self.cx.update(|window, _| {
+            gpui_kit::base::test_support::texts(window)
+                .into_iter()
+                .filter(|t| t.visible() && !t.is_alternative())
+                .filter(|t| within.contains(&t.bounds().center()))
+                .map(|t| t.text().to_owned())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+    }
+
+    fn bounds(&mut self, selector: &'static str) -> gpui::Bounds<gpui::Pixels> {
+        self.cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} isn't drawn"))
+    }
+}
+
+/// U21p13a: a failed save changes nothing but the strip (`save` resolves
+/// `false` and `onSave` leaves the page as it was, page.tsx:171): nothing
+/// is read after it (useSettings refetches only after a save that lands,
+/// useSettings.ts:89-94), the page holds the file as it read it before the
+/// save (a hand edit made meanwhile shows on the next read only), and the
+/// edit stays the draft as edited, still dirty: a blank model-picker row
+/// too, though the save leaves it out (`dropBlankModelPickerRows(draft)`
+/// is what's sent, page.tsx:165).
+#[test]
+fn a_failed_save_puts_the_file_back_and_reads_nothing() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    *data.fail_with.lock().unwrap() = Some(SaveFailure::Status(500));
+    ui.query("effortlevel");
+    ui.pick_effort(3);
+    let hand = json!({ "model": "haiku", "effortLevel": "low", "theme": "dark" });
+    data.write(Scope::User, W1_ROOT, hand);
+    let reads = data.reads().len();
+    ui.click("save-draft");
+    assert_eq!(
+        ui.notice().as_deref(),
+        Some("Not saved: couldn't update the user settings file (HTTP 500).")
+    );
+    assert_eq!(data.reads().len(), reads, "a failed save reads nothing");
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(user_file())
+    );
+    let edited = json!({ "model": "opus", "effortLevel": "high", "theme": "dark" });
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), Some(edited));
+    assert!(ui.read(|s| s.can_save()));
+
+    let picker = json!({ "options": [{ "model": "claude-opus-4-8" }, { "model": "  " }] });
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.save_setting(Scope::User, "modelPicker", picker.clone(), cx)
+        })
+    });
+    ui.settle();
+    assert_eq!(data.reads().len(), reads);
+    assert_eq!(ui.draft_key(Scope::User, "modelPicker"), Some(picker));
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(user_file())
+    );
+
+    // The retry lands: the blank row isn't sent, the hand edit stays, and
+    // the read-back is what the page holds.
+    *data.fail_with.lock().unwrap() = None;
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(
+                json!({
+                    "effortLevel": "high",
+                    "modelPicker": { "options": [{ "model": "claude-opus-4-8" }] },
+                }),
+                &[]
+            )
+        )]
+    );
+    assert!(data.reads().len() > reads);
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(json!({
+            "model": "haiku",
+            "effortLevel": "high",
+            "theme": "dark",
+            "modelPicker": { "options": [{ "model": "claude-opus-4-8" }] },
+        }))
+    );
+}
+
+/// U21p13a: a failed Raw JSON save keeps both of the page's drafts as they
+/// were (page.tsx:82-87: the Form's `draft` and the typed `rawDraft` are
+/// apart, and a failed save touches neither): the typed text stays an
+/// unsaved edit, the Form's draft is still the file, and nothing is read.
+#[test]
+fn a_failed_raw_json_save_keeps_the_typed_text_and_the_forms_draft() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    data.fail.store(true, Ordering::SeqCst);
+    ui.click("settings-mode-toggle");
+    ui.retype("settings-raw-textarea", r#"{ "model": "haiku" }"#);
+    let reads = data.reads().len();
+    ui.click("save-draft");
+    assert_eq!(ui.notice().as_deref(), Some("disk full"));
+    assert_eq!(data.reads().len(), reads);
+    assert_eq!(ui.raw_text(Scope::User), r#"{ "model": "haiku" }"#);
+    assert!(ui.read(|s| s.is_dirty(Scope::User)));
+    assert!(ui.read(|s| s.can_save()));
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(user_file())
+    );
+
+    // The retry sends the typed text.
+    data.fail.store(false, Ordering::SeqCst);
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({ "model": "haiku" }), &["effortLevel", "theme"])
+        )]
+    );
+    assert_eq!(ui.notice(), None);
+    assert!(!ui.read(|s| s.can_save()));
+}
+
+/// U21p13b: the scope bar names the active scope's file as the last good
+/// read reported it (`{active?.path ?? "—"}`, page.tsx:377-379): "—" until
+/// a read reports one, kept through a failed read; mono 10px muted text
+/// 16px right of the Local tab (`gap-2` and `ml-2`), centred on the tabs.
+#[test]
+fn the_scope_bar_names_the_active_scopes_file() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    assert_eq!(ui.drawn_text("settings-scope-path"), "\u{2014}");
+
+    let project = format!("{W1_ROOT}/.claude/settings.json");
+    *data.paths.lock().unwrap() = vec![
+        (Scope::User, USER_PATH.to_owned()),
+        (Scope::Project, project.clone()),
+    ];
+    ui.click("settings-refresh");
+    assert_eq!(ui.drawn_text("settings-scope-path"), USER_PATH);
+    assert_eq!(ui.read(|s| s.scope_path()), USER_PATH);
+    let local = ui.bounds("scope-tab-local");
+    let path = ui.bounds("settings-scope-path");
+    assert_eq!(f32::from(path.left() - local.right()), 16.);
+    assert!((f32::from(path.center().y - local.center().y)).abs() < 1.);
+    ui.click("scope-tab-project");
+    assert_eq!(ui.drawn_text("settings-scope-path"), project);
+    // No path reported for Local.
+    ui.click("scope-tab-local");
+    assert_eq!(ui.drawn_text("settings-scope-path"), "\u{2014}");
+
+    // A failed read keeps the paths the last good one reported.
+    ui.click("scope-tab-user");
+    data.paths.lock().unwrap().clear();
+    *data.read_fail.lock().unwrap() = Some("Failed to fetch".to_owned());
+    ui.click("settings-refresh");
+    assert!(ui.read(|s| s.read_error().is_some()));
+    assert_eq!(ui.drawn_text("settings-scope-path"), USER_PATH);
+}
+
+/// U21p13b: a long path is cut at the page's edge (`truncate`), the tabs
+/// keep their width.
+#[test]
+fn a_long_scope_path_is_truncated() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    *data.paths.lock().unwrap() = vec![(Scope::User, format!("/{}", "deep/".repeat(400)))];
+    let mut ui = open(&mut app, data.clone());
+    let path = ui.bounds("settings-scope-path");
+    let screen = ui.bounds("screen");
+    assert!(path.right() <= screen.right(), "{path:?} inside {screen:?}");
+    let user = ui.bounds("scope-tab-user");
+    let local = ui.bounds("scope-tab-local");
+    assert!(f32::from(user.size.width) > 40.);
+    assert_eq!(f32::from(path.left() - local.right()), 16.);
+}
+
+/// U21p13b: an override note names the overriding file as the read
+/// reported it (`settingOverriddenBy(key, scope, settings.scopes)`,
+/// page.tsx:104), not a path guessed from the workspace: from its
+/// `.claude` folder on, a Windows path's backslashes and all.
+#[test]
+fn an_override_note_names_the_file_the_read_reported() {
+    let mut app = app();
+    let data = PerCwd::with(&[
+        (Scope::User, W1_ROOT, json!({ "model": "opus" })),
+        (Scope::Project, W1_ROOT, json!({ "model": "sonnet" })),
+    ]);
+    *data.paths.lock().unwrap() = vec![(
+        Scope::Project,
+        r"C:\Users\me\claudius\.claude\settings.json".to_owned(),
+    )];
+    let mut ui = open(&mut app, data.clone());
+    ui.reveal("setting-override-model");
+    assert_eq!(
+        ui.drawn_text("setting-override-model"),
+        r"Project (.claude\settings.json) takes precedence"
+    );
 }
 
 #[test]

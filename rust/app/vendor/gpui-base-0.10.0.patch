@@ -37,3 +37,131 @@
          },
          _ => return None,
      };
+--- a/src/text/format/markdown.rs
++++ b/src/text/format/markdown.rs
+@@ -16,11 +16,24 @@
+     },
+ };
+ 
++/// Claudius I45: the error [`parse`] returns for a text markdown-rs panicked
++/// on. `TextViewState` shows such a text as [`unparsed_document`].
++pub(crate) const PANICKED: &str = "markdown-rs panicked on this text";
++
+ /// Parse Markdown into a tree of nodes.
+ pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument, SharedString> {
+     let options = cx.markdown_extensions.parse_options();
+-    let mut root =
+-        markdown::to_mdast(source, &options).map_err(|e| SharedString::from(e.to_string()))?;
++    // Claudius I45: markdown-rs 1.0.0 panics on some short texts, a list item
++    // opening a code fence (or `$$`) and then a line of the other kind of
++    // list item (`1. ```\n-`: "mismatched (non-jsx): ListOrdered /
++    // ListUnordered"), on the UI thread for a small text and on the
++    // background parser's for a large or streamed one. A panic is a failed
++    // parse; the parser only reads its input, so nothing is left half-done.
++    let mut root = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++        markdown::to_mdast(source, &options)
++    }))
++    .map_err(|_| SharedString::from(PANICKED))?
++    .map_err(|e| SharedString::from(e.to_string()))?;
+     let mut prose = options;
+     prose.constructs.math_text = false;
+     prose.constructs.math_flow = false;
+@@ -75,7 +88,12 @@
+     if !may_hold_inline_markup(literal) {
+         return None;
+     }
+-    let Ok(Node::Root(mut root)) = markdown::to_mdast(literal, options) else {
++    // Claudius I45: a literal markdown-rs panics on stays literal.
++    let Ok(Ok(Node::Root(mut root))) =
++        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++            markdown::to_mdast(literal, options)
++        }))
++    else {
+         return None;
+     };
+     let [Node::Paragraph(paragraph)] = root.children.as_mut_slice() else {
+@@ -1124,6 +1142,24 @@
+     ParsedDocument {
+         source: source.to_string().into(),
+         blocks: Arc::new(blocks),
++    }
++}
++
++/// Claudius I45: `source` as it is, for a text [`parse`] failed on with
++/// [`PANICKED`]: one paragraph, its line breaks and spaces kept (a newline
++/// in a run is a line break), spanning the whole source so that text
++/// appended later parses again with it.
++pub(crate) fn unparsed_document(source: &str, cx: &NodeContext) -> ParsedDocument {
++    let segments = aligned_source_segments(source, source, cx.offset, false, false);
++    let mut paragraph = Paragraph::default();
++    paragraph.push(InlineNode::new(source.to_owned()).source_segments(segments));
++    paragraph.span = Some(Span {
++        start: cx.offset,
++        end: cx.offset + source.len(),
++    });
++    ParsedDocument {
++        source: source.to_string().into(),
++        blocks: Arc::new(vec![BlockNode::Paragraph(paragraph)]),
+     }
+ }
+ 
+--- a/src/text/state.rs
++++ b/src/text/state.rs
+@@ -287,6 +287,14 @@
+     /// Get the text content.
+     pub(crate) fn source(&self) -> SharedString {
+         self.parsed_content.document.source.clone()
++    }
++
++    /// Claudius I45: whether the text shown is one markdown-rs panicked on
++    /// (as of the last parse that landed), so this view shows it as it is:
++    /// one paragraph, line breaks and spaces kept. After an append, only
++    /// what that append parsed again (the last block on) is shown so.
++    pub fn parse_failed(&self) -> bool {
++        self.parsed_content.unparsed
+     }
+ 
+     /// Set whether the text is selectable, default false.
+@@ -1280,6 +1288,9 @@
+ pub(crate) struct ParsedContent {
+     pub(crate) document: ParsedDocument,
+     pub(crate) node_cx: node::NodeContext,
++    /// Claudius I45: the document ends with text markdown-rs panicked on,
++    /// shown as it is ([`TextViewState::parse_failed`]).
++    pub(crate) unparsed: bool,
+ }
+ 
+ struct UpdateFuture {
+@@ -1431,10 +1442,20 @@
+         source.push_str(&options.pending_text);
+     }
+ 
+-    let new_document = match format {
++    let parsed = match format {
+         TextViewFormat::Markdown => format::markdown::parse(&source, &mut node_cx),
+         TextViewFormat::Html => format::html::parse(&source, &mut node_cx),
+-    }?;
++    };
++    // Claudius I45: a text markdown-rs panicked on shows as it is, and the
++    // parser's document keeps it, so an append after it parses on with it.
++    let unparsed = parsed
++        .as_ref()
++        .is_err_and(|err| err.as_ref() == format::markdown::PANICKED);
++    let new_document = if unparsed {
++        format::markdown::unparsed_document(&source, &node_cx)
++    } else {
++        parsed?
++    };
+ 
+     if options.append {
+         content.document.source =
+@@ -1444,6 +1465,9 @@
+     } else {
+         content.document = new_document;
+     }
++    // Claudius I45: an unparsed document is one block, so it is the last
++    // and the next append parses it again.
++    content.unparsed = unparsed;
+ 
+     Ok(content)
+ }

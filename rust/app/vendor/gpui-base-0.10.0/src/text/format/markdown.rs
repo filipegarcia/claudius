@@ -16,11 +16,24 @@ use crate::text::{
     },
 };
 
+/// Claudius I45: the error [`parse`] returns for a text markdown-rs panicked
+/// on. `TextViewState` shows such a text as [`unparsed_document`].
+pub(crate) const PANICKED: &str = "markdown-rs panicked on this text";
+
 /// Parse Markdown into a tree of nodes.
 pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument, SharedString> {
     let options = cx.markdown_extensions.parse_options();
-    let mut root =
-        markdown::to_mdast(source, &options).map_err(|e| SharedString::from(e.to_string()))?;
+    // Claudius I45: markdown-rs 1.0.0 panics on some short texts, a list item
+    // opening a code fence (or `$$`) and then a line of the other kind of
+    // list item (`1. ```\n-`: "mismatched (non-jsx): ListOrdered /
+    // ListUnordered"), on the UI thread for a small text and on the
+    // background parser's for a large or streamed one. A panic is a failed
+    // parse; the parser only reads its input, so nothing is left half-done.
+    let mut root = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        markdown::to_mdast(source, &options)
+    }))
+    .map_err(|_| SharedString::from(PANICKED))?
+    .map_err(|e| SharedString::from(e.to_string()))?;
     let mut prose = options;
     prose.constructs.math_text = false;
     prose.constructs.math_flow = false;
@@ -75,7 +88,12 @@ fn reparse_as_prose(node: &Node, source: &str, options: &ParseOptions) -> Option
     if !may_hold_inline_markup(literal) {
         return None;
     }
-    let Ok(Node::Root(mut root)) = markdown::to_mdast(literal, options) else {
+    // Claudius I45: a literal markdown-rs panics on stays literal.
+    let Ok(Ok(Node::Root(mut root))) =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            markdown::to_mdast(literal, options)
+        }))
+    else {
         return None;
     };
     let [Node::Paragraph(paragraph)] = root.children.as_mut_slice() else {
@@ -1124,6 +1142,24 @@ fn ast_to_document(source: &str, root: mdast::Node, cx: &mut NodeContext) -> Par
     ParsedDocument {
         source: source.to_string().into(),
         blocks: Arc::new(blocks),
+    }
+}
+
+/// Claudius I45: `source` as it is, for a text [`parse`] failed on with
+/// [`PANICKED`]: one paragraph, its line breaks and spaces kept (a newline
+/// in a run is a line break), spanning the whole source so that text
+/// appended later parses again with it.
+pub(crate) fn unparsed_document(source: &str, cx: &NodeContext) -> ParsedDocument {
+    let segments = aligned_source_segments(source, source, cx.offset, false, false);
+    let mut paragraph = Paragraph::default();
+    paragraph.push(InlineNode::new(source.to_owned()).source_segments(segments));
+    paragraph.span = Some(Span {
+        start: cx.offset,
+        end: cx.offset + source.len(),
+    });
+    ParsedDocument {
+        source: source.to_string().into(),
+        blocks: Arc::new(vec![BlockNode::Paragraph(paragraph)]),
     }
 }
 

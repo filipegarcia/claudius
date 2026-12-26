@@ -274,7 +274,7 @@ fn mounting_reads_the_roots_and_lists_the_root_page_tsx_108_file_tree_tsx_146() 
     assert_eq!(
         fx,
         vec![
-            Effect::Send(Call::Roots { mount: 1 }, Request::Roots),
+            Effect::Send(Call::Roots { ticket: 1 }, Request::Roots),
             Effect::Send(Call::TreeRoot { tree }, list(None, "")),
         ]
     );
@@ -360,9 +360,12 @@ fn the_roots_read_soft_fails_to_the_primary_root_page_tsx_113() {
 #[test]
 fn an_answer_for_an_earlier_mount_is_ignored() {
     let mut page = FilesPage::new();
+    let fx = page.mount(ws(), None, None, None);
+    let Some(Effect::Send(first, Request::Roots)) = fx.first().cloned() else {
+        panic!("{fx:?}")
+    };
     page.mount(ws(), None, None, None);
-    page.mount(ws(), None, None, None);
-    let fx = page.answered(Call::Roots { mount: 1 }, Answer::Roots(Ok(Vec::new())));
+    let fx = page.answered(first, Answer::Roots(Ok(Vec::new())));
     assert!(fx.is_empty());
     assert_eq!(page.roots, None);
 }

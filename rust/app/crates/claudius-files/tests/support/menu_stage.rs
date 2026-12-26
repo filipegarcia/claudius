@@ -117,6 +117,7 @@ pub fn stage(theme: ThemeName) -> Stage {
                 let info = RouteInfo {
                     on_files: true,
                     workspace: Some(("w1".into(), "/Users/demo/src/claudius".into())),
+                    list: 0,
                     root: None,
                     path: Some("src/main.rs".into()),
                     line: None,

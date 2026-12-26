@@ -93,6 +93,17 @@ impl FixtureFilesData {
         self
     }
 
+    /// Adds an extra root to a shared fixture, as the server's `/roots`
+    /// lists one once another client edits the workspace's
+    /// `defaults.additionalDirectories` (or runs `/add-dir`).
+    pub fn add_root(&self, id: &str, abs_path: &str, source: &str) {
+        self.st().roots.push(WorkspaceRoot {
+            id: id.into(),
+            abs_path: abs_path.into(),
+            source: source.into(),
+        });
+    }
+
     fn insert(&self, root: &str, path: &str, node: Node) {
         let mut st = self.st();
         // The folders above it.

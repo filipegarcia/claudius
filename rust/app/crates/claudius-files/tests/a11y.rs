@@ -71,6 +71,7 @@ fn route(workspace: bool) -> RouteInfo {
     RouteInfo {
         on_files: true,
         workspace: workspace.then(|| (WS.into(), ROOT.into())),
+        list: 0,
         root: None,
         path: None,
         line: None,

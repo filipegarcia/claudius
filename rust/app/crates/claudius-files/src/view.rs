@@ -106,6 +106,11 @@ pub struct RouteInfo {
     pub on_files: bool,
     /// The active workspace: its id and root path.
     pub workspace: Option<(String, String)>,
+    /// The workspace list's stamp (U21p6b12): a new one, under the same
+    /// workspace, is a new `active` object (any change to any entry swaps
+    /// `useWorkspaces`' `items`), which reads the roots again
+    /// ([`FilesPage::list_changed`]).
+    pub list: u64,
     pub root: Option<String>,
     pub path: Option<String>,
     /// CC 2.1.335: optional 1-based `?line=` from a chat `path:line` link.
@@ -263,6 +268,8 @@ pub struct FilesScreen {
     mounted: bool,
     /// The route's workspace the page was mounted under (its key).
     route: Option<String>,
+    /// The workspace list's stamp the page last saw ([`RouteInfo::list`]).
+    list: u64,
     theme: ThemeName,
     focus: FocusHandle,
     search: Entity<InputState>,
@@ -341,6 +348,7 @@ impl FilesScreen {
             page: FilesPage::new(),
             mounted: false,
             route: None,
+            list: 0,
             theme: ThemeName::Dark,
             focus: cx.focus_handle(),
             search,
@@ -402,7 +410,13 @@ impl FilesScreen {
     /// another id mounts a new page, while the active workspace moving to
     /// another id under the same route changes the mounted one in place
     /// ([`FilesPage::set_workspace`]), as React keeps the page and only
-    /// its `wsId` changes.
+    /// its `wsId` changes. So does a new root of the same workspace
+    /// (U21p6b10: another client moved its `rootPath`), which only changes
+    /// `active` (files/page.tsx:64-65, :110-131): the editor, the search
+    /// box and the tree column's scroll stay. A new list stamp under the
+    /// same workspace (U21p6b12) is a new `active` too: the roots are read
+    /// again ([`FilesPage::list_changed`]), and only once when the root
+    /// moved with it.
     pub fn sync_route_under(
         &mut self,
         route: Option<String>,
@@ -418,7 +432,7 @@ impl FilesScreen {
             if self.mounted {
                 self.mounted = false;
                 self.route = None;
-                self.page = FilesPage::new();
+                self.page.unmount();
                 self.editor = None;
                 self.editor_sub = None;
                 self.image = None;
@@ -428,11 +442,7 @@ impl FilesScreen {
             }
             return;
         }
-        let same_id = self.page.ws() == info.workspace.as_ref().map(|(id, _)| id.as_str());
-        if !self.mounted
-            || self.route != route
-            || (same_id && self.page.workspace != info.workspace)
-        {
+        if !self.mounted || self.route != route {
             self.mounted = true;
             // A new page's aside opens at the top: the browser mounts
             // `files/page.tsx` afresh on arriving, and on another
@@ -459,11 +469,16 @@ impl FilesScreen {
                 self.page.pathname = format!("/{r}/files");
             }
             self.route = route;
+            self.list = info.list;
             self.run(fx, cx);
             return;
         }
-        if !same_id {
+        let list_moved = std::mem::replace(&mut self.list, info.list) != info.list;
+        if self.page.workspace != info.workspace {
             let fx = self.page.set_workspace(info.workspace);
+            self.run(fx, cx);
+        } else if list_moved {
+            let fx = self.page.list_changed();
             self.run(fx, cx);
         }
         if self.page.url_root != info.root

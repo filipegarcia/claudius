@@ -82,9 +82,12 @@ pub enum Request {
 /// What an answer is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Call {
-    /// The page's `/roots` read for this mount.
+    /// The page's `/roots` read, by number: only the latest one lands, as
+    /// the effect's `cancelled` drops a read its next run (a new `wsId`,
+    /// `active` or `refreshKey`) or the unmount superseded
+    /// (files/page.tsx:113-131, U21p6b13). Numbers run on across mounts.
     Roots {
-        mount: u64,
+        ticket: u64,
     },
     /// A tree's root listing.
     TreeRoot {
@@ -519,6 +522,8 @@ pub struct FilesPage {
     deep_linked: bool,
     mount: u64,
     next_tree: u64,
+    /// The latest roots read's number ([`Call::Roots`], U21p6b13).
+    roots_ticket: u64,
 }
 
 impl Default for FilesPage {
@@ -558,11 +563,37 @@ impl FilesPage {
             deep_linked: false,
             mount: 0,
             next_tree: 0,
+            roots_ticket: 0,
         }
     }
 
     pub fn ws(&self) -> Option<&str> {
         self.workspace.as_ref().map(|(id, _)| id.as_str())
+    }
+
+    /// Leaves the page (the route moved off Files): an unmounted page whose
+    /// numbers run on, so an answer to the page left that lands after a
+    /// later mount (its roots read, a tree's listing, a pick) matches
+    /// nothing there, as the unmount's cleanups cancel them
+    /// (files/page.tsx:128-130, U21p6b13).
+    pub fn unmount(&mut self) {
+        let (mount, next_tree, roots_ticket) = (self.mount, self.next_tree, self.roots_ticket);
+        *self = FilesPage::new();
+        self.mount = mount;
+        self.next_tree = next_tree;
+        self.roots_ticket = roots_ticket;
+    }
+
+    /// The roots effect's run (files/page.tsx:110-131): a `/roots` read
+    /// that supersedes any still out (U21p6b13).
+    fn read_roots(&mut self) -> Effect {
+        self.roots_ticket += 1;
+        Effect::Send(
+            Call::Roots {
+                ticket: self.roots_ticket,
+            },
+            Request::Roots,
+        )
     }
 
     /// Mounts the page for a workspace (its id and root path), at a URL
@@ -590,10 +621,8 @@ impl FilesPage {
         stored_last_open: Option<&str>,
     ) -> Vec<Effect> {
         let mount = self.mount + 1;
-        let next_tree = self.next_tree;
-        *self = FilesPage::new();
+        self.unmount();
         self.mount = mount;
-        self.next_tree = next_tree;
         self.pathname = workspace
             .as_ref()
             .map(|(id, _)| format!("/{id}/files"))
@@ -605,7 +634,7 @@ impl FilesPage {
         self.last_open = stored_last_open.and_then(|s| last_open::parse(Some(s)));
         let mut fx = Vec::new();
         if self.workspace.is_some() {
-            fx.push(Effect::Send(Call::Roots { mount }, Request::Roots));
+            fx.push(self.read_roots());
         }
         fx.extend(self.sync_trees());
         fx.extend(self.deep_link());
@@ -644,6 +673,14 @@ impl FilesPage {
     /// file's path under the new workspace (:201-208). A page that knew no
     /// workspace until now runs its deep link. The pathname stays the
     /// route's.
+    ///
+    /// The same id over a new root (U21p6b10: another client moved the
+    /// workspace's `rootPath`) changes only `active`: the roots stay shown
+    /// until the new read lands, and the trees, whose keys and props don't
+    /// change, keep the old root's rows, open folders and search results
+    /// until a `refreshKey` bump or a new set of roots remounts them. The
+    /// open file isn't read again: its draft stays, and Save writes it to
+    /// the same relative path under the new root.
     pub fn set_workspace(&mut self, workspace: Option<(String, String)>) -> Vec<Effect> {
         if self.workspace == workspace {
             return Vec::new();
@@ -656,16 +693,31 @@ impl FilesPage {
         self.workspace = workspace;
         let mut fx = Vec::new();
         if self.workspace.is_some() {
-            fx.push(Effect::Send(
-                Call::Roots { mount: self.mount },
-                Request::Roots,
-            ));
+            fx.push(self.read_roots());
         }
         fx.extend(self.sync_trees());
         if !self.deep_linked {
             fx.extend(self.deep_link());
         }
         fx
+    }
+
+    /// The workspace list changed under the page while its active
+    /// workspace's id and root stayed (U21p6b12): `useWorkspaces` swapped
+    /// its `items` for the answer's new entries (any change to any entry
+    /// does, useWorkspaces.ts:104-109), so `active` is a new object
+    /// (files/page.tsx:64-65) and the roots effect runs again (:110-131),
+    /// which shows the extra roots another client gave the workspace
+    /// (`defaults.additionalDirectories`). Nothing else moves: `lastWsId`
+    /// holds, so the roots stay shown until the read lands, and the trees,
+    /// the open file, its draft and the search stay, as on a new root
+    /// ([`Self::set_workspace`], U21p6b10). Without a workspace nothing is
+    /// read (:114).
+    pub fn list_changed(&mut self) -> Vec<Effect> {
+        if self.workspace.is_none() {
+            return Vec::new();
+        }
+        vec![self.read_roots()]
     }
 
     /// CC 2.1.335 (page.tsx:227-230): highlight the linked line only while its
@@ -1125,10 +1177,7 @@ impl FilesPage {
         self.refresh_key += 1;
         self.trees.clear();
         self.menu = None;
-        let mut fx = vec![Effect::Send(
-            Call::Roots { mount: self.mount },
-            Request::Roots,
-        )];
+        let mut fx = vec![self.read_roots()];
         fx.extend(self.sync_trees());
         fx
     }
@@ -1545,8 +1594,8 @@ impl FilesPage {
     /// An answer to an earlier [`Effect::Send`].
     pub fn answered(&mut self, call: Call, answer: Answer) -> Vec<Effect> {
         match (call, answer) {
-            (Call::Roots { mount }, Answer::Roots(r)) => {
-                if mount != self.mount {
+            (Call::Roots { ticket }, Answer::Roots(r)) => {
+                if ticket != self.roots_ticket {
                     return Vec::new();
                 }
                 self.roots = Some(match r {

@@ -255,7 +255,9 @@ fn an_empty_session_shows_the_mark_the_greeting_and_the_four_chips() {
     assert_eq!((f(mark.size.width), f(mark.size.height)), (96., 120.));
     // The `<h1>`: the greeting for the clock, no name until one comes.
     let greeting = splash::greeting_at(None, NOW);
-    assert_eq!(named(cx, Role::Heading, &greeting).len(), 1, "{greeting}");
+    let h1 = named(cx, Role::Heading, &greeting);
+    assert_eq!(h1.len(), 1, "{greeting}");
+    assert_eq!(h1[0].node().level(), Some(1));
     // The four built-in chips, in order, each a button named by its text.
     for (i, label) in FALLBACK_EXAMPLES.iter().enumerate() {
         let n = named(cx, Role::Button, label);

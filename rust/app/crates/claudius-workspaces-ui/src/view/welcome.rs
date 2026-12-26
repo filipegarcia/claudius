@@ -26,8 +26,8 @@ use super::{Colors, a, h, hit, icon, spinner, step, tag};
 use crate::data::WorkspacesData;
 use crate::welcome::{
     CANCEL, CODE_PLACEHOLDER, COMMUNITY, COMPLETE_LABEL, COMPLETE_NOTE, COMPLETE_TITLE, CONFIRM,
-    CREATE, LEAD, Out, Panel, REOPEN, SIGN_IN, SIGN_IN_NOTE, SignInErrorParts, TITLE, WelcomeModel,
-    sign_in_error_parts,
+    CREATE, LEAD, MARK_LABEL, Out, Panel, REOPEN, SIGN_IN, SIGN_IN_NOTE, SignInErrorParts, TITLE,
+    WelcomeModel, sign_in_error_parts,
 };
 
 /// The Claudius silhouette (`public/claudius.svg`, `fill="#000"`).
@@ -576,19 +576,30 @@ impl Render for WelcomeScreen {
             .max_w(px(448.))
             .text_center()
             .child(
-                div()
+                // `<ClaudiusMark className="mb-6 opacity-90">`: an image
+                // named "Claudius", as the splash's mark.
+                hit("welcome-mark")
+                    .role(Role::Image)
+                    .aria_label(MARK_LABEL)
                     .mb(px(24.))
                     .opacity(0.9)
-                    .child(img(mark).w(px(96.)).h(px(120.))),
+                    .child(img(mark).w(px(96.)).h(px(120.)))
+                    .a11y(),
             )
             .child(
-                // `mb-2 text-3xl font-semibold tracking-tight` (T07b2d2).
-                tag(div(), "welcome-title")
+                // The `<h1>` (T07b2d5): `mb-2 text-3xl font-semibold
+                // tracking-tight` (T07b2d2), named by its text as the
+                // splash greeting is.
+                hit("welcome-title")
+                    .role(Role::Heading)
+                    .aria_level(1)
+                    .aria_label(TITLE)
                     .mb(px(8.))
                     .text_size(px(30.))
                     .line_height(px(36.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(tracked_text(TITLE, TRACKING_TIGHT)),
+                    .child(tracked_text(TITLE, TRACKING_TIGHT))
+                    .a11y(),
             )
             .child(
                 div()

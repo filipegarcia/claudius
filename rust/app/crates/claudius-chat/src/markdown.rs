@@ -24,8 +24,10 @@ use gpui_kit::{
 };
 
 use crate::find_highlight::{CompiledFind, range_highlight_bg};
+use crate::inline_code::InlineLinkBase;
 use crate::markdown_a11y::{self, Plan};
 use crate::text_a11y::{self, TextShape};
+use crate::view::inline_code_view::{self, InlineCodeLinks, InlineLinks};
 use crate::view::math_view::{self, MathImages};
 
 /// The note under a message that nests too deeply to format
@@ -37,6 +39,11 @@ pub const TOO_DEEP_NOTE: &str =
 /// (`Markdown.tsx`, CC 2.1.328).
 pub const TOO_COSTLY_NOTE: &str =
     "Shown as plain text: this message is too long and irregular to format quickly.";
+
+/// The note under a message the markdown parser failed on
+/// (`Markdown.tsx:431`, `MarkdownErrorBoundary`; I45: markdown-rs panics on
+/// some texts, which gpui-base then shows as they are).
+pub const UNFORMATTABLE_NOTE: &str = "Shown as plain text: this message couldn't be formatted.";
 
 /// Parsed blocks kept (the U00a spike's rows-in-view at 4K, twice over).
 pub const CAPACITY: usize = 128;
@@ -326,6 +333,17 @@ pub struct MarkdownBlocks {
     math_ext: Vec<(u32, MarkdownExtensions)>,
     math_images: Arc<MathImages>,
     style: Option<(ThemeName, u32, TextViewStyle)>,
+    /// The inline-code file links (U21p11), while the host has a workspace.
+    links: Option<LinkedExt>,
+}
+
+/// The registrations with the inline-code links plugin for one
+/// [`InlineLinks`] (U21p11): per theme (its colors) and, with math, per
+/// text size. All parse alike for one base: a new theme or size only
+/// swaps the renderers.
+struct LinkedExt {
+    links: InlineLinks,
+    exts: Vec<((ThemeName, Option<u32>), MarkdownExtensions)>,
 }
 
 impl Default for MarkdownBlocks {
@@ -344,7 +362,78 @@ impl MarkdownBlocks {
             math_ext: Vec::new(),
             math_images: Arc::default(),
             style: None,
+            links: None,
         }
+    }
+
+    /// Draws the inline code that reads as a file of `links`' workspace as a
+    /// link to the Files page (U21p11, `InlineCode`), or none with `None`
+    /// (no workspace: `useFileLink()` is null). A new base parses the blocks
+    /// again as they draw; the same base keeps them.
+    pub fn set_inline_links(&mut self, links: Option<InlineLinks>) {
+        match (&self.links, links) {
+            (Some(cur), Some(new)) if cur.links.base == new.base => {}
+            (None, None) => {}
+            (_, links) => {
+                self.links = links.map(|links| LinkedExt {
+                    links,
+                    exts: Vec::new(),
+                })
+            }
+        }
+    }
+
+    /// The links' base (for the tests).
+    pub fn inline_links(&self) -> Option<&InlineLinkBase> {
+        self.links.as_ref().map(|l| &l.links.base)
+    }
+
+    /// The math plugins registered with `ext` at `text_px` (U05b).
+    fn with_math(&self, ext: MarkdownExtensions, text_px: f32) -> MarkdownExtensions {
+        let look = math_view::MathLook { text_px };
+        ext.plugin(math_view::InlineMath {
+            look: look.clone(),
+            images: self.math_images.clone(),
+        })
+        .plugin(math_view::BlockMath {
+            look,
+            images: self.math_images.clone(),
+        })
+    }
+
+    /// The registration with the inline-code links plugin (U21p11), and the
+    /// math plugins at `math`'s text size; `None` without links.
+    fn linked_ext(&mut self, theme: ThemeName, math: Option<f32>) -> Option<MarkdownExtensions> {
+        let key = (theme, math.map(f32::to_bits));
+        let linked = self.links.as_ref()?;
+        if let Some((_, ext)) = linked.exts.iter().find(|(k, _)| *k == key) {
+            return Some(ext.clone());
+        }
+        let p = Tokens::of(theme).palette;
+        let plugin = InlineCodeLinks {
+            base: Arc::new(linked.links.base.clone()),
+            open: linked.links.open.clone(),
+            colors: (hsla(p.accent), hsla(p.panel_2)),
+        };
+        let base = MarkdownExtensions::default().raw_html(false);
+        let ext = match math {
+            Some(text_px) => self
+                .with_math(
+                    base.parser_revision(inline_code_view::parser_revision(
+                        &linked.links.base,
+                        math_view::PARSER_REVISION,
+                    )),
+                    text_px,
+                )
+                .plugin(plugin),
+            None => base
+                .parser_revision(inline_code_view::parser_revision(&linked.links.base, 0))
+                .plugin(plugin),
+        };
+        if let Some(linked) = self.links.as_mut() {
+            linked.exts.push((key, ext.clone()));
+        }
+        Some(ext)
     }
 
     fn style(&mut self, theme: ThemeName, text_px: f32) -> TextViewStyle {
@@ -371,18 +460,12 @@ impl MarkdownBlocks {
         {
             return ext.clone();
         }
-        let look = math_view::MathLook { text_px };
-        let ext = MarkdownExtensions::default()
-            .raw_html(false)
-            .parser_revision(math_view::PARSER_REVISION)
-            .plugin(math_view::InlineMath {
-                look: look.clone(),
-                images: self.math_images.clone(),
-            })
-            .plugin(math_view::BlockMath {
-                look,
-                images: self.math_images.clone(),
-            });
+        let ext = self.with_math(
+            MarkdownExtensions::default()
+                .raw_html(false)
+                .parser_revision(math_view::PARSER_REVISION),
+            text_px,
+        );
         self.math_ext.push((text_px.to_bits(), ext.clone()));
         ext
     }
@@ -445,10 +528,11 @@ impl MarkdownBlocks {
         + 'static,
         cx: &mut Context<V>,
     ) -> AnyElement {
-        let ext = if math && (text.contains("$$") || text.contains("math")) {
-            self.math_ext(text_px)
-        } else {
-            self.ext.clone()
+        let math = math && (text.contains("$$") || text.contains("math"));
+        let ext = match self.linked_ext(theme, math.then_some(text_px)) {
+            Some(ext) => ext,
+            None if math => self.math_ext(text_px),
+            None => self.ext.clone(),
         };
         let state = self.cache.get(key, text, cx);
         self.cache.sync_highlights(key, theme, find, cx);
@@ -498,6 +582,16 @@ impl MarkdownBlocks {
         self.cache.state(key)
     }
 
+    /// Whether block `key`'s live state shows text the markdown parser
+    /// failed on (I45: markdown-rs panicked; gpui-base then shows the text
+    /// as it is), so the host adds [`UNFORMATTABLE_NOTE`] under it, as
+    /// `MarkdownErrorBoundary` falls back. Read after [`Self::element`].
+    pub fn parse_failed(&self, key: &str, cx: &App) -> bool {
+        self.cache
+            .state(key)
+            .is_some_and(|s| s.read(cx).parse_failed())
+    }
+
     /// The rasterized math formula cache (for tests).
     pub fn math_images(&self) -> &MathImages {
         &self.math_images
@@ -515,6 +609,9 @@ pub enum Shown {
     /// Plain text with the too-costly note under it
     /// (`PlainMarkdownFallback`, CC 2.1.328).
     TooCostly,
+    /// Text the markdown parser failed on, as it is, with
+    /// [`UNFORMATTABLE_NOTE`] under it (`MarkdownErrorBoundary`, I45).
+    Unformattable,
     /// Text drawn without markdown, as the TS's DOM `shape` (U22f4).
     Plain(TextShape),
 }
@@ -577,6 +674,9 @@ pub struct A11yCache {
     reused: usize,
     extended: usize,
     parsed: usize,
+    /// The inline-code file links' base (U21p11): its markdown plans hold
+    /// the links the view draws.
+    links: Option<InlineLinkBase>,
 }
 
 impl Default for A11yCache {
@@ -589,6 +689,7 @@ impl Default for A11yCache {
             reused: 0,
             extended: 0,
             parsed: 0,
+            links: None,
         }
     }
 }
@@ -609,6 +710,18 @@ impl A11yCache {
         self.entries.get(key).map(|e| e.plan.clone())
     }
 
+    /// The inline-code file links' base the markdown plans follow (U21p11,
+    /// [`MarkdownBlocks::set_inline_links`]'s). A new one drops the
+    /// markdown plans, built again as they are read.
+    pub fn set_links(&mut self, links: Option<&InlineLinkBase>) {
+        if self.links.as_ref() == links {
+            return;
+        }
+        self.links = links.cloned();
+        self.entries
+            .retain(|_, e| !matches!(e.shown, Shown::Markdown { .. }));
+    }
+
     /// The plan for block `key` showing `text`, built when the block is new
     /// or its text or the way it is shown changed; a markdown block that
     /// grew is extended instead, by parsing again only its open part.
@@ -625,7 +738,14 @@ impl A11yCache {
                     }
                     Update::Append(_) => {
                         if let (Shown::Markdown { math }, Some(open)) = (shown, e.open)
-                            && Self::extend(e, open, text, math, &mut self.parsed)
+                            && Self::extend(
+                                e,
+                                open,
+                                text,
+                                math,
+                                self.links.as_ref(),
+                                &mut self.parsed,
+                            )
                         {
                             self.extended += 1;
                             return e.plan.clone();
@@ -638,7 +758,7 @@ impl A11yCache {
         let (nodes, open) = match shown {
             Shown::Markdown { math } => {
                 self.parsed += text.len();
-                let split = markdown_a11y::split(text, math);
+                let split = markdown_a11y::split_linked(text, math, self.links.as_ref());
                 let open = (!split.whole).then_some(Open {
                     at: split.open,
                     closed: split.closed,
@@ -647,6 +767,7 @@ impl A11yCache {
             }
             Shown::TooDeep => (markdown_a11y::plain(text, Some(TOO_DEEP_NOTE)), None),
             Shown::TooCostly => (markdown_a11y::plain(text, Some(TOO_COSTLY_NOTE)), None),
+            Shown::Unformattable => (markdown_a11y::plain(text, Some(UNFORMATTABLE_NOTE)), None),
             Shown::Plain(shape) => (text_a11y::text_nodes(text, shape), None),
         };
         let plan = Arc::new(markdown_a11y::encode(&nodes));
@@ -668,19 +789,21 @@ impl A11yCache {
     /// open part from `open.at` (U22f2): the plan drops the open part's
     /// nodes and takes the new ones, its closed blocks' are left as they
     /// are. `false` when the grown text has to be parsed whole (the open
-    /// part now holds a definition). `parsed` counts the bytes parsed.
+    /// part now holds a definition). `links`: the inline-code links' base
+    /// (U21p11). `parsed` counts the bytes parsed.
     fn extend(
         e: &mut A11yEntry,
         open: Open,
         text: &Arc<str>,
         math: bool,
+        links: Option<&InlineLinkBase>,
         parsed: &mut usize,
     ) -> bool {
         let Some(tail) = text.get(open.at..) else {
             return false;
         };
         *parsed += tail.len();
-        let split = markdown_a11y::split(tail, math);
+        let split = markdown_a11y::split_linked(tail, math, links);
         if split.whole {
             return false;
         }

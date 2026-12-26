@@ -11,6 +11,10 @@ use claudius_agent::js;
 pub use claudius_usage::sign_in::{OAuthError, SignInErrorParts, sign_in_error_parts};
 pub use claudius_usage::types::OAuthFlow;
 
+/// The mark's name (`<ClaudiusMark>`: `role="img"`, its `title` prop's
+/// default as the `aria-label`).
+pub const MARK_LABEL: &str = "Claudius";
+
 /// The heading.
 pub const TITLE: &str = "Welcome to Claudius";
 

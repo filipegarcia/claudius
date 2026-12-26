@@ -452,6 +452,15 @@ pub fn parse_line_suffix(s: &str) -> PathWithLine {
             while prev_digits > 0 && b[prev_digits - 1].is_ascii_digit() {
                 prev_digits -= 1;
             }
+            // `:N:C` from the first character: the regex's match is at
+            // index 0, which the TS reads as no suffix (U21p11's golden).
+            if prev_digits < first_end && prev_digits == 1 && b[0] == b':' {
+                return PathWithLine {
+                    path: s.to_owned(),
+                    line: None,
+                    col: None,
+                };
+            }
             if prev_digits < first_end && prev_digits > 1 && b[prev_digits - 1] == b':' {
                 let path = s[..prev_digits - 1].to_owned();
                 let line = bounded_positive(&s[prev_digits..first_end]);
@@ -495,6 +504,73 @@ pub fn parse_line_suffix(s: &str) -> PathWithLine {
 /// `stripLineSuffix(s)` (`lib/client/file-paths.ts`).
 pub fn strip_line_suffix(s: &str) -> String {
     parse_line_suffix(s).path
+}
+
+/// The extensions `FILE_EXT_RE` (`lib/client/file-paths.ts`) names, its
+/// `ya?ml` / `html?` / `jpe?g` spelled out.
+const FILE_EXTS: &[&str] = &[
+    "md", "mdx", "markdown", "txt", "json", "jsonc", "yml", "yaml", "toml", "ini", "env", "lock",
+    "ts", "tsx", "js", "jsx", "mjs", "cjs", "css", "scss", "sass", "less", "htm", "html", "xml",
+    "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp", "pdf", "py", "rb", "go",
+    "rs", "java", "kt", "swift", "c", "h", "cc", "cpp", "hpp", "cs", "php", "sh", "bash", "zsh",
+    "sql", "prisma", "graphql", "gql", "vue", "svelte", "astro",
+];
+
+/// `FILE_EXT_RE.test(t)`: `t` ends in `.` and one of [`FILE_EXTS`], ASCII
+/// case aside (`/i` without `u` folds no other letter onto an ASCII one).
+/// The extensions hold no `.`, so the dot is the last one.
+fn has_file_ext(t: &str) -> bool {
+    t.rfind('.').is_some_and(|dot| {
+        let ext = &t[dot + 1..];
+        FILE_EXTS.iter().any(|e| e.eq_ignore_ascii_case(ext))
+    })
+}
+
+/// `PATH_PUNCT_RE` (`/[()<>{}[\]|*?"'`$!,;\s]/`): spaces and the code-ish
+/// punctuation a path doesn't hold.
+fn is_path_punct(c: char) -> bool {
+    matches!(
+        c,
+        '(' | ')'
+            | '<'
+            | '>'
+            | '{'
+            | '}'
+            | '['
+            | ']'
+            | '|'
+            | '*'
+            | '?'
+            | '"'
+            | '\''
+            | '`'
+            | '$'
+            | '!'
+            | ','
+            | ';'
+    ) || is_js_space(c)
+}
+
+/// `looksLikeFilePath(s)` (`lib/client/file-paths.ts`): whether an
+/// inline-code span reads as a project file path (`Markdown.tsx`'s
+/// `InlineCode`, U21p11): one token of at most 200 UTF-16 units once its
+/// `:N` / `#LN` suffix is off, no spaces or code-ish punctuation, not
+/// `@scope` / `~` / a `scheme://` URL, and a known file extension.
+pub fn looks_like_file_path(s: &str) -> bool {
+    if s.is_empty() {
+        return false;
+    }
+    let t = strip_line_suffix(&normalize_local_path(s));
+    if t.is_empty() || js_string::len16(&t) > 200 {
+        return false;
+    }
+    if t.contains(is_path_punct) {
+        return false;
+    }
+    if t.starts_with('@') || t.starts_with('~') || has_url_scheme(&t) {
+        return false;
+    }
+    has_file_ext(&t)
 }
 
 /// `parseLineParam(raw)` (`lib/client/file-paths.ts`, CC 2.1.335).

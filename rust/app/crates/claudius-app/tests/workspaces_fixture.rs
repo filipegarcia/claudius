@@ -15,15 +15,16 @@
 //!   created over one root have a Permissions and a Hooks page each
 //!   (U21p6i1) and an Agents, Skills, Memory, MCP and Assets page each
 //!   (U21p6i4), a root another client moves keeps the workspace's
-//!   Permissions and Hooks pages (U21p6i2) and its Agents, Assets and
-//!   Plugins pages (U21p6i4), Back onto a deleted workspace's page draws
-//!   nothing, and mounts no page, until the guard's 404 replaces it with
-//!   `/` (U21p6i3), and another client's delete of the open workspace
-//!   keeps its page (U21p6i6) and its chat whole: its strip, status line
-//!   and composer (U21p6i8), and, there or when another client's select
-//!   moves the store's workspace under the chat (U21p6i10), the
-//!   notification center reads the chat's session and strip (U21p6i12)
-//!   and `/diff` the route's workspace (U21p6i13).
+//!   Permissions and Hooks pages (U21p6i2), its Agents, Assets and
+//!   Plugins pages (U21p6i4) and its Files page (U21p6b10), whose roots
+//!   any other change to the list reads again (U21p6b12), Back onto a
+//!   deleted workspace's page draws nothing, and mounts no page, until the
+//!   guard's 404 replaces it with `/` (U21p6i3), and another client's
+//!   delete of the open workspace keeps its page (U21p6i6) and its chat
+//!   whole: its strip, status line and composer (U21p6i8), and, there or
+//!   when another client's select moves the store's workspace under the
+//!   chat (U21p6i10), the notification center reads the chat's session
+//!   and strip (U21p6i12) and `/diff` the route's workspace (U21p6i13).
 //!
 //! macOS (the CoreText text system) for the shell half.
 
@@ -1661,6 +1662,185 @@ mod shell {
             c,
             PluginsCall::List { cwd, .. } if *cwd == target_root
         )));
+    }
+
+    /// A root another client moves keeps the workspace's Files page
+    /// (U21p6b10), as the TS's stays mounted once `useWorkspaces`' re-read
+    /// lands (useWorkspaces.ts:119-136). Only `active` changes under it
+    /// (files/page.tsx:64-65): its roots effect runs again (:110-131) and
+    /// its trees, keyed by the id (:433, :499), stay with the old root's
+    /// rows. The open file and its unsaved draft stay, and Save writes the
+    /// draft to the same relative path, which the server resolves under
+    /// the new root.
+    #[test]
+    fn a_root_another_client_moves_keeps_the_files_page() {
+        use claudius_files::FilesData;
+        use claudius_files::fixture::FixtureFilesData;
+        use claudius_files::model::Request as FilesRequest;
+
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        let files = Arc::new(FixtureFilesData::builtin());
+        let data: Arc<dyn FilesData> = files.clone();
+        shell.update(cx, |s, cx| s.set_files_data(data, cx));
+        let other = fixture.workspaces_data();
+        let page = WorkspacePage::Files {
+            root: None,
+            path: Some("src/main.rs".into()),
+            line: None,
+        };
+        go(cx, &shell, W1, page.clone());
+        let screen = cx
+            .read(|cx| shell.read(cx).files_screen())
+            .expect("the Files screen");
+        let shown = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                let p = screen.read(cx).page();
+                (
+                    p.workspace.clone(),
+                    p.open.as_ref().map(|o| o.rel_path.clone()),
+                    p.draft.clone(),
+                    p.dirty,
+                    p.trees.iter().map(|t| t.id).collect::<Vec<_>>(),
+                )
+            })
+        };
+        let (_, open, _, _, trees) = shown(cx);
+        assert_eq!(open.as_deref(), Some("src/main.rs"));
+        screen.update(cx, |s, cx| s.act(cx, |p| p.edit("fn main() {}\n")));
+        settle(cx);
+        let before = files.requests().len();
+
+        let root = "/Users/demo/projects/claudius-moved";
+        assert!(now(other.update(W1, json!({ "rootPath": root }))));
+        settle(cx);
+        assert_eq!(entry(&fixture, W1).root_path, root);
+        assert_eq!(route(cx, &shell), Route::page(W1, page.clone()));
+        assert_eq!(
+            shown(cx),
+            (
+                Some((W1.to_owned(), root.to_owned())),
+                Some("src/main.rs".into()),
+                "fn main() {}\n".into(),
+                true,
+                trees,
+            )
+        );
+        assert_eq!(
+            files.requests()[before..],
+            [FilesRequest::Roots],
+            "the roots read again, nothing else"
+        );
+        assert!(drawn(cx, "files-dirty"));
+        assert!(drawn(cx, "files-row-src/main.rs"), "the old root's rows");
+
+        // ── Save: the draft to the same path, under the new root
+        let before = files.requests().len();
+        screen.update(cx, |s, cx| s.act(cx, |p| p.save()));
+        settle(cx);
+        assert_eq!(
+            files.requests()[before],
+            FilesRequest::Save {
+                root: "primary".into(),
+                rel: "src/main.rs".into(),
+                text: "fn main() {}\n".into(),
+            }
+        );
+        assert_eq!(
+            files.text("primary", "src/main.rs").as_deref(),
+            Some("fn main() {}\n")
+        );
+        assert_eq!(route(cx, &shell), Route::page(W1, page));
+        assert!(!cx.read(|cx| screen.read(cx).page().dirty));
+    }
+
+    /// Another client's edit of the workspace list reads the Files page's
+    /// roots again (U21p6b12), the workspace's id and root unchanged:
+    /// `useWorkspaces` swaps its `items` for the answer's new entries
+    /// whenever it isn't byte-identical (useWorkspaces.ts:104-109), so
+    /// `active` is a new object (files/page.tsx:64-65) and the roots effect
+    /// runs again (:110-131). So extra roots another client adds to this
+    /// workspace's `defaults.additionalDirectories` show, and so does a
+    /// change to another workspace's entry read them. A byte-identical
+    /// re-read (another window's select) and a rail reorder
+    /// (`useWorkspaces.reorder` lists the same entries, :244-247) read
+    /// nothing. The open file and its draft stay.
+    #[test]
+    fn a_list_change_reads_the_files_page_s_roots_again() {
+        use claudius_files::FilesData;
+        use claudius_files::fixture::FixtureFilesData;
+        use claudius_files::model::Request as FilesRequest;
+
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        let files = Arc::new(FixtureFilesData::builtin());
+        let data: Arc<dyn FilesData> = files.clone();
+        shell.update(cx, |s, cx| s.set_files_data(data, cx));
+        let other = fixture.workspaces_data();
+        let page = WorkspacePage::Files {
+            root: None,
+            path: Some("src/main.rs".into()),
+            line: None,
+        };
+        go(cx, &shell, W1, page.clone());
+        let screen = cx
+            .read(|cx| shell.read(cx).files_screen())
+            .expect("the Files screen");
+        screen.update(cx, |s, cx| s.act(cx, |p| p.edit("fn main() {}\n")));
+        settle(cx);
+        assert!(!drawn(cx, "files-group-extra:0"));
+
+        // ── another client adds an extra root to claudius: its group shows
+        let shared = "/Users/demo/projects/shared";
+        files.add_root("extra:0", shared, "workspace");
+        let before = files.requests().len();
+        let dirs = json!({ "defaults": { "additionalDirectories": [shared] } });
+        assert!(now(other.update(W1, dirs)));
+        settle(cx);
+        assert_eq!(
+            entry(&fixture, W1).extra["defaults"]["additionalDirectories"][0],
+            shared
+        );
+        assert_eq!(route(cx, &shell), Route::page(W1, page.clone()));
+        assert_eq!(files.requests().get(before), Some(&FilesRequest::Roots));
+        assert!(drawn(cx, "files-group-extra:0"), "the new extra root");
+        assert!(drawn(cx, "files-dirty"));
+        assert_eq!(
+            cx.read(|cx| {
+                let p = screen.read(cx).page();
+                (
+                    p.workspace.clone().map(|(id, _)| id),
+                    p.open.as_ref().map(|o| o.rel_path.clone()),
+                    p.draft.clone(),
+                )
+            }),
+            (
+                Some(W1.to_owned()),
+                Some("src/main.rs".to_owned()),
+                "fn main() {}\n".to_owned()
+            )
+        );
+
+        // ── a byte-identical re-read (another window's select): nothing
+        let before = files.requests().len();
+        now(fixture.select_workspace(W2)).unwrap();
+        settle(cx);
+        assert_eq!(route(cx, &shell), Route::page(W1, page.clone()));
+        assert!(files.requests()[before..].is_empty());
+
+        // ── another workspace's entry: the roots again
+        assert!(now(other.update(W3, json!({ "name": "Docs" }))));
+        settle(cx);
+        assert_eq!(files.requests()[before..], [FilesRequest::Roots]);
+
+        // ── a rail reorder: nothing
+        let before = files.requests().len();
+        drag(cx, "ws-2", "ws-0");
+        assert_eq!(rail(cx, &shell), ["Docs", "claudius", "rust-port"]);
+        assert_eq!(shell_names(&fixture), ["Docs", "claudius", "rust-port"]);
+        assert_eq!(route(cx, &shell), Route::page(W1, page));
+        assert!(files.requests()[before..].is_empty());
+        assert!(drawn(cx, "files-group-extra:0"));
     }
 
     #[test]

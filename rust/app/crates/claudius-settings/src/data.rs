@@ -158,15 +158,30 @@ impl TransportSettingsData {
         async move { task.await.map_err(|e| e.to_string())? }.boxed()
     }
 
-    /// Sends a save: its answer read by [`read_save`], a rejection as its
-    /// `err.message` (useSettings.ts:69-77).
+    /// Sends a save (useSettings.ts:69-88): a rejection is its `err.message`;
+    /// a 2xx head is a save that landed, its body never read, so one that
+    /// breaks off after the head still counts (U21p13a); any other answer
+    /// is read by [`read_save`], or is its status when its body breaks off
+    /// (`res.json().catch(() => null)`).
     fn send_save(&self, req: Request) -> SaveFuture {
-        let res = self.send(req);
-        async move {
-            let res = res
+        let t = self.transport.clone();
+        let task = self.rt.spawn(async move {
+            let head = t
+                .send(req)
                 .await
-                .map_err(|err| SaveFailure::Unreachable(fetch_message(&err)))?;
-            read_save(&res)
+                .map_err(|e| SaveFailure::Unreachable(fetch_message(e.page_text())))?;
+            if (200..300).contains(&head.status) {
+                return Ok(());
+            }
+            let status = head.status;
+            match head.collect().await {
+                Ok(res) => read_save(&res),
+                Err(_) => Err(SaveFailure::Status(status)),
+            }
+        });
+        async move {
+            task.await
+                .map_err(|e| SaveFailure::Unreachable(fetch_message(&e.to_string())))?
         }
         .boxed()
     }
@@ -408,6 +423,7 @@ pub fn encode_uri_component(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use claudius_transport::{BodyStream, StreamResponse, TransportError};
 
     #[test]
     fn the_request_names_the_scope_and_encodes_the_cwd() {
@@ -554,6 +570,93 @@ mod tests {
         assert_eq!(file_for(Scope::Project, None), "the project settings file");
         assert_eq!(file_for(Scope::Local, None), "the local settings file");
         assert_eq!(file_for(Scope::Local, Some("")), "");
+    }
+
+    /// Answers every request with `status` and a body that breaks off
+    /// after `chunk` (a server dropping the connection mid-body), or
+    /// rejects it with `reject`.
+    struct BreaksOff {
+        status: u16,
+        chunk: &'static str,
+        reject: Option<TransportError>,
+    }
+
+    impl Transport for BreaksOff {
+        fn send<'a, 'b>(
+            &'a self,
+            _: Request,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = Result<StreamResponse, TransportError>>
+                    + Send
+                    + 'b,
+            >,
+        >
+        where
+            'a: 'b,
+            Self: 'b,
+        {
+            let answer = match &self.reject {
+                Some(e) => Err(e.clone()),
+                None => Ok(StreamResponse {
+                    status: self.status,
+                    headers: Default::default(),
+                    body: breaks_off(self.chunk),
+                }),
+            };
+            Box::pin(async move { answer })
+        }
+
+        fn shared(&self) -> Arc<dyn Transport> {
+            unreachable!("no event source here")
+        }
+    }
+
+    fn breaks_off(chunk: &str) -> BodyStream {
+        let bytes = res(200, chunk).body;
+        Box::pin(futures::stream::iter(vec![
+            Ok(bytes),
+            Err(TransportError::Body("connection reset".into())),
+        ]))
+    }
+
+    /// U21p13a: `useSettings.save` (useSettings.ts:69-88) never reads a 2xx's
+    /// body, so one that breaks off after the head is a save that landed;
+    /// a refusal's body that breaks off is `res.json().catch(() => null)`,
+    /// the status message; a rejection is its `err.message`.
+    #[test]
+    fn a_save_whose_body_breaks_off_counts_by_its_status() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let save = |status: u16, chunk: &'static str, reject: Option<TransportError>| {
+            let t = Arc::new(BreaksOff {
+                status,
+                chunk,
+                reject,
+            });
+            let data = TransportSettingsData::new(t, rt.handle().clone());
+            let mut set = serde_json::Map::new();
+            set.insert("model".into(), json!("opus"));
+            let patch = SettingsPatch { set, unset: vec![] };
+            let patched = rt.block_on(data.save_patch(Scope::User, "/w", patch.clone()));
+            let whole = rt.block_on(data.save(Scope::User, "/w", json!({ "model": "opus" })));
+            assert_eq!(patched, whole, "{status} {chunk:?}");
+            patched
+        };
+        assert_eq!(save(200, r#"{"ok":tr"#, None), Ok(()));
+        assert_eq!(save(204, "", None), Ok(()));
+        assert_eq!(
+            save(500, r#"{"error":"Not saved: disk"#, None),
+            Err(SaveFailure::Status(500))
+        );
+        // Even a whole `error` before the break: `res.json()` rejects.
+        assert_eq!(
+            save(500, r#"{"error":"disk full"}"#, None),
+            Err(SaveFailure::Status(500))
+        );
+        assert_eq!(
+            save(200, "", Some(TransportError::Network("refused".into()))),
+            Err(SaveFailure::Unreachable("Failed to fetch".into()))
+        );
     }
 
     #[test]

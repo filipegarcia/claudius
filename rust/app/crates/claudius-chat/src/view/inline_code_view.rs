@@ -1,0 +1,255 @@
+//! A reply's inline-code file links on screen (U21p11): a gpui-base
+//! markdown plugin that claims the inline code spans
+//! [`InlineLinkBase::link`] links and draws each as `Markdown.tsx`'s
+//! `InlineCode` `<Link>` (:51-63).
+//!
+//! - The parse (gpui-base's, often on a background task) claims an
+//!   `InlineCode` node whose text links under the registration's base; any
+//!   other span is left to gpui-base, which draws it as plain inline code.
+//!   The base is part of the registration (its parser revision), so a new
+//!   workspace or a `cd` parses the blocks again.
+//! - The chip is gpui-base's own inline-code chip, built the way its inline
+//!   flow builds one (`inline_flow.rs` `code_background`): the text in the
+//!   mono font at 0.875 of the surrounding size, as wide as its glyphs plus
+//!   4 px a side, as tall as their ascent and descent with the baseline at
+//!   the ascent, and the `--panel-2` box centered on the capital height with
+//!   half the descent added above and below, its corners the theme's small
+//!   radius. On top of `INLINE_CODE_CLASS` the TS link adds
+//!   `text-[var(--accent)] underline-offset-2 hover:underline`: the accent
+//!   text, underlined while the pointer is over it, a pointing hand.
+//! - The `title` is the tooltip; a click opens the Files page at the line in
+//!   the same window (the view's [`OpenLink`], `CardAction::OpenFiles`).
+//! - Its accessibility node is the block plan's link
+//!   ([`crate::markdown_a11y`]), named by its text and described by the
+//!   title; the chip itself adds none.
+//! - It is one atom in the line, as a math formula is: selected whole,
+//!   copied as its text, never broken across lines (the TS link holds no
+//!   break opportunity either: no spaces).
+
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::sync::Arc;
+
+use claudius_a11y::A11yExt as _;
+use claudius_gpui_theme::fonts;
+use gpui_kit::component::text::{
+    InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
+    markdown_ast as mdast,
+};
+use gpui_kit::{
+    App, Font, Hsla, InteractiveElement as _, ParentElement as _, Pixels, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TextRun, Window, div, px,
+};
+
+use crate::inline_code::{InlineCodeLink, InlineLinkBase};
+
+/// The custom node's name, and the tests' selector
+/// (`inline-code-link:<text>`).
+pub const LINK: &str = "inline-code-link";
+
+/// Bumped when what the plugin parses changes; mixed with the base's hash
+/// into the registration's parser revision.
+const PARSER_REVISION: u64 = 0x21b1_1000;
+
+/// gpui-base's inline code size, relative to the text around it
+/// (`mark_highlight`'s `font_size_scale`).
+const CODE_SCALE: f32 = 0.875;
+
+/// gpui-base's inline code padding a side (`INLINE_CODE_PADDING`).
+const CODE_PADDING: f32 = 4.;
+
+/// What a click on a link does: the view opens the Files page.
+pub type OpenLink = Arc<dyn Fn(&InlineCodeLink, &mut Window, &mut App) + Send + Sync>;
+
+/// The links of one view: the base the spans resolve against, what a click
+/// does, and the theme's colors.
+#[derive(Clone)]
+pub struct InlineLinks {
+    pub base: InlineLinkBase,
+    pub open: OpenLink,
+}
+
+/// The parser revision of a registration whose plugin resolves against
+/// `base`, `revision` the rest of the registration's.
+pub(crate) fn parser_revision(base: &InlineLinkBase, revision: u64) -> u64 {
+    let mut h = DefaultHasher::new();
+    base.hash(&mut h);
+    PARSER_REVISION ^ revision ^ h.finish()
+}
+
+/// The plugin: claims the spans that link, draws them.
+pub(crate) struct InlineCodeLinks {
+    pub base: Arc<InlineLinkBase>,
+    pub open: OpenLink,
+    /// `--accent` and `--panel-2`.
+    pub colors: (Hsla, Hsla),
+}
+
+/// The chip's box: where the text's baseline and the background sit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ChipBox {
+    pub width: Pixels,
+    pub height: Pixels,
+    /// The text's baseline, from the top.
+    pub baseline: Pixels,
+    /// The background's top and height.
+    pub bg_top: Pixels,
+    pub bg_height: Pixels,
+}
+
+/// gpui-base's inline code geometry (`inline_flow.rs`): `text_width` the
+/// shaped glyphs', `ascent` / `descent` / `cap` the shaped line's at
+/// `size`, the code size.
+pub(crate) fn chip_box(
+    text_width: Pixels,
+    ascent: Pixels,
+    descent: Pixels,
+    cap: Pixels,
+    size: Pixels,
+) -> ChipBox {
+    let pad = size * 0.125 + descent / 2.;
+    ChipBox {
+        width: text_width + px(CODE_PADDING * 2.),
+        height: ascent + descent,
+        baseline: ascent,
+        bg_top: ascent - cap - pad,
+        bg_height: cap + pad * 2.,
+    }
+}
+
+impl MarkdownPlugin for InlineCodeLinks {
+    fn name(&self) -> &str {
+        LINK
+    }
+
+    fn parse(&self, node: &mdast::Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
+        let mdast::Node::InlineCode(code) = node else {
+            return None;
+        };
+        let link = self.base.link(&code.value)?;
+        // The span as written; a span re-read from an unclaimed `$…$` has
+        // positions in that literal, not in the source.
+        let source = cx
+            .node_source(node)
+            .filter(|src| src.starts_with('`') && src.contains(code.value.as_str()))
+            .map_or_else(|| format!("`{}`", code.value), str::to_owned);
+        Some(
+            MarkdownNode::new(LINK, link)
+                .text(code.value.clone())
+                .markdown(source),
+        )
+    }
+
+    fn render_inline(
+        &self,
+        node: &MarkdownNode,
+        context: &InlineRenderContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<InlineElement> {
+        let link = node.data::<InlineCodeLink>()?.clone();
+        let (accent, panel_2) = self.colors;
+        let size = context.font_size() * CODE_SCALE;
+        let style = context.text_style();
+        let font = Font {
+            family: fonts::MONO.into(),
+            ..style.font()
+        };
+        let text = SharedString::from(link.text.clone());
+        let run = TextRun {
+            len: text.len(),
+            font: font.clone(),
+            color: accent,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let shaped = window
+            .text_system()
+            .shape_line(text.clone(), size, &[run], None);
+        let font_id = window.text_system().resolve_font(&font);
+        let cap = window.text_system().cap_height(font_id, size);
+        let b = chip_box(shaped.width(), shaped.ascent, shaped.descent, cap, size);
+        let radius = gpui_kit::base::Theme::global(cx).tokens.radius.sm;
+        let open = self.open.clone();
+        let title = link.title.clone();
+        let selector = format!("{LINK}:{}", link.text);
+        let el = div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector.clone())
+            .relative()
+            .flex_none()
+            .w(b.width)
+            .h(b.height)
+            .cursor_pointer()
+            .text_color(accent)
+            .hover(|s| s.underline())
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(b.bg_top)
+                    .w(b.width)
+                    .h(b.bg_height)
+                    .rounded(radius)
+                    .bg(panel_2),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(CODE_PADDING))
+                    .top_0()
+                    .h(b.height)
+                    .line_height(b.height)
+                    .whitespace_nowrap()
+                    .font(font)
+                    .text_size(size)
+                    .child(text),
+            )
+            .tooltip(super::tip(title))
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                open(&link, window, cx);
+            })
+            // No node of its own (the plan's link is the reader's); the
+            // probe sees it drawn.
+            .a11y();
+        Some(InlineElement::new(el).with_baseline(b.baseline))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_chip_is_gpui_bases_inline_code_box() {
+        // 14 px text: 12.25 px code; a mono face's metrics at that size.
+        let b = chip_box(px(70.), px(11.), px(3.), px(8.75), px(12.25));
+        assert_eq!(b.width, px(78.));
+        assert_eq!((b.height, b.baseline), (px(14.), px(11.)));
+        // 12.25 / 8 + 3 / 2 = 3.03125 above the capitals and below the baseline.
+        assert_eq!(b.bg_top, px(11. - 8.75 - 3.03125));
+        assert_eq!(b.bg_height, px(8.75 + 2. * 3.03125));
+    }
+
+    #[test]
+    fn the_revision_follows_the_base() {
+        let base = |cwd: &str| InlineLinkBase {
+            workspace_id: "ws1".into(),
+            cwd: cwd.into(),
+            agent_cwd: None,
+        };
+        assert_eq!(
+            parser_revision(&base("/a"), 1),
+            parser_revision(&base("/a"), 1)
+        );
+        assert_ne!(
+            parser_revision(&base("/a"), 1),
+            parser_revision(&base("/b"), 1)
+        );
+        assert_ne!(
+            parser_revision(&base("/a"), 1),
+            parser_revision(&base("/a"), 2)
+        );
+    }
+}

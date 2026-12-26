@@ -1,0 +1,4062 @@
+{
+ "sections": {
+  "looksLikeFilePath": [
+   {
+    "args": [
+     "README.md"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "README.md:84"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts:42"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts:42:7"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts:42:7:9"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "src/a.ts:10-20"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts#L42"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts#L42C7"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts#L10-L20"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts#L10C2-L20C9"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts#L42-"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "src/a.ts#L"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "src/a.ts#Lx"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "src/a.ts:0"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts:10000000"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts:10000001"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts:99999999"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts:123456789012"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/a.ts:42:0"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.ts:1:2"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "/repo/src/a.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "/repo/src/a.ts:5"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "/elsewhere/a.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "/repo"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "C:\\repo\\a.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "C:\\Repo\\src\\a.ts:3"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "C:/repo/a.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "c:/REPO/a.ts#L9"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "C:a.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "file:///repo/a.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "file:///repo/a.ts:12"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "file:///C:/repo/a.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "file://host/share/a.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "file:///repo/caf%C3%A9.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "./a.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     ".//a.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "../a.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "../shared/x.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "../../../etc/hosts.sh"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "index.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a..ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.ts/"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "x.d.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     ".env"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a."
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "Makefile"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     ".gitignore"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "my%20file.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/__init__.py"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "src/__tests__/a.test.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.TS"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.Ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "page.mdx"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "docs/README.markdown"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "notes.txt"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "tsconfig.jsonc"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "ci.yml"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "ci.yaml"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Cargo.toml"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "setup.ini"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Cargo.lock"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.tsx"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.jsx"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.mjs"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.cjs"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.scss"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.sass"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.less"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.htm"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.html"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.xml"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.svg"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.png"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.jpg"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.jpeg"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.gif"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.webp"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.avif"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.ico"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.bmp"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.pdf"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.py"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.rb"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.go"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.rs"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "A.java"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.kt"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.swift"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.c"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.h"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.cc"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.cpp"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.hpp"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.cs"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.php"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.sh"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.bash"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.zsh"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.sql"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "schema.prisma"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.graphql"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.gql"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.vue"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.svelte"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.astro"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.wasm"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a.tsv"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a.json5"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a.mdxx"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "https://example.com/a.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "vscode://file/a.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "mailto:a.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "@scope/pkg.js"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "~/notes.md"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "{{VERSION}}.md"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "npm run build.sh"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "foo().ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a b.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a\tb.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a\u00a0b.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a\u3000b.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a\u2028b.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a\ufeffb.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a,b.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a;b.sh"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a|b.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a*b.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a?.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a'b.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a\"b.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "$HOME/a.sh"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "!a.sh"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "[a].ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "<a>.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "a:b.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a#b.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a&b.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     ":42"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "#L5"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     ""
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts:42"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83d\ude00.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83d\ude00.ts"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "caf\u00e9.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "\u65e5\u672c/\u30d5\u30a1\u30a4\u30eb.md:3"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "\ud83d\ude00.ts"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "a.\u017fh"
+    ],
+    "out": false
+   }
+  ],
+  "parseLineSuffix": [
+   {
+    "args": [
+     "README.md"
+    ],
+    "out": {
+     "path": "README.md"
+    }
+   },
+   {
+    "args": [
+     "README.md:84"
+    ],
+    "out": {
+     "path": "README.md",
+     "line": 84
+    }
+   },
+   {
+    "args": [
+     "src/a.ts"
+    ],
+    "out": {
+     "path": "src/a.ts"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:42"
+    ],
+    "out": {
+     "path": "src/a.ts",
+     "line": 42
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:42:7"
+    ],
+    "out": {
+     "path": "src/a.ts",
+     "line": 42,
+     "col": 7
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:42:7:9"
+    ],
+    "out": {
+     "path": "src/a.ts:42",
+     "line": 7,
+     "col": 9
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:10-20"
+    ],
+    "out": {
+     "path": "src/a.ts",
+     "line": 10
+    }
+   },
+   {
+    "args": [
+     "src/a.ts#L42"
+    ],
+    "out": {
+     "path": "src/a.ts",
+     "line": 42
+    }
+   },
+   {
+    "args": [
+     "src/a.ts#L42C7"
+    ],
+    "out": {
+     "path": "src/a.ts",
+     "line": 42,
+     "col": 7
+    }
+   },
+   {
+    "args": [
+     "src/a.ts#L10-L20"
+    ],
+    "out": {
+     "path": "src/a.ts",
+     "line": 10
+    }
+   },
+   {
+    "args": [
+     "src/a.ts#L10C2-L20C9"
+    ],
+    "out": {
+     "path": "src/a.ts",
+     "line": 10,
+     "col": 2
+    }
+   },
+   {
+    "args": [
+     "src/a.ts#L42-"
+    ],
+    "out": {
+     "path": "src/a.ts#L42-"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts#L"
+    ],
+    "out": {
+     "path": "src/a.ts#L"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts#Lx"
+    ],
+    "out": {
+     "path": "src/a.ts#Lx"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:0"
+    ],
+    "out": {
+     "path": "src/a.ts"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:10000000"
+    ],
+    "out": {
+     "path": "src/a.ts",
+     "line": 10000000
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:10000001"
+    ],
+    "out": {
+     "path": "src/a.ts"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:99999999"
+    ],
+    "out": {
+     "path": "src/a.ts"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:123456789012"
+    ],
+    "out": {
+     "path": "src/a.ts"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:42:0"
+    ],
+    "out": {
+     "path": "src/a.ts",
+     "line": 42
+    }
+   },
+   {
+    "args": [
+     "a.ts:1:2"
+    ],
+    "out": {
+     "path": "a.ts",
+     "line": 1,
+     "col": 2
+    }
+   },
+   {
+    "args": [
+     "/repo/src/a.ts"
+    ],
+    "out": {
+     "path": "/repo/src/a.ts"
+    }
+   },
+   {
+    "args": [
+     "/repo/src/a.ts:5"
+    ],
+    "out": {
+     "path": "/repo/src/a.ts",
+     "line": 5
+    }
+   },
+   {
+    "args": [
+     "/elsewhere/a.ts"
+    ],
+    "out": {
+     "path": "/elsewhere/a.ts"
+    }
+   },
+   {
+    "args": [
+     "/repo"
+    ],
+    "out": {
+     "path": "/repo"
+    }
+   },
+   {
+    "args": [
+     "C:\\repo\\a.ts"
+    ],
+    "out": {
+     "path": "C:\\repo\\a.ts"
+    }
+   },
+   {
+    "args": [
+     "C:\\Repo\\src\\a.ts:3"
+    ],
+    "out": {
+     "path": "C:\\Repo\\src\\a.ts",
+     "line": 3
+    }
+   },
+   {
+    "args": [
+     "C:/repo/a.ts"
+    ],
+    "out": {
+     "path": "C:/repo/a.ts"
+    }
+   },
+   {
+    "args": [
+     "c:/REPO/a.ts#L9"
+    ],
+    "out": {
+     "path": "c:/REPO/a.ts",
+     "line": 9
+    }
+   },
+   {
+    "args": [
+     "C:a.ts"
+    ],
+    "out": {
+     "path": "C:a.ts"
+    }
+   },
+   {
+    "args": [
+     "file:///repo/a.ts"
+    ],
+    "out": {
+     "path": "file:///repo/a.ts"
+    }
+   },
+   {
+    "args": [
+     "file:///repo/a.ts:12"
+    ],
+    "out": {
+     "path": "file:///repo/a.ts",
+     "line": 12
+    }
+   },
+   {
+    "args": [
+     "file:///C:/repo/a.ts"
+    ],
+    "out": {
+     "path": "file:///C:/repo/a.ts"
+    }
+   },
+   {
+    "args": [
+     "file://host/share/a.ts"
+    ],
+    "out": {
+     "path": "file://host/share/a.ts"
+    }
+   },
+   {
+    "args": [
+     "file:///repo/caf%C3%A9.ts"
+    ],
+    "out": {
+     "path": "file:///repo/caf%C3%A9.ts"
+    }
+   },
+   {
+    "args": [
+     "./a.ts"
+    ],
+    "out": {
+     "path": "./a.ts"
+    }
+   },
+   {
+    "args": [
+     ".//a.ts"
+    ],
+    "out": {
+     "path": ".//a.ts"
+    }
+   },
+   {
+    "args": [
+     "../a.ts"
+    ],
+    "out": {
+     "path": "../a.ts"
+    }
+   },
+   {
+    "args": [
+     "../shared/x.ts"
+    ],
+    "out": {
+     "path": "../shared/x.ts"
+    }
+   },
+   {
+    "args": [
+     "../../../etc/hosts.sh"
+    ],
+    "out": {
+     "path": "../../../etc/hosts.sh"
+    }
+   },
+   {
+    "args": [
+     "index.ts"
+    ],
+    "out": {
+     "path": "index.ts"
+    }
+   },
+   {
+    "args": [
+     "a..ts"
+    ],
+    "out": {
+     "path": "a..ts"
+    }
+   },
+   {
+    "args": [
+     "a.ts/"
+    ],
+    "out": {
+     "path": "a.ts/"
+    }
+   },
+   {
+    "args": [
+     "x.d.ts"
+    ],
+    "out": {
+     "path": "x.d.ts"
+    }
+   },
+   {
+    "args": [
+     ".env"
+    ],
+    "out": {
+     "path": ".env"
+    }
+   },
+   {
+    "args": [
+     "a."
+    ],
+    "out": {
+     "path": "a."
+    }
+   },
+   {
+    "args": [
+     "Makefile"
+    ],
+    "out": {
+     "path": "Makefile"
+    }
+   },
+   {
+    "args": [
+     ".gitignore"
+    ],
+    "out": {
+     "path": ".gitignore"
+    }
+   },
+   {
+    "args": [
+     "my%20file.ts"
+    ],
+    "out": {
+     "path": "my%20file.ts"
+    }
+   },
+   {
+    "args": [
+     "src/__init__.py"
+    ],
+    "out": {
+     "path": "src/__init__.py"
+    }
+   },
+   {
+    "args": [
+     "src/__tests__/a.test.ts"
+    ],
+    "out": {
+     "path": "src/__tests__/a.test.ts"
+    }
+   },
+   {
+    "args": [
+     "a.TS"
+    ],
+    "out": {
+     "path": "a.TS"
+    }
+   },
+   {
+    "args": [
+     "a.Ts"
+    ],
+    "out": {
+     "path": "a.Ts"
+    }
+   },
+   {
+    "args": [
+     "page.mdx"
+    ],
+    "out": {
+     "path": "page.mdx"
+    }
+   },
+   {
+    "args": [
+     "docs/README.markdown"
+    ],
+    "out": {
+     "path": "docs/README.markdown"
+    }
+   },
+   {
+    "args": [
+     "notes.txt"
+    ],
+    "out": {
+     "path": "notes.txt"
+    }
+   },
+   {
+    "args": [
+     "tsconfig.jsonc"
+    ],
+    "out": {
+     "path": "tsconfig.jsonc"
+    }
+   },
+   {
+    "args": [
+     "ci.yml"
+    ],
+    "out": {
+     "path": "ci.yml"
+    }
+   },
+   {
+    "args": [
+     "ci.yaml"
+    ],
+    "out": {
+     "path": "ci.yaml"
+    }
+   },
+   {
+    "args": [
+     "Cargo.toml"
+    ],
+    "out": {
+     "path": "Cargo.toml"
+    }
+   },
+   {
+    "args": [
+     "setup.ini"
+    ],
+    "out": {
+     "path": "setup.ini"
+    }
+   },
+   {
+    "args": [
+     "Cargo.lock"
+    ],
+    "out": {
+     "path": "Cargo.lock"
+    }
+   },
+   {
+    "args": [
+     "a.tsx"
+    ],
+    "out": {
+     "path": "a.tsx"
+    }
+   },
+   {
+    "args": [
+     "a.jsx"
+    ],
+    "out": {
+     "path": "a.jsx"
+    }
+   },
+   {
+    "args": [
+     "a.mjs"
+    ],
+    "out": {
+     "path": "a.mjs"
+    }
+   },
+   {
+    "args": [
+     "a.cjs"
+    ],
+    "out": {
+     "path": "a.cjs"
+    }
+   },
+   {
+    "args": [
+     "a.scss"
+    ],
+    "out": {
+     "path": "a.scss"
+    }
+   },
+   {
+    "args": [
+     "a.sass"
+    ],
+    "out": {
+     "path": "a.sass"
+    }
+   },
+   {
+    "args": [
+     "a.less"
+    ],
+    "out": {
+     "path": "a.less"
+    }
+   },
+   {
+    "args": [
+     "a.htm"
+    ],
+    "out": {
+     "path": "a.htm"
+    }
+   },
+   {
+    "args": [
+     "a.html"
+    ],
+    "out": {
+     "path": "a.html"
+    }
+   },
+   {
+    "args": [
+     "a.xml"
+    ],
+    "out": {
+     "path": "a.xml"
+    }
+   },
+   {
+    "args": [
+     "a.svg"
+    ],
+    "out": {
+     "path": "a.svg"
+    }
+   },
+   {
+    "args": [
+     "a.png"
+    ],
+    "out": {
+     "path": "a.png"
+    }
+   },
+   {
+    "args": [
+     "a.jpg"
+    ],
+    "out": {
+     "path": "a.jpg"
+    }
+   },
+   {
+    "args": [
+     "a.jpeg"
+    ],
+    "out": {
+     "path": "a.jpeg"
+    }
+   },
+   {
+    "args": [
+     "a.gif"
+    ],
+    "out": {
+     "path": "a.gif"
+    }
+   },
+   {
+    "args": [
+     "a.webp"
+    ],
+    "out": {
+     "path": "a.webp"
+    }
+   },
+   {
+    "args": [
+     "a.avif"
+    ],
+    "out": {
+     "path": "a.avif"
+    }
+   },
+   {
+    "args": [
+     "a.ico"
+    ],
+    "out": {
+     "path": "a.ico"
+    }
+   },
+   {
+    "args": [
+     "a.bmp"
+    ],
+    "out": {
+     "path": "a.bmp"
+    }
+   },
+   {
+    "args": [
+     "a.pdf"
+    ],
+    "out": {
+     "path": "a.pdf"
+    }
+   },
+   {
+    "args": [
+     "a.py"
+    ],
+    "out": {
+     "path": "a.py"
+    }
+   },
+   {
+    "args": [
+     "a.rb"
+    ],
+    "out": {
+     "path": "a.rb"
+    }
+   },
+   {
+    "args": [
+     "a.go"
+    ],
+    "out": {
+     "path": "a.go"
+    }
+   },
+   {
+    "args": [
+     "a.rs"
+    ],
+    "out": {
+     "path": "a.rs"
+    }
+   },
+   {
+    "args": [
+     "A.java"
+    ],
+    "out": {
+     "path": "A.java"
+    }
+   },
+   {
+    "args": [
+     "a.kt"
+    ],
+    "out": {
+     "path": "a.kt"
+    }
+   },
+   {
+    "args": [
+     "a.swift"
+    ],
+    "out": {
+     "path": "a.swift"
+    }
+   },
+   {
+    "args": [
+     "a.c"
+    ],
+    "out": {
+     "path": "a.c"
+    }
+   },
+   {
+    "args": [
+     "a.h"
+    ],
+    "out": {
+     "path": "a.h"
+    }
+   },
+   {
+    "args": [
+     "a.cc"
+    ],
+    "out": {
+     "path": "a.cc"
+    }
+   },
+   {
+    "args": [
+     "a.cpp"
+    ],
+    "out": {
+     "path": "a.cpp"
+    }
+   },
+   {
+    "args": [
+     "a.hpp"
+    ],
+    "out": {
+     "path": "a.hpp"
+    }
+   },
+   {
+    "args": [
+     "a.cs"
+    ],
+    "out": {
+     "path": "a.cs"
+    }
+   },
+   {
+    "args": [
+     "a.php"
+    ],
+    "out": {
+     "path": "a.php"
+    }
+   },
+   {
+    "args": [
+     "a.sh"
+    ],
+    "out": {
+     "path": "a.sh"
+    }
+   },
+   {
+    "args": [
+     "a.bash"
+    ],
+    "out": {
+     "path": "a.bash"
+    }
+   },
+   {
+    "args": [
+     "a.zsh"
+    ],
+    "out": {
+     "path": "a.zsh"
+    }
+   },
+   {
+    "args": [
+     "a.sql"
+    ],
+    "out": {
+     "path": "a.sql"
+    }
+   },
+   {
+    "args": [
+     "schema.prisma"
+    ],
+    "out": {
+     "path": "schema.prisma"
+    }
+   },
+   {
+    "args": [
+     "a.graphql"
+    ],
+    "out": {
+     "path": "a.graphql"
+    }
+   },
+   {
+    "args": [
+     "a.gql"
+    ],
+    "out": {
+     "path": "a.gql"
+    }
+   },
+   {
+    "args": [
+     "a.vue"
+    ],
+    "out": {
+     "path": "a.vue"
+    }
+   },
+   {
+    "args": [
+     "a.svelte"
+    ],
+    "out": {
+     "path": "a.svelte"
+    }
+   },
+   {
+    "args": [
+     "a.astro"
+    ],
+    "out": {
+     "path": "a.astro"
+    }
+   },
+   {
+    "args": [
+     "a.wasm"
+    ],
+    "out": {
+     "path": "a.wasm"
+    }
+   },
+   {
+    "args": [
+     "a.tsv"
+    ],
+    "out": {
+     "path": "a.tsv"
+    }
+   },
+   {
+    "args": [
+     "a.json5"
+    ],
+    "out": {
+     "path": "a.json5"
+    }
+   },
+   {
+    "args": [
+     "a.mdxx"
+    ],
+    "out": {
+     "path": "a.mdxx"
+    }
+   },
+   {
+    "args": [
+     "https://example.com/a.ts"
+    ],
+    "out": {
+     "path": "https://example.com/a.ts"
+    }
+   },
+   {
+    "args": [
+     "vscode://file/a.ts"
+    ],
+    "out": {
+     "path": "vscode://file/a.ts"
+    }
+   },
+   {
+    "args": [
+     "mailto:a.ts"
+    ],
+    "out": {
+     "path": "mailto:a.ts"
+    }
+   },
+   {
+    "args": [
+     "@scope/pkg.js"
+    ],
+    "out": {
+     "path": "@scope/pkg.js"
+    }
+   },
+   {
+    "args": [
+     "~/notes.md"
+    ],
+    "out": {
+     "path": "~/notes.md"
+    }
+   },
+   {
+    "args": [
+     "{{VERSION}}.md"
+    ],
+    "out": {
+     "path": "{{VERSION}}.md"
+    }
+   },
+   {
+    "args": [
+     "npm run build.sh"
+    ],
+    "out": {
+     "path": "npm run build.sh"
+    }
+   },
+   {
+    "args": [
+     "foo().ts"
+    ],
+    "out": {
+     "path": "foo().ts"
+    }
+   },
+   {
+    "args": [
+     "a b.ts"
+    ],
+    "out": {
+     "path": "a b.ts"
+    }
+   },
+   {
+    "args": [
+     "a\tb.ts"
+    ],
+    "out": {
+     "path": "a\tb.ts"
+    }
+   },
+   {
+    "args": [
+     "a\u00a0b.ts"
+    ],
+    "out": {
+     "path": "a\u00a0b.ts"
+    }
+   },
+   {
+    "args": [
+     "a\u3000b.ts"
+    ],
+    "out": {
+     "path": "a\u3000b.ts"
+    }
+   },
+   {
+    "args": [
+     "a\u2028b.ts"
+    ],
+    "out": {
+     "path": "a\u2028b.ts"
+    }
+   },
+   {
+    "args": [
+     "a\ufeffb.ts"
+    ],
+    "out": {
+     "path": "a\ufeffb.ts"
+    }
+   },
+   {
+    "args": [
+     "a,b.ts"
+    ],
+    "out": {
+     "path": "a,b.ts"
+    }
+   },
+   {
+    "args": [
+     "a;b.sh"
+    ],
+    "out": {
+     "path": "a;b.sh"
+    }
+   },
+   {
+    "args": [
+     "a|b.ts"
+    ],
+    "out": {
+     "path": "a|b.ts"
+    }
+   },
+   {
+    "args": [
+     "a*b.ts"
+    ],
+    "out": {
+     "path": "a*b.ts"
+    }
+   },
+   {
+    "args": [
+     "a?.ts"
+    ],
+    "out": {
+     "path": "a?.ts"
+    }
+   },
+   {
+    "args": [
+     "a'b.ts"
+    ],
+    "out": {
+     "path": "a'b.ts"
+    }
+   },
+   {
+    "args": [
+     "a\"b.ts"
+    ],
+    "out": {
+     "path": "a\"b.ts"
+    }
+   },
+   {
+    "args": [
+     "$HOME/a.sh"
+    ],
+    "out": {
+     "path": "$HOME/a.sh"
+    }
+   },
+   {
+    "args": [
+     "!a.sh"
+    ],
+    "out": {
+     "path": "!a.sh"
+    }
+   },
+   {
+    "args": [
+     "[a].ts"
+    ],
+    "out": {
+     "path": "[a].ts"
+    }
+   },
+   {
+    "args": [
+     "<a>.ts"
+    ],
+    "out": {
+     "path": "<a>.ts"
+    }
+   },
+   {
+    "args": [
+     "a:b.ts"
+    ],
+    "out": {
+     "path": "a:b.ts"
+    }
+   },
+   {
+    "args": [
+     "a#b.ts"
+    ],
+    "out": {
+     "path": "a#b.ts"
+    }
+   },
+   {
+    "args": [
+     "a&b.ts"
+    ],
+    "out": {
+     "path": "a&b.ts"
+    }
+   },
+   {
+    "args": [
+     ":42"
+    ],
+    "out": {
+     "path": ":42"
+    }
+   },
+   {
+    "args": [
+     "#L5"
+    ],
+    "out": {
+     "path": "#L5"
+    }
+   },
+   {
+    "args": [
+     ""
+    ],
+    "out": {
+     "path": ""
+    }
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts"
+    ],
+    "out": {
+     "path": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts"
+    }
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts"
+    ],
+    "out": {
+     "path": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts"
+    }
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts:42"
+    ],
+    "out": {
+     "path": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts",
+     "line": 42
+    }
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83d\ude00.ts"
+    ],
+    "out": {
+     "path": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83d\ude00.ts"
+    }
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83d\ude00.ts"
+    ],
+    "out": {
+     "path": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83d\ude00.ts"
+    }
+   },
+   {
+    "args": [
+     "caf\u00e9.ts"
+    ],
+    "out": {
+     "path": "caf\u00e9.ts"
+    }
+   },
+   {
+    "args": [
+     "\u65e5\u672c/\u30d5\u30a1\u30a4\u30eb.md:3"
+    ],
+    "out": {
+     "path": "\u65e5\u672c/\u30d5\u30a1\u30a4\u30eb.md",
+     "line": 3
+    }
+   },
+   {
+    "args": [
+     "\ud83d\ude00.ts"
+    ],
+    "out": {
+     "path": "\ud83d\ude00.ts"
+    }
+   },
+   {
+    "args": [
+     "a.\u017fh"
+    ],
+    "out": {
+     "path": "a.\u017fh"
+    }
+   },
+   {
+    "args": [
+     ":1:2"
+    ],
+    "out": {
+     "path": ":1:2"
+    }
+   },
+   {
+    "args": [
+     ":1-2"
+    ],
+    "out": {
+     "path": ":1-2"
+    }
+   },
+   {
+    "args": [
+     "::1:2"
+    ],
+    "out": {
+     "path": ":",
+     "line": 1,
+     "col": 2
+    }
+   },
+   {
+    "args": [
+     "1:2"
+    ],
+    "out": {
+     "path": "1",
+     "line": 2
+    }
+   },
+   {
+    "args": [
+     "a1:2"
+    ],
+    "out": {
+     "path": "a1",
+     "line": 2
+    }
+   },
+   {
+    "args": [
+     "a:1:2:3"
+    ],
+    "out": {
+     "path": "a:1",
+     "line": 2,
+     "col": 3
+    }
+   },
+   {
+    "args": [
+     "a:1-2:3"
+    ],
+    "out": {
+     "path": "a:1-2",
+     "line": 3
+    }
+   },
+   {
+    "args": [
+     "a:1:2-3"
+    ],
+    "out": {
+     "path": "a:1",
+     "line": 2
+    }
+   },
+   {
+    "args": [
+     "a.ts#L10:5"
+    ],
+    "out": {
+     "path": "a.ts#L10",
+     "line": 5
+    }
+   },
+   {
+    "args": [
+     "a.ts:10#L5"
+    ],
+    "out": {
+     "path": "a.ts:10",
+     "line": 5
+    }
+   },
+   {
+    "args": [
+     "x#L1-L2:3"
+    ],
+    "out": {
+     "path": "x#L1-L2",
+     "line": 3
+    }
+   },
+   {
+    "args": [
+     "#L5:3"
+    ],
+    "out": {
+     "path": "#L5",
+     "line": 3
+    }
+   },
+   {
+    "args": [
+     "a#L1#L2"
+    ],
+    "out": {
+     "path": "a#L1",
+     "line": 2
+    }
+   },
+   {
+    "args": [
+     "a#L1-#L2"
+    ],
+    "out": {
+     "path": "a#L1-",
+     "line": 2
+    }
+   },
+   {
+    "args": [
+     "#L1-5"
+    ],
+    "out": {
+     "path": "#L1-5"
+    }
+   },
+   {
+    "args": [
+     "a:007"
+    ],
+    "out": {
+     "path": "a",
+     "line": 7
+    }
+   },
+   {
+    "args": [
+     "a#L007C08"
+    ],
+    "out": {
+     "path": "a",
+     "line": 7,
+     "col": 8
+    }
+   }
+  ],
+  "inlineCode": [
+   {
+    "args": [
+     "README.md",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=README.md",
+     "title": "Open in Files",
+     "text": "README.md"
+    }
+   },
+   {
+    "args": [
+     "README.md:84",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=README.md&line=84",
+     "title": "Open in Files at line 84",
+     "text": "README.md:84"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts",
+     "title": "Open in Files",
+     "text": "src/a.ts"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:42",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts&line=42",
+     "title": "Open in Files at line 42",
+     "text": "src/a.ts:42"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:42:7",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts&line=42",
+     "title": "Open in Files at line 42",
+     "text": "src/a.ts:42:7"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:42:7:9",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "src/a.ts:10-20",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts&line=10",
+     "title": "Open in Files at line 10",
+     "text": "src/a.ts:10-20"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts#L42",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts&line=42",
+     "title": "Open in Files at line 42",
+     "text": "src/a.ts#L42"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts#L42C7",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts&line=42",
+     "title": "Open in Files at line 42",
+     "text": "src/a.ts#L42C7"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts#L10-L20",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts&line=10",
+     "title": "Open in Files at line 10",
+     "text": "src/a.ts#L10-L20"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts#L10C2-L20C9",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts&line=10",
+     "title": "Open in Files at line 10",
+     "text": "src/a.ts#L10C2-L20C9"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts#L42-",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "src/a.ts#L",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "src/a.ts#Lx",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "src/a.ts:0",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts",
+     "title": "Open in Files",
+     "text": "src/a.ts:0"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:10000000",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts&line=10000000",
+     "title": "Open in Files at line 10000000",
+     "text": "src/a.ts:10000000"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:10000001",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts",
+     "title": "Open in Files",
+     "text": "src/a.ts:10000001"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:99999999",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts",
+     "title": "Open in Files",
+     "text": "src/a.ts:99999999"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:123456789012",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts",
+     "title": "Open in Files",
+     "text": "src/a.ts:123456789012"
+    }
+   },
+   {
+    "args": [
+     "src/a.ts:42:0",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts&line=42",
+     "title": "Open in Files at line 42",
+     "text": "src/a.ts:42:0"
+    }
+   },
+   {
+    "args": [
+     "a.ts:1:2",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.ts&line=1",
+     "title": "Open in Files at line 1",
+     "text": "a.ts:1:2"
+    }
+   },
+   {
+    "args": [
+     "/repo/src/a.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts",
+     "title": "Open in Files",
+     "text": "/repo/src/a.ts"
+    }
+   },
+   {
+    "args": [
+     "/repo/src/a.ts:5",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts&line=5",
+     "title": "Open in Files at line 5",
+     "text": "/repo/src/a.ts:5"
+    }
+   },
+   {
+    "args": [
+     "/elsewhere/a.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "/repo",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "C:\\repo\\a.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "C:\\Repo\\src\\a.ts:3",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "C:/repo/a.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "c:/REPO/a.ts#L9",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "C:a.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=C%3Aa.ts",
+     "title": "Open in Files",
+     "text": "C:a.ts"
+    }
+   },
+   {
+    "args": [
+     "file:///repo/a.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.ts",
+     "title": "Open in Files",
+     "text": "file:///repo/a.ts"
+    }
+   },
+   {
+    "args": [
+     "file:///repo/a.ts:12",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.ts&line=12",
+     "title": "Open in Files at line 12",
+     "text": "file:///repo/a.ts:12"
+    }
+   },
+   {
+    "args": [
+     "file:///C:/repo/a.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "file://host/share/a.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "file:///repo/caf%C3%A9.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=caf%C3%A9.ts",
+     "title": "Open in Files",
+     "text": "file:///repo/caf%C3%A9.ts"
+    }
+   },
+   {
+    "args": [
+     "./a.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.ts",
+     "title": "Open in Files",
+     "text": "./a.ts"
+    }
+   },
+   {
+    "args": [
+     ".//a.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.ts",
+     "title": "Open in Files",
+     "text": ".//a.ts"
+    }
+   },
+   {
+    "args": [
+     "../a.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "../shared/x.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "../../../etc/hosts.sh",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "index.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=index.ts",
+     "title": "Open in Files",
+     "text": "index.ts"
+    }
+   },
+   {
+    "args": [
+     "a..ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a..ts",
+     "title": "Open in Files",
+     "text": "a..ts"
+    }
+   },
+   {
+    "args": [
+     "a.ts/",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "x.d.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=x.d.ts",
+     "title": "Open in Files",
+     "text": "x.d.ts"
+    }
+   },
+   {
+    "args": [
+     ".env",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=.env",
+     "title": "Open in Files",
+     "text": ".env"
+    }
+   },
+   {
+    "args": [
+     "a.",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "Makefile",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     ".gitignore",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "my%20file.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=my%2520file.ts",
+     "title": "Open in Files",
+     "text": "my%20file.ts"
+    }
+   },
+   {
+    "args": [
+     "src/__init__.py",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2F__init__.py",
+     "title": "Open in Files",
+     "text": "src/__init__.py"
+    }
+   },
+   {
+    "args": [
+     "src/__tests__/a.test.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2F__tests__%2Fa.test.ts",
+     "title": "Open in Files",
+     "text": "src/__tests__/a.test.ts"
+    }
+   },
+   {
+    "args": [
+     "a.TS",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.TS",
+     "title": "Open in Files",
+     "text": "a.TS"
+    }
+   },
+   {
+    "args": [
+     "a.Ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.Ts",
+     "title": "Open in Files",
+     "text": "a.Ts"
+    }
+   },
+   {
+    "args": [
+     "page.mdx",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=page.mdx",
+     "title": "Open in Files",
+     "text": "page.mdx"
+    }
+   },
+   {
+    "args": [
+     "docs/README.markdown",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=docs%2FREADME.markdown",
+     "title": "Open in Files",
+     "text": "docs/README.markdown"
+    }
+   },
+   {
+    "args": [
+     "notes.txt",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=notes.txt",
+     "title": "Open in Files",
+     "text": "notes.txt"
+    }
+   },
+   {
+    "args": [
+     "tsconfig.jsonc",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=tsconfig.jsonc",
+     "title": "Open in Files",
+     "text": "tsconfig.jsonc"
+    }
+   },
+   {
+    "args": [
+     "ci.yml",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=ci.yml",
+     "title": "Open in Files",
+     "text": "ci.yml"
+    }
+   },
+   {
+    "args": [
+     "ci.yaml",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=ci.yaml",
+     "title": "Open in Files",
+     "text": "ci.yaml"
+    }
+   },
+   {
+    "args": [
+     "Cargo.toml",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=Cargo.toml",
+     "title": "Open in Files",
+     "text": "Cargo.toml"
+    }
+   },
+   {
+    "args": [
+     "setup.ini",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=setup.ini",
+     "title": "Open in Files",
+     "text": "setup.ini"
+    }
+   },
+   {
+    "args": [
+     "Cargo.lock",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=Cargo.lock",
+     "title": "Open in Files",
+     "text": "Cargo.lock"
+    }
+   },
+   {
+    "args": [
+     "a.tsx",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.tsx",
+     "title": "Open in Files",
+     "text": "a.tsx"
+    }
+   },
+   {
+    "args": [
+     "a.jsx",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.jsx",
+     "title": "Open in Files",
+     "text": "a.jsx"
+    }
+   },
+   {
+    "args": [
+     "a.mjs",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.mjs",
+     "title": "Open in Files",
+     "text": "a.mjs"
+    }
+   },
+   {
+    "args": [
+     "a.cjs",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.cjs",
+     "title": "Open in Files",
+     "text": "a.cjs"
+    }
+   },
+   {
+    "args": [
+     "a.scss",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.scss",
+     "title": "Open in Files",
+     "text": "a.scss"
+    }
+   },
+   {
+    "args": [
+     "a.sass",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.sass",
+     "title": "Open in Files",
+     "text": "a.sass"
+    }
+   },
+   {
+    "args": [
+     "a.less",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.less",
+     "title": "Open in Files",
+     "text": "a.less"
+    }
+   },
+   {
+    "args": [
+     "a.htm",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.htm",
+     "title": "Open in Files",
+     "text": "a.htm"
+    }
+   },
+   {
+    "args": [
+     "a.html",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.html",
+     "title": "Open in Files",
+     "text": "a.html"
+    }
+   },
+   {
+    "args": [
+     "a.xml",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.xml",
+     "title": "Open in Files",
+     "text": "a.xml"
+    }
+   },
+   {
+    "args": [
+     "a.svg",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.svg",
+     "title": "Open in Files",
+     "text": "a.svg"
+    }
+   },
+   {
+    "args": [
+     "a.png",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.png",
+     "title": "Open in Files",
+     "text": "a.png"
+    }
+   },
+   {
+    "args": [
+     "a.jpg",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.jpg",
+     "title": "Open in Files",
+     "text": "a.jpg"
+    }
+   },
+   {
+    "args": [
+     "a.jpeg",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.jpeg",
+     "title": "Open in Files",
+     "text": "a.jpeg"
+    }
+   },
+   {
+    "args": [
+     "a.gif",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.gif",
+     "title": "Open in Files",
+     "text": "a.gif"
+    }
+   },
+   {
+    "args": [
+     "a.webp",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.webp",
+     "title": "Open in Files",
+     "text": "a.webp"
+    }
+   },
+   {
+    "args": [
+     "a.avif",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.avif",
+     "title": "Open in Files",
+     "text": "a.avif"
+    }
+   },
+   {
+    "args": [
+     "a.ico",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.ico",
+     "title": "Open in Files",
+     "text": "a.ico"
+    }
+   },
+   {
+    "args": [
+     "a.bmp",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.bmp",
+     "title": "Open in Files",
+     "text": "a.bmp"
+    }
+   },
+   {
+    "args": [
+     "a.pdf",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.pdf",
+     "title": "Open in Files",
+     "text": "a.pdf"
+    }
+   },
+   {
+    "args": [
+     "a.py",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.py",
+     "title": "Open in Files",
+     "text": "a.py"
+    }
+   },
+   {
+    "args": [
+     "a.rb",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.rb",
+     "title": "Open in Files",
+     "text": "a.rb"
+    }
+   },
+   {
+    "args": [
+     "a.go",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.go",
+     "title": "Open in Files",
+     "text": "a.go"
+    }
+   },
+   {
+    "args": [
+     "a.rs",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.rs",
+     "title": "Open in Files",
+     "text": "a.rs"
+    }
+   },
+   {
+    "args": [
+     "A.java",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=A.java",
+     "title": "Open in Files",
+     "text": "A.java"
+    }
+   },
+   {
+    "args": [
+     "a.kt",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.kt",
+     "title": "Open in Files",
+     "text": "a.kt"
+    }
+   },
+   {
+    "args": [
+     "a.swift",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.swift",
+     "title": "Open in Files",
+     "text": "a.swift"
+    }
+   },
+   {
+    "args": [
+     "a.c",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.c",
+     "title": "Open in Files",
+     "text": "a.c"
+    }
+   },
+   {
+    "args": [
+     "a.h",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.h",
+     "title": "Open in Files",
+     "text": "a.h"
+    }
+   },
+   {
+    "args": [
+     "a.cc",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.cc",
+     "title": "Open in Files",
+     "text": "a.cc"
+    }
+   },
+   {
+    "args": [
+     "a.cpp",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.cpp",
+     "title": "Open in Files",
+     "text": "a.cpp"
+    }
+   },
+   {
+    "args": [
+     "a.hpp",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.hpp",
+     "title": "Open in Files",
+     "text": "a.hpp"
+    }
+   },
+   {
+    "args": [
+     "a.cs",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.cs",
+     "title": "Open in Files",
+     "text": "a.cs"
+    }
+   },
+   {
+    "args": [
+     "a.php",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.php",
+     "title": "Open in Files",
+     "text": "a.php"
+    }
+   },
+   {
+    "args": [
+     "a.sh",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.sh",
+     "title": "Open in Files",
+     "text": "a.sh"
+    }
+   },
+   {
+    "args": [
+     "a.bash",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.bash",
+     "title": "Open in Files",
+     "text": "a.bash"
+    }
+   },
+   {
+    "args": [
+     "a.zsh",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.zsh",
+     "title": "Open in Files",
+     "text": "a.zsh"
+    }
+   },
+   {
+    "args": [
+     "a.sql",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.sql",
+     "title": "Open in Files",
+     "text": "a.sql"
+    }
+   },
+   {
+    "args": [
+     "schema.prisma",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=schema.prisma",
+     "title": "Open in Files",
+     "text": "schema.prisma"
+    }
+   },
+   {
+    "args": [
+     "a.graphql",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.graphql",
+     "title": "Open in Files",
+     "text": "a.graphql"
+    }
+   },
+   {
+    "args": [
+     "a.gql",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.gql",
+     "title": "Open in Files",
+     "text": "a.gql"
+    }
+   },
+   {
+    "args": [
+     "a.vue",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.vue",
+     "title": "Open in Files",
+     "text": "a.vue"
+    }
+   },
+   {
+    "args": [
+     "a.svelte",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.svelte",
+     "title": "Open in Files",
+     "text": "a.svelte"
+    }
+   },
+   {
+    "args": [
+     "a.astro",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.astro",
+     "title": "Open in Files",
+     "text": "a.astro"
+    }
+   },
+   {
+    "args": [
+     "a.wasm",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a.tsv",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a.json5",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a.mdxx",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "https://example.com/a.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "vscode://file/a.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "mailto:a.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=mailto%3Aa.ts",
+     "title": "Open in Files",
+     "text": "mailto:a.ts"
+    }
+   },
+   {
+    "args": [
+     "@scope/pkg.js",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "~/notes.md",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "{{VERSION}}.md",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "npm run build.sh",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "foo().ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a b.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a\tb.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a\u00a0b.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a\u3000b.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a\u2028b.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a\ufeffb.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a,b.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a;b.sh",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a|b.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a*b.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a?.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a'b.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a\"b.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "$HOME/a.sh",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "!a.sh",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "[a].ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "<a>.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "a:b.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a%3Ab.ts",
+     "title": "Open in Files",
+     "text": "a:b.ts"
+    }
+   },
+   {
+    "args": [
+     "a#b.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a%23b.ts",
+     "title": "Open in Files",
+     "text": "a#b.ts"
+    }
+   },
+   {
+    "args": [
+     "a&b.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a%26b.ts",
+     "title": "Open in Files",
+     "text": "a&b.ts"
+    }
+   },
+   {
+    "args": [
+     ":42",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "#L5",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts",
+     "title": "Open in Files",
+     "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts"
+    }
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts:42",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts&line=42",
+     "title": "Open in Files at line 42",
+     "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.ts:42"
+    }
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83d\ude00.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%F0%9F%98%80.ts",
+     "title": "Open in Files",
+     "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83d\ude00.ts"
+    }
+   },
+   {
+    "args": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83d\ude00.ts",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "caf\u00e9.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=caf%C3%A9.ts",
+     "title": "Open in Files",
+     "text": "caf\u00e9.ts"
+    }
+   },
+   {
+    "args": [
+     "\u65e5\u672c/\u30d5\u30a1\u30a4\u30eb.md:3",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=%E6%97%A5%E6%9C%AC%2F%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB.md&line=3",
+     "title": "Open in Files at line 3",
+     "text": "\u65e5\u672c/\u30d5\u30a1\u30a4\u30eb.md:3"
+    }
+   },
+   {
+    "args": [
+     "\ud83d\ude00.ts",
+     "/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=%F0%9F%98%80.ts",
+     "title": "Open in Files",
+     "text": "\ud83d\ude00.ts"
+    }
+   },
+   {
+    "args": [
+     "a.\u017fh",
+     "/repo",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "README.md:84",
+     "/repo",
+     "/repo"
+    ],
+    "out": {
+     "href": "/ws1/files?path=README.md&line=84",
+     "title": "Open in Files at line 84",
+     "text": "README.md:84"
+    }
+   },
+   {
+    "args": [
+     "README.md:84",
+     "/repo/",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=README.md&line=84",
+     "title": "Open in Files at line 84",
+     "text": "README.md:84"
+    }
+   },
+   {
+    "args": [
+     "README.md:84",
+     "",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=README.md&line=84",
+     "title": "Open in Files at line 84",
+     "text": "README.md:84"
+    }
+   },
+   {
+    "args": [
+     "/repo/README.md:84",
+     "",
+     null
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "index.ts",
+     "/repo",
+     "/repo/packages/web"
+    ],
+    "out": {
+     "href": "/ws1/files?path=packages%2Fweb%2Findex.ts",
+     "title": "Open in Files",
+     "text": "index.ts"
+    }
+   },
+   {
+    "args": [
+     "index.ts:42",
+     "/repo",
+     "/repo/packages/web"
+    ],
+    "out": {
+     "href": "/ws1/files?path=packages%2Fweb%2Findex.ts&line=42",
+     "title": "Open in Files at line 42",
+     "text": "index.ts:42"
+    }
+   },
+   {
+    "args": [
+     "../shared/x.ts#L3",
+     "/repo",
+     "/repo/packages/web"
+    ],
+    "out": {
+     "href": "/ws1/files?path=packages%2Fshared%2Fx.ts&line=3",
+     "title": "Open in Files at line 3",
+     "text": "../shared/x.ts#L3"
+    }
+   },
+   {
+    "args": [
+     "../../../etc/hosts.sh",
+     "/repo",
+     "/repo/packages/web"
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     "/repo/a.ts",
+     "/repo",
+     "/repo/packages/web"
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.ts",
+     "title": "Open in Files",
+     "text": "/repo/a.ts"
+    }
+   },
+   {
+    "args": [
+     "./a.ts",
+     "/repo",
+     "/repo/packages/web/"
+    ],
+    "out": {
+     "href": "/ws1/files?path=packages%2Fweb%2Fa.ts",
+     "title": "Open in Files",
+     "text": "./a.ts"
+    }
+   },
+   {
+    "args": [
+     "C:\\Repo\\src\\a.ts:3",
+     "C:\\repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=src%2Fa.ts&line=3",
+     "title": "Open in Files at line 3",
+     "text": "C:\\Repo\\src\\a.ts:3"
+    }
+   },
+   {
+    "args": [
+     "c:/REPO/a.ts#L9",
+     "C:\\repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.ts&line=9",
+     "title": "Open in Files at line 9",
+     "text": "c:/REPO/a.ts#L9"
+    }
+   },
+   {
+    "args": [
+     "file:///C:/repo/a.ts",
+     "C:/repo",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=a.ts",
+     "title": "Open in Files",
+     "text": "file:///C:/repo/a.ts"
+    }
+   },
+   {
+    "args": [
+     "a.ts",
+     "C:\\repo",
+     "C:\\repo\\sub"
+    ],
+    "out": {
+     "href": "/ws1/files?path=sub%2Fa.ts",
+     "title": "Open in Files",
+     "text": "a.ts"
+    }
+   },
+   {
+    "args": [
+     "\u65e5\u672c/\u30d5\u30a1\u30a4\u30eb.md:3",
+     "/\u30ea\u30dd",
+     null
+    ],
+    "out": {
+     "href": "/ws1/files?path=%E6%97%A5%E6%9C%AC%2F%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB.md&line=3",
+     "title": "Open in Files at line 3",
+     "text": "\u65e5\u672c/\u30d5\u30a1\u30a4\u30eb.md:3"
+    }
+   }
+  ],
+  "styles": [
+   {
+    "args": [
+     "link"
+    ],
+    "out": {
+     "tag": "a",
+     "class": "rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[0.85em] text-[var(--accent)] underline-offset-2 hover:underline",
+     "dir": "ltr",
+     "target": null
+    }
+   },
+   {
+    "args": [
+     "code"
+    ],
+    "out": {
+     "tag": "code",
+     "class": "rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[0.85em]",
+     "dir": "ltr",
+     "target": null
+    }
+   }
+  ]
+ }
+}

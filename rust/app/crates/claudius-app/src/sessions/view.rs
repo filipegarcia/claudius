@@ -2123,8 +2123,15 @@ impl SessionsScreen {
         let md = if prose.too_deep {
             plain_fallback(&md_text, c)
         } else {
-            self.md
-                .element(&md_key, &md_text, reply, self.theme, TEXT_PX, cx)
+            let el = self
+                .md
+                .element(&md_key, &md_text, reply, self.theme, TEXT_PX, cx);
+            // I45: text markdown-rs panicked on shows as it is, with the note.
+            if self.md.parse_failed(&md_key, cx) {
+                unformattable(el, c)
+            } else {
+                el
+            }
         };
         let (label, less) = match shown {
             Shown::Whole => return md,
@@ -2582,6 +2589,26 @@ fn plain_fallback(text: &str, c: &Colors) -> AnyElement {
                 .italic()
                 .text_color(c.muted)
                 .child(claudius_chat::view::TOO_DEEP_NOTE),
+        )
+        .into_any_element()
+}
+
+/// `MarkdownErrorBoundary`'s `PlainMarkdownFallback` (`Markdown.tsx:431`,
+/// I45), as the chat's: `el`, the text gpui-base shows as it is when
+/// markdown-rs panicked on it, and the note under it.
+fn unformattable(el: AnyElement, c: &Colors) -> AnyElement {
+    div()
+        .debug_selector(|| "markdown-plain-fallback".into())
+        .flex()
+        .flex_col()
+        .child(el)
+        .child(
+            div()
+                .mt(px(4.))
+                .text_size(px(TEXT_PX * 0.79))
+                .italic()
+                .text_color(c.muted)
+                .child(claudius_chat::view::UNFORMATTABLE_NOTE),
         )
         .into_any_element()
 }

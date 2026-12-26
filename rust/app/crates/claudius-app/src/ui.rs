@@ -1204,8 +1204,8 @@ impl Shell {
             })
             .collect();
         // The list as it was, with the new order: the active workspace
-        // stays the same.
-        let effects = self.state.workspaces_loaded(WorkspaceList {
+        // stays the same, and so does the entries' identity (U21p6b12).
+        let effects = self.state.workspaces_edited(WorkspaceList {
             workspaces,
             active_id: Some(id.clone()),
         });

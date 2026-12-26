@@ -24,6 +24,7 @@ mod block_a11y;
 mod card_view;
 mod frames;
 mod ghost;
+pub mod inline_code_view;
 pub mod lightbox;
 mod limit_panels;
 pub(crate) mod math_view;
@@ -39,6 +40,7 @@ pub use card_view::{
     CardAction, FEEDBACK_LEADING, FEEDBACK_TEXT, PLAN_LEADING, PLAN_LEADING_2XL, PREVIEW_MAX_H,
     content_name,
 };
+use inline_code_view::{InlineLinks, OpenLink};
 pub use lightbox::label as lightbox_label;
 pub use math_view::MathImages;
 pub use pill_view::PillAction;
@@ -79,11 +81,12 @@ use crate::cards::{
 };
 use crate::clock::{self, ClockOptions};
 use crate::find_highlight::{self, CompiledFind, FindHighlight, PaintedFindHit, SearchableRow};
-pub use crate::markdown::{TOO_COSTLY_NOTE, TOO_DEEP_NOTE};
+pub use crate::markdown::{TOO_COSTLY_NOTE, TOO_DEEP_NOTE, UNFORMATTABLE_NOTE};
 
 /// CC 2.1.334 (`MessageRowErrorBoundary.tsx`): muted placeholder copy when a
 /// transcript message cannot be rendered.
 pub const UNRENDERABLE_MESSAGE_NOTE: &str = "This message couldn't be displayed.";
+use crate::inline_code::{InlineCodeLink, InlineLinkBase};
 use crate::markdown::{A11yCache, A11yStats, MarkdownBlocks, MarkdownStats, Shown};
 use crate::markdown_a11y::Plan;
 use crate::rate_limit::{self, Levers};
@@ -322,6 +325,50 @@ const THUMB_CACHE: usize = 64;
 /// A tooltip with `text` (the TS's `title=`), in a view whose test
 /// selector is `tooltip: {text}` (as claudius-composer's `tip`), so a test
 /// can see which one a hover opened.
+/// Where a markdown link of the transcript goes, when it names a file of the
+/// workspace (`MarkdownLink`, U44; `InlineCode`, U21p11).
+#[derive(Clone)]
+struct LinkRoute {
+    file_link: Option<FileLink>,
+    /// Claude's folder, which a relative path resolves against (CC 2.1.337).
+    agent_cwd: Option<String>,
+    /// The inline-code links' base (U21p11).
+    inline: Option<InlineLinkBase>,
+}
+
+impl LinkRoute {
+    /// A markdown href that names a workspace file, at the line it names
+    /// (`linkHrefWorkspaceTarget`, CC 2.1.332 / 2.1.335 / 2.1.337).
+    fn href(&self, url: &str) -> Option<FilesLink> {
+        let fl = self.file_link.as_ref()?;
+        let target =
+            crate::tool_text::link_href_workspace_target(url, &fl.cwd, self.agent_cwd.as_deref())?;
+        Some(FilesLink {
+            workspace_id: fl.workspace_id.clone(),
+            href: crate::tool_text::files_href_at(&fl.workspace_id, &target.path, target.line),
+            rel_path: target.path,
+        })
+    }
+
+    /// A link node's URL (a screen reader's Click): an inline-code link's
+    /// Files URL as it is (U21p11), else [`Self::href`].
+    fn node(&self, url: &str) -> Option<FilesLink> {
+        match &self.inline {
+            Some(base) if base.is_files_href(url) => {
+                let query = url.split_once("?path=").map_or("", |(_, q)| q);
+                let path = query.split('&').next().unwrap_or_default();
+                Some(FilesLink {
+                    workspace_id: base.workspace_id.clone(),
+                    rel_path: claudius_core::js_string::decode_uri_component(path)
+                        .unwrap_or_else(|| path.to_owned()),
+                    href: url.to_owned(),
+                })
+            }
+            _ => self.href(url),
+        }
+    }
+}
+
 pub(crate) fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
     move |window, cx| {
         let tip = Tooltip::new(text.clone()).build(window, cx);
@@ -2379,6 +2426,36 @@ impl TranscriptView {
                 })
                 .map(str::to_owned);
         });
+        // U21p11 — the inline code that reads as a file of the workspace is
+        // a link to the Files page (`InlineCode`, under `FileLinkProvider`).
+        let base = file_link.as_ref().map(|fl| InlineLinkBase {
+            workspace_id: fl.workspace_id.clone(),
+            cwd: fl.cwd.clone(),
+            agent_cwd: agent_cwd.clone(),
+        });
+        self.a11y.set_links(base.as_ref());
+        if self.md.inline_links() != base.as_ref() {
+            let links = base.clone().map(|base| {
+                let (weak, workspace_id) = (cx.entity().downgrade(), base.workspace_id.clone());
+                let open: OpenLink = Arc::new(move |link: &InlineCodeLink, window, cx| {
+                    let link = FilesLink {
+                        workspace_id: workspace_id.clone(),
+                        rel_path: link.rel_path.clone(),
+                        href: link.href.clone(),
+                    };
+                    let _ = weak.update(cx, |this, cx| {
+                        this.act(CardAction::OpenFiles(link), window, cx);
+                    });
+                });
+                InlineLinks { base, open }
+            });
+            self.md.set_inline_links(links);
+        }
+        let route = LinkRoute {
+            file_link,
+            agent_cwd,
+            inline: base,
+        };
         let weak = cx.entity().downgrade();
         let el = self.md.element_with_find_and_link(
             &key,
@@ -2387,39 +2464,51 @@ impl TranscriptView {
             self.theme,
             text_px,
             find.as_ref().map(|f| (f, row_uuid, row_occ)),
-            move |url, event, window, cx| {
-                if let Some(fl) = &file_link
-                    && let Some(target) = crate::tool_text::link_href_workspace_target(
-                        url.as_str(),
-                        &fl.cwd,
-                        agent_cwd.as_deref(),
-                    )
-                {
-                    let href = crate::tool_text::files_href_at(
-                        &fl.workspace_id,
-                        &target.path,
-                        target.line,
-                    );
-                    let link = FilesLink {
-                        workspace_id: fl.workspace_id.clone(),
-                        rel_path: target.path,
-                        href,
-                    };
+            {
+                let (weak, route) = (weak.clone(), route.clone());
+                move |url, event, window, cx| {
+                    if let Some(link) = route.href(url.as_str()) {
+                        let _ = weak.update(cx, |this, cx| {
+                            this.act(CardAction::OpenFiles(link), window, cx);
+                        });
+                        return;
+                    }
+                    // CC 2.1.296 / 2.1.332 — local file refs outside the
+                    // workspace are never handed to the OS.
+                    if crate::tool_text::is_local_file_ref(url.as_str()) {
+                        return;
+                    }
+                    claudius_context_menu::on_link_click(url, event, window, cx);
+                }
+            },
+            cx,
+        );
+        // I45: text markdown-rs panicked on shows as it is, and with the
+        // note `MarkdownErrorBoundary` puts under it.
+        let (el, shown) = if self.md.parse_failed(&key, cx) {
+            let el = unformattable(el, text_px, &Colors::of(self.theme));
+            (el, Shown::Unformattable)
+        } else {
+            (el, Shown::Markdown { math })
+        };
+        let plan = self.a11y_now().then(|| self.a11y.get(&key, text, shown));
+        let log = self.a11y_always.then(|| self.a11y_log.clone());
+        // A link node's Click opens what a click on the link opens: the Files
+        // page for a workspace file (U44's hrefs, U21p11's inline code).
+        let block =
+            block_a11y::block_a11y(&key, el, plan.clone()).on_link_click(move |url, window, cx| {
+                if let Some(link) = route.node(url.as_str()) {
                     let _ = weak.update(cx, |this, cx| {
                         this.act(CardAction::OpenFiles(link), window, cx);
                     });
                     return;
                 }
-                // CC 2.1.296 / 2.1.332 — local file refs outside the workspace
-                // are never handed to the OS.
                 if crate::tool_text::is_local_file_ref(url.as_str()) {
                     return;
                 }
-                claudius_context_menu::on_link_click(url, event, window, cx);
-            },
-            cx,
-        );
-        self.with_a11y(&key, text, Shown::Markdown { math }, el)
+                link_click(url, window, cx);
+            });
+        block_a11y::logged(block, plan, log)
     }
 
     /// The shared [`FocusHandle`] for a control in the pinned prompt group
@@ -4219,6 +4308,26 @@ fn plain_fallback(text: TabText, note: &'static str, text_px: f32, c: &Colors) -
         .into_any_element()
 }
 
+/// `MarkdownErrorBoundary`'s `PlainMarkdownFallback` (`Markdown.tsx:431`,
+/// I45): `el`, the text gpui-base shows as it is when markdown-rs panicked
+/// on it (line breaks and spaces kept), and the note under it.
+fn unformattable(el: AnyElement, text_px: f32, c: &Colors) -> AnyElement {
+    div()
+        .debug_selector(|| "markdown-plain-fallback".into())
+        .flex()
+        .flex_col()
+        .child(el)
+        .child(
+            div()
+                .mt(px(4.))
+                .text_size(px(text_px * 0.79))
+                .italic()
+                .text_color(h(c.muted))
+                .child(UNFORMATTABLE_NOTE),
+        )
+        .into_any_element()
+}
+
 fn centered_note(c: &Colors, text: &'static str, opacity: f32) -> Div {
     text_px(div(), 10., 14.)
         .debug_selector(move || {
@@ -4451,6 +4560,50 @@ impl Render for TranscriptView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A link node's Click (a screen reader's) goes where a click on the
+    /// link goes: an inline-code link's Files URL as it is (U21p11), a
+    /// markdown href naming a workspace file to its Files page (U44), the
+    /// rest nowhere here (the caller hands it on).
+    #[test]
+    fn a_link_nodes_url_routes_as_its_click() {
+        let fl = FileLink {
+            workspace_id: "ws1".into(),
+            cwd: "/repo".into(),
+        };
+        let route = LinkRoute {
+            inline: Some(InlineLinkBase {
+                workspace_id: "ws1".into(),
+                cwd: "/repo".into(),
+                agent_cwd: Some("/repo/web".into()),
+            }),
+            file_link: Some(fl),
+            agent_cwd: Some("/repo/web".into()),
+        };
+        let link = route
+            .node("/ws1/files?path=web%2Fcaf%C3%A9.ts&line=84")
+            .unwrap();
+        assert_eq!(link.href, "/ws1/files?path=web%2Fcaf%C3%A9.ts&line=84");
+        assert_eq!(
+            (link.workspace_id.as_str(), link.rel_path.as_str()),
+            ("ws1", "web/caf\u{e9}.ts")
+        );
+        let href = route.node("index.ts:3").unwrap();
+        assert_eq!(href.href, "/ws1/files?path=web%2Findex.ts&line=3");
+        assert_eq!(route.node("index.ts:3"), route.href("index.ts:3"));
+        // Another workspace's Files URL is no link of this one; a mouse
+        // click on a markdown href never takes the inline-code route.
+        assert_eq!(route.node("/ws2/files?path=a.ts"), None);
+        assert_eq!(route.href("/ws1/files?path=a.ts"), None);
+        assert_eq!(route.node("https://example.com"), None);
+        let none = LinkRoute {
+            file_link: None,
+            agent_cwd: None,
+            inline: None,
+        };
+        assert_eq!(none.node("/ws1/files?path=a.ts"), None);
+        assert_eq!(none.node("index.ts"), None);
+    }
 
     #[test]
     fn kb_has_one_decimal_under_ten() {

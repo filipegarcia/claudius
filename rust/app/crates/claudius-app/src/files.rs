@@ -7,7 +7,10 @@
 //! `activeId`: on a workspace the guard keeps once the list drops it
 //! (another client's delete, U21p6i6) it stays, under the route's
 //! pathname, and moves to the active workspace in place, its open file and
-//! draft kept (U21p6b7).
+//! draft kept (U21p6b7). A new root of the workspace it reads (another
+//! client's move) keeps the page the same way (U21p6b10), and any other
+//! change to the list ([`crate::state::ShellState::workspaces_stamp`])
+//! reads its roots again, as `active` is a new object then (U21p6b12).
 
 use std::sync::Arc;
 
@@ -91,6 +94,7 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     let info = RouteInfo {
         on_files,
         workspace,
+        list: state.workspaces_stamp(),
         root,
         path,
         line,

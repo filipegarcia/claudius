@@ -245,7 +245,9 @@ const WANT = {
 test("letter-spacing in Chromium", async (t) => {
   const result = await withPage(measureAll);
   t.diagnostic(JSON.stringify(result));
-  const { version, ...got } = result;
+  // The browser version is reported in the diagnostic only.
+  const got = { ...result };
+  delete got.version;
   assert.deepEqual(got, WANT);
   // The same on a second launch.
   const again = await withPage(measureAll);

@@ -59,7 +59,7 @@ use claudius_app::settings::SettingsScreen;
 use claudius_app::shell::Shell;
 use claudius_settings::Scope as SettingsScope;
 use claudius_settings::catalog::{CatalogType, SDK_SETTINGS_CATALOG, SettingMeta};
-use claudius_transport::{Request, Transport as _};
+use claudius_transport::{Request, StreamResponse, Transport, TransportError};
 use claudius_ui_driver::{Drive as _, Role as A11yRole, app};
 use flow::{
     LIMIT, api, click_at, click_role_at, close, fill_label_at, goto_settings_over, page, reveal,
@@ -1572,6 +1572,7 @@ fn settings_327_flow() {
         })),
     );
     let puts = |t: &CannedTransport| t.count(Some("PUT"), "**/api/settings/full**");
+    let gets = |t: &CannedTransport| t.count(Some("GET"), "**/api/settings/full**");
     // :74-76
     let (_shell, cx, screen) = canned_settings_page(&mut app, &w, &t, "store-1.json");
     assert_eq!(model_value(cx).as_deref(), Some("sonnet"));
@@ -1579,6 +1580,7 @@ fn settings_327_flow() {
     fill_label_at(cx, "Model", "opus");
     cx.press("enter");
     assert_eq!(user_draft(&screen, cx)["model"], json!("opus"));
+    let reads = gets(&t);
     save_settings(&screen, cx);
     // :82-86: the strip says the route's message, nothing added.
     cx.wait_until_real("the save-error strip", LIMIT, |cx| {
@@ -1600,6 +1602,9 @@ fn settings_327_flow() {
     assert!(!save_disabled(cx));
     assert!(cx.drawn("settings-save-error"));
     assert_eq!(puts(&t), 1);
+    // U21p13a: `useSettings` refetches only after a save that lands
+    // (useSettings.ts:89-94): the failed one reads nothing.
+    assert_eq!(gets(&t), reads);
     close(cx);
 
     // ── "the User tab says Project's model takes precedence" (:109-136)
@@ -1619,6 +1624,10 @@ fn settings_327_flow() {
         cx.read(|cx| screen.read(cx).saved(SettingsScope::Project).is_some())
     });
     assert_eq!(model_value(cx).as_deref(), Some("opus"));
+    // U21p13b, beyond the spec: the scope bar names the tab's file as the
+    // read reported it (page.tsx:377-379).
+    reveal(cx, "settings-scope-path");
+    assert_eq!(cx.drawn_text("settings-scope-path"), PATHS_327[0].1);
     // :119-120
     reveal(cx, "setting-override-model");
     assert_eq!(
@@ -1640,6 +1649,8 @@ fn settings_327_flow() {
     });
     assert_eq!(model_value(cx).as_deref(), Some("sonnet"));
     assert!(cx.hidden("setting-override-model"));
+    reveal(cx, "settings-scope-path");
+    assert_eq!(cx.drawn_text("settings-scope-path"), PATHS_327[1].1);
     close(cx);
     w.shutdown();
 }
@@ -1720,6 +1731,118 @@ fn save_fallbacks_flow() {
         cx.read(|cx| screen.read(cx).notice().map(str::to_owned)),
         Some(rejected)
     );
+    close(cx);
+    w.shutdown();
+}
+
+/// The canned page `t`, every PUT's body breaking off after its first
+/// chunk (a server dropping the connection mid-body).
+struct PutBodyBreaksOff(Arc<dyn Transport>);
+
+#[async_trait::async_trait]
+impl Transport for PutBodyBreaksOff {
+    async fn send(&self, req: Request) -> Result<StreamResponse, TransportError> {
+        use futures::StreamExt as _;
+        let put = req.method.eq_ignore_ascii_case("PUT");
+        let mut head = self.0.send(req).await?;
+        if put {
+            let reset = futures::stream::once(async {
+                Err(TransportError::Body("connection reset".into()))
+            });
+            head.body = Box::pin(head.body.take(1).chain(reset));
+        }
+        Ok(head)
+    }
+
+    fn shared(&self) -> Arc<dyn Transport> {
+        Arc::new(PutBodyBreaksOff(self.0.shared()))
+    }
+}
+
+/// U21p13a, beyond the spec: a save whose answer's body breaks off after
+/// the head. `useSettings.save` (useSettings.ts:69-94) never reads a 2xx's
+/// body, so that save landed: no strip, the draft saved, the refetch. A
+/// refusal's body is `res.json().catch(() => null)`: no `error`, so the
+/// strip is the status message naming the file, never "couldn't reach
+/// Claudius … (network error)".
+#[test]
+fn settings_save_whose_body_breaks_off_counts_by_its_status() {
+    own_process(
+        "settings_save_whose_body_breaks_off_counts_by_its_status",
+        save_body_breaks_off_flow,
+    );
+}
+
+fn save_body_breaks_off_flow() {
+    let w = world_env(test_bins::fake_claude(), &["Claudius"], false, &[]);
+    let ws = w.workspaces[0].id.clone();
+    let mut app = app();
+    probe::enable();
+
+    let t = CannedTransport::new(Some(w.data.page(&ws)));
+    let refusal = format!(
+        "Not saved: couldn't write {} \u{2014} permission denied (EACCES).",
+        PATHS_327[0].1
+    );
+    let replies = std::sync::Mutex::new(std::collections::VecDeque::from([
+        Reply::json(r#"{"ok":true}"#),
+        Reply {
+            status: 500,
+            headers: vec![("content-type", "application/json".into())],
+            body: json!({ "error": refusal }).to_string(),
+        },
+    ]));
+    mock_settings(
+        &t,
+        json!({"user": {"model": "sonnet"}}),
+        Some(Box::new(move |_| {
+            replies
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("a reply for each PUT")
+        })),
+    );
+    let puts = |t: &CannedTransport| t.count(Some("PUT"), "**/api/settings/full**");
+    let gets = |t: &CannedTransport| t.count(Some("GET"), "**/api/settings/full**");
+    let data: Arc<dyn ShellData> = w.data.clone();
+    let (shell, cx) = page(&mut app, &w, data, "store-1.json");
+    let screen = goto_settings_over(&shell, cx, &w, Arc::new(PutBodyBreaksOff(t.shared())));
+    assert_eq!(model_value(cx).as_deref(), Some("sonnet"));
+
+    fill_label_at(cx, "Model", "opus");
+    cx.press("enter");
+    let reads = gets(&t);
+    save_settings(&screen, cx);
+    cx.wait_until_real("the save's answer", LIMIT, |cx| {
+        puts(&t) == 1 && !cx.read(|cx| screen.read(cx).saving())
+    });
+    cx.settle();
+    assert_eq!(
+        cx.read(|cx| screen.read(cx).notice().map(str::to_owned)),
+        None
+    );
+    assert!(cx.hidden("settings-save-error"));
+    assert!(!cx.read(|cx| screen.read(cx).is_dirty(SettingsScope::User)));
+    cx.wait_until_real("the refetch", LIMIT, |cx| {
+        gets(&t) > reads && !cx.read(|cx| screen.read(cx).loading())
+    });
+    cx.settle();
+
+    // The refetch answers the mock's file again; the next edit's save is
+    // refused, its body breaking off.
+    fill_label_at(cx, "Model", "haiku");
+    cx.press("enter");
+    save_settings(&screen, cx);
+    cx.wait_until_real("the save-error strip", LIMIT, |cx| {
+        cx.drawn("settings-save-error")
+    });
+    assert_eq!(
+        cx.drawn_text("settings-save-error"),
+        format!("Not saved: couldn't update {} (HTTP 500).", PATHS_327[0].1)
+    );
+    assert_eq!(puts(&t), 2);
+    assert!(cx.read(|cx| screen.read(cx).is_dirty(SettingsScope::User)));
     close(cx);
     w.shutdown();
 }
