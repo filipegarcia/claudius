@@ -1,6 +1,8 @@
 # Native UI parity: the Playwright specs against the native app
 
-U21p6b9 and U21p11c1 (2026-12-26) cover Git workspace switches and Find inside inline-code file links. Native tests check retained choices, draft and diff reloads, list scroll reset and the pixels of two separate matches. Partial selection remains open under U21p11c2. All 11 Rust Chromium tests passed across the Git slow-poll, behind-base, file-window and both transcript-find specs. The app gate passed with 6,547 tests and 12 ignored.
+U21p11c2 and U21p11f1 (2026-12-26) cover copying part of an inline file link in either direction and resolving Markdown preview URLs against the reply’s folder. The app gate on 31663908 passed 6,615 tests with 12 ignored. Another 386 chat tests passed on 46d24c86 with this batch. Rust Chromium passed all four checks in `cc-parity-2.1.326-markdown-paths`, `cc-parity-2.1.335-file-line-link` and `markdown-tmp-image`. The native preview cards and HTML WebView remain open.
+
+U21p6b9 and U21p11c1 (2026-12-26) cover Git workspace switches and Find inside inline-code file links. Native tests check retained choices, draft and diff reloads, list scroll reset and the pixels of two separate matches. All 11 Rust Chromium tests passed across the Git slow-poll, behind-base, file-window and both transcript-find specs. The app gate passed with 6,547 tests and 12 ignored.
 
 U21c2w2a (2026-12-26) connects Electron’s title bar controls to the sending window. A preload test covers minimize, maximize, restore, close and stale senders. The native test checks two successive zoom actions. Both title bar and bridge smoke tests passed on macOS with `CLAUDIUS_REMOTE_URL` pointing to the isolated local Next server so the splash would not become Playwright’s first window. Windows and Linux smoke checks remain open under U21c2w2c.
 
@@ -655,7 +657,7 @@ U22k2d1m5 (2026-12-20) adds two field-wrapper regressions and flags the Files an
 | `cc-parity-2.1.309-session-history` | `rust/crates/claudius-server/tests/sessions_all.rs::untitled_db_only_rows_list_only_while_live`; `rust/crates/claudius-server/tests/cc2309_rename.rs::rename_route_matches_the_ts` | `backend` | M | the draft said todo:U34. The fixes are the server's (/api/sessions/all leaves out abandoned untitled sessions; a non-live rename updates the index); the native /sessions list draws what the route returns |
 | `settings-backup` | `rust/crates/claudius-server/tests/settings_bundle.rs::flow`; `claudius-app/tests/settings_screen.rs::choose_file_posts_the_file_and_the_dialog_walks_the_pauses` | `backend` | M | the spec is API only (export, a missing_root pause, heal, done); the native dialog posts the heal decision |
 | `commit-draft` |  | `backend` | L | (API only: /api/workspaces/:id/git/commit-draft) |
-| `markdown-tmp-image` |  | `backend` | L | (API /api/local-image); native image rows: claudius-chat |
+| `markdown-tmp-image` | `claudius-chat/src/markdown_preview.rs::absolute_images_outside_workspace_go_through_local_image` | `partial` | L | URL resolution covered. Preview card and zoom pending under U21p11f2. |
 | `mcp-integration` |  | `backend` | L | (API only: /api/mcp) |
 
 ## Web-only

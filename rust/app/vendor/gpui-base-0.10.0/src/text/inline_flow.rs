@@ -51,7 +51,7 @@ pub(super) enum InlineFlowItem {
         id: usize,
         renderer: Arc<InlineRenderer>,
         accessibility_label: SharedString,
-        selected: Arc<Mutex<bool>>,
+        selected: Arc<Mutex<super::inline_object::ObjectSelection>>,
         style: gpui::HighlightStyle,
         link: Option<LinkMark>,
     },

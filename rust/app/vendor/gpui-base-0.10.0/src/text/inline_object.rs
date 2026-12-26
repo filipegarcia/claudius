@@ -41,6 +41,7 @@ impl InlineMetrics {
 #[derive(Clone)]
 pub(super) struct MeasuredInlineObject {
     pub metrics: InlineMetrics,
+    selection_line: Option<(Arc<gpui::ShapedLine>, Pixels)>,
     content: Option<Rc<RefCell<Option<AnyElement>>>>,
     text: SharedString,
     font_size: Pixels,
@@ -74,6 +75,7 @@ impl MeasuredInlineObject {
         };
         let mut result = Self {
             metrics: fallback,
+            selection_line: None,
             content: None,
             text,
             font_size,
@@ -98,6 +100,9 @@ impl MeasuredInlineObject {
             };
             if metrics.is_valid() {
                 result.metrics = metrics;
+                result.selection_line = presentation
+                    .selection_line
+                    .filter(|(line, _)| line.text == result.text);
                 result.content = Some(Rc::new(RefCell::new(Some(element))));
             }
         }
@@ -148,17 +153,67 @@ impl MeasuredInlineObject {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+pub(super) enum ObjectSelection {
+    #[default]
+    None,
+    Whole,
+    Part(std::ops::Range<usize>),
+}
+
+impl ObjectSelection {
+    pub(super) fn any(&self) -> bool {
+        !matches!(self, Self::None)
+    }
+}
+
 pub(super) struct InlineObjectSelectionProjection {
-    selected: std::sync::Weak<Mutex<bool>>,
+    line: Option<(Arc<gpui::ShapedLine>, Pixels)>,
+    selected: std::sync::Weak<Mutex<ObjectSelection>>,
     bounds: Bounds<Pixels>,
 }
 
 impl InlineObjectSelectionProjection {
+    fn selection(&self, start: gpui::Point<Pixels>, end: gpui::Point<Pixels>) -> ObjectSelection {
+        let Some((line, inset)) = &self.line else {
+            return if object_in_selection(self.bounds, start, end) {
+                ObjectSelection::Whole
+            } else {
+                ObjectSelection::None
+            };
+        };
+        let mut glyphs = line.runs.iter().flat_map(|run| &run.glyphs).peekable();
+        let mut range = line.len..0;
+        while let Some(glyph) = glyphs.next() {
+            let x = glyph.position.x;
+            let right = glyphs.peek().map_or(line.width, |next| next.position.x);
+            if point_in_text_selection(
+                gpui::point(self.bounds.left() + *inset + x, self.bounds.top()),
+                right - x,
+                start,
+                end,
+                self.bounds.size.height,
+            ) {
+                range.start = range.start.min(glyph.index);
+                range.end = range
+                    .end
+                    .max(glyphs.peek().map_or(line.len, |next| next.index));
+            }
+        }
+        if range.is_empty() {
+            ObjectSelection::None
+        } else if range == (0..line.len) {
+            ObjectSelection::Whole
+        } else {
+            ObjectSelection::Part(range)
+        }
+    }
+
     pub(super) fn project(&self, start: gpui::Point<Pixels>, end: gpui::Point<Pixels>) {
         if let Some(selected) = self.selected.upgrade()
             && let Ok(mut selected) = selected.lock()
         {
-            *selected = object_in_selection(self.bounds, start, end);
+            *selected = self.selection(start, end);
         }
     }
 
@@ -166,7 +221,7 @@ impl InlineObjectSelectionProjection {
         if let Some(selected) = self.selected.upgrade()
             && let Ok(mut selected) = selected.lock()
         {
-            *selected = false;
+            *selected = ObjectSelection::None;
         }
     }
 }
@@ -191,7 +246,7 @@ pub(super) struct InlineObject {
     text: SharedString,
     accessibility_label: SharedString,
     object: MeasuredInlineObject,
-    selected: Arc<Mutex<bool>>,
+    selected: Arc<Mutex<ObjectSelection>>,
     selection_bounds: Bounds<Pixels>,
     line_bounds: super::state::ParagraphRows,
     content: AnyElement,
@@ -216,7 +271,7 @@ impl InlineObject {
         text: SharedString,
         accessibility_label: SharedString,
         object: MeasuredInlineObject,
-        selected: Arc<Mutex<bool>>,
+        selected: Arc<Mutex<ObjectSelection>>,
         selection_bounds: Bounds<Pixels>,
         line_bounds: super::state::ParagraphRows,
     ) -> Self {
@@ -338,31 +393,55 @@ impl Element for InlineObject {
         let selectable = view
             .as_ref()
             .is_some_and(|view| view.read(cx).is_selectable());
-        let selected = view.as_ref().is_some_and(|view| {
-            let state = view.read(cx);
-            if selectable && state.preserve_inline_selection && !state.is_all_selected() {
-                return self.selected.lock().is_ok_and(|selected| *selected);
-            }
-            selectable
-                && (state.is_all_selected()
-                    || state.multi_click_selection().is_some_and(|s| {
-                        s.line_bounds.map_or_else(
-                            || bounds.contains(&s.pos),
-                            |row| row.contains(&bounds.center()),
-                        )
-                    })
-                    || state
+        let projection = InlineObjectSelectionProjection {
+            selected: Arc::downgrade(&self.selected),
+            bounds: self.selection_bounds,
+            line: self.object.selection_line.clone(),
+        };
+        let selected =
+            view.as_ref()
+                .filter(|_| selectable)
+                .map_or_else(ObjectSelection::default, |view| {
+                    let state = view.read(cx);
+                    if state.preserve_inline_selection && !state.is_all_selected() {
+                        return self
+                            .selected
+                            .lock()
+                            .map(|selected| selected.clone())
+                            .unwrap_or_default();
+                    }
+                    if state.is_all_selected()
+                        || state.multi_click_selection().is_some_and(|s| {
+                            s.line_bounds.map_or_else(
+                                || bounds.contains(&s.pos),
+                                |row| row.contains(&bounds.center()),
+                            )
+                        })
+                    {
+                        return ObjectSelection::Whole;
+                    }
+                    state
                         .painted_selection_points(cx)
-                        .is_some_and(|(start, end)| {
-                            object_in_selection(self.selection_bounds, start, end)
-                        }))
-        });
+                        .map(|(start, end)| projection.selection(start, end))
+                        .unwrap_or_default()
+                });
         if let Ok(mut value) = self.selected.lock() {
-            *value = selected;
+            *value = selected.clone();
         }
-        if selected {
+        let mut overlay = None;
+        if selected.any() {
             let color = view.as_ref().unwrap().read(cx).text_view_style.selection();
-            window.paint_quad(gpui::fill(bounds, color));
+            if let Some((line, inset)) = &projection.line {
+                let mut area = bounds;
+                if let ObjectSelection::Part(range) = &selected {
+                    let x = line.x_for_index(range.start);
+                    area.origin.x += *inset + x;
+                    area.size.width = line.x_for_index(range.end) - x;
+                }
+                overlay = Some((area, color));
+            } else {
+                window.paint_quad(gpui::fill(bounds, color));
+            }
         }
         if let Some(link) = self.link.clone() {
             window.set_cursor_style(CursorStyle::PointingHand, hitbox);
@@ -399,12 +478,7 @@ impl Element for InlineObject {
                 .read(cx)
                 .selection_adapter
                 .register_copy_projection(
-                    super::selection_adapter::CopyProjection::InlineObject(
-                        InlineObjectSelectionProjection {
-                            selected: Arc::downgrade(&self.selected),
-                            bounds: self.selection_bounds,
-                        },
-                    ),
+                    super::selection_adapter::CopyProjection::InlineObject(projection),
                     cx,
                 );
             if self.link.is_none()
@@ -438,7 +512,7 @@ impl Element for InlineObject {
                 }
                 GlobalState::suppress_text_selection(cx);
                 if let Ok(mut value) = selected_state.lock() {
-                    *value = true;
+                    *value = ObjectSelection::Whole;
                 }
                 if let Some(view) = &view {
                     view.update(cx, |state, cx| {
@@ -465,6 +539,9 @@ impl Element for InlineObject {
             });
         }
         self.content.paint(window, cx);
+        if let Some((area, color)) = overlay {
+            window.paint_quad(gpui::fill(area, color));
+        }
     }
 }
 

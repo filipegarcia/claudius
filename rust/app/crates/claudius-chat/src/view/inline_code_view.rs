@@ -26,8 +26,8 @@
 //! - Its accessibility node is the block plan's link
 //!   ([`crate::markdown_a11y`]), named by its text and described by the
 //!   title; the chip itself adds none.
-//! - It is one atom in the line, as a math formula is: selected whole,
-//!   copied as its text, never broken across lines (the TS link holds no
+//! - It is one atom in the line, with character selection and
+//!   plain text copy, never broken across lines (the TS link holds no
 //!   break opportunity either: no spaces).
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
@@ -287,12 +287,18 @@ impl MarkdownPlugin for InlineCodeLinks {
             .tooltip(super::tip(title))
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
-                open(&link, window, cx);
+                if gpui_kit::base::TextSelection::selected_text(window, cx).is_empty() {
+                    open(&link, window, cx);
+                }
             })
             // No node of its own (the plan's link is the reader's); the
             // probe sees it drawn.
             .a11y();
-        Some(InlineElement::new(el).with_baseline(b.baseline))
+        Some(
+            InlineElement::new(el)
+                .with_baseline(b.baseline)
+                .with_selection_line(shaped, px(CODE_PADDING)),
+        )
     }
 }
 

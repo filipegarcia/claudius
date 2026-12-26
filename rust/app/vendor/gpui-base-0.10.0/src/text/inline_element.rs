@@ -7,6 +7,7 @@ use gpui::{AnyElement, IntoElement, Pixels, TextStyle};
 /// elements keep their actual size; constrain them with GPUI styles as needed.
 pub struct InlineElement {
     pub(crate) element: AnyElement,
+    pub(crate) selection_line: Option<(std::sync::Arc<gpui::ShapedLine>, Pixels)>,
     pub(crate) baseline: Option<Pixels>,
 }
 
@@ -15,7 +16,15 @@ impl InlineElement {
         Self {
             element: element.into_any_element(),
             baseline: None,
+            selection_line: None,
         }
+    }
+
+    /// Allow a single-line text object to select individual glyph clusters.
+    /// The line must shape the node's plain text, at the given left inset.
+    pub fn with_selection_line(mut self, line: gpui::ShapedLine, inset: Pixels) -> Self {
+        self.selection_line = Some((std::sync::Arc::new(line), inset));
+        self
     }
 
     /// Distance from the top edge to the alphabetic baseline, in logical pixels.

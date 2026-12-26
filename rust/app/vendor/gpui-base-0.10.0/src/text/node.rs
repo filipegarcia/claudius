@@ -1,3 +1,4 @@
+use super::inline_object::ObjectSelection;
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -509,6 +510,13 @@ impl BlockNode {
     /// [`SelectionFormat::Source`] reconstructs the Markdown source of the
     /// selection instead of the rendered text.
     pub(super) fn selected_text(&self, format: SelectionFormat) -> String {
+        // A drag confined to part of one inline object never selects
+        // the containing block's heading marker or paragraph terminator.
+        if let Self::Paragraph(p) | Self::Heading { children: p, .. } = self
+            && let Some(fragment) = p.selected_object_fragment()
+        {
+            return fragment;
+        }
         self.text_by_kind(match format {
             SelectionFormat::Plain => BlockTextKind::Selected,
             SelectionFormat::Source | SelectionFormat::SourceAcrossStyles => {
@@ -1065,7 +1073,7 @@ pub struct InlineNode {
     pub(crate) text: SharedString,
     pub(crate) image: Option<ImageNode>,
     pub(crate) custom: Option<MarkdownNode>,
-    custom_selection: Arc<Mutex<bool>>,
+    custom_selection: Arc<Mutex<ObjectSelection>>,
     /// The text styles, each tuple contains the range of the text and the style.
     pub(crate) marks: Vec<(Range<usize>, TextMark)>,
     /// Rendered UTF-8 byte spans paired with their exact Markdown source spans.
@@ -1787,6 +1795,28 @@ impl Paragraph {
         (text, highlights, links)
     }
 
+    fn selected_object_fragment(&self) -> Option<String> {
+        if self.state.lock().ok()?.selection.is_some() {
+            return None;
+        }
+        let mut fragment = None;
+        for child in &self.children {
+            if child.state.lock().ok()?.selection.is_some() {
+                return None;
+            }
+            if let Some(custom) = &child.custom {
+                match &*child.custom_selection.lock().ok()? {
+                    ObjectSelection::None => {}
+                    ObjectSelection::Part(range) if fragment.is_none() => {
+                        fragment = Some(custom.as_text()[range.clone()].to_owned());
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        fragment
+    }
+
     pub(super) fn selected_text(&self) -> String {
         let mut text = String::new();
 
@@ -1798,9 +1828,13 @@ impl Paragraph {
                 text.push_str(&state.text[selection.start..selection.end]);
             }
             if let Some(custom) = &c.custom
-                && c.custom_selection.lock().is_ok_and(|selected| *selected)
+                && let Ok(selected) = c.custom_selection.lock()
             {
-                text.push_str(custom.as_text());
+                match &*selected {
+                    ObjectSelection::None => {}
+                    ObjectSelection::Whole => text.push_str(custom.as_text()),
+                    ObjectSelection::Part(range) => text.push_str(&custom.as_text()[range.clone()]),
+                }
             }
         }
 
@@ -1883,7 +1917,7 @@ impl Paragraph {
                 selected.merge(run_range);
 
                 match child.custom_selection.lock() {
-                    Ok(value) if *value => {
+                    Ok(value) if matches!(*value, ObjectSelection::Whole) => {
                         if run.is_empty() || (run_selection.emitted && run_selection.at_end) {
                             merge_images(&mut selected, &mut pending_images);
                         }
@@ -1896,6 +1930,10 @@ impl Paragraph {
                                 .unwrap_or(SourceRangeSelection::Unmapped),
                         );
                         enters_image = true;
+                    }
+                    Ok(value) if value.any() => {
+                        selected.merge(SourceRangeSelection::Unmapped);
+                        enters_image = false;
                     }
                     Ok(_) => enters_image = false,
                     Err(_) => {
@@ -1985,15 +2023,21 @@ impl Paragraph {
         for child in self.children.iter() {
             if child.custom.is_some() {
                 let selected = emit_run(&child.state, &run, &mut pending_images, &mut source);
-                let object_selected = child
+                let selection = child
                     .custom_selection
                     .lock()
-                    .is_ok_and(|selected| *selected);
+                    .map(|s| s.clone())
+                    .unwrap_or_default();
+                let object_selected = selection.any();
                 if object_selected {
                     if run.is_empty() || (selected.emitted && selected.at_end) {
                         source.push_images(&pending_images);
                     }
-                    source.push_object(child);
+                    if let ObjectSelection::Part(range) = selection {
+                        source.push_str(&child.custom.as_ref().unwrap().as_text()[range]);
+                    } else {
+                        source.push_object(child);
+                    }
                 }
                 pending_images.clear();
                 enters_image = object_selected;
@@ -2046,7 +2090,9 @@ impl Paragraph {
     pub(super) fn has_selection(&self) -> bool {
         self.children.iter().any(|c| {
             c.state.lock().is_ok_and(|state| state.selection.is_some())
-                || c.custom_selection.lock().is_ok_and(|selected| *selected)
+                || c.custom_selection
+                    .lock()
+                    .is_ok_and(|selected| selected.any())
         }) || self
             .state
             .lock()
@@ -2056,7 +2102,7 @@ impl Paragraph {
     pub(super) fn clear_selection(&self) {
         for c in self.children.iter() {
             if let Ok(mut selected) = c.custom_selection.lock() {
-                *selected = false;
+                *selected = ObjectSelection::None;
             }
             if let Ok(mut state) = c.state.lock() {
                 state.selection = None;
@@ -5184,7 +5230,7 @@ mod tests {
                 state.text = "before ".into();
                 state.selection = Some((2..7).into());
             }
-            *formula.custom_selection.lock().unwrap() = true;
+            *formula.custom_selection.lock().unwrap() = ObjectSelection::Whole;
             let paragraph = Paragraph {
                 children: vec![before, formula, after],
                 ..Default::default()
@@ -5203,8 +5249,8 @@ mod tests {
         let first =
             InlineNode::custom(MarkdownNode::new("math", ()).text("甲²").markdown("$甲^2$"));
         let second = InlineNode::custom(MarkdownNode::new("math", ()).text("b").markdown("$b$"));
-        *first.custom_selection.lock().unwrap() = true;
-        *second.custom_selection.lock().unwrap() = true;
+        *first.custom_selection.lock().unwrap() = ObjectSelection::Whole;
+        *second.custom_selection.lock().unwrap() = ObjectSelection::Whole;
         let paragraph = Paragraph {
             children: vec![first, second],
             ..Default::default()
@@ -5230,7 +5276,7 @@ mod tests {
             preceding.text = "中文 ".into();
             preceding.selection = Some((3..7).into());
         }
-        *formula.custom_selection.lock().unwrap() = true;
+        *formula.custom_selection.lock().unwrap() = ObjectSelection::Whole;
         let paragraph = Paragraph {
             children: vec![before, formula, after],
             ..Default::default()
@@ -6232,7 +6278,7 @@ mod tests {
     #[test]
     fn source_across_styles_keeps_the_source_of_an_inline_object() {
         let formula = InlineNode::custom(MarkdownNode::new("math", ()).text("x").markdown("$x$"));
-        *formula.custom_selection.lock().unwrap() = true;
+        *formula.custom_selection.lock().unwrap() = ObjectSelection::Whole;
         let paragraph = Paragraph {
             children: vec![formula],
             ..Default::default()

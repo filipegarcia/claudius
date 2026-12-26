@@ -165,9 +165,421 @@
  
      Ok(content)
  }
+--- a/src/text/inline_element.rs
++++ b/src/text/inline_element.rs
+@@ -7,6 +7,7 @@
+ /// elements keep their actual size; constrain them with GPUI styles as needed.
+ pub struct InlineElement {
+     pub(crate) element: AnyElement,
++    pub(crate) selection_line: Option<(std::sync::Arc<gpui::ShapedLine>, Pixels)>,
+     pub(crate) baseline: Option<Pixels>,
+ }
+
+@@ -15,9 +16,17 @@
+         Self {
+             element: element.into_any_element(),
+             baseline: None,
++            selection_line: None,
+         }
+     }
+
++    /// Allow a single-line text object to select individual glyph clusters.
++    /// The line must shape the node's plain text, at the given left inset.
++    pub fn with_selection_line(mut self, line: gpui::ShapedLine, inset: Pixels) -> Self {
++        self.selection_line = Some((std::sync::Arc::new(line), inset));
++        self
++    }
++
+     /// Distance from the top edge to the alphabetic baseline, in logical pixels.
+     /// By default the box aligns its bottom with the surrounding text's descent.
+     pub fn with_baseline(mut self, baseline: Pixels) -> Self {
+--- a/src/text/inline_flow.rs
++++ b/src/text/inline_flow.rs
+@@ -51,7 +51,7 @@
+         id: usize,
+         renderer: Arc<InlineRenderer>,
+         accessibility_label: SharedString,
+-        selected: Arc<Mutex<bool>>,
++        selected: Arc<Mutex<super::inline_object::ObjectSelection>>,
+         style: gpui::HighlightStyle,
+         link: Option<LinkMark>,
+     },
+--- a/src/text/inline_object.rs
++++ b/src/text/inline_object.rs
+@@ -41,6 +41,7 @@
+ #[derive(Clone)]
+ pub(super) struct MeasuredInlineObject {
+     pub metrics: InlineMetrics,
++    selection_line: Option<(Arc<gpui::ShapedLine>, Pixels)>,
+     content: Option<Rc<RefCell<Option<AnyElement>>>>,
+     text: SharedString,
+     font_size: Pixels,
+@@ -74,6 +75,7 @@
+         };
+         let mut result = Self {
+             metrics: fallback,
++            selection_line: None,
+             content: None,
+             text,
+             font_size,
+@@ -98,6 +100,9 @@
+             };
+             if metrics.is_valid() {
+                 result.metrics = metrics;
++                result.selection_line = presentation
++                    .selection_line
++                    .filter(|(line, _)| line.text == result.text);
+                 result.content = Some(Rc::new(RefCell::new(Some(element))));
+             }
+         }
+@@ -148,17 +153,67 @@
+     }
+ }
+
++#[derive(Clone, Debug, Default)]
++pub(super) enum ObjectSelection {
++    #[default]
++    None,
++    Whole,
++    Part(std::ops::Range<usize>),
++}
++
++impl ObjectSelection {
++    pub(super) fn any(&self) -> bool {
++        !matches!(self, Self::None)
++    }
++}
++
+ pub(super) struct InlineObjectSelectionProjection {
+-    selected: std::sync::Weak<Mutex<bool>>,
++    line: Option<(Arc<gpui::ShapedLine>, Pixels)>,
++    selected: std::sync::Weak<Mutex<ObjectSelection>>,
+     bounds: Bounds<Pixels>,
+ }
+
+ impl InlineObjectSelectionProjection {
++    fn selection(&self, start: gpui::Point<Pixels>, end: gpui::Point<Pixels>) -> ObjectSelection {
++        let Some((line, inset)) = &self.line else {
++            return if object_in_selection(self.bounds, start, end) {
++                ObjectSelection::Whole
++            } else {
++                ObjectSelection::None
++            };
++        };
++        let mut glyphs = line.runs.iter().flat_map(|run| &run.glyphs).peekable();
++        let mut range = line.len..0;
++        while let Some(glyph) = glyphs.next() {
++            let x = glyph.position.x;
++            let right = glyphs.peek().map_or(line.width, |next| next.position.x);
++            if point_in_text_selection(
++                gpui::point(self.bounds.left() + *inset + x, self.bounds.top()),
++                right - x,
++                start,
++                end,
++                self.bounds.size.height,
++            ) {
++                range.start = range.start.min(glyph.index);
++                range.end = range
++                    .end
++                    .max(glyphs.peek().map_or(line.len, |next| next.index));
++            }
++        }
++        if range.is_empty() {
++            ObjectSelection::None
++        } else if range == (0..line.len) {
++            ObjectSelection::Whole
++        } else {
++            ObjectSelection::Part(range)
++        }
++    }
++
+     pub(super) fn project(&self, start: gpui::Point<Pixels>, end: gpui::Point<Pixels>) {
+         if let Some(selected) = self.selected.upgrade()
+             && let Ok(mut selected) = selected.lock()
+         {
+-            *selected = object_in_selection(self.bounds, start, end);
++            *selected = self.selection(start, end);
+         }
+     }
+
+@@ -166,7 +221,7 @@
+         if let Some(selected) = self.selected.upgrade()
+             && let Ok(mut selected) = selected.lock()
+         {
+-            *selected = false;
++            *selected = ObjectSelection::None;
+         }
+     }
+ }
+@@ -191,7 +246,7 @@
+     text: SharedString,
+     accessibility_label: SharedString,
+     object: MeasuredInlineObject,
+-    selected: Arc<Mutex<bool>>,
++    selected: Arc<Mutex<ObjectSelection>>,
+     selection_bounds: Bounds<Pixels>,
+     line_bounds: super::state::ParagraphRows,
+     content: AnyElement,
+@@ -216,7 +271,7 @@
+         text: SharedString,
+         accessibility_label: SharedString,
+         object: MeasuredInlineObject,
+-        selected: Arc<Mutex<bool>>,
++        selected: Arc<Mutex<ObjectSelection>>,
+         selection_bounds: Bounds<Pixels>,
+         line_bounds: super::state::ParagraphRows,
+     ) -> Self {
+@@ -338,31 +393,55 @@
+         let selectable = view
+             .as_ref()
+             .is_some_and(|view| view.read(cx).is_selectable());
+-        let selected = view.as_ref().is_some_and(|view| {
+-            let state = view.read(cx);
+-            if selectable && state.preserve_inline_selection && !state.is_all_selected() {
+-                return self.selected.lock().is_ok_and(|selected| *selected);
+-            }
+-            selectable
+-                && (state.is_all_selected()
+-                    || state.multi_click_selection().is_some_and(|s| {
+-                        s.line_bounds.map_or_else(
+-                            || bounds.contains(&s.pos),
+-                            |row| row.contains(&bounds.center()),
+-                        )
+-                    })
+-                    || state
++        let projection = InlineObjectSelectionProjection {
++            selected: Arc::downgrade(&self.selected),
++            bounds: self.selection_bounds,
++            line: self.object.selection_line.clone(),
++        };
++        let selected =
++            view.as_ref()
++                .filter(|_| selectable)
++                .map_or_else(ObjectSelection::default, |view| {
++                    let state = view.read(cx);
++                    if state.preserve_inline_selection && !state.is_all_selected() {
++                        return self
++                            .selected
++                            .lock()
++                            .map(|selected| selected.clone())
++                            .unwrap_or_default();
++                    }
++                    if state.is_all_selected()
++                        || state.multi_click_selection().is_some_and(|s| {
++                            s.line_bounds.map_or_else(
++                                || bounds.contains(&s.pos),
++                                |row| row.contains(&bounds.center()),
++                            )
++                        })
++                    {
++                        return ObjectSelection::Whole;
++                    }
++                    state
+                         .painted_selection_points(cx)
+-                        .is_some_and(|(start, end)| {
+-                            object_in_selection(self.selection_bounds, start, end)
+-                        }))
+-        });
++                        .map(|(start, end)| projection.selection(start, end))
++                        .unwrap_or_default()
++                });
+         if let Ok(mut value) = self.selected.lock() {
+-            *value = selected;
++            *value = selected.clone();
+         }
+-        if selected {
++        let mut overlay = None;
++        if selected.any() {
+             let color = view.as_ref().unwrap().read(cx).text_view_style.selection();
+-            window.paint_quad(gpui::fill(bounds, color));
++            if let Some((line, inset)) = &projection.line {
++                let mut area = bounds;
++                if let ObjectSelection::Part(range) = &selected {
++                    let x = line.x_for_index(range.start);
++                    area.origin.x += *inset + x;
++                    area.size.width = line.x_for_index(range.end) - x;
++                }
++                overlay = Some((area, color));
++            } else {
++                window.paint_quad(gpui::fill(bounds, color));
++            }
+         }
+         if let Some(link) = self.link.clone() {
+             window.set_cursor_style(CursorStyle::PointingHand, hitbox);
+@@ -399,12 +478,7 @@
+                 .read(cx)
+                 .selection_adapter
+                 .register_copy_projection(
+-                    super::selection_adapter::CopyProjection::InlineObject(
+-                        InlineObjectSelectionProjection {
+-                            selected: Arc::downgrade(&self.selected),
+-                            bounds: self.selection_bounds,
+-                        },
+-                    ),
++                    super::selection_adapter::CopyProjection::InlineObject(projection),
+                     cx,
+                 );
+             if self.link.is_none()
+@@ -438,7 +512,7 @@
+                 }
+                 GlobalState::suppress_text_selection(cx);
+                 if let Ok(mut value) = selected_state.lock() {
+-                    *value = true;
++                    *value = ObjectSelection::Whole;
+                 }
+                 if let Some(view) = &view {
+                     view.update(cx, |state, cx| {
+@@ -465,6 +539,9 @@
+             });
+         }
+         self.content.paint(window, cx);
++        if let Some((area, color)) = overlay {
++            window.paint_quad(gpui::fill(area, color));
++        }
+     }
+ }
+
 --- a/src/text/node.rs
 +++ b/src/text/node.rs
-@@ -3291,7 +3291,9 @@
+@@ -1,3 +1,4 @@
++use super::inline_object::ObjectSelection;
+ use std::{
+     borrow::Cow,
+     collections::HashMap,
+@@ -509,6 +510,13 @@
+     /// [`SelectionFormat::Source`] reconstructs the Markdown source of the
+     /// selection instead of the rendered text.
+     pub(super) fn selected_text(&self, format: SelectionFormat) -> String {
++        // A drag confined to part of one inline object never selects
++        // the containing block's heading marker or paragraph terminator.
++        if let Self::Paragraph(p) | Self::Heading { children: p, .. } = self
++            && let Some(fragment) = p.selected_object_fragment()
++        {
++            return fragment;
++        }
+         self.text_by_kind(match format {
+             SelectionFormat::Plain => BlockTextKind::Selected,
+             SelectionFormat::Source | SelectionFormat::SourceAcrossStyles => {
+@@ -1065,7 +1073,7 @@
+     pub(crate) text: SharedString,
+     pub(crate) image: Option<ImageNode>,
+     pub(crate) custom: Option<MarkdownNode>,
+-    custom_selection: Arc<Mutex<bool>>,
++    custom_selection: Arc<Mutex<ObjectSelection>>,
+     /// The text styles, each tuple contains the range of the text and the style.
+     pub(crate) marks: Vec<(Range<usize>, TextMark)>,
+     /// Rendered UTF-8 byte spans paired with their exact Markdown source spans.
+@@ -1787,6 +1795,28 @@
+         (text, highlights, links)
+     }
+
++    fn selected_object_fragment(&self) -> Option<String> {
++        if self.state.lock().ok()?.selection.is_some() {
++            return None;
++        }
++        let mut fragment = None;
++        for child in &self.children {
++            if child.state.lock().ok()?.selection.is_some() {
++                return None;
++            }
++            if let Some(custom) = &child.custom {
++                match &*child.custom_selection.lock().ok()? {
++                    ObjectSelection::None => {}
++                    ObjectSelection::Part(range) if fragment.is_none() => {
++                        fragment = Some(custom.as_text()[range.clone()].to_owned());
++                    }
++                    _ => return None,
++                }
++            }
++        }
++        fragment
++    }
++
+     pub(super) fn selected_text(&self) -> String {
+         let mut text = String::new();
+
+@@ -1798,9 +1828,13 @@
+                 text.push_str(&state.text[selection.start..selection.end]);
+             }
+             if let Some(custom) = &c.custom
+-                && c.custom_selection.lock().is_ok_and(|selected| *selected)
++                && let Ok(selected) = c.custom_selection.lock()
+             {
+-                text.push_str(custom.as_text());
++                match &*selected {
++                    ObjectSelection::None => {}
++                    ObjectSelection::Whole => text.push_str(custom.as_text()),
++                    ObjectSelection::Part(range) => text.push_str(&custom.as_text()[range.clone()]),
++                }
+             }
+         }
+
+@@ -1883,7 +1917,7 @@
+                 selected.merge(run_range);
+
+                 match child.custom_selection.lock() {
+-                    Ok(value) if *value => {
++                    Ok(value) if matches!(*value, ObjectSelection::Whole) => {
+                         if run.is_empty() || (run_selection.emitted && run_selection.at_end) {
+                             merge_images(&mut selected, &mut pending_images);
+                         }
+@@ -1896,6 +1930,10 @@
+                                 .unwrap_or(SourceRangeSelection::Unmapped),
+                         );
+                         enters_image = true;
++                    }
++                    Ok(value) if value.any() => {
++                        selected.merge(SourceRangeSelection::Unmapped);
++                        enters_image = false;
+                     }
+                     Ok(_) => enters_image = false,
+                     Err(_) => {
+@@ -1985,15 +2023,21 @@
+         for child in self.children.iter() {
+             if child.custom.is_some() {
+                 let selected = emit_run(&child.state, &run, &mut pending_images, &mut source);
+-                let object_selected = child
++                let selection = child
+                     .custom_selection
+                     .lock()
+-                    .is_ok_and(|selected| *selected);
++                    .map(|s| s.clone())
++                    .unwrap_or_default();
++                let object_selected = selection.any();
+                 if object_selected {
+                     if run.is_empty() || (selected.emitted && selected.at_end) {
+                         source.push_images(&pending_images);
+                     }
+-                    source.push_object(child);
++                    if let ObjectSelection::Part(range) = selection {
++                        source.push_str(&child.custom.as_ref().unwrap().as_text()[range]);
++                    } else {
++                        source.push_object(child);
++                    }
+                 }
+                 pending_images.clear();
+                 enters_image = object_selected;
+@@ -2046,7 +2090,9 @@
+     pub(super) fn has_selection(&self) -> bool {
+         self.children.iter().any(|c| {
+             c.state.lock().is_ok_and(|state| state.selection.is_some())
+-                || c.custom_selection.lock().is_ok_and(|selected| *selected)
++                || c.custom_selection
++                    .lock()
++                    .is_ok_and(|selected| selected.any())
+         }) || self
+             .state
+             .lock()
+@@ -2056,7 +2102,7 @@
+     pub(super) fn clear_selection(&self) {
+         for c in self.children.iter() {
+             if let Ok(mut selected) = c.custom_selection.lock() {
+-                *selected = false;
++                *selected = ObjectSelection::None;
+             }
+             if let Ok(mut state) = c.state.lock() {
+                 state.selection = None;
+@@ -3291,7 +3337,9 @@
                          object_style.underline = Some(link_underline(&node_cx.style));
                      }
                  }
@@ -178,6 +590,44 @@
                  let extensions = node_cx.markdown_extensions.clone();
                  items.push(InlineFlowItem::Object {
                      text: node.shared_text(),
+@@ -5182,7 +5230,7 @@
+                 state.text = "before ".into();
+                 state.selection = Some((2..7).into());
+             }
+-            *formula.custom_selection.lock().unwrap() = true;
++            *formula.custom_selection.lock().unwrap() = ObjectSelection::Whole;
+             let paragraph = Paragraph {
+                 children: vec![before, formula, after],
+                 ..Default::default()
+@@ -5201,8 +5249,8 @@
+         let first =
+             InlineNode::custom(MarkdownNode::new("math", ()).text("甲²").markdown("$甲^2$"));
+         let second = InlineNode::custom(MarkdownNode::new("math", ()).text("b").markdown("$b$"));
+-        *first.custom_selection.lock().unwrap() = true;
+-        *second.custom_selection.lock().unwrap() = true;
++        *first.custom_selection.lock().unwrap() = ObjectSelection::Whole;
++        *second.custom_selection.lock().unwrap() = ObjectSelection::Whole;
+         let paragraph = Paragraph {
+             children: vec![first, second],
+             ..Default::default()
+@@ -5228,7 +5276,7 @@
+             preceding.text = "中文 ".into();
+             preceding.selection = Some((3..7).into());
+         }
+-        *formula.custom_selection.lock().unwrap() = true;
++        *formula.custom_selection.lock().unwrap() = ObjectSelection::Whole;
+         let paragraph = Paragraph {
+             children: vec![before, formula, after],
+             ..Default::default()
+@@ -6230,7 +6278,7 @@
+     #[test]
+     fn source_across_styles_keeps_the_source_of_an_inline_object() {
+         let formula = InlineNode::custom(MarkdownNode::new("math", ()).text("x").markdown("$x$"));
+-        *formula.custom_selection.lock().unwrap() = true;
++        *formula.custom_selection.lock().unwrap() = ObjectSelection::Whole;
+         let paragraph = Paragraph {
+             children: vec![formula],
+             ..Default::default()
 --- a/src/text/markdown_ext.rs
 +++ b/src/text/markdown_ext.rs
 @@ -113,6 +113,7 @@

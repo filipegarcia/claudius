@@ -322,6 +322,13 @@ The render copy of each custom node receives the clipped UTF-8 byte ranges
 styled label. Other plugins can continue to ignore them. Covered by
 `claudius-chat/tests/inline_code_link_pixels.rs`.
 
+U21p11c2 lets a plugin supply its shaped line and left inset through
+`InlineElement::with_selection_line`. Drag selection and copy share the
+same glyph midpoints and UTF-8 byte ranges. A partial selection copies
+plain text and a full selection keeps the original Markdown behavior.
+Other objects, including formulas, retain atomic selection. The inline
+file link test in `claudius-chat/tests/cards.rs` drags in both directions.
+
 ### Files
 
 - `gpui-base-0.10.0/`: the published crate's `src/`, `README.md`,

@@ -455,7 +455,17 @@ fn an_inline_code_path_opens_the_files_page_at_its_line() {
         "one",
         &script::turn("one", DEMO_START_MS, "Where is the dev setup?", &reply),
     );
-    let (view, cx) = open(&mut app, &src, "one", 800.);
+    // Root owns the window's drag selection and copy handlers.
+    use gpui::AppContext as _;
+    let mut transcript = None;
+    let (_, cx) = app.add_window_view(|window, cx| {
+        let v = cx.new(|cx| TranscriptView::new(src, "one", ThemeName::Light, cx));
+        transcript = Some(v.clone());
+        gpui_kit::base::Root::new(v, window, cx)
+    });
+    let view = transcript.unwrap();
+    cx.simulate_resize(size(px(1000.), px(800.)));
+    settle(cx);
     let link = "inline-code-link:README.md:84";
     assert!(!drawn(cx, link), "no workspace: plain code");
     update(&view, cx, |v, cx| {
@@ -514,6 +524,36 @@ fn an_inline_code_path_opens_the_files_page_at_its_line() {
     );
     assert_eq!(main.href, "/ws1/files?path=src%2Fmain.rs&line=3");
     assert_eq!(main.rel_path, "src/main.rs");
+
+    // Drag inside the chip in both directions. The copy projection must
+    // use the same byte range as the painted selection, without opening it.
+    let advance = (chip.size.width - px(8.)) / 12.;
+    let at = |n: f32| point(chip.left() + px(4.) + advance * n, chip.center().y);
+    use gpui::MouseButton::Left;
+    for (from, to, expected) in [(at(2.), at(6.), "ADME"), (at(9.), at(4.), "ME.md")] {
+        cx.simulate_mouse_move(from, None, Modifiers::none());
+        cx.simulate_mouse_down(from, Left, Modifiers::none());
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        for k in 1..=4 {
+            cx.simulate_mouse_move(
+                from + (to - from) * (k as f32 / 4.),
+                Some(Left),
+                Modifiers::none(),
+            );
+            cx.update(|window, cx| {
+                let _ = window.draw(cx);
+            });
+        }
+        cx.simulate_mouse_up(to, Left, Modifiers::none());
+        settle(cx);
+        assert_eq!(
+            cx.update(gpui_kit::base::TextSelection::selected_text),
+            expected
+        );
+        assert_eq!(read(&view, cx, |v| v.actions().len()), 2);
+    }
 }
 
 /// U21p11a's log: a reply that reads `lib.rs` and runs Claude's own `cd
