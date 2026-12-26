@@ -295,6 +295,10 @@ RUST_LOG=claudius=info,claudius_agent=debug …             # + CLI spawn argv a
 
 ## Status
 
+On Linux, the shell and detached chat title bars start a window move on the first left-button motion after a press on the bar. A double-click toggles maximization (U21c2w2b). The platform smoke check remains open under U21c2w2c.
+
+The native clamp and tabbed text use the vendored GPUI `LineWrapper` break rules (U36c2k4). Break positions are UTF-8 byte offsets, including hard breaks when GPUI receives multiple lines.
+
 The horizontal session strip (U39) measures each tab through the GPUI scroll handle. The new-tab and split controls follow the viewport and stay reachable during overflow. The chevron lists off-screen tabs, including partially clipped ones beyond the browser’s one-pixel tolerance.
 
 Native Schedule reads optional `maxAgeMs` from session loops, preserving zero (R14z2i-app). The Git console includes internal line breaks in triple-click selections and omits the final newline (U36c2y3).

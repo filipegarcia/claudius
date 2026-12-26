@@ -184,7 +184,7 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
     // z-100 (U21c2w): the title bar keeps its 32 px at the top of the
     // column; only its paint and hit-test layer moves, over every layer
     // below.
-    let bar = title_bar(this, &c, &first_stop, cx);
+    let bar = title_bar(this, &c, &first_stop, window, cx);
     let bar = if browser_dialog_up(this, cx) {
         bar
     } else {
@@ -477,6 +477,7 @@ fn title_bar(
     this: &Shell,
     c: &Colors,
     first_stop: &claudius_a11y::tab_order::TabSlot,
+    window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let style = TitleBarStyle::of(cx);
@@ -561,8 +562,9 @@ fn title_bar(
         // below it (`elementFromPoint` finds the bar): a press there drags
         // or zooms the window and no backdrop sees it.
         .occlude()
+        .map(|bar| crate::traffic_lights::linux_gestures(bar, window, cx))
         .on_click(|ev, window, _| {
-            if ev.click_count() == 2 {
+            if !cfg!(target_os = "linux") && ev.click_count() == 2 {
                 window.titlebar_double_click();
             }
         })

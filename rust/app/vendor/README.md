@@ -207,9 +207,9 @@ ICU4X's UAX #14 alone: after a `/` before a letter, after a `|`, around a
 `\r`, and not after the spaces before a `)`, so a path or a URL wrapped
 after any `/`. It now breaks by Blink's rule (`LazyLineBreakIterator`'s
 ASCII table between two printable ASCII characters, UAX #14 only next to
-other non-ASCII, and still after a `\n`), a copy of
-`claudius_gpui_theme::clamp::{ascii_break, break_opportunities}` (U36c2f),
-which gpui can't depend on. `crates/claudius-gpui-theme/tests/gpui_wrap.rs`
+other non-ASCII, and still after a `\n`), shared with the clamp and tabbed text via
+`LineWrapper::break_opportunities` and `LineWrapper::blink_ascii_break`
+(U36c2k4). `crates/claudius-gpui-theme/tests/gpui_wrap.rs`
 lays text out through both of GPUI's wraps and checks each break against
 headless Chromium (`clamp_text_golden.json`: 53,016 ASCII pairs, 14
 strings) and the clamp's rule (24 strings of the app's kinds). The patch

@@ -550,7 +550,7 @@ impl Render for DetachedChatWindow {
             .window_control_area(WindowControlArea::Drag)
             .occlude()
             .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, window, _| {
-                if ev.click_count == 2 {
+                if !cfg!(target_os = "linux") && ev.click_count == 2 {
                     window.titlebar_double_click();
                 }
             })
@@ -573,6 +573,7 @@ impl Render for DetachedChatWindow {
                     .child(self.title.clone()),
             )
             .children(lights);
+        let titlebar = crate::traffic_lights::linux_gestures(titlebar, window, cx);
 
         let dock_btn = div()
             .id("chat-window-dock")

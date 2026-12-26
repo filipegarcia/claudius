@@ -83,7 +83,6 @@ use gpui_kit::{
     IndentAdjustment, InspectorElementId, IntoElement, LayoutId, LineFragment, LineWrapper, Pixels,
     ShapedLine, SharedString, Size, Style, TextAlign, TextStyle, WhiteSpace, Window, point, px,
 };
-use icu_segmenter::LineSegmenter;
 
 /// The "…" that ends a cut box (U+2026, as Chromium's `line-clamp`).
 pub const ELLIPSIS: &str = "\u{2026}";
@@ -127,11 +126,6 @@ pub fn line_advance(text: &str, range: Range<usize>, x: impl Fn(usize) -> f32, s
     pen + x(range.end) - x(at)
 }
 
-/// The printable ASCII characters Blink's break table covers.
-fn in_ascii_table(c: char) -> bool {
-    ('!'..='~').contains(&c)
-}
-
 /// Blink's line-break table for two printable ASCII characters
 /// (`kAsciiLineBreakTable` in `text_break_iterator.cc`, as measured in
 /// `tests/fixtures/clamp_text_golden.json`'s `pairs`): whether a line may
@@ -141,13 +135,7 @@ fn in_ascii_table(c: char) -> bool {
 /// `!"'),./:;?]}`; before `(`, `<`, `[`, `{` after `!"#%&)*+,.:;=>\]|}~`;
 /// nowhere else, so never after `/`, `.` or `:` before a letter.
 pub fn ascii_break(prev: char, next: char) -> bool {
-    match prev {
-        '-' => !"!$),./:;?]}".contains(next) && !next.is_ascii_digit(),
-        '?' => !"!\"'),./:;?]}".contains(next),
-        '!' | '"' | '#' | '%' | '&' | ')' | '*' | '+' | ',' | '.' | ':' | ';' | '=' | '>'
-        | '\\' | ']' | '|' | '}' | '~' => "(<[{".contains(next),
-        _ => false,
-    }
+    LineWrapper::blink_ascii_break(prev, next)
 }
 
 /// Where Chromium may break one hard line of `text` (no `\n`), U36c2f:
@@ -167,46 +155,7 @@ pub fn ascii_break(prev: char, next: char) -> bool {
 ///   CJK ideographs, around an em dash;
 /// - nowhere else (other ASCII controls, U+00A0 beside ASCII).
 pub fn break_opportunities(text: &str) -> Vec<usize> {
-    let uax: Vec<usize> = if text.is_ascii() {
-        Vec::new()
-    } else {
-        LineSegmenter::new_for_non_complex_scripts(Default::default())
-            .segment_str(text)
-            .collect()
-    };
-    let space = |c: char| c == ' ' || c == '\t';
-    let needs_icu = |c: char| c > '\u{7f}' && c != '\u{a0}';
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let mut out = Vec::new();
-    for k in 1..chars.len() {
-        let (i, next) = chars[k];
-        let p = chars[k - 1].1;
-        let pp = k.checked_sub(2).map(|j| chars[j].1);
-        let opportunity = if space(next) || next == '\r' {
-            false
-        } else if p == '\r' {
-            // A `\r` in a run of spaces continues it; otherwise it holds
-            // on to both its neighbours.
-            text[..i].trim_end_matches('\r').ends_with([' ', '\t'])
-        } else if space(p) {
-            true
-        } else if p == '-' && next.is_ascii_digit() {
-            pp.is_some_and(|c| c.is_ascii_alphanumeric())
-        } else if in_ascii_table(p) && in_ascii_table(next) {
-            ascii_break(p, next)
-        } else if needs_icu(p) || needs_icu(next) {
-            uax.binary_search(&i).is_ok()
-        } else {
-            false
-        };
-        if opportunity {
-            out.push(i);
-        }
-    }
-    if !text.is_empty() {
-        out.push(text.len());
-    }
-    out
+    LineWrapper::break_opportunities(text)
 }
 
 /// The white space CSS collapses (`white-space: normal` / `pre-line`):

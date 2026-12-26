@@ -285,3 +285,76 @@ pub(crate) fn element(
             })),
     )
 }
+
+/// Linux ignores WindowControlArea::Drag. Wait for motion before handing
+/// the press to Wayland or X11 so a stationary click can still double-click.
+/// Both bars occlude their controls separately, excluding them from presses.
+pub(crate) fn linux_gestures(
+    bar: Stateful<Div>,
+    window: &mut gpui_kit::Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    use gpui_kit::MouseButton::Left;
+    if !cfg!(target_os = "linux") {
+        return bar;
+    }
+    // Keep the press across repaints, scoped to this window.
+    let pending = window.use_keyed_state("titlebar-move", cx, |_, _| PendingMove::default());
+    let press = pending.clone();
+    let release = pending.clone();
+    let outside = pending.clone();
+    bar.on_mouse_down(Left, move |ev, window, cx| {
+        if press
+            .read(cx)
+            .press(ev.click_count, window.default_prevented())
+        {
+            window.zoom_window();
+        }
+    })
+    .on_mouse_up(Left, move |_, _, cx| release.read(cx).cancel())
+    .on_mouse_up_out(Left, move |_, _, cx| outside.read(cx).cancel())
+    .on_mouse_move(move |ev, window, cx| {
+        if pending.read(cx).motion(ev.pressed_button == Some(Left)) {
+            window.start_window_move();
+        }
+    })
+}
+
+#[derive(Default)]
+struct PendingMove(std::cell::Cell<bool>);
+
+impl PendingMove {
+    /// Returns whether the press should toggle maximization.
+    fn press(&self, count: usize, prevented: bool) -> bool {
+        self.0.set(!prevented && count == 1);
+        !prevented && count == 2
+    }
+
+    fn cancel(&self) {
+        self.0.set(false);
+    }
+
+    fn motion(&self, left_down: bool) -> bool {
+        self.0.replace(false) && left_down
+    }
+}
+
+#[test]
+fn linux_bar_moves_once_per_drag_and_keeps_double_click_for_zoom() {
+    let bar = PendingMove::default();
+    assert!(!bar.motion(true)); // drag entered from a tab
+    assert!(!bar.press(1, false));
+    assert!(bar.motion(true));
+    assert!(!bar.motion(true));
+    assert!(!bar.press(1, false));
+    bar.cancel();
+    assert!(!bar.motion(true));
+    assert!(bar.press(2, false));
+    assert!(!bar.motion(true));
+    assert!(!bar.press(2, true));
+    assert!(!bar.press(1, true));
+    assert!(!bar.motion(true));
+    assert!(!bar.press(1, false));
+    assert!(!bar.motion(false));
+    assert!(!bar.motion(true));
+}

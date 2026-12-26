@@ -882,3 +882,11 @@ fn wrap_line_by_sets_tabs_from_each_line_s_start() {
         .collect();
     assert_eq!(lines, ["abcdefgh\t", "x"]);
 }
+
+#[test]
+fn shared_breaker_keeps_hard_breaks_and_utf8_byte_offsets() {
+    // The clamp splits hard lines first. GPUI may pass the entire string.
+    assert!(break_opportunities("").is_empty());
+    assert_eq!(break_opportunities("é\n\nx-1"), [3, 4, 6, 7]);
+    assert_eq!(break_opportunities("a/b\n  c"), [4, 6, 7]);
+}

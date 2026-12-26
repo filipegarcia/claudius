@@ -547,7 +547,7 @@ impl LineWrapper {
     /// alone allows. Every wrap reads them: the line layout's (`StyledText`),
     /// `wrap_line` and `truncate_wrapped_line`.
     pub(crate) fn break_indices(text: &str) -> impl Iterator<Item = usize> {
-        Self::blink_break_indices(text).into_iter()
+        Self::break_opportunities(text).into_iter()
     }
 
     // Claudius U36c2k: Blink's line breaker, `LazyLineBreakIterator::
@@ -558,10 +558,10 @@ impl LineWrapper {
     // printable ASCII characters in six contexts, and 14 strings). UAX #14
     // alone (ICU4X, as here before) broke after a `/` before a letter, after
     // a `|`, around a `\r`, and not after the spaces before a `)`: a path
-    // or a URL wrapped after any `/`. A copy of claudius-gpui-theme's
-    // `clamp::{ascii_break, break_opportunities}` (U36c2f), which gpui can't
-    // depend on; claudius-gpui-theme/tests/gpui_wrap.rs checks GPUI's wraps
-    // against both.
+    // or a URL wrapped after any `/`. The clamp and tabbed text in
+    // claudius-gpui-theme call the same public rule (U36c2k4).
+    // claudius-gpui-theme/tests/gpui_wrap.rs checks both GPUI wraps
+    // against Chromium.
 
     /// Whether Blink's ASCII line-break table covers `c` (printable ASCII).
     fn in_blink_ascii_table(c: char) -> bool {
@@ -574,7 +574,7 @@ impl LineWrapper {
     /// after `?`, before anything but `!"'),./:;?]}`; before `(<[{` after
     /// `!"#%&)*+,.:;=>\]|}~`; nowhere else, so never after `/`, `.` or `:`
     /// before a letter.
-    fn blink_ascii_break(prev: char, next: char) -> bool {
+    pub fn blink_ascii_break(prev: char, next: char) -> bool {
         match prev {
             '-' => !"!$),./:;?]}".contains(next) && !next.is_ascii_digit(),
             '?' => !"!\"'),./:;?]}".contains(next),
@@ -597,7 +597,7 @@ impl LineWrapper {
     /// - after a `\n`, UAX #14's hard break (the line layout never sees
     ///   one; `wrap_line` and `truncate_wrapped_line` may);
     /// - nowhere else.
-    fn blink_break_indices(text: &str) -> Vec<usize> {
+    pub fn break_opportunities(text: &str) -> Vec<usize> {
         let uax: Vec<usize> = if text.is_ascii() {
             Vec::new()
         } else {
