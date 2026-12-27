@@ -63,12 +63,11 @@ test("Account scope offers 'Deny instead of prompting'; Workspace scope doesn't"
 
   await toggle.check();
   await expect(toggle).toBeChecked();
-  // `cwd`: the active workspace's root, sent with every save (U13g2).
-  await expect.poll(() => posts.at(-1)).toEqual({ scope: "user", cwd: expect.any(String), patch: { denyInsteadOfPrompting: true } });
+  await expect.poll(() => posts.at(-1)).toEqual({ scope: "user", patch: { denyInsteadOfPrompting: true } });
 
   await page.waitForTimeout(150);
   await page.screenshot({ path: resolve(SHOTS_DIR, "deny-instead-of-prompting.png"), fullPage: false });
 
   await toggle.uncheck();
-  await expect.poll(() => posts.at(-1)).toEqual({ scope: "user", cwd: expect.any(String), patch: { denyInsteadOfPrompting: false } });
+  await expect.poll(() => posts.at(-1)).toEqual({ scope: "user", patch: { denyInsteadOfPrompting: false } });
 });
