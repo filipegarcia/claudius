@@ -658,9 +658,15 @@ the next merge of main into the branch. Step 3 below checks this.
 with no run live (`make sdk-update-status`):
 
 ```bash
-git fetch origin feat/rust-port-2026-11-16:refs/remotes/origin/feat/rust-port-2026-11-16 \
+git remote set-branches --add origin feat/rust-port-2026-11-16 \
+  && git fetch origin feat/rust-port-2026-11-16 \
   && git checkout feat/rust-port-2026-11-16 && make pipeline-on-port
 ```
+
+The first line puts the branch in origin's fetch list: a clone made with
+`--single-branch` fetches only main, so `git checkout` couldn't track the
+branch and a plain fetch would never move `origin/<branch>` again (in a
+full clone the line is redundant and harmless).
 
 `make pipeline-on-port` (`scripts/pipeline-base.sh use …`; any branch:
 `make pipeline-on BRANCH=…`) does steps 1 to 6 below: it refuses while a

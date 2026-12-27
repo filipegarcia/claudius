@@ -131,15 +131,20 @@ toolchain_present() {
   [ "$cargo_ok" = 1 ] && [ "$node_ok" = 1 ]
 }
 
-# Fetch origin/<branch> into refs/remotes/origin/<branch>, adding the branch
-# to a --single-branch clone's fetch refspecs if its fetch doesn't cover it.
+# Fetch origin/<branch> into refs/remotes/origin/<branch>. A clone whose
+# fetch refspecs don't cover the branch (a --single-branch clone has only
+# main's) gets it added first: without that, `git fetch origin <branch>`
+# never moves origin/<branch> (update-pipeline.sh's self-sync would run
+# stale code), and `git checkout <branch>` can't find it to track, even
+# after a `git fetch origin <branch>:refs/remotes/origin/<branch>`.
 fetch_branch() {
-  git fetch --quiet origin "$1" || die "git fetch origin $1 failed"
-  if ! git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null; then
-    say "adding $1 to origin's fetch list (a --single-branch clone)"
-    git remote set-branches --add origin "$1"
-    git fetch --quiet origin "$1" || die "git fetch origin $1 failed"
+  if ! git config --get-all remote.origin.fetch | grep -qxF -e "+refs/heads/*:refs/remotes/origin/*" \
+    -e "refs/heads/*:refs/remotes/origin/*" -e "+refs/heads/$1:refs/remotes/origin/$1" \
+    -e "refs/heads/$1:refs/remotes/origin/$1"; then
+    say "adding $1 to origin's fetch list (this clone fetches only some branches, e.g. --single-branch)"
+    git remote set-branches --add origin "$1" || die "git remote set-branches --add origin $1 failed"
   fi
+  git fetch --quiet origin "$1" || die "git fetch origin $1 failed"
   git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null || die "origin/$1 doesn't exist"
 }
 

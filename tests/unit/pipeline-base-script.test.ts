@@ -154,6 +154,26 @@ describe("scripts/pipeline-base.sh", () => {
     expect(r.status, r.err).toBe(0);
     expect(r.out).toContain("--single-branch");
     expect(branch(clone)).toBe("feat/x");
+    expect(git(clone, "config", "--get-all", "remote.origin.fetch")).toContain("refs/heads/feat/x:refs/remotes/origin/feat/x");
+  });
+
+  test("…even when origin/<branch> was already fetched by an explicit refspec", () => {
+    // The update host's first try: `git fetch origin B:refs/remotes/origin/B`
+    // creates the ref, but `git checkout B` then can't track it, and a plain
+    // `git fetch origin B` never moves it again.
+    const clone = world({ singleBranch: true });
+    git(clone, "fetch", "-q", "origin", "feat/x:refs/remotes/origin/feat/x");
+    const r = run(clone, ["use", "feat/x"]);
+    expect(r.status, r.err).toBe(0);
+    expect(branch(clone)).toBe("feat/x");
+    expect(git(clone, "rev-parse", "--abbrev-ref", "feat/x@{upstream}")).toBe("origin/feat/x");
+    expect(git(clone, "config", "--get-all", "remote.origin.fetch")).toContain("refs/heads/feat/x:refs/remotes/origin/feat/x");
+  });
+
+  test("a full clone's fetch list is left alone", () => {
+    const clone = world();
+    expect(run(clone, ["use", "feat/x"]).status).toBe(0);
+    expect(git(clone, "config", "--get-all", "remote.origin.fetch")).toBe("+refs/heads/*:refs/remotes/origin/*");
   });
 
   test("warns when the branch's SDK range differs from main's", () => {
