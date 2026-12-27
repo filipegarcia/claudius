@@ -17,6 +17,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { pruneStandalone } from "./lib/standalone-prune.mjs";
 
 const root = process.cwd();
 const standalone = path.join(root, ".next", "standalone");
@@ -80,6 +81,17 @@ function materializeSymlinks(dir) {
   };
   walk(dir);
   if (count === 0) console.log("[stage-standalone] no symlinks to materialize");
+}
+
+// Drop what the whole-project trace copied but the app never runs: the
+// repo's `.git`, `rust/`, docs, tests, logs, and the build-time `.nft.json`
+// trace lists (see scripts/lib/standalone-prune.mjs). Before materializing
+// symlinks, so nothing under a pruned dir gets dereferenced first.
+{
+  const { bytes } = pruneStandalone(standalone, (line) =>
+    console.log(`[stage-standalone] pruned ${line}`),
+  );
+  console.log(`[stage-standalone] pruned ${(bytes / 1e6).toFixed(1)} MB in all`);
 }
 
 materializeSymlinks(standalone);

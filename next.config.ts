@@ -192,8 +192,15 @@ const nextConfig: NextConfig = {
   // runtime dependencies, so prune them from the trace for every route.
   // Keys are route globs (picomatch); values are globs resolved from the
   // project root. See next.config docs `outputFileTracingExcludes`.
+  // These only trim the per-route traces: the instrumentation hook's trace
+  // ignores them, so scripts/electron-stage-standalone.mjs also prunes the
+  // staged tree (scripts/lib/standalone-prune.mjs).
   outputFileTracingExcludes: {
     "**": [
+      // The repo's history and the Rust port's sources and fixtures: the
+      // packaged app runs the built Resources/bin/claudius, never rust/.
+      "./.git/**/*",
+      "./rust/**/*",
       "./release/**/*",
       "./chat-server/**/*",
       "./.claude/**/*",

@@ -167,6 +167,10 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 lto = "thin"
 codegen-units = 16
 debug = false
+# Drop the symbol table from shipped binaries: 118 -> 90 MB for the native
+# app, 32 -> 25 MB for the bundled server. Panic messages keep their
+# file:line; only RUST_BACKTRACE frames lose their names.
+strip = "symbols"
 
 # RaTeX's layout crate with KaTeX's box rules for op limits, accents and
 # `\left` / `\right` sizing (U05i, U05j): see vendor/README.md. Same version

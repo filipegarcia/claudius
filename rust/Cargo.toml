@@ -111,3 +111,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 [profile.release]
 lto = "thin"
 codegen-units = 4
+# Drop the symbol table from shipped binaries: 118 -> 90 MB for the native
+# app, 32 -> 25 MB for the bundled server. Panic messages keep their
+# file:line; only RUST_BACKTRACE frames lose their names.
+strip = "symbols"
