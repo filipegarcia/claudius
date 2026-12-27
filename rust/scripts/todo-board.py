@@ -59,6 +59,13 @@ ITEM_RE = re.compile(r"^(\s*)- \[([ x~!?-])\] (.*)$")
 ID_RE = re.compile(r"^\*\*([^*]+)\*\*\s*(.*)$")
 DONE_RE = re.compile(r"done (\d{4}-\d{2}-\d{2})")
 TITLE_CUT_RE = re.compile(r"[.:](\s|$)| — ")
+# A decision item's answer lines, written as sub-bullets under it in TODO.md:
+#   - Question: Should we ...?
+#   - (a) First option
+#   - Recommended: a, because ...
+QUESTION_RE = re.compile(r"^- Question:\s*(.*)$")
+OPTION_RE = re.compile(r"^- \(([a-z])\)\s+(.*)$")
+RECOMMENDED_RE = re.compile(r"^- Recommended:\s*(.*)$")
 
 
 def clean(text):
@@ -124,7 +131,17 @@ def parse(markdown):
         id_match = ID_RE.match(body)
         item_id = id_match.group(1) if id_match else ""
         head = id_match.group(2) if id_match else body
-        text = clean(" ".join([head] + parts[1:]))
+        question, options, recommended, rest = "", [], "", []
+        for part in parts[1:]:
+            if q := QUESTION_RE.match(part):
+                question = clean(q.group(1))
+            elif o := OPTION_RE.match(part):
+                options.append((o.group(1), clean(o.group(2))))
+            elif r := RECOMMENDED_RE.match(part):
+                recommended = clean(r.group(1))
+            else:
+                rest.append(part)
+        text = clean(" ".join([head] + rest))
         date = DONE_RE.search(full)
 
         current["items"].append(
@@ -134,6 +151,10 @@ def parse(markdown):
                 "text": text,
                 "status": STATUS_BY_MARK[mark],
                 "done": date.group(1) if date else "",
+                "question": question,
+                "options": options,
+                "recommended": recommended,
+                "section": f'{current["key"]}. {current["title"]}',
             }
         )
         i = j
@@ -581,6 +602,73 @@ def render_card(item):
     )
 
 
+def strip_lead_note(text):
+    """Drop a leading "(filed ... by ...)" note so the context starts with the point."""
+    if not text.startswith("("):
+        return text
+    depth = 0
+    for i, ch in enumerate(text):
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if depth == 0:
+            return text[i + 1 :].strip()
+    return text
+
+
+def render_questions(sections):
+    """The answer form: every open decision item that lists its options."""
+    asks = [
+        it for s in sections for it in s["items"]
+        if it["status"] == "decision" and it["options"]
+    ]
+    if not asks:
+        return ""
+    cards = []
+    for it in asks:
+        rec = (it["recommended"][:1] if re.match(r"[a-z]\b", it["recommended"]) else "")
+        name = f'q-{it["id"]}'
+        opts = []
+        for letter, label in it["options"] + [("other", "Something else (say in the note)")]:
+            star = '<span class="rec">recommended</span>' if letter == rec else ""
+            tag = f"({letter})" if letter != "other" else ""
+            opts.append(
+                f'<label class="opt"><input type="radio" name="{esc(name)}" value="{esc(letter)}" '
+                f'data-label="{esc(label)}"><span><b>{esc(tag)}</b> {esc(label)} {star}</span></label>'
+            )
+        rec_html = (
+            f'<p class="q-rec"><b>My recommendation:</b> {esc(it["recommended"])}</p>'
+            if it["recommended"] else ""
+        )
+        context = strip_lead_note(it["text"])
+        cards.append(
+            f'<article class="q" data-id="{esc(it["id"])}">'
+            f'<div class="q-top"><span class="id">{esc(it["id"])}</span>'
+            f'<span class="q-sec">{esc(it["section"])}</span>'
+            f'<span class="q-done" aria-hidden="true">answered</span></div>'
+            f'<p class="q-title">{esc(it["question"] or it["title"])}</p>'
+            f'<details><summary>context</summary><p>{esc(context)}</p></details>'
+            f'{rec_html}'
+            f'<fieldset><legend>Your answer to {esc(it["id"])}</legend>{"".join(opts)}</fieldset>'
+            f'<textarea rows="2" aria-label="Note for {esc(it["id"])}" '
+            f'placeholder="Note (optional)"></textarea></article>'
+        )
+    return (
+        '<section class="questions" id="questions" aria-labelledby="q-heading">'
+        '<div class="q-head"><h2 id="q-heading">Questions for you</h2>'
+        f'<output id="q-count">0 of {len(asks)} answered</output>'
+        '<div class="q-actions"><button type="button" id="q-copy">Copy answers</button>'
+        '<button type="button" id="q-save">Save answers file</button>'
+        '<button type="button" id="q-clear" class="quiet">Clear</button></div></div>'
+        '<p class="q-help">Pick an option for each question and add a note if you like. '
+        'Your picks are kept in this browser, even when the board is regenerated. '
+        'When you are done, press <b>Copy answers</b> and paste them into the chat, '
+        'or <b>Save answers file</b> (it goes to Downloads as <code>claudius-answers.json</code>) '
+        'and say so in the chat.</p>'
+        f'<div class="qgrid">{"".join(cards)}</div>'
+        '<textarea id="q-out" readonly rows="6" hidden aria-label="Your answers as text"></textarea>'
+        '</section>'
+    )
+
+
 def stat_chips(c):
     return (
         f'<span class="chip">{c["total"]} total</span>'
@@ -698,9 +786,139 @@ main.single .cols { grid-template-columns: 1fr; }
 main.single .col { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); }
 main.single .col h3 { grid-column: 1 / -1; }
 main.single .col[hidden] { display: none; }
+.questions { background: var(--panel); border: 2px solid var(--park); border-radius: 10px;
+  padding: 14px 16px; margin: 14px 0 18px; }
+.q-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.q-head h2 { margin: 0; font-size: 18px; }
+#q-count { color: var(--muted); font-size: 13px; }
+.q-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.q-actions button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px;
+  border: 1px solid var(--impl); background: var(--impl); color: var(--panel); cursor: pointer; }
+.q-actions button.quiet { background: transparent; color: var(--muted); border-color: var(--line); }
+.q-actions button:focus-visible, .opt input:focus-visible, .q textarea:focus-visible {
+  outline: 2px solid var(--impl); outline-offset: 2px; }
+.q-help { color: var(--muted); font-size: 13px; margin: 8px 0 12px; max-width: 900px; }
+.qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+.q { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--bg);
+  display: flex; flex-direction: column; gap: 6px; }
+.q.answered { border-color: var(--fin); }
+.q-top { display: flex; gap: 8px; align-items: center; font-size: 12px; }
+.q-top .id { font-weight: 700; }
+.q-sec { color: var(--muted); }
+.q-done { margin-left: auto; color: var(--fin); font-weight: 600; visibility: hidden; }
+.q.answered .q-done { visibility: visible; }
+.q-title { margin: 0; font-weight: 600; font-size: 14px; line-height: 1.35; }
+.q details { font-size: 12.5px; color: var(--muted); }
+.q details p { margin: 6px 0 0; line-height: 1.45; }
+.q-rec { margin: 0; font-size: 12.5px; }
+.q fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.q legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.opt { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.35;
+  padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.opt:hover { background: color-mix(in srgb, var(--impl) 8%, transparent); }
+.opt input { margin-top: 2px; accent-color: var(--impl); }
+.opt .rec { display: inline-block; font-size: 11px; font-weight: 600; color: var(--fin);
+  border: 1px solid var(--fin); border-radius: 999px; padding: 0 6px; margin-left: 4px; }
+.q textarea, #q-out { font: inherit; font-size: 13px; width: 100%; box-sizing: border-box;
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: var(--panel);
+  color: var(--ink); resize: vertical; }
+#q-out { margin-top: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 @media (max-width: 900px) { .cols { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 560px) { main { padding: 10px; } .cols { grid-template-columns: 1fr; } }
 """
+
+
+QUESTIONS_SCRIPT = """<script>
+(function () {
+  var box = document.getElementById("questions");
+  if (!box) return;
+  var KEY = "todo-board:answers";
+  var cards = Array.prototype.slice.call(box.querySelectorAll(".q"));
+  function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+  function save(all) { try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) {} }
+  function read(card) {
+    var picked = card.querySelector("input:checked");
+    return { choice: picked ? picked.value : "", label: picked ? picked.dataset.label : "",
+             note: card.querySelector("textarea").value.trim() };
+  }
+  function refresh() {
+    var done = 0;
+    cards.forEach(function (card) {
+      var a = read(card), on = !!(a.choice || a.note);
+      card.classList.toggle("answered", on);
+      if (on) done++;
+    });
+    document.getElementById("q-count").textContent = done + " of " + cards.length + " answered";
+  }
+  var saved = load();
+  cards.forEach(function (card) {
+    var id = card.dataset.id, a = saved[id];
+    if (a) {
+      var input = a.choice && card.querySelector('input[value="' + a.choice + '"]');
+      if (input) input.checked = true;
+      card.querySelector("textarea").value = a.note || "";
+    }
+    card.addEventListener("input", function () {
+      var all = load(), cur = read(card);
+      if (cur.choice || cur.note) all[id] = { choice: cur.choice, note: cur.note, at: new Date().toISOString() };
+      else delete all[id];
+      save(all);
+      refresh();
+    });
+  });
+  refresh();
+  function answers() {
+    return cards.map(function (card) {
+      var a = read(card);
+      return { id: card.dataset.id, question: card.querySelector(".q-title").textContent,
+               choice: a.choice, option: a.label, note: a.note };
+    });
+  }
+  function asText() {
+    var list = answers(), lines = ["Answers from the TODO board:"], open = [];
+    list.forEach(function (a) {
+      if (!a.choice && !a.note) { open.push(a.id); return; }
+      var pick = a.choice === "other" ? "other" : a.choice ? "(" + a.choice + ") " + a.option : "no pick";
+      lines.push(a.id + ": " + pick + (a.note ? " -- note: " + a.note : ""));
+    });
+    if (open.length) lines.push("Not answered yet: " + open.join(", "));
+    return lines.join("\\n");
+  }
+  var out = document.getElementById("q-out");
+  function say(msg) { document.getElementById("q-count").textContent = msg; setTimeout(refresh, 2500); }
+  document.getElementById("q-copy").addEventListener("click", function () {
+    var text = asText();
+    out.value = text; out.hidden = false;
+    function fallback() {
+      out.focus(); out.select();
+      var ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+      say(ok ? "Copied. Paste it into the chat." : "Select the text below and copy it.");
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { say("Copied. Paste it into the chat."); }, fallback);
+    } else fallback();
+  });
+  document.getElementById("q-save").addEventListener("click", function () {
+    var blob = new Blob([JSON.stringify({ saved: new Date().toISOString(), answers: answers() }, null, 2) + "\\n"],
+                        { type: "application/json" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "claudius-answers.json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    say("Saved to Downloads as claudius-answers.json");
+  });
+  document.getElementById("q-clear").addEventListener("click", function () {
+    if (!confirm("Clear all your answers on this board?")) return;
+    save({});
+    cards.forEach(function (card) {
+      card.querySelectorAll("input").forEach(function (i) { i.checked = false; });
+      card.querySelector("textarea").value = "";
+    });
+    out.hidden = true;
+    refresh();
+  });
+})();
+</script>"""
 
 
 JUMP_SCRIPT = """<script>
@@ -782,7 +1000,7 @@ if (tip) {
       cross.setAttribute("x1", p.x); cross.setAttribute("x2", p.x);
       dot.setAttribute("cx", p.x); dot.setAttribute("cy", p.y);
       cross.style.display = dot.style.display = "";
-      showTip(p.t + "\n" + p.p + "% finished · " + p.f + " of " + p.a + " todos", e.clientX, e.clientY);
+      showTip(p.t + "\\n" + p.p + "% finished · " + p.f + " of " + p.a + " todos", e.clientX, e.clientY);
     });
     hit.addEventListener("pointerleave", function () {
       tip.hidden = true; cross.style.display = dot.style.display = "none";
@@ -842,6 +1060,7 @@ def render(sections, source_name, watch, progress_html="", timeline_html=""):
 <body><main>
 <h1>Claudius → Rust · todo board</h1>
 <p class="sub">Generated {datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")} from {esc(source_name)} · {len(all_items)} todos in {len(sections)} sections · "finished %" excludes won't-do</p>
+{render_questions(sections)}
 <div class="overall">
   <span class="big">{percent(overall)}%</span>{stat_chips(overall)}
   <div class="bar"><i style="width:{percent(overall)}%"></i></div>
@@ -870,6 +1089,7 @@ def render(sections, source_name, watch, progress_html="", timeline_html=""):
 {"".join(blocks)}
 </main>
 {JUMP_SCRIPT}
+{QUESTIONS_SCRIPT}
 </body></html>
 """
 
