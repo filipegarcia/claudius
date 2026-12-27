@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Pencil, Sparkles, Target, X } from "lucide-react";
+import { Check, Hourglass, Pencil, Sparkles, Target, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { PromptInput } from "./PromptInput";
 import type { AttachedImage, GoalState } from "@/lib/client/types";
@@ -62,13 +62,16 @@ type Props = {
  *      mentions, paste/drop. Submitting both sets the goal AND starts Claude.
  *   3. Goal set → the objective, with edit + clear affordances.
  *   4. Achieved → a celebratory emerald strip with the agent's summary.
+ *   5. Ended by its limit (CC 2.1.354) → a neutral strip, "Goal ended — limit
+ *      reached", plus the summary. A user-written stop condition ("… or stop
+ *      after 20 turns") that ran out isn't a success, so it isn't celebrated.
  *
  * Rendered as a row inside the shared session-header panel (below the title)
  * when `embedded`; otherwise a standalone banner.
  *
  * Achievement is driven by the agent calling the in-process
  * `report_goal_achieved` SDK tool, surfaced via the `goal_changed` SSE event;
- * the banner just reflects `goal.achieved`.
+ * the banner just reflects `goal.achieved` (ended) and `goal.endedBy` (how).
  */
 export function GoalBanner({
   goal,
@@ -196,18 +199,23 @@ export function GoalBanner({
     );
   }
 
-  // ── Goal set / achieved → display with edit + clear ───────────────────────
-  const achieved = Boolean(goal.achieved);
+  // ── Goal set / achieved / ended by its limit → display with edit + clear ──
+  const ended = Boolean(goal.achieved);
+  const limitReached = ended && goal.endedBy === "limit";
+  const achieved = ended && !limitReached;
 
   return (
     <div
       data-testid="goal-banner"
       data-achieved={achieved ? "1" : "0"}
+      data-ended-by={ended ? (limitReached ? "limit" : "achieved") : undefined}
       className={cn(
         !embedded &&
           (achieved
             ? "border-b border-emerald-500/30 bg-emerald-500/10"
-            : "border-b border-[var(--border)] bg-[var(--accent)]/10"),
+            : limitReached
+              ? "border-b border-[var(--border)] bg-[var(--panel-2)]/40"
+              : "border-b border-[var(--border)] bg-[var(--accent)]/10"),
       )}
     >
       <div
@@ -220,6 +228,8 @@ export function GoalBanner({
           <span className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300">
             <Check className="h-2.5 w-2.5" strokeWidth={3} />
           </span>
+        ) : limitReached ? (
+          <Hourglass className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden />
         ) : (
           <Target className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden />
         )}
@@ -241,8 +251,16 @@ export function GoalBanner({
                 Goal achieved
               </span>
             )}
+            {limitReached && (
+              <span
+                data-testid="goal-banner-limit"
+                className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]"
+              >
+                Goal ended — limit reached
+              </span>
+            )}
           </div>
-          {achieved && goal.summary && (
+          {ended && goal.summary && (
             <span
               data-testid="goal-banner-summary"
               className="text-[11px] italic text-[var(--muted)]"
@@ -256,8 +274,8 @@ export function GoalBanner({
           <button
             type="button"
             onClick={() => setEditing(true)}
-            aria-label={achieved ? "Set a new goal" : "Edit goal"}
-            title={achieved ? "Set a new goal" : "Edit goal"}
+            aria-label={ended ? "Set a new goal" : "Edit goal"}
+            title={ended ? "Set a new goal" : "Edit goal"}
             data-testid="goal-banner-edit"
             className="rounded p-1 text-[var(--muted)] transition hover:bg-[var(--panel)] hover:text-[var(--foreground)]"
           >

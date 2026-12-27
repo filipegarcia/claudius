@@ -3,6 +3,7 @@ import { isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { NextResponse } from "next/server";
 import { getRepoRoot } from "@/lib/server/git";
 import { resolveWorkspaceRoot } from "@/lib/server/workspace-roots";
+import { writeFileReplacing } from "@/lib/server/write-file-replacing";
 import { decodePreview, decodeText, detectTextEncoding, encodeText } from "@/lib/shared/text-encoding";
 import { isKnownBinaryPath } from "@/lib/shared/file-types";
 
@@ -390,7 +391,11 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
   }
   try {
     await fs.mkdir(resolve(dest, ".."), { recursive: true });
-    await fs.writeFile(dest, encodeText(body, encoding));
+    // Temp file + rename (CC 2.1.354): a write the disk or a network mount
+    // can't complete fails the save and keeps the old file, instead of
+    // leaving it truncated. `within: base` repeats the guard above inline at
+    // the helper's own fs calls.
+    await writeFileReplacing(dest, encodeText(body, encoding), { within: base });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : String(err) },

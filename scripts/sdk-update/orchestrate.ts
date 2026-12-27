@@ -416,6 +416,25 @@ export function uncommittedWorkPaths(
     .sort();
 }
 
+/**
+ * Of `paths`, the `docs/**.png` screenshots HEAD already has and that are
+ * still on disk: an e2e run rendered a committed screenshot again, with a few
+ * pixels changed. Not unfinished work. A PNG HEAD doesn't have was never
+ * committed, and a deleted one is a real change, so neither counts.
+ *
+ * Why: the 2.1.354 and 2.1.355 parity runs each committed everything, then
+ * ran the full e2e suite. The re-rendered PNGs failed the uncommitted-work
+ * gate, and combined mode dropped the whole parity half from the PR.
+ */
+export function rerenderedScreenshots(paths: readonly string[], cwd: string = ROOT): string[] {
+  return paths.filter(
+    (p) =>
+      /^docs\/.+\.png$/.test(p) &&
+      existsSync(resolve(cwd, p)) &&
+      spawnSync("git", ["cat-file", "-e", `HEAD:${p}`], { cwd }).status === 0,
+  );
+}
+
 // ── Pipeline runtime state never rides a commit ───────────────────────
 //
 // `.claudius/` holds the updaters' credentials (`sdk-updater/env`), their
@@ -584,6 +603,8 @@ function runNotesUncommitted(notesRel: string, cwd: string): boolean {
  * - Run-notes the agent didn't commit are committed as a plain docs commit
  *   and do NOT fail the run: they're the orchestrator's own bookkeeping (the
  *   PR body is rendered from the on-disk copy either way).
+ * - Committed screenshots an e2e run rendered again don't fail the run either
+ *   (see `rerenderedScreenshots`).
  * - Product files left uncommitted go into a WIP snapshot, so neither the
  *   next firing's autostash nor combined mode's `reset --hard` peel can lose
  *   them, and the returned issue fails the run into the existing draft +
@@ -621,7 +642,20 @@ export function rescueUncommittedWork(args: {
       cwd,
     });
   }
-  const paths = uncommittedWorkPaths(args.before, snapshotDirtyTree(cwd), args.ownDocsDir);
+  const dirty = uncommittedWorkPaths(args.before, snapshotDirtyTree(cwd), args.ownDocsDir);
+  const rerendered = rerenderedScreenshots(dirty, cwd);
+  // This run's own screenshots are kept; another feature's stay as churn.
+  const ownDir = args.ownDocsDir.endsWith("/") ? args.ownDocsDir : `${args.ownDocsDir}/`;
+  const refreshed = rerendered.filter((p) => p.startsWith(ownDir));
+  if (refreshed.length > 0) {
+    sh("git", ["add", "--", ...refreshed], { cwd });
+    sh(
+      "git",
+      ["commit", "--no-verify", "-m", `test(${args.scope}): refresh screenshots for ${args.version}`, "--", ...refreshed],
+      { cwd },
+    );
+  }
+  const paths = dirty.filter((p) => !rerendered.includes(p));
   if (paths.length === 0) return null;
   sh("git", ["add", "-A", "--", ...paths], { cwd });
   sh(

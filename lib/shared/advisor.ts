@@ -24,8 +24,9 @@
 
 /**
  * Model id corresponding to "Opus 5.5" in the picker — the recommended
- * advisor. Opus 5.5 is the current Opus and the only non-Fable advisor the
- * API accepts for every current main model up to Opus 5.5 itself; Sonnet 5.5
+ * advisor. Opus 5.5 (the default Opus until CC 2.1.354 moved most plans to
+ * Opus 5.6) is a non-Fable advisor the API accepts for every main model up
+ * to Opus 5.5 itself; Sonnet 5.5
  * and Opus 5.5 main models refuse the Opus 4.8 and Sonnet 5 advisors (see
  * `advisorPairingRejected`), so recommending Opus 4.8 left those sessions
  * with no valid recommended choice.
@@ -207,8 +208,9 @@ export function advisorFamily(raw: unknown): AdvisorChoice {
   // (an id like `claude-opus-…` has `opus` right after the prefix).
   const lower = raw.toLowerCase().replace(/^claude-/, "");
   // Two Opus rows: Opus 4.x ids map to the Opus 4.8 row; Opus 5+ ids and
-  // the bare `opus` alias (which resolves to the newest Opus) map to the
-  // Opus 5.5 row.
+  // the bare `opus` alias (which resolves to the newest Opus — Opus 5.6 on
+  // most plans since CC 2.1.354) map to the Opus 5.5 row, the pinned
+  // product choice.
   if (lower === "opus") return ADVISOR_OPUS_55_VALUE;
   if (lower.startsWith("opus-") || lower.startsWith("opus.")) {
     const major = Number.parseInt(lower.slice(5), 10);
@@ -382,6 +384,13 @@ export function canonicalModelId(raw: string | null | undefined): string | null 
   return m[3] ? `claude-${m[1]}-${m[2]}-${m[3]}` : `claude-${m[1]}-${m[2]}`;
 }
 
+// CC 2.1.354 — Opus 5.6 / Sonnet 5.6 are listed wherever Opus 5.5 / Sonnet 5.5
+// are: a newer model of the same family advises every executor its
+// predecessor does. Without them every row's allow-list missed the 5.6 ids,
+// so an Opus 5.5 session with an Opus 5.6 advisor was told "The API won't
+// accept Opus 5.6 as an advisor". The Fable/Mythos 5.1+ executors (which
+// accept only each other) still refuse them. 5.6 *executor* rows are left
+// out until the API's pairing table lists them (unknown executor → no flag).
 const GEN5_ADVISORS = [
   "claude-mythos-5-2",
   "claude-fable-5-2",
@@ -389,6 +398,7 @@ const GEN5_ADVISORS = [
   "claude-fable-5-1",
   "claude-mythos-5",
   "claude-fable-5",
+  "claude-opus-5-6",
   "claude-opus-5-5",
   "claude-opus-5",
 ];
@@ -415,9 +425,9 @@ const GEN5_ADVISORS = [
  * flagged as refused for every executor.
  */
 const ADVISOR_PAIRS: Record<string, readonly string[]> = (() => {
-  const upTo46 = [...GEN5_ADVISORS, "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5", "claude-sonnet-4-6"];
-  const sonnet5 = [...GEN5_ADVISORS, "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"];
-  const opus47 = [...GEN5_ADVISORS, "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5-5"];
+  const upTo46 = [...GEN5_ADVISORS, "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5", "claude-sonnet-4-6"];
+  const sonnet5 = [...GEN5_ADVISORS, "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"];
+  const opus47 = [...GEN5_ADVISORS, "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5-6", "claude-sonnet-5-5"];
   const gen5 = GEN5_ADVISORS;
   const gen51 = ["claude-mythos-5-2", "claude-fable-5-2", "claude-mythos-5-1", "claude-fable-5-1"];
   const gen52 = ["claude-mythos-5-2", "claude-fable-5-2"];
@@ -426,7 +436,7 @@ const ADVISOR_PAIRS: Record<string, readonly string[]> = (() => {
     "claude-sonnet-4-6": upTo46,
     "claude-sonnet-5": sonnet5,
     "claude-haiku-5-5": sonnet5,
-    "claude-opus-4-6": [...GEN5_ADVISORS, "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"],
+    "claude-opus-4-6": [...GEN5_ADVISORS, "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"],
     "claude-opus-4-7": opus47,
     "claude-opus-4-8": opus47,
     "claude-opus-5-5": gen5,
@@ -437,7 +447,7 @@ const ADVISOR_PAIRS: Record<string, readonly string[]> = (() => {
     "claude-mythos-5-1": gen51,
     "claude-fable-5-2": gen52,
     "claude-mythos-5-2": gen52,
-    "claude-sonnet-5-5": [...GEN5_ADVISORS, "claude-sonnet-5-5"],
+    "claude-sonnet-5-5": [...GEN5_ADVISORS, "claude-sonnet-5-6", "claude-sonnet-5-5"],
   };
 })();
 

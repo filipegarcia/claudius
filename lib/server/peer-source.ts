@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { resolve, sep } from "node:path";
 import { accountsDir } from "./accounts-store";
 import { jsonlLines } from "./jsonl-lines";
+import type { OpenElsewhereInfo } from "@/lib/shared/open-elsewhere";
 
 /**
  * Resolve a cross-session peer message (`SDKMessageOrigin.kind === "peer"`)
@@ -354,4 +355,46 @@ export async function resolvePeerSource(
   // changes when the sender exits, and are cheap to redo.
   if (!value || value.via === "transcript") cache.set(key, { at: Date.now(), value });
   return value;
+}
+
+/**
+ * CC 2.1.354 — "Added a notice when you resume a conversation in a terminal
+ * while it's still open in the desktop app or another terminal, because the
+ * two can't see each other's work". Claudius's resume path asks this before
+ * it spawns: the registry record of a still-running process that has
+ * `sessionId` open, or null.
+ *
+ * Call it only when this server has no live session for the id — otherwise
+ * Claudius's own SDK child is the record found. Informational only: like
+ * the rest of this module, the registry is never used to gate anything.
+ */
+export async function findSessionOpenElsewhere(
+  sessionId: string,
+  roots: PeerSourceRoots = defaultRoots(),
+): Promise<OpenElsewhereInfo | null> {
+  if (!SESSION_ID_RE.test(sessionId)) return null;
+  for (const base of await registryDirs(roots)) {
+    let names: string[];
+    try {
+      names = await fs.readdir(base);
+    } catch {
+      continue;
+    }
+    for (const n of names) {
+      if (!/^\d+\.json$/.test(n)) continue;
+      const file = resolve(base, n);
+      if (!file.startsWith(base + sep)) continue;
+      const rec = (await readRecord(file)) as (RegistryRecord & { entrypoint?: unknown }) | null;
+      if (!rec || rec.sessionId !== sessionId) continue;
+      if (typeof rec.pid !== "number" || !Number.isSafeInteger(rec.pid) || rec.pid <= 0) continue;
+      // A crashed process can leave its record behind.
+      if (rec.pid === process.pid || !pidAlive(rec.pid)) continue;
+      return {
+        pid: rec.pid,
+        name: typeof rec.name === "string" && rec.name ? rec.name : null,
+        entrypoint: typeof rec.entrypoint === "string" && rec.entrypoint ? rec.entrypoint : null,
+      };
+    }
+  }
+  return null;
 }

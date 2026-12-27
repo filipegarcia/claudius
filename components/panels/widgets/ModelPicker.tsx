@@ -28,7 +28,7 @@ import {
   isCustomAdvisor,
   prettyModelName,
 } from "@/lib/shared/advisor";
-import { findModelEntry } from "@/lib/shared/model-id";
+import { findModelEntry, isRepickOfCurrentModel } from "@/lib/shared/model-id";
 import { filterModels, needsModelSearch } from "@/lib/shared/model-picker-filter";
 import { OPUS48_FAST_MIGRATE_HINT, fastModeLabel, opus48FastDeprecationText } from "@/lib/shared/fast-mode";
 
@@ -100,6 +100,13 @@ type Props = {
   anchorRef: React.RefObject<HTMLElement | null>;
   onClose: () => void;
   onPickModel: (modelValue: string) => Promise<void> | void;
+  /**
+   * CC 2.1.354 — a click on the row the current setting already is (see
+   * `isRepickOfCurrentModel`) saves nothing. It calls this instead, so a host
+   * that closes on pick can close here too; hosts that keep the picker open
+   * after a pick (the session rail, for the effort chips) leave it unset.
+   */
+  onRepick?: () => void;
   /**
    * Effort selection only applies inside a live session. Optional so the
    * picker can be reused on session-less surfaces (workspace defaults)
@@ -175,6 +182,7 @@ export function ModelPicker({
   anchorRef,
   onClose,
   onPickModel,
+  onRepick,
   onPickEffort,
   maxEffortLevel,
   ultracode = false,
@@ -485,7 +493,18 @@ export function ModelPicker({
                   aria-selected={isCurrent}
                   data-testid="model-picker-option"
                   data-model={m.value}
-                  onClick={() => onPickModel(m.value)}
+                  // CC 2.1.354 — "Fixed /model replacing a saved alias such as
+                  // `sonnet` or `opus[1m]` with a fixed model ID when you
+                  // pressed Enter on its row". The checked row can stand for
+                  // a tagged or pinned spelling of the current model (an
+                  // `opus[1m]` session checks the `opus` row), so re-picking
+                  // it would overwrite that saved value. Save nothing; the
+                  // host decides whether a re-pick closes the picker.
+                  onClick={() =>
+                    isCurrent && isRepickOfCurrentModel(m.value, currentModel)
+                      ? onRepick?.()
+                      : onPickModel(m.value)
+                  }
                   className={cn(
                     "flex w-full items-start gap-2 px-3 py-2 text-left transition",
                     // CSS-only hover style — JS-managed "focused" state used

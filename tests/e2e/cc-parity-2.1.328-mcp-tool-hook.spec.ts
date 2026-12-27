@@ -80,7 +80,8 @@ test("mcp_tool hooks save {server, tool, input} and can block on failure", async
   // Add a fail-closed mcp_tool hook. A first-visit dev-server remount can
   // wipe the form mid-fill, so (re)open and fill until it sticks.
   const form = page.locator("form").filter({ hasText: "Add hook to Project scope" });
-  const toggle = form.getByTestId("hook-onfailure-block-toggle");
+  // CC 2.1.353 — mcp_tool takes an On failure select (unset / continue / block).
+  const onFailure = form.getByTestId("hook-mcp-onfailure-select");
   await expect(async () => {
     if (!(await form.isVisible())) await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(form).toBeVisible({ timeout: 2_000 });
@@ -90,10 +91,10 @@ test("mcp_tool hooks save {server, tool, input} and can block on failure", async
     await form.getByTestId("hook-mcp-server-input").fill("guard");
     await form.getByTestId("hook-mcp-tool-input").fill("check_command");
     await form.getByTestId("hook-mcp-input").fill('{"command":"${tool_input.command}"}');
-    await toggle.check();
+    await onFailure.selectOption("block");
     await expect(form.getByTestId("hook-mcp-server-input")).toHaveValue("guard", { timeout: 1_000 });
     await expect(form.getByTestId("hook-mcp-tool-input")).toHaveValue("check_command", { timeout: 1_000 });
-    await expect(toggle).toBeChecked({ timeout: 1_000 });
+    await expect(onFailure).toHaveValue("block", { timeout: 1_000 });
   }).toPass({ timeout: 20_000 });
   // The command/http-only async toggles aren't offered for mcp_tool.
   await expect(form.locator("label").filter({ hasText: /^async$/ })).toHaveCount(0);
@@ -139,7 +140,7 @@ test("mcp_tool hooks save {server, tool, input} and can block on failure", async
   // The engine ignores an mcp_tool block on SessionStart (unlike command/http).
   await form.locator("select").first().selectOption("SessionStart");
   await form.getByTestId("hook-mcp-tool-input").fill("notify");
-  await form.getByTestId("hook-onfailure-block-toggle").check();
+  await form.getByTestId("hook-mcp-onfailure-select").selectOption("block");
   await expect(form.getByTestId("hook-onfailure-event-hint")).toContainText("ignores onFailure: block on SessionStart");
   await form.locator("select").nth(1).selectOption("command");
   await expect(form.getByTestId("hook-onfailure-event-hint")).toHaveCount(0);

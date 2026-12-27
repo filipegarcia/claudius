@@ -17,6 +17,7 @@ import { hasPathologicalDollarRuns, normalizeMathDelimiters } from "@/lib/shared
 import { preserveLoneBackslashes } from "@/lib/shared/lone-backslash";
 import { keepLiteralAsterisks } from "@/lib/shared/user-asterisks";
 import { keepLiteralUnderscores } from "@/lib/shared/literal-underscores";
+import { remarkCjkUrlBoundary } from "@/lib/shared/cjk-url-boundary";
 import { CodeBlock } from "./CodeBlock";
 import { ImageLightbox } from "./ImageLightbox";
 import { LazyPreview } from "./LazyPreview";
@@ -543,6 +544,9 @@ export const Markdown = memo(function Markdown({
     // through everything between two lone tildes; `~~text~~` still works.
     const plugins: NonNullable<Parameters<typeof ReactMarkdown>[0]["remarkPlugins"]> = [
       [remarkGfm, { singleTilde: false }],
+      // CC 2.1.353 — end an autolink at its port when CJK text follows it
+      // (`http://localhost:3000で動いています`); must run after remark-gfm.
+      remarkCjkUrlBoundary,
     ];
     if (breaks) plugins.push(remarkBreaks);
     if (mathOn) plugins.push(REMARK_MATH);

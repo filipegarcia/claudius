@@ -27,7 +27,14 @@ export type SearchFound = {
   truncated?: boolean;
   /** Glob: false when `totalMatches` is only a floor. */
   countIsComplete?: boolean;
+  /** True when the time limit — or, since SDK 0.3.354, an interruption — cut the search short. */
   timedOut?: boolean;
+  /**
+   * SDK 0.3.354 `GrepOutput` / `GlobOutput.stoppedByMessage`: set together
+   * with `timedOut` when a new message (not the clock) stopped the search, so
+   * the count is a floor for a different reason than a slow search.
+   */
+  stoppedByMessage?: boolean;
 };
 
 /** Upper bound on the paths kept per row, so a huge result can't bloat state. */
@@ -59,6 +66,8 @@ export function readSearchFound(toolUseResult: unknown): SearchFound | undefined
   if (t.truncated === true) out.truncated = true;
   if (t.countIsComplete === false) out.countIsComplete = false;
   if (t.timedOut === true) out.timedOut = true;
+  // Only meaningful alongside `timedOut` (the SDK sets both); never reported alone.
+  if (t.stoppedByMessage === true && out.timedOut) out.stoppedByMessage = true;
   return out;
 }
 
@@ -105,6 +114,15 @@ export function searchFoundLabel(toolName: string, f: SearchFound): string | nul
     return `${f.numFiles}${more} ${f.numFiles === 1 && !more ? "file" : "files"}`;
   }
   return null;
+}
+
+/**
+ * The note shown next to the count when a new message stopped the search
+ * (SDK 0.3.354), or null otherwise. The count is already a floor ("12+ files");
+ * this says it was cut by the message, not by a slow search.
+ */
+export function searchStoppedNote(f: SearchFound): string | null {
+  return f.stoppedByMessage === true ? "stopped by new message" : null;
 }
 
 /** How many found files the row lists before a "Show N more" toggle. */

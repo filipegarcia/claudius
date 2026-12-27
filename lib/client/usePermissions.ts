@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export type RuleKind = "allow" | "ask" | "deny";
 export type Scope = "user" | "project" | "local";
@@ -34,25 +34,32 @@ export function permissionsUrl(cwd: string): string {
 }
 
 /**
- * A `POST /api/settings/permissions` body: the scope, then the workspace
- * root the project and local files live under (rust/TODO.md U13g2), then the
- * change (`ruleDelta` or `patch`).
+ * A `POST /api/settings/permissions` body, in the key order the Rust port
+ * sends (rust/TODO.md U13g2): the scope, then the workspace root the
+ * Project and Local files live under, then the change (`ruleDelta` or
+ * `patch`). The Account (user) scope is `~/.claude/settings.json` whatever
+ * the workspace, so it sends no `cwd`; nor does an empty / unknown root, so
+ * the route keeps its own fallback (CC 2.1.354).
  */
 export function permissionsBody(
   scope: Scope,
   cwd: string,
   change: { ruleDelta: { kind: RuleKind; add?: string[]; remove?: string[] } } | { patch: Record<string, unknown> },
 ): string {
-  return JSON.stringify({ scope, cwd, ...change });
+  return JSON.stringify({ scope, cwd: scope === "user" || !cwd ? undefined : cwd, ...change });
 }
 
 /**
- * Load the per-scope permission rules of the workspace whose root is `cwd`
- * (`useActiveCwd()`), so the Project and Local files are that workspace's,
- * not the server's own directory's (rust/TODO.md U13g2). `null` (the
- * workspace list is still loading) waits: nothing is read until it's known,
- * and a new root reads again. Pattern matches `useCost` (refetchTrigger +
- * AbortController + setState-in-callback).
+ * Load the per-scope permission rules. Pattern matches `useCost`
+ * (refetchTrigger + AbortController + setState-in-callback).
+ *
+ * CC 2.1.354 — "Fixed /permissions sometimes showing none of a project's
+ * saved rules in an open session". `cwd` is the active workspace's root
+ * (`useActiveCwd()`); `null` means "still loading, don't fetch yet". Every
+ * request carries it. Before, none did, so the route resolved the Project
+ * and Local scopes against the server's `process.cwd()` — the app folder in
+ * the packaged build — and showed (and wrote) that folder's rules instead
+ * of the workspace's.
  */
 export function usePermissions(cwd: string | null) {
   const [rules, setRules] = useState<ScopedRules>(EMPTY);
@@ -63,6 +70,11 @@ export function usePermissions(cwd: string | null) {
   // clears it. Without this the rule vanished and so did the warning.
   const [saveError, setSaveError] = useState<string | null>(null);
   const [refetchTrigger, setRefetchTrigger] = useState(0);
+  // The workspace currently shown, for responses that land after a switch.
+  const cwdRef = useRef(cwd);
+  useEffect(() => {
+    cwdRef.current = cwd;
+  }, [cwd]);
 
   useEffect(() => {
     if (cwd == null) return;
@@ -122,7 +134,7 @@ export function usePermissions(cwd: string | null) {
       });
 
     return () => controller.abort();
-  }, [cwd, refetchTrigger]);
+  }, [refetchTrigger, cwd]);
 
   const refresh = useCallback(() => {
     setLoading(true);
@@ -132,10 +144,14 @@ export function usePermissions(cwd: string | null) {
   /**
    * CC 2.1.326 — after a POST: on failure show the server's message (it names
    * the settings file that couldn't be written) and roll back with a refetch.
-   * Returns whether the save landed.
+   * Returns whether the save landed. `forCwd` is the workspace a Project or
+   * Local save was for: if the user has switched workspace since, the result
+   * (an error naming the old workspace's file, or the rollback refetch)
+   * belongs to that workspace and is not shown here.
    */
   const settle = useCallback(
-    async (res: Response): Promise<boolean> => {
+    async (res: Response, forCwd?: string | null): Promise<boolean> => {
+      if (forCwd !== undefined && cwdRef.current !== forCwd) return res.ok;
       if (res.ok) {
         setSaveError(null);
         return true;
@@ -156,17 +172,19 @@ export function usePermissions(cwd: string | null) {
    */
   const updateRules = useCallback(
     async (scope: Scope, kind: RuleKind, next: string[], delta?: { add?: string[]; remove?: string[] }) => {
+      // Still loading the workspace: a save now would go to the server's
+      // own folder (the CC 2.1.354 bug), so drop it.
+      if (cwd == null) return;
       // Optimistic local update. We patch onto the latest `rules` via the
       // functional setter so the closure doesn't capture a stale snapshot
       // when called twice in rapid succession.
-      if (cwd == null) return;
       setRules((prev) => ({ ...prev, [scope]: { ...prev[scope], [kind]: next } }));
       const res = await fetch("/api/settings/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: permissionsBody(scope, cwd, delta ? { ruleDelta: { kind, ...delta } } : { patch: { [kind]: next } }),
       });
-      if (!(await settle(res))) return;
+      if (!(await settle(res, scope === "user" ? undefined : cwd))) return;
       if (!delta) return;
       // The server merged the delta into a fresh read: show that list, which
       // also holds any rule added to the file since the page loaded.
@@ -174,11 +192,14 @@ export function usePermissions(cwd: string | null) {
         settings?: { permissions?: Partial<Record<RuleKind, unknown>> };
       } | null;
       const merged = body?.settings?.permissions?.[kind];
+      // The user switched workspace while this save was in flight: its list
+      // belongs to the previous workspace (the file write already went there).
+      if (cwdRef.current !== cwd) return;
       if (Array.isArray(merged) && merged.every((r) => typeof r === "string")) {
         setRules((prev) => ({ ...prev, [scope]: { ...prev[scope], [kind]: merged } }));
       }
     },
-    [cwd, settle],
+    [settle, cwd],
   );
 
   // CC 2.1.257 parity — same optimistic-update / rollback-on-failure shape
@@ -186,6 +207,8 @@ export function usePermissions(cwd: string | null) {
   // boolean rather than a rule-kind array.
   const updateBlockReadsOutsideWorkingDirectories = useCallback(
     async (scope: Scope, next: boolean) => {
+      // Still loading the workspace: a save now would go to the server's
+      // own folder (the CC 2.1.354 bug), so drop it.
       if (cwd == null) return;
       setRules((prev) => ({ ...prev, [scope]: { ...prev[scope], blockReadsOutsideWorkingDirectories: next } }));
       const res = await fetch("/api/settings/permissions", {
@@ -193,14 +216,16 @@ export function usePermissions(cwd: string | null) {
         headers: { "Content-Type": "application/json" },
         body: permissionsBody(scope, cwd, { patch: { blockReadsOutsideWorkingDirectories: next } }),
       });
-      await settle(res);
+      await settle(res, scope === "user" ? undefined : cwd);
     },
-    [cwd, settle],
+    [settle, cwd],
   );
 
   // SDK 0.3.314 — write-side twin of the reads toggle above.
   const updateBlockWritesOutsideWorkingDirectories = useCallback(
     async (scope: Scope, next: boolean) => {
+      // Still loading the workspace: a save now would go to the server's
+      // own folder (the CC 2.1.354 bug), so drop it.
       if (cwd == null) return;
       setRules((prev) => ({ ...prev, [scope]: { ...prev[scope], blockWritesOutsideWorkingDirectories: next } }));
       const res = await fetch("/api/settings/permissions", {
@@ -208,9 +233,9 @@ export function usePermissions(cwd: string | null) {
         headers: { "Content-Type": "application/json" },
         body: permissionsBody(scope, cwd, { patch: { blockWritesOutsideWorkingDirectories: next } }),
       });
-      await settle(res);
+      await settle(res, scope === "user" ? undefined : cwd);
     },
-    [cwd, settle],
+    [settle, cwd],
   );
 
   // CC 2.1.319 — `permissions.denyInsteadOfPrompting`. Scope hardcoded to
@@ -218,6 +243,8 @@ export function usePermissions(cwd: string | null) {
   // `updateAutoMode` is user-only).
   const updateDenyInsteadOfPrompting = useCallback(
     async (next: boolean) => {
+      // Still loading the workspace: a save now would go to the server's
+      // own folder (the CC 2.1.354 bug), so drop it.
       if (cwd == null) return;
       setRules((prev) => ({ ...prev, user: { ...prev.user, denyInsteadOfPrompting: next } }));
       const res = await fetch("/api/settings/permissions", {
@@ -227,7 +254,7 @@ export function usePermissions(cwd: string | null) {
       });
       await settle(res);
     },
-    [cwd, settle],
+    [settle, cwd],
   );
 
   return {

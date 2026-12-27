@@ -161,8 +161,11 @@ test.describe("/status lists broken config files (CC 2.1.327 parity)", () => {
     await expect(problems).toContainText("2 problems");
     await expect(page.getByTestId("status-problems-link")).toHaveText("Open /doctor");
     // Not narrowed to the chat's workspace — the count covers what /doctor lists.
-    expect(filesUrls.length).toBeGreaterThan(0);
-    expect(filesUrls.every((u) => !new URL(u).searchParams.has("workspaceId"))).toBe(true);
+    // (CC 2.1.354's start-up MEMORY.md notice asks `?workspaceId=…&kind=memory`
+    // on its own; that request isn't the /status one.)
+    const statusUrls = filesUrls.filter((u) => new URL(u).searchParams.get("kind") !== "memory");
+    expect(statusUrls.length).toBeGreaterThan(0);
+    expect(statusUrls.every((u) => !new URL(u).searchParams.has("workspaceId"))).toBe(true);
 
     await page.waitForTimeout(150);
     await page.screenshot({ path: resolve(SHOTS_DIR, "status-problems.png"), fullPage: false });

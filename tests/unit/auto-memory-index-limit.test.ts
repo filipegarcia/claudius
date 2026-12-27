@@ -48,7 +48,7 @@ describe("auto-memory MEMORY.md read limit", () => {
     const indexPath = join(dir, "MEMORY.md");
     const { mkdirSync, writeFileSync } = await import("node:fs");
     mkdirSync(dir, { recursive: true });
-    const filler = "- [padding](padding.md) — ".padEnd(19_950, "x") + "\n";
+    const filler = "- [padding](padding.md) — ".padEnd(24_950, "x") + "\n";
     writeFileSync(indexPath, filler, "utf8");
     const before = readFileSync(indexPath, "utf8");
 
@@ -68,7 +68,7 @@ describe("auto-memory MEMORY.md read limit", () => {
     const indexPath = join(dir, "MEMORY.md");
     const { mkdirSync, writeFileSync, existsSync } = await import("node:fs");
     mkdirSync(dir, { recursive: true });
-    writeFileSync(indexPath, "- [padding](padding.md) — ".padEnd(19_950, "x") + "\n", "utf8");
+    writeFileSync(indexPath, "- [padding](padding.md) — ".padEnd(24_950, "x") + "\n", "utf8");
 
     const result = await writeMemoryFile(cwd, {
       filename: "overflow.md",
@@ -118,7 +118,7 @@ describe("auto-memory MEMORY.md read limit", () => {
     const indexPath = join(dir, "MEMORY.md");
     const { mkdirSync, writeFileSync } = await import("node:fs");
     mkdirSync(dir, { recursive: true });
-    const comment = `<!-- ${"x".repeat(19_950)} -->\n`;
+    const comment = `<!-- ${"x".repeat(24_950)} -->\n`;
     writeFileSync(indexPath, comment, "utf8");
 
     const result = await appendMemoryIndex(cwd, "notes.md", "Notes", "Some short description");

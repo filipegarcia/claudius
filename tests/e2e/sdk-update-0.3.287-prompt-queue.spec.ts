@@ -58,16 +58,62 @@ const EPHEMERAL = new Set(["permission_request", "mcp_elicitation_request", "pro
 
 type Posted = { url: string; body: unknown };
 
-// `replayPending` mimics the real server, which re-emits still-pending prompts
-// when the stream resubscribes — without it the prompt only exists until the
-// first (mock-induced) reconnect, which a loaded machine can reach before the
-// test has clicked anything.
+// `holdOpen` swaps the session stream's EventSource
+// for an in-page stub that delivers `events` once and then stays open, the way
+// the real server's stream does. `route.fulfill` always ends the response, so
+// without it the browser reconnects, the replayed prompt remounts the modal,
+// and a click can land on a detached or reset button under load.
 async function mockChatBackend(
   page: Page,
   events: SdkEvent[],
-  opts: { replayPending?: boolean } = {},
+  opts: { holdOpen?: boolean } = {},
 ): Promise<Posted[]> {
   const posted: Posted[] = [];
+  if (opts.holdOpen) {
+    await page.addInitScript(
+      ({ sessionId, payloads }: { sessionId: string; payloads: string[] }) => {
+        class HeldOpenES extends EventTarget {
+          readonly CONNECTING = 0 as const;
+          readonly OPEN = 1 as const;
+          readonly CLOSED = 2 as const;
+          readyState = 0;
+          readonly url: string;
+          readonly withCredentials = false;
+          onopen: ((this: EventSource, ev: Event) => unknown) | null = null;
+          onmessage: ((this: EventSource, ev: MessageEvent) => unknown) | null = null;
+          onerror: ((this: EventSource, ev: Event) => unknown) | null = null;
+          constructor(u: string | URL) {
+            super();
+            this.url = String(u);
+            setTimeout(() => {
+              if (this.readyState === 2) return;
+              this.readyState = 1;
+              this.onopen?.call(this as unknown as EventSource, new Event("open"));
+              for (const data of payloads) {
+                if (this.readyState === 2) return;
+                this.onmessage?.call(this as unknown as EventSource, new MessageEvent("message", { data }));
+              }
+              // No end of stream: the connection stays open until close().
+            }, 0);
+          }
+          close() {
+            this.readyState = 2;
+          }
+        }
+        const Real = window.EventSource;
+        window.EventSource = new Proxy(Real, {
+          construct(target, args) {
+            const u = String(args[0]);
+            if (u.includes(`/api/sessions/${sessionId}/stream`)) {
+              return new HeldOpenES(u) as unknown as EventSource;
+            }
+            return Reflect.construct(target, args);
+          },
+        }) as unknown as typeof EventSource;
+      },
+      { sessionId: FAKE_SESSION_ID, payloads: events.map((e) => JSON.stringify(e)) },
+    );
+  }
   await page.route("**/api/sessions", async (route: Route) => {
     if (route.request().method() !== "POST") return route.fallback();
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: FAKE_SESSION_ID }) });
@@ -76,7 +122,7 @@ async function mockChatBackend(
   let connections = 0;
   await page.route(`**/api/sessions/${FAKE_SESSION_ID}/stream*`, async (route: Route) => {
     connections += 1;
-    const body = connections > 1 && !opts.replayPending ? events.filter((e) => !EPHEMERAL.has(String(e.type))) : events;
+    const body = connections > 1 ? events.filter((e) => !EPHEMERAL.has(String(e.type))) : events;
     return route.fulfill({
       status: 200,
       headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" },
@@ -193,9 +239,10 @@ test.describe("MCP elicitation (SDK onElicitation)", () => {
   // complete by the server, so opening the link must NOT accept immediately;
   // the prompt waits for the user's "I'm done, continue".
   test("URL prompt with no elicitationId waits for 'I'm done, continue'", async ({ page }) => {
-    // The mocked SSE stream reconnects and remounts the modal; under the full
-    // suite's load the retry loop below can use most of the default 60s.
-    test.slow();
+    // `holdOpen` keeps the session stream open, as the real server does, so
+    // the modal is mounted once. With a mocked stream that ends and
+    // reconnects, the replayed prompt remounted the modal under the clicks
+    // below; five retry/timeout patches never fully cured that flake.
     const posted = await mockChatBackend(
       page,
       [
@@ -210,7 +257,7 @@ test.describe("MCP elicitation (SDK onElicitation)", () => {
           // no elicitationId
         },
       ],
-      { replayPending: true },
+      { holdOpen: true },
     );
     await page.goto("/");
 
@@ -225,31 +272,11 @@ test.describe("MCP elicitation (SDK onElicitation)", () => {
     await expect(modal).toBeVisible();
 
     // The "I'm done, continue" button is now shown; clicking it accepts.
-    // The mocked SSE stream ends and reconnects, replaying the pending
-    // prompt, so the modal can remount under the click on a loaded machine —
-    // retry the click until it lands instead of failing on "detached".
-    // A remount also resets the "opened" state, so the done button can be
-    // gone again — re-open the link in that case before retrying the click.
-    // A click can land (accept posted, modal dismissed) and still throw when
-    // the mocked stream remounts the modal under it; if the accept already
-    // went out and the modal is gone, the goal is met — stop retrying.
-    await expect(async () => {
-      if (posted.length > 0 && (await modal.count()) === 0) return;
-      const done = page.getByTestId("mcp-elicitation-done");
-      if (!(await done.isVisible())) {
-        await page.getByTestId("mcp-elicitation-open").click({ timeout: 3_000 });
-      }
-      await done.click({ timeout: 3_000 });
-    }).toPass({ timeout: 30_000 });
+    await page.getByTestId("mcp-elicitation-done").click();
     await expect(modal).toHaveCount(0);
-    // The retry loop above can land a second click when the mocked stream
-    // replays the pending prompt under load, so the accept may be posted more
-    // than once. What matters: it was posted, and only ever as "accept".
-    const bodies = posted.map((p) => p.body);
-    expect(bodies.length).toBeGreaterThanOrEqual(1);
-    for (const body of bodies) {
-      expect(body).toEqual({ requestId: "eli-nocomplete", decision: { action: "accept" } });
-    }
+    await expect.poll(() => posted.map((p) => p.body)).toEqual([
+      { requestId: "eli-nocomplete", decision: { action: "accept" } },
+    ]);
   });
 
   test("a non-http URL can't be opened — only declined", async ({ page }) => {

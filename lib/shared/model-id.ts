@@ -68,3 +68,23 @@ export function findModelEntry<T extends { value: string; resolvedModel?: string
   );
   return byResolved.find((m) => m.value !== "default") ?? byResolved[0] ?? null;
 }
+
+/**
+ * CC 2.1.354 parity — "Fixed `/model` replacing a saved alias such as
+ * `sonnet` or `opus[1m]` with a fixed model ID when you pressed Enter on its
+ * row". A click on the row the session is already on saves nothing (the
+ * picker's host decides whether that closes it), and the `/model` argument
+ * menu re-submits the saved spelling. "Already on" means the row's own `value`, optionally with the
+ * `[1m]` tag (`opus[1m]` on the `opus` row): those are the same choice.
+ * A row checked only through its `resolvedModel` (a pinned
+ * `claude-opus-5-6[1m]` shows the `opus` alias row checked) is a different
+ * setting, so clicking it must still switch to the alias.
+ */
+export function isRepickOfCurrentModel(
+  rowValue: string,
+  current: string | null | undefined,
+): boolean {
+  if (!current) return false;
+  if (rowValue === current) return true;
+  return stripOneMTag(current).toLowerCase() === stripOneMTag(rowValue).toLowerCase();
+}

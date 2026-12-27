@@ -17,7 +17,7 @@ import { pickSpinnerVerb, type SpinnerVerbs } from "@/lib/shared/spinner-verbs";
 import { SplashScreen } from "./SplashScreen";
 import { transcriptPlaceholder } from "@/lib/shared/transcript-placeholder";
 import { isRealUserDisplayMessage } from "@/lib/client/sdk-message-filters";
-import { nextPinGate } from "@/lib/client/scroll-gate";
+import { isBashIOOnlyText, nextPinGate, shouldAnchorToLatestUser } from "@/lib/client/scroll-gate";
 import { forkableUuid } from "@/lib/shared/forkable-uuid";
 import type { DisplayMessage, SystemEntry, TaskInfo, ToolProgressInfo } from "@/lib/client/types";
 import type { ApiRetryState } from "@/lib/client/api-retry";
@@ -361,20 +361,31 @@ export function MessageList({
   // prompt — synthetic `<task-notification>` injections, empty bubbles,
   // and tool_result wrappers are skipped even if they slip past the
   // intake reducer.
-  const lastUserUuid = useMemo(() => {
-    let bestUuid = "";
+  const lastUserMessage = useMemo(() => {
+    let best: DisplayMessage | null = null;
     let bestAt = -Infinity;
-    let fallbackUuid = "";
+    let fallback: DisplayMessage | null = null;
     for (const m of messages) {
       if (!m || !isRealUserDisplayMessage(m)) continue;
-      fallbackUuid = m.uuid;
+      fallback = m;
       if (typeof m.createdAt === "number" && m.createdAt >= bestAt) {
         bestAt = m.createdAt;
-        bestUuid = m.uuid;
+        best = m;
       }
     }
-    return bestUuid || fallbackUuid;
+    return best ?? fallback;
   }, [messages]);
+  const lastUserUuid = lastUserMessage?.uuid ?? "";
+  // CC 2.1.354 — a finished `!` command / code-block Run lands as a user
+  // message that is nothing but a bash-IO block. See the anchor effect below.
+  const lastUserIsBashIO = useMemo(() => {
+    if (!lastUserMessage) return false;
+    let text = "";
+    for (const b of lastUserMessage.blocks) {
+      if (b.kind === "text") text += b.text;
+    }
+    return isBashIOOnlyText(text);
+  }, [lastUserMessage]);
 
   // Activation anchor: jump to the bottom of the chat whenever the last
   // user message changes. The CSS `position: sticky` on the last user
@@ -392,14 +403,30 @@ export function MessageList({
     const el = scrollRef.current;
     if (!el) return;
     if (lastAnchoredUserUuidRef.current === lastUserUuid) return;
+    const previouslyAnchored = lastAnchoredUserUuidRef.current !== "";
     lastAnchoredUserUuidRef.current = lastUserUuid;
+    // CC 2.1.354 parity — "Fixed … scrolling away from what you read when a
+    // command finished". A `!` command's output only arrives when it finishes,
+    // as a bash-IO-only user message that becomes the newest user message. The
+    // reader didn't just act, so if they're scrolled up into history, record
+    // the uuid as seen and leave them (and the pin gate) where they are. At
+    // the bottom it still anchors, and a typed prompt always does.
+    if (
+      !shouldAnchorToLatestUser({
+        bashIOOnly: lastUserIsBashIO,
+        nearBottom: isNearBottomRef.current,
+        previouslyAnchored,
+      })
+    ) {
+      return;
+    }
     el.scrollTop = el.scrollHeight;
     lastScrollTopRef.current = el.scrollTop;
     // A fresh user prompt re-arms sticking — the user just acted, jump to
     // the bottom and resume following new content.
     isNearBottomRef.current = true;
     setIsNearBottom(true);
-  }, [replaying, lastUserUuid]);
+  }, [replaying, lastUserUuid, lastUserIsBashIO]);
 
   // Reset anchor + prepend-tracking state when the session is swapped out
   // (messages empties because `resetState()` ran). Without the explicit

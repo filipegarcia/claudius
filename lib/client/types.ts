@@ -26,6 +26,7 @@ import type { SearchFound } from "@/lib/shared/search-found";
 import type { SpinnerVerbs } from "@/lib/shared/spinner-verbs";
 import type { CwdMarker } from "@/lib/client/link-cwd";
 import type { ApiRetryState } from "@/lib/client/api-retry";
+import type { OpenElsewhereInfo } from "@/lib/shared/open-elsewhere";
 
 /**
  * Connection health of the per-session SSE stream, as seen by one tab.
@@ -885,6 +886,9 @@ export type PlanRateLimits = {
  * Per-session goal state surfaced in the GoalBanner. Mirrors the server's
  * `goal_changed` event. Null in {@link ChatState.goal} means no goal is set
  * (banner hidden); `achieved` is sticky until the goal is cleared or replaced.
+ * `achieved` means the goal has ENDED; `endedBy` says how — `"limit"` (CC
+ * 2.1.354) when only a user-written stop condition ended it, which the
+ * banner shows as a neutral "limit reached" strip, not a success.
  */
 export type GoalState = {
   text: string;
@@ -892,6 +896,7 @@ export type GoalState = {
   summary: string | null;
   setAt: number | null;
   achievedAt: number | null;
+  endedBy: "achieved" | "limit" | null;
 };
 
 export type ChatState = {
@@ -980,6 +985,12 @@ export type ChatState = {
    * previous load that resumed it never finished (crash or freeze loop).
    */
   skippedBootSession: string | null;
+  /**
+   * CC 2.1.354 — the bound session was resumed while still open in another
+   * process (from the resume POST's `openElsewhere`). Null otherwise.
+   */
+  openElsewhereNotice: OpenElsewhereInfo | null;
+  dismissOpenElsewhere: () => void;
   /**
    * Account-switcher profile this session is actually running under, from the
    * `ready` event. Null when no account profile is configured.
@@ -1472,6 +1483,13 @@ export type ChatActions = {
        * server persists its provenance.
        */
       fromGoal?: boolean;
+      /**
+       * Deliver only if this is still the bound session. A caller that awaits
+       * something first (e.g. `/goal` setting the goal before it sends) passes
+       * the id it started on, so a session switch in between reports the send
+       * undelivered (`"no session"`) instead of sending it to the new session.
+       */
+      expectSessionId?: string;
       /**
        * The caller reports a failed send inline (the composer's "Couldn't
        * reach Claudius — your message is back in the box" hint), so a

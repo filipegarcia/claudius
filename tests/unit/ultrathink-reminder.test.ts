@@ -54,7 +54,24 @@ describe("ultrathinkReminderBody", () => {
     expect(ultrathinkReminderBody("pass --ultrathink-mode")).toBeNull();
     expect(ultrathinkReminderBody("check src\\ultrathink\\x")).toBeNull();
     expect(ultrathinkReminderBody("what is ultrathink?")).toBeNull();
-    expect(ultrathinkReminderBody("/tmp/notes ultrathink")).toBeNull();
+    expect(ultrathinkReminderBody("/tmp/ultrathink/notes")).toBeNull();
+  });
+
+  // CC 2.1.353 — "Fixed `ultrathink` being ignored when the prompt starts with
+  // a file path". Only a leading slash-command name skips the scan.
+  test("a prompt that starts with a slash command never matches", () => {
+    expect(ultrathinkReminderBody("/review ultrathink")).toBeNull();
+    expect(ultrathinkReminderBody("/my-plugin:audit ultrathink this")).toBeNull();
+    expect(ultrathinkReminderBody("/compact\nultrathink")).toBeNull();
+  });
+
+  test("a prompt that starts with a file path still matches (CC 2.1.353)", () => {
+    expect(ultrathinkReminderBody("/tmp/notes ultrathink")).not.toBeNull();
+    expect(ultrathinkReminderBody("/Users/me/app.ts ultrathink why does this crash")).not.toBeNull();
+    expect(ultrathinkReminderBody("/notes.md ultrathink")).not.toBeNull();
+    expect(ultrathinkReminderBody("/src/app.ts:12 ultrathink")).not.toBeNull();
+    // A leading path doesn't un-skip a keyword that is itself part of a path.
+    expect(ultrathinkReminderBody("/src/app.ts see docs/ultrathink.md")).toBeNull();
   });
 
   test("an apostrophe in a contraction does not open a quoted span", () => {

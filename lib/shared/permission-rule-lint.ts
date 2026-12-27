@@ -195,6 +195,36 @@ export function lintWindowsPathParen(rule: string): WindowsPathParenWarning | nu
 }
 
 /**
+ * CC 2.1.354 — "Fixed a missing warning for MCP deny and ask rules with a
+ * C:/ path and no parameter name". An MCP rule's parentheses take
+ * `param:value` (CC 2.1.352), so `mcp__fs__read_file(C:/repo/**)` parses
+ * with `C` as the parameter name — almost certainly not what was meant (the
+ * path was meant as the value). Flagged when the content starts with one drive
+ * letter then `:/` or `:\`; `path:C:/repo/**` is fine. Non-blocking, like the
+ * other lints: the engine loads the rule as typed.
+ * Only for a call-shaped rule on one named MCP tool (no `*`), the only MCP
+ * rule that takes parentheses; the page shows it for ask and deny (an allow
+ * rule with parentheses is refused outright).
+ */
+export type McpDrivePathWarning = {
+  rule: string;
+  /** The drive letter the engine reads as the parameter name. */
+  drive: string;
+  /** The rule rewritten with a `path:` parameter, as an example. */
+  suggestion: string;
+};
+
+export function lintMcpDrivePathRule(rule: string): McpDrivePathWarning | null {
+  const trimmed = rule.trim();
+  const shape = parseRuleShape(trimmed);
+  if (shape.kind !== "call") return null;
+  const mcp = parseMcpToolName(shape.toolName);
+  if (!mcp || !mcp.toolName || mcp.toolName.includes("*")) return null;
+  if (!/^[A-Za-z]:[\\/]/.test(shape.rawContent)) return null;
+  return { rule: trimmed, drive: shape.rawContent[0], suggestion: `${shape.toolName}(path:${shape.rawContent})` };
+}
+
+/**
  * CC 2.1.332 — "Improved `/permissions` to refuse a rule that would be skipped
  * at the next start, such as `rm -rf` with no tool name, and to show the
  * reason". The engine validates every `permissions.allow/ask/deny` entry at

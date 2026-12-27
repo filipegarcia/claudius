@@ -5,6 +5,7 @@ import type { WebFetchStatus } from "@/lib/shared/web-fetch-outcome";
 import { evictSupersededFromRecord, evictSupersededMessages, supersededUuidsOf } from "@/lib/client/evict-superseded";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sessionStartConnectionLost, sessionStartHttpError } from "@/lib/shared/session-start-error";
+import { parseOpenElsewhere, type OpenElsewhereInfo } from "@/lib/shared/open-elsewhere";
 import {
   BOOT_FORCE_KEY,
   clearBootAttemptFor,
@@ -1505,6 +1506,8 @@ export function useSession(opts?: {
   // session it opened instead. Drives the "didn't open last time" notice,
   // scoped to that fresh session — see `scopeSkippedBoot`.
   const [skippedBoot, setSkippedBoot] = useState<SkippedBoot | null>(null);
+  // CC 2.1.354 — see `openElsewhereNotice` below.
+  const [openElsewhere, setOpenElsewhere] = useState<{ sessionId: string; info: OpenElsewhereInfo } | null>(null);
   /**
    * Health of THIS tab's SSE socket to the session stream.
    *
@@ -2909,6 +2912,9 @@ export function useSession(opts?: {
                 summary: ev.summary ?? null,
                 setAt: ev.setAt ?? null,
                 achievedAt: ev.achievedAt ?? null,
+                // CC 2.1.354 — an ended goal from an older server (no
+                // `endedBy`) could only have been achieved.
+                endedBy: ev.achieved ? (ev.endedBy === "limit" ? "limit" : "achieved") : null,
               }
             : null,
         );
@@ -5884,6 +5890,7 @@ export function useSession(opts?: {
       // user sees the same brief "Starting" state they'd see during boot
       // refresh — strictly an improvement over the broken empty-until-
       // reload behaviour.
+      let elsewhere: OpenElsewhereInfo | null = null;
       try {
         const res = await fetch("/api/sessions", {
           method: "POST",
@@ -5898,11 +5905,17 @@ export function useSession(opts?: {
             ok: res.ok,
           });
         }
-        // Body otherwise not parsed — we already have the id, and the
-        // server's reply just confirms which one it bound (idempotent).
-        // U23a — but a 409 means another Claudius process owns it: binding
-        // would only have the stream refused, so rest on it read-only.
+        // The id is already known; the reply is read for two things. U23a: a
+        // 409 means another Claudius process owns it, so binding would only
+        // have the stream refused: rest on it read-only. CC 2.1.354: an OK
+        // reply's `openElsewhere` (the conversation is still open in another
+        // process), applied below once this switch is known to still be
+        // current.
         if (res.status === 409) owner = await ownerOf409(res);
+        else if (res.ok) {
+          const reply = (await res.json().catch(() => null)) as { openElsewhere?: unknown } | null;
+          elsewhere = parseOpenElsewhere(reply?.openElsewhere);
+        }
       } catch (err) {
         if (process.env.NEXT_PUBLIC_CLAUDIUS_DEBUG_SESSIONS) {
            
@@ -5920,9 +5933,11 @@ export function useSession(opts?: {
       // Continuing here would clobber it.
       if (switchGenRef.current !== gen) return;
       if (owner) {
+        setOpenElsewhere(null);
         await restOn(id, owner);
         return;
       }
+      setOpenElsewhere(elsewhere ? { sessionId: id, info: elsewhere } : null);
       bindToSession(id);
       void refreshSessions();
     },
@@ -5994,9 +6009,15 @@ export function useSession(opts?: {
           // CC 2.1.302 — a 5xx reads "server error", distinct from a 4xx.
           throw new Error(sessionStartHttpError(res.status, detail));
         }
-        const { id, cwd: createdCwd } = (await res.json()) as { id: string; cwd?: string };
+        const { id, cwd: createdCwd, openElsewhere: openElsewhereRaw } = (await res.json()) as {
+          id: string;
+          cwd?: string;
+          openElsewhere?: unknown;
+        };
         // A newer transition superseded this one — don't bind.
         if (switchGenRef.current !== gen) return null;
+        const elsewhere = parseOpenElsewhere(openElsewhereRaw);
+        setOpenElsewhere(elsewhere ? { sessionId: id, info: elsewhere } : null);
         bindToSession(id);
         // Apply the server's authoritative cwd immediately. Without this,
         // `cwd` stays null until the SDK's `init` system message arrives via
@@ -6114,6 +6135,13 @@ export function useSession(opts?: {
     window.location.assign(url.toString());
   }, [skippedBootSession]);
   const dismissSkippedBootSession = useCallback(() => setSkippedBoot(null), []);
+
+  // CC 2.1.354 — the resumed conversation is still open in another process
+  // (a terminal, the desktop app, another Claudius). Shown only above the
+  // session it was reported for.
+  const openElsewhereNotice =
+    openElsewhere && openElsewhere.sessionId === sessionId ? openElsewhere.info : null;
+  const dismissOpenElsewhere = useCallback(() => setOpenElsewhere(null), []);
 
   // Boot on mount; honor URL ?session=, ?at=, and ?prompt= (seed initial input).
   useEffect(() => {
@@ -6348,6 +6376,7 @@ export function useSession(opts?: {
         fromGoal?: boolean;
         inlinePastes?: string[];
         reportsFailureInline?: boolean;
+        expectSessionId?: string;
       },
     ): Promise<SendResult> => {
       let id = sessionIdRef.current;
@@ -6360,6 +6389,9 @@ export function useSession(opts?: {
       // No bound session yet: the message can't go anywhere, so report it
       // undelivered and let the composer keep it (CC 2.1.299 parity).
       if (!id) return { ok: false, error: "no session" };
+      // The caller started on another session (it switched during an await):
+      // don't deliver this message to the session that is bound now.
+      if (opts?.expectSessionId && opts.expectSessionId !== id) return { ok: false, error: "no session" };
       const isSlash = !!opts?.asSlashCommand;
       const fromSuggestion = !!opts?.fromSuggestion;
       const fromGoal = !!opts?.fromGoal;
@@ -7568,6 +7600,7 @@ export function useSession(opts?: {
         summary: null,
         setAt: Date.now(),
         achievedAt: null,
+        endedBy: null,
       });
       try {
         const res = await fetch(`/api/sessions/${id}/goal`, {
@@ -7635,6 +7668,8 @@ export function useSession(opts?: {
     account,
     transcriptPath,
     skippedBootSession,
+    openElsewhereNotice,
+    dismissOpenElsewhere,
     openSkippedBootSession,
     dismissSkippedBootSession,
     accountsConfigured,

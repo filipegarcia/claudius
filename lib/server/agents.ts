@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { assertWithin } from "./safe-path";
+import { writeFileReplacing } from "./write-file-replacing";
 
 export type AgentScope = "user" | "project";
 
@@ -113,7 +114,7 @@ export async function writeAgent(
     throw new Error("path escapes base directory");
   }
   await fs.mkdir(dirname(p), { recursive: true });
-  await fs.writeFile(p, raw, "utf8");
+  await writeFileReplacing(p, raw, { within: baseDir });
 }
 
 export async function deleteAgent(scope: AgentScope, projectCwd: string, name: string): Promise<boolean> {

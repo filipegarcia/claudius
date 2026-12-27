@@ -10,8 +10,9 @@
  * (`ultrathinkReminderBody` in `lib/server/session.ts`), so it carries a
  * faithful port of that scanner:
  *
- *  - a prompt that starts with `/` (a slash command or a bare path) never
- *    matches;
+ *  - a prompt that starts with a slash command (`/review …`) never matches.
+ *    A prompt that starts with a file path (`/src/app.ts …`) is scanned like
+ *    any other (CC 2.1.353 — see {@link startsWithSlashCommand});
  *  - text inside a quoted / bracketed span — backticks, `"…"`, `'…'`,
  *    `(…)`, `[…]`, `{…}` and `<tag…>` — is skipped. A `'` only opens a span
  *    when it isn't preceded by a word character, and only closes one when it
@@ -47,6 +48,25 @@ export interface KeywordMatch {
 const isWordChar = (ch: string | undefined): boolean => !!ch && /[\p{L}\p{N}_]/u.test(ch);
 
 /**
+ * A slash command's name: `/review`, `/plugin:cmd`, `/run-skill`. No second
+ * `/`, no `\` and no `.` — those make the leading token a file path.
+ */
+const SLASH_COMMAND_TOKEN = /^\/[\p{L}\p{N}_:-]+$/u;
+
+/**
+ * CC 2.1.353 — "Fixed `ultrathink` being ignored when the prompt starts with
+ * a file path". The 2.1.311 port skipped every prompt that started with `/`,
+ * which covered slash commands (whose arguments aren't a prompt) but also
+ * `/Users/me/app.ts ultrathink why does this crash`. Only a leading token
+ * shaped like a command name skips the scan now; a leading path doesn't.
+ */
+export function startsWithSlashCommand(text: string): boolean {
+  if (!text.startsWith("/")) return false;
+  const token = text.split(/\s/, 1)[0];
+  return SLASH_COMMAND_TOKEN.test(token);
+}
+
+/**
  * Every occurrence of `keyword` in `text` that counts as the user typing the
  * keyword (not quoting it, not naming a file). `keyword` must be a plain
  * lowercase identifier — it is interpolated into a RegExp and is only ever
@@ -54,7 +74,7 @@ const isWordChar = (ch: string | undefined): boolean => !!ch && /[\p{L}\p{N}_]/u
  */
 export function findKeyword(text: string, keyword: string): KeywordMatch[] {
   if (!text.toLowerCase().includes(keyword)) return [];
-  if (text.startsWith("/")) return [];
+  if (startsWithSlashCommand(text)) return [];
 
   // Pass 1 — quoted / bracketed spans.
   const spans: Array<{ start: number; end: number }> = [];

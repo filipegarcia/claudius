@@ -236,6 +236,43 @@ describe("rescueUncommittedWork (real git repo)", () => {
     expect(git("log", "--format=%s", "-1")).toBe("docs(cc-parity): notes for 2.1.293");
   });
 
+  test("committed screenshots that e2e rendered again don't fail the run", () => {
+    // 2.1.354 / 2.1.355: only re-rendered PNGs were dirty, and the whole
+    // parity half was dropped from the release PR.
+    const before = snapshotDirtyTree(repo);
+    write("docs/cc-parity/2.1.293/shot.png", "v1");
+    write("docs/resume-from-summary/offer.png", "v1");
+    write(notesRel, "# notes");
+    git("add", "-A");
+    git("add", "-f", notesRel);
+    git("commit", "-q", "-m", "feat: the run's own commit");
+    write("docs/cc-parity/2.1.293/shot.png", "v2");
+    write("docs/resume-from-summary/offer.png", "v2");
+
+    expect(rescueUncommittedWork(args(before))).toBeNull();
+    expect(git("log", "--format=%s", "-1")).toBe("test(cc-parity): refresh screenshots for 2.1.293");
+    expect(git("show", "--name-only", "--format=", "HEAD")).toBe("docs/cc-parity/2.1.293/shot.png");
+    // another feature's screenshot is churn: neither committed nor reported
+    expect(git("status", "--porcelain")).toBe("M docs/resume-from-summary/offer.png");
+  });
+
+  test("a re-rendered screenshot doesn't hide code left uncommitted, and a deleted one still counts", () => {
+    write("docs/cc-parity/2.1.293/shot.png", "v1");
+    write("docs/cc-parity/2.1.293/gone.png", "v1");
+    git("add", "-A");
+    git("commit", "-q", "-m", "shots");
+    const before = snapshotDirtyTree(repo);
+    write("docs/cc-parity/2.1.293/shot.png", "v2");
+    rmSync(join(repo, "docs/cc-parity/2.1.293/gone.png"));
+    write("lib/cost.ts", "export const a = 4;\n");
+
+    expect(rescueUncommittedWork(args(before))).toContain("Claude left 2 file(s) uncommitted");
+    expect(git("show", "--name-only", "--format=", "HEAD").split("\n").sort()).toEqual([
+      "docs/cc-parity/2.1.293/gone.png",
+      "lib/cost.ts",
+    ]);
+  });
+
   test("a run that committed everything is left untouched", () => {
     const before = snapshotDirtyTree(repo);
     write("lib/cost.ts", "export const a = 3;\n");

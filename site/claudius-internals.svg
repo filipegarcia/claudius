@@ -614,7 +614,7 @@
     </circle>
 
     <text x="600" y="486" text-anchor="middle" font-size="12" fill="#f3dccb" font-weight="700" letter-spacing="1">MODEL</text>
-    <text x="600" y="502" text-anchor="middle" font-size="10" fill="#c98a6a">claude-fable-5-2</text>
+    <text x="600" y="502" text-anchor="middle" font-size="10" fill="#c98a6a">claude-opus-5-6</text>
   </g>
 
   <!-- ===================== Header strip ===================== -->
@@ -634,6 +634,6 @@
     </g>
   </g>
 
-  <text x="28" y="700" font-size="9" fill="#3a4658" font-family="ui-monospace, Menlo, monospace">claudius · v0.3.168.5 · node runtime</text>
+  <text x="28" y="700" font-size="9" fill="#3a4658" font-family="ui-monospace, Menlo, monospace">claudius · v0.3.354 · node runtime</text>
   <text x="1172" y="700" text-anchor="end" font-size="9" fill="#3a4658" font-family="ui-monospace, Menlo, monospace">uptime 2h 14m</text>
 </svg>

@@ -3,6 +3,7 @@ import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ServerEvent } from "@/lib/shared/events";
 import {
   DEFAULT_ENABLED_KINDS,
+  sessionIdleBody,
   type NotificationKind,
   type NotificationRow,
   type NotificationStreamEvent,
@@ -437,7 +438,9 @@ class NotificationBus {
       };
 
       // 3. Map event → kind.
-      const mapped = mapEventToKind(event, ctx, this.lastUserInputAt);
+      const mapped = mapEventToKind(event, ctx, this.lastUserInputAt, {
+        showPreviews: ws.defaults?.notifications?.showPreviews !== false,
+      });
       if (!mapped) {
         // No row to persist (turn_status, ready, sdk non-result, sdk
         // result outside the idle window, …). Status-sync still needs to
@@ -668,6 +671,8 @@ export function mapEventToKind(
   event: AnyEvent,
   ctx: RecordContext,
   lastUserInputAt: Map<string, number>,
+  /** CC 2.1.353 — `showPreviews` (default on) adds the reply's start to `session_idle`. */
+  opts: { showPreviews?: boolean } = {},
 ): {
   kind: NotificationKind;
   title: string;
@@ -778,7 +783,13 @@ export function mapEventToKind(
         title: "Claude finished a turn",
         // Prefer the session label so the inbox shows *which* session went
         // idle; fall back to the cwd for callers that don't supply a title.
-        body: ctx.sessionTitle ?? ctx.cwd,
+        // CC 2.1.353 — then the start of Claude's reply, unless the
+        // workspace turned previews off.
+        body: sessionIdleBody(
+          ctx.sessionTitle ?? ctx.cwd,
+          (m as { result?: unknown }).result,
+          opts.showPreviews !== false,
+        ),
       };
     }
     case "run_finished": {
@@ -905,7 +916,7 @@ declare global {
  * background-suppressible rows; the new instance PERSISTS them and only
  * suppresses the per-row notification SSE event.
  */
-const BUS_BUILD_TAG = "bus-build:2026-05-28:session_idle-body-uses-session-title";
+const BUS_BUILD_TAG = "bus-build:2026-12-18:session_idle-reply-preview";
 
 function pickBus(): NotificationBus {
   const cached = globalThis.__claudiusNotificationBus as

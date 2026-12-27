@@ -3,13 +3,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 /**
  * U13g2 — the Permissions page sends the active workspace's root, as the
  * Settings page does (`useSettings(cwd)`): `?cwd=` on the rules read and
- * `cwd` in every save's body, so the Project and Local files are that
- * workspace's and not the server's own directory's. `null` (the workspace
- * list still loading) reads and writes nothing.
+ * `cwd` in every Project / Local save's body, so those files are that
+ * workspace's and not the server's own directory's. The Account (user)
+ * scope is `~/.claude/settings.json` whatever the workspace, so its saves
+ * send no `cwd` (CC 2.1.354). `null` (the workspace list still loading)
+ * reads and writes nothing.
  *
  * The hook runs on a stand-in for React's hooks (no DOM here): `useState`
  * hands back the initial value, `useEffect` runs its effect once, at once,
- * and `useCallback` returns the function. That is enough to see what the
+ * `useRef` is a plain box and `useCallback` returns the function. That is enough to see what the
  * hook fetches.
  */
 vi.mock("react", () => ({
@@ -21,6 +23,7 @@ vi.mock("react", () => ({
     effect();
   },
   useCallback: <F,>(fn: F) => fn,
+  useRef: <T,>(current: T) => ({ current }),
 }));
 
 const { permissionsBody, permissionsUrl, usePermissions } = await import("@/lib/client/usePermissions");
@@ -74,7 +77,7 @@ describe("usePermissions(cwd)", () => {
     expect(calls).toEqual([]);
   });
 
-  test("every save names the root after the scope", async () => {
+  test("every Project / Local save names the root after the scope; Account saves don't", async () => {
     const hook = usePermissions(ROOT);
     calls = [];
     await hook.updateRules("project", "deny", ["Bash(rm *)"], { add: ["Bash(rm *)"] });
@@ -89,10 +92,10 @@ describe("usePermissions(cwd)", () => {
     expect(calls.map((c) => c.body)).toEqual([
       { scope: "project", cwd: ROOT, ruleDelta: { kind: "deny", add: ["Bash(rm *)"] } },
       { scope: "local", cwd: ROOT, ruleDelta: { kind: "allow", remove: ["Read"] } },
-      { scope: "user", cwd: ROOT, patch: { ask: ["WebFetch"] } },
+      { scope: "user", patch: { ask: ["WebFetch"] } },
       { scope: "project", cwd: ROOT, patch: { blockReadsOutsideWorkingDirectories: true } },
       { scope: "local", cwd: ROOT, patch: { blockWritesOutsideWorkingDirectories: false } },
-      { scope: "user", cwd: ROOT, patch: { denyInsteadOfPrompting: true } },
+      { scope: "user", patch: { denyInsteadOfPrompting: true } },
     ]);
   });
 });
@@ -107,8 +110,12 @@ describe("the request shapes", () => {
     expect(permissionsBody("project", "/w", { ruleDelta: { kind: "allow", add: ["Read"] } })).toBe(
       '{"scope":"project","cwd":"/w","ruleDelta":{"kind":"allow","add":["Read"]}}',
     );
-    expect(permissionsBody("user", "", { patch: { denyInsteadOfPrompting: false } })).toBe(
-      '{"scope":"user","cwd":"","patch":{"denyInsteadOfPrompting":false}}',
+    expect(permissionsBody("user", "/w", { patch: { denyInsteadOfPrompting: false } })).toBe(
+      '{"scope":"user","patch":{"denyInsteadOfPrompting":false}}',
+    );
+    // No workspace: no `cwd`, so the route keeps its own fallback.
+    expect(permissionsBody("local", "", { patch: { blockReadsOutsideWorkingDirectories: true } })).toBe(
+      '{"scope":"local","patch":{"blockReadsOutsideWorkingDirectories":true}}',
     );
   });
 });
