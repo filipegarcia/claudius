@@ -68,6 +68,11 @@
       "reason": "Apache-2.0 declared in Cargo.toml; crates.io tarball ships LICENSE-LUCIDE (reproduced) and omits root Apache-2.0 file (standard Apache-2.0 text included in THIRD-PARTY-NOTICES.txt)"
     },
     {
+      "crate": "gpui-webview",
+      "version": "0.10.0",
+      "reason": "Apache-2.0 declared in Cargo.toml (same gpui-kit project as gpui-kit above); crates.io tarball omits LICENSE file (standard Apache-2.0 text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
       "crate": "lyon",
       "version": "1.0.19",
       "reason": "MIT OR Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
