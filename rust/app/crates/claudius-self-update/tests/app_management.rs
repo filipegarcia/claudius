@@ -19,7 +19,9 @@ fn recorder(dir: &Path, fail_on: &[(&str, &str)]) -> (String, PathBuf) {
     let bin = dir.join("open-recorder");
     let log = dir.join("open.argv");
     let l = log.to_str().unwrap();
-    let mut script = format!("#!/bin/bash\nprintf '[%s]' \"$@\" >> '{l}'\necho >> '{l}'\n");
+    let mut script = format!(
+        "#!/bin/bash\n[ \"$1\" = --probe ] && exit 0\nprintf '[%s]' \"$@\" >> '{l}'\necho >> '{l}'\n"
+    );
     for (suffix, exit) in fail_on {
         script.push_str(&format!(
             "case \"$1\" in *{suffix}) echo 'LSOpenURLsWithRole() failed' >&2; exit {exit};; esac\n"
@@ -28,7 +30,30 @@ fn recorder(dir: &Path, fail_on: &[(&str, &str)]) -> (String, PathBuf) {
     script.push_str("exit 0\n");
     std::fs::write(&bin, script).unwrap();
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    wait_until_runnable(&bin);
     (bin.to_str().unwrap().to_string(), log)
+}
+
+/// Linux refuses to exec a file some process still has open for writing
+/// (ETXTBSY). A test thread that forks while `recorder` holds the script
+/// open passes that fd to its child until the child execs, so the first
+/// `open` could fail to start and the opener fall back to the second link
+/// with one call logged (rust-app ubuntu on 30b846ae). Once one probe
+/// starts, no process can still hold the closed write fd.
+fn wait_until_runnable(bin: &Path) {
+    for _ in 0..500 {
+        match std::process::Command::new(bin).arg("--probe").status() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Ok(status) => {
+                assert!(status.success(), "probe: {status}");
+                return;
+            }
+            Err(e) => panic!("probe {}: {e}", bin.display()),
+        }
+    }
+    panic!("{} stayed busy", bin.display());
 }
 
 fn calls(log: &Path) -> Option<String> {
