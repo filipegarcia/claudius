@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use claudius_a11y::{Role, probe};
+use claudius_a11y::{Role, Tree, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_select::{Answer, Ids, PageSelect, Spec, sync};
 use gpui::{
@@ -444,4 +444,57 @@ fn tab_from_open_list_closes_and_advances_in_page_tab_order() {
         "Tab advanced to the next control in page order"
     );
     assert!(!before_focused, "Tab did not wrap to the first control");
+}
+
+/// U22n: with an assistive technology connected (the test window's hook), a
+/// click on the trigger opens the list with the focus on it, and GPUI's tree
+/// reports the active option as the focus. GPUI allows one focus report a
+/// frame (a debug panic otherwise): the click used to leave the focus on the
+/// trigger, which reported it before the list's prepaint moved it.
+#[test]
+fn a_click_opens_the_list_and_the_tree_reports_its_active_option() {
+    let mut app = app();
+    let mut ui = open(&mut app, true);
+    assert!(ui.cx.simulate_a11y_activation());
+    ui.settle();
+    let at = ui.cx.debug_bounds("kind").expect("the trigger").center();
+    ui.cx.simulate_click(at, Modifiers::none());
+    ui.settle();
+    assert!(ui.listbox_focused());
+    let tree = ui
+        .cx
+        .update(|window, _| Tree::of(window))
+        .expect("the tree");
+    let combo = tree.find(Role::ComboBox, "Type").expect("the trigger");
+    assert_eq!(tree.node(combo).unwrap().is_expanded(), Some(true));
+    let focus = tree.node(tree.focus()).unwrap();
+    assert_eq!(focus.role(), Role::ListBoxOption);
+    assert_eq!(focus.label(), Some("feedback"));
+    assert_eq!(focus.is_selected(), Some(true));
+}
+
+/// U22n: the same for a list the page opens while the trigger has the focus.
+#[test]
+fn a_programmatic_open_reports_one_focus_while_a_reader_is_connected() {
+    let mut app = app();
+    let mut ui = open(&mut app, true);
+    assert!(ui.cx.simulate_a11y_activation());
+    ui.settle();
+    assert!(ui.combobox_focused());
+    let host = ui.host.clone();
+    ui.cx.update(|_, cx| {
+        host.update(cx, |h, cx| {
+            h.open = true;
+            cx.notify();
+        });
+    });
+    ui.settle();
+    assert!(ui.listbox_focused());
+    let tree = ui
+        .cx
+        .update(|window, _| Tree::of(window))
+        .expect("the tree");
+    let focus = tree.node(tree.focus()).unwrap();
+    assert_eq!(focus.role(), Role::ListBoxOption);
+    assert_eq!(focus.label(), Some("feedback"));
 }

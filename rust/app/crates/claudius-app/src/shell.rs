@@ -474,6 +474,17 @@ impl Shell {
             crate::link_target::LinkTarget::from_stored(store.get(crate::link_target::STORAGE_KEY)),
             cx,
         );
+        // The View menu's zoom (U18a1): the level the store kept, on this
+        // window at once (each window opened later opens at it); the shell
+        // keeps every change.
+        crate::zoom::restore(store.get(crate::zoom::STORAGE_KEY), window, cx);
+        cx.observe_global::<crate::zoom::ZoomLevel>(
+            |this: &mut Shell, cx| match crate::zoom::stored(crate::zoom::level(cx)) {
+                Some(level) => this.store.set(crate::zoom::STORAGE_KEY, &level),
+                None => this.store.remove(crate::zoom::STORAGE_KEY),
+            },
+        )
+        .detach();
         let mut state = ShellState::new();
         state.set_live_chat(data.has_live_chat());
         // Over a live chat, the transcripts are the mounted chat's (U04h).
@@ -787,6 +798,7 @@ impl Shell {
         };
         crate::card_host::sync(self, &view, cx);
         crate::row_host::sync(self, &view, cx);
+        crate::webview_host::sync(self, &view, cx);
     }
 
     /// The status line's view (U09a): over a live chat, made the first

@@ -191,6 +191,9 @@ impl LineLayout {
         (left, right)
     }
 
+    // Claudius U36c2k1b: only the crate's tests call this; the layout calls
+    // `wrap_boundaries`.
+    #[cfg(test)]
     fn compute_wrap_boundaries(
         &self,
         text: &str,
@@ -198,7 +201,23 @@ impl LineLayout {
         max_lines: Option<usize>,
         scratch: &mut WrapScratch,
     ) -> SmallVec<[WrapBoundary; 1]> {
+        self.wrap_boundaries(text, wrap_width, max_lines, scratch, None)
+            .0
+    }
+
+    /// The wrap boundaries of this line at `wrap_width`. Given `reshape`, a
+    /// line may also break inside a shaped cluster (Claudius U36c2k1b): those
+    /// breaks come second, for [`Self::split_clusters`].
+    fn wrap_boundaries(
+        &self,
+        text: &str,
+        wrap_width: Pixels,
+        max_lines: Option<usize>,
+        scratch: &mut WrapScratch,
+        mut reshape: Option<&mut Reshape<'_>>,
+    ) -> (SmallVec<[WrapBoundary; 1]>, SmallVec<[ClusterBreak; 1]>) {
         let mut boundaries = SmallVec::new();
+        let mut cluster_breaks = SmallVec::new();
         let mut current_segment: Option<Range<usize>> = None;
         let mut last_candidate_ix = None;
         let mut last_candidate_x = px(0.);
@@ -207,11 +226,19 @@ impl LineLayout {
             glyph_ix: 0,
         };
         let mut last_boundary_x = px(0.);
+        // Claudius U36c2k1b: the byte the line starts at (its first glyph's,
+        // or one inside that glyph's cluster after a break there, where
+        // `last_boundary_x` is where the rest of the cluster, shaped alone,
+        // would start), and the last candidate's.
+        let mut last_boundary_byte = 0;
+        let mut last_candidate_byte = 0;
         // Shaping can combine characters across a line break opportunity, so we ignore those
         // break opportunities that would separate them.
         let WrapScratch {
             glyph_indices,
             break_indices,
+            cluster_indices,
+            candidates,
         } = scratch;
         glyph_indices.clear();
         glyph_indices.extend(
@@ -220,8 +247,22 @@ impl LineLayout {
                 .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.index)),
         );
         break_indices.clear();
-        break_indices
-            .extend(LineWrapper::break_indices(text).filter(|index| glyph_indices.contains(index)));
+        // Claudius U36c2k1b: unless the caller can shape the two sides of such
+        // a break apart, as Chromium shapes each line apart (and so breaks
+        // inside Geist's `->` ligature). Only a line whose glyphs are in text
+        // order (no bidi reordering) breaks inside a cluster.
+        cluster_indices.clear();
+        candidates.clear();
+        for index in LineWrapper::break_indices(text) {
+            if glyph_indices.contains(&index) {
+                break_indices.push(index);
+            } else if index < text.len() && reshape.is_some() {
+                cluster_indices.push(index);
+            }
+        }
+        if !cluster_indices.is_empty() && !self.in_text_order() {
+            cluster_indices.clear();
+        }
         let mut glyphs = self
             .runs
             .iter()
@@ -238,7 +279,7 @@ impl LineLayout {
             .dedup_by(|(_, previous_index, ..), (_, index, ..)| previous_index == index)
             .peekable();
 
-        while let Some((boundary, index, x)) = glyphs.next() {
+        'glyphs: while let Some((boundary, index, x)) = glyphs.next() {
             let byte = text.as_bytes()[index];
             // Claudius U13f8: let spaces after text hang at the soft edge.
             // Their advances still count when the next word is measured.
@@ -258,6 +299,10 @@ impl LineLayout {
                 if current_segment.is_some() {
                     last_candidate_ix = Some(boundary);
                     last_candidate_x = x;
+                    // Claudius U36c2k1b: a later opportunity than any inside
+                    // a cluster before this glyph.
+                    last_candidate_byte = index;
+                    candidates.clear();
                 }
                 let start = segment
                     .checked_sub(1)
@@ -269,6 +314,24 @@ impl LineLayout {
             }
 
             let next_x = glyphs.peek().map_or(self.width, |(_, _, x)| *x);
+            // Claudius U36c2k1b: the opportunities inside this glyph's cluster
+            // (up to the next glyph's byte) are candidates after its start.
+            let in_cluster = !cluster_indices.is_empty() && {
+                let end = glyphs.peek().map_or(text.len(), |(_, index, _)| *index);
+                let first = cluster_indices.partition_point(|at| *at <= index);
+                let count = cluster_indices[first..].partition_point(|at| *at < end);
+                candidates.extend(cluster_indices[first..first + count].iter().map(|&at| {
+                    ClusterCandidate {
+                        boundary,
+                        start: index,
+                        at,
+                        end,
+                        x,
+                        end_x: next_x,
+                    }
+                }));
+                count > 0
+            };
             let width = next_x - last_boundary_x;
 
             if width > wrap_width && boundary > last_boundary {
@@ -279,18 +342,288 @@ impl LineLayout {
                     break;
                 }
 
-                if let Some(last_candidate_ix) = last_candidate_ix.take() {
+                // Claudius U36c2k1b: the last opportunity inside a cluster
+                // where the line fits, its end shaped apart.
+                let line = (last_boundary_byte, last_boundary_x);
+                let fitting = reshape.as_deref_mut().and_then(|reshape| {
+                    candidates.iter().rev().find_map(|candidate| {
+                        let start_x = candidate.fits(line, wrap_width, reshape)?;
+                        Some((*candidate, start_x))
+                    })
+                });
+                if let Some((candidate, start_x)) = fitting {
+                    last_candidate_ix = None;
+                    cluster_breaks.push(candidate.to_break(boundaries.len(), last_boundary_byte));
+                    last_boundary = candidate.boundary;
+                    last_boundary_byte = candidate.at;
+                    last_boundary_x = start_x;
+                } else if let Some(last_candidate_ix) = last_candidate_ix.take() {
                     last_boundary = last_candidate_ix;
                     last_boundary_x = last_candidate_x;
+                    last_boundary_byte = last_candidate_byte;
                 } else {
                     last_boundary = boundary;
                     last_boundary_x = x;
+                    last_boundary_byte = index;
                 }
                 boundaries.push(last_boundary);
+                // Claudius U36c2k1b: opportunities after the new line's start.
+                if !candidates.is_empty() {
+                    let start = (last_boundary, last_boundary_byte);
+                    candidates.retain(|candidate| (candidate.boundary, candidate.at) > start);
+                }
+            }
+
+            // Claudius U36c2k1b: while the rest of this glyph's cluster
+            // overflows the line, break inside it where the line fits.
+            while in_cluster
+                && next_x - last_boundary_x > wrap_width
+                && let Some(reshape) = reshape.as_deref_mut()
+            {
+                let line = (last_boundary_byte, last_boundary_x);
+                let Some((candidate, start_x)) = candidates
+                    .iter()
+                    .rev()
+                    .filter(|candidate| candidate.boundary == boundary)
+                    .find_map(|candidate| {
+                        let start_x = candidate.fits(line, wrap_width, reshape)?;
+                        Some((*candidate, start_x))
+                    })
+                else {
+                    break;
+                };
+                if let Some(max_lines) = max_lines
+                    && boundaries.len() >= max_lines.saturating_sub(1)
+                {
+                    break 'glyphs;
+                }
+                last_candidate_ix = None;
+                cluster_breaks.push(candidate.to_break(boundaries.len(), last_boundary_byte));
+                last_boundary = boundary;
+                last_boundary_byte = candidate.at;
+                last_boundary_x = start_x;
+                boundaries.push(boundary);
+                candidates.retain(|later| (later.boundary, later.at) > (boundary, candidate.at));
             }
         }
 
-        boundaries
+        (boundaries, cluster_breaks)
+    }
+
+    /// Claudius U36c2k1b: whether every glyph's byte index is at or after
+    /// the one before it.
+    fn in_text_order(&self) -> bool {
+        let mut last = 0;
+        self.runs
+            .iter()
+            .flat_map(|run| &run.glyphs)
+            .all(|glyph| std::mem::replace(&mut last, glyph.index) <= glyph.index)
+    }
+
+    /// Claudius U36c2k1b: this line with the text around each break inside a
+    /// cluster ([`ClusterBreak::start`] to [`ClusterBreak::end`]) replaced by
+    /// its pieces, each shaped alone (`reshape`, as the wrap measured them),
+    /// and the glyphs after it moved by the change in width, so paint,
+    /// hit-testing and `x_for_index` see what the wrap measured. Returns it
+    /// with `boundaries` moved onto its glyphs (the line after a break inside
+    /// a cluster starts at its piece's first glyph), or `None` if a piece the
+    /// wrap measured can't be had again or a boundary finds no glyph.
+    fn split_clusters(
+        &self,
+        boundaries: &[WrapBoundary],
+        breaks: &[ClusterBreak],
+        reshape: &mut Reshape<'_>,
+    ) -> Option<(LineLayout, SmallVec<[WrapBoundary; 1]>)> {
+        fn push(runs: &mut Vec<ShapedRun>, font_id: FontId, glyph: ShapedGlyph) -> WrapBoundary {
+            match runs.last_mut() {
+                Some(run) if run.font_id == font_id => run.glyphs.push(glyph),
+                _ => runs.push(ShapedRun {
+                    font_id,
+                    glyphs: vec![glyph],
+                }),
+            }
+            WrapBoundary {
+                run_ix: runs.len() - 1,
+                glyph_ix: runs[runs.len() - 1].glyphs.len() - 1,
+            }
+        }
+        // Each boundary, and the byte it starts at inside a cluster.
+        let wanted: SmallVec<[(WrapBoundary, Option<usize>); 2]> = boundaries
+            .iter()
+            .enumerate()
+            .map(|(ix, boundary)| {
+                let at = breaks.iter().find(|b| b.boundary == ix).map(|b| b.at);
+                (*boundary, at)
+            })
+            .collect();
+        let glyphs: Vec<(WrapBoundary, FontId, &ShapedGlyph)> = self
+            .runs
+            .iter()
+            .enumerate()
+            .flat_map(|(run_ix, run)| {
+                run.glyphs.iter().enumerate().map(move |(glyph_ix, glyph)| {
+                    (WrapBoundary { run_ix, glyph_ix }, run.font_id, glyph)
+                })
+            })
+            .collect();
+        let mut moved = SmallVec::with_capacity(boundaries.len());
+        let mut runs = Vec::with_capacity(self.runs.len() + 2 * breaks.len());
+        let mut shift = px(0.);
+        let mut breaks = breaks.iter().peekable();
+        let mut ix = 0;
+        while let Some(&(old, font_id, glyph)) = glyphs.get(ix) {
+            let Some(first) = breaks.next_if(|b| b.start <= glyph.index) else {
+                let new = push(
+                    &mut runs,
+                    font_id,
+                    ShapedGlyph {
+                        position: point(glyph.position.x + shift, glyph.position.y),
+                        ..glyph.clone()
+                    },
+                );
+                if wanted.get(moved.len()) == Some(&(old, None)) {
+                    moved.push(new);
+                }
+                ix += 1;
+                continue;
+            };
+            // The breaks whose replaced text overlaps: each starts at the
+            // break before it, so their pieces follow each other.
+            let mut cuts: SmallVec<[usize; 2]> = SmallVec::from_slice(&[first.at]);
+            let mut end = first.end;
+            while let Some(next) = breaks.next_if(|b| b.start < end) {
+                cuts.push(next.at);
+                end = next.end;
+            }
+            let end_ix = ix + glyphs[ix..].partition_point(|(.., g)| g.index < end);
+            let end_x = glyphs
+                .get(end_ix)
+                .map_or(self.width, |(.., g)| g.position.x);
+            let x = glyph.position.x + shift;
+            let mut pen = x;
+            let mut start = first.start;
+            for piece_end in cuts.iter().copied().chain([end]) {
+                let piece = reshape(start..piece_end)?;
+                // The boundary at the first piece is the line's start at its
+                // glyph; any other piece's starts a line inside the cluster.
+                let wants = |(boundary, at): &(WrapBoundary, Option<usize>)| {
+                    if start == first.start {
+                        *boundary == old && at.is_none()
+                    } else {
+                        *at == Some(start)
+                    }
+                };
+                let mut first_glyph = true;
+                for run in &piece.runs {
+                    for piece_glyph in &run.glyphs {
+                        let new = push(
+                            &mut runs,
+                            run.font_id,
+                            ShapedGlyph {
+                                id: piece_glyph.id,
+                                position: point(
+                                    pen + piece_glyph.position.x,
+                                    piece_glyph.position.y,
+                                ),
+                                index: start + piece_glyph.index,
+                                is_emoji: piece_glyph.is_emoji,
+                            },
+                        );
+                        if first_glyph && wanted.get(moved.len()).is_some_and(wants) {
+                            moved.push(new);
+                        }
+                        first_glyph = false;
+                    }
+                }
+                pen += piece.width;
+                start = piece_end;
+            }
+            shift += pen - x - (end_x - glyph.position.x);
+            ix = end_ix;
+        }
+        debug_assert_eq!(moved.len(), boundaries.len());
+        let layout = LineLayout {
+            font_size: self.font_size,
+            width: self.width + shift,
+            ascent: self.ascent,
+            descent: self.descent,
+            runs,
+            len: self.len,
+        };
+        (moved.len() == boundaries.len()).then_some((layout, moved))
+    }
+}
+
+/// Claudius U36c2k1b: shapes `text[range]` of the line being wrapped on its
+/// own, or returns `None` when the result can't be a piece of a wrapped line
+/// (no glyphs, its first glyph not at its first byte, or glyphs out of text
+/// order).
+type Reshape<'a> = dyn FnMut(Range<usize>) -> Option<Arc<LineLayout>> + 'a;
+
+/// Claudius U36c2k1b: a wrap at a byte inside a shaped cluster.
+#[derive(Clone, Copy, Debug)]
+struct ClusterBreak {
+    /// The wrap's position among the line's wrap boundaries (at the
+    /// cluster's glyph until [`LineLayout::split_clusters`] moves it).
+    boundary: usize,
+    /// The byte the next line starts at.
+    at: usize,
+    /// The text the two sides' glyphs replace: from the cluster's start (or
+    /// the line's, if it starts inside the cluster) to the cluster's end.
+    start: usize,
+    end: usize,
+}
+
+/// Claudius U36c2k1b: a break opportunity inside a shaped cluster.
+#[derive(Clone, Copy, Debug)]
+struct ClusterCandidate {
+    /// The cluster's (first) glyph.
+    boundary: WrapBoundary,
+    /// The cluster's bytes, `start..end`, and the opportunity among them.
+    start: usize,
+    at: usize,
+    end: usize,
+    /// Where the cluster starts and ends in the unwrapped line.
+    x: Pixels,
+    end_x: Pixels,
+}
+
+impl ClusterCandidate {
+    /// When the line starting at `(byte, x)` breaks here and fits
+    /// `wrap_width`: where the next line starts, in the unwrapped line
+    /// (where the rest of the cluster, shaped on its own, would start).
+    ///
+    /// Each side of the break is shaped on its own from the cluster's
+    /// edges, and the glyphs before and after the cluster keep their
+    /// shaping: Chromium shapes a paragraph once and reshapes a line's ends
+    /// only from the nearest safe-to-break point, so after `x->x` breaks as
+    /// `x-|>x` its `-` is shaped alone and not kerned against the `x`
+    /// before it (headless Chromium 147, Geist 14 px).
+    fn fits(
+        &self,
+        (line_start, line_x): (usize, Pixels),
+        wrap_width: Pixels,
+        reshape: &mut Reshape<'_>,
+    ) -> Option<Pixels> {
+        let (start, before) = if line_start > self.start {
+            (line_start, px(0.))
+        } else {
+            (self.start, self.x - line_x)
+        };
+        if before + reshape(start..self.at)?.width > wrap_width {
+            return None;
+        }
+        let next_line_start = reshape(self.at..self.end)?;
+        Some(self.end_x - next_line_start.width)
+    }
+
+    fn to_break(self, boundary: usize, line_start: usize) -> ClusterBreak {
+        ClusterBreak {
+            boundary,
+            at: self.at,
+            start: self.start.max(line_start),
+            end: self.end,
+        }
     }
 }
 
@@ -491,6 +824,10 @@ pub(crate) struct LineLayoutCache {
 struct WrapScratch {
     glyph_indices: FxHashSet<usize>,
     break_indices: Vec<usize>,
+    // Claudius U36c2k1b: the break opportunities inside a shaped cluster, and
+    // those after the line's last candidate at a glyph's start.
+    cluster_indices: Vec<usize>,
+    candidates: Vec<ClusterCandidate>,
 }
 
 #[derive(Default)]
@@ -633,6 +970,7 @@ impl LineLayoutCache {
             runs,
             wrap_width,
             force_width: None,
+            max_lines, // Claudius U36c2k1b: see `CacheKey::max_lines`.
         } as &dyn AsCacheKeyRef;
 
         let state = self.state.borrow();
@@ -653,14 +991,40 @@ impl LineLayoutCache {
         } else {
             drop(state);
             let text = SharedString::from(text);
-            let unwrapped_layout = self.layout_line::<&SharedString>(&text, font_size, runs, None);
+            let mut unwrapped_layout =
+                self.layout_line::<&SharedString>(&text, font_size, runs, None);
             let wrap_boundaries = if let Some(wrap_width) = wrap_width {
-                unwrapped_layout.compute_wrap_boundaries(
+                // Claudius U36c2k1b: a wrap may break inside a shaped cluster,
+                // its two sides shaped apart (`shape_piece`, each piece once
+                // per wrap); this line's layout then holds the pieces.
+                let mut pieces = SmallVec::<[(Range<usize>, Option<Arc<LineLayout>>); 4]>::new();
+                let mut reshape = |range: Range<usize>| {
+                    if let Some((_, piece)) = pieces.iter().find(|(piece, _)| *piece == range) {
+                        return piece.clone();
+                    }
+                    let piece = self.shape_piece(&text, range.clone(), font_size, runs);
+                    pieces.push((range, piece.clone()));
+                    piece
+                };
+                let (mut boundaries, breaks) = unwrapped_layout.wrap_boundaries(
                     text.as_ref(),
                     wrap_width,
                     max_lines,
                     &mut self.wrap_scratch.borrow_mut(),
-                )
+                    Some(&mut reshape),
+                );
+                if breaks.is_empty() {
+                    boundaries
+                } else if let Some((layout, moved)) =
+                    unwrapped_layout.split_clusters(&boundaries, &breaks, &mut reshape)
+                {
+                    unwrapped_layout = Arc::new(layout);
+                    moved
+                } else {
+                    // Break before the clusters instead (never expected).
+                    boundaries.dedup();
+                    boundaries
+                }
             } else {
                 SmallVec::new()
             };
@@ -675,6 +1039,7 @@ impl LineLayoutCache {
                 runs: SmallVec::from(runs),
                 wrap_width,
                 force_width: None,
+                max_lines, // Claudius U36c2k1b
             });
 
             let mut state = self.state.borrow_mut();
@@ -706,6 +1071,7 @@ impl LineLayoutCache {
             runs,
             wrap_width: None,
             force_width,
+            max_lines: None, // Claudius U36c2k1b
         } as &dyn AsCacheKeyRef;
 
         let state = self.state.borrow();
@@ -753,6 +1119,7 @@ impl LineLayoutCache {
                 runs: SmallVec::from(runs),
                 wrap_width: None,
                 force_width,
+                max_lines: None, // Claudius U36c2k1b
             });
             let layout = Arc::new(layout);
             current_frame.lines.insert(key.clone(), layout.clone());
@@ -776,6 +1143,37 @@ impl LineLayoutCache {
         self.cached_font_generation
             .store(font_generation, Ordering::Release);
         font_generation
+    }
+
+    /// Claudius U36c2k1b: `text[range]` shaped on its own (and cached as its
+    /// own line), with the runs' fonts over it: one side of a wrap inside a
+    /// shaped cluster, as Chromium shapes each line apart. `None` when it
+    /// can't be a piece of the wrapped line (see [`Reshape`]).
+    fn shape_piece(
+        &self,
+        text: &str,
+        range: Range<usize>,
+        font_size: Pixels,
+        runs: &[FontRun],
+    ) -> Option<Arc<LineLayout>> {
+        let mut piece_runs = SmallVec::<[FontRun; 2]>::new();
+        let mut run_start = 0;
+        for run in runs {
+            let run_end = run_start + run.len;
+            let len = run_end
+                .min(range.end)
+                .saturating_sub(run_start.max(range.start));
+            if len > 0 {
+                piece_runs.push(FontRun {
+                    len,
+                    font_id: run.font_id,
+                });
+            }
+            run_start = run_end;
+        }
+        let piece = self.layout_line(&text[range], font_size, &piece_runs, None);
+        let first = piece.runs.iter().flat_map(|run| &run.glyphs).next()?;
+        (first.index == 0 && piece.in_text_order()).then_some(piece)
     }
 }
 
@@ -912,6 +1310,9 @@ struct CacheKey {
     runs: SmallVec<[FontRun; 1]>,
     wrap_width: Option<Pixels>,
     force_width: Option<Pixels>,
+    // Claudius U36c2k1b: a line clamp decides which wraps a wrapped line
+    // has, and so which shaped clusters it splits.
+    max_lines: Option<usize>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
@@ -921,6 +1322,7 @@ struct CacheKeyRef<'a> {
     runs: &'a [FontRun],
     wrap_width: Option<Pixels>,
     force_width: Option<Pixels>,
+    max_lines: Option<usize>, // Claudius U36c2k1b
 }
 
 impl PartialEq for dyn AsCacheKeyRef + '_ {
@@ -945,6 +1347,7 @@ impl AsCacheKeyRef for CacheKey {
             runs: self.runs.as_slice(),
             wrap_width: self.wrap_width,
             force_width: self.force_width,
+            max_lines: self.max_lines, // Claudius U36c2k1b
         }
     }
 }

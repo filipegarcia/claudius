@@ -25,6 +25,16 @@ export async function mockChatBackend(
   opts: { activeId?: string | null } = {},
 ): Promise<void> {
   await page.route("**/api/sessions", async (route: Route) => {
+    // U23b — a saved active tab (`activeId`) is a session this backend holds:
+    // the live list names it, so the boot resumes it instead of resting on
+    // its transcript.
+    if (route.request().method() === "GET" && opts.activeId) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([{ id: opts.activeId, cwd: process.cwd(), title: null, status: "idle" }]),
+      });
+    }
     if (route.request().method() !== "POST") return route.fallback();
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: sessionId }) });
   });

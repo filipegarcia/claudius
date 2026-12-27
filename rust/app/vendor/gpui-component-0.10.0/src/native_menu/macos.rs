@@ -63,6 +63,10 @@ pub(super) fn show(
     // Inherent `Window::window_handle` (GPUI's `AnyWindowHandle`), not the
     // `raw_window_handle::HasWindowHandle` trait method in scope below.
     let handle = Window::window_handle(window);
+    // Claudius U18a1: AppKit takes the location in the view's points, which
+    // under the window's zoom are its logical pixels times the zoom.
+    let zoom = window.zoom_factor();
+    let position = position.map(|v| v * zoom);
 
     cx.spawn(async move |cx| {
         let action = run_menu(view_ptr, &items, asset_source.as_ref(), position);

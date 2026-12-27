@@ -123,6 +123,7 @@ impl TranscriptSource for SurfaceTranscripts {
             s.errors = o.state.errors.clone();
             s.process_exited = o.state.process_exited;
             s.holder_tab_id = o.state.holder_tab_id.clone();
+            s.owned_elsewhere = o.state.owned_elsewhere.clone();
             s.session_recap = o.state.session_recap.clone();
             f(&s);
         })
@@ -613,6 +614,10 @@ fn tab_claim_banner_and_session_recap_banner() {
     let claim = find(cx, "tab-claim-banner");
     assert_eq!(claim.role(), Some(Role::Status));
     assert_eq!(claim.live(), Some(Live::Polite));
+    assert_eq!(
+        claim.value(),
+        Some("Active in another tab \u{2014} this view is read-only.")
+    );
     click(cx, "tab-claim-take-over");
     click(cx, "tab-claim-open-new");
     assert_eq!(
@@ -642,6 +647,44 @@ fn tab_claim_banner_and_session_recap_banner() {
     click(cx, "session-recap-dismiss");
     assert_eq!(tr.state().session_recap.status, RecapStatus::Idle);
     assert!(bounds(cx, "session-recap-banner").is_none());
+}
+
+/// U23a: a session another Claudius process owns shows the banner with the
+/// process copy (`tabClaimCopy(owner)`), and "Take over" goes to the same
+/// act (the client resumes it with `takeover: true`).
+#[test]
+fn tab_claim_banner_names_another_claudius_process() {
+    let mut app = app();
+    let (_shell, cx, tr) = open(&mut app);
+    let owner = json!({ "pid": 4242, "host": "other-mac", "takenAt": 1 });
+    tr.edit(|s| s.owned_elsewhere = Some(owner.clone()));
+    settle(cx);
+    let claim = find(cx, "tab-claim-banner");
+    assert_eq!(
+        claim.value(),
+        Some("Open in another Claudius window \u{2014} this view is read-only.")
+    );
+    click(cx, "tab-claim-take-over");
+    assert_eq!(tr.acts(), vec![(SSE.into(), SurfaceBannerAct::TakeOver)]);
+    tr.edit(|s| s.owned_elsewhere = Some(Value::Null));
+    settle(cx);
+    assert!(bounds(cx, "tab-claim-banner").is_none());
+
+    let copy = claudius_app::chat_surface_banners::tab_claim_copy(Some(&owner));
+    assert_eq!(
+        copy.detail.as_deref(),
+        Some("Claudius process 4242 on other-mac")
+    );
+    assert_eq!(
+        copy.take_over_title,
+        "Close the session in the other window and resume it here"
+    );
+    let tab = claudius_app::chat_surface_banners::tab_claim_copy(Some(&Value::Null));
+    assert_eq!(tab.detail, None);
+    assert_eq!(
+        tab.take_over_title,
+        "Disable input in the other tab and resume here"
+    );
 }
 
 /// Replays a compact-turn SSE stream through `ChatState` (matching

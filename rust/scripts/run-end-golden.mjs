@@ -17,18 +17,25 @@
 // of every expected `eof`. Also recorded: the user line(s) written, and the
 // `type/subtype` of every message the SDK yielded.
 //
-// Those margins are the SDK's, not the fake's: the SDK has to read each
-// message within them. When it reads one late (this process busy, the
-// machine loaded), it closes stdin after the fake has already exited, and
-// that run simply has no `eof`. Reading the events log later can't bring it
-// back: the SDK ends the stream only once the CLI has exited, so the log is
-// complete by then. Starting all the cases at once made that likely (the
-// synchronous spawns and SDK setup kept node from reading the first cases'
-// stdout until their delays were over), so the cases run one at a time. A
-// run is thrown away when this process's event loop stalled for more than
-// STALL_MS while the CLI ran, or when the events log ends mid-line (the
-// fake exited while writing `eof`), and a case is kept only once AGREE runs
-// in a row give the same record.
+// Every delay starts once the host has yielded every message the script
+// wrote before it: the harness creates `$ACK/<n>` as it gets the n-th
+// message, and the fake waits for that file (`$wait_file`) first. The SDK
+// decides at a message (ends the run, arms the ceiling, or not) before it
+// yields it, so a delay measures how long the host takes to act on its own
+// decision, not how long it took to read the message. Without the gate a
+// host that read a `result` late (a loaded machine) closed stdin after the
+// fake's delay was over and it had exited: no `eof`, though the host
+// decided exactly as the SDK does (`run_end_golden.rs` failed so). The
+// Rust replay gates the same way.
+//
+// Margins left: the SDK reads the stdout of a case's CLI while that CLI
+// waits on the gate, but a stall still delays its ceiling timers, and its
+// `stdin.end()` closes the pipe a few event-loop turns later. Starting all
+// the cases at once made a stall likely (the synchronous spawns and SDK
+// setup), so the cases run one at a time. A run is thrown away when this
+// process's event loop stalled for more than STALL_MS while the CLI ran, or
+// when the events log ends mid-line (the fake exited while writing `eof`),
+// and a case is kept only once AGREE runs in a row give the same record.
 //
 // `ceilingTable` is the SDK's own env parser (`Ic`, extracted from sdk.mjs
 // and evaluated) over a set of raw values: the ceiling in ms it derives.
@@ -37,7 +44,7 @@
 // and replayed against the Rust `Query::spawn_prompt` by
 // crates/claudius-agent/tests/run_end_golden.rs.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -64,7 +71,8 @@ const subagentText = { type: "assistant", message: { role: "assistant", content:
 const streamEvent = { type: "stream_event", event: { type: "message_start" }, parent_tool_use_id: null };
 
 // [name, options spec, steps or {turns}]. Every script ends with `$exit 0`,
-// so a case where the SDK never closes stdin still ends (with no `eof`).
+// so a case where the SDK never closes stdin still ends (with no `eof`),
+// and every delay is gated on the messages before it (`gated`).
 // `followUp`: on the first `result`, stream one more prompt with
 // `Query.streamInput()`, which starts a new run (the ceiling armed by that
 // result is cleared and `resultReceived` reset).
@@ -95,10 +103,31 @@ const CASES = [
     ],
   }],
 ].map(([name, spec, body]) => {
-  if (Array.isArray(body)) return [name, spec, { turns: [{ steps: [...body, { $exit: 0 }], result: false }] }];
-  const turns = body.turns.map((t, i) => (i === body.turns.length - 1 ? { ...t, steps: [...t.steps, { $exit: 0 }] } : t));
-  return [name, spec, { turns }];
+  const turns = Array.isArray(body) ? [{ steps: body, result: false }] : body.turns;
+  // The CLI's `system/init` is the first message the host yields.
+  const seen = { n: 1 };
+  const last = turns.length - 1;
+  return [name, spec, { turns: turns.map((t, i) => ({ ...t, steps: gated(i === last ? [...t.steps, { $exit: 0 }] : t.steps, seen) })) }];
 });
+
+/**
+ * `steps` with each `$delay_ms` behind `{"$wait_file": "$ACK/<n>"}`, n the
+ * messages the host has yielded by then (`seen.n`, carried across turns):
+ * one per step that writes a message (`type`, or `$text`'s assistant).
+ * Checked against the recorded `yielded` (`expectedYields`).
+ */
+function gated(steps, seen) {
+  const out = [];
+  for (const step of steps) {
+    if ("$delay_ms" in step) out.push({ $wait_file: `$ACK/${seen.n}` });
+    else if ("type" in step || "$text" in step) seen.n++;
+    out.push(step);
+  }
+  return out;
+}
+
+/** How many messages a case's script writes, so how many the host yields. */
+const expectedYields = (script) => 1 + script.turns.flatMap((t) => t.steps).filter((s) => "type" in s || "$text" in s).length;
 
 // Raw `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` values (null = unset).
 const CEILING_INPUTS = [
@@ -218,12 +247,14 @@ async function recordOnce(fake, [name, spec, script]) {
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), "run-end-golden-")));
   const log = join(tmp, "stdin.log");
   const events = join(tmp, "events.log");
+  const acks = join(tmp, "acks");
+  mkdirSync(acks);
   const q = query({
     prompt: "go",
     options: {
       pathToClaudeCodeExecutable: fake,
       cwd: tmp,
-      env: { PATH: "/usr/bin:/bin", HOME: tmp, FAKE_CLAUDE_LOG: log, FAKE_CLAUDE_EVENTS: events, FAKE_CLAUDE_SCRIPT: JSON.stringify(script), ...spec.env },
+      env: { PATH: "/usr/bin:/bin", HOME: tmp, FAKE_CLAUDE_LOG: log, FAKE_CLAUDE_EVENTS: events, FAKE_CLAUDE_SCRIPT: JSON.stringify(script).replaceAll("$ACK", acks), ...spec.env },
       ...options(spec),
     },
   });
@@ -235,6 +266,8 @@ async function recordOnce(fake, [name, spec, script]) {
   try {
     for await (const msg of q) {
       yielded.push(msg.subtype ? `${msg.type}/${msg.subtype}` : msg.type);
+      // The SDK has acted on this message: the fake's gate on it opens.
+      writeFileSync(join(acks, String(yielded.length)), "");
       if (spec.followUp && msg.type === "result" && !followedUp) {
         followedUp = true;
         q.streamInput((async function* () {
@@ -257,6 +290,9 @@ async function recordOnce(fake, [name, spec, script]) {
     yielded,
   };
   rmSync(tmp, { recursive: true, force: true });
+  if (yielded.length !== expectedYields(script)) {
+    throw new Error(`${name}: ${yielded.length} messages yielded, the gates count ${expectedYields(script)}`);
+  }
   if (stall > STALL_MS) return { skip: `the event loop stalled ${Math.round(stall)} ms` };
   if (!out.events) return { skip: "the events log ends mid-line" };
   return { out };

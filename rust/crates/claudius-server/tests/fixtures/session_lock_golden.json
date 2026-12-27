@@ -1,0 +1,390 @@
+{
+ "cases": [
+  {
+   "name": "a free session",
+   "body": {
+    "resume": "$ID"
+   },
+   "status": 200,
+   "response": {
+    "id": "$ID"
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": "$PID",
+     "pidStartedAt": "$START",
+     "host": "$HOST",
+     "takenAt": "$NOW"
+    },
+    "pretty": true
+   }
+  },
+  {
+   "name": "a fresh session takes its lock too",
+   "body": {},
+   "status": 200,
+   "response": {
+    "id": "$ID"
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": "$PID",
+     "pidStartedAt": "$START",
+     "host": "$HOST",
+     "takenAt": "$NOW"
+    },
+    "pretty": true
+   }
+  },
+  {
+   "name": "a live owner refuses the resume",
+   "lock": {
+    "pid": "$LIVE",
+    "pidStartedAt": null,
+    "host": "$HOST",
+    "takenAt": 1767225600000
+   },
+   "body": {
+    "resume": "$ID"
+   },
+   "status": 409,
+   "response": {
+    "error": "session owned by another process",
+    "owner": {
+     "pid": "$LIVE",
+     "host": "$HOST",
+     "takenAt": 1767225600000
+    }
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": "$LIVE",
+     "pidStartedAt": null,
+     "host": "$HOST",
+     "takenAt": 1767225600000
+    },
+    "pretty": true
+   }
+  },
+  {
+   "name": "a live owner whose start time matches",
+   "lock": {
+    "pid": "$LIVE",
+    "pidStartedAt": "$LIVE_START",
+    "host": "$HOST",
+    "takenAt": 1767225600000
+   },
+   "body": {
+    "resume": "$ID"
+   },
+   "status": 409,
+   "response": {
+    "error": "session owned by another process",
+    "owner": {
+     "pid": "$LIVE",
+     "host": "$HOST",
+     "takenAt": 1767225600000
+    }
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": "$LIVE",
+     "pidStartedAt": "$LIVE_START",
+     "host": "$HOST",
+     "takenAt": 1767225600000
+    },
+    "pretty": true
+   }
+  },
+  {
+   "name": "takeover rewrites a live owner's lock",
+   "lock": {
+    "pid": "$LIVE",
+    "pidStartedAt": null,
+    "host": "$HOST",
+    "takenAt": 1767225600000
+   },
+   "body": {
+    "resume": "$ID",
+    "takeover": true
+   },
+   "status": 200,
+   "response": {
+    "id": "$ID"
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": "$PID",
+     "pidStartedAt": "$START",
+     "host": "$HOST",
+     "takenAt": "$NOW"
+    },
+    "pretty": true
+   }
+  },
+  {
+   "name": "takeover 1 is no takeover",
+   "lock": {
+    "pid": "$LIVE",
+    "pidStartedAt": null,
+    "host": "$HOST",
+    "takenAt": 1767225600000
+   },
+   "body": {
+    "resume": "$ID",
+    "takeover": 1
+   },
+   "status": 409,
+   "response": {
+    "error": "session owned by another process",
+    "owner": {
+     "pid": "$LIVE",
+     "host": "$HOST",
+     "takenAt": 1767225600000
+    }
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": "$LIVE",
+     "pidStartedAt": null,
+     "host": "$HOST",
+     "takenAt": 1767225600000
+    },
+    "pretty": true
+   }
+  },
+  {
+   "name": "takeover \"true\" is no takeover",
+   "lock": {
+    "pid": "$LIVE",
+    "pidStartedAt": null,
+    "host": "$HOST",
+    "takenAt": 1767225600000
+   },
+   "body": {
+    "resume": "$ID",
+    "takeover": "true"
+   },
+   "status": 409,
+   "response": {
+    "error": "session owned by another process",
+    "owner": {
+     "pid": "$LIVE",
+     "host": "$HOST",
+     "takenAt": 1767225600000
+    }
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": "$LIVE",
+     "pidStartedAt": null,
+     "host": "$HOST",
+     "takenAt": 1767225600000
+    },
+    "pretty": true
+   }
+  },
+  {
+   "name": "a dead pid is stale",
+   "lock": {
+    "pid": 2147483646,
+    "pidStartedAt": null,
+    "host": "$HOST",
+    "takenAt": 1767225600000
+   },
+   "body": {
+    "resume": "$ID"
+   },
+   "status": 200,
+   "response": {
+    "id": "$ID"
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": "$PID",
+     "pidStartedAt": "$START",
+     "host": "$HOST",
+     "takenAt": "$NOW"
+    },
+    "pretty": true
+   }
+  },
+  {
+   "name": "a reused pid is stale",
+   "lock": {
+    "pid": "$LIVE",
+    "pidStartedAt": 1000,
+    "host": "$HOST",
+    "takenAt": 1767225600000
+   },
+   "body": {
+    "resume": "$ID"
+   },
+   "status": 200,
+   "response": {
+    "id": "$ID"
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": "$PID",
+     "pidStartedAt": "$START",
+     "host": "$HOST",
+     "takenAt": "$NOW"
+    },
+    "pretty": true
+   }
+  },
+  {
+   "name": "another host's lock holds",
+   "lock": {
+    "pid": 2147483646,
+    "pidStartedAt": 5,
+    "host": "elsewhere.invalid",
+    "takenAt": 1.5
+   },
+   "body": {
+    "resume": "$ID"
+   },
+   "status": 409,
+   "response": {
+    "error": "session owned by another process",
+    "owner": {
+     "pid": 2147483646,
+     "host": "elsewhere.invalid",
+     "takenAt": 1.5
+    }
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": 2147483646,
+     "pidStartedAt": 5,
+     "host": "elsewhere.invalid",
+     "takenAt": 1.5
+    },
+    "pretty": true
+   }
+  },
+  {
+   "name": "a malformed lock is none",
+   "lockText": "{nope",
+   "body": {
+    "resume": "$ID"
+   },
+   "status": 200,
+   "response": {
+    "id": "$ID"
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": "$PID",
+     "pidStartedAt": "$START",
+     "host": "$HOST",
+     "takenAt": "$NOW"
+    },
+    "pretty": true
+   }
+  },
+  {
+   "name": "a lock with a string pid is none",
+   "lockText": "{\"pid\":\"1\",\"pidStartedAt\":null,\"host\":\"$HOST\",\"takenAt\":1}",
+   "body": {
+    "resume": "$ID"
+   },
+   "status": 200,
+   "response": {
+    "id": "$ID"
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": "$PID",
+     "pidStartedAt": "$START",
+     "host": "$HOST",
+     "takenAt": "$NOW"
+    },
+    "pretty": true
+   }
+  },
+  {
+   "name": "a lock without pidStartedAt is none",
+   "lockText": "{\"pid\":1,\"host\":\"$HOST\",\"takenAt\":1}",
+   "body": {
+    "resume": "$ID"
+   },
+   "status": 200,
+   "response": {
+    "id": "$ID"
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": "$PID",
+     "pidStartedAt": "$START",
+     "host": "$HOST",
+     "takenAt": "$NOW"
+    },
+    "pretty": true
+   }
+  },
+  {
+   "name": "a live session whose lock was taken over refuses input",
+   "body": {
+    "resume": "$ID"
+   },
+   "status": 200,
+   "response": {
+    "id": "$ID"
+   },
+   "lockAfter": {
+    "lock": {
+     "pid": "$PID",
+     "pidStartedAt": "$START",
+     "host": "$HOST",
+     "takenAt": "$NOW"
+    },
+    "pretty": true
+   },
+   "afterTakeover": {
+    "lock": {
+     "pid": "$LIVE",
+     "pidStartedAt": null,
+     "host": "$HOST",
+     "takenAt": 1767225600000
+    },
+    "input": {
+     "text": "hi"
+    },
+    "inputStatus": 409,
+    "inputResponse": {
+     "error": "session owned by another process",
+     "owner": {
+      "pid": "$LIVE",
+      "host": "$HOST",
+      "takenAt": 1767225600000
+     }
+    },
+    "inputAgainStatus": 404,
+    "inputAgainResponse": {
+     "error": "session not found"
+    },
+    "events": [
+     {
+      "type": "claim_lost",
+      "owner": {
+       "pid": "$LIVE",
+       "host": "$HOST",
+       "takenAt": 1767225600000
+      }
+     }
+    ],
+    "lockAfter": {
+     "lock": {
+      "pid": "$LIVE",
+      "pidStartedAt": null,
+      "host": "$HOST",
+      "takenAt": 1767225600000
+     },
+     "pretty": true
+    }
+   }
+  }
+ ]
+}

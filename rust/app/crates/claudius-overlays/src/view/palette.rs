@@ -13,13 +13,18 @@
 //! tab stops (`tabIndex={-1}`, :400, :408), and a press on one leaves the
 //! focus in the field.
 //!
-//! No `aria_active_descendant` on the highlighted row: GPUI only reports
-//! one when the focused node is an ancestor of the claiming node (gpui-pre
-//! `window/a11y.rs`, `focus_is_ancestor_of_current`), and the focused field
-//! is the list's sibling, so the claim would do nothing; and a row that is
-//! itself focused (VoiceOver's focus action) while it claims panics a debug
-//! build (`set_active_descendant called on the focused node`). The TS has
-//! no `aria-activedescendant` either.
+//! Active descendant (U22h3): the field keeps the focus for typing and the
+//! IME, and the highlighted row is reported as the focused node, the web's
+//! combobox pattern. The field controls the results (`aria_controls`, the
+//! list's accessibility id [`RESULTS_ID`]), and the vendored gpui-pre
+//! honours a row's `aria_active_descendant` in a list the focused node
+//! controls (`window/a11y.rs`, `focus_controls_ancestor_of_current`), as it
+//! does for a descendant of the focused node. The row claims it only while
+//! the field has the focus: a row that is itself focused (VoiceOver's focus
+//! action) while it claims panics a debug build (`set_active_descendant
+//! called on the focused node`). The TS has no `aria-activedescendant`
+//! (its rows are only `aria-selected`); this is the native port's addition,
+//! so VoiceOver follows the arrows.
 
 use std::rc::Rc;
 
@@ -51,6 +56,8 @@ pub const WIDTH: f32 = 680.;
 pub const SEARCH_LABEL: &str = "Command palette search";
 /// The results' `aria-label` (CommandPalette.tsx:330).
 pub const RESULTS_LABEL: &str = "Command palette results";
+/// The results' accessibility id, which the field controls (U22h3).
+pub const RESULTS_ID: &str = "command-palette-results";
 
 /// What the palette asks of its host.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -162,6 +169,7 @@ impl CommandPaletteView {
         count: usize,
         item: &Item,
         active: bool,
+        field_focused: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = self.colors;
@@ -183,6 +191,9 @@ impl CommandPaletteView {
             .aria_selected(active)
             .aria_position_in_set(i + 1)
             .aria_size_of_set(count)
+            // U22h3: the highlighted row is what VoiceOver reads while the
+            // field (which controls the list) has the focus.
+            .when(active && field_focused, |d| d.aria_active_descendant())
             // The field keeps the focus: a press on a row doesn't take it.
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .flex()
@@ -257,6 +268,7 @@ impl Render for CommandPaletteView {
         let c = self.colors;
         let vh = f32::from(window.viewport_size().height);
         let active = self.model.active();
+        let field_focused = self.input.focus_handle(cx).is_focused(window);
         let rows: Vec<AnyElement> = if self.model.rows().is_empty() {
             vec![
                 div()
@@ -277,7 +289,7 @@ impl Render for CommandPaletteView {
             items
                 .iter()
                 .enumerate()
-                .map(|(i, it)| self.row(i, count, it, i as i64 == active, cx))
+                .map(|(i, it)| self.row(i, count, it, i as i64 == active, field_focused, cx))
                 .collect()
         };
         let search = div()
@@ -299,7 +311,8 @@ impl Render for CommandPaletteView {
                         Input::new(&self.input)
                             .appearance(false)
                             .text_size(px(14.))
-                            .aria_label(SEARCH_LABEL),
+                            .aria_label(SEARCH_LABEL)
+                            .aria_controls(RESULTS_ID),
                     ),
             )
             .child(
@@ -319,6 +332,7 @@ impl Render for CommandPaletteView {
         let results = tagged("command-palette-results")
             .role(Role::ListBox)
             .aria_label(RESULTS_LABEL)
+            .accessibility_id(RESULTS_ID)
             .max_h(px(vh * 0.6))
             .overflow_y_scroll()
             .py(px(4.))

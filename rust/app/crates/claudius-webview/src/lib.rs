@@ -1,0 +1,31 @@
+//! The native WebView (U06c, U18e, U21p11f3), on `gpui-webview` 0.10.0 and Longbridge's
+//! Wry fork `lb-wry` 0.53.3, the pair U00's spike validated. The only crate that links
+//! wry; the transcript and the app reach it through what this exports.
+//!
+//! - [`sandbox`]: the HTML preview pane's policy as data (its configuration, CSP,
+//!   scheme-to-route mapping, navigation and window-open decisions).
+//! - [`pane`]: [`HtmlPane`], the element that owns a pane's web view while it is in
+//!   view, and hides it while it is clipped or covered (the overlap rule).
+//! - [`browser`]: the in-app browser window (`electron/ipc/in-app-browser.ts`).
+//! - [`native`]: the wry implementations; [`install`] makes them the panes' factory.
+//!   Nothing in the tests reaches them: a web view needs a real window on screen.
+
+pub mod browser;
+pub mod native;
+pub mod pane;
+pub mod sandbox;
+
+use std::rc::Rc;
+
+use gpui_kit::App;
+
+pub use pane::{
+    HtmlPane, LinkHandler, NativePane, PaneFactory, PaneSpec, Presence, PreviewServer, set_factory,
+};
+pub use sandbox::Served;
+
+/// Makes wry the factory of every [`HtmlPane`]'s web view. The app calls this at
+/// launch (never `claudius_app::init`, which the tests call too).
+pub fn install(cx: &mut App) {
+    set_factory(Some(Rc::new(native::WryPanes)), cx);
+}

@@ -39,11 +39,16 @@
 //!   server stamped is the time the client sees it.
 //!
 //! Where the server races itself, the log takes one outcome, the same every
-//! time (each is one the browser can see too):
-//! - the CLI's init lands before the hook's stream opens (a probe stream,
-//!   with no tab id, waits for it), so it is in the replay;
-//! - a scripted permission request comes a beat (150 ms) after the
-//!   assistant message holding its tool call;
+//! time (each is one the browser can see too). The test waits for an event
+//! or holds the CLI on a gate rather than counting on a delay, so a slow
+//! machine (CI's macOS runners) records the same log:
+//! - the CLI's init, and the applied effort the server then asks it for,
+//!   land before the hook's stream opens (a probe stream, with no tab id,
+//!   waits for both), so they are in the replay and the snapshot;
+//! - a scripted permission request (or MCP elicitation) waits on a gate
+//!   the driver opens once the assistant message holding its tool call is
+//!   on the stream ([`Driver::tool_call`]): the server sends the message
+//!   and the request from different tasks;
 //! - a turn waits on a gate file (`$GATE`) where the log needs the server
 //!   mid-turn (a queued prompt, a dropped stream);
 //! - the `refreshSessions` replies of a `result` that drains a queued prompt
@@ -54,8 +59,9 @@
 //! - after a `/model`, the server asks the CLI for the applied effort
 //!   (`get_settings`) and, once the turn ends, for the plan usage
 //!   (`get_usage`), and which request reaches the CLI first is a race: the
-//!   CLI answers the first 300 ms late (so `effort_applied` follows the
-//!   turn's end) and leaves that turn's `get_usage` unanswered.
+//!   CLI answers the first once the hook has seen the turn's end (so
+//!   `effort_applied` follows it) and leaves that turn's `get_usage`
+//!   unanswered.
 //!
 //! U01s adds sessions the hook drives across more than one stream or past
 //! its timers:
@@ -74,6 +80,12 @@
 //!   it fails the recording;
 //! - an MCP elicitation is the CLI's `elicitation` control request (the
 //!   init lists the server); its withdrawal is a `control_cancel_request`.
+//!
+//! Checking (not recording), the driver also waits, before each step that
+//! isn't an event, for every event the committed log has before that step
+//! ([`Driver::pace`]), so an event that comes late on a slow machine isn't
+//! logged after the step. A failure prints where the fresh log first parts
+//! from the committed one (the scenario, the step and both sides).
 #![cfg(unix)]
 
 mod common;
@@ -104,6 +116,9 @@ const DT_ACTION: i64 = 1000;
 const PROJECT_PATH_LEN: usize = 75;
 /// How long the stream must stay quiet before the next action.
 const SETTLE: Duration = Duration::from_millis(400);
+/// When checking against the committed log, how long to wait for an event
+/// the log has before the next action ([`Driver::settle`]).
+const EXPECTED_WAIT: Duration = Duration::from_secs(20);
 
 fn log_path() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -165,6 +180,11 @@ struct Driver {
     /// When the hook's 30 s poll fires next (armed at mount): only
     /// [`Driver::poll`] may move the clock past it.
     next_poll: i64,
+    /// Checking against the committed log: which of its steps are SSE
+    /// events (`data`), so [`Driver::pace`] waits for every event it has
+    /// before the next action, however slow the machine. `None` when
+    /// recording, or once a wait for one ran out.
+    expected: Option<Vec<bool>>,
 }
 
 fn rec_fetch(method: &str, path: &str, body: Option<&str>, status: u16, text: &str) -> Value {
@@ -321,6 +341,44 @@ impl Driver {
         }
     }
 
+    /// Before a step that isn't an SSE event (an action, a stream's
+    /// `error` or `open`, the poll, the scenario's end): when checking
+    /// against the committed log, wait (up to [`EXPECTED_WAIT`] each) for
+    /// every event it has before that step, then for the quiet window again
+    /// if any came. On a slow machine (CI's macOS runners) an event could
+    /// come more than [`SETTLE`] after the one before, and then landed after
+    /// the step. Waiting here, not at the end of [`Driver::until`], lets a
+    /// scenario open a gate or another tab's stream first: the events those
+    /// release are in the log before the next step too. An event the log
+    /// doesn't have is still logged where it comes, and the comparison
+    /// fails as it did.
+    async fn pace(&mut self) {
+        let mut came = false;
+        while let Some(expected) = &self.expected
+            && expected.get(self.steps.len()) == Some(&true)
+        {
+            let Some(sse) = self.sse.as_mut() else { break };
+            match sse.next(EXPECTED_WAIT).await {
+                Some(data) => {
+                    self.event(data).await;
+                    came = true;
+                }
+                // The server sends something else: the comparison shows it.
+                None => {
+                    eprintln!(
+                        "step {}: the committed log has an event here, none came in {} s",
+                        self.steps.len(),
+                        EXPECTED_WAIT.as_secs()
+                    );
+                    self.expected = None;
+                }
+            }
+        }
+        if came {
+            self.settle().await;
+        }
+    }
+
     /// One SSE message, with the requests the hook makes on it.
     async fn event(&mut self, data: String) {
         let ev: Value = serde_json::from_str(&data).unwrap();
@@ -366,6 +424,7 @@ impl Driver {
 
     /// A hook action whose requests are `reqs` (method, path, body).
     async fn action(&mut self, name: &str, args: Value, reqs: &[(&str, String, Option<String>)]) {
+        self.pace().await;
         let mut fetches = Vec::new();
         for (m, p, b) in reqs {
             fetches.push(self.fetch(m, p, b.as_deref()).await);
@@ -408,6 +467,7 @@ impl Driver {
     /// same source): a new stream on the same URL, which replays the
     /// window.
     async fn reconnect(&mut self) {
+        self.pace().await;
         self.push_step(json!({ "dt": DT_EVENT, "es": "error", "readyState": 0 }));
         drop(self.sse.take());
         // The server sees the old subscriber go before the new one comes.
@@ -431,6 +491,7 @@ impl Driver {
     /// before any `onopen`: the server answered the stream with an error),
     /// so each waits twice as long as the one before.
     async fn recover(&mut self, failed: u32) {
+        self.pace().await;
         self.push_step(json!({ "dt": DT_EVENT, "es": "error", "readyState": 2 }));
         drop(self.sse.take());
         tokio::time::sleep(SETTLE).await;
@@ -457,6 +518,7 @@ impl Driver {
     /// turn in flight or the list it holds shows a session running (the
     /// scenario says), else none.
     async fn poll(&mut self, refreshes: bool) {
+        self.pace().await;
         let dt = self.next_poll - self.clock;
         let mut step = json!({ "dt": dt });
         if refreshes {
@@ -468,17 +530,30 @@ impl Driver {
 
     /// Wait for the CLI's init on the current session, off the log: a
     /// probe stream (no tab id, so no holder) reads until the init, then
-    /// until the stream is quiet. The init then lands in the replay of the
-    /// hook's stream, never live (that is a race, which the log pins).
+    /// until the applied effort the server asks the CLI for once it has the
+    /// init's model (`effort_applied`, live or in the probe's own snapshot),
+    /// then until the stream is quiet. Both then land in the replay of the
+    /// hook's stream, never live (that is a race, which the log pins). Quiet
+    /// alone wasn't enough: on a slow machine the CLI's `get_settings`
+    /// reply came more than [`SETTLE`] after the init, so the hook's
+    /// snapshot had no effort and it came live after the last `ready`.
     async fn await_init(&mut self) {
         let id = self.id.clone();
         let mut probe = self.open_sse(&format!("/api/sessions/{id}/stream")).await;
         let start = Instant::now();
-        loop {
-            let left = Duration::from_secs(60).saturating_sub(start.elapsed());
-            let data = probe.next(left).await.expect("the CLI's init in 60 s");
-            if data.contains(r#""subtype":"init""#) {
-                break;
+        for (what, needle) in [
+            ("the CLI's init", r#""subtype":"init""#),
+            ("the applied effort", r#""type":"effort_applied""#),
+        ] {
+            loop {
+                let left = Duration::from_secs(60).saturating_sub(start.elapsed());
+                let data = probe
+                    .next(left)
+                    .await
+                    .unwrap_or_else(|| panic!("{what} in 60 s"));
+                if data.contains(needle) {
+                    break;
+                }
             }
         }
         while probe.next(SETTLE).await.is_some() {}
@@ -517,6 +592,7 @@ impl Driver {
     /// the bind's GETs (the CLI's init first, as at boot), then the new
     /// stream opens.
     async fn create_new_session(&mut self) -> String {
+        self.pace().await;
         drop(self.sse.take());
         let created = self.fetch("POST", "/api/sessions", Some("{}")).await;
         let body: Value = serde_json::from_str(created["response"].as_str().unwrap()).unwrap();
@@ -534,6 +610,7 @@ impl Driver {
     /// `switchSession(id)` to a live session: the outgoing stream closes,
     /// the wake POST, the bind's GETs, then the stream opens.
     async fn switch_session(&mut self, to: &str) {
+        self.pace().await;
         drop(self.sse.take());
         let body = json!({ "resume": to }).to_string();
         let woke = self.fetch("POST", "/api/sessions", Some(&body)).await;
@@ -549,6 +626,21 @@ impl Driver {
     /// Let a turn blocked on `{"$wait_file": "$GATE/<name>"}` go on.
     fn open_gate(&self, name: &str) {
         std::fs::write(self.gates.join(name), "").unwrap();
+    }
+
+    /// Read up to the assistant message that holds tool call `id`, then let
+    /// the CLI send the request it holds on the gate named `id`
+    /// ([`ask_tool`]), so the message is on the stream first.
+    async fn tool_call(&mut self, id: &str) {
+        let call = id.to_owned();
+        self.until("the tool call", move |e| {
+            sdk_assistant(e)
+                && e["message"]["message"]["content"]
+                    .as_array()
+                    .is_some_and(|c| c.iter().any(|b| b["id"] == call.as_str()))
+        })
+        .await;
+        self.open_gate(id);
     }
 
     /// A `POST /api/sessions/<id>/<route>` action with a JSON body.
@@ -923,12 +1015,12 @@ fn system(subtype: &str, uuid: &str, extra: Value) -> Value {
     m
 }
 
-/// The tool call's permission round trip: a beat after the assistant
-/// message that holds the call (so it is on the stream first), the
-/// `can_use_tool` request.
+/// The tool call's permission round trip: once the hook has the assistant
+/// message that holds the call (the gate named after the call, which
+/// [`Driver::tool_call`] opens), the `can_use_tool` request.
 fn ask_tool(id: &str, name: &str, input: Value) -> [Value; 2] {
     [
-        json!({"$delay_ms": 150}),
+        json!({"$wait_file": format!("$GATE/{id}")}),
         json!({"$control": {"subtype": "can_use_tool", "tool_name": name, "input": input, "tool_use_id": id}}),
     ]
 }
@@ -986,7 +1078,7 @@ fn scenarios() -> Vec<Scenario> {
             script: json!({"turns": [
                 turn("list", [
                     vec![assistant("t1", tool_use("toolu_ls", "Bash", json!({"command": "ls"})))],
-                    vec![json!({"$delay_ms": 150}), json!({"$control": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "ls"}, "tool_use_id": "toolu_ls",
+                    vec![json!({"$wait_file": "$GATE/toolu_ls"}), json!({"$control": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "ls"}, "tool_use_id": "toolu_ls",
                         "permission_suggestions": [{"type": "addRules", "behavior": "allow", "rules": [{"toolName": "Bash", "ruleContent": "ls:*"}], "destination": "localSettings"}]}})],
                     vec![tool_result("tr-1", "toolu_ls", "a.txt\nb.txt", false), assistant("t2", text("Two files."))],
                 ].concat(), result_msg("Two files.")),
@@ -1005,12 +1097,14 @@ fn scenarios() -> Vec<Scenario> {
                 Box::pin(async move {
                     d.booted().await;
                     d.send("list the files").await;
+                    d.tool_call("toolu_ls").await;
                     d.until("the permission request", needs_input).await;
                     let id = last_request(d, "permission_request");
                     d.resolve_permission(&id, json!({"kind": "allow_once"}))
                         .await;
                     d.turn_end().await;
                     d.send("remove a.txt").await;
+                    d.tool_call("toolu_rm").await;
                     d.until("the permission request", needs_input).await;
                     let id = last_request(d, "permission_request");
                     d.resolve_permission(&id, json!({"kind": "deny"})).await;
@@ -1069,6 +1163,7 @@ fn scenarios() -> Vec<Scenario> {
                 Box::pin(async move {
                     d.booted().await;
                     d.send("ask me which database").await;
+                    d.tool_call("toolu_ask").await;
                     d.until("the question", needs_input).await;
                     let id = last_request(d, "ask_user_question");
                     d.submit_ask_answer(&id, json!([{"label": "Postgres"}]))
@@ -1101,6 +1196,7 @@ fn scenarios() -> Vec<Scenario> {
                     .await;
                     d.until("the mode change", is("mode_changed")).await;
                     d.send("plan the fix").await;
+                    d.tool_call("toolu_plan").await;
                     d.until("the plan", needs_input).await;
                     d.resolve_plan(json!({"kind": "accept"})).await;
                     d.turn_end().await;
@@ -1395,7 +1491,9 @@ fn scenarios() -> Vec<Scenario> {
             name: "acc-the CLI dies mid-turn",
             script: json!({"turns": [turn("crash", vec![
                 assistant("cr1", text("Starting.")),
-                json!({"$delay_ms": 150}),
+                // The exit's error after the reply (the server reads the
+                // reply and the exit on different tasks).
+                json!({"$wait_file": "$GATE/crash"}),
                 json!({"$stderr": "fatal: out of memory"}),
                 json!({"$exit": 1}),
             ], json!(false))]}),
@@ -1405,6 +1503,8 @@ fn scenarios() -> Vec<Scenario> {
                 Box::pin(async move {
                     d.booted().await;
                     d.send("crash now").await;
+                    d.until("the reply", sdk_assistant).await;
+                    d.open_gate("crash");
                     // The exit's `error`, then the turn's end.
                     d.until("the turn's end", idle).await;
                 })
@@ -1472,7 +1572,7 @@ fn scenarios() -> Vec<Scenario> {
                 "turns": [
                     turn("file", [
                         vec![assistant("el1", tool_use("toolu_mcp", "mcp__tracker__create_issue", json!({"title": "Login fails on Safari"})))],
-                        vec![json!({"$delay_ms": 150}), json!({"$control": {"subtype": "elicitation", "mcp_server_name": "tracker",
+                        vec![json!({"$wait_file": "$GATE/toolu_mcp"}), json!({"$control": {"subtype": "elicitation", "mcp_server_name": "tracker",
                             "message": "Which project should the issue go to?", "mode": "form",
                             "requested_schema": {"type": "object", "properties": {"project": {"type": "string", "title": "Project", "enum": ["web", "api"]}}, "required": ["project"]}}})],
                         vec![tool_result("tr-mcp", "toolu_mcp", "Created TRK-12 in web.", false), assistant("el2", text("Filed TRK-12 in web."))],
@@ -1482,7 +1582,9 @@ fn scenarios() -> Vec<Scenario> {
                             "requested_schema": {"type": "object", "properties": {"label": {"type": "string"}}}}, "$id": "el_label"}),
                         json!({"$wait_file": "$GATE/cancel"}),
                         json!({"type": "control_cancel_request", "request_id": "el_label"}),
-                        json!({"$delay_ms": 150}),
+                        // The reply once the withdrawal has put the turn back
+                        // to running (handled apart from the stream).
+                        json!({"$wait_file": "$GATE/withdrawn"}),
                         assistant("el3", text("Left it without a label.")),
                     ], result_msg("Left it without a label.")),
                 ],
@@ -1493,6 +1595,7 @@ fn scenarios() -> Vec<Scenario> {
                 Box::pin(async move {
                     d.booted().await;
                     d.send("file an issue").await;
+                    d.tool_call("toolu_mcp").await;
                     d.until("the elicitation", needs_input).await;
                     let id = last_request(d, "mcp_elicitation_request");
                     d.resolve_elicitation(
@@ -1504,6 +1607,11 @@ fn scenarios() -> Vec<Scenario> {
                     d.send("label it").await;
                     d.until("the elicitation", needs_input).await;
                     d.open_gate("cancel");
+                    d.until("the turn running again", |e| {
+                        e["type"] == "turn_status" && e["status"] == "running"
+                    })
+                    .await;
+                    d.open_gate("withdrawn");
                     d.turn_end().await;
                 })
             },
@@ -1691,12 +1799,14 @@ fn scenarios() -> Vec<Scenario> {
             name: "acc-/clear (conversation_reset), then /model",
             // `/model` answers with a `local_command_output` the server reads
             // the new model from (`model_changed`, source `chat_command`).
-            // The applied effort it then asks the CLI for (`get_settings`)
-            // races the plan usage after the turn (`get_usage`): the effort
-            // comes 300 ms late, and that turn's (the third) plan usage
-            // never comes.
+            // The applied effort it then asks the CLI for (`get_settings`,
+            // the second: the first follows the init) races the turn's end
+            // and the plan usage after it (`get_usage`): the CLI answers it
+            // once the hook has seen the turn's usage (the `effort` gate;
+            // a 300 ms delay lost that race on a slow machine), and that
+            // turn's (the third) plan usage never comes.
             script: json!({"control": {
-                "get_settings": {"$before": [{"$delay_ms": 300}]},
+                "get_settings": {"$sequence": [{"$before": []}, {"$before": [{"$wait_file": "$GATE/effort"}]}]},
                 "get_usage": {"$sequence": [{"$before": []}, {"$before": []}, {"$no_reply": true}, {"$before": []}]},
             }, "turns": [
                 turn("hello", vec![assistant("cl1", text("Hi."))], result_msg("Hi.")),
@@ -1719,6 +1829,8 @@ fn scenarios() -> Vec<Scenario> {
                     d.send_slash("/clear").await;
                     d.turn_end().await;
                     d.send_slash("/model claude-sonnet-4-5").await;
+                    d.until("the turn's usage", |e| usage_after(e, 3)).await;
+                    d.open_gate("effort");
                     d.until("the applied effort", is("effort_applied")).await;
                     // The chat-command notice took a `randomUUID()`.
                     d.uuids += 1;
@@ -1827,7 +1939,8 @@ fn world() -> World {
 }
 
 /// Run one scenario on a fresh world and server; its normalized log.
-async fn record(sc: &Scenario) -> Value {
+/// `expected`: the committed log's steps for it, when checking.
+async fn record(sc: &Scenario, expected: Option<&Value>) -> Value {
     eprintln!("recording {}", sc.name);
     let world = world();
     let gates = world.root.path().join("gates");
@@ -1879,6 +1992,9 @@ async fn record(sc: &Scenario) -> Value {
         deferred: None,
         clock: NOW,
         next_poll: NOW + 30_000,
+        expected: expected
+            .and_then(Value::as_array)
+            .map(|steps| steps.iter().map(|st| st.get("data").is_some()).collect()),
     };
     let url = match (sc.resume, sc.before) {
         (Some(_), _) => {
@@ -1899,6 +2015,7 @@ async fn record(sc: &Scenario) -> Value {
     // The boot's stream (a scenario may move to other sessions).
     let stream = format!("/api/sessions/{}/stream?tail=20&tabId={TAB_ID}", d.id);
     (sc.run)(&mut d).await;
+    d.pace().await;
     assert!(d.deferred.is_none(), "{}: no drained turn ran", sc.name);
     let (boot, steps) = (std::mem::take(&mut d.boot), std::mem::take(&mut d.steps));
     drop(d);
@@ -1940,10 +2057,16 @@ async fn record(sc: &Scenario) -> Value {
     })
 }
 
-async fn record_all() -> Value {
+/// Every scenario's log. `committed`: the log to check against (its steps
+/// pace [`Driver::settle`]); `None` when recording.
+async fn record_all(committed: Option<&Value>) -> Value {
     let mut out = Vec::new();
     for sc in scenarios() {
-        out.push(record(&sc).await);
+        let expected = committed
+            .and_then(|c| c["scenarios"].as_array())
+            .and_then(|all| all.iter().find(|s| s["name"] == sc.name))
+            .map(|s| &s["steps"]);
+        out.push(record(&sc, expected).await);
     }
     json!({ "tabId": TAB_ID, "now": NOW, "scenarios": out })
 }
@@ -1968,10 +2091,15 @@ fn write_text(v: &Value) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_client_acceptance_log_is_what_the_server_sends() {
-    let got = write_text(&record_all().await);
     let path = log_path();
-    if std::env::var("CLIENT_ACCEPTANCE_RECORD").as_deref() == Ok("1") {
-        let again = write_text(&record_all().await);
+    let recording = std::env::var("CLIENT_ACCEPTANCE_RECORD").as_deref() == Ok("1");
+    let want = std::fs::read_to_string(&path).unwrap_or_default();
+    let committed = (!recording)
+        .then(|| serde_json::from_str::<Value>(&want).ok())
+        .flatten();
+    let got = write_text(&record_all(committed.as_ref()).await);
+    if recording {
+        let again = write_text(&record_all(None).await);
         if got != again {
             let tmp = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
             let keep = tmp.join("client_acceptance_sse.run2.json");
@@ -1982,15 +2110,108 @@ async fn the_client_acceptance_log_is_what_the_server_sends() {
         std::fs::write(&path, &got).unwrap();
         return;
     }
-    let want = std::fs::read_to_string(&path).unwrap_or_default();
     if got != want {
         let keep = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join("client_acceptance_sse.fresh.json");
         std::fs::write(&keep, &got).unwrap();
         panic!(
-            "the server's SSE / replies changed from {} (fresh copy in {}): re-record with rust/scripts/client-acceptance-record.sh",
+            "the server's SSE / replies changed from {} (fresh copy in {}): re-record with rust/scripts/client-acceptance-record.sh\n{}",
             path.display(),
-            keep.display()
+            keep.display(),
+            first_difference(&want, &got)
         );
     }
+}
+
+/// Where the fresh log first parts from the committed one, for a failure
+/// message a CI log can show: the scenario, the part (`url`, `boot`,
+/// `stream`, `steps`) and index, the logged and the fresh entries from
+/// there on (a few, so a reordering shows), and the first differing line of
+/// the text with its neighbours.
+fn first_difference(want: &str, got: &str) -> String {
+    const SHOW: usize = 4;
+    const CLIP: usize = 1500;
+    let clip = |v: Option<&Value>| -> String {
+        let s = v.map_or_else(|| "(none)".to_owned(), Value::to_string);
+        if s.len() <= CLIP {
+            return s;
+        }
+        let mut end = CLIP;
+        while !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        format!("{}… ({} bytes)", &s[..end], s.len())
+    };
+    let mut out = String::new();
+    // The text: the first line that differs, with two lines either side.
+    let (wl, gl): (Vec<&str>, Vec<&str>) = (want.lines().collect(), got.lines().collect());
+    if let Some(i) = (0..wl.len().max(gl.len())).find(|&i| wl.get(i) != gl.get(i)) {
+        out.push_str(&format!("first differing line: {}\n", i + 1));
+        for j in i.saturating_sub(2)..(i + 3) {
+            for (tag, lines) in [("want", &wl), ("got ", &gl)] {
+                if let Some(l) = lines.get(j)
+                    && (j == i || tag == "want")
+                {
+                    out.push_str(&format!("  {tag} {:>6}: {l}\n", j + 1));
+                }
+            }
+        }
+    }
+    let (Ok(w), Ok(g)) = (
+        serde_json::from_str::<Value>(want),
+        serde_json::from_str::<Value>(got),
+    ) else {
+        out.push_str("(the committed log is not JSON)\n");
+        return out;
+    };
+    let empty = Vec::new();
+    let ws = w["scenarios"].as_array().unwrap_or(&empty);
+    let gs = g["scenarios"].as_array().unwrap_or(&empty);
+    if ws.len() != gs.len() {
+        out.push_str(&format!(
+            "{} scenarios logged, {} recorded\n",
+            ws.len(),
+            gs.len()
+        ));
+    }
+    for (sw, sg) in ws.iter().zip(gs) {
+        if sw == sg {
+            continue;
+        }
+        out.push_str(&format!("first differing scenario: {}\n", sw["name"]));
+        for part in ["name", "url", "stream", "boot", "steps"] {
+            if sw[part] == sg[part] {
+                continue;
+            }
+            let (Some(a), Some(b)) = (sw[part].as_array(), sg[part].as_array()) else {
+                out.push_str(&format!(
+                    "  {part}\n    want {}\n    got  {}\n",
+                    clip(Some(&sw[part])),
+                    clip(Some(&sg[part]))
+                ));
+                break;
+            };
+            let i = (0..a.len().max(b.len()))
+                .find(|&i| a.get(i) != b.get(i))
+                .unwrap_or(0);
+            out.push_str(&format!(
+                "  {part}[{i}] ({} logged, {} recorded); from there:\n",
+                a.len(),
+                b.len()
+            ));
+            for j in i..i + SHOW {
+                if a.get(j).is_none() && b.get(j).is_none() {
+                    break;
+                }
+                out.push_str(&format!(
+                    "    want[{j}] {}\n    got [{j}] {}\n",
+                    clip(a.get(j)),
+                    clip(b.get(j))
+                ));
+            }
+            break;
+        }
+        break;
+    }
+    out
 }

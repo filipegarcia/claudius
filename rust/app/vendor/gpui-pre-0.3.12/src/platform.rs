@@ -2147,9 +2147,17 @@ impl PlatformInputHandler {
             .ok();
     }
 
+    // Claudius U18a1: the rectangles and points the platform exchanges with
+    // the handler are in its window points, so under `Window::set_zoom_factor`
+    // they are multiplied (or divided) by the zoom here.
     pub fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
         self.cx
-            .update(|window, cx| self.handler.bounds_for_range(range_utf16, window, cx))
+            .update(|window, cx| {
+                let zoom = window.zoom_factor();
+                self.handler
+                    .bounds_for_range(range_utf16, window, cx)
+                    .map(|bounds| crate::window::zoomed_bounds(bounds, zoom))
+            })
             .ok()
             .flatten()
     }
@@ -2157,8 +2165,14 @@ impl PlatformInputHandler {
     pub fn selection_bounds_for_range(&mut self, range_utf16: Range<usize>) -> Vec<Bounds<Pixels>> {
         self.cx
             .update(|window, cx| {
-                self.handler
-                    .selection_bounds_for_range(range_utf16, window, cx)
+                let zoom = window.zoom_factor();
+                let mut bounds = self
+                    .handler
+                    .selection_bounds_for_range(range_utf16, window, cx);
+                for b in &mut bounds {
+                    *b = crate::window::zoomed_bounds(*b, zoom);
+                }
+                bounds
             })
             .unwrap_or_default()
     }
@@ -2210,8 +2224,12 @@ impl PlatformInputHandler {
     pub fn selected_bounds(&mut self, window: &mut Window, cx: &mut App) -> Option<Bounds<Pixels>> {
         let marked_range = self.handler.marked_text_range(window, cx);
         let selection = self.handler.selected_text_range(true, window, cx)?;
+        // Claudius U18a1: in the platform's window points.
+        let zoom = window.zoom_factor();
         Self::compute_ime_candidate_bounds(marked_range, &selection, |range| {
-            self.handler.bounds_for_range(range, window, cx)
+            self.handler
+                .bounds_for_range(range, window, cx)
+                .map(|bounds| crate::window::zoomed_bounds(bounds, zoom))
         })
     }
 
@@ -2226,7 +2244,12 @@ impl PlatformInputHandler {
     #[allow(unused)]
     pub fn character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
         self.cx
-            .update(|window, cx| self.handler.character_index_for_point(point, window, cx))
+            .update(|window, cx| {
+                // Claudius U18a1: from the platform's window points.
+                let zoom = window.zoom_factor();
+                let point = point.map(|v| crate::window::unzoomed(v, zoom));
+                self.handler.character_index_for_point(point, window, cx)
+            })
             .ok()
             .flatten()
     }
@@ -2244,7 +2267,13 @@ impl PlatformInputHandler {
     /// See [`InputHandler::element_bounds`].
     pub fn element_bounds(&mut self) -> Option<Bounds<Pixels>> {
         self.cx
-            .update(|window, cx| self.handler.element_bounds(window, cx))
+            .update(|window, cx| {
+                // Claudius U18a1: in the platform's window points.
+                let zoom = window.zoom_factor();
+                self.handler
+                    .element_bounds(window, cx)
+                    .map(|bounds| crate::window::zoomed_bounds(bounds, zoom))
+            })
             .ok()
             .flatten()
     }

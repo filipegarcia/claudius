@@ -464,7 +464,41 @@
  fn accessibility_role(
      is_multi_line: bool,
      content_type: Option<InputContentType>,
-@@ -629,10 +657,31 @@
+@@ -154,6 +182,8 @@
+     role: RoleOverride,
+     accessibility_id: Option<SharedString>,
+     aria_label: Option<SharedString>,
++    /// Claudius U22h3: see [`Self::aria_controls`].
++    aria_controls: Option<SharedString>,
+ 
+     /// An optional context menu builder to allow a custom context menu on the input.
+     ///
+@@ -266,6 +296,7 @@
+             role: RoleOverride::default(),
+             accessibility_id: None,
+             aria_label: None,
++            aria_controls: None,
+             context_menu_builder: None,
+             paste_handler: None,
+             token_renderer: None,
+@@ -295,6 +326,16 @@
+         self
+     }
+ 
++    /// Claudius U22h3: the field controls the element whose accessibility id
++    /// is `author_id` (`aria-controls`), such as the list a search field
++    /// filters. While the field has the focus, that list's highlighted
++    /// option may claim `aria_active_descendant` (gpui-pre's
++    /// `aria_controls`).
++    pub fn aria_controls(mut self, author_id: impl Into<SharedString>) -> Self {
++        self.aria_controls = Some(author_id.into());
++        self
++    }
++
+     pub fn prefix(mut self, prefix: impl IntoElement) -> Self {
+         self.prefix = Some(prefix.into_any_element());
+         self
+@@ -629,10 +670,31 @@
          state.set_readonly(self.readonly, cx);
          state.set_text_align(text_align, cx);
          let custom = self.context_menu_builder.clone();
@@ -496,3 +530,24 @@
                  } else {
                      let enabled = !capabilities.is_disabled();
                      // A read-only input can still navigate the code, it only
+@@ -762,6 +824,7 @@
+                 .with_label(aria_label)
+                 .with_placeholder(placeholder)
+                 .with_accessibility_id(self.accessibility_id)
++                .with_controls(self.aria_controls)
+                 .with_value_exposed(exposes_accessibility_value(content_type)),
+             cx,
+         );
+--- a/src/native_menu/macos.rs
++++ b/src/native_menu/macos.rs
+@@ -63,6 +63,10 @@
+     // Inherent `Window::window_handle` (GPUI's `AnyWindowHandle`), not the
+     // `raw_window_handle::HasWindowHandle` trait method in scope below.
+     let handle = Window::window_handle(window);
++    // Claudius U18a1: AppKit takes the location in the view's points, which
++    // under the window's zoom are its logical pixels times the zoom.
++    let zoom = window.zoom_factor();
++    let position = position.map(|v| v * zoom);
+ 
+     cx.spawn(async move |cx| {
+         let action = run_menu(view_ptr, &items, asset_source.as_ref(), position);

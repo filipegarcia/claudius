@@ -25,6 +25,8 @@ claudius-client.workspace = true
 claudius-core.workspace = true
 # The chat route's composer (U07).
 claudius-composer.workspace = true
+# Its microphone on macOS (U07c3a) and `navigator.language`.
+claudius-audio-mac.workspace = true
 # The right-click menu's handlers (U18c).
 claudius-context-menu.workspace = true
 # The Community route (U16a).
@@ -91,6 +93,9 @@ claudius-transport.workspace = true
 # The native self-updater (U19f): the Updater entity and Settings'
 # "Self-update" card.
 claudius-updater.workspace = true
+# The native web views (U06c, U18e): the HTML preview panes' wry factory
+# and the in-app browser window.
+claudius-webview.workspace = true
 futures = "0.3"
 gpui-kit.workspace = true
 # The native `localStorage` keeps keys in insertion order, as the browser.

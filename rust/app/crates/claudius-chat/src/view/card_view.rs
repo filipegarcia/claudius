@@ -46,6 +46,7 @@ use gpui_kit::{
 
 use super::block_flow::{self, Flow};
 use super::frames::{Frames, animated};
+use super::html_frame;
 use super::pre_wrap::PreWrapText;
 use super::{Colors, TranscriptView, a, h, icon, kb, key_scroll, step, text_px, tip};
 use crate::cards::{
@@ -1682,22 +1683,25 @@ impl TranscriptView {
                             .a11y(),
                     )
                 }
-                // An `<iframe>` of the page: the embedded web view (U12).
-                // The `<iframe>`'s stand-in, its text the frame's `title`
-                // (FilePreview.tsx:90-98, U22f4).
+                // The `<iframe>` (FilePreview.tsx:90-98): the page in the
+                // sandboxed web view pane (U06c), made while the frame is
+                // in view; under it the frame's `title` (U22f4), which
+                // shows while the page is hidden.
                 PreviewType::Html => {
                     let text = format!("Preview of {}", p.file_name);
-                    div().p(px(8.)).child(
-                        self.text_a11y(
-                            &format!("{}/html", p.key),
-                            &text,
-                            TextShape::Text,
-                            text_px(div(), 11., 16.)
-                                .italic()
-                                .text_color(h(c.muted))
-                                .child(text.clone()),
-                        ),
-                    )
+                    let label = self.text_a11y(
+                        &format!("{}/html", p.key),
+                        &text,
+                        TextShape::Text,
+                        text_px(div(), 11., 16.)
+                            .italic()
+                            .text_color(html_frame::placeholder_color())
+                            .child(text.clone()),
+                    );
+                    let spec = self.html_pane_spec(&p.workspace_id, &p.rel_path, &p.file_name);
+                    div()
+                        .p(px(8.))
+                        .child(html_frame::html_frame(&p.key, spec, label, h(c.border)))
                 }
             };
             inner.border_t_1().border_color(h(c.border))

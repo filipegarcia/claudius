@@ -24,6 +24,9 @@
 //   `parseInitSystemMessage(..).pluginErrors` (`pluginErrors`),
 //   `pluginSubdirFromSource` (`subdirs`), `mergePluginMeta` (`meta`),
 //   `parseUserConfig` (`userConfig`), `setPluginOption` (`setOption`),
+//   `hooksHaveCommand` (`hooks`, a boolean), `offerableOptions` over a
+//   `GET /api/plugins` row and saved values (`offerable`, the names;
+//   replayed by app/crates/claudius-plugins/tests/rules.rs),
 //   `lintMarketplaceName` (`lint`), `redactSource` (`redact`),
 //   `readExtraMarketplaces` (`extra`), `readPolicyMarketplaces` (`policy`),
 //   `validateAddSource` (`validate`), marketplace-settings'
@@ -706,6 +709,106 @@ const REMOVE_POLICIES = [
   { raw: { 0: "a" }, index: 0 },
 ];
 
+// CC 2.1.336 (U13i): `hooksHaveCommand`, the walk `enrichInstalled` runs over
+// a plugin's hooks (inline or a hooks file) for `hasCommandHooks`.
+const LEAF = { type: "command", command: "x" };
+const nest = (n, leaf) => (n === 0 ? leaf : { a: nest(n - 1, leaf) });
+const wrap = (n, leaf) => (n === 0 ? leaf : [wrap(n - 1, leaf)]);
+const HOOKS = [
+  "null",
+  "5",
+  '"command"',
+  "true",
+  "[]",
+  "{}",
+  '{"type":"command"}',
+  '{"type":"command","command":5}',
+  '{"type":"command","command":null}',
+  '{"type":"command","command":["x"]}',
+  '{"type":"command","command":{"a":"x"}}',
+  '{"type":"command","command":""}',
+  J(LEAF),
+  '{"command":"x"}',
+  '{"type":"Command","command":"x"}',
+  '{"type":" command","command":"x"}',
+  '{"type":["command"],"command":"x"}',
+  '{"type":"prompt","command":"x","type":"command"}',
+  '{"type":"command","command":"x","type":"prompt"}',
+  '{"type":"command","command":5,"command":"x"}',
+  '{"__proto__":{"type":"command","command":"x"}}',
+  '{"constructor":{"type":"command","command":"x"}}',
+  { hooks: { Stop: [{ hooks: [LEAF] }] } },
+  { hooks: { Stop: [{ hooks: [{ type: "prompt", prompt: "x" }] }] } },
+  { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "prompt", prompt: "p" }, { type: "command", command: "./c.sh" }] }] } },
+  { hooks: { Stop: [{ hooks: [{ type: "http", url: "https://x" }, { type: "agent", prompt: "y" }] }] } },
+  { PostToolUse: [{ hooks: [LEAF] }] },
+  ["./hooks/a.json", { Stop: [{ hooks: [LEAF] }] }],
+  ["./hooks/a.json", "./hooks/b.json"],
+  { type: "prompt", hooks: [LEAF] },
+  { 2: LEAF, b: 1, 1: null },
+  { type: "command", command: "x", extra: [] },
+  nest(5, LEAF),
+  nest(6, LEAF),
+  nest(7, LEAF),
+  wrap(6, LEAF),
+  wrap(7, LEAF),
+  nest(3, wrap(3, LEAF)),
+  nest(3, wrap(4, LEAF)),
+  [nest(7, LEAF), LEAF],
+  [nest(8, LEAF)],
+  { a: nest(7, LEAF), b: { c: LEAF } },
+  `{"type":"command","command":"${EMOJI} ${CJK}"}`,
+];
+
+// CC 2.1.336 (U13i): `offerableOptions(installed.userConfig,
+// installed.hasCommandHooks, values)`, the Plugins page's filter, over rows as
+// `GET /api/plugins` sends them (`userConfig` is parseUserConfig's output,
+// through JSON) and a scope's saved option values.
+const OFFER_MANIFEST =
+  '{"userConfig":{"region":{"type":"string","options":["us"],"default":"us","title":"Region"},' +
+  '"tier":{"type":"string","options":["free","pro"],"default":"free"},"token":{"type":"string"},' +
+  '"one":{"options":["x"]},"other":{"options":["x"],"default":"y"},"num":{"options":["1"],"default":1},' +
+  '"flag":{"type":"boolean","default":true},"list":{"type":"array","default":["us"]},' +
+  '"secret":{"options":["s"],"default":"s","sensitive":true},"empty":{"options":[""],"default":""},' +
+  '"constructor":{"options":["c"],"default":"c"},"__proto__":{"options":["p"],"default":"p"},' +
+  '"none":{"options":[],"default":""}}}';
+const OFFER_UC = J(pconfig.parseUserConfig(JSON.parse(OFFER_MANIFEST)));
+const offerRow = (extra) => `{"name":"demo","source":"demo@m","userConfig":${OFFER_UC}${extra}}`;
+const OFFER_ROWS = [
+  offerRow(""),
+  offerRow(',"hasCommandHooks":true'),
+  offerRow(',"hasCommandHooks":false'),
+  offerRow(',"hasCommandHooks":"true"'),
+  offerRow(',"hasCommandHooks":1'),
+  offerRow(',"hasCommandHooks":null'),
+];
+const OFFER_VALUES = [
+  null,
+  "{}",
+  '{"region":"us"}',
+  '{"region":"eu"}',
+  '{"region":null}',
+  '{"region":5}',
+  '{"region":["us"]}',
+  '{"region":true}',
+  '{"region":""}',
+  '{"region":"eu","region":"us"}',
+  '{"one":"x","other":"y","num":1,"empty":"","secret":"s","constructor":"c"}',
+  '{"other":"x","num":"1","empty":"x","secret":"t","constructor":"d"}',
+  '{"__proto__":"p"}',
+  '{"__proto__":"q"}',
+  '{"toString":"x","hasOwnProperty":"y"}',
+];
+const OFFERABLE = [
+  ...OFFER_ROWS.flatMap((row) =>
+    OFFER_VALUES.map((values) => (values === null ? `{"row":${row}}` : `{"row":${row},"values":${values}}`)),
+  ),
+  // Rows without options, or with junk where the list should be.
+  '{"row":{"name":"bare"}}',
+  '{"row":{"name":"bare","userConfig":[],"hasCommandHooks":true},"values":{}}',
+  '{"row":{"name":"bare","userConfig":null},"values":{"region":"eu"}}',
+];
+
 const FORCES = [null, "", "1", "true", "TRUE", "True", "0", "false", "yes", " 1", "1 ", "01", "on", "1.0"];
 const BLOCKED = [
   ["/a/.claude/settings.json", "Unexpected end of JSON input"],
@@ -719,6 +822,10 @@ const moduleCases = {
   meta: cases(META, (v) => S(pmeta.mergePluginMeta(v.entry, v.manifest))),
   userConfig: cases(USER_CONFIGS, (v) => S(pconfig.parseUserConfig(v))),
   setOption: cases(SET_OPTIONS, (v) => S(pconfig.setPluginOption(v.configs, v.pluginId, v.name, v.value))),
+  hooks: cases(HOOKS, (v) => pconfig.hooksHaveCommand(v)),
+  offerable: cases(OFFERABLE, (v) =>
+    S(pconfig.offerableOptions(v.row.userConfig, v.row.hasCommandHooks, v.values).map((o) => o.name)),
+  ),
   lint: cases(LINTS, (v) => S(lintMarketplaceName(v.name, v.source)?.message)),
   redact: cases(
     [
@@ -937,6 +1044,9 @@ moduleCases.available = available;
 
 // ------------------------------ enrichInstalled ------------------------------
 
+const HUC = { region: { type: "string", options: ["us"], default: "us" } };
+const HCMD = { hooks: { Stop: [{ hooks: [{ type: "command", command: "x" }] }] } };
+const HPROMPT = { hooks: { Stop: [{ hooks: [{ type: "prompt", prompt: "x" }] }] } };
 const ENRICH_OPS = [
   pj("e/p1/.claude-plugin/plugin.json", {
     description: "P1 desc",
@@ -954,6 +1064,66 @@ const ENRICH_OPS = [
   LN("e/p7", "$ROOT/e/target"),
   W("e/p8/.claude-plugin/plugin.json", "5"),
   W("e/p8/plugin.json", '"str"'),
+  // CC 2.1.336 (U13i): `hasCommandHooks`, read only for a plugin with
+  // options, from inline hooks, the hook files the manifest names and
+  // `hooks/hooks.json`, each kept inside the plugin.
+  pj("e/h-bom/.claude-plugin/plugin.json", { userConfig: HUC }),
+  W("e/h-bom/hooks/hooks.json", `${BOM}${J(HCMD)}`),
+  pj("e/h-bom2/.claude-plugin/plugin.json", { userConfig: HUC }),
+  W("e/h-bom2/hooks/hooks.json", `${BOM}${BOM}${J(HCMD)}`),
+  pj("e/h-named/.claude-plugin/plugin.json", { userConfig: HUC, hooks: "./config/my-hooks.json" }),
+  pj("e/h-named/config/my-hooks.json", HCMD),
+  pj("e/h-inline/.claude-plugin/plugin.json", { userConfig: HUC, hooks: { PostToolUse: [{ hooks: [{ type: "command", command: "y" }] }] } }),
+  pj("e/h-inline-prompt/.claude-plugin/plugin.json", { userConfig: HUC, hooks: { Stop: [{ hooks: [{ type: "prompt", prompt: "p" }] }] } }),
+  pj("e/h-inline-prompt/hooks/hooks.json", HCMD),
+  pj("e/h-mixed/.claude-plugin/plugin.json", { userConfig: HUC, hooks: ["./nope.json", { Stop: [{ hooks: [{ type: "command", command: "x" }] }] }] }),
+  pj("e/h-list/.claude-plugin/plugin.json", { userConfig: HUC, hooks: ["./a.json", 5, null, "", "./b.json"] }),
+  pj("e/h-list/a.json", HPROMPT),
+  pj("e/h-list/b.json", HCMD),
+  pj("e/h-prompt/.claude-plugin/plugin.json", { userConfig: HUC }),
+  pj("e/h-prompt/hooks/hooks.json", HPROMPT),
+  pj("e/h-bad/.claude-plugin/plugin.json", { userConfig: HUC, hooks: "cfg.json" }),
+  W("e/h-bad/hooks/hooks.json", "{"),
+  pj("e/h-bad/cfg.json", HCMD),
+  pj("e/h-out/x.json", HCMD),
+  pj("e/h-up/.claude-plugin/plugin.json", { userConfig: HUC, hooks: "../h-out/x.json" }),
+  pj("e/h-abs/.claude-plugin/plugin.json", { userConfig: HUC, hooks: "$ROOT/e/h-out/x.json" }),
+  pj("e/h-absin/.claude-plugin/plugin.json", { userConfig: HUC, hooks: "$ROOT/e/h-absin/k.json" }),
+  pj("e/h-absin/k.json", HCMD),
+  pj("e/h-pre/.claude-plugin/plugin.json", { userConfig: HUC, hooks: "../h-pre2/x.json" }),
+  pj("e/h-pre2/x.json", HCMD),
+  pj("e/h-inout/.claude-plugin/plugin.json", { userConfig: HUC, hooks: "./x/../../h-inout/k.json" }),
+  pj("e/h-inout/k.json", HCMD),
+  pj("e/h-dot/.claude-plugin/plugin.json", { userConfig: HUC, hooks: "./" }),
+  pj("e/h-empty/.claude-plugin/plugin.json", { userConfig: HUC, hooks: "" }),
+  pj("e/h-empty/hooks/hooks.json", HCMD),
+  pj("e/h-num/.claude-plugin/plugin.json", { userConfig: HUC, hooks: 5 }),
+  pj("e/h-dir/.claude-plugin/plugin.json", { userConfig: HUC, hooks: "cfg" }),
+  MK("e/h-dir/hooks/hooks.json"),
+  MK("e/h-dir/cfg"),
+  pj("e/h-link/.claude-plugin/plugin.json", { userConfig: HUC }),
+  LN("e/h-link/hooks/hooks.json", "$ROOT/e/h-out/x.json"),
+  LN("e/h-linkdir", "$ROOT/e/h-bom"),
+  pj("e/h-nouc/.claude-plugin/plugin.json", { description: "no options" }),
+  pj("e/h-nouc/hooks/hooks.json", HCMD),
+  pj("e/h-emptyuc/.claude-plugin/plugin.json", { userConfig: {} }),
+  pj("e/h-emptyuc/hooks/hooks.json", HCMD),
+  pj("e/h-junkuc/.claude-plugin/plugin.json", { userConfig: { a: 5, b: null } }),
+  pj("e/h-junkuc/hooks/hooks.json", HCMD),
+  pj("e/h-cmdnum/.claude-plugin/plugin.json", { userConfig: HUC }),
+  pj("e/h-cmdnum/hooks/hooks.json", { hooks: { Stop: [{ hooks: [{ type: "command", command: 5 }] }] } }),
+  pj("e/h-cmdempty/.claude-plugin/plugin.json", { userConfig: HUC }),
+  pj("e/h-cmdempty/hooks/hooks.json", { hooks: { Stop: [{ hooks: [{ type: "command", command: "" }] }] } }),
+  pj("e/h-deep6/.claude-plugin/plugin.json", { userConfig: HUC }),
+  pj("e/h-deep6/hooks/hooks.json", { a: { b: { c: { d: { e: { f: { type: "command", command: "x" } } } } } } }),
+  pj("e/h-deep7/.claude-plugin/plugin.json", { userConfig: HUC }),
+  pj("e/h-deep7/hooks/hooks.json", { a: { b: { c: { d: { e: { f: { g: { type: "command", command: "x" } } } } } } } }),
+  pj("e/h-utf8/.claude-plugin/plugin.json", { userConfig: HUC }),
+  WB("e/h-utf8/hooks/hooks.json", [...Buffer.from('{"type":"command","command":"'), 0xff, 0xc3, ...Buffer.from('"}')]),
+  W("e/h-plain/.claude-plugin/plugin.json", "{"),
+  pj("e/h-plain/plugin.json", { userConfig: HUC, hooks: { Stop: [{ hooks: [{ type: "command", command: "x" }] }] } }),
+  pj("e/h-dup/.claude-plugin/plugin.json", { userConfig: HUC }),
+  W("e/h-dup/hooks/hooks.json", '{"type":"command","command":"x","type":"prompt"}'),
 ];
 const ENRICH = [
   [],
@@ -983,6 +1153,40 @@ const ENRICH = [
   ],
   [{ version: "1", path: "$ROOT/e/p1", name: "order", source: "s" }],
   [{ name: `${EMOJI}`, description: CJK }],
+  ...[
+    "h-bom",
+    "h-bom2",
+    "h-named",
+    "h-inline",
+    "h-inline-prompt",
+    "h-mixed",
+    "h-list",
+    "h-prompt",
+    "h-bad",
+    "h-up",
+    "h-abs",
+    "h-absin",
+    "h-pre",
+    "h-inout",
+    "h-dot",
+    "h-empty",
+    "h-num",
+    "h-dir",
+    "h-link",
+    "h-linkdir",
+    "h-nouc",
+    "h-emptyuc",
+    "h-junkuc",
+    "h-cmdnum",
+    "h-cmdempty",
+    "h-deep6",
+    "h-deep7",
+    "h-utf8",
+    "h-plain",
+    "h-dup",
+  ].map((name) => [{ name, path: `$ROOT/e/${name}`, source: `${name}@m` }]),
+  [{ name: "h-bom", path: "$ROOT/e/h-bom/" }, { name: "h-out", path: "$ROOT/e/h-out" }, { name: "p1", path: "$ROOT/e/p1" }],
+  [{ name: "h-rel", path: "e/h-bom" }],
 ];
 const enrichBase = join(ROOT, "enrich");
 mkdirSync(enrichBase);
@@ -1632,6 +1836,10 @@ const AVAILABLE_STEPS = [
 const PLUGIN_DIRS = SETUP(
   pj("ws/plugins/p1/.claude-plugin/plugin.json", { description: "P1 from manifest", displayName: "P1", userConfig: { level: { type: "number", default: 2 } } }),
   pj("ws/plugins/p2/plugin.json", { displayName: "P2" }),
+  // CC 2.1.336 (U13i): options and a command hook, so `installed` carries
+  // `hasCommandHooks` (p1 has options and no hooks: no key).
+  pj("ws/plugins/p3/.claude-plugin/plugin.json", { userConfig: { region: { type: "string", options: ["us"], default: "us" } } }),
+  pj("ws/plugins/p3/hooks/hooks.json", { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "./guard.sh" }] }] } }),
 );
 const INIT_ERRORS = [
   { plugin: "broken@m", type: "manifest-validation-error", message: "bad manifest" },
@@ -1646,6 +1854,7 @@ const INIT_ERRORS = [
 const INSTALLED = [
   { name: "p1", path: "$ROOT/ws/plugins/p1", source: "p1@m", version: "1.0.0" },
   { name: "p2", path: "$ROOT/ws/plugins/p2", description: "from the CLI" },
+  { name: "p3", path: "$ROOT/ws/plugins/p3", source: "p3@m" },
   { name: "who", source: "$SESSION_ID" },
   { name: "" },
   "junk",

@@ -86,6 +86,16 @@ struct HostCaps(Host);
 
 impl Global for HostCaps {}
 
+/// What the app routes a clicked link's URL with (U18e): see
+/// [`set_click_opener`].
+pub type ClickRouter = Rc<dyn Fn(&str, &mut App)>;
+
+/// Where a click on a link goes, when the app routes it.
+#[derive(Default)]
+struct ClickOpener(Option<ClickRouter>);
+
+impl Global for ClickOpener {}
+
 /// Registers the handlers of the actions above, binds Shift-F10
 /// ([`crate::keys::bind`]) and makes [`field_menu`] every text field's
 /// menu. Call once at startup.
@@ -115,12 +125,30 @@ pub fn last_shown(cx: &App) -> Option<Shown> {
     cx.try_global::<LastShown>().and_then(|l| l.0.clone())
 }
 
-/// The opener a left click on a link uses, so "Open Link" opens exactly
-/// what the click would: the OS's URL handler, no shell, and only for an
+/// "Open Link in Browser"'s opener, and a click's without
+/// [`set_click_opener`]: the OS's URL handler, no shell, and only for an
 /// `http`, `https` or `mailto` link ([`crate::links::open_external`],
 /// U18c4); any other scheme is refused.
 pub fn open_link(url: &str, cx: &mut App) {
     crate::links::open_external(url, cx);
+}
+
+/// Routes a click on a link through `router` (or, with `None`, through
+/// [`open_link`] again). The app installs its link-target routing (U18e:
+/// `link_target::open`, the TS's `setWindowOpenHandler`, which honours
+/// Settings → Link target and opens the in-app browser), so a click goes
+/// where the preference says while "Open Link in Browser" keeps going to
+/// the OS, as `context-menu.ts`'s `openExternal`.
+pub fn set_click_opener(router: Option<ClickRouter>, cx: &mut App) {
+    cx.set_global(ClickOpener(router));
+}
+
+/// What a click on a link does: the installed router's, else [`open_link`].
+pub fn click_link(url: &str, cx: &mut App) {
+    match cx.try_global::<ClickOpener>().and_then(|o| o.0.clone()) {
+        Some(router) => router(url, cx),
+        None => open_link(url, cx),
+    }
 }
 
 /// The action an item dispatches.
@@ -194,13 +222,13 @@ pub fn on_link_click(url: &SharedString, event: &ClickEvent, window: &mut Window
         }
         ClickEvent::Mouse(click) => {
             if matches!(click.up.button, MouseButton::Left | MouseButton::Middle) {
-                open_link(url, cx);
+                click_link(url, cx);
             }
         }
-        ClickEvent::Keyboard(_) => open_link(url, cx),
+        ClickEvent::Keyboard(_) => click_link(url, cx),
         ClickEvent::Touch(touch) => {
             if !touch.long_press {
-                open_link(url, cx);
+                click_link(url, cx);
             }
         }
     }

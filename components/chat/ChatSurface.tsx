@@ -391,7 +391,13 @@ export default function ChatSurface({
   // Bumped after a manual compaction so the watcher re-polls promptly instead
   // of re-showing a stale, still-high percentage until the next idle poll.
   const [ctxRefreshSignal, setCtxRefreshSignal] = useState(0);
-  const ctxSummary = useContextWatcher(session.sessionId, session.pending, ctxRefreshSignal);
+  // U23b — no poll on a resting tab: `/context` resumes the session
+  // server-side (`getOrResumeSession`), spawning the CLI the rest avoids.
+  const ctxSummary = useContextWatcher(
+    session.resting ? null : session.sessionId,
+    session.pending,
+    ctxRefreshSignal,
+  );
   // CC 2.1.287 — the SDK's rich command list (carries the `builtin` flag), used
   // to let a user/project/plugin command shadow a same-named built-in dialog.
   const sdkCommands = useSdkCommands(session.sessionId);
@@ -1352,11 +1358,13 @@ export default function ChatSurface({
   const takeOverAction = session.takeOver;
   useEffect(() => {
     const c = claimRef.current;
-    if (!c || session.sessionId !== c.id || !session.readOnly) return;
+    // Only another tab's hold: a session another Claudius process owns
+    // (U23a) is taken over by the user, never automatically.
+    if (!c || session.sessionId !== c.id || !session.readOnly || session.ownedElsewhere) return;
     claimRef.current = null;
     if (Date.now() > c.until) return;
     void takeOverAction();
-  }, [session.sessionId, session.readOnly, takeOverAction]);
+  }, [session.sessionId, session.readOnly, session.ownedElsewhere, takeOverAction]);
 
   // A detached window was opened (or reloaded) on purpose to work in this
   // session — claim it.
@@ -3750,6 +3758,7 @@ export default function ChatSurface({
           />
           {session.readOnly && (
             <TabClaimBanner
+              owner={session.ownedElsewhere}
               onTakeOver={() => void session.takeOver()}
               onOpenNew={() => void session.createNewSession()}
             />

@@ -663,7 +663,7 @@ impl ChatState {
     /// `loadOlder`'s body, the page continuing with `then`: `false` when it
     /// returns without a fetch.
     pub(crate) fn start_older(&mut self, then: Then, cx: &mut Cx<'_>) -> bool {
-        let Some(id) = self.session_id.clone().filter(|s| !s.is_empty()) else {
+        let Some(id) = self.bound_id() else {
             return false;
         };
         if !truthy(self.has_more_above.as_ref()) || self.loading_older {

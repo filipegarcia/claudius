@@ -29,11 +29,20 @@
 //! - The builder has no actions. `Window::on_a11y_action` takes any node id,
 //!   and GPUI clears its listeners every frame, so each link's `Click` and
 //!   `ShowContextMenu` handlers are registered in [`BlockA11y::paint`].
+//!
+//! When the child is a gpui-kit `TextView` (U22a / U22f3), [`BlockA11y`]
+//! reads its layout through the vendored gpui-base's `collect_text_geometry`
+//! around the child's prepaint, and [`Plan::realize_laid_out`] uses it: each
+//! top-level node and its subtree take their own block's bounds (not the
+//! whole view's), and each node whose text the view draws gets AccessKit
+//! `TextRun` children, one per laid-out row, so a screen reader moves through
+//! it by word and character (and the node's bounds are its text's).
 
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::accesskit::{self, Action, NodeId, Rect, Role, Toggled};
+use gpui_kit::base::text::{BlockGeometry, TextGeometry, collect_text_geometry};
 use gpui_kit::{
     A11ySubtreeBuilder, AnyElement, App, Bounds, Element, ElementId, GlobalElementId,
     InspectorElementId, IntoElement, LayoutId, Pixels, SharedString, Window,
@@ -410,6 +419,109 @@ impl Plan {
         }
     }
 
+    /// [`Self::realize`] over a `TextView`'s layout (U22a / U22f3): the
+    /// block's top-level nodes are matched with the view's top-level blocks
+    /// that draw something, in order, and when there are as many of each:
+    ///
+    /// - each node whose text the view draws (a text run, a link, a heading,
+    ///   a cell) is found in its block's laid-out text, after the nodes
+    ///   before it, and gets the `TextRun` children of that text, one per
+    ///   row ([`BlockGeometry::text_runs`]; `run_id(node, run)` names them),
+    ///   which come after the node's own children;
+    /// - a node's bounds are those of the runs under it, or its block's.
+    ///
+    /// The runs follow the nodes in the result. Without a match (another
+    /// count of blocks) it is [`Self::realize`]'s.
+    pub fn realize_laid_out(
+        &self,
+        ids: &[NodeId],
+        drawn: &[NodeId],
+        bounds: Option<Rect>,
+        layout: &TextGeometry,
+        run_id: &mut dyn FnMut(usize, usize) -> NodeId,
+    ) -> Vec<(NodeId, accesskit::Node)> {
+        let mut out = self.realize(ids, drawn, bounds);
+        let blocks: Vec<&BlockGeometry> = layout.blocks().iter().filter(|b| b.renders()).collect();
+        if blocks.len() != self.top.len() {
+            return out;
+        }
+        let scale = layout.scale_factor();
+        let mut runs = Vec::new();
+        for (slot, block) in self.top.iter().zip(blocks) {
+            let Child::Node(top) = *slot else { continue };
+            let block_bounds = block.bounds().map(|b| rect(b, scale)).or(bounds);
+            let subtree = self.subtree(top);
+            let text = block.text();
+            let mut cursor = 0;
+            // Each node's runs' bounds, from the text nodes up.
+            let mut own: Vec<Option<Rect>> = vec![None; self.nodes.len()];
+            for &i in &subtree {
+                let Some(node_text) = self.drawn_text(i) else {
+                    continue;
+                };
+                let Some(at) = text[cursor..].find(node_text).map(|at| cursor + at) else {
+                    continue;
+                };
+                let range = at..at + node_text.len();
+                let Some(node_runs) = block.text_runs(range.clone(), scale, |r| run_id(i, r))
+                else {
+                    continue;
+                };
+                cursor = range.end;
+                own[i] = node_runs
+                    .iter()
+                    .filter_map(|(_, n)| n.bounds())
+                    .reduce(|a, b| a.union(b));
+                let node = &mut out[i].1;
+                let mut children = node.children().to_vec();
+                children.extend(node_runs.iter().map(|(id, _)| *id));
+                node.set_children(children);
+                runs.extend(node_runs);
+            }
+            // Children come after their parent in `subtree`: walk it backwards
+            // so each node sees its children's bounds.
+            for &i in subtree.iter().rev() {
+                let below = self.children(i).into_iter().filter_map(|c| own[c]);
+                own[i] = own[i].into_iter().chain(below).reduce(|a, b| a.union(b));
+                if let Some(b) = own[i].or(block_bounds) {
+                    out[i].1.set_bounds(b);
+                }
+            }
+        }
+        out.extend(runs);
+        out
+    }
+
+    /// Node `top` and the nodes under it in reading order, a parent before
+    /// its children.
+    fn subtree(&self, top: usize) -> Vec<usize> {
+        fn collect(plan: &Plan, i: usize, out: &mut Vec<usize>) {
+            out.push(i);
+            for c in plan.children(i) {
+                collect(plan, c, out);
+            }
+        }
+        let mut out = Vec::new();
+        collect(self, top, &mut out);
+        out
+    }
+
+    /// The text node `i` stands for when the view draws it as text: a text
+    /// run's value, a link's, a heading's or a cell's name. `None` for the
+    /// others, and for a node with children (they hold its text).
+    fn drawn_text(&self, i: usize) -> Option<&str> {
+        if !self.children[i].is_empty() {
+            return None;
+        }
+        let n = &self.nodes[i];
+        let text = match n.role() {
+            Role::Label | Role::Paragraph => n.value(),
+            Role::Link | Role::Heading | Role::Cell | Role::ColumnHeader => n.label(),
+            _ => None,
+        }?;
+        (!text.is_empty()).then_some(text)
+    }
+
     /// Each link's node id and URL.
     pub fn clicks(&self, ids: &[NodeId]) -> Vec<(NodeId, SharedString)> {
         self.links
@@ -602,6 +714,16 @@ pub struct Level {
     pub after: Vec<A11yNode>,
 }
 
+/// `bounds` in AccessKit's physical pixels.
+fn rect(bounds: Bounds<Pixels>, scale: f32) -> Rect {
+    Rect {
+        x0: f64::from(f32::from(bounds.origin.x) * scale),
+        y0: f64::from(f32::from(bounds.origin.y) * scale),
+        x1: f64::from(f32::from(bounds.origin.x + bounds.size.width) * scale),
+        y1: f64::from(f32::from(bounds.origin.y + bounds.size.height) * scale),
+    }
+}
+
 /// Callback invoked when an assistive technology activates a synthetic link.
 pub type LinkHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
 
@@ -615,6 +737,9 @@ pub struct BlockA11y {
     clicks: Vec<(NodeId, SharedString)>,
     on_click: Option<LinkHandler>,
     on_menu: Option<LinkHandler>,
+    /// The child `TextView`'s layout this frame (U22a / U22f3), from the
+    /// prepaint to the push.
+    layout: Option<TextGeometry>,
 }
 
 /// `child` under the id `a11y-<key>`; `plan` is `None` while no assistive
@@ -633,6 +758,7 @@ impl BlockA11y {
             clicks: Vec::new(),
             on_click: None,
             on_menu: None,
+            layout: None,
         }
     }
 
@@ -695,7 +821,14 @@ impl Element for BlockA11y {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.child.prepaint(window, cx);
+        // U22a / U22f3: GPUI asks for the synthetic children only in a frame
+        // with an assistive technology connected; read the view's layout then.
+        if self.plan.is_some() && window.is_a11y_active() {
+            let (_, mut layouts) = collect_text_geometry(|| self.child.prepaint(window, cx));
+            self.layout = (layouts.len() == 1).then(|| layouts.remove(0));
+        } else {
+            self.child.prepaint(window, cx);
+        }
     }
 
     fn paint(
@@ -739,7 +872,13 @@ impl Element for BlockA11y {
             .collect();
         let block = builder.parent_node();
         let (bounds, drawn) = (block.bounds(), block.children().to_vec());
-        for (id, node) in plan.realize(&ids, &drawn, bounds) {
+        let nodes = match self.layout.take() {
+            Some(layout) => plan.realize_laid_out(&ids, &drawn, bounds, &layout, &mut |i, r| {
+                builder.synthetic_node_id(("text-run", i, r))
+            }),
+            None => plan.realize(&ids, &drawn, bounds),
+        };
+        for (id, node) in nodes {
             builder.push_child(id, node);
         }
         builder

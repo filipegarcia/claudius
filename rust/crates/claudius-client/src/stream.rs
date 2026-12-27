@@ -63,7 +63,7 @@ impl ChatState {
         };
         s.ready_state = ReadyState::Open;
         let (bound, rebuild) = (s.bound_id.clone(), s.rebuild_on_open);
-        if self.session_id.as_deref() != Some(bound.as_str()) {
+        if self.session_ref().as_deref() != Some(bound.as_str()) {
             return cx.out;
         }
         self.reconnect_attempts = 0;
@@ -88,7 +88,7 @@ impl ChatState {
         let Some(s) = self.streams.get(&id) else {
             return Vec::new();
         };
-        if self.session_id.as_deref() != Some(s.bound_id.as_str()) {
+        if self.session_ref().as_deref() != Some(s.bound_id.as_str()) {
             return Vec::new();
         }
         self.on_message(data, env)
@@ -107,7 +107,7 @@ impl ChatState {
         };
         s.ready_state = ready_state;
         let bound = s.bound_id.clone();
-        if self.session_id.as_deref() != Some(bound.as_str()) {
+        if self.session_ref().as_deref() != Some(bound.as_str()) {
             return cx.out;
         }
         if self.stream_down_since.is_none() {
@@ -136,7 +136,7 @@ impl ChatState {
         if hidden || self.unmounted {
             return cx.out;
         }
-        if let Some(live) = self.session_id.clone().filter(|id| !id.is_empty()) {
+        if let Some(live) = self.session_ref().filter(|id| !id.is_empty()) {
             let dead = self
                 .event_source
                 .and_then(|es| self.streams.get(&es))
@@ -222,7 +222,7 @@ impl ChatState {
     pub(crate) fn stream_recovery_fired(&mut self, cx: &mut Cx<'_>) {
         self.reconnect_timer = None;
         let id = self.reconnect_session.clone();
-        if self.session_id.as_deref() != Some(id.as_str()) {
+        if self.session_ref().as_deref() != Some(id.as_str()) {
             return;
         }
         self.bind(&id, true, cx);

@@ -12,6 +12,9 @@
 //!   `/<id>` prefix (`""` for the chat, `"/git"`).
 //! - `claudius.sidebar.hidden` (`useSidebarHidden.ts`): `1` while Toggle
 //!   Sidebar has the left navigation rail hidden; shown removes it.
+//! - `claudius.zoomLevel` (native, U18a1): the View menu's zoom level
+//!   ([`crate::zoom`]), which Electron keeps in the profile's Preferences
+//!   rather than in `localStorage`; absent at the default, 0.
 //!
 //! Like `localStorage`, a failed read or write is swallowed: a missing or
 //! unreadable file is an empty store, and a write that fails leaves the
@@ -35,6 +38,7 @@ pub const SPLIT_RATIO_KEY: &str = crate::split_view::SPLIT_RATIO_KEY;
 pub const ACTIVITY_PANEL_COLLAPSED_KEY: &str = claudius_panels::rail::ACTIVITY_PANEL_COLLAPSED_KEY;
 pub const WHATS_NEW_LAST_SEEN_KEY: &str = claudius_release_notes::LAST_SEEN_KEY;
 pub const WHATS_NEW_PREVIOUS_SEEN_KEY: &str = claudius_release_notes::PREVIOUS_SEEN_KEY;
+pub const ZOOM_LEVEL_KEY: &str = crate::zoom::STORAGE_KEY;
 
 /// Where the app keeps its store: under Claudius's own state root.
 pub fn default_path() -> PathBuf {

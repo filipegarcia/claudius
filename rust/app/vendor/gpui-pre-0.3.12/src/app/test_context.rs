@@ -527,6 +527,50 @@ impl TestAppContext {
             .simulate_scale_factor_change(scale_factor);
     }
 
+    /// Claudius U22n: simulates an assistive technology connecting to the
+    /// window, then runs until parked, so the window has drawn a frame with
+    /// its accessibility tree (`Window::debug_a11y_tree_json`). `false` when
+    /// the window has no accessibility adapter (`disable_accessibility`).
+    pub fn simulate_window_a11y_activation(&self, window_handle: AnyWindowHandle) -> bool {
+        let activated = self.test_window(window_handle).simulate_a11y_activation();
+        self.run_until_parked();
+        activated
+    }
+
+    /// Claudius U22n: simulates the assistive technology disconnecting.
+    pub fn simulate_window_a11y_deactivation(&self, window_handle: AnyWindowHandle) -> bool {
+        let deactivated = self.test_window(window_handle).simulate_a11y_deactivation();
+        self.run_until_parked();
+        deactivated
+    }
+
+    /// Claudius U22n: simulates the assistive technology asking for an
+    /// action on a node of the window's accessibility tree.
+    pub fn simulate_window_a11y_action(
+        &self,
+        window_handle: AnyWindowHandle,
+        request: accesskit::ActionRequest,
+    ) -> bool {
+        let sent = self
+            .test_window(window_handle)
+            .simulate_a11y_action(request);
+        self.run_until_parked();
+        sent
+    }
+
+    /// Claudius U22n: the last accessibility tree update the window sent its
+    /// adapter, and how many it sent.
+    pub fn window_a11y_tree_update(
+        &self,
+        window_handle: AnyWindowHandle,
+    ) -> (Option<accesskit::TreeUpdate>, usize) {
+        let window = self.test_window(window_handle);
+        (
+            window.last_a11y_tree_update(),
+            window.a11y_tree_update_count(),
+        )
+    }
+
     /// Returns true if there's an alert dialog open.
     pub fn expect_restart(&self) -> oneshot::Receiver<(Option<PathBuf>, Vec<std::ffi::OsString>)> {
         let (tx, rx) = futures::channel::oneshot::channel();
@@ -896,6 +940,29 @@ impl VisualTestContext {
         self.cx.background_executor.run_until_parked();
     }
 
+    /// Claudius U22n: simulates an assistive technology connecting to this
+    /// window ([`TestAppContext::simulate_window_a11y_activation`]).
+    pub fn simulate_a11y_activation(&self) -> bool {
+        self.cx.simulate_window_a11y_activation(self.window)
+    }
+
+    /// Claudius U22n: simulates the assistive technology disconnecting.
+    pub fn simulate_a11y_deactivation(&self) -> bool {
+        self.cx.simulate_window_a11y_deactivation(self.window)
+    }
+
+    /// Claudius U22n: simulates the assistive technology asking for an
+    /// action on a node of this window's accessibility tree.
+    pub fn simulate_a11y_action(&self, request: accesskit::ActionRequest) -> bool {
+        self.cx.simulate_window_a11y_action(self.window, request)
+    }
+
+    /// Claudius U22n: the last accessibility tree update this window sent
+    /// its adapter, and how many it sent.
+    pub fn a11y_tree_update(&self) -> (Option<accesskit::TreeUpdate>, usize) {
+        self.cx.window_a11y_tree_update(self.window)
+    }
+
     /// Dispatch the action to the currently focused node.
     pub fn dispatch_action<A>(&mut self, action: A)
     where
@@ -1022,6 +1089,45 @@ impl VisualTestContext {
     /// Simulates the window moving to a display with a different scale factor.
     pub fn simulate_scale_factor_change(&self, scale_factor: f32) {
         self.simulate_window_scale_factor_change(self.window, scale_factor)
+    }
+
+    /// Claudius U18a1: the rectangle the platform's text input client reads
+    /// for `range_utf16` of the focused text input (macOS's
+    /// `firstRectForCharacterRange:`, which places the IME candidate
+    /// window), in the platform's window points: under a zoom, the input
+    /// handler's rectangle times the zoom. `None` without a focused input.
+    pub fn platform_bounds_for_range(
+        &mut self,
+        range_utf16: std::ops::Range<usize>,
+    ) -> Option<Bounds<Pixels>> {
+        let mut window = self.test_window(self.window);
+        let mut handler = crate::PlatformWindow::take_input_handler(&mut window)?;
+        let bounds = handler.bounds_for_range(range_utf16);
+        crate::PlatformWindow::set_input_handler(&mut window, handler);
+        bounds
+    }
+
+    /// Claudius U18a1: where the platform puts the IME candidate window when
+    /// it asks the focused text input for it (Windows' and Linux's
+    /// `ime_candidate_bounds`), in the platform's window points. `None`
+    /// without a focused input.
+    pub fn platform_ime_candidate_bounds(&mut self) -> Option<Bounds<Pixels>> {
+        let mut window = self.test_window(self.window);
+        let mut handler = crate::PlatformWindow::take_input_handler(&mut window)?;
+        let bounds = handler.ime_candidate_bounds();
+        crate::PlatformWindow::set_input_handler(&mut window, handler);
+        bounds
+    }
+
+    /// Claudius U18a1: the character of the focused text input under
+    /// `point`, given in the platform's window points (macOS's
+    /// `characterIndexForPoint:`). `None` without a focused input.
+    pub fn platform_character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
+        let mut window = self.test_window(self.window);
+        let mut handler = crate::PlatformWindow::take_input_handler(&mut window)?;
+        let index = handler.character_index_for_point(point);
+        crate::PlatformWindow::set_input_handler(&mut window, handler);
+        index
     }
 
     /// Returns the bounds of the element with the given debug selector.

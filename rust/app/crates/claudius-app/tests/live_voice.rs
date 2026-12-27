@@ -179,7 +179,12 @@ fn dictation_goes_through_the_voice_routes_to_the_upstream_and_back() {
         .into_iter()
         .find(|l| l.starts_with("request "))
         .expect("the upstream was dialled");
-    assert!(request.contains("language=en"), "{request}");
+    // `navigator.language` is the system's first preferred language on
+    // macOS (U07c3a); the upstream takes its primary subtag.
+    let lang = claudius_composer::voice::language_of(
+        &claudius_audio_mac::preferred_language().unwrap_or_else(|| "en-US".into()),
+    );
+    assert!(request.contains(&format!("language={lang}&")), "{request}");
     assert!(request.contains("sample_rate=16000"), "{request}");
 
     // ── 6,400 bytes of audio: one chunk POST, one binary frame upstream,

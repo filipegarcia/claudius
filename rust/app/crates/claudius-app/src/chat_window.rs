@@ -392,8 +392,11 @@ impl DetachedChatWindow {
                     }
                     // Claim the write lock if the session opened read-only while
                     // the main window was still releasing its SSE stream.
+                    // Not a session another Claudius process owns (U23a):
+                    // only the user's "Take over" resumes that.
                     if bound_id == self.session_id
                         && snap.state.read_only()
+                        && !snap.state.is_owned_elsewhere()
                         && !self.claim_requested
                     {
                         self.claim_requested = true;
@@ -431,8 +434,15 @@ impl DetachedChatWindow {
                 Some(l) => Arc::new(l.clone()),
                 None => self.transcripts.clone(),
             };
+            // The replies' image cards fetch over the chat's transport
+            // (U21p11f2b).
+            let images = self.live_chat().map(|c| {
+                let (transport, rt) = c.transport();
+                crate::card_host::image_loader_over(transport, rt)
+            });
             let view = cx.new(|cx| {
                 let mut v = TranscriptView::new(source, tab.clone(), theme, cx);
+                v.set_image_loader(images, cx);
                 v.set_on_row_action(Box::new(|action, _window, cx| {
                     if let RowAction::OpenUrl(url) = action {
                         crate::link_target::open(url, cx);
@@ -445,6 +455,12 @@ impl DetachedChatWindow {
                 }));
                 v
             });
+            // The HTML previews fetch the preview route over the chat's
+            // transport (U06c).
+            if let Some((transport, rt)) = self.live_chat().map(|c| c.transport()) {
+                let server = crate::webview_host::preview_server_over(transport, rt);
+                view.update(cx, |v, cx| v.set_preview_server(Some(server), cx));
+            }
             self.transcript = Some(view);
         }
 
@@ -538,6 +554,13 @@ impl Render for DetachedChatWindow {
             .chat
             .as_ref()
             .is_some_and(|slot| slot.chat.state().read_only());
+        // U23a: the process copy when another Claudius process owns it.
+        let claim_copy = crate::chat_surface_banners::tab_claim_copy(
+            self.chat
+                .as_ref()
+                .and_then(|slot| slot.chat.state().owned_elsewhere.clone())
+                .as_ref(),
+        );
 
         // The window's own `TitleBar` (app/layout.tsx:115), with
         // `TrafficLights` off macOS (U21c2w2): `pl-3`, the buttons at the
@@ -636,12 +659,7 @@ impl Render for DetachedChatWindow {
                 .bg(c.panel)
                 .text_size(px(12.))
                 .text_color(c.foreground)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child("Active in another tab \u{2014} this view is read-only."),
-                )
+                .child(div().flex_1().min_w_0().child(claim_copy.message))
                 .child(
                     div()
                         .id("tab-claim-take-over")
@@ -909,6 +927,7 @@ impl Shell {
             && slot.workspace == workspace_id
             && slot.chat.session_id().as_deref() == Some(session_id)
             && slot.chat.state().read_only()
+            && !slot.chat.state().is_owned_elsewhere()
         {
             slot.chat.act(|s, env| s.take_over(env));
         }

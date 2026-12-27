@@ -1,7 +1,90 @@
 --- a/src/text_system/line_layout.rs
 +++ b/src/text_system/line_layout.rs
-@@ -241,5 +241,7 @@
-         while let Some((boundary, index, x)) = glyphs.next() {
+@@ -191,6 +191,9 @@
+         (left, right)
+     }
+ 
++    // Claudius U36c2k1b: only the crate's tests call this; the layout calls
++    // `wrap_boundaries`.
++    #[cfg(test)]
+     fn compute_wrap_boundaries(
+         &self,
+         text: &str,
+@@ -198,7 +201,23 @@
+         max_lines: Option<usize>,
+         scratch: &mut WrapScratch,
+     ) -> SmallVec<[WrapBoundary; 1]> {
++        self.wrap_boundaries(text, wrap_width, max_lines, scratch, None)
++            .0
++    }
++
++    /// The wrap boundaries of this line at `wrap_width`. Given `reshape`, a
++    /// line may also break inside a shaped cluster (Claudius U36c2k1b): those
++    /// breaks come second, for [`Self::split_clusters`].
++    fn wrap_boundaries(
++        &self,
++        text: &str,
++        wrap_width: Pixels,
++        max_lines: Option<usize>,
++        scratch: &mut WrapScratch,
++        mut reshape: Option<&mut Reshape<'_>>,
++    ) -> (SmallVec<[WrapBoundary; 1]>, SmallVec<[ClusterBreak; 1]>) {
+         let mut boundaries = SmallVec::new();
++        let mut cluster_breaks = SmallVec::new();
+         let mut current_segment: Option<Range<usize>> = None;
+         let mut last_candidate_ix = None;
+         let mut last_candidate_x = px(0.);
+@@ -207,11 +226,19 @@
+             glyph_ix: 0,
+         };
+         let mut last_boundary_x = px(0.);
++        // Claudius U36c2k1b: the byte the line starts at (its first glyph's,
++        // or one inside that glyph's cluster after a break there, where
++        // `last_boundary_x` is where the rest of the cluster, shaped alone,
++        // would start), and the last candidate's.
++        let mut last_boundary_byte = 0;
++        let mut last_candidate_byte = 0;
+         // Shaping can combine characters across a line break opportunity, so we ignore those
+         // break opportunities that would separate them.
+         let WrapScratch {
+             glyph_indices,
+             break_indices,
++            cluster_indices,
++            candidates,
+         } = scratch;
+         glyph_indices.clear();
+         glyph_indices.extend(
+@@ -220,8 +247,22 @@
+                 .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.index)),
+         );
+         break_indices.clear();
+-        break_indices
+-            .extend(LineWrapper::break_indices(text).filter(|index| glyph_indices.contains(index)));
++        // Claudius U36c2k1b: unless the caller can shape the two sides of such
++        // a break apart, as Chromium shapes each line apart (and so breaks
++        // inside Geist's `->` ligature). Only a line whose glyphs are in text
++        // order (no bidi reordering) breaks inside a cluster.
++        cluster_indices.clear();
++        candidates.clear();
++        for index in LineWrapper::break_indices(text) {
++            if glyph_indices.contains(&index) {
++                break_indices.push(index);
++            } else if index < text.len() && reshape.is_some() {
++                cluster_indices.push(index);
++            }
++        }
++        if !cluster_indices.is_empty() && !self.in_text_order() {
++            cluster_indices.clear();
++        }
+         let mut glyphs = self
+             .runs
+             .iter()
+@@ -238,9 +279,11 @@
+             .dedup_by(|(_, previous_index, ..), (_, index, ..)| previous_index == index)
+             .peekable();
+ 
+-        while let Some((boundary, index, x)) = glyphs.next() {
++        'glyphs: while let Some((boundary, index, x)) = glyphs.next() {
              let byte = text.as_bytes()[index];
 -            if byte == b'\n' {
 +            // Claudius U13f8: let spaces after text hang at the soft edge.
@@ -9,7 +92,347 @@
 +            if byte == b'\n' || (byte == b' ' && current_segment.is_some()) {
                  continue;
              }
-@@ -494,4 +496,8 @@
+ 
+@@ -256,6 +299,10 @@
+                 if current_segment.is_some() {
+                     last_candidate_ix = Some(boundary);
+                     last_candidate_x = x;
++                    // Claudius U36c2k1b: a later opportunity than any inside
++                    // a cluster before this glyph.
++                    last_candidate_byte = index;
++                    candidates.clear();
+                 }
+                 let start = segment
+                     .checked_sub(1)
+@@ -267,6 +314,24 @@
+             }
+ 
+             let next_x = glyphs.peek().map_or(self.width, |(_, _, x)| *x);
++            // Claudius U36c2k1b: the opportunities inside this glyph's cluster
++            // (up to the next glyph's byte) are candidates after its start.
++            let in_cluster = !cluster_indices.is_empty() && {
++                let end = glyphs.peek().map_or(text.len(), |(_, index, _)| *index);
++                let first = cluster_indices.partition_point(|at| *at <= index);
++                let count = cluster_indices[first..].partition_point(|at| *at < end);
++                candidates.extend(cluster_indices[first..first + count].iter().map(|&at| {
++                    ClusterCandidate {
++                        boundary,
++                        start: index,
++                        at,
++                        end,
++                        x,
++                        end_x: next_x,
++                    }
++                }));
++                count > 0
++            };
+             let width = next_x - last_boundary_x;
+ 
+             if width > wrap_width && boundary > last_boundary {
+@@ -277,21 +342,291 @@
+                     break;
+                 }
+ 
+-                if let Some(last_candidate_ix) = last_candidate_ix.take() {
++                // Claudius U36c2k1b: the last opportunity inside a cluster
++                // where the line fits, its end shaped apart.
++                let line = (last_boundary_byte, last_boundary_x);
++                let fitting = reshape.as_deref_mut().and_then(|reshape| {
++                    candidates.iter().rev().find_map(|candidate| {
++                        let start_x = candidate.fits(line, wrap_width, reshape)?;
++                        Some((*candidate, start_x))
++                    })
++                });
++                if let Some((candidate, start_x)) = fitting {
++                    last_candidate_ix = None;
++                    cluster_breaks.push(candidate.to_break(boundaries.len(), last_boundary_byte));
++                    last_boundary = candidate.boundary;
++                    last_boundary_byte = candidate.at;
++                    last_boundary_x = start_x;
++                } else if let Some(last_candidate_ix) = last_candidate_ix.take() {
+                     last_boundary = last_candidate_ix;
+                     last_boundary_x = last_candidate_x;
++                    last_boundary_byte = last_candidate_byte;
+                 } else {
+                     last_boundary = boundary;
+                     last_boundary_x = x;
++                    last_boundary_byte = index;
+                 }
+                 boundaries.push(last_boundary);
++                // Claudius U36c2k1b: opportunities after the new line's start.
++                if !candidates.is_empty() {
++                    let start = (last_boundary, last_boundary_byte);
++                    candidates.retain(|candidate| (candidate.boundary, candidate.at) > start);
++                }
+             }
++
++            // Claudius U36c2k1b: while the rest of this glyph's cluster
++            // overflows the line, break inside it where the line fits.
++            while in_cluster
++                && next_x - last_boundary_x > wrap_width
++                && let Some(reshape) = reshape.as_deref_mut()
++            {
++                let line = (last_boundary_byte, last_boundary_x);
++                let Some((candidate, start_x)) = candidates
++                    .iter()
++                    .rev()
++                    .filter(|candidate| candidate.boundary == boundary)
++                    .find_map(|candidate| {
++                        let start_x = candidate.fits(line, wrap_width, reshape)?;
++                        Some((*candidate, start_x))
++                    })
++                else {
++                    break;
++                };
++                if let Some(max_lines) = max_lines
++                    && boundaries.len() >= max_lines.saturating_sub(1)
++                {
++                    break 'glyphs;
++                }
++                last_candidate_ix = None;
++                cluster_breaks.push(candidate.to_break(boundaries.len(), last_boundary_byte));
++                last_boundary = boundary;
++                last_boundary_byte = candidate.at;
++                last_boundary_x = start_x;
++                boundaries.push(boundary);
++                candidates.retain(|later| (later.boundary, later.at) > (boundary, candidate.at));
++            }
+         }
+ 
+-        boundaries
++        (boundaries, cluster_breaks)
++    }
++
++    /// Claudius U36c2k1b: whether every glyph's byte index is at or after
++    /// the one before it.
++    fn in_text_order(&self) -> bool {
++        let mut last = 0;
++        self.runs
++            .iter()
++            .flat_map(|run| &run.glyphs)
++            .all(|glyph| std::mem::replace(&mut last, glyph.index) <= glyph.index)
+     }
++
++    /// Claudius U36c2k1b: this line with the text around each break inside a
++    /// cluster ([`ClusterBreak::start`] to [`ClusterBreak::end`]) replaced by
++    /// its pieces, each shaped alone (`reshape`, as the wrap measured them),
++    /// and the glyphs after it moved by the change in width, so paint,
++    /// hit-testing and `x_for_index` see what the wrap measured. Returns it
++    /// with `boundaries` moved onto its glyphs (the line after a break inside
++    /// a cluster starts at its piece's first glyph), or `None` if a piece the
++    /// wrap measured can't be had again or a boundary finds no glyph.
++    fn split_clusters(
++        &self,
++        boundaries: &[WrapBoundary],
++        breaks: &[ClusterBreak],
++        reshape: &mut Reshape<'_>,
++    ) -> Option<(LineLayout, SmallVec<[WrapBoundary; 1]>)> {
++        fn push(runs: &mut Vec<ShapedRun>, font_id: FontId, glyph: ShapedGlyph) -> WrapBoundary {
++            match runs.last_mut() {
++                Some(run) if run.font_id == font_id => run.glyphs.push(glyph),
++                _ => runs.push(ShapedRun {
++                    font_id,
++                    glyphs: vec![glyph],
++                }),
++            }
++            WrapBoundary {
++                run_ix: runs.len() - 1,
++                glyph_ix: runs[runs.len() - 1].glyphs.len() - 1,
++            }
++        }
++        // Each boundary, and the byte it starts at inside a cluster.
++        let wanted: SmallVec<[(WrapBoundary, Option<usize>); 2]> = boundaries
++            .iter()
++            .enumerate()
++            .map(|(ix, boundary)| {
++                let at = breaks.iter().find(|b| b.boundary == ix).map(|b| b.at);
++                (*boundary, at)
++            })
++            .collect();
++        let glyphs: Vec<(WrapBoundary, FontId, &ShapedGlyph)> = self
++            .runs
++            .iter()
++            .enumerate()
++            .flat_map(|(run_ix, run)| {
++                run.glyphs.iter().enumerate().map(move |(glyph_ix, glyph)| {
++                    (WrapBoundary { run_ix, glyph_ix }, run.font_id, glyph)
++                })
++            })
++            .collect();
++        let mut moved = SmallVec::with_capacity(boundaries.len());
++        let mut runs = Vec::with_capacity(self.runs.len() + 2 * breaks.len());
++        let mut shift = px(0.);
++        let mut breaks = breaks.iter().peekable();
++        let mut ix = 0;
++        while let Some(&(old, font_id, glyph)) = glyphs.get(ix) {
++            let Some(first) = breaks.next_if(|b| b.start <= glyph.index) else {
++                let new = push(
++                    &mut runs,
++                    font_id,
++                    ShapedGlyph {
++                        position: point(glyph.position.x + shift, glyph.position.y),
++                        ..glyph.clone()
++                    },
++                );
++                if wanted.get(moved.len()) == Some(&(old, None)) {
++                    moved.push(new);
++                }
++                ix += 1;
++                continue;
++            };
++            // The breaks whose replaced text overlaps: each starts at the
++            // break before it, so their pieces follow each other.
++            let mut cuts: SmallVec<[usize; 2]> = SmallVec::from_slice(&[first.at]);
++            let mut end = first.end;
++            while let Some(next) = breaks.next_if(|b| b.start < end) {
++                cuts.push(next.at);
++                end = next.end;
++            }
++            let end_ix = ix + glyphs[ix..].partition_point(|(.., g)| g.index < end);
++            let end_x = glyphs
++                .get(end_ix)
++                .map_or(self.width, |(.., g)| g.position.x);
++            let x = glyph.position.x + shift;
++            let mut pen = x;
++            let mut start = first.start;
++            for piece_end in cuts.iter().copied().chain([end]) {
++                let piece = reshape(start..piece_end)?;
++                // The boundary at the first piece is the line's start at its
++                // glyph; any other piece's starts a line inside the cluster.
++                let wants = |(boundary, at): &(WrapBoundary, Option<usize>)| {
++                    if start == first.start {
++                        *boundary == old && at.is_none()
++                    } else {
++                        *at == Some(start)
++                    }
++                };
++                let mut first_glyph = true;
++                for run in &piece.runs {
++                    for piece_glyph in &run.glyphs {
++                        let new = push(
++                            &mut runs,
++                            run.font_id,
++                            ShapedGlyph {
++                                id: piece_glyph.id,
++                                position: point(
++                                    pen + piece_glyph.position.x,
++                                    piece_glyph.position.y,
++                                ),
++                                index: start + piece_glyph.index,
++                                is_emoji: piece_glyph.is_emoji,
++                            },
++                        );
++                        if first_glyph && wanted.get(moved.len()).is_some_and(wants) {
++                            moved.push(new);
++                        }
++                        first_glyph = false;
++                    }
++                }
++                pen += piece.width;
++                start = piece_end;
++            }
++            shift += pen - x - (end_x - glyph.position.x);
++            ix = end_ix;
++        }
++        debug_assert_eq!(moved.len(), boundaries.len());
++        let layout = LineLayout {
++            font_size: self.font_size,
++            width: self.width + shift,
++            ascent: self.ascent,
++            descent: self.descent,
++            runs,
++            len: self.len,
++        };
++        (moved.len() == boundaries.len()).then_some((layout, moved))
++    }
+ }
+ 
++/// Claudius U36c2k1b: shapes `text[range]` of the line being wrapped on its
++/// own, or returns `None` when the result can't be a piece of a wrapped line
++/// (no glyphs, its first glyph not at its first byte, or glyphs out of text
++/// order).
++type Reshape<'a> = dyn FnMut(Range<usize>) -> Option<Arc<LineLayout>> + 'a;
++
++/// Claudius U36c2k1b: a wrap at a byte inside a shaped cluster.
++#[derive(Clone, Copy, Debug)]
++struct ClusterBreak {
++    /// The wrap's position among the line's wrap boundaries (at the
++    /// cluster's glyph until [`LineLayout::split_clusters`] moves it).
++    boundary: usize,
++    /// The byte the next line starts at.
++    at: usize,
++    /// The text the two sides' glyphs replace: from the cluster's start (or
++    /// the line's, if it starts inside the cluster) to the cluster's end.
++    start: usize,
++    end: usize,
++}
++
++/// Claudius U36c2k1b: a break opportunity inside a shaped cluster.
++#[derive(Clone, Copy, Debug)]
++struct ClusterCandidate {
++    /// The cluster's (first) glyph.
++    boundary: WrapBoundary,
++    /// The cluster's bytes, `start..end`, and the opportunity among them.
++    start: usize,
++    at: usize,
++    end: usize,
++    /// Where the cluster starts and ends in the unwrapped line.
++    x: Pixels,
++    end_x: Pixels,
++}
++
++impl ClusterCandidate {
++    /// When the line starting at `(byte, x)` breaks here and fits
++    /// `wrap_width`: where the next line starts, in the unwrapped line
++    /// (where the rest of the cluster, shaped on its own, would start).
++    ///
++    /// Each side of the break is shaped on its own from the cluster's
++    /// edges, and the glyphs before and after the cluster keep their
++    /// shaping: Chromium shapes a paragraph once and reshapes a line's ends
++    /// only from the nearest safe-to-break point, so after `x->x` breaks as
++    /// `x-|>x` its `-` is shaped alone and not kerned against the `x`
++    /// before it (headless Chromium 147, Geist 14 px).
++    fn fits(
++        &self,
++        (line_start, line_x): (usize, Pixels),
++        wrap_width: Pixels,
++        reshape: &mut Reshape<'_>,
++    ) -> Option<Pixels> {
++        let (start, before) = if line_start > self.start {
++            (line_start, px(0.))
++        } else {
++            (self.start, self.x - line_x)
++        };
++        if before + reshape(start..self.at)?.width > wrap_width {
++            return None;
++        }
++        let next_line_start = reshape(self.at..self.end)?;
++        Some(self.end_x - next_line_start.width)
++    }
++
++    fn to_break(self, boundary: usize, line_start: usize) -> ClusterBreak {
++        ClusterBreak {
++            boundary,
++            at: self.at,
++            start: self.start.max(line_start),
++            end: self.end,
++        }
++    }
++}
++
+ /// A line of text that has been wrapped to fit a given width
+ #[derive(Default, Debug)]
+ pub struct WrappedLineLayout {
+@@ -489,10 +824,18 @@
+ struct WrapScratch {
+     glyph_indices: FxHashSet<usize>,
+     break_indices: Vec<usize>,
++    // Claudius U36c2k1b: the break opportunities inside a shaped cluster, and
++    // those after the line's last candidate at a glyph's start.
++    cluster_indices: Vec<usize>,
++    candidates: Vec<ClusterCandidate>,
+ }
+ 
  #[derive(Default)]
  struct LineLayoutCacheState {
 +    // U05v: retained StyledText skips measurement for entire frames. Keep
@@ -18,12 +441,17 @@
 +    frames_since_sweep: u8,
      previous_frame: FrameCache,
      current_frame: FrameCache,
-@@ -550,3 +556,4 @@
+ }
+@@ -549,6 +892,7 @@
+         let LineLayoutCacheState {
              previous_frame,
              current_frame,
 +            ..
          } = &mut *state;
-@@ -587,8 +594,21 @@
+ 
+         for key in &previous_frame.used_lines[range.start.lines_index..range.end.lines_index] {
+@@ -586,10 +930,23 @@
+         let LineLayoutCacheState {
              previous_frame,
              current_frame,
 +            retained,
@@ -46,7 +474,77 @@
 +        }
          current_frame.used_lines.clear();
          current_frame.used_wrapped_lines.clear();
-@@ -699,6 +719,12 @@
+     }
+@@ -613,6 +970,7 @@
+             runs,
+             wrap_width,
+             force_width: None,
++            max_lines, // Claudius U36c2k1b: see `CacheKey::max_lines`.
+         } as &dyn AsCacheKeyRef;
+ 
+         let state = self.state.borrow();
+@@ -633,14 +991,40 @@
+         } else {
+             drop(state);
+             let text = SharedString::from(text);
+-            let unwrapped_layout = self.layout_line::<&SharedString>(&text, font_size, runs, None);
++            let mut unwrapped_layout =
++                self.layout_line::<&SharedString>(&text, font_size, runs, None);
+             let wrap_boundaries = if let Some(wrap_width) = wrap_width {
+-                unwrapped_layout.compute_wrap_boundaries(
++                // Claudius U36c2k1b: a wrap may break inside a shaped cluster,
++                // its two sides shaped apart (`shape_piece`, each piece once
++                // per wrap); this line's layout then holds the pieces.
++                let mut pieces = SmallVec::<[(Range<usize>, Option<Arc<LineLayout>>); 4]>::new();
++                let mut reshape = |range: Range<usize>| {
++                    if let Some((_, piece)) = pieces.iter().find(|(piece, _)| *piece == range) {
++                        return piece.clone();
++                    }
++                    let piece = self.shape_piece(&text, range.clone(), font_size, runs);
++                    pieces.push((range, piece.clone()));
++                    piece
++                };
++                let (mut boundaries, breaks) = unwrapped_layout.wrap_boundaries(
+                     text.as_ref(),
+                     wrap_width,
+                     max_lines,
+                     &mut self.wrap_scratch.borrow_mut(),
+-                )
++                    Some(&mut reshape),
++                );
++                if breaks.is_empty() {
++                    boundaries
++                } else if let Some((layout, moved)) =
++                    unwrapped_layout.split_clusters(&boundaries, &breaks, &mut reshape)
++                {
++                    unwrapped_layout = Arc::new(layout);
++                    moved
++                } else {
++                    // Break before the clusters instead (never expected).
++                    boundaries.dedup();
++                    boundaries
++                }
+             } else {
+                 SmallVec::new()
+             };
+@@ -655,6 +1039,7 @@
+                 runs: SmallVec::from(runs),
+                 wrap_width,
+                 force_width: None,
++                max_lines, // Claudius U36c2k1b
+             });
+ 
+             let mut state = self.state.borrow_mut();
+@@ -686,6 +1071,7 @@
+             runs,
+             wrap_width: None,
+             force_width,
++            max_lines: None, // Claudius U36c2k1b
+         } as &dyn AsCacheKeyRef;
+ 
+         let state = self.state.borrow();
+@@ -698,8 +1084,14 @@
+         let LineLayoutCacheState {
              previous_frame,
              current_frame,
 +            retained,
@@ -60,7 +558,9 @@
 +        if let Some((key, layout)) = hit {
              current_frame.lines.insert(key.clone(), layout.clone());
              current_frame.used_lines.push(key);
-@@ -712,4 +738,12 @@
+             layout
+@@ -711,6 +1103,14 @@
+ 
              if let Some(force_width) = force_width {
                  apply_force_width_to_layout(&mut layout, force_width);
 +            } else {
@@ -73,9 +573,50 @@
 +                );
              }
  
-@@ -743,5 +777,89 @@
+             let key = Arc::new(CacheKey {
+@@ -719,6 +1119,7 @@
+                 runs: SmallVec::from(runs),
+                 wrap_width: None,
+                 force_width,
++                max_lines: None, // Claudius U36c2k1b
+             });
+             let layout = Arc::new(layout);
+             current_frame.lines.insert(key.clone(), layout.clone());
+@@ -742,7 +1143,122 @@
+         self.cached_font_generation
              .store(font_generation, Ordering::Release);
          font_generation
++    }
++
++    /// Claudius U36c2k1b: `text[range]` shaped on its own (and cached as its
++    /// own line), with the runs' fonts over it: one side of a wrap inside a
++    /// shaped cluster, as Chromium shapes each line apart. `None` when it
++    /// can't be a piece of the wrapped line (see [`Reshape`]).
++    fn shape_piece(
++        &self,
++        text: &str,
++        range: Range<usize>,
++        font_size: Pixels,
++        runs: &[FontRun],
++    ) -> Option<Arc<LineLayout>> {
++        let mut piece_runs = SmallVec::<[FontRun; 2]>::new();
++        let mut run_start = 0;
++        for run in runs {
++            let run_end = run_start + run.len;
++            let len = run_end
++                .min(range.end)
++                .saturating_sub(run_start.max(range.start));
++            if len > 0 {
++                piece_runs.push(FontRun {
++                    len,
++                    font_id: run.font_id,
++                });
++            }
++            run_start = run_end;
++        }
++        let piece = self.layout_line(&text[range], font_size, &piece_runs, None);
++        let first = piece.runs.iter().flat_map(|run| &run.glyphs).next()?;
++        (first.index == 0 && piece.in_text_order()).then_some(piece)
 +    }
 +}
 +
@@ -100,7 +641,7 @@
 +) {
 +    if !text.contains('\t') {
 +        return;
-     }
++    }
 +    let mut last = 0;
 +    for glyph in layout.runs.iter().flat_map(|run| &run.glyphs) {
 +        if glyph.index < last {
@@ -159,10 +700,37 @@
 +            }
 +            i += 1;
 +        }
-+    }
+     }
 +    layout.width = width + shift;
  }
  
+ // Combining marks (e.g. Thai vowel signs, Arabic diacritics) are shaped by
+@@ -794,6 +1310,9 @@
+     runs: SmallVec<[FontRun; 1]>,
+     wrap_width: Option<Pixels>,
+     force_width: Option<Pixels>,
++    // Claudius U36c2k1b: a line clamp decides which wraps a wrapped line
++    // has, and so which shaped clusters it splits.
++    max_lines: Option<usize>,
+ }
+ 
+ #[derive(Copy, Clone, PartialEq, Eq, Hash)]
+@@ -803,6 +1322,7 @@
+     runs: &'a [FontRun],
+     wrap_width: Option<Pixels>,
+     force_width: Option<Pixels>,
++    max_lines: Option<usize>, // Claudius U36c2k1b
+ }
+ 
+ impl PartialEq for dyn AsCacheKeyRef + '_ {
+@@ -827,6 +1347,7 @@
+             runs: self.runs.as_slice(),
+             wrap_width: self.wrap_width,
+             force_width: self.force_width,
++            max_lines: self.max_lines, // Claudius U36c2k1b
+         }
+     }
+ }
 --- a/src/text_system.rs
 +++ b/src/text_system.rs
 @@ -57,6 +57,11 @@
@@ -489,12 +1057,21 @@
  }
 --- a/src/window.rs
 +++ b/src/window.rs
-@@ -1071,6 +1071,36 @@
-     dispatch_tree_index: usize,
-     accessed_element_states_index: usize,
+@@ -18,8 +18,8 @@
+     PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point,
+     PolychromeSprite, Priority, PromptButton, PromptLevel, Quad, Render, RenderGlyphParams,
+     RenderImage, RenderImageParams, RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR,
+-    SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size,
+-    StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
++    SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, ScrollDelta, Shadow,
++    SharedString, Size, StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
+     SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
+     TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState, TransformationMatrix,
+     Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
+@@ -1073,6 +1073,36 @@
      line_layout_index: LineLayoutIndex,
-+}
-+
+ }
+ 
 +/// A place in a frame's Tab order, from [`Window::tab_stop_anchor`].
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub struct TabStopAnchor(usize);
@@ -523,10 +1100,21 @@
 +    /// from the innermost one still drawn, so the window's bindings (gpui-kit
 +    /// `Root`'s Tab) still match.
 +    ancestors: SmallVec<[crate::DispatchMark; 8]>,
- }
- 
++}
++
  #[derive(Clone, Default)]
-@@ -1294,6 +1324,11 @@
+ pub(crate) struct PaintIndex {
+     scene_index: usize,
+@@ -1267,6 +1297,8 @@
+     modifiers: Modifiers,
+     capslock: Capslock,
+     scale_factor: f32,
++    /// Claudius U18a1: see [`Window::set_zoom_factor`].
++    zoom_factor: f32,
+     pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
+     appearance: WindowAppearance,
+     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
+@@ -1294,6 +1326,11 @@
      /// Incremented every time focus moves. Used to invalidate a
      /// pending keyboard activation state when focus changes.
      pub(crate) focus_generation: u64,
@@ -538,7 +1126,137 @@
      pending_input: Option<PendingInput>,
      pending_modifier: ModifierState,
      pub(crate) pending_input_observers: SingleSubscriberSet<AnyObserver>,
-@@ -2254,14 +2289,7 @@
+@@ -1567,8 +1604,115 @@
+     pub(crate) inner: Box<dyn Any>,
+     #[cfg(debug_assertions)]
+     pub(crate) type_name: &'static str,
++}
++
++// Claudius U18a1: the platform boundary under `Window::set_zoom_factor`.
++
++/// A length from the platform's window points to the window's zoomed
++/// logical pixels.
++pub(crate) fn unzoomed(value: Pixels, zoom: f32) -> Pixels {
++    if zoom == 1.0 {
++        value
++    } else {
++        Pixels(value.0 / zoom)
++    }
++}
++
++/// A length from the window's zoomed logical pixels to the platform's window
++/// points.
++pub(crate) fn zoomed(value: Pixels, zoom: f32) -> Pixels {
++    if zoom == 1.0 {
++        value
++    } else {
++        Pixels(value.0 * zoom)
++    }
+ }
+ 
++/// A rectangle from the window's zoomed logical pixels to the platform's
++/// window points.
++pub(crate) fn zoomed_bounds(bounds: Bounds<Pixels>, zoom: f32) -> Bounds<Pixels> {
++    bounds.map(|v| zoomed(v, zoom))
++}
++
++/// A platform input event with its positions, and its pixel scroll delta, in
++/// the window's zoomed logical pixels. Line scroll deltas, pressure, pinch
++/// and gesture progress have no length and are kept.
++fn unzoom_input(event: PlatformInput, zoom: f32) -> PlatformInput {
++    if zoom == 1.0 {
++        return event;
++    }
++    let at = |position: Point<Pixels>| position.map(|v| unzoomed(v, zoom));
++    match event {
++        PlatformInput::KeyDown(_)
++        | PlatformInput::KeyUp(_)
++        | PlatformInput::ModifiersChanged(_) => event,
++        PlatformInput::MouseDown(mut e) => {
++            e.position = at(e.position);
++            PlatformInput::MouseDown(e)
++        }
++        PlatformInput::MouseUp(mut e) => {
++            e.position = at(e.position);
++            PlatformInput::MouseUp(e)
++        }
++        PlatformInput::MousePressure(mut e) => {
++            e.position = at(e.position);
++            PlatformInput::MousePressure(e)
++        }
++        PlatformInput::MouseMove(mut e) => {
++            e.position = at(e.position);
++            PlatformInput::MouseMove(e)
++        }
++        PlatformInput::MouseExited(mut e) => {
++            e.position = at(e.position);
++            PlatformInput::MouseExited(e)
++        }
++        PlatformInput::Scroll(mut e) => {
++            e.position = at(e.position);
++            if let ScrollDelta::Pixels(delta) = e.delta {
++                e.delta = ScrollDelta::Pixels(at(delta));
++            }
++            PlatformInput::Scroll(e)
++        }
++        PlatformInput::Pinch(mut e) => {
++            e.position = at(e.position);
++            PlatformInput::Pinch(e)
++        }
++        PlatformInput::LongPress(mut e) => {
++            e.start_position = at(e.start_position);
++            e.position = at(e.position);
++            PlatformInput::LongPress(e)
++        }
++        PlatformInput::TouchDrag(mut e) => {
++            e.start_position = at(e.start_position);
++            e.position = at(e.position);
++            PlatformInput::TouchDrag(e)
++        }
++        PlatformInput::BackGesture(mut e) => {
++            e.start_position = at(e.start_position);
++            PlatformInput::BackGesture(e)
++        }
++        PlatformInput::FileDrop(e) => PlatformInput::FileDrop(match e {
++            FileDropEvent::Entered { position, paths } => FileDropEvent::Entered {
++                position: at(position),
++                paths,
++            },
++            FileDropEvent::Pending { position } => FileDropEvent::Pending {
++                position: at(position),
++            },
++            FileDropEvent::Submit { position } => FileDropEvent::Submit {
++                position: at(position),
++            },
++            FileDropEvent::Exited => FileDropEvent::Exited,
++            FileDropEvent::Ended => FileDropEvent::Ended,
++        }),
++        PlatformInput::Touch(mut e) => {
++            e.position = at(e.position);
++            e.predicted_position = e.predicted_position.map(at);
++            PlatformInput::Touch(e)
++        }
++    }
++}
++
+ fn default_bounds(display_id: Option<DisplayId>, cx: &mut App) -> WindowBounds {
+     // TODO, BUG: if you open a window with the currently active window
+     // on the stack, this will erroneously fallback to `None`
+@@ -2242,7 +2386,12 @@
+             let mut cx = cx.to_async();
+             Box::new(move |event| {
+                 handle
+-                    .update(&mut cx, |_, window, cx| window.dispatch_event(event, cx))
++                    .update(&mut cx, |_, window, cx| {
++                        // Claudius U18a1: the platform's window points to the
++                        // window's zoomed logical pixels.
++                        let event = unzoom_input(event, window.zoom_factor);
++                        window.dispatch_event(event, cx)
++                    })
+                     .with_context(|| {
+                         format!("dispatching input for window {:?}", handle.window_id())
+                     })
+@@ -2254,14 +2403,7 @@
              let mut cx = cx.to_async();
              Box::new(move || {
                  handle
@@ -554,7 +1272,15 @@
                      .with_context(|| {
                          format!(
                              "hit-testing window controls for window {:?}",
-@@ -2416,6 +2444,9 @@
+@@ -2390,6 +2532,7 @@
+             modifiers,
+             capslock,
+             scale_factor,
++            zoom_factor: 1.0,
+             bounds_observers: SingleSubscriberSet::new(),
+             appearance,
+             appearance_observers: SingleSubscriberSet::new(),
+@@ -2416,6 +2559,9 @@
              focus: None,
              focus_enabled: true,
              focus_generation: 0,
@@ -564,7 +1290,7 @@
              pending_input: None,
              pending_modifier: ModifierState::default(),
              pending_input_observers: SingleSubscriberSet::new(),
-@@ -2623,6 +2654,18 @@
+@@ -2623,6 +2769,18 @@
              return;
          }
  
@@ -583,7 +1309,7 @@
          self.focus = Some(handle.id);
          self.focus_generation = self.focus_generation.wrapping_add(1);
          self.clear_pending_keystrokes(cx);
-@@ -2641,6 +2684,17 @@
+@@ -2641,6 +2799,17 @@
          if self.focus.is_some() {
              self.focus_generation = self.focus_generation.wrapping_add(1);
          }
@@ -601,7 +1327,7 @@
          self.focus = None;
          self.refresh();
      }
-@@ -2651,14 +2705,26 @@
+@@ -2651,14 +2820,26 @@
          self.focus_enabled = false;
      }
  
@@ -630,7 +1356,7 @@
          }
      }
  
-@@ -2668,11 +2734,105 @@
+@@ -2668,11 +2849,105 @@
              return;
          }
  
@@ -643,9 +1369,9 @@
 +        if let Some(handle) = prev {
 +            self.focus(&handle, cx);
 +            self.pending_tab_focus = true;
-+        }
-+    }
-+
+         }
+     }
+ 
 +    /// Claudius U22k2d1m11: makes the place just after `after`'s node in the
 +    /// rendered frame's Tab order the start of the next traversal, as
 +    /// Chromium's sequential focus navigation starting point after a click
@@ -684,9 +1410,9 @@
 +    pub fn record_laid_out_text(&mut self, text: &SharedString) {
 +        if let Some(sink) = self.text_sinks.last_mut() {
 +            sink.push(text.clone());
-         }
-     }
- 
++        }
++    }
++
 +    /// Claudius T07b2d6b: the place the focus holds in the rendered frame's
 +    /// order, if its element went ([`FocusPlace`]), given up for a
 +    /// traversal: `Some(after)` for the place just after `after`'s node, or
@@ -738,7 +1464,170 @@
      /// Accessor for the text system.
      pub fn text_system(&self) -> &Rc<WindowTextSystem> {
          &self.text_system
-@@ -3748,10 +3908,18 @@
+@@ -2731,7 +3006,18 @@
+     /// - `Some(&[])` is an empty region, so the window receives no pointer or touch input.
+     /// - `None` resets the region to the default, so the whole window receives input again.
+     pub fn set_input_region(&self, region: Option<&[Bounds<Pixels>]>) {
+-        self.platform_window.set_input_region(region);
++        // Claudius U18a1: in the platform's window points.
++        let zoom = self.zoom_factor;
++        if zoom == 1.0 {
++            self.platform_window.set_input_region(region);
++        } else {
++            let region = region.map(|r| {
++                r.iter()
++                    .map(|b| zoomed_bounds(*b, zoom))
++                    .collect::<Vec<_>>()
++            });
++            self.platform_window.set_input_region(region.as_deref());
++        }
+     }
+ 
+     /// Return the `WindowBounds` to indicate that how a window should be opened
+@@ -3001,9 +3287,18 @@
+     /// the platform window, then notifies observers. Normally called automatically
+     /// by the platform's resize callback, but exposed publicly for test infrastructure.
+     pub fn bounds_changed(&mut self, cx: &mut App) {
+-        self.scale_factor = self.platform_window.scale_factor();
+-        self.viewport_size = self.platform_window.content_size();
+-        self.mouse_position = self.platform_window.mouse_position();
++        // Claudius U18a1: under a zoom the window draws its logical pixels
++        // that much larger (see `set_zoom_factor`).
++        let zoom = self.zoom_factor;
++        self.scale_factor = self.platform_window.scale_factor() * zoom;
++        self.viewport_size = self
++            .platform_window
++            .content_size()
++            .map(|v| unzoomed(v, zoom));
++        self.mouse_position = self
++            .platform_window
++            .mouse_position()
++            .map(|v| unzoomed(v, zoom));
+ 
+         self.refresh();
+ 
+@@ -3085,7 +3380,14 @@
+ 
+     /// Returns the regions of this window obscured by system UI and the keyboard.
+     pub fn insets(&self) -> WindowInsets {
+-        self.platform_window.insets()
++        // Claudius U18a1: in the window's zoomed logical pixels.
++        let zoom = self.zoom_factor;
++        let insets = self.platform_window.insets();
++        WindowInsets {
++            safe_area: insets.safe_area.map(|v| unzoomed(*v, zoom)),
++            ime: insets.ime.map(|v| unzoomed(*v, zoom)),
++            corner_radii: insets.corner_radii.map(|v| unzoomed(*v, zoom)),
++        }
+     }
+ 
+     /// Renders the current frame's scene to a texture and returns the pixel data as an RGBA image.
+@@ -3166,7 +3468,11 @@
+     /// During drawing this is a consistent frame snapshot. Outside drawing it
+     /// reflects the latest platform sample, not a synchronous geometry query.
+     pub fn visual_viewport_bounds(&self) -> Bounds<Pixels> {
+-        self.platform_window.visual_viewport_bounds()
++        // Claudius U18a1: in the window's zoomed logical pixels.
++        let zoom = self.zoom_factor;
++        self.platform_window
++            .visual_viewport_bounds()
++            .map(|v| unzoomed(v, zoom))
+     }
+ 
+     /// Returns a conservative rectangle avoiding platform-known obscured content.
+@@ -3174,7 +3480,7 @@
+     /// Intersects the visual viewport with the full layout area inset by system
+     /// safe areas and keyboard occlusion. Unknown overlays cannot be excluded.
+     pub fn fully_visible_bounds(&self) -> Bounds<Pixels> {
+-        let insets = self.platform_window.insets().effective();
++        let insets = self.insets().effective();
+         let viewport = self.viewport_size();
+         let left = insets.left.max(Pixels::ZERO).min(viewport.width);
+         let top = insets.top.max(Pixels::ZERO).min(viewport.height);
+@@ -3227,7 +3533,10 @@
+ 
+     /// Opens the native title bar context menu, useful when implementing client side decorations (Wayland and X11)
+     pub fn show_window_menu(&self, position: Point<Pixels>) {
+-        self.platform_window.show_window_menu(position)
++        // Claudius U18a1: in the platform's window points.
++        let zoom = self.zoom_factor;
++        self.platform_window
++            .show_window_menu(position.map(|v| zoomed(v, zoom)))
+     }
+ 
+     /// Handle window movement for Linux and macOS.
+@@ -3241,12 +3550,17 @@
+     /// When using client side decorations, set this to the width of the invisible decorations (Wayland and X11)
+     pub fn set_client_inset(&mut self, inset: Pixels) {
+         self.client_inset = Some(inset);
+-        self.platform_window.set_client_inset(inset);
++        // Claudius U18a1: in the platform's window points.
++        self.platform_window
++            .set_client_inset(zoomed(inset, self.zoom_factor));
+     }
+ 
+     /// Sets the client-drawn corner radii so platform effects can match the window's shape.
+     pub fn set_client_corner_radii(&mut self, radii: Corners<Pixels>) {
+-        self.platform_window.set_client_corner_radii(radii);
++        // Claudius U18a1: in the platform's window points.
++        let zoom = self.zoom_factor;
++        self.platform_window
++            .set_client_corner_radii(radii.map(|v| zoomed(*v, zoom)));
+     }
+ 
+     /// Returns the client_inset value by [`Self::set_client_inset`].
+@@ -3331,8 +3645,49 @@
+     /// Overrides the display scale factor for tests.
+     #[cfg(any(test, feature = "test-support"))]
+     pub fn set_scale_factor(&mut self, scale_factor: f32) {
+-        self.scale_factor = scale_factor;
++        // Claudius U18a1: the display's, under the window's zoom.
++        self.scale_factor = scale_factor * self.zoom_factor;
+         self.refresh();
++    }
++
++    /// Claudius U18a1: the window's zoom (Chromium's page zoom, Electron's
++    /// `webContents.zoomFactor`); 1.0 unless [`Self::set_zoom_factor`]
++    /// changed it.
++    pub fn zoom_factor(&self) -> f32 {
++        self.zoom_factor
++    }
++
++    /// Claudius U18a1: zooms the window's contents by `zoom`, as Chromium's
++    /// page zoom does: each logical pixel is drawn `zoom` times as large, so
++    /// [`Self::scale_factor`] is the display's times `zoom` and
++    /// [`Self::viewport_size`] the window's content size over `zoom`, and the
++    /// whole tree lays out again at the new size (glyphs, SVGs and images
++    /// raster at the new scale, so they stay sharp).
++    ///
++    /// GPUI converts at the platform boundary: pointer, touch and file-drop
++    /// positions and pixel scroll deltas from the platform are divided by
++    /// `zoom` before they are dispatched (so hit testing, hover and drags
++    /// stay in logical pixels); the text input handler's rectangles (the IME
++    /// candidate window's position) and the window menu, client inset,
++    /// corner radii and input region go to the platform multiplied by it;
++    /// [`Self::mouse_position`], [`Self::insets`] and
++    /// [`Self::visual_viewport_bounds`] are logical. The window's place on
++    /// screen is not zoomed: [`Self::bounds`], [`Self::window_bounds`],
++    /// [`Self::resize`] and the displays stay in screen points, and so do the
++    /// macOS traffic lights, which Chromium doesn't zoom either.
++    ///
++    /// A `zoom` that isn't finite and positive is ignored. Bounds observers
++    /// run, as they do for a resize.
++    pub fn set_zoom_factor(&mut self, zoom: f32, cx: &mut App) {
++        if !zoom.is_finite() || zoom <= 0.0 || zoom == self.zoom_factor {
++            return;
++        }
++        self.zoom_factor = zoom;
++        if let Some(inset) = self.client_inset {
++            self.platform_window.set_client_inset(zoomed(inset, zoom));
++        }
++        self.bounds_changed(cx);
++        self.invalidate_character_coordinates();
+     }
+ 
+     /// The size of an em for the base font of the application. Adjusting this value allows the
+@@ -3748,10 +4103,18 @@
          let previous_focus_path = self.rendered_frame.focus_path();
          let previous_window_active = self.rendered_frame.window_active;
          mem::swap(&mut self.rendered_frame, &mut self.next_frame);
@@ -757,7 +1646,7 @@
  
          if previous_focus_path != current_focus_path
              || previous_window_active != current_window_active
-@@ -3784,6 +3952,11 @@
+@@ -3784,6 +4147,11 @@
              self.focus_listeners
                  .clone()
                  .retain(|listener| listener(&event, self, cx));
@@ -769,7 +1658,7 @@
          }
  
          debug_assert!(self.rendered_entity_stack.is_empty());
-@@ -4343,6 +4516,7 @@
+@@ -4343,6 +4711,7 @@
          self.next_frame.tab_stops.replay(
              &self.rendered_frame.tab_stops.insertion_history
                  [range.start.tab_handle_index..range.end.tab_handle_index],
@@ -777,7 +1666,7 @@
          );
  
          self.text_system
-@@ -4727,6 +4901,37 @@
+@@ -4727,8 +5096,39 @@
              );
              result
          }
@@ -790,8 +1679,8 @@
 +    /// document's order. Valid for the frame it was taken in.
 +    pub fn tab_stop_anchor(&self) -> TabStopAnchor {
 +        TabStopAnchor(self.next_frame.tab_stops.anchor())
-+    }
-+
+     }
+ 
 +    /// Whether a Tab stop other than `except` was painted since this frame's
 +    /// anchor. Includes reused paint and uses paint order even for anchored stops.
 +    pub fn has_tab_stop_since(&self, anchor: TabStopAnchor, except: Option<&FocusHandle>) -> bool {
@@ -812,10 +1701,12 @@
 +        let result = f(self);
 +        self.next_frame.tab_stops.set_anchor(outer);
 +        result
-     }
- 
++    }
++
      /// Executes the given closure within the context of a tab group.
-@@ -5566,6 +5771,18 @@
+     #[inline]
+     pub fn with_tab_group<R>(&mut self, index: Option<isize>, f: impl FnOnce(&mut Self) -> R) -> R {
+@@ -5566,6 +5966,18 @@
          self.next_frame.window_control_hitboxes.push((area, hitbox));
      }
  
@@ -834,14 +1725,14 @@
      /// Sets the key context for the current element. This context will be used to translate
      /// keybindings into actions.
      ///
-@@ -6759,7 +6976,28 @@
+@@ -6759,9 +7171,30 @@
                      .dispatch_tree
                      .focusable_node_id(focus_id)
              })
 +            .or_else(|| self.departed_focus_node_id(focus_id))
              .unwrap_or_else(|| self.rendered_frame.dispatch_tree.root_node_id())
-+    }
-+
+     }
+ 
 +    /// Claudius T07b2d6b: for the window's focus, while it is the handle
 +    /// whose element went or none since, the node of the innermost focus
 +    /// handle or view above where it was that is still drawn (Chromium
@@ -860,9 +1751,11 @@
 +            .ancestors
 +            .iter()
 +            .find_map(|mark| self.rendered_frame.dispatch_tree.marked_node_id(*mark))
-     }
- 
++    }
++
      fn dispatch_action_on_node(
+         &mut self,
+         node_id: DispatchNodeId,
 --- a/src/text_system/line_wrapper.rs
 +++ b/src/text_system/line_wrapper.rs
 @@ -542,11 +542,107 @@
@@ -1130,13 +2023,10 @@
      }
 --- a/src/elements/div.rs
 +++ b/src/elements/div.rs
-@@ -834,6 +834,17 @@
-         self.interactivity().focusable = true;
-         self.interactivity().tab_index = Some(index);
-         self.interactivity().tab_stop = true;
-+        self
-+    }
-+
+@@ -837,6 +837,17 @@
+         self
+     }
+ 
 +    /// Claudius U22k2d1m11: whether a mouse press on this element moves the
 +    /// focus to the handle it tracks (the default). With `false` the press
 +    /// goes on to the elements around it as if this one weren't focusable:
@@ -1145,10 +2035,44 @@
 +    /// body.
 +    fn focus_on_mouse_down(mut self, focus: bool) -> Self {
 +        self.interactivity().no_mouse_focus = !focus;
++        self
++    }
++
+     /// Designate this div as a "tab group". Tab groups have their own location in the tab-index order,
+     /// but for children of the tab group, the tab index is reset to 0. This can be useful for swapping
+     /// the order of tab stops within the group, without having to renumber all the tab stops in the whole
+@@ -1372,6 +1383,21 @@
+     /// `AccessibleId` on Linux stacks whose deployed adapter exposes it.
+     fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
+         self.interactivity().aria.author_id = Some(id.into());
++        self
++    }
++
++    /// Claudius U22h3: the element controls the one whose
++    /// [`accessibility_id`][Self::accessibility_id] is `author_id`
++    /// (`aria-controls`), which becomes AccessKit's `controls` relation.
++    ///
++    /// While this element holds the focus, a descendant of the controlled
++    /// element may claim [`aria_active_descendant`][Self::aria_active_descendant]
++    /// as a descendant of the focused element can: a combobox's text field
++    /// keeps the focus for typing while its sibling list reports the
++    /// highlighted option. The controlled element must be drawn after this
++    /// one in the frame (a list after its field, or in a `deferred` layer).
++    fn aria_controls(mut self, author_id: impl Into<SharedString>) -> Self {
++        self.interactivity().aria.controls.push(author_id.into());
          self
      }
  
-@@ -2240,6 +2251,8 @@
+@@ -2175,6 +2201,8 @@
+     pub(crate) column_index: Option<usize>,
+     pub(crate) row_count: Option<usize>,
+     pub(crate) column_count: Option<usize>,
++    /// Claudius U22h3: the author ids of the elements this one controls.
++    pub(crate) controls: Vec<SharedString>,
+ }
+ 
+ /// The interactivity struct. Powers all of the general-purpose
+@@ -2240,6 +2268,8 @@
      pub(crate) tab_index: Option<isize>,
      pub(crate) tab_group: bool,
      pub(crate) tab_stop: bool,
@@ -1157,7 +2081,23 @@
  
      pub(crate) a11y_action_listeners:
          Vec<(accesskit::Action, crate::window::a11y::A11yActionListener)>,
-@@ -2825,7 +2838,12 @@
+@@ -2373,6 +2403,15 @@
+                 }
+             },
+         );
++
++        // Claudius U22h3: before the focus, which the gate reads it for.
++        if !self.aria.controls.is_empty() && window.a11y.is_active() {
++            if let Some(global_id) = global_id {
++                window
++                    .a11y
++                    .set_controls(global_id.accesskit_node_id(), self.aria.controls.clone());
++            }
++        }
+ 
+         if let Some(focus_handle) = self.tracked_focus_handle.as_ref() {
+             window.set_focus_handle(focus_handle, cx);
+@@ -2825,7 +2864,12 @@
          // If this element can be focused, register a mouse down listener
          // that will automatically transfer focus when hitting the element.
          // This behavior can be suppressed by using `cx.prevent_default()`.
@@ -1171,3 +2111,581 @@
              let hitbox = hitbox.clone();
              window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
                  if phase == DispatchPhase::Bubble
+--- a/src/platform.rs
++++ b/src/platform.rs
+@@ -2147,9 +2147,17 @@
+             .ok();
+     }
+ 
++    // Claudius U18a1: the rectangles and points the platform exchanges with
++    // the handler are in its window points, so under `Window::set_zoom_factor`
++    // they are multiplied (or divided) by the zoom here.
+     pub fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
+         self.cx
+-            .update(|window, cx| self.handler.bounds_for_range(range_utf16, window, cx))
++            .update(|window, cx| {
++                let zoom = window.zoom_factor();
++                self.handler
++                    .bounds_for_range(range_utf16, window, cx)
++                    .map(|bounds| crate::window::zoomed_bounds(bounds, zoom))
++            })
+             .ok()
+             .flatten()
+     }
+@@ -2157,8 +2165,14 @@
+     pub fn selection_bounds_for_range(&mut self, range_utf16: Range<usize>) -> Vec<Bounds<Pixels>> {
+         self.cx
+             .update(|window, cx| {
+-                self.handler
+-                    .selection_bounds_for_range(range_utf16, window, cx)
++                let zoom = window.zoom_factor();
++                let mut bounds = self
++                    .handler
++                    .selection_bounds_for_range(range_utf16, window, cx);
++                for b in &mut bounds {
++                    *b = crate::window::zoomed_bounds(*b, zoom);
++                }
++                bounds
+             })
+             .unwrap_or_default()
+     }
+@@ -2210,8 +2224,12 @@
+     pub fn selected_bounds(&mut self, window: &mut Window, cx: &mut App) -> Option<Bounds<Pixels>> {
+         let marked_range = self.handler.marked_text_range(window, cx);
+         let selection = self.handler.selected_text_range(true, window, cx)?;
++        // Claudius U18a1: in the platform's window points.
++        let zoom = window.zoom_factor();
+         Self::compute_ime_candidate_bounds(marked_range, &selection, |range| {
+-            self.handler.bounds_for_range(range, window, cx)
++            self.handler
++                .bounds_for_range(range, window, cx)
++                .map(|bounds| crate::window::zoomed_bounds(bounds, zoom))
+         })
+     }
+ 
+@@ -2226,7 +2244,12 @@
+     #[allow(unused)]
+     pub fn character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
+         self.cx
+-            .update(|window, cx| self.handler.character_index_for_point(point, window, cx))
++            .update(|window, cx| {
++                // Claudius U18a1: from the platform's window points.
++                let zoom = window.zoom_factor();
++                let point = point.map(|v| crate::window::unzoomed(v, zoom));
++                self.handler.character_index_for_point(point, window, cx)
++            })
+             .ok()
+             .flatten()
+     }
+@@ -2244,7 +2267,13 @@
+     /// See [`InputHandler::element_bounds`].
+     pub fn element_bounds(&mut self) -> Option<Bounds<Pixels>> {
+         self.cx
+-            .update(|window, cx| self.handler.element_bounds(window, cx))
++            .update(|window, cx| {
++                // Claudius U18a1: in the platform's window points.
++                let zoom = window.zoom_factor();
++                self.handler
++                    .element_bounds(window, cx)
++                    .map(|bounds| crate::window::zoomed_bounds(bounds, zoom))
++            })
+             .ok()
+             .flatten()
+     }
+--- a/src/app/test_context.rs
++++ b/src/app/test_context.rs
+@@ -525,8 +525,52 @@
+     ) {
+         self.test_window(window_handle)
+             .simulate_scale_factor_change(scale_factor);
++    }
++
++    /// Claudius U22n: simulates an assistive technology connecting to the
++    /// window, then runs until parked, so the window has drawn a frame with
++    /// its accessibility tree (`Window::debug_a11y_tree_json`). `false` when
++    /// the window has no accessibility adapter (`disable_accessibility`).
++    pub fn simulate_window_a11y_activation(&self, window_handle: AnyWindowHandle) -> bool {
++        let activated = self.test_window(window_handle).simulate_a11y_activation();
++        self.run_until_parked();
++        activated
++    }
++
++    /// Claudius U22n: simulates the assistive technology disconnecting.
++    pub fn simulate_window_a11y_deactivation(&self, window_handle: AnyWindowHandle) -> bool {
++        let deactivated = self.test_window(window_handle).simulate_a11y_deactivation();
++        self.run_until_parked();
++        deactivated
+     }
+ 
++    /// Claudius U22n: simulates the assistive technology asking for an
++    /// action on a node of the window's accessibility tree.
++    pub fn simulate_window_a11y_action(
++        &self,
++        window_handle: AnyWindowHandle,
++        request: accesskit::ActionRequest,
++    ) -> bool {
++        let sent = self
++            .test_window(window_handle)
++            .simulate_a11y_action(request);
++        self.run_until_parked();
++        sent
++    }
++
++    /// Claudius U22n: the last accessibility tree update the window sent its
++    /// adapter, and how many it sent.
++    pub fn window_a11y_tree_update(
++        &self,
++        window_handle: AnyWindowHandle,
++    ) -> (Option<accesskit::TreeUpdate>, usize) {
++        let window = self.test_window(window_handle);
++        (
++            window.last_a11y_tree_update(),
++            window.a11y_tree_update_count(),
++        )
++    }
++
+     /// Returns true if there's an alert dialog open.
+     pub fn expect_restart(&self) -> oneshot::Receiver<(Option<PathBuf>, Vec<std::ffi::OsString>)> {
+         let (tx, rx) = futures::channel::oneshot::channel();
+@@ -894,8 +938,31 @@
+     /// Wait until there are no more pending tasks.
+     pub fn run_until_parked(&self) {
+         self.cx.background_executor.run_until_parked();
++    }
++
++    /// Claudius U22n: simulates an assistive technology connecting to this
++    /// window ([`TestAppContext::simulate_window_a11y_activation`]).
++    pub fn simulate_a11y_activation(&self) -> bool {
++        self.cx.simulate_window_a11y_activation(self.window)
++    }
++
++    /// Claudius U22n: simulates the assistive technology disconnecting.
++    pub fn simulate_a11y_deactivation(&self) -> bool {
++        self.cx.simulate_window_a11y_deactivation(self.window)
+     }
+ 
++    /// Claudius U22n: simulates the assistive technology asking for an
++    /// action on a node of this window's accessibility tree.
++    pub fn simulate_a11y_action(&self, request: accesskit::ActionRequest) -> bool {
++        self.cx.simulate_window_a11y_action(self.window, request)
++    }
++
++    /// Claudius U22n: the last accessibility tree update this window sent
++    /// its adapter, and how many it sent.
++    pub fn a11y_tree_update(&self) -> (Option<accesskit::TreeUpdate>, usize) {
++        self.cx.window_a11y_tree_update(self.window)
++    }
++
+     /// Dispatch the action to the currently focused node.
+     pub fn dispatch_action<A>(&mut self, action: A)
+     where
+@@ -1022,8 +1089,47 @@
+     /// Simulates the window moving to a display with a different scale factor.
+     pub fn simulate_scale_factor_change(&self, scale_factor: f32) {
+         self.simulate_window_scale_factor_change(self.window, scale_factor)
++    }
++
++    /// Claudius U18a1: the rectangle the platform's text input client reads
++    /// for `range_utf16` of the focused text input (macOS's
++    /// `firstRectForCharacterRange:`, which places the IME candidate
++    /// window), in the platform's window points: under a zoom, the input
++    /// handler's rectangle times the zoom. `None` without a focused input.
++    pub fn platform_bounds_for_range(
++        &mut self,
++        range_utf16: std::ops::Range<usize>,
++    ) -> Option<Bounds<Pixels>> {
++        let mut window = self.test_window(self.window);
++        let mut handler = crate::PlatformWindow::take_input_handler(&mut window)?;
++        let bounds = handler.bounds_for_range(range_utf16);
++        crate::PlatformWindow::set_input_handler(&mut window, handler);
++        bounds
+     }
+ 
++    /// Claudius U18a1: where the platform puts the IME candidate window when
++    /// it asks the focused text input for it (Windows' and Linux's
++    /// `ime_candidate_bounds`), in the platform's window points. `None`
++    /// without a focused input.
++    pub fn platform_ime_candidate_bounds(&mut self) -> Option<Bounds<Pixels>> {
++        let mut window = self.test_window(self.window);
++        let mut handler = crate::PlatformWindow::take_input_handler(&mut window)?;
++        let bounds = handler.ime_candidate_bounds();
++        crate::PlatformWindow::set_input_handler(&mut window, handler);
++        bounds
++    }
++
++    /// Claudius U18a1: the character of the focused text input under
++    /// `point`, given in the platform's window points (macOS's
++    /// `characterIndexForPoint:`). `None` without a focused input.
++    pub fn platform_character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
++        let mut window = self.test_window(self.window);
++        let mut handler = crate::PlatformWindow::take_input_handler(&mut window)?;
++        let index = handler.character_index_for_point(point);
++        crate::PlatformWindow::set_input_handler(&mut window, handler);
++        index
++    }
++
+     /// Returns the bounds of the element with the given debug selector.
+     ///
+     /// Returns `None` in builds without `debug_assertions`, which don't record
+--- a/src/platform/test/window.rs
++++ b/src/platform/test/window.rs
+@@ -59,6 +59,12 @@
+     appearance: WindowAppearance,
+     external_drag_files: Vec<(PathBuf, bool)>,
+     start_external_drag_result: bool,
++    // Claudius U22n: the accessibility adapter GPUI set up for this window
++    // (`a11y_init`), so a test can connect an assistive technology, and the
++    // tree updates GPUI sent it.
++    a11y_callbacks: Option<Rc<crate::A11yCallbacks>>,
++    a11y_tree_update: Option<accesskit::TreeUpdate>,
++    a11y_tree_update_count: usize,
+ }
+ 
+ #[derive(Clone)]
+@@ -135,6 +141,9 @@
+             appearance: WindowAppearance::Light,
+             external_drag_files: Vec::new(),
+             start_external_drag_result: false,
++            a11y_callbacks: None,
++            a11y_tree_update: None,
++            a11y_tree_update_count: 0,
+         })))
+     }
+     pub fn simulate_close(&self) {
+@@ -311,7 +320,51 @@
+ 
+     pub fn set_start_external_drag_result(&self, result: bool) {
+         self.0.lock().start_external_drag_result = result;
++    }
++
++    // Claudius U22n: an assistive technology connecting, acting and leaving,
++    // as a platform adapter reports them. GPUI's test window took no adapter
++    // (`a11y_init` was the trait's no-op), so a headless window never built
++    // an accessibility tree and `Window::debug_a11y_tree_json` stayed `None`.
++
++    /// Simulates an assistive technology connecting to this window: GPUI
++    /// builds an accessibility tree from the next frame on. `false` when the
++    /// window has no adapter (the app was made inaccessible).
++    pub fn simulate_a11y_activation(&self) -> bool {
++        let callbacks = self.0.lock().a11y_callbacks.clone();
++        callbacks.is_some_and(|callbacks| {
++            (callbacks.activation)();
++            true
++        })
++    }
++
++    /// Simulates the assistive technology disconnecting.
++    pub fn simulate_a11y_deactivation(&self) -> bool {
++        let callbacks = self.0.lock().a11y_callbacks.clone();
++        callbacks.is_some_and(|callbacks| {
++            (callbacks.deactivation)();
++            true
++        })
+     }
++
++    /// Simulates the assistive technology requesting an action on a node.
++    pub fn simulate_a11y_action(&self, request: accesskit::ActionRequest) -> bool {
++        let callbacks = self.0.lock().a11y_callbacks.clone();
++        callbacks.is_some_and(|callbacks| {
++            (callbacks.action)(request);
++            true
++        })
++    }
++
++    /// The last accessibility tree update GPUI sent this window's adapter.
++    pub fn last_a11y_tree_update(&self) -> Option<accesskit::TreeUpdate> {
++        self.0.lock().a11y_tree_update.clone()
++    }
++
++    /// How many accessibility tree updates GPUI sent this window's adapter.
++    pub fn a11y_tree_update_count(&self) -> usize {
++        self.0.lock().a11y_tree_update_count
++    }
+ }
+ 
+ impl PlatformWindow for TestWindow {
+@@ -619,4 +672,15 @@
+     fn gpu_specs(&self) -> Option<GpuSpecs> {
+         None
+     }
++
++    // Claudius U22n: keep the adapter's callbacks and what GPUI sends it.
++    fn a11y_init(&self, callbacks: crate::A11yCallbacks) {
++        self.0.lock().a11y_callbacks = Some(Rc::new(callbacks));
++    }
++
++    fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
++        let mut state = self.0.lock();
++        state.a11y_tree_update = Some(tree_update);
++        state.a11y_tree_update_count += 1;
++    }
+ }
+--- a/src/window/a11y.rs
++++ b/src/window/a11y.rs
+@@ -266,9 +266,21 @@
+             }
+             return;
+         }
+-        if self.nodes.has_node(node_id) && self.nodes.focus_is_ancestor_of_current() {
++        // Claudius U22h3: or when the focused node controls an ancestor of
++        // the claimant (`aria_controls`), as a combobox's field keeps the
++        // focus for typing while its sibling list shows the active option.
++        if self.nodes.has_node(node_id)
++            && (self.nodes.focus_is_ancestor_of_current()
++                || self.nodes.focus_controls_ancestor_of_current())
++        {
+             self.nodes.set_active_descendant(node_id);
+         }
++    }
++
++    /// Claudius U22h3: `node_id` controls the nodes whose author id
++    /// ([`accesskit::Node::author_id`]) is one of `author_ids`.
++    pub(crate) fn set_controls(&mut self, node_id: NodeId, author_ids: Vec<SharedString>) {
++        self.nodes.set_controls(node_id, author_ids);
+     }
+ 
+     /// Clear per-frame state and push the root node to start a new frame.
+@@ -296,6 +308,17 @@
+ 
+     pub(crate) fn debug_tree_json(&self) -> Option<String> {
+         self.debug.to_json()
++    }
++}
++
++// Claudius U22n: the last frame's tree as AccessKit nodes, for tests that
++// read what `debug_a11y_tree_json` leaves out (bounds, text runs, relations).
++impl Window {
++    /// The last frame's accessibility tree update, as GPUI built it and
++    /// sent it to the platform adapter; `None` until a frame was drawn with
++    /// accessibility active.
++    pub fn debug_a11y_tree_update(&self) -> Option<&TreeUpdate> {
++        self.a11y.debug.last_tree_update()
+     }
+ }
+ 
+@@ -383,6 +406,10 @@
+     /// pattern, which allows a focused container to act as if a descendant is
+     /// focused.
+     active_descendant: Option<NodeId>,
++    /// Claudius U22h3: this frame's nodes by author id (the first one with
++    /// each id), and the nodes that named others they control by author id.
++    author_ids: FxHashMap<String, NodeId>,
++    controls: Vec<(NodeId, Vec<SharedString>)>,
+     #[cfg(debug_assertions)]
+     node_info: FxHashMap<NodeId, debug::NodeDebugInfo>,
+ }
+@@ -396,6 +423,8 @@
+             seen_ids: FxHashSet::default(),
+             focus: None,
+             active_descendant: None,
++            author_ids: FxHashMap::default(),
++            controls: Vec::new(),
+             #[cfg(debug_assertions)]
+             node_info: FxHashMap::default(),
+         }
+@@ -434,11 +463,48 @@
+         if let Some(parent) = self.nodes_stack.last_mut() {
+             parent.push_child(id);
+         }
++        self.note_author_id(id, &node);
+         self.ids_stack.push(id);
+         self.nodes_stack.push(node);
+         true
++    }
++
++    /// Claudius U22h3: remembers `node`'s author id, if it has one.
++    fn note_author_id(&mut self, id: NodeId, node: &accesskit::Node) {
++        if let Some(author_id) = node.author_id() {
++            self.author_ids.entry(author_id.to_owned()).or_insert(id);
++        }
++    }
++
++    /// Claudius U22h3: `id` controls the nodes with these author ids,
++    /// resolved into its `controls` relation when the frame ends (they may
++    /// come after it).
++    pub(crate) fn set_controls(&mut self, id: NodeId, author_ids: Vec<SharedString>) {
++        self.controls.push((id, author_ids));
+     }
+ 
++    /// Claudius U22h3: whether the focused node controls (by author id) a
++    /// node on the stack below the current one, an ancestor of it.
++    pub(crate) fn focus_controls_ancestor_of_current(&self) -> bool {
++        let Some(focus) = self.focus else {
++            return false;
++        };
++        let controlled: SmallVec<[&SharedString; 2]> = self
++            .controls
++            .iter()
++            .filter(|(id, _)| *id == focus)
++            .flat_map(|(_, author_ids)| author_ids)
++            .collect();
++        if controlled.is_empty() {
++            return false;
++        }
++        let ancestor_count = self.nodes_stack.len().saturating_sub(1);
++        self.nodes_stack[..ancestor_count].iter().any(|node| {
++            node.author_id()
++                .is_some_and(|author_id| controlled.iter().any(|c| c.as_ref() == author_id))
++        })
++    }
++
+     /// Add a leaf node as a child of the current top-of-stack node, without
+     /// pushing it onto the stack. Semantically equivalent to a [`Self::push`]
+     /// followed by a [`Self::pop`].
+@@ -452,6 +518,7 @@
+         if let Some(parent) = self.nodes_stack.last_mut() {
+             parent.push_child(id);
+         }
++        self.note_author_id(id, &node);
+         self.all_nodes.push((id, node));
+         true
+     }
+@@ -487,6 +554,8 @@
+         self.nodes_stack.push(root_node);
+         self.focus = None;
+         self.active_descendant = None;
++        self.author_ids.clear();
++        self.controls.clear();
+     }
+ 
+     /// Returns whether a node with the given ID has been pushed in this frame.
+@@ -575,6 +644,7 @@
+             _ => self.focus.unwrap_or(ROOT_NODE_ID),
+         };
+ 
++        self.resolve_controls();
+         let nodes = std::mem::take(&mut self.all_nodes);
+         let update = TreeUpdate {
+             nodes,
+@@ -584,6 +654,28 @@
+         };
+ 
+         Self::repair_tree_update(update)
++    }
++
++    /// Claudius U22h3: writes each [`Self::set_controls`] node's `controls`
++    /// relation, the ids of this frame's nodes with the author ids it named.
++    fn resolve_controls(&mut self) {
++        for (id, author_ids) in std::mem::take(&mut self.controls) {
++            let targets: Vec<NodeId> = author_ids
++                .iter()
++                .filter_map(|author_id| self.author_ids.get(author_id.as_ref()).copied())
++                .filter(|target| *target != id)
++                .collect();
++            if targets.is_empty() {
++                continue;
++            }
++            if let Some((_, node)) = self
++                .all_nodes
++                .iter_mut()
++                .find(|(node_id, _)| *node_id == id)
++            {
++                node.set_controls(targets);
++            }
++        }
+     }
+ 
+     /// Accesskit panics on invalid [`TreeUpdate`]s. This function defensively
+@@ -879,6 +971,88 @@
+         a11y.nodes.pop(); // container
+     }
+ 
++    fn with_author_id(author_id: &str) -> accesskit::Node {
++        let mut node = test_node();
++        node.set_author_id(author_id.to_owned());
++        node
++    }
++
++    // Claudius U22h3: a focused field that controls its sibling list (by the
++    // list's author id) lets an option of that list claim the active
++    // descendant, and its `controls` relation names the list.
++    #[test]
++    fn active_descendant_honored_in_a_list_the_focus_controls() {
++        let mut a11y = new_a11y();
++        let (field, list, option) = (NodeId(1), NodeId(2), NodeId(3));
++
++        assert!(a11y.nodes.push(field, test_node()));
++        a11y.set_controls(field, vec!["results".into()]);
++        a11y.set_focusable(field, FocusId::default());
++        a11y.set_focus(field);
++        a11y.nodes.pop(); // field
++
++        assert!(a11y.nodes.push(list, with_author_id("results")));
++        assert!(a11y.nodes.push(option, test_node()));
++        assert!(!a11y.nodes.focus_is_ancestor_of_current());
++        assert!(a11y.nodes.focus_controls_ancestor_of_current());
++        a11y.set_active_descendant(option);
++        a11y.nodes.pop(); // option
++        a11y.nodes.pop(); // list
++
++        let update = a11y.end_frame(Default::default());
++        assert_eq!(update.focus, option);
++        let field_node = &update.nodes.iter().find(|(id, _)| *id == field).unwrap().1;
++        assert_eq!(field_node.controls(), [list]);
++    }
++
++    // Claudius U22h3: a field that controls some other list (or none) leaves
++    // the claim ignored, as before.
++    #[test]
++    fn active_descendant_ignored_in_a_list_the_focus_does_not_control() {
++        for controls in [None, Some("other")] {
++            let mut a11y = new_a11y();
++            let (field, list, option) = (NodeId(1), NodeId(2), NodeId(3));
++
++            assert!(a11y.nodes.push(field, test_node()));
++            if let Some(controls) = controls {
++                a11y.set_controls(field, vec![controls.into()]);
++            }
++            a11y.set_focusable(field, FocusId::default());
++            a11y.set_focus(field);
++            a11y.nodes.pop(); // field
++
++            assert!(a11y.nodes.push(list, with_author_id("results")));
++            assert!(a11y.nodes.push(option, test_node()));
++            assert!(!a11y.nodes.focus_controls_ancestor_of_current());
++            a11y.set_active_descendant(option);
++            a11y.nodes.pop(); // option
++            a11y.nodes.pop(); // list
++
++            let update = a11y.end_frame(Default::default());
++            assert_eq!(update.focus, field, "{controls:?}");
++            let field_node = &update.nodes.iter().find(|(id, _)| *id == field).unwrap().1;
++            assert!(field_node.controls().is_empty(), "{controls:?}");
++        }
++    }
++
++    // Claudius U22h3: the controlled list itself is not an ancestor of
++    // itself: only its descendants may claim.
++    #[test]
++    fn the_controlled_list_itself_cannot_claim() {
++        let mut a11y = new_a11y();
++        let (field, list) = (NodeId(1), NodeId(2));
++
++        assert!(a11y.nodes.push(field, test_node()));
++        a11y.set_controls(field, vec!["results".into()]);
++        a11y.set_focusable(field, FocusId::default());
++        a11y.set_focus(field);
++        a11y.nodes.pop(); // field
++
++        assert!(a11y.nodes.push(list, with_author_id("results")));
++        assert!(!a11y.nodes.focus_controls_ancestor_of_current());
++        a11y.nodes.pop(); // list
++    }
++
+     // Node A is focused; node C (a child of the unfocused node B) claims the
+     // active descendant. The final tree must still report A as focused.
+     #[test]
+--- a/src/window/a11y/debug.rs
++++ b/src/window/a11y/debug.rs
+@@ -91,6 +91,11 @@
+         });
+     }
+ 
++    /// Claudius U22n: the last tree update, as GPUI built it.
++    pub(crate) fn last_tree_update(&self) -> Option<&TreeUpdate> {
++        self.last_tree_update.as_ref()
++    }
++
+     #[cfg(debug_assertions)]
+     pub(crate) fn capture_node_info(&mut self, node_info: &FxHashMap<NodeId, NodeDebugInfo>) {
+         self.last_node_info = node_info.clone();

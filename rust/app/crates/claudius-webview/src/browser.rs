@@ -1,0 +1,436 @@
+//! The in-app browser (U18e): `electron/ipc/in-app-browser.ts` as a window of its own
+//! holding a wry web view.
+//!
+//! When Settings → Link target is "In-app viewer" and a clicked link is `http(s)`,
+//! `link_target::open` calls the app's in-app handler, which opens a new window here
+//! (one per link, as the TS: no reused "preview" window). The window is deliberately
+//! apart from Claudius ([`BrowserConfig`]):
+//!
+//! - its own **non-persistent** data store (the decision; the TS used a named
+//!   `persist:in-app-viewer` partition): nothing a site stores outlives the window or
+//!   meets the app;
+//! - **no IPC handler and no injected script**: the page has no channel to the app
+//!   (wry defines `window.ipc`, but its `postMessage` targets a handler that is never
+//!   registered);
+//! - standard OS chrome, 1100 x 800 (at least 400 x 300), white, titled by the URL
+//!   and then by the page's `<title>`, or by the URL it navigated to when the page sets
+//!   none ([`title_on_change`], [`title_on_navigate`]);
+//! - a `window.open` inside it is denied and routed per click ([`child_open`], the
+//!   TS's recursive `setWindowOpenHandler`): an `http(s)` URL opens another viewer while
+//!   the preference is still "in-app", else goes to the OS; a non-web URL goes to the
+//!   OS only when `safe_external_url` allows it (`mailto:`), else is refused;
+//! - a navigation to a non-web scheme is denied ([`browser_navigation`]); a `mailto:`
+//!   one goes to the OS as a link click would, at most once a second.
+//!
+//! Differences: downloads are refused (Electron asks where to save; there is no
+//! download UI here), and the window shows at once on a white page rather than at
+//! `ready-to-show`. Nothing here runs in the tests (a window would appear on screen):
+//! the policies are pure functions, tested below.
+
+use std::rc::Rc;
+use std::time::Instant;
+
+use futures::StreamExt as _;
+use futures::channel::mpsc;
+use gpui_kit::{
+    App, AppContext as _, Bounds, Context, Div, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, Styled as _, Task, TitlebarOptions, Window,
+    WindowBounds, WindowHandle, WindowOptions, div, px, size, white,
+};
+
+use crate::sandbox::{self, Nav, NewWindow};
+
+/// The window's size and its minimum (`new BrowserWindow({ width: 1100, height: 800,
+/// minWidth: 400, minHeight: 300 })`).
+pub const WIDTH: f32 = 1100.;
+pub const HEIGHT: f32 = 800.;
+pub const MIN_WIDTH: f32 = 400.;
+pub const MIN_HEIGHT: f32 = 300.;
+
+/// `isHttpUrl` (`electron/ipc/link-target.ts`): only `http://` and `https://` render
+/// in the viewer (case-sensitive, as the TS's `startsWith`).
+pub fn is_http_url(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
+/// Every setting the browser's web view and window get, as data.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BrowserConfig {
+    pub url: String,
+    /// The window's first title: the URL (`title: url`).
+    pub title: String,
+    /// A non-persistent data store of its own.
+    pub incognito: bool,
+    pub devtools: bool,
+    pub ipc_handler: bool,
+    pub initialization_scripts: Vec<String>,
+    /// `window.open`: denied, the URL routed by [`child_open`].
+    pub new_windows: NewWindow,
+    pub downloads: bool,
+    /// Standard OS chrome: no transparent titlebar, no moved traffic lights.
+    pub transparent_titlebar: bool,
+    pub size: (f32, f32),
+    pub min_size: (f32, f32),
+}
+
+/// The viewer's configuration for `url`; `None` unless it is `http(s)` (the TS returns
+/// `null` and the caller opens the URL externally).
+pub fn browser_config(url: &str) -> Option<BrowserConfig> {
+    is_http_url(url).then(|| BrowserConfig {
+        url: url.to_owned(),
+        title: url.to_owned(),
+        incognito: true,
+        devtools: false,
+        ipc_handler: false,
+        initialization_scripts: Vec::new(),
+        new_windows: NewWindow::Route,
+        downloads: false,
+        transparent_titlebar: false,
+        size: (WIDTH, HEIGHT),
+        min_size: (MIN_WIDTH, MIN_HEIGHT),
+    })
+}
+
+/// Where a URL a page inside the viewer asks to open goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChildOpen {
+    /// Another viewer window.
+    InApp,
+    /// The OS's handler, through `open_external` (U18c4's allowlist).
+    External,
+    /// Nowhere: logged and dropped.
+    Refuse,
+}
+
+/// The viewer's `setWindowOpenHandler`, re-read per click: `in_app` is whether the
+/// link-target preference is "in-app" now (a viewer opened earlier doesn't keep
+/// hijacking clicks once the user switched back to the default browser).
+pub fn child_open(url: &str, in_app: bool) -> ChildOpen {
+    if !is_http_url(url) {
+        return if claudius_context_menu::safe_external_url(url) {
+            ChildOpen::External
+        } else {
+            ChildOpen::Refuse
+        };
+    }
+    if in_app {
+        ChildOpen::InApp
+    } else {
+        ChildOpen::External
+    }
+}
+
+/// The viewer's navigation policy: web pages load (`http`, `https`, and the `about:` /
+/// `blob:` / `data:` documents pages make for themselves); a navigation to any other
+/// scheme is denied, and a `mailto:` one is handed on as a click on it would be.
+pub fn browser_navigation(url: &str) -> Nav {
+    let web = url::Url::parse(url)
+        .is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "about" | "blob" | "data"));
+    if web {
+        return Nav::Allow;
+    }
+    Nav::Deny {
+        open: (!is_http_url(url) && claudius_context_menu::safe_external_url(url))
+            .then(|| url.to_owned()),
+    }
+}
+
+/// `page-title-updated`: the page's title, when it has one.
+pub fn title_on_change(title: &str) -> Option<String> {
+    (!title.is_empty()).then(|| title.to_owned())
+}
+
+/// `did-navigate`: the URL navigated to, as a fallback title, while the window has no
+/// title or still the URL it opened with.
+pub fn title_on_navigate(current: &str, initial: &str, navigated: &str) -> Option<String> {
+    (current.is_empty() || current == initial).then(|| navigated.to_owned())
+}
+
+/// Where the viewer sends a URL a page asks to open: the app's per-click routing
+/// ([`child_open`] with its preference, then another viewer or `open_external`).
+pub type ChildRouter = Rc<dyn Fn(&str, &mut App)>;
+
+/// Decorates the viewer's root, e.g. with the app's Close Window action (⌘W).
+pub type Chrome = Rc<dyn Fn(Div) -> Div>;
+
+/// What the page reports, from wry's handlers to the window.
+enum PageEvent {
+    Title(String),
+    Navigated(String),
+    /// A `window.open`.
+    Child(String),
+    /// A navigation to a non-web scheme that may go to the OS.
+    External(String),
+}
+
+/// The viewer window's root: the web view, filling the window.
+pub struct BrowserView {
+    /// None when wry couldn't make it (the window closes).
+    webview: Option<Entity<gpui_webview::WebView>>,
+    focus: FocusHandle,
+    initial: String,
+    title: String,
+    chrome: Chrome,
+    _events: Task<()>,
+}
+
+impl Render for BrowserView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        (self.chrome)(div().size_full().bg(white()).children(self.webview.clone()))
+            .track_focus(&self.focus)
+    }
+}
+
+impl BrowserView {
+    fn on_event(
+        &mut self,
+        event: PageEvent,
+        last_external: &mut Option<Instant>,
+        route: &ChildRouter,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            PageEvent::Title(t) => {
+                if let Some(t) = title_on_change(&t) {
+                    window.set_window_title(&t);
+                    self.title = t;
+                }
+            }
+            PageEvent::Navigated(url) => {
+                if let Some(t) = title_on_navigate(&self.title, &self.initial, &url) {
+                    window.set_window_title(&t);
+                    self.title = t;
+                }
+            }
+            PageEvent::Child(url) => route(&url, cx),
+            PageEvent::External(url) => {
+                let now = Instant::now();
+                if sandbox::may_open(*last_external, now) {
+                    *last_external = Some(now);
+                    route(&url, cx);
+                }
+            }
+        }
+    }
+}
+
+/// Opens `url` in a new viewer window (`openInAppBrowser`); `None` for a URL that
+/// isn't `http(s)` (the caller opens it externally) or when no window or web view
+/// could be made. `route` takes the URLs pages inside ask to open; `chrome` decorates
+/// the root (the app's ⌘W).
+pub fn open(
+    url: &str,
+    route: ChildRouter,
+    chrome: Chrome,
+    cx: &mut App,
+) -> Option<WindowHandle<BrowserView>> {
+    let config = browser_config(url)?;
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(config.size.0), px(config.size.1)),
+            cx,
+        ))),
+        window_min_size: Some(size(px(config.min_size.0), px(config.min_size.1))),
+        titlebar: Some(TitlebarOptions {
+            title: Some(config.title.clone().into()),
+            appears_transparent: config.transparent_titlebar,
+            traffic_light_position: None,
+        }),
+        ..Default::default()
+    };
+    let opened = cx.open_window(options, move |window, cx| {
+        cx.new(|cx| {
+            let (events, mut incoming) = mpsc::unbounded::<PageEvent>();
+            let builder = browser_builder(&config, events);
+            let webview = match gpui_webview::WebView::build(builder, window, cx) {
+                Ok(webview) => Some(cx.new(|_| webview)),
+                Err(e) => {
+                    eprintln!("[in-app-browser] no web view for {}: {e:#}", config.url);
+                    window.remove_window();
+                    None
+                }
+            };
+            let events = cx.spawn_in(window, async move |this, cx| {
+                let mut last_external = None;
+                while let Some(event) = incoming.next().await {
+                    let route = route.clone();
+                    if this
+                        .update_in(cx, |this: &mut BrowserView, window, cx| {
+                            this.on_event(event, &mut last_external, &route, window, cx)
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+            BrowserView {
+                webview,
+                focus: cx.focus_handle(),
+                initial: config.url.clone(),
+                title: config.title.clone(),
+                chrome,
+                _events: events,
+            }
+        })
+    });
+    match opened {
+        Ok(handle) => Some(handle),
+        Err(e) => {
+            eprintln!("[in-app-browser] couldn't open a window for {url}: {e:#}");
+            None
+        }
+    }
+}
+
+/// The viewer's wry builder, from its [`BrowserConfig`]: the URL, a non-persistent
+/// store, no devtools, no IPC handler, no initialization script, downloads refused,
+/// and every page event sent to the window.
+fn browser_builder<'a>(
+    config: &BrowserConfig,
+    events: mpsc::UnboundedSender<PageEvent>,
+) -> wry::WebViewBuilder<'a> {
+    debug_assert!(!config.ipc_handler && config.initialization_scripts.is_empty());
+    let downloads = config.downloads;
+    let (nav, child, title, load) = (events.clone(), events.clone(), events.clone(), events);
+    wry::WebViewBuilder::new()
+        .with_url(config.url.clone())
+        .with_incognito(config.incognito)
+        .with_devtools(config.devtools)
+        .with_navigation_handler(move |url| match browser_navigation(&url) {
+            Nav::Allow => true,
+            Nav::Deny { open } => {
+                if let Some(url) = open {
+                    let _ = nav.unbounded_send(PageEvent::External(url));
+                }
+                false
+            }
+        })
+        .with_new_window_req_handler(move |url, _| {
+            let _ = child.unbounded_send(PageEvent::Child(url));
+            wry::NewWindowResponse::Deny
+        })
+        .with_document_title_changed_handler(move |t| {
+            let _ = title.unbounded_send(PageEvent::Title(t));
+        })
+        .with_on_page_load_handler(move |event, url| {
+            if matches!(event, wry::PageLoadEvent::Started) {
+                let _ = load.unbounded_send(PageEvent::Navigated(url));
+            }
+        })
+        .with_download_started_handler(move |_, _| downloads)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_viewer_is_apart_from_the_app() {
+        let config = browser_config("https://example.com/docs").unwrap();
+        assert_eq!(
+            config,
+            BrowserConfig {
+                url: "https://example.com/docs".into(),
+                title: "https://example.com/docs".into(),
+                incognito: true,
+                devtools: false,
+                ipc_handler: false,
+                initialization_scripts: Vec::new(),
+                new_windows: NewWindow::Route,
+                downloads: false,
+                transparent_titlebar: false,
+                size: (1100., 800.),
+                min_size: (400., 300.),
+            }
+        );
+        // `openInAppBrowser` returns null for anything else.
+        for url in [
+            "mailto:a@b.test",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "HTTPS://EXAMPLE.COM",
+            "",
+        ] {
+            assert_eq!(browser_config(url), None, "{url}");
+        }
+    }
+
+    /// `setWindowOpenHandler` in `in-app-browser.ts`, branch by branch.
+    #[test]
+    fn a_child_window_follows_the_current_preference() {
+        for url in ["https://example.com/a", "http://localhost:81/admin"] {
+            assert_eq!(child_open(url, true), ChildOpen::InApp, "{url}");
+            assert_eq!(child_open(url, false), ChildOpen::External, "{url}");
+        }
+        // Non-http: the OS only for what `isSafeExternalUrl` allows.
+        for in_app in [true, false] {
+            assert_eq!(
+                child_open("mailto:hi@example.com", in_app),
+                ChildOpen::External
+            );
+            for url in [
+                "file:///Applications/Calculator.app",
+                "javascript:alert(1)",
+                "vscode://file/tmp/a.ts",
+                "claudius://session/abc",
+                "smb://evil.example/share",
+                "data:text/html,<b>x</b>",
+                "",
+            ] {
+                assert_eq!(child_open(url, in_app), ChildOpen::Refuse, "{url}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_viewer_navigates_the_web_only() {
+        for url in [
+            "https://example.com/",
+            "http://example.com/a?b#c",
+            "about:blank",
+            "blob:https://example.com/uuid",
+            "data:text/html,<p>x</p>",
+        ] {
+            assert_eq!(browser_navigation(url), Nav::Allow, "{url}");
+        }
+        assert_eq!(
+            browser_navigation("mailto:hi@example.com"),
+            Nav::Deny {
+                open: Some("mailto:hi@example.com".into())
+            }
+        );
+        for url in [
+            "file:///etc/passwd",
+            "vscode://file/tmp/a.ts",
+            "claudius-preview://localhost/a.html",
+            "x-apple.systempreferences:com.apple.preference.security",
+            "",
+        ] {
+            assert_eq!(browser_navigation(url), Nav::Deny { open: None }, "{url}");
+        }
+    }
+
+    #[test]
+    fn the_title_follows_the_page() {
+        assert_eq!(title_on_change("Docs").as_deref(), Some("Docs"));
+        assert_eq!(title_on_change(""), None);
+        let initial = "https://example.com/";
+        // No `<title>` yet: the URL navigated to.
+        assert_eq!(
+            title_on_navigate(initial, initial, "https://example.com/next").as_deref(),
+            Some("https://example.com/next")
+        );
+        assert_eq!(
+            title_on_navigate("", initial, "https://example.com/next").as_deref(),
+            Some("https://example.com/next")
+        );
+        // A page's own title stays.
+        assert_eq!(
+            title_on_navigate("Docs", initial, "https://example.com/next"),
+            None
+        );
+    }
+}

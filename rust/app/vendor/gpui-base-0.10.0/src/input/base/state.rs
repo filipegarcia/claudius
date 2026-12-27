@@ -641,6 +641,9 @@ pub struct InputAccessibility {
     label: Option<SharedString>,
     placeholder: Option<SharedString>,
     accessibility_id: Option<SharedString>,
+    /// Claudius U22h3: the accessibility id of the element the editor
+    /// controls (`aria-controls`).
+    controls: Option<SharedString>,
     value_exposed: bool,
 }
 
@@ -651,6 +654,7 @@ impl InputAccessibility {
             label: None,
             placeholder: None,
             accessibility_id: None,
+            controls: None,
             value_exposed: true,
         }
     }
@@ -667,6 +671,15 @@ impl InputAccessibility {
 
     pub fn with_accessibility_id(mut self, id: Option<SharedString>) -> Self {
         self.accessibility_id = id;
+        self
+    }
+
+    /// Claudius U22h3: the editor controls the element whose accessibility
+    /// id is `author_id`, such as the list a search field filters; while the
+    /// editor has the focus, that list's highlighted option can claim the
+    /// active descendant (gpui-pre's `aria_controls`).
+    pub fn with_controls(mut self, author_id: Option<SharedString>) -> Self {
+        self.controls = author_id;
         self
     }
 
@@ -690,6 +703,11 @@ impl InputAccessibility {
 
     pub fn accessibility_id(&self) -> Option<&SharedString> {
         self.accessibility_id.as_ref()
+    }
+
+    /// Claudius U22h3: see [`Self::with_controls`].
+    pub fn controls(&self) -> Option<&SharedString> {
+        self.controls.as_ref()
     }
 
     pub fn value_exposed(&self) -> bool {
@@ -5475,6 +5493,10 @@ impl<M: InputModeKind> Render for InputBaseState<M> {
                     })
                     .when_some(accessibility.accessibility_id.clone(), |this, id| {
                         this.accessibility_id(id)
+                    })
+                    // Claudius U22h3: `aria-controls`.
+                    .when_some(accessibility.controls.clone(), |this, id| {
+                        this.aria_controls(id)
                     })
                     .when(
                         accessibility.value_exposed

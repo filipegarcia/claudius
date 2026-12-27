@@ -20,6 +20,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -233,6 +235,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -493,6 +497,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -820,6 +826,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -1083,6 +1091,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -1324,6 +1334,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -1618,6 +1630,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -1851,6 +1865,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -2098,6 +2114,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -2382,6 +2400,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -2685,6 +2705,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -2928,6 +2950,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -3232,6 +3256,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -3715,6 +3741,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -3991,6 +4019,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -4579,6 +4609,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -4842,6 +4874,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -5106,6 +5140,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -5413,6 +5449,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -5828,6 +5866,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -6199,6 +6239,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -6460,6 +6502,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -6752,6 +6796,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -7176,6 +7222,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -7631,6 +7679,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -8218,6 +8268,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -8705,6 +8757,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -9060,6 +9114,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -9680,6 +9736,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -10782,6 +10840,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -12719,6 +12779,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -14396,6 +14458,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -15674,6 +15738,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -17879,6 +17945,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -18473,6 +18541,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -18752,6 +18822,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -19922,6 +19994,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -20773,6 +20847,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -21303,6 +21379,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -28153,6 +28231,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -28632,6 +28712,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -29076,6 +29158,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -29621,6 +29705,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -30146,6 +30232,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -30584,6 +30672,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -31025,6 +31115,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -31513,6 +31605,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -31867,6 +31961,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -32336,6 +32432,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -32857,6 +32955,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -33361,6 +33461,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -33997,6 +34099,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -34695,6 +34799,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -35134,6 +35240,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -35435,6 +35543,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -35916,6 +36026,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -36368,6 +36480,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -36947,6 +37061,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -38948,6 +39064,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -39894,6 +40012,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -42151,6 +42271,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -43573,6 +43695,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -47880,6 +48004,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -57226,6 +57352,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -58152,6 +58280,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -59014,6 +59144,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -59699,6 +59831,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -64526,6 +64660,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -64894,6 +65030,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -65377,6 +65515,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -65691,6 +65831,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -66724,6 +66866,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -68561,6 +68705,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -68987,6 +69133,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -72408,6 +72556,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -72726,6 +72876,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -73254,6 +73406,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -73776,6 +73930,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -74547,6 +74703,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -75697,6 +75855,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -76155,6 +76315,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -76580,6 +76742,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -77150,6 +77314,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -77702,6 +77868,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -78019,6 +78187,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -92891,6 +93061,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -105409,6 +105581,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -109764,6 +109938,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -113805,6 +113981,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -115637,6 +115815,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -116261,6 +116441,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -116995,6 +117177,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -117936,6 +118120,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -118405,6 +118591,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -118758,6 +118946,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -119221,6 +119411,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -120854,6 +121046,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -121469,6 +121663,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -122036,6 +122232,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -122802,6 +123000,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -123454,6 +123654,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -123990,6 +124192,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -124557,6 +124761,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -125139,6 +125345,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -125360,6 +125568,21 @@
      }
     ],
     [
+     "GET",
+     "^/api/sessions$",
+     {
+      "status": 200,
+      "body": [
+       {
+        "id": "sess-7",
+        "cwd": "/work/seven",
+        "title": null,
+        "status": "idle"
+       }
+      ]
+     }
+    ],
+    [
      "POST",
      "^/api/sessions$",
      {
@@ -125420,6 +125643,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -125472,11 +125697,17 @@
      "advisorModel": "claude-opus-4-5",
      "sessions": [
       {
+       "id": "sess-7",
+       "cwd": "/work/seven",
+       "title": null,
+       "status": "idle",
+       "lastModified": 1763300000000
+      },
+      {
        "id": "sess-1",
        "cwd": "/work/proj",
        "title": null,
-       "lastModified": 1763299000000,
-       "status": "idle"
+       "lastModified": 1763299000000
       }
      ],
      "skills": [],
@@ -125531,6 +125762,14 @@
       }
      },
      {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-7\",\"cwd\":\"/work/seven\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
       "method": "POST",
       "url": "/api/sessions",
       "headers": {
@@ -125555,7 +125794,7 @@
       "url": "/api/sessions",
       "response": {
        "status": 200,
-       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       "body": "[{\"id\":\"sess-7\",\"cwd\":\"/work/seven\",\"title\":null,\"status\":\"idle\"}]"
       }
      },
      {
@@ -125640,6 +125879,2767 @@
    ]
   },
   {
+   "name": "life-boot rests on a restored tab, and a send wakes it",
+   "routes": [
+    [
+     "POST",
+     "^/api/sessions$",
+     {
+      "status": 200,
+      "body": {
+       "id": "sess-7",
+       "cwd": "/work/seven"
+      }
+     }
+    ],
+    [
+     "POST",
+     "^/api/sessions/[^/]+/input$",
+     {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "queued": false
+      }
+     }
+    ]
+   ],
+   "url": "http://localhost:3000/",
+   "bootRoutes": [
+    [
+     "GET",
+     "^/api/sessions/open-tabs$",
+     {
+      "status": 200,
+      "body": {
+       "activeId": "sess-7"
+      }
+     }
+    ],
+    [
+     "GET",
+     "^/api/sessions/transcript/sess-7$",
+     {
+      "status": 200,
+      "body": {
+       "messages": [
+        {
+         "type": "user",
+         "message": {
+          "role": "user",
+          "content": "earlier question"
+         },
+         "parent_tool_use_id": null,
+         "session_id": "sess-7",
+         "uuid": "t7-u1",
+         "timestamp": "2026-01-02T03:04:05.000Z"
+        },
+        {
+         "type": "assistant",
+         "message": {
+          "id": "msg_T7A",
+          "type": "message",
+          "role": "assistant",
+          "model": "claude-opus-4-5",
+          "content": [
+           {
+            "type": "text",
+            "text": "earlier answer"
+           }
+          ],
+          "stop_reason": "end_turn",
+          "usage": {
+           "input_tokens": 10,
+           "output_tokens": 5,
+           "cache_read_input_tokens": 0,
+           "cache_creation_input_tokens": 0
+          }
+         },
+         "parent_tool_use_id": null,
+         "session_id": "sess-7",
+         "uuid": "t7-a1"
+        },
+        {
+         "type": "user",
+         "message": {
+          "role": "user",
+          "content": "and then"
+         },
+         "parent_tool_use_id": null,
+         "session_id": "sess-7",
+         "uuid": "t7-u2",
+         "timestamp": "not a date"
+        }
+       ]
+      }
+     }
+    ]
+   ],
+   "noStream": true,
+   "prelude": {
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-7",
+     "ready": true,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": 1763300000000,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": false,
+     "resting": true,
+     "ownedElsewhere": null,
+     "messages": [
+      {
+       "uuid": "t7-u1",
+       "role": "user",
+       "blocks": [
+        {
+         "kind": "text",
+         "text": "earlier question"
+        }
+       ],
+       "createdAt": 1767323045000
+      },
+      {
+       "uuid": "msg_T7A",
+       "role": "assistant",
+       "blocks": [
+        {
+         "kind": "text",
+         "text": "earlier answer"
+        }
+       ],
+       "streaming": false,
+       "foldedSdkUuids": [
+        "t7-a1"
+       ],
+       "createdAt": 1767323045001
+      },
+      {
+       "uuid": "t7-u2",
+       "role": "user",
+       "blocks": [
+        {
+         "kind": "text",
+         "text": "and then"
+        }
+       ],
+       "createdAt": 1767323045002
+      }
+     ],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [],
+     "skills": [],
+     "cwd": null,
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": {
+      "totalCostUsd": 0.000525,
+      "numTurns": 0,
+      "durationMs": 0,
+      "durationApiMs": 0,
+      "inputTokens": 10,
+      "outputTokens": 5,
+      "cacheReadInputTokens": 0,
+      "cacheCreationInputTokens": 0
+     },
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": false,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": false,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "GET",
+      "url": "/api/sessions/open-tabs",
+      "response": {
+       "status": 200,
+       "body": "{\"activeId\":\"sess-7\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/transcript/sess-7",
+      "response": {
+       "status": 200,
+       "body": "{\"messages\":[{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"earlier question\"},\"parent_tool_use_id\":null,\"session_id\":\"sess-7\",\"uuid\":\"t7-u1\",\"timestamp\":\"2026-01-02T03:04:05.000Z\"},{\"type\":\"assistant\",\"message\":{\"id\":\"msg_T7A\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"earlier answer\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"parent_tool_use_id\":null,\"session_id\":\"sess-7\",\"uuid\":\"t7-a1\"},{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"and then\"},\"parent_tool_use_id\":null,\"session_id\":\"sess-7\",\"uuid\":\"t7-u2\",\"timestamp\":\"not a date\"}]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-7/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-7/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ]
+   },
+   "steps": [
+    {
+     "dt": 1000,
+     "at": 1763300001000,
+     "state": {}
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-7"
+     ],
+     "at": 1763300002000,
+     "state": {}
+    },
+    {
+     "action": "clearTodos",
+     "args": [],
+     "at": 1763300003000,
+     "state": {}
+    },
+    {
+     "action": "send",
+     "args": [
+      "hello again"
+     ],
+     "resolved": {
+      "ok": true
+     },
+     "at": 1763300004000,
+     "state": {
+      "ready": false,
+      "lastTurnCompletedAt": null,
+      "resting": false,
+      "messages": [
+       {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "hello again"
+         }
+        ],
+        "createdAt": 1763300004000,
+        "pending": true
+       }
+      ],
+      "sessions": [
+       {
+        "id": "sess-1",
+        "cwd": "/work/proj",
+        "title": null,
+        "lastModified": 1763299000000,
+        "status": "idle"
+       }
+      ],
+      "cwd": "/work/seven",
+      "usage": null,
+      "replaying": true,
+      "catchingUp": true
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-7\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-7\",\"cwd\":\"/work/seven\"}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-7/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "POST",
+       "url": "/api/sessions/sess-7/input",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"text\":\"hello again\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"ok\":true,\"queued\":false}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-7"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "open",
+       "es": 0,
+       "url": "/api/sessions/sess-7/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "es": "open",
+     "at": 1763300005000,
+     "state": {}
+    },
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-7\"}",
+     "at": 1763300006000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "at": 1763300007000,
+     "state": {
+      "replaying": false,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-7/pending-prompts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "life-boot rests on a restored tab, and a mode change wakes it",
+   "routes": [
+    [
+     "POST",
+     "^/api/sessions$",
+     {
+      "status": 200,
+      "body": {
+       "id": "sess-7",
+       "cwd": "/work/seven"
+      }
+     }
+    ],
+    [
+     "POST",
+     "^/api/sessions/sess-7/mode$",
+     {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "mode": "plan"
+      }
+     }
+    ]
+   ],
+   "url": "http://localhost:3000/",
+   "bootRoutes": [
+    [
+     "GET",
+     "^/api/sessions/open-tabs$",
+     {
+      "status": 200,
+      "body": {
+       "activeId": "sess-7"
+      }
+     }
+    ],
+    [
+     "GET",
+     "^/api/sessions/transcript/sess-7$",
+     {
+      "status": 200,
+      "body": {
+       "messages": [
+        {
+         "type": "user",
+         "message": {
+          "role": "user",
+          "content": "earlier question"
+         },
+         "parent_tool_use_id": null,
+         "session_id": "sess-7",
+         "uuid": "t7-u1",
+         "timestamp": "2026-01-02T03:04:05.000Z"
+        },
+        {
+         "type": "assistant",
+         "message": {
+          "id": "msg_T7A",
+          "type": "message",
+          "role": "assistant",
+          "model": "claude-opus-4-5",
+          "content": [
+           {
+            "type": "text",
+            "text": "earlier answer"
+           }
+          ],
+          "stop_reason": "end_turn",
+          "usage": {
+           "input_tokens": 10,
+           "output_tokens": 5,
+           "cache_read_input_tokens": 0,
+           "cache_creation_input_tokens": 0
+          }
+         },
+         "parent_tool_use_id": null,
+         "session_id": "sess-7",
+         "uuid": "t7-a1"
+        },
+        {
+         "type": "user",
+         "message": {
+          "role": "user",
+          "content": "and then"
+         },
+         "parent_tool_use_id": null,
+         "session_id": "sess-7",
+         "uuid": "t7-u2",
+         "timestamp": "not a date"
+        }
+       ]
+      }
+     }
+    ]
+   ],
+   "noStream": true,
+   "prelude": {
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-7",
+     "ready": true,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": 1763300000000,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": false,
+     "resting": true,
+     "ownedElsewhere": null,
+     "messages": [
+      {
+       "uuid": "t7-u1",
+       "role": "user",
+       "blocks": [
+        {
+         "kind": "text",
+         "text": "earlier question"
+        }
+       ],
+       "createdAt": 1767323045000
+      },
+      {
+       "uuid": "msg_T7A",
+       "role": "assistant",
+       "blocks": [
+        {
+         "kind": "text",
+         "text": "earlier answer"
+        }
+       ],
+       "streaming": false,
+       "foldedSdkUuids": [
+        "t7-a1"
+       ],
+       "createdAt": 1767323045001
+      },
+      {
+       "uuid": "t7-u2",
+       "role": "user",
+       "blocks": [
+        {
+         "kind": "text",
+         "text": "and then"
+        }
+       ],
+       "createdAt": 1767323045002
+      }
+     ],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [],
+     "skills": [],
+     "cwd": null,
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": {
+      "totalCostUsd": 0.000525,
+      "numTurns": 0,
+      "durationMs": 0,
+      "durationApiMs": 0,
+      "inputTokens": 10,
+      "outputTokens": 5,
+      "cacheReadInputTokens": 0,
+      "cacheCreationInputTokens": 0
+     },
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": false,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": false,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "GET",
+      "url": "/api/sessions/open-tabs",
+      "response": {
+       "status": 200,
+       "body": "{\"activeId\":\"sess-7\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/transcript/sess-7",
+      "response": {
+       "status": 200,
+       "body": "{\"messages\":[{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"earlier question\"},\"parent_tool_use_id\":null,\"session_id\":\"sess-7\",\"uuid\":\"t7-u1\",\"timestamp\":\"2026-01-02T03:04:05.000Z\"},{\"type\":\"assistant\",\"message\":{\"id\":\"msg_T7A\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"earlier answer\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"parent_tool_use_id\":null,\"session_id\":\"sess-7\",\"uuid\":\"t7-a1\"},{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"and then\"},\"parent_tool_use_id\":null,\"session_id\":\"sess-7\",\"uuid\":\"t7-u2\",\"timestamp\":\"not a date\"}]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-7/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-7/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ]
+   },
+   "steps": [
+    {
+     "action": "setPermissionMode",
+     "args": [
+      "plan"
+     ],
+     "at": 1763300001000,
+     "state": {
+      "ready": false,
+      "lastTurnCompletedAt": null,
+      "resting": false,
+      "messages": [],
+      "permissionMode": "plan",
+      "sessions": [
+       {
+        "id": "sess-1",
+        "cwd": "/work/proj",
+        "title": null,
+        "lastModified": 1763299000000,
+        "status": "idle"
+       }
+      ],
+      "cwd": "/work/seven",
+      "usage": null,
+      "replaying": true,
+      "catchingUp": true
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-7\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-7\",\"cwd\":\"/work/seven\"}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-7/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "POST",
+       "url": "/api/sessions/sess-7/mode",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"mode\":\"plan\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"ok\":true,\"mode\":\"plan\"}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-7"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "open",
+       "es": 0,
+       "url": "/api/sessions/sess-7/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "es": "open",
+     "at": 1763300002000,
+     "state": {}
+    },
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-7\"}",
+     "at": 1763300003000,
+     "state": {
+      "ready": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "life-boot rests when it can't tell, on an empty pane, and a failed wake gives up",
+   "routes": [
+    [
+     "POST",
+     "^/api/sessions$",
+     {
+      "status": 500,
+      "body": {
+       "error": "spawn failed",
+       "name": "Error"
+      }
+     }
+    ]
+   ],
+   "url": "http://localhost:3000/",
+   "bootRoutes": [
+    [
+     "GET",
+     "^/api/sessions/open-tabs$",
+     {
+      "status": 200,
+      "body": {
+       "activeId": "sess-7"
+      }
+     }
+    ],
+    [
+     "GET",
+     "^/api/sessions$",
+     {
+      "reject": "Failed to fetch"
+     }
+    ],
+    [
+     "GET",
+     "^/api/sessions/transcript/sess-7$",
+     {
+      "status": 500,
+      "body": {
+       "error": "boom"
+      }
+     }
+    ]
+   ],
+   "noStream": true,
+   "prelude": {
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-7",
+     "ready": true,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": false,
+     "resting": true,
+     "ownedElsewhere": null,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [],
+     "skills": [],
+     "cwd": null,
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": false,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": false,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "GET",
+      "url": "/api/sessions/open-tabs",
+      "response": {
+       "status": 200,
+       "body": "{\"activeId\":\"sess-7\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "reject": "TypeError: Failed to fetch"
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/transcript/sess-7",
+      "response": {
+       "status": 500,
+       "body": "{\"error\":\"boom\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-7/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-7/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ]
+   },
+   "steps": [
+    {
+     "action": "enqueue",
+     "args": [
+      "later"
+     ],
+     "resolved": {
+      "ok": false,
+      "error": "no session"
+     },
+     "at": 1763300001000,
+     "state": {
+      "sessionId": null,
+      "ready": false,
+      "resting": false,
+      "errors": [
+       "create session failed: server error (500) — Error: spawn failed"
+      ],
+      "createError": "create session failed: server error (500) — Error: spawn failed",
+      "replaying": true
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-7\"}",
+       "response": {
+        "status": 500,
+        "body": "{\"error\":\"spawn failed\",\"name\":\"Error\"}"
+       }
+      }
+     ]
+    },
+    {
+     "action": "send",
+     "args": [
+      "hi"
+     ],
+     "resolved": {
+      "ok": false,
+      "error": "no session"
+     },
+     "at": 1763300002000,
+     "state": {}
+    }
+   ]
+  },
+  {
+   "name": "life-boot resumes a restored tab for a ?prompt= seed",
+   "routes": [
+    [
+     "POST",
+     "^/api/sessions/[^/]+/input$",
+     {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "queued": false
+      }
+     }
+    ]
+   ],
+   "url": "http://localhost:3000/?prompt=hi",
+   "bootRoutes": [
+    [
+     "GET",
+     "^/api/sessions/open-tabs$",
+     {
+      "status": 200,
+      "body": {
+       "activeId": "sess-7"
+      }
+     }
+    ],
+    [
+     "POST",
+     "^/api/sessions$",
+     {
+      "status": 200,
+      "body": {
+       "id": "sess-7",
+       "cwd": "/work/seven"
+      }
+     }
+    ]
+   ],
+   "prelude": {
+    "eventSource": "/api/sessions/sess-7/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-7",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [
+      {
+       "id": "sess-1",
+       "cwd": "/work/proj",
+       "title": null,
+       "lastModified": 1763299000000,
+       "status": "idle"
+      }
+     ],
+     "skills": [],
+     "cwd": "/work/seven",
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "GET",
+      "url": "/api/sessions/open-tabs",
+      "response": {
+       "status": 200,
+       "body": "{\"activeId\":\"sess-7\"}"
+      }
+     },
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"sess-7\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"sess-7\",\"cwd\":\"/work/seven\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-7/advisor",
+      "response": {
+       "status": 200,
+       "body": "{\"model\":null}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/all?limit=25",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-7/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-7/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     },
+     {
+      "op": "set",
+      "id": 2,
+      "kind": "timeout",
+      "ms": 600
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "sess-7"
+      }
+     }
+    ],
+    "history": [
+     {
+      "op": "replaceState",
+      "url": "http://localhost:3000/"
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "/api/sessions/sess-7/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"sess-7\",\"at\":1763300000000,\"load\":1763299995000}"
+    }
+   },
+   "steps": [
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-7\"}",
+     "at": 1763300001000,
+     "state": {
+      "ready": true
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions/sess-7/input",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"text\":\"hi\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"ok\":true,\"queued\":false}"
+       }
+      }
+     ],
+     "timers": [
+      {
+       "op": "fire",
+       "id": 2
+      }
+     ]
+    },
+    {
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "at": 1763300002000,
+     "state": {
+      "replaying": false,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-7/pending-prompts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+       }
+      }
+     ],
+     "storage": {}
+    },
+    {
+     "dt": 1000,
+     "at": 1763300003000,
+     "state": {}
+    }
+   ]
+  },
+  {
+   "name": "life-create 409 rests on a session owned elsewhere until takeOver",
+   "routes": [
+    [
+     "POST",
+     "^/api/sessions$",
+     {
+      "status": 200,
+      "body": {
+       "id": "sess-1",
+       "cwd": "/work/proj"
+      }
+     }
+    ]
+   ],
+   "bootRoutes": [
+    [
+     "POST",
+     "^/api/sessions$",
+     {
+      "status": 409,
+      "body": {
+       "error": "session owned by another process",
+       "owner": {
+        "pid": 4242,
+        "host": "other-mac",
+        "takenAt": 1763299940000
+       }
+      }
+     }
+    ],
+    [
+     "GET",
+     "^/api/sessions/transcript/sess-1$",
+     {
+      "status": 200,
+      "body": {
+       "messages": [
+        {
+         "type": "user",
+         "message": {
+          "role": "user",
+          "content": "the other window's question"
+         },
+         "parent_tool_use_id": null,
+         "session_id": "sess-1",
+         "uuid": "t1-u1",
+         "timestamp": "2026-01-02T03:04:05.000Z"
+        },
+        {
+         "type": "assistant",
+         "message": {
+          "id": "msg_T1A",
+          "type": "message",
+          "role": "assistant",
+          "model": "claude-opus-4-5",
+          "content": [
+           {
+            "type": "text",
+            "text": "the other window's answer"
+           }
+          ],
+          "stop_reason": "end_turn",
+          "usage": {
+           "input_tokens": 10,
+           "output_tokens": 5,
+           "cache_read_input_tokens": 0,
+           "cache_creation_input_tokens": 0
+          }
+         },
+         "parent_tool_use_id": null,
+         "session_id": "sess-1",
+         "uuid": "t1-a1",
+         "timestamp": "2026-01-02T03:04:09.000Z"
+        }
+       ]
+      }
+     }
+    ]
+   ],
+   "noStream": true,
+   "prelude": {
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-1",
+     "ready": true,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": 1763300000000,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": true,
+     "resting": true,
+     "ownedElsewhere": {
+      "pid": 4242,
+      "host": "other-mac",
+      "takenAt": 1763299940000
+     },
+     "messages": [
+      {
+       "uuid": "t1-u1",
+       "role": "user",
+       "blocks": [
+        {
+         "kind": "text",
+         "text": "the other window's question"
+        }
+       ],
+       "createdAt": 1767323045000
+      },
+      {
+       "uuid": "msg_T1A",
+       "role": "assistant",
+       "blocks": [
+        {
+         "kind": "text",
+         "text": "the other window's answer"
+        }
+       ],
+       "streaming": false,
+       "foldedSdkUuids": [
+        "t1-a1"
+       ],
+       "createdAt": 1767323049000
+      }
+     ],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [],
+     "skills": [],
+     "cwd": null,
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": {
+      "totalCostUsd": 0.000525,
+      "numTurns": 0,
+      "durationMs": 0,
+      "durationApiMs": 0,
+      "inputTokens": 10,
+      "outputTokens": 5,
+      "cacheReadInputTokens": 0,
+      "cacheCreationInputTokens": 0
+     },
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": false,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": false,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"sess-1\"}",
+      "response": {
+       "status": 409,
+       "body": "{\"error\":\"session owned by another process\",\"owner\":{\"pid\":4242,\"host\":\"other-mac\",\"takenAt\":1763299940000}}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/transcript/sess-1",
+      "response": {
+       "status": 200,
+       "body": "{\"messages\":[{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"the other window's question\"},\"parent_tool_use_id\":null,\"session_id\":\"sess-1\",\"uuid\":\"t1-u1\",\"timestamp\":\"2026-01-02T03:04:05.000Z\"},{\"type\":\"assistant\",\"message\":{\"id\":\"msg_T1A\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"the other window's answer\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"parent_tool_use_id\":null,\"session_id\":\"sess-1\",\"uuid\":\"t1-a1\",\"timestamp\":\"2026-01-02T03:04:09.000Z\"}]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ]
+   },
+   "steps": [
+    {
+     "action": "send",
+     "args": [
+      "hi"
+     ],
+     "resolved": {
+      "ok": false,
+      "error": "no session"
+     },
+     "at": 1763300001000,
+     "state": {}
+    },
+    {
+     "action": "setPermissionMode",
+     "args": [
+      "plan"
+     ],
+     "at": 1763300002000,
+     "state": {}
+    },
+    {
+     "action": "takeOver",
+     "args": [],
+     "at": 1763300003000,
+     "state": {
+      "ready": false,
+      "lastTurnCompletedAt": null,
+      "readOnly": false,
+      "resting": false,
+      "ownedElsewhere": null,
+      "messages": [],
+      "sessions": [
+       {
+        "id": "sess-1",
+        "cwd": "/work/proj",
+        "title": null,
+        "lastModified": 1763299000000,
+        "status": "idle"
+       }
+      ],
+      "cwd": "/work/proj",
+      "usage": null,
+      "replaying": true,
+      "catchingUp": true
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-1\",\"takeover\":true}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-1\",\"cwd\":\"/work/proj\"}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-1"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "open",
+       "es": 0,
+       "url": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "es": "open",
+     "at": 1763300004000,
+     "state": {}
+    },
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-1\"}",
+     "at": 1763300005000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "at": 1763300006000,
+     "state": {
+      "replaying": false,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/pending-prompts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "life-create 409 without an owner is an error",
+   "bootRoutes": [
+    [
+     "POST",
+     "^/api/sessions$",
+     {
+      "status": 409,
+      "body": {
+       "error": "session owned by another process",
+       "owner": {
+        "pid": "1",
+        "host": "h",
+        "takenAt": 1
+       }
+      }
+     }
+    ]
+   ],
+   "noStream": true,
+   "prelude": {
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": null,
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [
+      "create session failed: session owned by another process"
+     ],
+     "processExited": false,
+     "createError": "create session failed: session owned by another process",
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [],
+     "skills": [],
+     "cwd": null,
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": false,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"sess-1\"}",
+      "response": {
+       "status": 409,
+       "body": "{\"error\":\"session owned by another process\",\"owner\":{\"pid\":\"1\",\"host\":\"h\",\"takenAt\":1}}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"sess-1\",\"at\":1763300000000,\"load\":1763299995000}"
+    }
+   },
+   "steps": []
+  },
+  {
+   "name": "life-claim_lost rests read-only until takeOver",
+   "routes": [
+    [
+     "POST",
+     "^/api/sessions$",
+     {
+      "status": 200,
+      "body": {
+       "id": "sess-1",
+       "cwd": "/work/proj"
+      }
+     }
+    ]
+   ],
+   "prelude": {
+    "eventSource": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-1",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [
+      {
+       "id": "sess-1",
+       "cwd": "/work/proj",
+       "title": null,
+       "lastModified": 1763299000000,
+       "status": "idle"
+      }
+     ],
+     "skills": [],
+     "cwd": "/work/proj",
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"sess-1\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"sess-1\",\"cwd\":\"/work/proj\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/advisor",
+      "response": {
+       "status": 200,
+       "body": "{\"model\":null}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/all?limit=25",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "sess-1"
+      }
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"sess-1\",\"at\":1763300000000,\"load\":1763299995000}"
+    }
+   },
+   "steps": [
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-1\"}",
+     "at": 1763300001000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "at": 1763300002000,
+     "state": {
+      "replaying": false,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/pending-prompts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+       }
+      }
+     ],
+     "storage": {}
+    },
+    {
+     "data": "{\"type\":\"turn_status\",\"status\":\"running\"}",
+     "at": 1763300003000,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300003000
+     }
+    },
+    {
+     "data": "{\"type\":\"claim_lost\",\"owner\":{\"pid\":4242,\"host\":\"other-mac\",\"takenAt\":1763299940000}}",
+     "at": 1763300004000,
+     "state": {
+      "pending": false,
+      "turnStartedAt": null,
+      "lastTurnCompletedAt": 1763300004000,
+      "readOnly": true,
+      "resting": true,
+      "ownedElsewhere": {
+       "pid": 4242,
+       "host": "other-mac",
+       "takenAt": 1763299940000
+      }
+     },
+     "streams": [
+      {
+       "op": "close",
+       "es": 0
+      }
+     ]
+    },
+    {
+     "data": "{\"type\":\"turn_status\",\"status\":\"running\"}",
+     "at": 1763300005000,
+     "state": {}
+    },
+    {
+     "dt": 5000,
+     "at": 1763300010000,
+     "state": {}
+    },
+    {
+     "action": "send",
+     "args": [
+      "hi"
+     ],
+     "resolved": {
+      "ok": false,
+      "error": "no session"
+     },
+     "at": 1763300011000,
+     "state": {}
+    },
+    {
+     "action": "takeOver",
+     "args": [],
+     "at": 1763300012000,
+     "state": {
+      "ready": false,
+      "lastTurnCompletedAt": null,
+      "readOnly": false,
+      "resting": false,
+      "ownedElsewhere": null,
+      "replaying": true,
+      "catchingUp": true
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-1\",\"takeover\":true}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-1\",\"cwd\":\"/work/proj\"}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-1"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "open",
+       "es": 1,
+       "url": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "es": "open",
+     "at": 1763300013000,
+     "state": {}
+    },
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-1\"}",
+     "at": 1763300014000,
+     "state": {
+      "ready": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "life-switchSession to a session owned elsewhere rests on it",
+   "routes": [
+    [
+     "POST",
+     "^/api/sessions$",
+     [
+      {
+       "status": 409,
+       "body": {
+        "error": "session owned by another process",
+        "owner": {
+         "pid": 4242,
+         "host": "other-mac",
+         "takenAt": 1763299940000
+        }
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "id": "sess-1",
+        "cwd": "/work/proj"
+       }
+      }
+     ]
+    ],
+    [
+     "GET",
+     "^/api/sessions/transcript/sess-2$",
+     {
+      "status": 200,
+      "body": {
+       "messages": []
+      }
+     }
+    ]
+   ],
+   "prelude": {
+    "eventSource": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-1",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [
+      {
+       "id": "sess-1",
+       "cwd": "/work/proj",
+       "title": null,
+       "lastModified": 1763299000000,
+       "status": "idle"
+      }
+     ],
+     "skills": [],
+     "cwd": "/work/proj",
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"sess-1\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"sess-1\",\"cwd\":\"/work/proj\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/advisor",
+      "response": {
+       "status": 200,
+       "body": "{\"model\":null}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/all?limit=25",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "sess-1"
+      }
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"sess-1\",\"at\":1763300000000,\"load\":1763299995000}"
+    }
+   },
+   "steps": [
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-1\"}",
+     "at": 1763300001000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "at": 1763300002000,
+     "state": {
+      "replaying": false,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/pending-prompts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+       }
+      }
+     ],
+     "storage": {}
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-2"
+     ],
+     "at": 1763300003000,
+     "state": {
+      "sessionId": "sess-2",
+      "readOnly": true,
+      "resting": true,
+      "ownedElsewhere": {
+       "pid": 4242,
+       "host": "other-mac",
+       "takenAt": 1763299940000
+      },
+      "cwd": null
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-2\"}",
+       "response": {
+        "status": 409,
+        "body": "{\"error\":\"session owned by another process\",\"owner\":{\"pid\":4242,\"host\":\"other-mac\",\"takenAt\":1763299940000}}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/transcript/sess-2",
+       "response": {
+        "status": 200,
+        "body": "{\"messages\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-2/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-2/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 0
+      }
+     ]
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-2"
+     ],
+     "at": 1763300004000,
+     "state": {}
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-1"
+     ],
+     "at": 1763300005000,
+     "state": {
+      "sessionId": "sess-1",
+      "ready": false,
+      "readOnly": false,
+      "resting": false,
+      "ownedElsewhere": null,
+      "replaying": true,
+      "catchingUp": true
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-1\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-1\",\"cwd\":\"/work/proj\"}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-1"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "open",
+       "es": 1,
+       "url": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "es": "open",
+     "at": 1763300006000,
+     "state": {}
+    }
+   ]
+  },
+  {
    "name": "life-boot creates fresh without an active tab",
    "url": "http://localhost:3000/",
    "defaultCwd": "/work/default",
@@ -125657,6 +128657,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -125892,6 +128894,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -126102,6 +129106,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -126313,6 +129319,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -126524,6 +129532,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -126737,6 +129747,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -126950,6 +129962,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -127151,6 +130165,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -127359,6 +130375,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -127586,6 +130604,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -128045,6 +131065,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -128262,6 +131284,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -128487,6 +131511,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -128714,6 +131740,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -128941,6 +131969,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -129527,6 +132557,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -130152,6 +133184,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -130719,6 +133753,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -131107,6 +134143,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -131793,6 +134831,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -132220,6 +135260,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -132594,6 +135636,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -132941,6 +135985,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -133180,6 +136226,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -134082,6 +137130,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -134304,6 +137354,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -134676,6 +137728,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -135549,6 +138603,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -136108,6 +139164,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -136992,6 +140050,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -137601,6 +140661,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -138320,6 +141382,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -138850,6 +141914,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -139846,6 +142912,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -141411,6 +144479,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -143808,6 +146878,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -144131,6 +147203,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -145074,6 +148148,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -145540,6 +148616,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -146125,6 +149203,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,

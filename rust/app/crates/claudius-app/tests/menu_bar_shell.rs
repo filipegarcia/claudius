@@ -450,16 +450,40 @@ fn the_window_items_reach_the_window() {
     assert!(full(cx));
     keys(cx, "ctrl-cmd-f");
     assert!(!full(cx));
-    // Minimize and Zoom are the window's (the test window can't do them);
-    // the zoom items have no handler, so GPUI greys them out.
+    // Minimize and Zoom are the window's (the test window can't do them).
     let available = |cx: &mut VisualTestContext, a: &dyn Action| {
         cx.update(|w, cx| w.is_action_available(a, cx))
     };
     assert!(available(cx, &Minimize));
     assert!(available(cx, &ZoomWindow));
+    // The zoom items are the app's (U18a1): what AppKit's menu validation
+    // reads (`App::is_action_available`) has them, and each zooms the
+    // window as its chord does.
     for zoom in [&ResetZoom as &dyn Action, &ZoomIn, &ZoomOut] {
-        assert!(!available(cx, zoom));
+        assert!(cx.cx.update(|cx| cx.is_action_available(zoom)));
     }
+    use claudius_app::zoom::factor;
+    let zoom = |cx: &mut VisualTestContext| cx.update(|window, _| window.zoom_factor());
+    assert_eq!(zoom(cx), 1.0);
+    click(cx, &ZoomIn);
+    assert_eq!(zoom(cx), factor(0.5));
+    click(cx, &ZoomIn);
+    assert_eq!(zoom(cx), factor(1.0));
+    keys(cx, "cmd--");
+    assert_eq!(zoom(cx), factor(0.5));
+    click(cx, &ZoomOut);
+    assert_eq!(zoom(cx), 1.0);
+    click(cx, &ZoomOut);
+    assert_eq!(zoom(cx), factor(-0.5));
+    keys(cx, "cmd-=");
+    assert_eq!(zoom(cx), 1.0);
+    keys(cx, "cmd-= cmd-=");
+    click(cx, &ResetZoom);
+    assert_eq!(zoom(cx), 1.0);
+    keys(cx, "cmd-- cmd--");
+    assert_eq!(zoom(cx), factor(-1.0));
+    keys(cx, "cmd-0");
+    assert_eq!(zoom(cx), 1.0);
 }
 
 /// The Edit items act on the focused field, as the chords do.

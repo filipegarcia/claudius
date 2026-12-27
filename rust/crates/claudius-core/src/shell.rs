@@ -267,7 +267,9 @@ pub async fn exec_shell_command(
     claudius_agent::prepare_fork();
     #[cfg(unix)]
     // SAFETY: setsid, signal, sigemptyset, sigprocmask, fcntl and close are
-    // async-signal-safe and touch no Rust state.
+    // async-signal-safe and touch no Rust state; `close_leaked_fds` adds
+    // only `proc_pidinfo` on macOS (a system call into a stack buffer, no
+    // allocation).
     unsafe {
         cmd.pre_exec(|| {
             libc::setsid();

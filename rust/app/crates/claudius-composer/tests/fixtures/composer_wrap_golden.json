@@ -1,0 +1,68 @@
+{
+ "chromium": "headless shell 147.0.7727.15 (playwright 1.59.1)",
+ "font_px": 14,
+ "line_height": 1.7,
+ "cases": [
+  {
+   "name": "a_path_moves_whole",
+   "mono": false,
+   "text": "Please read src/view.rs",
+   "width": 113,
+   "starts": [
+    0,
+    12
+   ]
+  },
+  {
+   "name": "a_url_moves_whole",
+   "mono": false,
+   "text": "Open https://example.com/docs",
+   "width": 189,
+   "starts": [
+    0,
+    5
+   ]
+  },
+  {
+   "name": "a_path_breaks_after_a_hyphen",
+   "mono": false,
+   "text": "Edit crates/claudius-composer",
+   "width": 164,
+   "starts": [
+    0,
+    21
+   ]
+  },
+  {
+   "name": "words_break_after_a_space",
+   "mono": false,
+   "text": "cd src/app && ls -la",
+   "width": 101,
+   "starts": [
+    0,
+    14
+   ]
+  },
+  {
+   "name": "a_long_path_breaks_where_the_line_is_full",
+   "mono": false,
+   "text": "Open /Users/me/Projects/claudius/rust/app/crates/claudius-composer/src/view.rs and fix it",
+   "width": 300,
+   "starts": [
+    0,
+    5,
+    48
+   ]
+  },
+  {
+   "name": "a_bash_path_moves_whole",
+   "mono": true,
+   "text": "!cat /usr/local/etc/hosts",
+   "width": 168,
+   "starts": [
+    0,
+    5
+   ]
+  }
+ ]
+}

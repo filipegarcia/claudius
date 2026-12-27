@@ -73,8 +73,10 @@ pub mod transcripts;
 mod ui;
 mod updater;
 mod usage;
+pub mod webview_host;
 mod workspace_page;
 mod workspaces;
+pub mod zoom;
 
 use claudius_gpui_theme::ThemeName;
 use gpui_kit::App;
@@ -100,4 +102,6 @@ pub fn init(theme: ThemeName, cx: &mut App) {
     claudius_context_menu::native::set_host(claudius_context_menu::Host { chat: true }, cx);
     // Outbound link-target routing preference & U18e seam (U18d).
     link_target::init(cx);
+    // Each new window opens at the app's zoom (U18a1).
+    zoom::init(cx);
 }

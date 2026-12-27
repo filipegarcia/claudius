@@ -3943,6 +3943,39 @@ const esOpen = (o = {}) => ({ es: "open", ...o });
 const esError = (readyState, o = {}) => ({ es: "error", readyState, ...o });
 const onSource = (source, step) => ({ ...step, source });
 const FRESH_URL = "http://localhost:3000/";
+// U23a/b: the owner a 409 or `claim_lost` names, and the transcripts a
+// resting tab reads (`/api/sessions/transcript/<id>`): the second entry has
+// no time (one past the last), the third an unreadable one.
+const OWNER = { pid: 4242, host: "other-mac", takenAt: NOW - 60_000 };
+const T_USER = (sid, uuid, text, timestamp) => ({
+  type: "user",
+  message: { role: "user", content: text },
+  parent_tool_use_id: null,
+  session_id: sid,
+  uuid,
+  ...(timestamp === undefined ? {} : { timestamp }),
+});
+const T_ASSISTANT = (sid, uuid, id, text, timestamp) => ({
+  type: "assistant",
+  message: M(id, [{ type: "text", text }], { stop_reason: "end_turn" }),
+  parent_tool_use_id: null,
+  session_id: sid,
+  uuid,
+  ...(timestamp === undefined ? {} : { timestamp }),
+});
+const TRANSCRIPT_7 = {
+  messages: [
+    T_USER("sess-7", "t7-u1", "earlier question", "2026-01-02T03:04:05.000Z"),
+    T_ASSISTANT("sess-7", "t7-a1", "msg_T7A", "earlier answer"),
+    T_USER("sess-7", "t7-u2", "and then", "not a date"),
+  ],
+};
+const TRANSCRIPT_1 = {
+  messages: [
+    T_USER("sess-1", "t1-u1", "the other window's question", "2026-01-02T03:04:05.000Z"),
+    T_ASSISTANT("sess-1", "t1-a1", "msg_T1A", "the other window's answer", "2026-01-02T03:04:09.000Z"),
+  ],
+};
 
 scenarios.push(
   {
@@ -3955,12 +3988,141 @@ scenarios.push(
     url: FRESH_URL,
     bootRoutes: [
       ["GET", "^/api/sessions/open-tabs$", { status: 200, body: { activeId: "sess-7" } }],
+      // U23b: the server holds it, so the boot resumes it at once.
+      ["GET", "^/api/sessions$", { status: 200, body: [{ id: "sess-7", cwd: "/work/seven", title: null, status: "idle" }] }],
       ["POST", POST_SESSIONS, created("sess-7", "/work/seven")],
       ["GET", "^/api/sessions/sess-7/advisor$", { status: 200, body: { model: "claude-opus-4-5" } }],
       ["GET", "^/api/sessions/sess-7/suggested-messages$", { status: 200, body: { uuids: ["u-1", "u-2"] } }],
       ["GET", "^/api/sessions/sess-7/goal-messages$", { status: 200, body: { uuids: ["g-1"] } }],
     ],
     steps: [ev({ ...READY, sessionId: "sess-7" }), ev(REPLAYED)],
+  },
+  // U23b: a restored tab the server doesn't hold rests on its transcript
+  // (no stream, no resume, no `?session=`) until the user acts in it.
+  {
+    name: "life-boot rests on a restored tab, and a send wakes it",
+    url: FRESH_URL,
+    noStream: true,
+    bootRoutes: [
+      ["GET", "^/api/sessions/open-tabs$", { status: 200, body: { activeId: "sess-7" } }],
+      ["GET", "^/api/sessions/transcript/sess-7$", { status: 200, body: TRANSCRIPT_7 }],
+    ],
+    routes: [
+      ["POST", POST_SESSIONS, created("sess-7", "/work/seven")],
+      ["POST", INPUT_URL, { status: 200, body: { ok: true, queued: false } }],
+    ],
+    steps: [
+      wait(1000),
+      call("switchSession", "sess-7"),
+      call("clearTodos"),
+      callR("send", "hello again"),
+      esOpen(),
+      ev({ ...READY, sessionId: "sess-7" }),
+      ev(REPLAYED),
+    ],
+  },
+  {
+    name: "life-boot rests on a restored tab, and a mode change wakes it",
+    url: FRESH_URL,
+    noStream: true,
+    bootRoutes: [
+      ["GET", "^/api/sessions/open-tabs$", { status: 200, body: { activeId: "sess-7" } }],
+      ["GET", "^/api/sessions/transcript/sess-7$", { status: 200, body: TRANSCRIPT_7 }],
+    ],
+    routes: [
+      ["POST", POST_SESSIONS, created("sess-7", "/work/seven")],
+      ["POST", "^/api/sessions/sess-7/mode$", { status: 200, body: { ok: true, mode: "plan" } }],
+    ],
+    steps: [call("setPermissionMode", "plan"), esOpen(), ev({ ...READY, sessionId: "sess-7" })],
+  },
+  {
+    name: "life-boot rests when it can't tell, on an empty pane, and a failed wake gives up",
+    url: FRESH_URL,
+    noStream: true,
+    bootRoutes: [
+      ["GET", "^/api/sessions/open-tabs$", { status: 200, body: { activeId: "sess-7" } }],
+      ["GET", "^/api/sessions$", { reject: "Failed to fetch" }],
+      ["GET", "^/api/sessions/transcript/sess-7$", { status: 500, body: { error: "boom" } }],
+    ],
+    routes: [["POST", POST_SESSIONS, { status: 500, body: { error: "spawn failed", name: "Error" } }]],
+    steps: [callR("enqueue", "later"), callR("send", "hi")],
+  },
+  {
+    name: "life-boot resumes a restored tab for a ?prompt= seed",
+    url: "http://localhost:3000/?prompt=hi",
+    bootRoutes: [
+      ["GET", "^/api/sessions/open-tabs$", { status: 200, body: { activeId: "sess-7" } }],
+      ["POST", POST_SESSIONS, created("sess-7", "/work/seven")],
+    ],
+    routes: [["POST", INPUT_URL, { status: 200, body: { ok: true, queued: false } }]],
+    steps: [ev({ ...READY, sessionId: "sess-7" }), ev(REPLAYED), wait(1000)],
+  },
+  // U23a: a session another Claudius process owns (the create's 409, or
+  // `claim_lost` once it took the session over) rests read-only on its
+  // transcript; only "Take over" resumes it, with `takeover: true`.
+  {
+    name: "life-create 409 rests on a session owned elsewhere until takeOver",
+    noStream: true,
+    bootRoutes: [
+      ["POST", POST_SESSIONS, { status: 409, body: { error: "session owned by another process", owner: OWNER } }],
+      ["GET", "^/api/sessions/transcript/sess-1$", { status: 200, body: TRANSCRIPT_1 }],
+    ],
+    routes: [["POST", POST_SESSIONS, created("sess-1", "/work/proj")]],
+    steps: [
+      callR("send", "hi"),
+      call("setPermissionMode", "plan"),
+      call("takeOver"),
+      esOpen(),
+      ev(READY),
+      ev(REPLAYED),
+    ],
+  },
+  {
+    name: "life-create 409 without an owner is an error",
+    noStream: true,
+    bootRoutes: [
+      [
+        "POST",
+        POST_SESSIONS,
+        { status: 409, body: { error: "session owned by another process", owner: { pid: "1", host: "h", takenAt: 1 } } },
+      ],
+    ],
+    steps: [],
+  },
+  {
+    name: "life-claim_lost rests read-only until takeOver",
+    routes: [["POST", POST_SESSIONS, created("sess-1", "/work/proj")]],
+    steps: [
+      ev(READY),
+      ev(REPLAYED),
+      ev(RUNNING),
+      ev({ type: "claim_lost", owner: OWNER }),
+      ev(RUNNING),
+      wait(5000),
+      callR("send", "hi"),
+      call("takeOver"),
+      esOpen(),
+      ev(READY),
+    ],
+  },
+  {
+    name: "life-switchSession to a session owned elsewhere rests on it",
+    routes: [
+      [
+        "POST",
+        POST_SESSIONS,
+        [{ status: 409, body: { error: "session owned by another process", owner: OWNER } }, created("sess-1", "/work/proj")],
+      ],
+      ["GET", "^/api/sessions/transcript/sess-2$", { status: 200, body: { messages: [] } }],
+    ],
+    steps: [
+      ev(READY),
+      ev(REPLAYED),
+      call("switchSession", "sess-2"),
+      call("switchSession", "sess-2"),
+      call("switchSession", "sess-1"),
+      esOpen(),
+    ],
   },
   {
     name: "life-boot creates fresh without an active tab",

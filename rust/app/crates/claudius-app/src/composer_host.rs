@@ -187,21 +187,25 @@ impl VoiceLink for LiveVoice {
 }
 
 /// The platform's microphone (16 kHz mono with echo cancellation, noise
-/// suppression and gain control). None yet: the CoreAudio capture is
-/// U07c3a's, so the mic button shows only when a host gives a source
-/// ([`Shell::set_audio_source`]). macOS asks for the microphone only once
-/// the app bundle's `Contents/Info.plist` carries
-/// `NSMicrophoneUsageDescription` (electron-builder.yml's `mac.extendInfo`
-/// text) and, under the hardened runtime, the signature carries the
-/// `com.apple.security.device.audio-input` entitlement
-/// (`build/entitlements.mac.plist`): U18's bundle.
+/// suppression and gain control, U07c3a): on macOS `claudius-audio-mac`'s
+/// AVAudioEngine input with voice processing, through the worklet's
+/// resampler. Only from a bundle whose `Contents/Info.plist` declares
+/// `NSMicrophoneUsageDescription` (claudius-bundle writes
+/// electron-builder.yml's `mac.extendInfo` text, and signs with the
+/// `com.apple.security.device.audio-input` entitlement): macOS kills a
+/// process that touches the microphone without one. Elsewhere (`cargo
+/// run`, the tests) there is none, so the mic button shows only when a
+/// host gives a source ([`Shell::set_audio_source`]).
 pub(crate) fn platform_audio() -> Option<Arc<dyn AudioSource>> {
-    None
+    claudius_audio_mac::platform_audio()
 }
 
-/// `navigator.language` (`$LANG`, else en-US).
+/// `navigator.language`: on macOS the first of the system's preferred
+/// languages, as Chromium takes it (U07c3a); elsewhere `$LANG`, else
+/// en-US.
 fn language() -> String {
-    posix_language(std::env::var("LANG").ok().as_deref(), DEFAULT_LANGUAGE)
+    claudius_audio_mac::preferred_language()
+        .unwrap_or_else(|| posix_language(std::env::var("LANG").ok().as_deref(), DEFAULT_LANGUAGE))
 }
 
 /// The composer's host wiring, each render (shell.rs `sync_composer`):

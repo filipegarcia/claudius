@@ -93,6 +93,13 @@ payload!(
 );
 
 payload!(
+    /// `ClaimLostEvent` (U23a): another Claudius process took the session
+    /// over (`owner`: `{ pid, host, takenAt }`), and this server closed its
+    /// CLI.
+    ClaimLostEvent { owner: "owner" }
+);
+
+payload!(
     /// `SessionErrorEvent`.
     ErrorEvent {
         message: "message",
@@ -218,6 +225,7 @@ payload!(
 pub enum ServerEvent {
     Ready(ReadyEvent),
     HolderChanged(HolderChangedEvent),
+    ClaimLost(ClaimLostEvent),
     Error(ErrorEvent),
     CwdChanged(CwdChangedEvent),
     SessionTitle(SessionTitleEvent),
@@ -335,6 +343,9 @@ impl<'de> Deserialize<'de> for SinglePassServerEvent {
                             "holder_changed" => Some(ServerEvent::HolderChanged(
                                 HolderChangedEvent::from_map_access(&mut map)?,
                             )),
+                            "claim_lost" => Some(ServerEvent::ClaimLost(
+                                ClaimLostEvent::from_map_access(&mut map)?,
+                            )),
                             "error" => {
                                 Some(ServerEvent::Error(ErrorEvent::from_map_access(&mut map)?))
                             }
@@ -440,6 +451,7 @@ impl ServerEvent {
         match kind {
             "ready" => Self::Ready(ReadyEvent::from_map(obj)),
             "holder_changed" => Self::HolderChanged(HolderChangedEvent::from_map(obj)),
+            "claim_lost" => Self::ClaimLost(ClaimLostEvent::from_map(obj)),
             "error" => Self::Error(ErrorEvent::from_map(obj)),
             "cwd_changed" => Self::CwdChanged(CwdChangedEvent::from_map(obj)),
             "session_title" => Self::SessionTitle(SessionTitleEvent::from_map(obj)),

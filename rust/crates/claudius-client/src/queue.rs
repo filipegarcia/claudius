@@ -30,6 +30,7 @@ use crate::apply::Cx;
 use crate::effect::{Action, Effect, FetchOutcome};
 use crate::env::ClientEnv;
 use crate::event::JsObject;
+use crate::lifecycle::WakeThen;
 use crate::state::{ChatState, GoalState, SessionRecap, Then};
 use crate::text::{as_str, prop, to_js_string, truthy};
 use crate::{AttachedImage, DisplayBlock, DisplayMessage, JsThrow, Role, SystemEntry};
@@ -175,12 +176,38 @@ impl ChatState {
             return cx.out;
         }
         let Some(id) = self.bound_id() else {
+            // U23b: a resting tab wakes on its first send (or slash
+            // command), and the send runs on the woken session.
+            if self.resting_id.is_some() {
+                let then = WakeThen::Send {
+                    text: text.to_owned(),
+                    images: images.map(<[SendImage]>::to_vec),
+                    opts: opts.clone(),
+                };
+                if self.wake(then, &mut cx) {
+                    return cx.out;
+                }
+            }
             cx.out.push(resolved(
                 Action::Send,
                 json!({ "ok": false, "error": "no session" }),
             ));
             return cx.out;
         };
+        self.send_to(id, text, images, opts, &mut cx);
+        cx.out
+    }
+
+    /// `send`'s body once it has its session `id` (bound, or woken).
+    pub(crate) fn send_to(
+        &mut self,
+        id: String,
+        text: &str,
+        images: Option<&[SendImage]>,
+        opts: &SendOpts,
+        cx: &mut Cx<'_>,
+    ) {
+        let has_images = images.is_some_and(|i| !i.is_empty());
         self.session_recap = SessionRecap::idle();
         let normalized: Option<Vec<AttachedImage>> = images.filter(|_| has_images).map(|imgs| {
             imgs.iter()
@@ -235,8 +262,7 @@ impl ChatState {
             bubble: bubble.then_some(uuid),
             banner: !opts.reports_failure_inline,
         };
-        self.post_json(&mut cx, format!("/api/sessions/{id}/input"), body, then);
-        cx.out
+        self.post_json(cx, format!("/api/sessions/{id}/input"), body, then);
     }
 
     /// `enqueue(text, images)`: stage a message even while idle
@@ -255,12 +281,34 @@ impl ChatState {
             return cx.out;
         }
         let Some(id) = self.bound_id() else {
+            // U23b: staging a message is an act too: wake a resting tab.
+            if self.resting_id.is_some() {
+                let then = WakeThen::Enqueue {
+                    text: text.to_owned(),
+                    images: images.map(<[AttachedImage]>::to_vec),
+                };
+                if self.wake(then, &mut cx) {
+                    return cx.out;
+                }
+            }
             cx.out.push(resolved(
                 Action::Enqueue,
                 json!({ "ok": false, "error": "no session" }),
             ));
             return cx.out;
         };
+        self.enqueue_to(id, text, images, &mut cx);
+        cx.out
+    }
+
+    /// `enqueue`'s body once it has its session `id` (bound, or woken).
+    pub(crate) fn enqueue_to(
+        &mut self,
+        id: String,
+        text: &str,
+        images: Option<&[AttachedImage]>,
+        cx: &mut Cx<'_>,
+    ) {
         // CC 2.1.347: a staged message keeps its first line's indent, as a
         // direct send does.
         let outgoing = crate::shared::outgoing_prompt_text(text);
@@ -272,8 +320,7 @@ impl ChatState {
         }
         body.insert("forceQueue".into(), Value::Bool(true));
         let url = format!("/api/sessions/{id}/input");
-        self.post_json(&mut cx, url, body, QueueThen::Enqueue);
-        cx.out
+        self.post_json(cx, url, body, QueueThen::Enqueue);
     }
 
     /// `cancelQueued(qid)`: `DELETE` the row; the echo shows the removal.
@@ -321,7 +368,21 @@ impl ChatState {
 
     /// `takeOver()`: claim the write lock for this tab. The `holder_changed`
     /// echo updates `readOnly`; nothing catches a network failure.
+    ///
+    /// U23a: when another Claudius process owns the resting tab's session,
+    /// resume it here with `takeover: true` instead, which rewrites its lock
+    /// (the other process closes its CLI on its next check).
     pub fn take_over(&mut self, env: &mut dyn ClientEnv) -> Vec<Effect> {
+        if let Some(owned) = self.resting_id.clone().filter(|r| !r.is_empty())
+            && truthy(self.owned_elsewhere.as_ref())
+        {
+            let mut cx = Cx::new(env);
+            let mut opts = Map::new();
+            opts.insert("resume".into(), json!(owned));
+            opts.insert("takeover".into(), Value::Bool(true));
+            self.create_session_by(opts, &mut cx);
+            return cx.out;
+        }
         let body = json!({ "tabId": self.my_tab_id });
         self.fire_and_forget("PATCH", "holder", Some(body), true, env)
     }

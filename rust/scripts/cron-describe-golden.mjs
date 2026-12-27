@@ -353,6 +353,24 @@ const CASES = [
   "*/90,*/5 * * * *",
   "*/5,*/90 * * * *",
   "0 */30,*/2 * * *",
+  // Over-range steps in the other fields: only the minute and hour fields
+  // switch to the normalized form; with one of them over range, stringify
+  // clamps the rest too.
+  "0 0 */40 * *",
+  "0 0 1-31/32 * *",
+  "0 0 1 */13 *",
+  "0 0 * * */8",
+  "0 0 * * 1-5/9",
+  "*/90 * */40 * *",
+  "*/90 * 5/40 * *",
+  "*/90 * * */13 *",
+  "*/90 * * 2/13 *",
+  "*/90 * * * */8",
+  "*/90 * * * 1/9",
+  "0 */30 */40 */13 */8",
+  "*/90 * * * * *",
+  "0 */90 * * * *",
+  "*/90 */90 * * * *",
   // Whitespace: `split(/\s+/)`, where cronstrue splits on spaces only.
   "*/90 * * * *\n",
   "\t*/90 * * * *",

@@ -12,15 +12,22 @@
 //!   and never a file the system would run, U18c4: [`open_in_editor`]), and
 //!   an AskUserQuestion's pill ChatSurface's `onReopenAsk` (the prompt
 //!   cards' `reopen_ask`).
+//! - Where the replies' image cards get their pictures (U21p11f2b,
+//!   [`image_loader_over`]): what the page's `<img src>` would ask for.
+
+use std::sync::{Arc, OnceLock};
 
 use claudius_chat::TranscriptView;
 use claudius_chat::cards::{EditorLink, FileLink};
 use claudius_chat::tool_text::effective_workflow_size;
-use claudius_chat::view::{ActionHandler, CardAction};
+use claudius_chat::view::{ActionHandler, CardAction, Fetched, ImageLoader};
 use claudius_client::DisplayBlock;
 use claudius_client::effect::FetchOutcome;
 use claudius_client::state::ChatState;
 use claudius_client::task_status::find_tool_use_block;
+use claudius_core::fetch::{Fetch, HttpsClient};
+use claudius_transport::Transport;
+use futures::channel::oneshot;
 use gpui_kit::{App, Context, Entity, WeakEntity};
 use serde_json::Value;
 
@@ -78,6 +85,75 @@ pub(crate) struct CardHost {
     asked: Option<String>,
     /// The last answer; `medium` (`DEFAULT_WORKFLOW_SIZE`) until one lands.
     workflow_size: Option<&'static str>,
+    /// The chat transport the image loader fetches over, and the loader.
+    images: Option<(Arc<dyn Transport>, ImageLoader)>,
+}
+
+/// How a reply's image card fetches its preview URL (U21p11f2b), as the
+/// page's `<img src>` would: an origin-relative URL (`/api/local-image?…`,
+/// `/api/workspaces/…/files?…&serve=1`) from the server over the chat's
+/// `transport`, an `http(s)` one from the web. Anything else (a relative
+/// path the page would resolve against its own route, which serves no
+/// image) has none, nor has a response that isn't a 2xx.
+pub fn image_loader_over(transport: Arc<dyn Transport>, rt: tokio::runtime::Handle) -> ImageLoader {
+    Arc::new(move |url: &str| {
+        let (tx, rx) = oneshot::channel();
+        let (transport, url) = (transport.clone(), url.to_owned());
+        rt.spawn(async move {
+            let _ = tx.send(fetch_image(&*transport, &url).await);
+        });
+        rx
+    })
+}
+
+async fn fetch_image(transport: &dyn Transport, url: &str) -> Option<Fetched> {
+    if url.starts_with('/') && !url.starts_with("//") {
+        let res = transport
+            .fetch(claudius_transport::Request::get(url))
+            .await
+            .ok()?;
+        let content_type = res.headers.get("content-type");
+        let content_type = content_type
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        return (200..300).contains(&res.status).then(|| Fetched {
+            content_type,
+            body: res.body.to_vec(),
+        });
+    }
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return None;
+    }
+    static WEB: OnceLock<HttpsClient> = OnceLock::new();
+    let req = claudius_core::fetch::Request {
+        method: "GET".into(),
+        url: url.to_owned(),
+        headers: Vec::new(),
+        body: None,
+    };
+    let res = WEB.get_or_init(HttpsClient::new).fetch(&req).await.ok()?;
+    let body = res.body.ok().filter(|_| (200..300).contains(&res.status))?;
+    Some(Fetched {
+        content_type: None,
+        body,
+    })
+}
+
+/// The image loader over the live chat's transport: a new one when the
+/// chat (so its transport) changes, which fetches again what failed; the
+/// last one while no chat is live (its server still answers).
+fn image_loader(shell: &mut Shell) -> Option<ImageLoader> {
+    if let Some((transport, rt)) = shell.live_chat().map(|c| c.transport()) {
+        let images = &mut shell.cards.images;
+        if !images
+            .as_ref()
+            .is_some_and(|(t, _)| Arc::ptr_eq(t, &transport))
+        {
+            let loader = image_loader_over(transport.clone(), rt);
+            *images = Some((transport, loader));
+        }
+    }
+    shell.cards.images.as_ref().map(|(_, l)| l.clone())
 }
 
 /// The route's workspace as the cards' file link.
@@ -94,8 +170,8 @@ fn file_link(shell: &Shell) -> Option<FileLink> {
         })
 }
 
-/// Hands the bound transcript view its file link and settings, and asks
-/// for the workflow size when the workspace root changed.
+/// Hands the bound transcript view its file link, settings and image
+/// loader, and asks for the workflow size when the workspace root changed.
 pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Context<Shell>) {
     let link = file_link(shell);
     if let Some(l) = &link {
@@ -106,10 +182,12 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
     let size = shell.cards.workflow_size.unwrap_or("medium");
     // Settings → Chat size: the rows and the plan preview (U21c2).
     let chat_size = shell.chat_size();
+    let images = image_loader(shell);
     view.update(cx, |v, cx| {
         v.set_file_link(link, cx);
         v.set_card_settings(show, editor, size, cx);
         v.set_chat_size(chat_size, cx);
+        v.set_image_loader(images, cx);
     });
 }
 

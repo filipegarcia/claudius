@@ -25,6 +25,7 @@ mod block_flow;
 mod card_view;
 mod frames;
 mod ghost;
+pub mod html_frame;
 pub mod inline_code_view;
 pub mod lightbox;
 mod limit_panels;
@@ -32,6 +33,7 @@ pub(crate) mod math_view;
 mod peer_view;
 mod pill_view;
 pub mod pre_wrap;
+pub mod preview_view;
 mod prompt_actions;
 mod splash_view;
 mod working_view;
@@ -47,6 +49,7 @@ pub use lightbox::label as lightbox_label;
 pub use math_view::MathImages;
 pub use pill_view::PillAction;
 use pre_wrap::{PreWrapHandle, PreWrapText};
+pub use preview_view::{Fetched, ImageLoader};
 pub use prompt_actions::Rewind;
 
 use std::collections::{HashMap, VecDeque};
@@ -545,6 +548,10 @@ pub struct TranscriptView {
     transcript: Transcript,
     list: ListState,
     md: MarkdownBlocks,
+    /// The replies' image cards' disclosures and images (U21p11f2b).
+    previews: preview_view::Store,
+    /// How the cards' images are fetched (the host's, over the chat).
+    image_loader: Option<ImageLoader>,
     /// The text blocks' accessibility nodes (U22f).
     a11y: A11yCache,
     /// Whether this frame builds them: an assistive technology is
@@ -630,6 +637,8 @@ pub struct TranscriptView {
     acts: prompt_actions::Acts,
     /// Cross-session peer message sender lookups and `↗` open state (U21p5).
     peers: peer_view::Peers,
+    /// How the HTML previews' web views fetch the preview route (U06c).
+    preview_server: Option<claudius_webview::PreviewServer>,
     /// Whether U27's session-backed row actions (Restore files, Rewind
     /// here) are active (false on a resting tab, U23d).
     row_actions_enabled: bool,
@@ -726,6 +735,8 @@ impl TranscriptView {
             },
             list,
             md: MarkdownBlocks::default(),
+            previews: Default::default(),
+            image_loader: None,
             a11y: A11yCache::default(),
             a11y_on: false,
             a11y_always: false,
@@ -764,6 +775,7 @@ impl TranscriptView {
             frames: Default::default(),
             acts: Default::default(),
             peers: Default::default(),
+            preview_server: None,
             row_actions_enabled: true,
             on_row_action: None,
             row_actions: Vec::new(),
@@ -1127,6 +1139,36 @@ impl TranscriptView {
         claudius_core::now_ms() as f64
     }
 
+    /// How the replies' image cards fetch their preview URLs (U21p11f2b):
+    /// the host's, over the chat's transport. Without one an image shows
+    /// its alt text. A new loader fetches again what failed; the same one
+    /// again changes nothing.
+    pub fn set_image_loader(&mut self, loader: Option<ImageLoader>, cx: &mut Context<Self>) {
+        let same = match (&self.image_loader, &loader) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        self.image_loader = loader;
+        preview_view::lock(&self.previews).retry_failed();
+        cx.notify();
+    }
+
+    /// The replies' image loader the host gave (for the host's tests).
+    pub fn image_loader(&self) -> Option<ImageLoader> {
+        self.image_loader.clone()
+    }
+
+    /// Whether a reply image's preview URL was fetched and decoded
+    /// (`Some(true)`), failed (`Some(false)`), or is not settled (for the
+    /// tests).
+    pub fn preview_image(&self, url: &str) -> Option<bool> {
+        preview_view::lock(&self.previews).settled(url)
+    }
+
     /// The workspace the cards link files into (`FileLinkProvider`).
     pub fn set_file_link(&mut self, link: Option<FileLink>, cx: &mut Context<Self>) {
         if self.opts.file_link != link {
@@ -1171,6 +1213,54 @@ impl TranscriptView {
     /// Workflow Resume drafts injected so far (for tests).
     pub fn injected_drafts(&self) -> &[String] {
         &self.injected_drafts
+    }
+
+    /// How the HTML previews' web views fetch
+    /// `/api/workspaces/{id}/files/preview/…` (U06c, U21p11f3): the host's,
+    /// over the chat's transport. Without one a pane's page is a 502. The
+    /// same one again changes nothing; another remakes the shown panes.
+    pub fn set_preview_server(
+        &mut self,
+        server: Option<claudius_webview::PreviewServer>,
+        cx: &mut Context<Self>,
+    ) {
+        let same = match (&self.preview_server, &server) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.preview_server = server;
+            cx.notify();
+        }
+    }
+
+    /// The pane spec of a workspace file's HTML preview, as every preview in
+    /// the transcript makes it (the tool cards', the replies'): over this
+    /// view's preview server, a link the page follows going where a click
+    /// on a link goes.
+    pub fn html_pane_spec(
+        &self,
+        workspace_id: &str,
+        rel_path: &str,
+        file_name: &str,
+    ) -> claudius_webview::PaneSpec {
+        html_frame::pane_spec(
+            workspace_id,
+            rel_path,
+            file_name,
+            self.preview_server.clone(),
+        )
+    }
+
+    /// A reply HTML preview card's pane spec over this view's preview server
+    /// ([`html_frame::reply_pane_spec`]: only while the card is open, and only
+    /// for a workspace page).
+    pub fn reply_html_pane_spec(
+        &self,
+        preview: &crate::markdown_preview::MarkdownPreview,
+    ) -> Option<claudius_webview::PaneSpec> {
+        html_frame::reply_pane_spec(preview, self.preview_server.clone())
     }
 
     pub(super) fn inject_draft(&mut self, draft: String, window: &mut Window, cx: &mut App) {
@@ -2449,7 +2539,21 @@ impl TranscriptView {
             inline: base,
         };
         let weak = cx.entity().downgrade();
-        let el = self.md.element_with_find_and_link(
+        // U21p11f2b — the block's image cards (`MarkdownFilePreview`),
+        // resolved against the row's folder, their state the view's.
+        let previews = Arc::new(preview_view::Previews {
+            base: route.inline.clone(),
+            block: key.clone(),
+            row: row_uuid.to_owned(),
+            view: weak.clone(),
+            store: self.previews.clone(),
+            loader: self.image_loader.clone(),
+            server: self.preview_server.clone(),
+            colors: Colors::of(self.theme),
+            text_px,
+            leading: self.reply_leading(),
+        });
+        let el = self.md.element_with_plugins(
             &key,
             text,
             math,
@@ -2472,6 +2576,10 @@ impl TranscriptView {
                     }
                     claudius_context_menu::on_link_click(url, event, window, cx);
                 }
+            },
+            move |ext| {
+                ext.plugin(preview_view::PreviewBlocks(previews.clone()))
+                    .plugin(preview_view::PreviewInline(previews))
             },
             cx,
         );
@@ -4088,9 +4196,9 @@ impl TranscriptView {
                         // three lines, the third ending in "…" after its
                         // own text, the spaces that end it included. (GPUI's
                         // `line_clamp` + `text_ellipsis` fills the third
-                        // line with the next one's text; bare, it neither
-                        // counts the text's line breaks nor lets go of a
-                        // clamped wrap: `tests/gpui_line_clamp.rs`.)
+                        // line with the next one's text; bare, it doesn't
+                        // count the text's line breaks:
+                        // `tests/gpui_line_clamp.rs`.)
                         // Opened, the whole text is in a `max-h-60
                         // overflow-auto` box, laid out by the same element
                         // unclamped (U36c2e): the closed box's lines, a tab

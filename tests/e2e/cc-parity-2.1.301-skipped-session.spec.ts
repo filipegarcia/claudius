@@ -28,6 +28,15 @@ const FRESH = "aaaaaaaa-bbbb-cccc-dddd-000002301c02";
 
 async function mockBackend(page: Page, opts: { stuckFinishes: () => boolean }) {
   await page.route("**/api/sessions", async (route: Route) => {
+    // U23b — the server holds the stuck session (its load is still
+    // running), so a load resumes it rather than resting on its transcript.
+    if (route.request().method() === "GET") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([{ id: STUCK, cwd: process.cwd(), title: null, status: "idle" }]),
+      });
+    }
     if (route.request().method() !== "POST") return route.fallback();
     const body = (route.request().postDataJSON() ?? {}) as { resume?: string };
     return route.fulfill({

@@ -1470,6 +1470,32 @@ fn a_90_minute_job_is_listed_as_running_every_hour_not_every_90_minutes() {
 }
 
 #[test]
+fn a_90_minute_job_picked_from_the_list_reads_every_hour() {
+    // The spec's first test opens the listed job rather than a fresh save.
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.click("schedule-new");
+    ui.fill(Field::Cron, "*/90 * * * *");
+    ui.fill(Field::Name, "Deploy queue sweep");
+    ui.fill(Field::Prompt, "Check the deploy queue.");
+    ui.click("schedule-form-save");
+    ui.click("schedule-job-job-digest");
+    assert_eq!(
+        ui.drawn_text("schedule-stat-schedule-value"),
+        "At 09:00 AM, Monday through Friday"
+    );
+    ui.click("schedule-job-job-new-1");
+    assert_eq!(
+        ui.page(|p| p.active_id.clone()).as_deref(),
+        Some("job-new-1")
+    );
+    let schedule = ui.drawn_text("schedule-stat-schedule");
+    assert!(schedule.contains("Every hour"), "{schedule:?}");
+    assert!(!schedule.contains("90 minutes"), "{schedule:?}");
+    assert_eq!(ui.drawn_text("schedule-stat-cron-value"), "*/90 * * * *");
+}
+
+#[test]
 fn the_cron_editor_describes_a_90_minute_step_as_every_hour() {
     let mut app = app();
     let mut ui = open(&mut app, FixtureScheduleData::empty());

@@ -1,0 +1,120 @@
+Window
+  Navigation "Workspace switcher"
+    Button "claudius" description="claudius (active)\n/Users/demo/src/claudius\nShortcut: ⌘⌥1\nDrag to reorder" keys="⌘⌥1"
+    Button "rust-port" description="rust-port\n/Users/demo/src/claudius-rust\nShortcut: ⌘⌥2\nDrag to reorder" keys="⌘⌥2"
+    Button "docs-site" description="docs-site\n/Users/demo/src/docs-site\nShortcut: ⌘⌥3\nDrag to reorder" keys="⌘⌥3"
+    Button "New workspace"
+    Link "Community"
+    Link "Plugins"
+    Link "Settings"
+    Link "Account"
+    Button "claudius v<version>" description="Claudius v<version> · What's new"
+  Navigation "Left nav"
+    Link "Chat" keys="⌘⌥C"
+    Link "Git" keys="⌘⌥G"
+    Link "Sessions" keys="⌘⌥S"
+    Link "Files" keys="⌘⌥F"
+    Link "Memory" keys="⌘⌥M"
+    Link "Assets" keys="⌘⌥I"
+    Link "Cost" keys="⌘⌥B"
+    Link "Agents" keys="⌘⌥A"
+    Link "Skills" keys="⌘⌥K"
+    Link "MCP" keys="⌘⌥N"
+    Link "Hooks" keys="⌘⌥H"
+    Link "Schedule" keys="⌘⌥L"
+    Link "Permissions" keys="⌘⌥P"
+    Link "Workspace" keys="⌘⌥W"
+  Main
+    TabList "Session tabs"
+      Tab "Release checklist" description="idle" selected=false keys="⌘⇧1"
+      Tab "Port the app shell to GPUI" description="running" selected=true keys="⌘⇧2"
+        Button "Pin tab" toggled=false
+        Button "Close tab Port the app shell to GPUI" keys="⌘W"
+        Splitter "Resize tab labels"
+      Tab "Fix flaky e2e: session tabs" description="needs_input" selected=false keys="⌘⇧3"
+        Button "Pin tab" toggled=false
+        Button "Close tab Fix flaky e2e: session tabs"
+        Splitter "Resize tab labels"
+      Tab "<date> at <time>" description="idle" selected=false keys="⌘⇧4"
+        Button "Pin tab" toggled=false
+        Button "Close tab <date> at <time>"
+        Splitter "Resize tab labels"
+      Tab "Investigate the SSE memory leak" description="background" selected=false keys="⌘⇧5"
+        Button "Pin tab" toggled=false
+        Button "Close tab Investigate the SSE memory leak"
+        Splitter "Resize tab labels"
+      Tab "0f4b8c2a" description="background" selected=false keys="⌘⇧6"
+        Button "Pin tab" toggled=false
+        Button "Close tab 0f4b8c2a"
+        Splitter "Resize tab labels"
+    Button "New session tab" keys="⌘T"
+    Button "Open split view" toggled=false keys="⌘\\"
+    Button "Close all tabs"
+    ProgressIndicator "Claude is working"
+    Button "Untitled session"
+    Button "Name this session"
+    Region "Transcript"
+      Article "Claude" description="Sent <date>, <time>"
+        GenericContainer
+          GenericContainer "WorkspaceSwitcher.tsx"
+          GenericContainer "SideNav.tsx"
+          GenericContainer "SessionTabs.tsx"
+          Heading "The shell is on GPUI" level=2
+          Paragraph value="The window, the two rails and the session strip now render natively. Three thing..."
+            Label value="The window, the two rails and the session strip now render natively. Three thing..."
+          List size=3
+            ListItem 1/3
+              ListMarker value="1."
+              Label value="Routing moved into ShellState, a pure state machine, so every redirect has a uni..."
+            ListItem 2/3
+              ListMarker value="2."
+              Label value="The tab strip measures its tabs on one frame and fits them on the next."
+            ListItem 3/3
+              ListMarker value="3."
+              Label value="Shortcuts go through shortcuts::bind, one table for the menu and the keymap."
+          Table
+            Row
+              ColumnHeader "Piece"
+              ColumnHeader "React source"
+              ColumnHeader "Native"
+            Row
+              Cell "Workspace rail"
+              Cell "WorkspaceSwitcher.tsx"
+                Link "WorkspaceSwitcher.tsx" description="Open in Files" url="/wks_3f2a9c81d0e4/files?path=WorkspaceSwitcher.tsx"
+              Cell "yes"
+            Row
+              Cell "Nav rail"
+              Cell "SideNav.tsx"
+                Link "SideNav.tsx" description="Open in Files" url="/wks_3f2a9c81d0e4/files?path=SideNav.tsx"
+              Cell "yes"
+            Row
+              Cell "Session tabs"
+              Cell "SessionTabs.tsx"
+                Link "SessionTabs.tsx" description="Open in Files" url="/wks_3f2a9c81d0e4/files?path=SessionTabs.tsx"
+              Cell "yes"
+          Code "Code, rust" value="/// Recomputes the hidden tabs; whether they changed.\npub(crate) fn refit(&mut s..."
+            Label value="/// Recomputes the hidden tabs; whether they changed.\npub(crate) fn refit(&mut s..."
+          Paragraph value="Next up is the transcript: a virtualized list over ChatState, with long rows fol..."
+            Label value="Next up is the transcript: a virtualized list over ChatState, with long rows fol..."
+      Article "You" description="Sent <date>, <time>"
+        GenericContainer
+          Paragraph value="How does it keep up with streaming?"
+            Label value="How does it keep up with streaming?"
+        Button "Copy" description="Copy message"
+        Button "Rewind here" description="Fork session at this message"
+      GenericContainer
+        Label value="Claude is working…"
+      GenericContainer
+        Label value="Tip:"
+        Label value="Plug in tools from anywhere over the Model Context Protocol — they show up to Cl..."
+      Button "/mcp"
+      Button "Show this tip less often"
+    Status live=Polite
+    Splitter "Resize composer"
+    Button "Attach file — images embed inline, other files are inserted as @path mentions"
+    MultilineTextInput * "Queue a follow-up — Shift+Enter for newline" value="" placeholder="Queue a follow-up — Shift+Enter for newline"
+    Button "Queue" description="Queue — sends after current response" disabled
+    Button "Interrupt"
+  Button "Back" keys="⌘["
+  Button "Forward" keys="⌘]"
+  Button "Dark (click to switch)" keys="⌘⌥⇧L"

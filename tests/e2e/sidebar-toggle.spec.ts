@@ -20,9 +20,20 @@ const stored = (page: Page) => page.evaluate(() => localStorage.getItem("claudiu
 const marked = (page: Page) =>
   page.evaluate(() => document.documentElement.getAttribute("data-sidebar-hidden"));
 
-async function pressToggle(page: Page): Promise<void> {
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.press("ControlOrMeta+KeyB");
+/**
+ * Press ⌘B until the rail is `hidden` (or shown). Under `next dev` the page is
+ * visible before React hydrates and the chord's listener exists, so a press
+ * right after a load or reload can land on nothing: press again only while the
+ * stored flag hasn't flipped, so a press that did land is never undone.
+ */
+async function pressToggle(page: Page, hidden: boolean): Promise<void> {
+  await expect(async () => {
+    if ((await stored(page)) !== (hidden ? "1" : null)) {
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.keyboard.press("ControlOrMeta+KeyB");
+    }
+    expect(await stored(page)).toBe(hidden ? "1" : null);
+  }).toPass({ timeout: 15_000 });
 }
 
 test.describe("toggle sidebar", () => {
@@ -40,7 +51,7 @@ test.describe("toggle sidebar", () => {
     expect(await stored(page)).toBeNull();
 
     // Hide: the rail goes, the workspace rail stays, and it's remembered.
-    await pressToggle(page);
+    await pressToggle(page, true);
     await expect(leftNav(page)).toHaveCount(0);
     await expect(workspaceRail(page)).toBeVisible();
     expect(await stored(page)).toBe("1");
@@ -60,7 +71,7 @@ test.describe("toggle sidebar", () => {
     expect(await marked(page)).toBe("1");
 
     // ⌘B again shows it, and forgets the flag.
-    await pressToggle(page);
+    await pressToggle(page, false);
     await expect(leftNav(page)).toBeVisible();
     expect(await stored(page)).toBeNull();
     expect(await marked(page)).toBeNull();

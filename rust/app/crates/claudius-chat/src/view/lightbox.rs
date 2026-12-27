@@ -54,6 +54,17 @@ pub(super) enum Zoom {
         /// The decoded file bytes, loaded once when the preview is zoomed.
         image: Option<Arc<Image>>,
     },
+    /// A reply image card's zoom (`MarkdownFilePreview`, Markdown.tsx:271,
+    /// U21p11f2b): `<ImageLightbox src={imageSrc} label={alt ||
+    /// fileName}>`.
+    Markdown {
+        /// The reply's uuid (the card's state goes when the row does).
+        row: String,
+        /// The card's preview URL: its image is the cards' (it shows once
+        /// fetched).
+        url: String,
+        label: String,
+    },
 }
 
 /// The image format for a file preview path's extension.
@@ -300,6 +311,19 @@ impl TranscriptView {
         cx.notify();
     }
 
+    /// A reply image card's zoom button: its image over the window,
+    /// labelled `alt || fileName`.
+    pub fn open_markdown_lightbox(
+        &mut self,
+        row: String,
+        url: String,
+        label: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.lightbox = Some(Zoom::Markdown { row, url, label });
+        cx.notify();
+    }
+
     pub fn close_lightbox(&mut self, cx: &mut Context<Self>) {
         if self.lightbox.take().is_some() {
             cx.notify();
@@ -312,6 +336,7 @@ impl TranscriptView {
         self.lightbox.as_ref().map(|z| match z {
             Zoom::Thumb { thumb, .. } => label(thumb.ordinal),
             Zoom::FilePreview { file_name, .. } => file_name.clone(),
+            Zoom::Markdown { label, .. } => label.clone(),
         })
     }
 
@@ -339,6 +364,11 @@ impl TranscriptView {
                 .rows
                 .iter()
                 .any(|r| matches!(r, Row::User(u) if u.uuid == *uuid)),
+            Zoom::Markdown { row, .. } => self
+                .transcript
+                .rows
+                .iter()
+                .any(|r| matches!(r, Row::Assistant(a) if a.uuid == *row)),
             Zoom::FilePreview { key, .. } => self.transcript.rows.iter().any(|r| {
                 let Row::Assistant(a) = r else {
                     return false;
@@ -369,6 +399,9 @@ impl TranscriptView {
             Zoom::FilePreview {
                 file_name, image, ..
             } => (image, file_name),
+            Zoom::Markdown { url, label, .. } => {
+                (super::preview_view::lock(&self.previews).image(&url), label)
+            }
         };
         let this = cx.entity().downgrade();
         Some(image_lightbox(

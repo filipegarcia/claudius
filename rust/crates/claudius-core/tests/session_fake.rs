@@ -403,8 +403,10 @@ async fn queue_drains_after_turn_ends() {
 
 /// S29a: a `text` that isn't a string (the `input` route passes a posted
 /// one beside images) throws where V8 does, at its first string method
-/// (`trim` for a slash send, else the ultrathink scan's `toLowerCase`),
-/// after the turn was marked running.
+/// (`trim` for a slash send, else the ultrathink scan's `toLowerCase`).
+/// A plain send throws after the turn was marked running; a slash send
+/// marks it only after its `slash_invoked` breadcrumb (U01t), so its throw
+/// leaves the session idle.
 #[tokio::test]
 async fn a_text_that_isnt_a_string_throws_once_the_turn_runs() {
     let f = fixture();
@@ -419,12 +421,13 @@ async fn a_text_that_isnt_a_string_throws_once_the_turn_runs() {
         s.send_input_value(&json!(5), None, slash),
         Err("TypeError: text.trim is not a function".into())
     );
-    assert_eq!(s.status(), TurnStatus::Running);
+    assert_eq!(s.status(), TurnStatus::Idle);
     let imgs = json!([{"data": "QQ==", "mediaType": "image/png"}]);
     assert_eq!(
         s.send_input_value(&json!(["a"]), Some(&imgs), SendOptions::default()),
         Err("TypeError: text.toLowerCase is not a function".into())
     );
+    assert_eq!(s.status(), TurnStatus::Running);
     f.mgr.remove(&s.id).await;
 }
 

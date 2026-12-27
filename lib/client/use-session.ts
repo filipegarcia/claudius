@@ -32,6 +32,7 @@ import type {
   OpusOverloadNudgeEvent,
   PlanDecision,
   ServerEvent,
+  SessionOwner,
   SessionReadyEvent,
   TaskEndReason,
   TaskResourceLink,
@@ -810,6 +811,23 @@ function toDisplayPeer(p: NonNullable<ReturnType<typeof extractPeerOrigin>>): No
  * (server never sent it) vs "arrived but the bubble is empty/red" (reducer
  * dropped it). Remove once the replay/reconnect bug is fixed.
  */
+/**
+ * U23a — the owner a 409 from `POST /api/sessions` names (`{ error, owner:
+ * { pid, host, takenAt } }`), or null when it isn't that answer. Reads a
+ * clone, so the caller can still read the body itself.
+ */
+async function ownerOf409(res: Response): Promise<SessionOwner | null> {
+  const body = (await res
+    .clone()
+    .json()
+    .catch(() => null)) as { owner?: unknown } | null;
+  const o = body && typeof body === "object" ? (body.owner as Partial<SessionOwner> | null | undefined) : null;
+  if (!o || typeof o !== "object") return null;
+  return typeof o.pid === "number" && typeof o.host === "string" && typeof o.takenAt === "number"
+    ? { pid: o.pid, host: o.host, takenAt: o.takenAt }
+    : null;
+}
+
 function replayDebugEnabled(): boolean {
   try {
     return (
@@ -1228,6 +1246,19 @@ export function useSession(opts?: {
   // Null means no holder is registered (no live subscriber sent a tabId yet).
   // readOnly is derived: holderId !== null && holderId !== myTabId.
   const [holderTabId, setHolderTabId] = useState<string | null>(null);
+  // U23b — the restored tab this chat rests on: its transcript read off disk
+  // (`/api/sessions/transcript/<id>`), no stream and no CLI, until the user
+  // acts in it (a send, a mode or model change), which resumes it. While
+  // resting, `sessionId` names it (the strip shows it active) but
+  // `sessionIdRef` stays null, so nothing posts to it.
+  const [restingId, setRestingId] = useState<string | null>(null);
+  const restingIdRef = useRef<string | null>(null);
+  // U23a — the Claudius process that owns this tab's session, when another
+  // one does: the create's 409, or `claim_lost` once it took the session
+  // over. The tab rests read-only on the transcript; "Take over" resumes it
+  // with `takeover: true`.
+  const [ownedElsewhere, setOwnedElsewhere] = useState<SessionOwner | null>(null);
+  const ownedElsewhereRef = useRef<SessionOwner | null>(null);
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [systemEntries, setSystemEntries] = useState<SystemEntry[]>([]);
   // CC 2.1.271 — the hook currently running (for the "Running <event> hook · Ns"
@@ -1658,6 +1689,9 @@ export function useSession(opts?: {
     if (isPane) return;
     if (!isSessionUrlPath(pathname)) return;
     if (!sessionId) return;
+    // U23b — a resting tab isn't bound: `?session=` would make a reload
+    // resume it at once instead of resting on it again.
+    if (restingId === sessionId) return;
     // Defer the write so it lands AFTER any in-flight Next.js navigation
     // has had a chance to commit. usePathname returns the *committed*
     // pathname, and Next.js's commit only happens once the RSC payload
@@ -1749,7 +1783,7 @@ export function useSession(opts?: {
       document.removeEventListener("click", onAnchorClick, true);
       nav?.removeEventListener?.("navigate", onNav);
     };
-  }, [sessionId, pathname, isPane]);
+  }, [sessionId, pathname, isPane, restingId]);
 
   const [permissionMode, setPermissionModeState] = useState<PermissionMode>("default");
   const [model, setModelState] = useState<string | null>(null);
@@ -2519,6 +2553,24 @@ export function useSession(opts?: {
       }
       if (ev.type === "holder_changed") {
         setHolderTabId(ev.holderId);
+        return;
+      }
+      if (ev.type === "claim_lost") {
+        // U23a — another Claudius process took this session over and the
+        // server closed its CLI here. Keep the transcript on screen, read-
+        // only: no stream (it has nothing more to say), no recovery, nothing
+        // bound, until "Take over".
+        const lost = sessionIdRef.current;
+        if (!lost) return;
+        cancelStreamRecovery();
+        eventSourceRef.current?.close();
+        eventSourceRef.current = null;
+        sessionIdRef.current = null;
+        restingIdRef.current = lost;
+        setRestingId(lost);
+        ownedElsewhereRef.current = ev.owner;
+        setOwnedElsewhere(ev.owner);
+        setPendingTracked(false);
         return;
       }
       if (ev.type === "error") {
@@ -5508,7 +5560,14 @@ export function useSession(opts?: {
         return;
       }
     },
-    [refreshSessions, setPendingTracked, reconcileToIdle, writeQueueLocal, updateEffortWait],
+    [
+      refreshSessions,
+      setPendingTracked,
+      reconcileToIdle,
+      writeQueueLocal,
+      updateEffortWait,
+      cancelStreamRecovery,
+    ],
   );
 
   const bindToSession = useCallback(
@@ -5713,9 +5772,68 @@ export function useSession(opts?: {
     rebindRef.current = bindToSession;
   }, [bindToSession]);
 
+  /** U23a/b — the chat no longer rests on a tab (it binds, or moves on). */
+  const clearResting = useCallback(() => {
+    restingIdRef.current = null;
+    setRestingId(null);
+    ownedElsewhereRef.current = null;
+    setOwnedElsewhere(null);
+  }, []);
+
+  /**
+   * U23b — rest on `id`: show its transcript from disk with no stream and no
+   * CLI (a restored tab the server doesn't hold; U23a: a session another
+   * Claudius process owns, read-only, `owner` set). The messages go through
+   * the reducer as the stream's replay delivers them (`{ type: "sdk",
+   * message, at }`, `at` the message's own time or one past the last), then
+   * `replay_done` and `ready`. `sessionId` names the tab; `sessionIdRef`
+   * stays null, so an action wakes it (`wake`) instead of posting to it.
+   */
+  const restOn = useCallback(
+    async (id: string, owner: SessionOwner | null): Promise<void> => {
+      const gen = ++switchGenRef.current;
+      cancelStreamRecovery();
+      eventSourceRef.current?.close();
+      eventSourceRef.current = null;
+      sessionIdRef.current = null;
+      resetState();
+      restingIdRef.current = id;
+      setRestingId(id);
+      ownedElsewhereRef.current = owner;
+      setOwnedElsewhere(owner);
+      setSessionId(id);
+      setCatchingUp(true);
+      setCreateError(null);
+      let messages: unknown[] = [];
+      try {
+        const res = await fetch(`/api/sessions/transcript/${encodeURIComponent(id)}`);
+        if (res.ok) {
+          const body = (await res.json()) as { messages?: unknown } | null;
+          if (Array.isArray(body?.messages)) messages = body.messages;
+        }
+      } catch {
+        // An unreadable transcript rests on an empty pane.
+      }
+      if (switchGenRef.current !== gen) return;
+      let carried: number | null = null;
+      for (const message of messages) {
+        const stamp = (message as { timestamp?: unknown } | null)?.timestamp;
+        const parsed = typeof stamp === "string" ? Date.parse(stamp) : NaN;
+        const at: number | null = Number.isFinite(parsed) ? parsed : carried !== null ? carried + 1 : null;
+        if (at !== null) carried = at;
+        applyEvent((at !== null ? { type: "sdk", message, at } : { type: "sdk", message }) as ServerEvent);
+      }
+      applyEvent({ type: "replay_done", hasMoreAbove: false });
+      applyEvent({ type: "ready", sessionId: id });
+    },
+    [applyEvent, cancelStreamRecovery, resetState],
+  );
+
   const switchSession = useCallback(
     async (id: string): Promise<void> => {
       if (sessionIdRef.current === id) return;
+      // U23b — the tab this chat already rests on stays resting.
+      if (sessionIdRef.current === null && restingIdRef.current === id) return;
       // Bump the generation counter FIRST. Any concurrent switchSession
       // / createSession call that's awaiting its wake POST will see the
       // bumped value and bail out before its bindToSession runs — that
@@ -5742,10 +5860,12 @@ export function useSession(opts?: {
       sessionIdRef.current = null;
       setSessionId(null);
       resetState();
+      clearResting();
       // CC 2.1.316 — the cleared pane is an existing session catching up,
       // not a new one: "Catching up…" until its replay lands. A failed wake
       // POST still binds (below), so the line stays until `replay_done`.
       setCatchingUp(true);
+      let owner: SessionOwner | null = null;
       // AWAIT the wake POST before opening the SSE — this mirrors the
       // boot path exactly (`createSession` does `await fetch(...)` then
       // `bindToSession`). Earlier we used `void fetch(...)` for a tighter
@@ -5778,8 +5898,11 @@ export function useSession(opts?: {
             ok: res.ok,
           });
         }
-        // Body intentionally not parsed — we already have the id, and the
+        // Body otherwise not parsed — we already have the id, and the
         // server's reply just confirms which one it bound (idempotent).
+        // U23a — but a 409 means another Claudius process owns it: binding
+        // would only have the stream refused, so rest on it read-only.
+        if (res.status === 409) owner = await ownerOf409(res);
       } catch (err) {
         if (process.env.NEXT_PUBLIC_CLAUDIUS_DEBUG_SESSIONS) {
            
@@ -5796,10 +5919,14 @@ export function useSession(opts?: {
       // and will run its own bindToSession when its await resolves.
       // Continuing here would clobber it.
       if (switchGenRef.current !== gen) return;
+      if (owner) {
+        await restOn(id, owner);
+        return;
+      }
       bindToSession(id);
       void refreshSessions();
     },
-    [bindToSession, resetState, refreshSessions],
+    [bindToSession, resetState, refreshSessions, clearResting, restOn],
   );
 
   const createSession = useCallback(
@@ -5816,6 +5943,7 @@ export function useSession(opts?: {
       sessionIdRef.current = null;
       setSessionId(null);
       resetState();
+      clearResting();
       // CC 2.1.316 — a boot `resume` (`?session=` / last-active tab) is an
       // existing session catching up; a brand-new session keeps the splash.
       setCatchingUp(Boolean(opts.resume));
@@ -5840,6 +5968,16 @@ export function useSession(opts?: {
           // CC 2.1.302 — say "connection lost", not the browser's raw
           // "Failed to fetch" TypeError, when the server can't be reached.
           throw new Error(sessionStartConnectionLost());
+        }
+        // U23a — another Claudius process owns the session being resumed:
+        // show it read-only (its transcript) with "Take over", not an error.
+        if (res.status === 409 && typeof opts.resume === "string" && opts.resume) {
+          const owner = await ownerOf409(res);
+          if (owner) {
+            if (switchGenRef.current !== gen) return null;
+            await restOn(opts.resume, owner);
+            return null;
+          }
         }
         if (!res.ok) {
           // Read the route's JSON `{ error, name }` (see app/api/sessions/route.ts).
@@ -5887,8 +6025,20 @@ export function useSession(opts?: {
         return null;
       }
     },
-    [bindToSession, refreshSessions, resetState],
+    [bindToSession, refreshSessions, resetState, clearResting, restOn],
   );
+
+  /**
+   * U23b — wake the tab this chat rests on: resume it (one `--resume`) and
+   * bind, as a tab click does. The acts that rest on it (a send, a mode or
+   * model change) call this first. Null when nothing rests here, the session
+   * is owned elsewhere (only "Take over" resumes that), or the resume failed.
+   */
+  const wake = useCallback(async (): Promise<string | null> => {
+    const id = restingIdRef.current;
+    if (!id || sessionIdRef.current || ownedElsewhereRef.current) return null;
+    return await createSession({ resume: id });
+  }, [createSession]);
 
   const createNewSession = useCallback(async () => {
     const cwd = defaultCwdRef.current;
@@ -6020,6 +6170,9 @@ export function useSession(opts?: {
       // brand-new session on top of the persisted strip. Never for a pane
       // (it's opened on a specific session or a fresh one) or the detached
       // chat window (the main window's active tab is already live there).
+      // U23b — whether `resume` is the strip's saved tab (not one the URL
+      // asked for): that one rests unless the server already holds it.
+      let restored = false;
       if (!resume && !forceNew && !paneBoot && restoreLastActive) {
         try {
           const r = await fetch(openTabsUrl(contextRef.current));
@@ -6027,6 +6180,7 @@ export function useSession(opts?: {
             const data = (await r.json()) as { activeId?: unknown };
             if (typeof data.activeId === "string" && data.activeId) {
               resume = data.activeId;
+              restored = true;
             }
           }
         } catch {
@@ -6069,6 +6223,29 @@ export function useSession(opts?: {
           }
         } else {
           markBootAttempt(resume, window.sessionStorage, Date.now());
+        }
+      }
+      // U23b — a restored tab the server doesn't hold rests on its
+      // transcript: resuming it would spawn a CLI the user hasn't asked for
+      // yet (and, with the tab live in another Claudius process, a second
+      // one on its transcript — U23). The first send, mode or model change
+      // resumes it. A held session resumes as before (no new CLI), so a
+      // reload mid-turn reattaches at once; a `?prompt=` seed is an act.
+      if (resume && restored && !seed) {
+        let held = false;
+        try {
+          const r = await fetch("/api/sessions");
+          const rows = r.ok ? ((await r.json()) as unknown) : null;
+          held =
+            Array.isArray(rows) &&
+            rows.some((row) => !!row && typeof row === "object" && (row as { id?: unknown }).id === resume);
+        } catch {
+          // Can't tell: rest, which spawns nothing.
+        }
+        if (cancelled) return;
+        if (!held) {
+          await restOn(resume, null);
+          return;
         }
       }
       const created = await createSession(
@@ -6173,11 +6350,13 @@ export function useSession(opts?: {
         reportsFailureInline?: boolean;
       },
     ): Promise<SendResult> => {
-      const id = sessionIdRef.current;
+      let id = sessionIdRef.current;
       const trimmedText = text.trim();
       const hasImages = Array.isArray(images) && images.length > 0;
       // Nothing to send is not a failure — there's nothing to put back.
       if (!trimmedText && !hasImages) return { ok: true };
+      // U23b — a resting tab wakes on its first send (or slash command).
+      if (!id && restingIdRef.current) id = await wake();
       // No bound session yet: the message can't go anywhere, so report it
       // undelivered and let the composer keep it (CC 2.1.299 parity).
       if (!id) return { ok: false, error: "no session" };
@@ -6315,13 +6494,15 @@ export function useSession(opts?: {
       }
       return { ok: true };
     },
-    [],
+    [wake],
   );
 
   const enqueue = useCallback(
     async (text: string, images?: AttachedImage[]): Promise<SendResult> => {
-      const id = sessionIdRef.current;
+      let id = sessionIdRef.current;
       if (!text.trim() && (!images || images.length === 0)) return { ok: true };
+      // U23b — staging a message is an act too: wake a resting tab.
+      if (!id && restingIdRef.current) id = await wake();
       if (!id) return { ok: false, error: "no session" };
       // CC 2.1.347 — a staged message keeps its first line's indentation too
       // (pasted code), like a direct send; see `outgoingPromptText`.
@@ -6350,7 +6531,7 @@ export function useSession(opts?: {
         return { ok: false, error: "network" };
       }
     },
-    [],
+    [wake],
   );
 
   const cancelQueued = useCallback(async (qid: string) => {
@@ -6683,6 +6864,14 @@ export function useSession(opts?: {
    * across different browsers or Electron + browser contexts.
    */
   const takeOver = useCallback(async () => {
+    // U23a — the session is owned by another Claudius process: resume it
+    // here with `takeover: true`, which rewrites its lock (the other process
+    // closes its CLI on its next check).
+    const owned = restingIdRef.current;
+    if (owned && ownedElsewhereRef.current) {
+      await createSession({ resume: owned, takeover: true });
+      return;
+    }
     const id = sessionIdRef.current;
     if (!id) return;
     await fetch(`/api/sessions/${id}/holder`, {
@@ -6690,10 +6879,11 @@ export function useSession(opts?: {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tabId: myTabId }),
     });
-  }, [myTabId]);
+  }, [myTabId, createSession]);
 
   const setPermissionMode = useCallback(async (mode: PermissionMode) => {
-    const id = sessionIdRef.current;
+    // U23b — a mode change is an act: wake a resting tab first.
+    const id = sessionIdRef.current ?? (restingIdRef.current ? await wake() : null);
     if (!id) return;
     const req = ++permissionModeReqRef.current;
     setPermissionModeState(mode);
@@ -6724,7 +6914,7 @@ export function useSession(opts?: {
       reason: body.refused?.reason ?? "",
       ...(res.status !== 409 ? { kind: "substituted" as const } : {}),
     });
-  }, []);
+  }, [wake]);
 
   const resolvePlan = useCallback(async (decision: PlanDecision) => {
     const id = sessionIdRef.current;
@@ -6976,7 +7166,8 @@ export function useSession(opts?: {
 
   const setModel = useCallback(
     async (m: string | null, source: "picker" | "chat_command" = "picker") => {
-    const id = sessionIdRef.current;
+    // U23b — so is a model pick.
+    const id = sessionIdRef.current ?? (restingIdRef.current ? await wake() : null);
     if (!id) return;
     setModelState(m);
     try {
@@ -7030,7 +7221,7 @@ export function useSession(opts?: {
       // refresh reconcile. We deliberately don't toast here: a transient
       // network error isn't a model rejection.
     }
-  }, []);
+  }, [wake]);
 
   /**
    * Effort/reasoning level. Routed through a dedicated `/effort` API route
@@ -7069,7 +7260,8 @@ export function useSession(opts?: {
       level: "low" | "medium" | "high" | "xhigh" | "max" | "auto",
       opts?: { sessionOnly?: boolean },
     ) => {
-      const id = sessionIdRef.current;
+      // U23b — and an effort change.
+      const id = sessionIdRef.current ?? (restingIdRef.current ? await wake() : null);
       if (!id) return;
       // CC 2.1.284: ultracode is independent of effort and stays on across a
       // level change — send the current ultracode state so the server passes
@@ -7093,7 +7285,7 @@ export function useSession(opts?: {
         }),
       }).catch(() => {});
     },
-    [updateEffortWait, nextEffortWait],
+    [updateEffortWait, nextEffortWait, wake],
   );
 
   /**
@@ -7406,8 +7598,10 @@ export function useSession(opts?: {
     lastTurnCompletedAt,
     observedPromptCacheTtl,
     promptCacheTouchedAt,
-    readOnly: holderTabId !== null && holderTabId !== myTabId,
+    readOnly: (holderTabId !== null && holderTabId !== myTabId) || ownedElsewhere !== null,
     takeOver,
+    resting: restingId !== null && restingId === sessionId,
+    ownedElsewhere,
     messages: sortedMessages,
     systemEntries,
     runningHook,

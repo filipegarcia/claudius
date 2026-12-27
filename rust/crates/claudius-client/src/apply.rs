@@ -289,10 +289,26 @@ impl ChatState {
 
     // ---------------------------------------------------------- events
 
-    fn apply_event(&mut self, ev: ServerEvent, cx: &mut Cx<'_>) -> Result<(), JsThrow> {
+    pub(crate) fn apply_event(&mut self, ev: ServerEvent, cx: &mut Cx<'_>) -> Result<(), JsThrow> {
         match ev {
             ServerEvent::Ready(r) => self.on_ready(r),
             ServerEvent::HolderChanged(e) => self.holder_tab_id = e.holder_id,
+            ServerEvent::ClaimLost(e) => {
+                // U23a: another Claudius process took the session over and
+                // the server closed its CLI here. The transcript stays,
+                // read-only: no stream, no recovery, nothing bound, until
+                // "Take over".
+                let Some(lost) = self.session_ref() else {
+                    return Ok(());
+                };
+                self.cancel_stream_recovery(&mut cx.out);
+                if let Some(es) = self.event_source.take() {
+                    self.close_stream(es, &mut cx.out);
+                }
+                self.resting_id = Some(lost);
+                self.owned_elsewhere = e.owner;
+                self.set_pending_tracked(false, cx);
+            }
             ServerEvent::Error(e) => {
                 self.errors.push(or_null(e.message));
                 if truthy(e.session_ended.as_ref()) {
@@ -365,7 +381,7 @@ impl ChatState {
                 // Replayed history isn't streaming any more.
                 self.clear_streaming_messages();
                 self.set_pending_tracked(false, cx);
-                if let Some(id) = self.session_id.clone() {
+                if let Some(id) = self.session_ref() {
                     self.fetch(
                         cx,
                         "GET",
@@ -512,7 +528,7 @@ impl ChatState {
         }
         // `res.json().catch(() => ({}))`.
         let body = outcome.json().unwrap_or_else(|| json!({}));
-        if self.session_id.as_deref() != Some(session_id) {
+        if self.session_ref().as_deref() != Some(session_id) {
             return;
         }
         // Destructuring `null` throws into the `.catch`; `prop` reads no
@@ -535,7 +551,7 @@ impl AfterRefresh {
     pub(crate) fn run(self, state: &mut ChatState, merged: &[Value], cx: &mut Cx<'_>) {
         match self {
             AfterRefresh::Poll => {
-                let Some(id) = state.session_id.clone() else {
+                let Some(id) = state.session_ref() else {
                     return;
                 };
                 let id = Value::String(id);

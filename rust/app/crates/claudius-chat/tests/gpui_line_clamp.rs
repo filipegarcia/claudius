@@ -5,27 +5,31 @@
 //!
 //! Three facts about gpui-pre 0.3.12, each a minimal reproduction:
 //!
-//! 1. **The wrapped-line cache does not key on the clamp.** `shape_text`
-//!    passes `line_clamp` to `LineLayoutCache::layout_wrapped_line`, whose
-//!    key is `(text, font_size, runs, wrap_width)` (`line_layout.rs`). A
-//!    line laid out under a clamp is handed back, with its wraps cut short,
-//!    to the same text at the same width without one: the text "opened"
-//!    keeps the clamped layout. It needs a redraw of something else (a new
-//!    width, a frame without that text) to come right.
+//! 1. **The wrapped-line cache keys on the clamp** in the vendored
+//!    gpui-pre, since U36c2k1b (a clamp decides which shaped clusters a
+//!    wrapped line splits). Upstream, `shape_text` passes `line_clamp` to
+//!    `LineLayoutCache::layout_wrapped_line`, whose key is `(text,
+//!    font_size, runs, wrap_width)` (`line_layout.rs`): a line laid out
+//!    under a clamp was handed back, with its wraps cut short, to the same
+//!    text at the same width without one, and the text "opened" kept the
+//!    clamped layout until a redraw of something else (a new width, a
+//!    frame without that text). Test 1 checks it opens whole now.
 //! 2. **A bare `line_clamp` only counts wraps**, not the text's own line
 //!    breaks: six lines of text clamped to three are six lines tall.
 //! 3. **With `text_ellipsis`** the text is cut first
 //!    (`LineWrapper::truncate_wrapped_line`, which counts line breaks and
 //!    wraps alike and ends in "\u{2026}"). The cut text is another string, so
-//!    fact 1 no longer bites: clamped is three lines, opened is all of them.
+//!    upstream's fact 1 never bit it: clamped is three lines, opened is all
+//!    of them.
 //!
 //! So the reason clamped with `.line_clamp(3).text_ellipsis()`, never with
 //! `line_clamp` alone; and even so its last line was GPUI's (filled with
 //! the next line's text), not Chromium's. `clamped_text` shapes without a
-//! clamp, so fact 1 can't reach it either. If a GPUI upgrade makes test 1
-//! or 2 fail, the cache keys on the clamp (or the clamp counts line
-//! breaks): delete that test; nothing in the app depends on the old
-//! behaviour.
+//! clamp, so upstream's fact 1 can't reach it either. If a GPUI upgrade
+//! makes test 2 fail, the clamp counts line breaks: delete that test;
+//! nothing in the app depends on the old behaviour. If test 1 fails, the
+//! wrapped-line cache lost the clamp from its key (U36c2k1b's patch,
+//! `app/vendor/README.md`), which splits shaped clusters by it.
 //!
 //! macOS (the CoreText text system).
 
@@ -135,7 +139,7 @@ fn long() -> String {
 }
 
 #[test]
-fn a_clamped_wrap_is_handed_back_to_the_same_text_without_the_clamp() {
+fn a_clamped_wrap_is_not_handed_back_to_the_same_text_without_the_clamp() {
     let text = long();
     let mut app = app();
     // Never clamped: all of its rows.
@@ -147,14 +151,15 @@ fn a_clamped_wrap_is_handed_back_to_the_same_text_without_the_clamp() {
 
     let (view, cx) = open(&mut app, &text, true, false);
     assert_eq!(height(cx), lines(3));
-    // The clamp goes, the text and the width stay: still three rows.
+    // The clamp goes, the text and the width stay: all of its rows again.
     set(&view, cx, false, false);
     assert_eq!(
         height(cx),
-        lines(3),
-        "GPUI now lays the unclamped text out again: see this file's header"
+        whole,
+        "GPUI hands the clamped wrap back again: see this file's header"
     );
-    assert_ne!(height(cx), whole);
+    set(&view, cx, true, false);
+    assert_eq!(height(cx), lines(3), "and clamped again");
 }
 
 #[test]

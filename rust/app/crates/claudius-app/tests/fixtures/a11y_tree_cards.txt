@@ -1,0 +1,112 @@
+Window
+  Navigation "Workspace switcher"
+    Button "claudius" description="claudius (active)\n/Users/demo/src/claudius\nShortcut: ⌘⌥1\nDrag to reorder" keys="⌘⌥1"
+    Button "rust-port" description="rust-port\n/Users/demo/src/claudius-rust\nShortcut: ⌘⌥2\nDrag to reorder" keys="⌘⌥2"
+    Button "docs-site" description="docs-site\n/Users/demo/src/docs-site\nShortcut: ⌘⌥3\nDrag to reorder" keys="⌘⌥3"
+    Button "New workspace"
+    Link "Community"
+    Link "Plugins"
+    Link "Settings"
+    Link "Account"
+    Button "claudius v<version>" description="Claudius v<version> · What's new"
+  Navigation "Left nav"
+    Link "Chat" keys="⌘⌥C"
+    Link "Git" keys="⌘⌥G"
+    Link "Sessions" keys="⌘⌥S"
+    Link "Files" keys="⌘⌥F"
+    Link "Memory" keys="⌘⌥M"
+    Link "Assets" keys="⌘⌥I"
+    Link "Cost" keys="⌘⌥B"
+    Link "Agents" keys="⌘⌥A"
+    Link "Skills" keys="⌘⌥K"
+    Link "MCP" keys="⌘⌥N"
+    Link "Hooks" keys="⌘⌥H"
+    Link "Schedule" keys="⌘⌥L"
+    Link "Permissions" keys="⌘⌥P"
+    Link "Workspace" keys="⌘⌥W"
+  Main
+    TabList "Session tabs"
+      Tab "Release checklist" description="idle" selected=false keys="⌘⇧1"
+      Tab "Port the app shell to GPUI" description="idle" selected=true keys="⌘⇧2"
+        Button "Pin tab" toggled=false
+        Button "Close tab Port the app shell to GPUI" keys="⌘W"
+        Splitter "Resize tab labels"
+      Tab "Fix flaky e2e: session tabs" description="needs_input" selected=false keys="⌘⇧3"
+        Button "Pin tab" toggled=false
+        Button "Close tab Fix flaky e2e: session tabs"
+        Splitter "Resize tab labels"
+      Tab "<date> at <time>" description="idle" selected=false keys="⌘⇧4"
+        Button "Pin tab" toggled=false
+        Button "Close tab <date> at <time>"
+        Splitter "Resize tab labels"
+      Tab "Investigate the SSE memory leak" description="background" selected=false keys="⌘⇧5"
+        Button "Pin tab" toggled=false
+        Button "Close tab Investigate the SSE memory leak"
+        Splitter "Resize tab labels"
+      Tab "0f4b8c2a" description="background" selected=false keys="⌘⇧6"
+        Button "Pin tab" toggled=false
+        Button "Close tab 0f4b8c2a"
+        Splitter "Resize tab labels"
+    Button "New session tab" keys="⌘T"
+    Button "Open split view" toggled=false keys="⌘\\"
+    Button "Close all tabs"
+    ProgressIndicator
+    Button "Untitled session"
+    Button "Name this session"
+    Region "Transcript"
+      Article "Claude" description="Sent <date>, <time>"
+        Group "Edit"
+          Button "Edit" expanded=false
+          GenericContainer
+            Label value="/Users/demo/Projects/claudius/rust/app/crates/claudius-chat/src/cards.rs"
+        Group "Write"
+          Button "Write" expanded=false
+          GenericContainer
+            Label value="/Users/demo/Projects/claudius/rust/app/crates/claudius-chat/src/tool_text.rs"
+        Group "WebFetch"
+          Button "WebFetch" expanded=false
+        Group "WebSearch"
+          Button "WebSearch" expanded=false
+        Group "mcp__linear__create_issue"
+          Button "mcp__linear__create_issue" expanded=false
+      Article "Claude" description="Sent <date>, <time>"
+        Group "Explore"
+          Button "Explore — Find the card components · Reading AssistantMessage.tsx Completed Haik..." expanded=false
+        Group "Workflow port-tool-cards"
+          Button "Workflow port-tool-cards 3 phases Completed 61,002 tok · 38 tools · 3m 32s" expanded=false
+        Group "Proposed goal"
+          Button "Proposed goal All four tool cards render in the native transcript, and the claud..." expanded=false
+        Group "AskUserQuestion"
+          Button "AskUserQuestion" expanded=false
+          Button "Reopen" description="Reopen this question — your answer will be sent as a follow-up message"
+        Group "ExitPlanMode"
+          Button "ExitPlanMode — Plan" expanded=false
+      Article "Claude" description="Sent <date>, <time>"
+        Group "Bash"
+          Button "Bash" expanded=false
+        Group "Bash"
+          Button "Bash" expanded=false
+          GenericContainer
+            Label value="Not run" description="Not run — auto mode's check had no usable answer, so this tool call was skipped"
+        Group "Bash"
+          Button "Bash" expanded=false
+        Group "general-purpose"
+          Button "general-purpose — Profile the scroll Stopped Haiku 4.5 · 2,210 tok · 1 tools · 9..." expanded=false
+      Article "Claude" description="Sent <date>, <time>"
+        GenericContainer
+          Paragraph value="Every card kind is in the transcript above."
+            Label value="Every card kind is in the transcript above."
+      Article "You" description="Sent <date>, <time>"
+        GenericContainer
+          Paragraph value="Port the tool call cards to the native transcript, and show me each kind."
+            Label value="Port the tool call cards to the native transcript, and show me each kind."
+        Button "Copy" description="Copy message"
+        Button "Rewind here" description="Fork session at this message"
+    Status live=Polite
+    Splitter "Resize composer"
+    Button "Attach file — images embed inline, other files are inserted as @path mentions"
+    MultilineTextInput * "Message Claudius — / for commands, @ for files/agents, drop or paste images, ! f..." value="" placeholder="Message Claudius — / for commands, @ for files/agents, drop or paste images, ! f..."
+    Button "Send" disabled
+  Button "Back" keys="⌘["
+  Button "Forward" keys="⌘]"
+  Button "Dark (click to switch)" keys="⌘⌥⇧L"

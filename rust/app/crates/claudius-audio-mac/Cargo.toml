@@ -1,0 +1,24 @@
+[package]
+name = "claudius-audio-mac"
+description = "The macOS microphone for voice dictation (U07c3a): AVAudioEngine's input with voice processing (echo cancellation, noise suppression, gain control), tapped at the hardware rate and fed through the composer's worklet resampler behind its AudioSource, with the AVCaptureDevice refusal check and the system's preferred language"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# The seam it fills (`AudioSource`, `Capture`, `CaptureError`) and the
+# worklet's resampler (16 kHz Int16, 800-sample chunks).
+claudius-composer.workspace = true
+futures = "0.3"
+
+# The macOS layer: the only `unsafe` of the microphone. objc2-foundation's
+# features here are all already on in the app workspace (gpui turns on its
+# defaults), so they rebuild nothing; objc2-avf-audio is new and takes only
+# the AVAudioEngine input and tap.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSBundle", "NSLocale", "NSNotification", "NSOperation", "NSString"] }
+objc2-avf-audio = { version = "0.3.2", default-features = false, features = ["std", "block2", "AVAudioBuffer", "AVAudioEngine", "AVAudioFormat", "AVAudioIONode", "AVAudioNode", "AVAudioTime", "AVAudioTypes"] }

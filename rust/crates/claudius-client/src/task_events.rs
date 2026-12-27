@@ -698,7 +698,7 @@ impl ChatState {
     /// `session_snapshot` does the clearing. Failures are only logged.
     pub fn clear_todos(&mut self, env: &mut dyn ClientEnv) -> Vec<Effect> {
         let mut cx = Cx::new(env);
-        let Some(id) = self.session_id.clone().filter(|s| !s.is_empty()) else {
+        let Some(id) = self.bound_id() else {
             return cx.out;
         };
         self.fetch(
@@ -726,7 +726,7 @@ impl ChatState {
         let done = |out: &mut Vec<Effect>, outcome: Result<(), Value>| {
             out.push(todo_item_updated(item_id.to_owned(), outcome));
         };
-        let Some(id) = self.session_id.clone().filter(|s| !s.is_empty()) else {
+        let Some(id) = self.bound_id() else {
             done(&mut cx.out, Err(json!("no active session")));
             return cx.out;
         };

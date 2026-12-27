@@ -62,7 +62,8 @@ pub fn reveal_on_host(abs_path: &str, is_dir: bool) -> Result<(), String> {
         // The hook makes this a fork (see `prepare_fork`).
         claudius_agent::prepare_fork();
         // SAFETY: setsid, fcntl and close are async-signal-safe and touch
-        // no Rust state.
+        // no Rust state; `close_leaked_fds` adds only `proc_pidinfo` on
+        // macOS (a system call into a stack buffer, no allocation).
         unsafe {
             cmd.pre_exec(|| {
                 // `detached: true`.

@@ -675,6 +675,554 @@
     "out": "{\"😀@m\":{\"options\":{\"é\":\"中\"}}}"
    }
   ],
+  "hooks": [
+   {
+    "in": "null",
+    "out": false
+   },
+   {
+    "in": "5",
+    "out": false
+   },
+   {
+    "in": "\"command\"",
+    "out": false
+   },
+   {
+    "in": "true",
+    "out": false
+   },
+   {
+    "in": "[]",
+    "out": false
+   },
+   {
+    "in": "{}",
+    "out": false
+   },
+   {
+    "in": "{\"type\":\"command\"}",
+    "out": false
+   },
+   {
+    "in": "{\"type\":\"command\",\"command\":5}",
+    "out": false
+   },
+   {
+    "in": "{\"type\":\"command\",\"command\":null}",
+    "out": false
+   },
+   {
+    "in": "{\"type\":\"command\",\"command\":[\"x\"]}",
+    "out": false
+   },
+   {
+    "in": "{\"type\":\"command\",\"command\":{\"a\":\"x\"}}",
+    "out": false
+   },
+   {
+    "in": "{\"type\":\"command\",\"command\":\"\"}",
+    "out": true
+   },
+   {
+    "in": "{\"type\":\"command\",\"command\":\"x\"}",
+    "out": true
+   },
+   {
+    "in": "{\"command\":\"x\"}",
+    "out": false
+   },
+   {
+    "in": "{\"type\":\"Command\",\"command\":\"x\"}",
+    "out": false
+   },
+   {
+    "in": "{\"type\":\" command\",\"command\":\"x\"}",
+    "out": false
+   },
+   {
+    "in": "{\"type\":[\"command\"],\"command\":\"x\"}",
+    "out": false
+   },
+   {
+    "in": "{\"type\":\"prompt\",\"command\":\"x\",\"type\":\"command\"}",
+    "out": true
+   },
+   {
+    "in": "{\"type\":\"command\",\"command\":\"x\",\"type\":\"prompt\"}",
+    "out": false
+   },
+   {
+    "in": "{\"type\":\"command\",\"command\":5,\"command\":\"x\"}",
+    "out": true
+   },
+   {
+    "in": "{\"__proto__\":{\"type\":\"command\",\"command\":\"x\"}}",
+    "out": true
+   },
+   {
+    "in": "{\"constructor\":{\"type\":\"command\",\"command\":\"x\"}}",
+    "out": true
+   },
+   {
+    "in": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}",
+    "out": true
+   },
+   {
+    "in": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"prompt\",\"prompt\":\"x\"}]}]}}",
+    "out": false
+   },
+   {
+    "in": "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"prompt\",\"prompt\":\"p\"},{\"type\":\"command\",\"command\":\"./c.sh\"}]}]}}",
+    "out": true
+   },
+   {
+    "in": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"http\",\"url\":\"https://x\"},{\"type\":\"agent\",\"prompt\":\"y\"}]}]}}",
+    "out": false
+   },
+   {
+    "in": "{\"PostToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}",
+    "out": true
+   },
+   {
+    "in": "[\"./hooks/a.json\",{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}]",
+    "out": true
+   },
+   {
+    "in": "[\"./hooks/a.json\",\"./hooks/b.json\"]",
+    "out": false
+   },
+   {
+    "in": "{\"type\":\"prompt\",\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}",
+    "out": true
+   },
+   {
+    "in": "{\"1\":null,\"2\":{\"type\":\"command\",\"command\":\"x\"},\"b\":1}",
+    "out": true
+   },
+   {
+    "in": "{\"type\":\"command\",\"command\":\"x\",\"extra\":[]}",
+    "out": true
+   },
+   {
+    "in": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"type\":\"command\",\"command\":\"x\"}}}}}}",
+    "out": true
+   },
+   {
+    "in": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"type\":\"command\",\"command\":\"x\"}}}}}}}",
+    "out": true
+   },
+   {
+    "in": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"type\":\"command\",\"command\":\"x\"}}}}}}}}",
+    "out": false
+   },
+   {
+    "in": "[[[[[[{\"type\":\"command\",\"command\":\"x\"}]]]]]]",
+    "out": true
+   },
+   {
+    "in": "[[[[[[[{\"type\":\"command\",\"command\":\"x\"}]]]]]]]",
+    "out": false
+   },
+   {
+    "in": "{\"a\":{\"a\":{\"a\":[[[{\"type\":\"command\",\"command\":\"x\"}]]]}}}",
+    "out": true
+   },
+   {
+    "in": "{\"a\":{\"a\":{\"a\":[[[[{\"type\":\"command\",\"command\":\"x\"}]]]]}}}",
+    "out": false
+   },
+   {
+    "in": "[{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"type\":\"command\",\"command\":\"x\"}}}}}}}},{\"type\":\"command\",\"command\":\"x\"}]",
+    "out": true
+   },
+   {
+    "in": "[{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"type\":\"command\",\"command\":\"x\"}}}}}}}}}]",
+    "out": false
+   },
+   {
+    "in": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"type\":\"command\",\"command\":\"x\"}}}}}}}},\"b\":{\"c\":{\"type\":\"command\",\"command\":\"x\"}}}",
+    "out": true
+   },
+   {
+    "in": "{\"type\":\"command\",\"command\":\"😀 中\"}",
+    "out": true
+   }
+  ],
+  "offerable": [
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{\"region\":\"us\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{\"region\":\"eu\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{\"region\":null}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{\"region\":5}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{\"region\":[\"us\"]}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{\"region\":true}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{\"region\":\"\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{\"region\":\"eu\",\"region\":\"us\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{\"one\":\"x\",\"other\":\"y\",\"num\":1,\"empty\":\"\",\"secret\":\"s\",\"constructor\":\"c\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{\"other\":\"x\",\"num\":\"1\",\"empty\":\"x\",\"secret\":\"t\",\"constructor\":\"d\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{\"__proto__\":\"p\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{\"__proto__\":\"q\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}]},\"values\":{\"toString\":\"x\",\"hasOwnProperty\":\"y\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{\"region\":\"us\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{\"region\":\"eu\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{\"region\":null}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{\"region\":5}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{\"region\":[\"us\"]}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{\"region\":true}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{\"region\":\"\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{\"region\":\"eu\",\"region\":\"us\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{\"one\":\"x\",\"other\":\"y\",\"num\":1,\"empty\":\"\",\"secret\":\"s\",\"constructor\":\"c\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{\"other\":\"x\",\"num\":\"1\",\"empty\":\"x\",\"secret\":\"t\",\"constructor\":\"d\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{\"__proto__\":\"p\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{\"__proto__\":\"q\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":true},\"values\":{\"toString\":\"x\",\"hasOwnProperty\":\"y\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{\"region\":\"us\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{\"region\":\"eu\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{\"region\":null}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{\"region\":5}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{\"region\":[\"us\"]}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{\"region\":true}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{\"region\":\"\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{\"region\":\"eu\",\"region\":\"us\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{\"one\":\"x\",\"other\":\"y\",\"num\":1,\"empty\":\"\",\"secret\":\"s\",\"constructor\":\"c\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{\"other\":\"x\",\"num\":\"1\",\"empty\":\"x\",\"secret\":\"t\",\"constructor\":\"d\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{\"__proto__\":\"p\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{\"__proto__\":\"q\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":false},\"values\":{\"toString\":\"x\",\"hasOwnProperty\":\"y\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{\"region\":\"us\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{\"region\":\"eu\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{\"region\":null}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{\"region\":5}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{\"region\":[\"us\"]}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{\"region\":true}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{\"region\":\"\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{\"region\":\"eu\",\"region\":\"us\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{\"one\":\"x\",\"other\":\"y\",\"num\":1,\"empty\":\"\",\"secret\":\"s\",\"constructor\":\"c\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{\"other\":\"x\",\"num\":\"1\",\"empty\":\"x\",\"secret\":\"t\",\"constructor\":\"d\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{\"__proto__\":\"p\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{\"__proto__\":\"q\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":\"true\"},\"values\":{\"toString\":\"x\",\"hasOwnProperty\":\"y\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{\"region\":\"us\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{\"region\":\"eu\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{\"region\":null}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{\"region\":5}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{\"region\":[\"us\"]}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{\"region\":true}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{\"region\":\"\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{\"region\":\"eu\",\"region\":\"us\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{\"one\":\"x\",\"other\":\"y\",\"num\":1,\"empty\":\"\",\"secret\":\"s\",\"constructor\":\"c\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{\"other\":\"x\",\"num\":\"1\",\"empty\":\"x\",\"secret\":\"t\",\"constructor\":\"d\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{\"__proto__\":\"p\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{\"__proto__\":\"q\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":1},\"values\":{\"toString\":\"x\",\"hasOwnProperty\":\"y\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{\"region\":\"us\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{\"region\":\"eu\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{\"region\":null}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{\"region\":5}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{\"region\":[\"us\"]}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{\"region\":true}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{\"region\":\"\"}}",
+    "out": "[\"region\",\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{\"region\":\"eu\",\"region\":\"us\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{\"one\":\"x\",\"other\":\"y\",\"num\":1,\"empty\":\"\",\"secret\":\"s\",\"constructor\":\"c\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{\"other\":\"x\",\"num\":\"1\",\"empty\":\"x\",\"secret\":\"t\",\"constructor\":\"d\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"secret\",\"empty\",\"constructor\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{\"__proto__\":\"p\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{\"__proto__\":\"q\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"__proto__\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"demo\",\"source\":\"demo@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"title\":\"Region\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false},{\"name\":\"tier\",\"type\":\"enum\",\"default\":\"free\",\"options\":[\"free\",\"pro\"],\"sensitive\":false},{\"name\":\"token\",\"type\":\"string\",\"sensitive\":false},{\"name\":\"one\",\"type\":\"enum\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"other\",\"type\":\"enum\",\"default\":\"y\",\"options\":[\"x\"],\"sensitive\":false},{\"name\":\"num\",\"type\":\"enum\",\"default\":1,\"options\":[\"1\"],\"sensitive\":false},{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"default\":[\"us\"],\"sensitive\":false},{\"name\":\"secret\",\"type\":\"enum\",\"default\":\"s\",\"options\":[\"s\"],\"sensitive\":true},{\"name\":\"empty\",\"type\":\"enum\",\"default\":\"\",\"options\":[\"\"],\"sensitive\":false},{\"name\":\"constructor\",\"type\":\"enum\",\"default\":\"c\",\"options\":[\"c\"],\"sensitive\":false},{\"name\":\"__proto__\",\"type\":\"enum\",\"default\":\"p\",\"options\":[\"p\"],\"sensitive\":false},{\"name\":\"none\",\"type\":\"enum\",\"default\":\"\",\"options\":[],\"sensitive\":false}],\"hasCommandHooks\":null},\"values\":{\"toString\":\"x\",\"hasOwnProperty\":\"y\"}}",
+    "out": "[\"tier\",\"token\",\"one\",\"other\",\"num\",\"flag\",\"list\",\"none\"]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"bare\"}}",
+    "out": "[]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"bare\",\"userConfig\":[],\"hasCommandHooks\":true},\"values\":{}}",
+    "out": "[]"
+   },
+   {
+    "in": "{\"row\":{\"name\":\"bare\",\"userConfig\":null},\"values\":{\"region\":\"eu\"}}",
+    "out": "[]"
+   }
+  ],
   "lint": [
    {
     "in": "{\"name\":\"\"}",
@@ -2297,6 +2845,323 @@
      "op": "write",
      "path": "e/p8/plugin.json",
      "text": "\"str\""
+    },
+    {
+     "op": "write",
+     "path": "e/h-bom/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-bom/hooks/hooks.json",
+     "text": "﻿{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-bom2/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-bom2/hooks/hooks.json",
+     "text": "﻿﻿{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-named/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":\"./config/my-hooks.json\"}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-named/config/my-hooks.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-inline/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"y\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-inline-prompt/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"prompt\",\"prompt\":\"p\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-inline-prompt/hooks/hooks.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-mixed/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":[\"./nope.json\",{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}]}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-list/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":[\"./a.json\",5,null,\"\",\"./b.json\"]}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-list/a.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"prompt\",\"prompt\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-list/b.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-prompt/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-prompt/hooks/hooks.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"prompt\",\"prompt\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-bad/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":\"cfg.json\"}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-bad/hooks/hooks.json",
+     "text": "{"
+    },
+    {
+     "op": "write",
+     "path": "e/h-bad/cfg.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-out/x.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-up/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":\"../h-out/x.json\"}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-abs/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":\"$ROOT/e/h-out/x.json\"}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-absin/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":\"$ROOT/e/h-absin/k.json\"}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-absin/k.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-pre/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":\"../h-pre2/x.json\"}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-pre2/x.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-inout/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":\"./x/../../h-inout/k.json\"}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-inout/k.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-dot/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":\"./\"}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-empty/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":\"\"}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-empty/hooks/hooks.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-num/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":5}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-dir/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":\"cfg\"}"
+    },
+    {
+     "op": "mkdir",
+     "path": "e/h-dir/hooks/hooks.json"
+    },
+    {
+     "op": "mkdir",
+     "path": "e/h-dir/cfg"
+    },
+    {
+     "op": "write",
+     "path": "e/h-link/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}}}"
+    },
+    {
+     "op": "symlink",
+     "path": "e/h-link/hooks/hooks.json",
+     "target": "$ROOT/e/h-out/x.json"
+    },
+    {
+     "op": "symlink",
+     "path": "e/h-linkdir",
+     "target": "$ROOT/e/h-bom"
+    },
+    {
+     "op": "write",
+     "path": "e/h-nouc/.claude-plugin/plugin.json",
+     "text": "{\"description\":\"no options\"}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-nouc/hooks/hooks.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-emptyuc/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-emptyuc/hooks/hooks.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-junkuc/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"a\":5,\"b\":null}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-junkuc/hooks/hooks.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-cmdnum/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-cmdnum/hooks/hooks.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":5}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-cmdempty/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-cmdempty/hooks/hooks.json",
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-deep6/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-deep6/hooks/hooks.json",
+     "text": "{\"a\":{\"b\":{\"c\":{\"d\":{\"e\":{\"f\":{\"type\":\"command\",\"command\":\"x\"}}}}}}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-deep7/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-deep7/hooks/hooks.json",
+     "text": "{\"a\":{\"b\":{\"c\":{\"d\":{\"e\":{\"f\":{\"g\":{\"type\":\"command\",\"command\":\"x\"}}}}}}}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-utf8/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-utf8/hooks/hooks.json",
+     "bytes": [
+      123,
+      34,
+      116,
+      121,
+      112,
+      101,
+      34,
+      58,
+      34,
+      99,
+      111,
+      109,
+      109,
+      97,
+      110,
+      100,
+      34,
+      44,
+      34,
+      99,
+      111,
+      109,
+      109,
+      97,
+      110,
+      100,
+      34,
+      58,
+      34,
+      255,
+      195,
+      34,
+      125
+     ]
+    },
+    {
+     "op": "write",
+     "path": "e/h-plain/.claude-plugin/plugin.json",
+     "text": "{"
+    },
+    {
+     "op": "write",
+     "path": "e/h-plain/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}},\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"x\"}]}]}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-dup/.claude-plugin/plugin.json",
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}}}"
+    },
+    {
+     "op": "write",
+     "path": "e/h-dup/hooks/hooks.json",
+     "text": "{\"type\":\"command\",\"command\":\"x\",\"type\":\"prompt\"}"
     }
    ],
    "cases": [
@@ -2391,6 +3256,134 @@
     {
      "in": "[{\"name\":\"😀\",\"description\":\"中\"}]",
      "out": "[{\"name\":\"😀\",\"description\":\"中\"}]"
+    },
+    {
+     "in": "[{\"name\":\"h-bom\",\"path\":\"$ROOT/e/h-bom\",\"source\":\"h-bom@m\"}]",
+     "out": "[{\"name\":\"h-bom\",\"path\":\"$ROOT/e/h-bom\",\"source\":\"h-bom@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-bom2\",\"path\":\"$ROOT/e/h-bom2\",\"source\":\"h-bom2@m\"}]",
+     "out": "[{\"name\":\"h-bom2\",\"path\":\"$ROOT/e/h-bom2\",\"source\":\"h-bom2@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}]}]"
+    },
+    {
+     "in": "[{\"name\":\"h-named\",\"path\":\"$ROOT/e/h-named\",\"source\":\"h-named@m\"}]",
+     "out": "[{\"name\":\"h-named\",\"path\":\"$ROOT/e/h-named\",\"source\":\"h-named@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-inline\",\"path\":\"$ROOT/e/h-inline\",\"source\":\"h-inline@m\"}]",
+     "out": "[{\"name\":\"h-inline\",\"path\":\"$ROOT/e/h-inline\",\"source\":\"h-inline@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-inline-prompt\",\"path\":\"$ROOT/e/h-inline-prompt\",\"source\":\"h-inline-prompt@m\"}]",
+     "out": "[{\"name\":\"h-inline-prompt\",\"path\":\"$ROOT/e/h-inline-prompt\",\"source\":\"h-inline-prompt@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-mixed\",\"path\":\"$ROOT/e/h-mixed\",\"source\":\"h-mixed@m\"}]",
+     "out": "[{\"name\":\"h-mixed\",\"path\":\"$ROOT/e/h-mixed\",\"source\":\"h-mixed@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-list\",\"path\":\"$ROOT/e/h-list\",\"source\":\"h-list@m\"}]",
+     "out": "[{\"name\":\"h-list\",\"path\":\"$ROOT/e/h-list\",\"source\":\"h-list@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-prompt\",\"path\":\"$ROOT/e/h-prompt\",\"source\":\"h-prompt@m\"}]",
+     "out": "[{\"name\":\"h-prompt\",\"path\":\"$ROOT/e/h-prompt\",\"source\":\"h-prompt@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}]}]"
+    },
+    {
+     "in": "[{\"name\":\"h-bad\",\"path\":\"$ROOT/e/h-bad\",\"source\":\"h-bad@m\"}]",
+     "out": "[{\"name\":\"h-bad\",\"path\":\"$ROOT/e/h-bad\",\"source\":\"h-bad@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-up\",\"path\":\"$ROOT/e/h-up\",\"source\":\"h-up@m\"}]",
+     "out": "[{\"name\":\"h-up\",\"path\":\"$ROOT/e/h-up\",\"source\":\"h-up@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}]}]"
+    },
+    {
+     "in": "[{\"name\":\"h-abs\",\"path\":\"$ROOT/e/h-abs\",\"source\":\"h-abs@m\"}]",
+     "out": "[{\"name\":\"h-abs\",\"path\":\"$ROOT/e/h-abs\",\"source\":\"h-abs@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}]}]"
+    },
+    {
+     "in": "[{\"name\":\"h-absin\",\"path\":\"$ROOT/e/h-absin\",\"source\":\"h-absin@m\"}]",
+     "out": "[{\"name\":\"h-absin\",\"path\":\"$ROOT/e/h-absin\",\"source\":\"h-absin@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-pre\",\"path\":\"$ROOT/e/h-pre\",\"source\":\"h-pre@m\"}]",
+     "out": "[{\"name\":\"h-pre\",\"path\":\"$ROOT/e/h-pre\",\"source\":\"h-pre@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}]}]"
+    },
+    {
+     "in": "[{\"name\":\"h-inout\",\"path\":\"$ROOT/e/h-inout\",\"source\":\"h-inout@m\"}]",
+     "out": "[{\"name\":\"h-inout\",\"path\":\"$ROOT/e/h-inout\",\"source\":\"h-inout@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-dot\",\"path\":\"$ROOT/e/h-dot\",\"source\":\"h-dot@m\"}]",
+     "out": "[{\"name\":\"h-dot\",\"path\":\"$ROOT/e/h-dot\",\"source\":\"h-dot@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}]}]"
+    },
+    {
+     "in": "[{\"name\":\"h-empty\",\"path\":\"$ROOT/e/h-empty\",\"source\":\"h-empty@m\"}]",
+     "out": "[{\"name\":\"h-empty\",\"path\":\"$ROOT/e/h-empty\",\"source\":\"h-empty@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-num\",\"path\":\"$ROOT/e/h-num\",\"source\":\"h-num@m\"}]",
+     "out": "[{\"name\":\"h-num\",\"path\":\"$ROOT/e/h-num\",\"source\":\"h-num@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}]}]"
+    },
+    {
+     "in": "[{\"name\":\"h-dir\",\"path\":\"$ROOT/e/h-dir\",\"source\":\"h-dir@m\"}]",
+     "out": "[{\"name\":\"h-dir\",\"path\":\"$ROOT/e/h-dir\",\"source\":\"h-dir@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}]}]"
+    },
+    {
+     "in": "[{\"name\":\"h-link\",\"path\":\"$ROOT/e/h-link\",\"source\":\"h-link@m\"}]",
+     "out": "[{\"name\":\"h-link\",\"path\":\"$ROOT/e/h-link\",\"source\":\"h-link@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-linkdir\",\"path\":\"$ROOT/e/h-linkdir\",\"source\":\"h-linkdir@m\"}]",
+     "out": "[{\"name\":\"h-linkdir\",\"path\":\"$ROOT/e/h-linkdir\",\"source\":\"h-linkdir@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-nouc\",\"path\":\"$ROOT/e/h-nouc\",\"source\":\"h-nouc@m\"}]",
+     "out": "[{\"name\":\"h-nouc\",\"path\":\"$ROOT/e/h-nouc\",\"source\":\"h-nouc@m\",\"description\":\"no options\"}]"
+    },
+    {
+     "in": "[{\"name\":\"h-emptyuc\",\"path\":\"$ROOT/e/h-emptyuc\",\"source\":\"h-emptyuc@m\"}]",
+     "out": "[{\"name\":\"h-emptyuc\",\"path\":\"$ROOT/e/h-emptyuc\",\"source\":\"h-emptyuc@m\"}]"
+    },
+    {
+     "in": "[{\"name\":\"h-junkuc\",\"path\":\"$ROOT/e/h-junkuc\",\"source\":\"h-junkuc@m\"}]",
+     "out": "[{\"name\":\"h-junkuc\",\"path\":\"$ROOT/e/h-junkuc\",\"source\":\"h-junkuc@m\"}]"
+    },
+    {
+     "in": "[{\"name\":\"h-cmdnum\",\"path\":\"$ROOT/e/h-cmdnum\",\"source\":\"h-cmdnum@m\"}]",
+     "out": "[{\"name\":\"h-cmdnum\",\"path\":\"$ROOT/e/h-cmdnum\",\"source\":\"h-cmdnum@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}]}]"
+    },
+    {
+     "in": "[{\"name\":\"h-cmdempty\",\"path\":\"$ROOT/e/h-cmdempty\",\"source\":\"h-cmdempty@m\"}]",
+     "out": "[{\"name\":\"h-cmdempty\",\"path\":\"$ROOT/e/h-cmdempty\",\"source\":\"h-cmdempty@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-deep6\",\"path\":\"$ROOT/e/h-deep6\",\"source\":\"h-deep6@m\"}]",
+     "out": "[{\"name\":\"h-deep6\",\"path\":\"$ROOT/e/h-deep6\",\"source\":\"h-deep6@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-deep7\",\"path\":\"$ROOT/e/h-deep7\",\"source\":\"h-deep7@m\"}]",
+     "out": "[{\"name\":\"h-deep7\",\"path\":\"$ROOT/e/h-deep7\",\"source\":\"h-deep7@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}]}]"
+    },
+    {
+     "in": "[{\"name\":\"h-utf8\",\"path\":\"$ROOT/e/h-utf8\",\"source\":\"h-utf8@m\"}]",
+     "out": "[{\"name\":\"h-utf8\",\"path\":\"$ROOT/e/h-utf8\",\"source\":\"h-utf8@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-plain\",\"path\":\"$ROOT/e/h-plain\",\"source\":\"h-plain@m\"}]",
+     "out": "[{\"name\":\"h-plain\",\"path\":\"$ROOT/e/h-plain\",\"source\":\"h-plain@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true}]"
+    },
+    {
+     "in": "[{\"name\":\"h-dup\",\"path\":\"$ROOT/e/h-dup\",\"source\":\"h-dup@m\"}]",
+     "out": "[{\"name\":\"h-dup\",\"path\":\"$ROOT/e/h-dup\",\"source\":\"h-dup@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}]}]"
+    },
+    {
+     "in": "[{\"name\":\"h-bom\",\"path\":\"$ROOT/e/h-bom/\"},{\"name\":\"h-out\",\"path\":\"$ROOT/e/h-out\"},{\"name\":\"p1\",\"path\":\"$ROOT/e/p1\"}]",
+     "out": "[{\"name\":\"h-bom\",\"path\":\"$ROOT/e/h-bom/\"},{\"name\":\"h-out\",\"path\":\"$ROOT/e/h-out\"},{\"name\":\"p1\",\"path\":\"$ROOT/e/p1\",\"description\":\"P1 desc\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"flag\",\"type\":\"boolean\",\"default\":true,\"sensitive\":false},{\"name\":\"list\",\"type\":\"array\",\"sensitive\":false}]}]"
+    },
+    {
+     "in": "[{\"name\":\"h-rel\",\"path\":\"e/h-bom\"}]",
+     "out": "[{\"name\":\"h-rel\",\"path\":\"e/h-bom\"}]"
     }
    ]
   }
@@ -7516,7 +8509,7 @@
   {
    "name": "live",
    "session": "two",
-   "script": "{\"init\":{\"plugin_errors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"\",\"type\":\"t\",\"message\":\"dropped\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\",\"path\":\"\"},\"junk\",{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managed_lock\":{\"plugin_enabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\",\"managed_lock\":{\"plugin_enabled\":\"no\",\"name\":\"lock2\"}}]},\"control\":{\"reload_plugins\":{\"$sequence\":[{\"plugins\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\"},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\"},{\"name\":\"who\",\"source\":\"$SESSION_ID\"},{\"name\":\"\"},\"junk\"],\"error_count\":2,\"commands\":[],\"agents\":[],\"mcpServers\":[]},{\"plugins\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\"},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\"},{\"name\":\"who\",\"source\":\"$SESSION_ID\"},{\"name\":\"\"},\"junk\"],\"error_count\":0},{\"2\":true,\"held\":true,\"cache_impact\":{\"mcp_servers_added\":[\"a\"],\"lsp_tool_change\":\"adds\"},\"n\":1.5,\"big\":1e+21},{\"plugins\":[],\"error_count\":\"0\"},{\"plugins\":[],\"error_count\":1},\"str\",{\"error_count\":0},[1,2],5,{\"plugins\":{\"p\":1},\"error_count\":false},null,null,{\"$error\":\"reload failed: boom\"},{\"$response\":{\"plugins\":[{\"name\":\"after-init\"}],\"error_count\":3},\"$emit\":[{\"type\":\"system\",\"subtype\":\"init\",\"plugin_errors\":[{\"plugin\":\"new@m\",\"type\":\"generic-error\",\"message\":\"re-init\"}]}]},{\"plugins\":[],\"error_count\":1},{\"$response\":{\"plugins\":[]},\"$emit\":[{\"type\":\"system\",\"subtype\":\"init\"}]},{\"plugins\":[{\"name\":\"next-but-last\"}],\"error_count\":1},{\"$error\":\"\"},{\"plugins\":[{\"name\":\"last\"}],\"error_count\":1}]}}}",
+   "script": "{\"init\":{\"plugin_errors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"\",\"type\":\"t\",\"message\":\"dropped\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\",\"path\":\"\"},\"junk\",{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managed_lock\":{\"plugin_enabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\",\"managed_lock\":{\"plugin_enabled\":\"no\",\"name\":\"lock2\"}}]},\"control\":{\"reload_plugins\":{\"$sequence\":[{\"plugins\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\"},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\"},{\"name\":\"p3\",\"path\":\"$ROOT/ws/plugins/p3\",\"source\":\"p3@m\"},{\"name\":\"who\",\"source\":\"$SESSION_ID\"},{\"name\":\"\"},\"junk\"],\"error_count\":2,\"commands\":[],\"agents\":[],\"mcpServers\":[]},{\"plugins\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\"},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\"},{\"name\":\"p3\",\"path\":\"$ROOT/ws/plugins/p3\",\"source\":\"p3@m\"},{\"name\":\"who\",\"source\":\"$SESSION_ID\"},{\"name\":\"\"},\"junk\"],\"error_count\":0},{\"2\":true,\"held\":true,\"cache_impact\":{\"mcp_servers_added\":[\"a\"],\"lsp_tool_change\":\"adds\"},\"n\":1.5,\"big\":1e+21},{\"plugins\":[],\"error_count\":\"0\"},{\"plugins\":[],\"error_count\":1},\"str\",{\"error_count\":0},[1,2],5,{\"plugins\":{\"p\":1},\"error_count\":false},null,null,{\"$error\":\"reload failed: boom\"},{\"$response\":{\"plugins\":[{\"name\":\"after-init\"}],\"error_count\":3},\"$emit\":[{\"type\":\"system\",\"subtype\":\"init\",\"plugin_errors\":[{\"plugin\":\"new@m\",\"type\":\"generic-error\",\"message\":\"re-init\"}]}]},{\"plugins\":[],\"error_count\":1},{\"$response\":{\"plugins\":[]},\"$emit\":[{\"type\":\"system\",\"subtype\":\"init\"}]},{\"plugins\":[{\"name\":\"next-but-last\"}],\"error_count\":1},{\"$error\":\"\"},{\"plugins\":[{\"name\":\"last\"}],\"error_count\":1}]}}}",
    "steps": [
     {
      "setup": [
@@ -7529,6 +8522,16 @@
        "op": "write",
        "path": "ws/plugins/p2/plugin.json",
        "text": "{\"displayName\":\"P2\"}"
+      },
+      {
+       "op": "write",
+       "path": "ws/plugins/p3/.claude-plugin/plugin.json",
+       "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}}}"
+      },
+      {
+       "op": "write",
+       "path": "ws/plugins/p3/hooks/hooks.json",
+       "text": "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"./guard.sh\"}]}]}}"
       }
      ]
     },
@@ -7540,7 +8543,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$LIVE\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"p3\",\"path\":\"$ROOT/ws/plugins/p3\",\"source\":\"p3@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true},{\"name\":\"who\",\"source\":\"$LIVE\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7555,7 +8558,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$OTHER\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"p3\",\"path\":\"$ROOT/ws/plugins/p3\",\"source\":\"p3@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true},{\"name\":\"who\",\"source\":\"$OTHER\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7570,7 +8573,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$LIVE\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"p3\",\"path\":\"$ROOT/ws/plugins/p3\",\"source\":\"p3@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true},{\"name\":\"who\",\"source\":\"$LIVE\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": [
@@ -7972,7 +8975,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$OTHER\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"managedPlugins\":{},\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"p3\",\"path\":\"$ROOT/ws/plugins/p3\",\"source\":\"p3@m\",\"userConfig\":[{\"name\":\"region\",\"type\":\"enum\",\"default\":\"us\",\"options\":[\"us\"],\"sensitive\":false}],\"hasCommandHooks\":true},{\"name\":\"who\",\"source\":\"$OTHER\"}],\"installedLive\":true,\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": [
@@ -8037,6 +9040,28 @@
      "kind": "file",
      "mode": 420,
      "text": "{\"displayName\":\"P2\"}"
+    },
+    "ws/plugins/p3": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws/plugins/p3/.claude-plugin": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws/plugins/p3/.claude-plugin/plugin.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"userConfig\":{\"region\":{\"type\":\"string\",\"options\":[\"us\"],\"default\":\"us\"}}}"
+    },
+    "ws/plugins/p3/hooks": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws/plugins/p3/hooks/hooks.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"./guard.sh\"}]}]}}"
     },
     "ws-extra": {
      "kind": "dir",

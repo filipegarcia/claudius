@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Golden fixture for D02: `lib/server/workspace-roots.ts`
-// (`listWorkspaceRoots`, `resolveWorkspaceRoot`) behind
+// (`listWorkspaceRoots`: the workspace defaults, then the project
+// `.claude/settings.json` and, CC 2.1.349/350, the local
+// `.claude/settings.local.json`; `resolveWorkspaceRoot`) behind
 // `app/api/workspaces/[id]/roots` (GET) and `[id]/reveal` (POST: show a
 // path in Finder), and `lib/server/shell.ts` (`execShellCommand`) behind
 // `[id]/shell` (POST: one `/bin/bash -c` in the workspace root; it opens no
@@ -453,6 +455,75 @@ const SETTINGS_SHAPES = [
   FS.chmod(P3, 0o644),
 ].flatMap((s) => [s, roots(W(18))]);
 
+// CC 2.1.349/350 (U12k): the local `.claude/settings.local.json`'s list, read
+// after the project file's, its roots badged `local-settings`. Workspace 18
+// (root p3; its settings.json ends SETTINGS_SHAPES listing $ROOT/d1), as each
+// roots request finds the two files, then reveals into a local root.
+const L3 = `${R}/p3/.claude/settings.local.json`;
+const LOCAL_SHAPES = [
+  // A folder only the local file lists is a root of its own, after the
+  // project file's.
+  FS.write(L3, JSON.stringify(dirs(`${R}/d2`))),
+  // Relative entries resolve against the project; blanks and non-strings are
+  // skipped; a folder the project file, primary or an earlier entry has
+  // folds into that one.
+  FS.write(L3, JSON.stringify(dirs("../d3", "", " ", 7, null, `${R}/d1`, ".", `${R}/p3/`, "../d2/", `${R}/d2`, "../d3"))),
+  // The local file alone, and beside a project file that doesn't load.
+  FS.rm(P3),
+  FS.write(P3, "{"),
+  FS.rm(P3),
+  FS.mkdir(P3),
+  FS.rm(P3),
+  FS.write(P3, JSON.stringify(dirs(`${R}/d1`))),
+  // A local file that doesn't load (or lists nothing) keeps the project roots.
+  FS.write(L3, "null"),
+  FS.write(L3, "5"),
+  FS.write(L3, "[]"),
+  FS.write(L3, "{"),
+  FS.write(L3, ""),
+  FS.write(L3, " \n"),
+  FS.hex(L3, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"permissions":{"additionalDirectories":["/bom-local"]}}')]).toString("hex")),
+  FS.write(L3, '{"permissions":null}'),
+  FS.write(L3, '{"permissions":{"additionalDirectories":"x"}}'),
+  FS.write(L3, '{"permissions":{"additionalDirectories":{"0":"/a","length":1}}}'),
+  FS.write(L3, `{"permissions":{"additionalDirectories":["${R}/d2"]},"permissions":{"additionalDirectories":["${R}/d3"]}}`),
+  FS.write(L3, `{"permissions":{"additionalDirectories":["/${esc("d800")}","/a${esc("0000")}"]}}`),
+  FS.rm(L3),
+  FS.mkdir(L3),
+  FS.rm(L3),
+  FS.link(L3, P3),
+  FS.rm(L3),
+  FS.link(L3, `${R}/nowhere-local.json`),
+  FS.rm(L3),
+  FS.write(L3, JSON.stringify(dirs(`${R}/d2`))),
+  FS.chmod(L3, 0o000),
+  FS.chmod(L3, 0o644),
+]
+  .flatMap((s) => [s, roots(W(18))])
+  .concat([
+    reveal(W(18), { root: "extra:1" }),
+    reveal(W(18), { root: "extra:1", relPath: "../p3" }),
+    reveal(W(18), { root: "extra:2" }),
+    FS.rm(L3),
+    roots(W(18)),
+    reveal(W(18), { root: "extra:1" }),
+  ]);
+
+// The same beside workspace 1 (root p1), whose defaults and settings.json both
+// list folders: the local list comes last, and only its new folders take ids.
+const L1 = `${R}/p1/.claude/settings.local.json`;
+const LOCAL_P1 = [
+  FS.write(L1, JSON.stringify(dirs(`${R}/d1`, `${R}/d5`, "rel", "sub", `${R}/d3/`, "../p2", `${R}/p1`, "sub/"))),
+  roots(W(1)),
+  reveal(W(1), { root: "extra:10", relPath: "b.txt" }),
+  reveal(W(1), { root: "extra:11" }),
+  reveal(W(1), { root: "extra:10", relPath: "../a.txt" }),
+  reveal(W(1), { root: "extra:12" }),
+  FS.rm(L1),
+  roots(W(1)),
+  reveal(W(1), { root: "extra:10" }),
+];
+
 const P1 = W(1);
 const RV = (value) => reveal(P1, value);
 const REVEALS = [
@@ -684,6 +755,8 @@ const STEPS = [
   // ---- roots
   ...ALL_IDS.map(roots),
   ...SETTINGS_SHAPES,
+  ...LOCAL_SHAPES,
+  ...LOCAL_P1,
   // ---- reveal
   ...REVEALS,
   // ---- shell

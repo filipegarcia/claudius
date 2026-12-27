@@ -1,0 +1,30 @@
+[package]
+name = "claudius-webview"
+description = "The native WebView (U06c, U18e, U21p11f3): the sandboxed HTML preview pane, its lifecycle and overlap rule, and the in-app browser window, on gpui-webview and lb-wry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+anyhow = "1"
+# Every URL a page hands on goes through U18c4's allowlist
+# (`safe_external_url` / `open_external`).
+claudius-context-menu.workspace = true
+# The preview route's path segments (`encodeURIComponent`).
+claudius-core.workspace = true
+futures = "0.3"
+gpui-kit.workspace = true
+# The WebView, pinned to the pair U00's spike validated (ADR "Versions
+# used"). This is the only crate that links wry: the others reach it
+# through this one's pane, element and browser window.
+gpui-webview = "=0.10.0"
+wry = { package = "lb-wry", version = "=0.53.3" }
+# WHATWG parsing for the navigation and window-open policies.
+url = "2"
+
+[dev-dependencies]
+# `TestAppContext` and `VisualTestContext` (headless windows: no WebView
+# is ever made in a test, the pane factory is a fake).
+gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }

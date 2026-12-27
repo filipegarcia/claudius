@@ -266,9 +266,21 @@ impl A11y {
             }
             return;
         }
-        if self.nodes.has_node(node_id) && self.nodes.focus_is_ancestor_of_current() {
+        // Claudius U22h3: or when the focused node controls an ancestor of
+        // the claimant (`aria_controls`), as a combobox's field keeps the
+        // focus for typing while its sibling list shows the active option.
+        if self.nodes.has_node(node_id)
+            && (self.nodes.focus_is_ancestor_of_current()
+                || self.nodes.focus_controls_ancestor_of_current())
+        {
             self.nodes.set_active_descendant(node_id);
         }
+    }
+
+    /// Claudius U22h3: `node_id` controls the nodes whose author id
+    /// ([`accesskit::Node::author_id`]) is one of `author_ids`.
+    pub(crate) fn set_controls(&mut self, node_id: NodeId, author_ids: Vec<SharedString>) {
+        self.nodes.set_controls(node_id, author_ids);
     }
 
     /// Clear per-frame state and push the root node to start a new frame.
@@ -296,6 +308,17 @@ impl A11y {
 
     pub(crate) fn debug_tree_json(&self) -> Option<String> {
         self.debug.to_json()
+    }
+}
+
+// Claudius U22n: the last frame's tree as AccessKit nodes, for tests that
+// read what `debug_a11y_tree_json` leaves out (bounds, text runs, relations).
+impl Window {
+    /// The last frame's accessibility tree update, as GPUI built it and
+    /// sent it to the platform adapter; `None` until a frame was drawn with
+    /// accessibility active.
+    pub fn debug_a11y_tree_update(&self) -> Option<&TreeUpdate> {
+        self.a11y.debug.last_tree_update()
     }
 }
 
@@ -383,6 +406,10 @@ pub(crate) struct A11yNodeBuilder {
     /// pattern, which allows a focused container to act as if a descendant is
     /// focused.
     active_descendant: Option<NodeId>,
+    /// Claudius U22h3: this frame's nodes by author id (the first one with
+    /// each id), and the nodes that named others they control by author id.
+    author_ids: FxHashMap<String, NodeId>,
+    controls: Vec<(NodeId, Vec<SharedString>)>,
     #[cfg(debug_assertions)]
     node_info: FxHashMap<NodeId, debug::NodeDebugInfo>,
 }
@@ -396,6 +423,8 @@ impl A11yNodeBuilder {
             seen_ids: FxHashSet::default(),
             focus: None,
             active_descendant: None,
+            author_ids: FxHashMap::default(),
+            controls: Vec::new(),
             #[cfg(debug_assertions)]
             node_info: FxHashMap::default(),
         }
@@ -434,9 +463,46 @@ impl A11yNodeBuilder {
         if let Some(parent) = self.nodes_stack.last_mut() {
             parent.push_child(id);
         }
+        self.note_author_id(id, &node);
         self.ids_stack.push(id);
         self.nodes_stack.push(node);
         true
+    }
+
+    /// Claudius U22h3: remembers `node`'s author id, if it has one.
+    fn note_author_id(&mut self, id: NodeId, node: &accesskit::Node) {
+        if let Some(author_id) = node.author_id() {
+            self.author_ids.entry(author_id.to_owned()).or_insert(id);
+        }
+    }
+
+    /// Claudius U22h3: `id` controls the nodes with these author ids,
+    /// resolved into its `controls` relation when the frame ends (they may
+    /// come after it).
+    pub(crate) fn set_controls(&mut self, id: NodeId, author_ids: Vec<SharedString>) {
+        self.controls.push((id, author_ids));
+    }
+
+    /// Claudius U22h3: whether the focused node controls (by author id) a
+    /// node on the stack below the current one, an ancestor of it.
+    pub(crate) fn focus_controls_ancestor_of_current(&self) -> bool {
+        let Some(focus) = self.focus else {
+            return false;
+        };
+        let controlled: SmallVec<[&SharedString; 2]> = self
+            .controls
+            .iter()
+            .filter(|(id, _)| *id == focus)
+            .flat_map(|(_, author_ids)| author_ids)
+            .collect();
+        if controlled.is_empty() {
+            return false;
+        }
+        let ancestor_count = self.nodes_stack.len().saturating_sub(1);
+        self.nodes_stack[..ancestor_count].iter().any(|node| {
+            node.author_id()
+                .is_some_and(|author_id| controlled.iter().any(|c| c.as_ref() == author_id))
+        })
     }
 
     /// Add a leaf node as a child of the current top-of-stack node, without
@@ -452,6 +518,7 @@ impl A11yNodeBuilder {
         if let Some(parent) = self.nodes_stack.last_mut() {
             parent.push_child(id);
         }
+        self.note_author_id(id, &node);
         self.all_nodes.push((id, node));
         true
     }
@@ -487,6 +554,8 @@ impl A11yNodeBuilder {
         self.nodes_stack.push(root_node);
         self.focus = None;
         self.active_descendant = None;
+        self.author_ids.clear();
+        self.controls.clear();
     }
 
     /// Returns whether a node with the given ID has been pushed in this frame.
@@ -575,6 +644,7 @@ impl A11yNodeBuilder {
             _ => self.focus.unwrap_or(ROOT_NODE_ID),
         };
 
+        self.resolve_controls();
         let nodes = std::mem::take(&mut self.all_nodes);
         let update = TreeUpdate {
             nodes,
@@ -584,6 +654,28 @@ impl A11yNodeBuilder {
         };
 
         Self::repair_tree_update(update)
+    }
+
+    /// Claudius U22h3: writes each [`Self::set_controls`] node's `controls`
+    /// relation, the ids of this frame's nodes with the author ids it named.
+    fn resolve_controls(&mut self) {
+        for (id, author_ids) in std::mem::take(&mut self.controls) {
+            let targets: Vec<NodeId> = author_ids
+                .iter()
+                .filter_map(|author_id| self.author_ids.get(author_id.as_ref()).copied())
+                .filter(|target| *target != id)
+                .collect();
+            if targets.is_empty() {
+                continue;
+            }
+            if let Some((_, node)) = self
+                .all_nodes
+                .iter_mut()
+                .find(|(node_id, _)| *node_id == id)
+            {
+                node.set_controls(targets);
+            }
+        }
     }
 
     /// Accesskit panics on invalid [`TreeUpdate`]s. This function defensively
@@ -877,6 +969,88 @@ mod tests {
         a11y.nodes.pop(); // second
 
         a11y.nodes.pop(); // container
+    }
+
+    fn with_author_id(author_id: &str) -> accesskit::Node {
+        let mut node = test_node();
+        node.set_author_id(author_id.to_owned());
+        node
+    }
+
+    // Claudius U22h3: a focused field that controls its sibling list (by the
+    // list's author id) lets an option of that list claim the active
+    // descendant, and its `controls` relation names the list.
+    #[test]
+    fn active_descendant_honored_in_a_list_the_focus_controls() {
+        let mut a11y = new_a11y();
+        let (field, list, option) = (NodeId(1), NodeId(2), NodeId(3));
+
+        assert!(a11y.nodes.push(field, test_node()));
+        a11y.set_controls(field, vec!["results".into()]);
+        a11y.set_focusable(field, FocusId::default());
+        a11y.set_focus(field);
+        a11y.nodes.pop(); // field
+
+        assert!(a11y.nodes.push(list, with_author_id("results")));
+        assert!(a11y.nodes.push(option, test_node()));
+        assert!(!a11y.nodes.focus_is_ancestor_of_current());
+        assert!(a11y.nodes.focus_controls_ancestor_of_current());
+        a11y.set_active_descendant(option);
+        a11y.nodes.pop(); // option
+        a11y.nodes.pop(); // list
+
+        let update = a11y.end_frame(Default::default());
+        assert_eq!(update.focus, option);
+        let field_node = &update.nodes.iter().find(|(id, _)| *id == field).unwrap().1;
+        assert_eq!(field_node.controls(), [list]);
+    }
+
+    // Claudius U22h3: a field that controls some other list (or none) leaves
+    // the claim ignored, as before.
+    #[test]
+    fn active_descendant_ignored_in_a_list_the_focus_does_not_control() {
+        for controls in [None, Some("other")] {
+            let mut a11y = new_a11y();
+            let (field, list, option) = (NodeId(1), NodeId(2), NodeId(3));
+
+            assert!(a11y.nodes.push(field, test_node()));
+            if let Some(controls) = controls {
+                a11y.set_controls(field, vec![controls.into()]);
+            }
+            a11y.set_focusable(field, FocusId::default());
+            a11y.set_focus(field);
+            a11y.nodes.pop(); // field
+
+            assert!(a11y.nodes.push(list, with_author_id("results")));
+            assert!(a11y.nodes.push(option, test_node()));
+            assert!(!a11y.nodes.focus_controls_ancestor_of_current());
+            a11y.set_active_descendant(option);
+            a11y.nodes.pop(); // option
+            a11y.nodes.pop(); // list
+
+            let update = a11y.end_frame(Default::default());
+            assert_eq!(update.focus, field, "{controls:?}");
+            let field_node = &update.nodes.iter().find(|(id, _)| *id == field).unwrap().1;
+            assert!(field_node.controls().is_empty(), "{controls:?}");
+        }
+    }
+
+    // Claudius U22h3: the controlled list itself is not an ancestor of
+    // itself: only its descendants may claim.
+    #[test]
+    fn the_controlled_list_itself_cannot_claim() {
+        let mut a11y = new_a11y();
+        let (field, list) = (NodeId(1), NodeId(2));
+
+        assert!(a11y.nodes.push(field, test_node()));
+        a11y.set_controls(field, vec!["results".into()]);
+        a11y.set_focusable(field, FocusId::default());
+        a11y.set_focus(field);
+        a11y.nodes.pop(); // field
+
+        assert!(a11y.nodes.push(list, with_author_id("results")));
+        assert!(!a11y.nodes.focus_controls_ancestor_of_current());
+        a11y.nodes.pop(); // list
     }
 
     // Node A is focused; node C (a child of the unfocused node B) claims the

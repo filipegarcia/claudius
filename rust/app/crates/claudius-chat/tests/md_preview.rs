@@ -1,0 +1,348 @@
+//! A reply's markdown images as `MarkdownFilePreview` cards (U21p11f2b), in
+//! a headless GPUI window (CoreText): the card is mounted in the reply's
+//! markdown, its image is fetched through the preview URL by the host's
+//! loader (a fake here, answering a 1x1 PNG), its two buttons share the
+//! disclosure, "Open file" opens the Files page and the image zooms into
+//! the transcript's lightbox. The `markdown-tmp-image` spec's first half.
+//! macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+
+use claudius_chat::TranscriptView;
+use claudius_chat::cards::FileLink;
+use claudius_chat::fixture::{CARDS_ROOT, DEMO_START_MS, EventLine, FixtureTranscripts};
+use claudius_chat::rows::Row;
+use claudius_chat::script;
+use claudius_chat::view::{CardAction, Fetched, ImageLoader};
+use claudius_gpui_theme::ThemeName;
+use futures::channel::oneshot;
+use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui_apple::AppleTextSystem;
+
+/// A 1x1 transparent PNG (the spec's `PNG_1X1`).
+const PNG_1X1: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+    0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x64, 0x60, 0xf8, 0x5f,
+    0x0f, 0x00, 0x02, 0x87, 0x01, 0x80, 0xeb, 0x47, 0xba, 0x92, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+    0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Light, cx);
+    });
+    cx
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    cx.run_until_parked();
+}
+
+fn drawn(cx: &mut VisualTestContext, selector: &'static str) -> bool {
+    cx.debug_bounds(selector).is_some()
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let b = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_click(b.center(), Modifiers::default());
+    settle(cx);
+}
+
+fn source(lines: &[EventLine]) -> Arc<FixtureTranscripts> {
+    let src = FixtureTranscripts::new();
+    src.insert("one", lines);
+    Arc::new(src)
+}
+
+fn update(
+    view: &Entity<TranscriptView>,
+    cx: &mut VisualTestContext,
+    f: impl FnOnce(&mut TranscriptView, &mut gpui::Context<TranscriptView>),
+) {
+    cx.update(|_, cx| view.update(cx, f));
+    settle(cx);
+}
+
+fn read<R>(
+    view: &Entity<TranscriptView>,
+    cx: &mut VisualTestContext,
+    f: impl FnOnce(&TranscriptView) -> R,
+) -> R {
+    cx.update(|_, cx| f(view.read(cx)))
+}
+
+/// A transcript of one turn answering `reply`, in a 1000 x 800 window under
+/// a `Root` (the lightbox is a deferred, window-wide element).
+fn open<'a>(
+    app: &'a mut TestAppContext,
+    reply: &str,
+) -> (Entity<TranscriptView>, &'a mut VisualTestContext) {
+    use gpui::AppContext as _;
+    let src = source(&script::turn("one", DEMO_START_MS, "Show me", reply));
+    let mut transcript = None;
+    let (_, cx) = app.add_window_view(|window, cx| {
+        let v = cx.new(|cx| TranscriptView::new(src, "one", ThemeName::Light, cx));
+        transcript = Some(v.clone());
+        gpui_kit::base::Root::new(v, window, cx)
+    });
+    cx.simulate_resize(size(px(1000.), px(800.)));
+    settle(cx);
+    (transcript.unwrap(), cx)
+}
+
+/// A loader that answers every URL with the 1x1 PNG and logs it.
+fn loader() -> (ImageLoader, Arc<Mutex<Vec<String>>>) {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let seen = log.clone();
+    let loader: ImageLoader = Arc::new(move |url: &str| {
+        seen.lock().unwrap().push(url.to_owned());
+        let (tx, rx) = oneshot::channel();
+        let _ = tx.send(Some(Fetched {
+            content_type: Some("image/png".into()),
+            body: PNG_1X1.to_vec(),
+        }));
+        rx
+    });
+    (loader, log)
+}
+
+/// The reply's markdown block bounds.
+fn block(view: &Entity<TranscriptView>, cx: &mut VisualTestContext) -> gpui::Bounds<gpui::Pixels> {
+    let state = read(view, cx, |v| {
+        v.transcript().rows.iter().find_map(|r| match r {
+            Row::Assistant(m) => v.markdown_state(&m.uuid, 0),
+            _ => None,
+        })
+    })
+    .expect("the reply's markdown");
+    cx.update(|_, cx| state.read(cx).bounds())
+}
+
+#[test]
+fn a_tmp_image_is_a_card_loaded_through_local_image() {
+    let mut app = app();
+    let shot = "/tmp/claudius-e2e-img-x/shot.png";
+    let (view, cx) = open(
+        &mut app,
+        &format!("Here is the capture:\n\n![shot]({shot})"),
+    );
+    // The card, full width, under the text; no workspace, so no "Open file".
+    assert!(drawn(cx, "md-preview-card:shot.png"));
+    assert!(drawn(cx, "md-preview-chevron:shot.png"));
+    assert!(drawn(cx, "md-preview-toggle:shot.png"));
+    assert!(!drawn(cx, "md-preview-open:shot.png"));
+    let card = cx.debug_bounds("md-preview-card:shot.png").unwrap();
+    let text = block(&view, cx);
+    assert!(card.origin.y > text.origin.y + px(20.), "{card:?} {text:?}");
+    assert!(
+        (card.size.width - text.size.width).abs() < px(1.),
+        "{card:?} {text:?}"
+    );
+    // No loader yet: the alt text, as a broken image.
+    assert!(drawn(cx, "md-preview-broken:shot.png"));
+    assert!(!drawn(cx, "md-preview-image:shot.png"));
+
+    let (loader, log) = loader();
+    update(&view, cx, |v, cx| v.set_image_loader(Some(loader), cx));
+    let url = "/api/local-image?path=%2Ftmp%2Fclaudius-e2e-img-x%2Fshot.png";
+    assert_eq!(*log.lock().unwrap(), vec![url.to_owned()]);
+    assert_eq!(read(&view, cx, |v| v.preview_image(url)), Some(true));
+    assert!(!drawn(cx, "md-preview-broken:shot.png"));
+    let image = cx
+        .debug_bounds("md-preview-image:shot.png")
+        .expect("the image");
+    assert_eq!(image.size.height, px(1.), "the 1x1 PNG decodes to its size");
+    // Drawn again, it isn't fetched again.
+    settle(cx);
+    assert_eq!(log.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn only_a_new_loader_fetches_again_what_failed() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, "![shot](/tmp/claudius-e2e-img-x/shot.png)");
+    let url = "/api/local-image?path=%2Ftmp%2Fclaudius-e2e-img-x%2Fshot.png";
+    // A loader whose server has no image (a 404): the alt text.
+    let fails = Arc::new(Mutex::new(0));
+    let count = fails.clone();
+    let failing: ImageLoader = Arc::new(move |_: &str| {
+        *count.lock().unwrap() += 1;
+        let (tx, rx) = oneshot::channel();
+        let _ = tx.send(None);
+        rx
+    });
+    update(&view, cx, |v, cx| {
+        v.set_image_loader(Some(failing.clone()), cx)
+    });
+    assert_eq!(*fails.lock().unwrap(), 1);
+    assert_eq!(read(&view, cx, |v| v.preview_image(url)), Some(false));
+    assert!(drawn(cx, "md-preview-broken:shot.png"));
+    // The host hands the same loader on every sync: no refetch.
+    update(&view, cx, |v, cx| v.set_image_loader(Some(failing), cx));
+    assert_eq!(*fails.lock().unwrap(), 1);
+    // Another (the chat came up): what failed is fetched again.
+    let (loader, log) = loader();
+    update(&view, cx, |v, cx| v.set_image_loader(Some(loader), cx));
+    assert_eq!(*log.lock().unwrap(), vec![url.to_owned()]);
+    assert!(drawn(cx, "md-preview-image:shot.png"));
+}
+
+#[test]
+fn either_button_collapses_and_expands_the_image() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, "![shot](/tmp/shot.png)");
+    let (loader, log) = loader();
+    update(&view, cx, |v, cx| v.set_image_loader(Some(loader), cx));
+    assert!(drawn(cx, "md-preview-zoom:shot.png"));
+    let open_h = cx
+        .debug_bounds("md-preview-card:shot.png")
+        .unwrap()
+        .size
+        .height;
+
+    click(cx, "md-preview-toggle:shot.png");
+    assert!(!drawn(cx, "md-preview-zoom:shot.png"), "collapsed");
+    let closed_h = cx
+        .debug_bounds("md-preview-card:shot.png")
+        .unwrap()
+        .size
+        .height;
+    assert!(closed_h < open_h, "{closed_h:?} < {open_h:?}");
+    click(cx, "md-preview-chevron:shot.png");
+    assert!(drawn(cx, "md-preview-image:shot.png"), "open again");
+    click(cx, "md-preview-chevron:shot.png");
+    assert!(!drawn(cx, "md-preview-zoom:shot.png"));
+    click(cx, "md-preview-toggle:shot.png");
+    assert!(drawn(cx, "md-preview-image:shot.png"));
+    assert_eq!(log.lock().unwrap().len(), 1, "one fetch per URL");
+    assert!(read(&view, cx, |v| v.actions().is_empty()));
+}
+
+#[test]
+fn a_workspace_image_opens_files_and_zooms_into_the_lightbox() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, "The layout:\n\n![diagram](docs/diagram.png:4)");
+    let (loader, log) = loader();
+    update(&view, cx, |v, cx| {
+        v.set_image_loader(Some(loader), cx);
+        v.set_file_link(
+            Some(FileLink {
+                workspace_id: "ws1".into(),
+                cwd: CARDS_ROOT.into(),
+            }),
+            cx,
+        );
+    });
+    let url = "/api/workspaces/ws1/files?path=docs%2Fdiagram.png&serve=1";
+    assert!(log.lock().unwrap().iter().any(|u| u == url), "{log:?}");
+    assert!(drawn(cx, "md-preview-image:diagram.png"));
+
+    click(cx, "md-preview-open:diagram.png");
+    let actions = read(&view, cx, |v| v.actions().to_vec());
+    let [CardAction::OpenFiles(link)] = actions.as_slice() else {
+        panic!("{actions:?}")
+    };
+    assert_eq!(link.href, "/ws1/files?path=docs%2Fdiagram.png");
+    assert_eq!(
+        (link.workspace_id.as_str(), link.rel_path.as_str()),
+        ("ws1", "docs/diagram.png")
+    );
+    assert!(
+        drawn(cx, "md-preview-image:diagram.png"),
+        "the card stays open"
+    );
+
+    assert_eq!(read(&view, cx, |v| v.lightbox()), None);
+    click(cx, "md-preview-zoom:diagram.png");
+    assert_eq!(read(&view, cx, |v| v.lightbox()), Some("diagram".into()));
+    assert!(drawn(cx, "transcript-lightbox"));
+    assert!(drawn(cx, "transcript-lightbox-image"), "the card's image");
+    let focused = cx.update(|window, cx| view.read(cx).lightbox_focus().is_focused(window));
+    assert!(focused, "the zoom moves the focus to the lightbox");
+    click(cx, "transcript-lightbox-close");
+    assert_eq!(read(&view, cx, |v| v.lightbox()), None);
+}
+
+#[test]
+fn html_starts_closed_and_only_workspace_html_gets_a_frame() {
+    let mut app = app();
+    let (view, cx) = open(
+        &mut app,
+        "![report](out/report.html)\n\n![page](/tmp/page.html)",
+    );
+    update(&view, cx, |v, cx| {
+        v.set_file_link(
+            Some(FileLink {
+                workspace_id: "ws1".into(),
+                cwd: CARDS_ROOT.into(),
+            }),
+            cx,
+        )
+    });
+    assert!(drawn(cx, "md-preview-card:report.html"));
+    assert!(drawn(cx, "md-preview-open:report.html"));
+    assert!(!drawn(cx, "md-preview-frame:report.html"), "closed");
+    assert!(!drawn(cx, "html-preview-frame"), "no pane while closed");
+    click(cx, "md-preview-toggle:report.html");
+    assert!(drawn(cx, "md-preview-frame:report.html"));
+    // U21p11f3: the open workspace page is U06c's web view frame, its
+    // title the stand-in under the pane.
+    assert!(drawn(cx, "html-preview-frame"));
+    assert!(!drawn(cx, "md-preview-open:page.html"));
+    click(cx, "md-preview-chevron:page.html");
+    assert!(drawn(cx, "md-preview-html:page.html"));
+    // The outside page is only the note: still the one frame.
+    assert_eq!(
+        cx.debug_bounds("html-preview-frame").map(|b| b.size.height),
+        Some(gpui::px(300.))
+    );
+    assert!(!drawn(cx, "md-preview-zoom:page.html"));
+}
+
+#[test]
+fn images_alone_stack_full_width_and_one_in_a_line_stays_in_it() {
+    let mut app = app();
+    let (view, cx) = open(
+        &mut app,
+        "![a](/tmp/a.png)\n![b](/tmp/b.png)\n\nSee ![chart](/tmp/chart.png) here.",
+    );
+    let (loader, _) = loader();
+    update(&view, cx, |v, cx| v.set_image_loader(Some(loader), cx));
+    let text = block(&view, cx);
+    let a = cx.debug_bounds("md-preview-card:a.png").unwrap();
+    let b = cx.debug_bounds("md-preview-card:b.png").unwrap();
+    assert!(b.origin.y >= a.origin.y + a.size.height, "{a:?} {b:?}");
+    for card in [a, b] {
+        assert!(
+            (card.size.width - text.size.width).abs() < px(1.),
+            "{card:?}"
+        );
+    }
+    // In its line, after "See ", as wide as its content.
+    let chart = cx.debug_bounds("md-preview-card:chart.png").unwrap();
+    assert!(chart.origin.y > b.origin.y + b.size.height);
+    assert!(
+        chart.origin.x > text.origin.x + px(20.),
+        "{chart:?} {text:?}"
+    );
+    assert!(chart.size.width < text.size.width / 2., "{chart:?}");
+    assert!(drawn(cx, "md-preview-image:chart.png"));
+}

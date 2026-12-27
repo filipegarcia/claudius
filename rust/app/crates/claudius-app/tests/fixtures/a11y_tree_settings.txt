@@ -1,0 +1,289 @@
+Window *
+  Navigation "Workspace switcher"
+    Button "claudius" description="claudius (active)\n/Users/demo/src/claudius\nShortcut: ⌘⌥1\nDrag to reorder" keys="⌘⌥1"
+    Button "rust-port" description="rust-port\n/Users/demo/src/claudius-rust\nShortcut: ⌘⌥2\nDrag to reorder" keys="⌘⌥2"
+    Button "docs-site" description="docs-site\n/Users/demo/src/docs-site\nShortcut: ⌘⌥3\nDrag to reorder" keys="⌘⌥3"
+    Button "New workspace"
+    Link "Community"
+    Link "Plugins"
+    Link "Settings"
+    Link "Account"
+    Button "claudius v<version>" description="Claudius v<version> · What's new"
+  Navigation "Left nav"
+    Link "Chat" keys="⌘⌥C"
+    Link "Git" keys="⌘⌥G"
+    Link "Sessions" keys="⌘⌥S"
+    Link "Files" keys="⌘⌥F"
+    Link "Memory" keys="⌘⌥M"
+    Link "Assets" keys="⌘⌥I"
+    Link "Cost" keys="⌘⌥B"
+    Link "Agents" keys="⌘⌥A"
+    Link "Skills" keys="⌘⌥K"
+    Link "MCP" keys="⌘⌥N"
+    Link "Hooks" keys="⌘⌥H"
+    Link "Schedule" keys="⌘⌥L"
+    Link "Permissions" keys="⌘⌥P"
+    Link "Workspace" keys="⌘⌥W"
+  Main
+    TextInput "Search settings" value="" placeholder="Search settings"
+    Button "Refresh"
+    Button "Raw JSON"
+    Button "Save" disabled
+    Button "User"
+    Button "Project"
+    Button "Local"
+    Button "VS Code" description="vscode://file/<path>:<line>"
+    Button "Cursor" description="cursor://file/<path>:<line>"
+    Button "Windsurf" description="windsurf://file/<path>:<line>"
+    Button "Zed" description="zed://file/<path>:<line>"
+    Button "JetBrains" description="jetbrains://idea/navigate/reference?path=<path>&line=<line>"
+    Button "System default" description="file://<path>"
+    Button "Dark"
+    Button "Light"
+    Button "Midnight"
+    Button "Paper"
+    Button "TUI"
+    Button "TUI Light"
+    Button "Synthwave"
+    CheckBox "Show file previews — images (PNG, GIF, SVG, …) and rendered HTML" toggled=true
+    Button "Fit" description="Set the column to the current width of the preview pane (a fixed size)"
+    Button "Full" description="Let the chat fill the whole pane, and keep filling it as the window or panels re..." toggled=false
+    Button "Auto" description="Restore the responsive default" disabled
+    Slider "Column width 60rem"
+    Slider "Body text 17px"
+    Group
+    Button "Default browser Open links in your system browser (Safari, Chrome, Firefox, …)."
+    Button "In-app viewer Open links in a sandboxed window inside Claudius — handy when you ..."
+    Link "Open updater"
+    Label "Not checked yet." live=Polite
+    Button "Check now"
+    Link "/keybindings"
+      Label value="Keyboard chords for the app UI — tab switching, workspace cycling, side-nav navi..."
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Record" description="Record a new chord"
+    Button "Disable this shortcut"
+    Button "Always 0%" description="Show every rate-limit event the SDK fires."
+    Button "Halfway ≥ 50%" description="Heads-up once you've burned through half the window."
+    Button "Most-spent ≥ 75%" description="Wait until you're three-quarters through."
+    Button "About to hit ≥ 90%" description="Only when you're close to the wall."
+    Button "Hard stop only rejection only" description="Hide warnings entirely; only show on rejection."
+    TextInput "Custom threshold" value="50"
+    Button "Early ≥ 75%" description="Heads-up with plenty of headroom left."
+    Button "Comfortable ≥ 80%" description="Warn once the window is mostly full."
+    Button "Recommended ≥ 90%" description="Nudge to compact before auto-compaction kicks in."
+    Button "Last call ≥ 95%" description="Only when the window is nearly exhausted."
+    Button "Never off" description="Hide the soft nudge; still warns if the window is actually exceeded."
+    TextInput "Custom threshold" value="90"
+    CheckBox "Offer to resume idle sessions from a summary On by default. “Don't ask me again”..." toggled=true
+    CheckBox "Show the session goal prompt On by default. Turn off to hide the empty “Set a se..." toggled=true
+    RadioGroup "Tab placement"
+      RadioButton "Top Horizontal strip above the chat. Scroll it sideways when it overflows." toggled=true
+      RadioButton "Left Vertical column between the side nav and the chat." toggled=false
+      RadioButton "Right Vertical column on the right, next to the activity panel." toggled=false
+    CheckBox "Show the Activity panel The right-hand panel with the session card, context, to-..." toggled=true
+    Button "Download bundle"
+    Button "Choose file…"
+    Button "Paste JSON instead"
+    Button "Open permissions setup"
+    TextInput "Model" value="opus" placeholder="(unset — uses CLI default)"
+    ComboBox "Theme (CLI rendering)" value="dark" expanded=false
+    ComboBox "Output style" value="(unset)" expanded=false
+    TextInput "Status line script" value="" placeholder="/path/to/statusline.sh"
+    TextInput "Refresh interval (s)" value="" placeholder="(event-driven only)" disabled
+    Switch "autoMemoryEnabled Enable auto-memory for this project. When false, Claude will n..." toggled=true
+    Switch "autoDreamEnabled Enable background memory consolidation (auto-dream). When set, ..." toggled=false
+    TextInput "autoMemoryDirectory" value="" placeholder="~/.claude/projects/<sanitized-cwd>/memory/"
+    TextInput "claudeMdExcludes (comma-separated globs)" value="" placeholder="**/secrets/**, vendor/**"
+    TextInput "sparsePaths (comma-separated dirs) Directories to include when creating worktree..." value="" placeholder="apps/web, packages/ui"
+    TextInput "symlinkDirectories (comma-separated dirs) Directories symlinked from the main re..." value="" placeholder="node_modules, .cache, .bin"
+    Switch "promptSuggestionEnabled Show AI-predicted follow-up prompts as clickable chips u..." toggled=true
+    Switch "emojiCompletionEnabled Type \":heart:\" to insert ❤\u{fe0f}, or \":hea\" to see suggestions..." toggled=true
+    Switch "spellcheckEnabled Underline misspelled words as you type in the message composer..." toggled=true
+    Switch "showMessageTimestamps Show the time each chat message was sent. On by default; t..." toggled=true
+    Switch "sessionRecapEnabled Show a \"where were we?\" one-line recap above the composer wh..." toggled=true
+    Switch "queueDispatchMode = asap When you send a message while the agent is still workin..." toggled=false
+    RadioGroup "Advisor (experimental)"
+      RadioButton "Opus 5.5 recommended" toggled=false
+      RadioButton "Opus 4.8" toggled=false
+      RadioButton "Sonnet 5" toggled=false
+      RadioButton "No advisor" toggled=true
+    Link "Learn more →"
+    TextInput "japanese" value="" placeholder="japanese"
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Append after built-in lineup" expanded=false
+    Button "+ Add model"
+    TextInput "0.9" value="" placeholder="0.9"
+    Button "+ Add model rate"
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    TextInput "(default) e.g. 200k" value="" placeholder="(default) e.g. 200k"
+    TextInput "claude-opus-4-8" value="" placeholder="claude-opus-4-8"
+    TextInput "auto / 200k" value="" placeholder="auto / 200k"
+    Button "Add a per-model window" disabled
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    TextInput "30" value="" placeholder="30"
+    TextInput "0" value="" placeholder="0"
+    TextInput "0.05" value="" placeholder="0.05"
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default (attribution shown)" expanded=false
+    TextInput "claude_proj_…" value="" placeholder="claude_proj_…"
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    TextInput "https://reviews.example.com/{owner}/{repo}/pull/{number}" value="" placeholder="https://reviews.example.com/{owner}/{repo}/pull/{number}"
+    ComboBox value="Default" expanded=false
+    TextInput "server-a, server-b" value="" placeholder="server-a, server-b"
+    TextInput "server-c" value="" placeholder="server-c"
+    TextInput "plugin@marketplace" value="" placeholder="plugin@marketplace"
+    TextInput "plugin@marketplace" value="" placeholder="plugin@marketplace"
+    TextInput "1536" value="" placeholder="1536"
+    TextInput "0.01" value="" placeholder="0.01"
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    TextInput "30000" value="" placeholder="30000"
+    TextInput "32000" value="" placeholder="32000"
+    ComboBox value="Default" expanded=false
+    TextInput "auto" value="" placeholder="auto"
+    TextInput "UTC" value="" placeholder="UTC"
+    TextInput "(full width)" value="" placeholder="(full width)"
+    ComboBox value="Default" expanded=false
+    ComboBox value="Default" expanded=false
+    TextInput "https://gateway.example.com" value="" placeholder="https://gateway.example.com"
+    TextInput "203.0.113.0/24" value="" placeholder="203.0.113.0/24"
+    TextInput "/path/to/key-helper.sh" value="" placeholder="/path/to/key-helper.sh"
+    TextInput "/path/to/headers-helper.sh" value="" placeholder="/path/to/headers-helper.sh"
+    TextInput "(unset)" value="" placeholder="(unset)"
+    TextInput "/path/to/aws-creds.sh" value="" placeholder="/path/to/aws-creds.sh"
+    TextInput "/path/to/aws-refresh.sh" value="" placeholder="/path/to/aws-refresh.sh"
+    TextInput "gcloud auth application-default login" value="" placeholder="gcloud auth application-default login"
+    TextInput "KEY" value="" placeholder="KEY"
+    TextInput "value" value="" placeholder="value"
+    Button "Add" disabled
+    Switch "syncClaudeAiPlugins Sync plugins you've enabled on claude.ai into every session ..." toggled=true
+    Switch "syncClaudeAiSkills Sync skills you've enabled on claude.ai into every session (o..." toggled=true
+    TextInput "newSettingKey" value="" placeholder="newSettingKey"
+    ComboBox value="string" expanded=false
+    Button "Add key" disabled
+  Button "Back" keys="⌘["
+  Button "Forward" keys="⌘]"
+  Button "Dark (click to switch)" keys="⌘⌥⇧L"

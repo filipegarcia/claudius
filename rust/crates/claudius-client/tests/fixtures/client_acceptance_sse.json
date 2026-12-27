@@ -2122,11 +2122,11 @@
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002400}"
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002500}"
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
         },
         {
           "dt": 100,
@@ -5209,11 +5209,11 @@
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002400}"
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002500}"
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
         },
         {
           "dt": 100,
@@ -5305,11 +5305,11 @@
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\"},\"at\":1763300000300}"
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\"},\"at\":1763300000400}"
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
         },
         {
           "dt": 100,
@@ -6122,11 +6122,11 @@
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/clear\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"},\"at\":1763300004100}"
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/clear\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"},\"at\":1763300004200}"
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
         },
         {
           "dt": 100,
@@ -6184,11 +6184,11 @@
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/model\",\"args\":\"claude-sonnet-4-5\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000003\"},\"at\":1763300005800}"
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/model\",\"args\":\"claude-sonnet-4-5\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000003\"},\"at\":1763300005900}"
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
         },
         {
           "dt": 100,

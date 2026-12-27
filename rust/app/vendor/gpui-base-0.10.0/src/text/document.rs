@@ -249,7 +249,7 @@ impl ParsedDocument {
             return div().children(self.blocks.iter().enumerate().map(move |(ix, node)| {
                 let is_last = ix + 1 == blocks_len;
                 let (is_first, prev) = flow_position(&self.blocks, ix);
-                node.render_block(
+                let block = node.render_block(
                     NodeRenderOptions {
                         ix,
                         is_last,
@@ -260,7 +260,9 @@ impl ParsedDocument {
                     node_cx,
                     window,
                     cx,
-                )
+                );
+                // Claudius U22f3: each block's bounds, for an accessibility tree.
+                super::a11y_geometry::block(ix, block, window)
             }));
         };
 
@@ -281,20 +283,20 @@ impl ParsedDocument {
                 move |ix, window, cx| {
                     let is_last = ix + 1 == blocks.len();
                     let (is_first, prev) = flow_position(&blocks, ix);
-                    blocks[ix]
-                        .render_block(
-                            NodeRenderOptions {
-                                ix,
-                                is_last,
-                                is_first,
-                                prev,
-                                ..options
-                            },
-                            &node_cx,
-                            window,
-                            cx,
-                        )
-                        .into_any_element()
+                    let block = blocks[ix].render_block(
+                        NodeRenderOptions {
+                            ix,
+                            is_last,
+                            is_first,
+                            prev,
+                            ..options
+                        },
+                        &node_cx,
+                        window,
+                        cx,
+                    );
+                    // Claudius U22f3: as above.
+                    super::a11y_geometry::block(ix, block, window)
                 }
             })
             .size_full(),

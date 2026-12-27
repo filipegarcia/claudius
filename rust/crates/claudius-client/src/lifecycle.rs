@@ -51,6 +51,7 @@ use crate::boot_guard::{
 use crate::effect::{Action, Effect, FetchOutcome};
 use crate::effort_wait::NO_EFFORT_WAIT;
 use crate::env::with_storage;
+use crate::event::ServerEvent;
 use crate::state::{AfterRefresh, ChatState, SessionRecap, Then, TimerFn};
 use crate::text::{prop, to_js_string, truthy};
 use crate::{ClientEnv, JsRecord, JsThrow};
@@ -107,15 +108,34 @@ pub fn open_tabs_url(ctx: Option<&ChatContextRef>) -> String {
 }
 
 /// A lifecycle fetch's continuation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum LifeThen {
     /// The boot's `/api/sessions/open-tabs` lookup.
     OpenTabs {
         at: Option<String>,
         seed: Option<String>,
     },
-    /// `createSession`'s POST, for the transition `seq`.
-    Create { seq: u64, by: CreateBy },
+    /// U23b: the boot's `GET /api/sessions` for the strip's restored tab
+    /// `resume`: a session the server holds resumes, else the chat rests.
+    LiveCheck {
+        resume: String,
+        at: Option<String>,
+        seed: Option<String>,
+    },
+    /// `createSession`'s POST, for the transition `seq`; `resume` is
+    /// `opts.resume` when it's a non-empty string (U23a: a 409 rests on it).
+    Create {
+        seq: u64,
+        by: CreateBy,
+        resume: Option<String>,
+    },
+    /// U23b: `restOn`'s transcript read, for the transition `seq`; `after`
+    /// is the create that awaits it, if any.
+    Transcript {
+        seq: u64,
+        id: String,
+        after: Option<CreateBy>,
+    },
     /// `switchSession`'s wake POST.
     Switch { seq: u64, id: String },
     /// `bindToSession`'s `/advisor` read.
@@ -128,7 +148,7 @@ pub(crate) enum LifeThen {
 }
 
 /// Who awaits a `createSession`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum CreateBy {
     /// The boot, with the session it skipped and the `?prompt=` seed.
     Boot {
@@ -137,12 +157,40 @@ pub(crate) enum CreateBy {
     },
     /// `createNewSession()`, whose promise has the id.
     NewSession,
-    /// `createSessionAt` / `createNewSessionWithDraft` (void).
+    /// `createSessionAt` / `createNewSessionWithDraft` (void), and
+    /// `takeOver`'s resume (U23a).
     Quiet,
+    /// U23b: `wake()`, for the act that woke the resting tab, which runs
+    /// on the woken session (or gives up without one).
+    Wake(WakeThen),
+}
+
+/// U23b: the act a resting tab woke for (`id = await wake()` in each), run
+/// once the resume resolves.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum WakeThen {
+    Send {
+        text: String,
+        images: Option<Vec<crate::queue::SendImage>>,
+        opts: crate::queue::SendOpts,
+    },
+    Enqueue {
+        text: String,
+        images: Option<Vec<crate::AttachedImage>>,
+    },
+    PermissionMode(String),
+    Model {
+        m: Option<String>,
+        source: Option<String>,
+    },
+    Effort {
+        level: String,
+        session_only: bool,
+    },
 }
 
 /// A create whose session is bound, waiting for its list refresh.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Created {
     by: CreateBy,
     id: String,
@@ -164,6 +212,8 @@ pub struct UrlWrite {
 pub(crate) struct Committed {
     session_id: Option<String>,
     pathname: Option<String>,
+    /// U23b: `restingId`, one of the URL writer's inputs.
+    resting_id: Option<String>,
     replaying: bool,
     /// Bumped each time the badge effects re-run (their cleanup's
     /// `cancelled`).
@@ -304,6 +354,7 @@ impl ChatState {
         self.committed = Some(Committed {
             session_id: self.session_id.clone(),
             pathname: self.pathname.clone(),
+            resting_id: self.resting_id.clone(),
             replaying: self.replaying,
             badges_gen: 0,
         });
@@ -433,12 +484,18 @@ impl ChatState {
     /// server, then bind it (unless a newer transition started).
     pub fn switch_session(&mut self, id: &str, env: &mut dyn ClientEnv) -> Vec<Effect> {
         let mut cx = Cx::new(env);
-        if self.session_id.as_deref() == Some(id) {
+        let live = self.session_ref();
+        if live.as_deref() == Some(id) {
+            return cx.out;
+        }
+        // U23b: the tab this chat already rests on stays resting.
+        if live.is_none() && self.resting_id.as_deref() == Some(id) {
             return cx.out;
         }
         self.switch_gen += 1;
         let seq = self.switch_gen;
         self.cut_session(&mut cx);
+        self.clear_resting();
         self.catching_up = true;
         let body = claudius_core::js_string::stringify(&json!({ "resume": id }));
         self.fetch(
@@ -533,7 +590,7 @@ impl ChatState {
             // open-tabs lookup, and the crash-loop guard all belong to the
             // main chat (`a109c7bc`).
             let resume = pane.session_id.filter(|s| !s.is_empty());
-            self.continue_boot(resume, None, None, cx);
+            self.continue_boot(resume, None, None, false, cx);
             return;
         }
         let href = self.location.clone();
@@ -562,16 +619,18 @@ impl ChatState {
             );
             return;
         }
-        self.continue_boot(resume, at, seed, cx);
+        self.continue_boot(resume, at, seed, false, cx);
     }
 
     /// The boot after the open-tabs lookup: the crash-loop guard, then the
-    /// create.
+    /// create. `restored`: `resume` is the strip's saved tab, not one the
+    /// URL asked for (U23b: it rests unless the server holds it).
     fn continue_boot(
         &mut self,
         mut resume: Option<String>,
         at: Option<String>,
         seed: Option<String>,
+        restored: bool,
         cx: &mut Cx<'_>,
     ) {
         if self.unmounted {
@@ -606,6 +665,27 @@ impl ChatState {
                 let now = cx.env.now_ms();
                 with_storage(cx.env, |s| mark_boot_attempt(&r, s, now, load));
             }
+        }
+        // U23b: a restored tab the server doesn't hold rests on its
+        // transcript (resuming it would spawn a CLI nobody asked for yet);
+        // a held one resumes as before, and a `?prompt=` seed is an act.
+        if let Some(r) = resume.clone()
+            && restored
+            && seed.as_deref().is_none_or(str::is_empty)
+        {
+            self.fetch(
+                cx,
+                "GET",
+                "/api/sessions".into(),
+                Vec::new(),
+                None,
+                Then::Life(LifeThen::LiveCheck {
+                    resume: r,
+                    at: resume_at,
+                    seed,
+                }),
+            );
+            return;
         }
         let opts = match resume {
             Some(r) => {
@@ -653,7 +733,13 @@ impl ChatState {
         self.switch_gen += 1;
         let seq = self.switch_gen;
         self.cut_session(cx);
+        self.clear_resting();
         self.catching_up = truthy(opts.get("resume"));
+        let resume = opts
+            .get("resume")
+            .and_then(Value::as_str)
+            .filter(|r| !r.is_empty())
+            .map(str::to_owned);
         self.create_error = None;
         // A workspace chat names its workspace so the server doesn't fall
         // back to the shared cookie for the cwd (`4d2c5d62`).
@@ -672,7 +758,7 @@ impl ChatState {
             "/api/sessions".into(),
             vec![("Content-Type", "application/json")],
             Some(body),
-            Then::Life(LifeThen::Create { seq, by }),
+            Then::Life(LifeThen::Create { seq, by, resume }),
         );
     }
 
@@ -691,20 +777,60 @@ impl ChatState {
                             .map(str::to_owned)
                     })
                     .filter(|a| !a.is_empty());
-                self.continue_boot(active, at, seed, cx);
+                let restored = active.is_some();
+                self.continue_boot(active, at, seed, restored, cx);
             }
-            LifeThen::Create { seq, by } => self.create_settled(seq, by, &outcome, cx),
+            LifeThen::LiveCheck { resume, at, seed } => {
+                // `rows.some((row) => row?.id === resume)`; a failure of any
+                // kind can't tell, and rests (which spawns nothing).
+                let held = outcome.ok()
+                    && matches!(outcome.json(), Some(Value::Array(rows)) if rows.iter().any(|row| {
+                        row.as_object()
+                            .and_then(|o| o.get("id"))
+                            .and_then(Value::as_str)
+                            == Some(resume.as_str())
+                    }));
+                if self.unmounted {
+                    return;
+                }
+                if !held {
+                    self.rest_on(&resume, Value::Null, None, cx);
+                    return;
+                }
+                let mut o = Map::new();
+                o.insert("resume".into(), json!(resume));
+                if let Some(a) = at {
+                    o.insert("resumeSessionAt".into(), json!(a));
+                }
+                let by = CreateBy::Boot {
+                    skipped: None,
+                    seed,
+                };
+                self.create_session(o, by, cx);
+            }
+            LifeThen::Create { seq, by, resume } => {
+                self.create_settled(seq, by, resume, &outcome, cx);
+            }
+            LifeThen::Transcript { seq, id, after } => {
+                self.transcript_settled(seq, &id, after, &outcome, cx);
+            }
             LifeThen::Switch { seq, id } => {
                 // The wake POST's outcome is ignored: the stream route
-                // resumes the session itself.
+                // resumes the session itself. U23a: but a 409 means another
+                // Claudius process owns it, so rest on it read-only.
+                let owner = owner_of_409(&outcome);
                 if seq != self.switch_gen {
+                    return;
+                }
+                if let Some(owner) = owner {
+                    self.rest_on(&id, owner, None, cx);
                     return;
                 }
                 self.bind(&id, false, cx);
                 self.refresh_sessions(AfterRefresh::Nothing, cx);
             }
             LifeThen::Advisor { id } => {
-                if !outcome.ok() || self.session_id.as_deref() != Some(id.as_str()) {
+                if !outcome.ok() || self.session_ref().as_deref() != Some(id.as_str()) {
                     return;
                 }
                 // `res.json().catch(() => null)`, then `if (!body) return`.
@@ -747,7 +873,26 @@ impl ChatState {
     }
 
     /// `createSession`'s reply.
-    fn create_settled(&mut self, seq: u64, by: CreateBy, outcome: &FetchOutcome, cx: &mut Cx<'_>) {
+    fn create_settled(
+        &mut self,
+        seq: u64,
+        by: CreateBy,
+        resume: Option<String>,
+        outcome: &FetchOutcome,
+        cx: &mut Cx<'_>,
+    ) {
+        // U23a: another Claudius process owns the session being resumed:
+        // show it read-only (its transcript) with "Take over", not an error.
+        if let Some(resume) = resume
+            && let Some(owner) = owner_of_409(outcome)
+        {
+            if seq != self.switch_gen {
+                self.resolve_create(by, None, cx);
+            } else {
+                self.rest_on(&resume, owner, Some(by), cx);
+            }
+            return;
+        }
         let reply = match outcome {
             FetchOutcome::Failed(_) => Err(session_start_connection_lost()),
             FetchOutcome::Response { status, .. } if !outcome.ok() => {
@@ -815,6 +960,10 @@ impl ChatState {
             }),
             CreateBy::Quiet => {}
             CreateBy::Boot { skipped, seed } => self.boot_created(skipped, seed, created, cx),
+            CreateBy::Wake(then) => {
+                let id = created.filter(|c| !c.is_empty());
+                self.woken(then, id, cx);
+            }
         }
     }
 
@@ -893,6 +1042,172 @@ impl ChatState {
         }
     }
 
+    // ---------------------------------------------------------- resting
+
+    /// `takeOver`'s `createSession(opts)` (U23a), whose id nobody reads.
+    /// No commit, as in [`Self::wake`]: it resumes the session shown.
+    pub(crate) fn create_session_by(&mut self, opts: Map<String, Value>, cx: &mut Cx<'_>) {
+        self.create_session(opts, CreateBy::Quiet, cx);
+    }
+
+    /// `clearResting()` (U23a/b): the chat no longer rests on a tab.
+    pub(crate) fn clear_resting(&mut self) {
+        self.resting_id = None;
+        self.owned_elsewhere = Some(Value::Null);
+    }
+
+    /// `restOn(id, owner)` (U23b): show `id`'s transcript off disk with no
+    /// stream and no CLI (a restored tab the server doesn't hold; U23a: a
+    /// session another Claudius process owns, `owner` not `null`).
+    /// `session_id` names the tab, `session_ref()` stays `None`, so an act
+    /// wakes it instead of posting to it. `after`: the create that awaits
+    /// it, resolved (with `null`) once the transcript is in.
+    pub(crate) fn rest_on(
+        &mut self,
+        id: &str,
+        owner: Value,
+        after: Option<CreateBy>,
+        cx: &mut Cx<'_>,
+    ) {
+        self.switch_gen += 1;
+        let seq = self.switch_gen;
+        self.cancel_stream_recovery(&mut cx.out);
+        if let Some(es) = self.event_source.take() {
+            self.close_stream(es, &mut cx.out);
+        }
+        self.session_id = None;
+        self.reset_state();
+        self.resting_id = Some(id.to_owned());
+        self.owned_elsewhere = Some(owner);
+        self.session_id = Some(id.to_owned());
+        self.catching_up = true;
+        self.create_error = None;
+        let encoded =
+            claudius_core::js_string::encode_uri_component(id).unwrap_or_else(|| id.to_owned());
+        self.fetch(
+            cx,
+            "GET",
+            format!("/api/sessions/transcript/{encoded}"),
+            Vec::new(),
+            None,
+            Then::Life(LifeThen::Transcript {
+                seq,
+                id: id.to_owned(),
+                after,
+            }),
+        );
+    }
+
+    /// `restOn`'s transcript read: its messages through the reducer as the
+    /// stream's replay delivers them (`{ type: "sdk", message, at }`, `at`
+    /// the message's own time or one past the last), then `replay_done`
+    /// and `ready`, unless a newer transition started meanwhile. A reply
+    /// that isn't a transcript rests on an empty pane.
+    fn transcript_settled(
+        &mut self,
+        seq: u64,
+        id: &str,
+        after: Option<CreateBy>,
+        outcome: &FetchOutcome,
+        cx: &mut Cx<'_>,
+    ) {
+        let messages = match outcome.ok().then(|| outcome.json()).flatten() {
+            Some(Value::Object(mut o)) => match o.remove("messages") {
+                Some(Value::Array(list)) => list,
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        };
+        if seq == self.switch_gen {
+            let mut carried: Option<i64> = None;
+            let mut events = Vec::with_capacity(messages.len() + 2);
+            for message in messages {
+                let parsed = message
+                    .get("timestamp")
+                    .and_then(Value::as_str)
+                    .and_then(claudius_core::js_date::date_parse);
+                let at = parsed.or(carried.map(|c| c + 1));
+                if at.is_some() {
+                    carried = at;
+                }
+                let mut ev = json!({ "type": "sdk", "message": message });
+                if let Some(a) = at {
+                    ev["at"] = json!(a);
+                }
+                events.push(ev);
+            }
+            events.push(json!({ "type": "replay_done", "hasMoreAbove": false }));
+            events.push(json!({ "type": "ready", "sessionId": id }));
+            for ev in events {
+                // Deliberate: a message the reducer throws on is reported
+                // as the stream reports one, and the rest still apply (the
+                // TS would reject `restOn`; the server's transcript never
+                // holds one).
+                if let Err(error) = self.apply_event(ServerEvent::from_value(ev), cx) {
+                    cx.out.push(Effect::BadPayload { error });
+                }
+            }
+        }
+        if let Some(by) = after {
+            self.resolve_create(by, None, cx);
+        }
+    }
+
+    /// `wake()` (U23b): resume the resting tab (one `--resume`) and bind,
+    /// as a tab click does, then run `then` on it. `false` when nothing
+    /// rests here, a session is bound, or the session is owned elsewhere
+    /// (only "Take over" resumes that): `wake()` resolved `null` at once.
+    pub(crate) fn wake(&mut self, then: WakeThen, cx: &mut Cx<'_>) -> bool {
+        let Some(id) = self.resting_id.clone().filter(|r| !r.is_empty()) else {
+            return false;
+        };
+        if self.session_ref().is_some() || truthy(self.owned_elsewhere.as_ref()) {
+            return false;
+        }
+        let mut o = Map::new();
+        o.insert("resume".into(), json!(id));
+        // No commit here: the page renders once the act is over, so a
+        // resume of the tab it showed doesn't re-run the per-session
+        // effects (`sessionId` ends where it started).
+        self.create_session(o, CreateBy::Wake(then), cx);
+        true
+    }
+
+    /// The act a wake was for, on the woken session `id` (`None`: the
+    /// resume failed or was superseded).
+    fn woken(&mut self, then: WakeThen, id: Option<String>, cx: &mut Cx<'_>) {
+        match (then, id) {
+            (WakeThen::Send { text, images, opts }, Some(id)) => {
+                self.send_to(id, &text, images.as_deref(), &opts, cx);
+            }
+            (WakeThen::Send { .. }, None) => cx.out.push(Effect::ActionResolved {
+                action: Action::Send,
+                outcome: json!({ "ok": false, "error": "no session" }),
+            }),
+            (WakeThen::Enqueue { text, images }, Some(id)) => {
+                self.enqueue_to(id, &text, images.as_deref(), cx);
+            }
+            (WakeThen::Enqueue { .. }, None) => cx.out.push(Effect::ActionResolved {
+                action: Action::Enqueue,
+                outcome: json!({ "ok": false, "error": "no session" }),
+            }),
+            (WakeThen::PermissionMode(mode), Some(id)) => {
+                self.set_permission_mode_to(id, &mode, cx);
+            }
+            (WakeThen::Model { m, source }, Some(id)) => {
+                self.set_model_to(id, m.as_deref(), source.as_deref(), cx);
+            }
+            (
+                WakeThen::Effort {
+                    level,
+                    session_only,
+                },
+                Some(id),
+            ) => self.set_effort_to(id, &level, session_only, cx),
+            (_, None) => {}
+        }
+    }
+
     // ---------------------------------------------------------- commits
 
     /// The effects a render runs after an input changed what they watch
@@ -902,7 +1217,8 @@ impl ChatState {
             return;
         };
         let session_changed = prev.session_id != self.session_id;
-        let route_changed = session_changed || prev.pathname != self.pathname;
+        let route_changed =
+            session_changed || prev.pathname != self.pathname || prev.resting_id != self.resting_id;
         let mut seq = prev.badges_gen;
         if session_changed {
             seq += 1;
@@ -929,7 +1245,10 @@ impl ChatState {
             if let Some(w) = self.url_write.take() {
                 self.clear_timer(&mut cx.out, w.timer);
             }
+            // U23b: a resting tab isn't bound: `?session=` would make a
+            // reload resume it instead of resting on it again.
             if !self.is_pane()
+                && !self.resting()
                 && let (true, Some(id)) = (
                     self.pathname.as_deref().is_some_and(is_session_url_path),
                     bound(&self.session_id),
@@ -958,6 +1277,7 @@ impl ChatState {
         self.committed = Some(Committed {
             session_id: self.session_id.clone(),
             pathname: self.pathname.clone(),
+            resting_id: self.resting_id.clone(),
             replaying: self.replaying,
             badges_gen: seq,
         });
@@ -1045,6 +1365,20 @@ impl ChatState {
         self.scope_message_id.clear();
         self.last_assistant_uuid.clear();
     }
+}
+
+/// `ownerOf409(res)` (U23a): the owner a 409 from `POST /api/sessions`
+/// names (`{ error, owner: { pid, host, takenAt } }`), rebuilt in that key
+/// order, or `None` when the reply isn't that answer.
+fn owner_of_409(outcome: &FetchOutcome) -> Option<Value> {
+    let FetchOutcome::Response { status: 409, .. } = outcome else {
+        return None;
+    };
+    let body = outcome.json()?;
+    let owner = body.as_object()?.get("owner")?.as_object()?;
+    let (pid, host, taken_at) = (owner.get("pid")?, owner.get("host")?, owner.get("takenAt")?);
+    (pid.is_number() && host.is_string() && taken_at.is_number())
+        .then(|| json!({ "pid": pid, "host": host, "takenAt": taken_at }))
 }
 
 /// The `!res.ok` branch: `{ error, name }` off the body (a body that isn't

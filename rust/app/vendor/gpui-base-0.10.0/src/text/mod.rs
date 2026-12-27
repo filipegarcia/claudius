@@ -1,3 +1,5 @@
+// Claudius U22a / U22f3: the view's layout for an accessibility tree.
+mod a11y_geometry;
 #[cfg(test)]
 mod block_surface_tests;
 mod document;
@@ -21,6 +23,7 @@ mod style;
 mod text_view;
 mod utils;
 
+pub use a11y_geometry::{BlockGeometry, TextGeometry, collect_text_geometry};
 use gpui::{App, ElementId, IntoElement, RenderOnce, SharedString, Window};
 pub use inline_element::*;
 pub use markdown_ext::*;

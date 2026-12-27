@@ -13,6 +13,7 @@ import type {
   ElicitationDecision,
   PlanDecision,
   ServerEvent,
+  SessionOwner,
   SessionReadyEvent,
   SessionUsageTotals,
   TaskEndReason,
@@ -901,8 +902,23 @@ export type ChatState = {
    * True when another browser/tab holds the write lock for this session.
    * The input is disabled and a banner is shown. The user can call
    * `takeOver()` to reclaim the lock from whatever tab currently holds it.
+   * U23a — also true while another Claudius process owns the session
+   * (`ownedElsewhere`).
    */
   readOnly: boolean;
+  /**
+   * U23b — the chat rests on a restored tab (`sessionId`): its transcript is
+   * shown from disk, with no stream and no CLI, until the user acts in it (a
+   * send, a mode, model or effort change), which resumes it. Per-session
+   * polls that would resume it server-side (`/context`) wait for it.
+   */
+  resting: boolean;
+  /**
+   * U23a — the Claudius process (pid, host, when it took it) that owns this
+   * tab's session, when another one does; the tab is read-only and
+   * `takeOver()` resumes it here with `takeover: true`. Null otherwise.
+   */
+  ownedElsewhere: SessionOwner | null;
   messages: DisplayMessage[];
   systemEntries: SystemEntry[];
   /**
@@ -1423,7 +1439,8 @@ export type ChatActions = {
    * Forcefully take over the write lock for this session from whichever tab
    * currently holds it. Issues a PATCH to the server so all connected clients
    * — across any browser or context — receive a `holder_changed` SSE event
-   * and the caller becomes the new holder.
+   * and the caller becomes the new holder. U23a — for a session another
+   * Claudius process owns (`ownedElsewhere`), resumes it here instead.
    */
   takeOver(): Promise<void>;
   send(

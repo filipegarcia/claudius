@@ -100,7 +100,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, FocusHandle, Global, Hsla, InteractiveElement as _,
     IntoElement, KeyBinding, KeyDownEvent, MouseButton, ParentElement as _, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled, Window, deferred, div, px,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled, Window, canvas, deferred, div,
+    px,
 };
 
 pub use keys::{Answer, Core, Key, Outcome};
@@ -618,7 +619,16 @@ impl PageSelect {
             .child(chevron)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |view, _, window, cx| press(view, window, cx)),
+                cx.listener(move |view, _, window, cx| {
+                    press(view, window, cx);
+                    // `press` moved the focus. GPUI's own mouse-down focus
+                    // for `track_focus` runs after this listener: without
+                    // this it took the focus back to the trigger, the list's
+                    // prepaint moved it to the list again, and with an
+                    // assistive technology connected both reported focus in
+                    // one frame (a debug panic; U22n's tree test).
+                    window.prevent_default();
+                }),
             );
         let mut root = div()
             .relative()
@@ -640,6 +650,27 @@ impl PageSelect {
         root = action!(root, Space, Key::Space);
         root = action!(root, Escape, Key::Escape);
         root = action!(root, Tab, Key::Tab);
+        if open {
+            // An open list holds the focus. Opened while the trigger had it
+            // (the page's state, not a key or a press, which move it
+            // themselves), it moves here, before the trigger prepaints:
+            // moved in the list's prepaint, after the trigger reported the
+            // focus, an assistive technology connected saw two focus
+            // reports in one frame (a debug panic; U22n's tree test).
+            let (trigger_focus, list_focus) = (self.focus.clone(), self.list_focus.clone());
+            root = root.child(
+                canvas(
+                    move |_, window, cx| {
+                        if trigger_focus.is_focused(window) {
+                            window.focus(&list_focus, cx);
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_0(),
+            );
+        }
         root = root.child(trigger.a11y());
         if open {
             root = root.child(self.list(ids, options, selected, look, &c, &on_answer, cx));

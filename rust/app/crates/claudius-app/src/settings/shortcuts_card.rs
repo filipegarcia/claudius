@@ -14,10 +14,10 @@
 //!   reason, instead of taking a chord that would do nothing (the TS
 //!   records one there, and nothing changes). Which rows, and why, comes
 //!   from the menu bar's own model ([`menu_bar::fixed_item`], U18a3): Quit,
-//!   the window items and the zoom items are the menu's fixed chords (the
-//!   zoom items disabled until the app zooms, U18a1); a row the app
-//!   neither binds nor has in its menu (off macOS, the Window menu's Zoom)
-//!   has no handler at all.
+//!   the window items and the zoom items (enabled since the app zooms,
+//!   U18a1) are the menu's fixed chords; a row the app neither binds nor
+//!   has in its menu (off macOS, the Window menu's Zoom) has no handler at
+//!   all.
 //! - Reload and the developer tools have no row (U18a6): the native app
 //!   has no page to reload and no web inspector
 //!   ([`shortcuts::NOT_IN_NATIVE_APP`]), so their chords aren't counted
@@ -90,7 +90,8 @@ const NOT_NATIVE: &str = "The native app doesn\u{2019}t handle this action yet, 
 /// Why a row the menu bar owns with a chord of its own is read-only.
 const MENU_FIXED: &str = "Fixed menu chord \u{2014} the app menu owns this action, so its chord can\u{2019}t be changed here.";
 
-/// The same for a menu item that is disabled (the zoom items, U18a1).
+/// The same for a menu item that is disabled (none is since the zoom items
+/// were enabled, U18a1).
 const MENU_FIXED_OFF: &str = "Fixed menu chord \u{2014} its menu item is disabled: the native app doesn\u{2019}t handle this action yet.";
 
 /// The badge on a menu-owned row (ShortcutsSection.tsx:284), drawn in
@@ -865,27 +866,37 @@ mod tests {
 
     #[test]
     fn the_quit_window_and_view_rows_are_locked_with_their_reason() {
+        // The zoom items are enabled (U18a1), so their rows have the plain
+        // reason, as Quit and the window items do.
         assert_eq!(
             locked(Lock::MenuFixed, true),
             [
                 "window.minimize",
                 "window.zoom",
                 "window.toggleFullscreen",
+                "view.zoomIn",
+                "view.zoomOut",
+                "view.zoomReset",
                 "app.quit"
             ]
         );
-        assert_eq!(
-            locked(Lock::MenuFixedOff, true),
-            ["view.zoomIn", "view.zoomOut", "view.zoomReset"]
-        );
+        assert!(locked(Lock::MenuFixedOff, true).is_empty());
         // Reload and the developer tools have no row (U18a6), so on macOS no
         // listed row is without a handler.
         assert!(locked(Lock::NoHandler, true).is_empty());
         // Off macOS the Window menu has no Zoom item.
         assert_eq!(
             locked(Lock::MenuFixed, false),
-            ["window.minimize", "window.toggleFullscreen", "app.quit"]
+            [
+                "window.minimize",
+                "window.toggleFullscreen",
+                "view.zoomIn",
+                "view.zoomOut",
+                "view.zoomReset",
+                "app.quit"
+            ]
         );
+        assert!(locked(Lock::MenuFixedOff, false).is_empty());
         assert_eq!(locked(Lock::NoHandler, false), ["window.zoom"]);
         assert_eq!(
             Lock::MenuFixed.reason(),
@@ -1093,7 +1104,7 @@ mod tests {
         // Rebindable, menu-owned: the TS title.
         assert_eq!(title("tab.new"), Some(BADGE_TITLE));
         assert_eq!(title("app.preferences"), Some(BADGE_TITLE));
-        // Fixed (enabled or not): its first sentence.
+        // Fixed: its first sentence.
         assert_eq!(title("app.quit"), Some(BADGE_TITLE_FIXED));
         assert_eq!(title("window.minimize"), Some(BADGE_TITLE_FIXED));
         assert_eq!(title("view.zoomIn"), Some(BADGE_TITLE_FIXED));

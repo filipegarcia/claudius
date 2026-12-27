@@ -13,6 +13,7 @@ use crate::permission_mode_record::{
     PersistedMode, TranscriptMode, pick_recorded_permission_mode, read_permission_mode_record,
 };
 use crate::session::{RuntimeOptions, SendOptions, Session, SessionError, SessionOptions};
+use crate::session_locks::{self, LockIdentity, SessionOwnedError, SessionOwner};
 use crate::{log, paths, sessions_store, workspaces};
 
 const DEFAULT_IDLE_REAP_MS: u64 = 60 * 60 * 1000;
@@ -62,6 +63,9 @@ struct Inner {
     /// after [`DEAD_RESTART_COOLDOWN_MS`].
     dead_restart_attempts: HashMap<String, (u32, i64)>,
     restarting: HashMap<String, Restarting>,
+    /// U23a: the every-5 s re-check of this manager's session locks, armed
+    /// with the first registered session.
+    claim_timer: Option<JoinHandle<()>>,
 }
 
 #[derive(Default)]
@@ -78,6 +82,10 @@ pub struct SessionManager {
     pub dead_restart_clock: Mutex<Option<Arc<dyn Fn() -> i64 + Send + Sync>>>,
     /// Override for [`REWIND_ROUTE_TIMEOUT_MS`] (tests).
     pub rewind_timeout_ms_override: Mutex<Option<u64>>,
+    /// U23a: who this manager's session locks name, in place of this process
+    /// ([`session_locks::self_identity`]); tests give two managers on one
+    /// HOME their own.
+    pub lock_identity: Mutex<Option<LockIdentity>>,
 }
 
 pub fn session_manager() -> &'static Arc<SessionManager> {
@@ -177,6 +185,10 @@ pub enum CreateError {
     /// `start()` threw: the JS error's `name` and `message`.
     #[error("{message}")]
     Threw { name: &'static str, message: String },
+    /// U23a: another live Claudius process owns the session (its lock), and
+    /// the create didn't take over. The create route's 409.
+    #[error(transparent)]
+    Owned(#[from] SessionOwnedError),
 }
 
 impl CreateError {
@@ -184,6 +196,7 @@ impl CreateError {
     pub fn name(&self) -> &'static str {
         match self {
             CreateError::Threw { name, .. } => name,
+            CreateError::Owned(_) => "SessionOwnedError",
             _ => "Error",
         }
     }
@@ -193,7 +206,28 @@ impl SessionManager {
     /// `create(opts)` — dedupes a resume against live and in-flight starts.
     pub async fn create(
         self: &Arc<Self>,
+        opts: SessionOptions,
+    ) -> Result<Arc<Session>, CreateError> {
+        self.create_with(opts, false).await
+    }
+
+    /// U23a: who this manager's locks name.
+    fn lock_identity(&self) -> LockIdentity {
+        self.lock_identity
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(session_locks::self_identity)
+    }
+
+    /// `create({ ...opts, takeover })`: U23a's `takeover` resumes a session
+    /// another Claudius process owns (its "Take over"); without it that
+    /// resume fails with [`CreateError::Owned`]. Never part of
+    /// [`SessionOptions`], so a rebuild can't carry it.
+    pub async fn create_with(
+        self: &Arc<Self>,
         mut opts: SessionOptions,
+        takeover: bool,
     ) -> Result<Arc<Session>, CreateError> {
         if let Some(resume) = opts.resume.clone() {
             let in_flight = {
@@ -223,6 +257,10 @@ impl SessionManager {
         let session = Session::new(opts)?;
         session.attach_manager(Arc::downgrade(self));
         let id = session.id.clone();
+        // U23a: own the session before its CLI spawns: a second `--resume`
+        // of a transcript another process is writing would append to it.
+        let me = self.lock_identity();
+        session_locks::acquire_session_lock(&id, takeover, &me)?;
         let (tx, rx) = watch::channel(None);
         self.inner.lock().unwrap().starting.insert(id.clone(), rx);
 
@@ -233,6 +271,7 @@ impl SessionManager {
             self.inner.lock().unwrap().starting.remove(&id);
             let _ = tx.send(Some(Err((name, message.clone()))));
             session.end().await;
+            session_locks::release_session_lock(&id, &me);
             return Err(CreateError::Threw { name, message });
         }
         self.inner.lock().unwrap().starting.remove(&id);
@@ -276,6 +315,53 @@ impl SessionManager {
             old.abort();
         }
         self.schedule_reap(&id);
+        self.arm_claim_timer();
+    }
+
+    /// U23a: re-read a live session's lock. `None` while this process still
+    /// owns it. When another process has taken it over, the session
+    /// announces `claim_lost` to its tabs and is closed (its CLI with it),
+    /// and the new owner comes back. Runs before each send and every
+    /// [`session_locks::CLAIM_CHECK_MS`].
+    pub fn check_claim(self: &Arc<Self>, session: &Session) -> Option<SessionOwner> {
+        if let Some(lost) = session.lost_claim() {
+            return Some(lost);
+        }
+        let registered = self
+            .get(&session.id)
+            .is_some_and(|s| std::ptr::eq(Arc::as_ptr(&s), session));
+        if !registered {
+            return None;
+        }
+        let owner = session_locks::check_session_lock(&session.id, &self.lock_identity())?;
+        session.announce_claim_lost(&owner);
+        let me = self.clone();
+        let id = session.id.clone();
+        tokio::spawn(async move { me.remove(&id).await });
+        Some(owner)
+    }
+
+    fn arm_claim_timer(self: &Arc<Self>) {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.claim_timer.is_some() {
+            return;
+        }
+        let me = Arc::downgrade(self);
+        inner.claim_timer = Some(tokio::spawn(async move {
+            let every = Duration::from_millis(session_locks::CLAIM_CHECK_MS);
+            loop {
+                tokio::time::sleep(every).await;
+                let Some(m) = me.upgrade() else { return };
+                for s in m.list() {
+                    m.check_claim(&s);
+                }
+                let mut inner = m.inner.lock().unwrap();
+                if inner.sessions.is_empty() {
+                    inner.claim_timer = None;
+                    return;
+                }
+            }
+        }));
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<Session>> {
@@ -306,6 +392,8 @@ impl SessionManager {
         }
         session.end().await;
         self.inner.lock().unwrap().sessions.shift_remove(id);
+        // U23a: a lock another process took over stays theirs.
+        session_locks::release_session_lock(id, &self.lock_identity());
     }
 
     /// `recoverInPlace(id, { resumeAt, replayPrompt, reminder })`: rebuild a

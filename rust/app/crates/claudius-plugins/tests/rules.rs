@@ -3400,3 +3400,56 @@ fn page_hides_non_offerable_options_and_empty_options_section() {
     p.set_scope(Scope::Project);
     assert!(p.options_form("stalebot@acme").is_none());
 }
+
+/// CC 2.1.336 (U13i): the TS's `offerableOptions(installed.userConfig,
+/// installed.hasCommandHooks, values)` as `rust/scripts/plugins-golden.mjs`
+/// recorded it (`module.offerable` in the core's plugins golden): each row is
+/// what `GET /api/plugins` sends (its `userConfig` parseUserConfig's output),
+/// read through `InstalledPlugin::from_json`; with saved values, the same
+/// names through the page's open row (page.tsx:868, :995), where no offered
+/// option means no Options section.
+#[test]
+fn offerable_options_replay_the_ts_golden() {
+    let fx: Value = serde_json::from_str(include_str!(
+        "../../../../crates/claudius-core/tests/fixtures/plugins_golden.json"
+    ))
+    .unwrap();
+    let cases = fx["module"]["offerable"].as_array().unwrap();
+    assert!(cases.len() >= 90, "{} cases", cases.len());
+    let names = |names: Vec<String>| claudius_agent::js::stringify(&Value::from(names));
+    for case in cases {
+        let input = case["in"].as_str().unwrap();
+        let want = case["out"].as_str().unwrap();
+        let v = claudius_agent::js::json_parse(input).unwrap();
+        let inst = InstalledPlugin::from_json(&v["row"]);
+        let saved = v.get("values").and_then(Value::as_object);
+        let offered = options::offerable_options(
+            options::parse_options(&inst.user_config),
+            inst.has_command_hooks,
+            saved,
+        );
+        assert_eq!(
+            names(offered.into_iter().map(|o| o.name).collect()),
+            want,
+            "{input}"
+        );
+        let Some(saved) = saved else { continue };
+        let id = inst.id().to_owned();
+        let mut scopes = three(json!({ id.as_str(): true }), json!({}), json!({}));
+        scopes[0].plugin_configs = json!({ id.as_str(): { "options": saved } });
+        let mut p = loaded(
+            Listing {
+                scopes,
+                installed: vec![inst],
+                ..Default::default()
+            },
+            Vec::new(),
+        );
+        p.toggle_open(&id);
+        let drawn = p
+            .options_form(&id)
+            .map(|f| f.rows.into_iter().map(|r| r.name).collect())
+            .unwrap_or_default();
+        assert_eq!(names(drawn), want, "page: {input}");
+    }
+}

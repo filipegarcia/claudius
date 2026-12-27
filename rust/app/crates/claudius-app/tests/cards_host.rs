@@ -264,6 +264,51 @@ fn a_written_page_shows_its_preview() {
     assert!(drawn(cx, "file-preview-toggle"));
 }
 
+/// U06c: the written page's preview, expanded, is the sandboxed web view
+/// pane in its 300 px frame, over the route's workspace and the page's
+/// path (a fake factory: no web view is made in a test). Without one (as in
+/// every other test) the frame shows its title.
+#[test]
+fn a_written_pages_preview_is_a_web_view_pane() {
+    use claudius_webview::{NativePane, PaneFactory, PaneSpec};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct Pane;
+    impl NativePane for Pane {
+        fn place(&mut self, _: gpui::Bounds<gpui::Pixels>, _: bool) {}
+        fn blur(&self) {}
+    }
+    struct Factory(Rc<RefCell<Vec<String>>>);
+    impl PaneFactory for Factory {
+        fn create(
+            &self,
+            spec: &PaneSpec,
+            _: &mut gpui::Window,
+            _: &mut gpui::App,
+        ) -> anyhow::Result<Box<dyn NativePane>> {
+            self.0.borrow_mut().push(format!(
+                "{} {} {}",
+                spec.workspace_id, spec.rel_path, spec.title
+            ));
+            Ok(Box::new(Pane))
+        }
+    }
+
+    let mut app = app();
+    let made: Rc<RefCell<Vec<String>>> = Rc::default();
+    let factory = Rc::new(Factory(made.clone()));
+    let (_shell, cx) = open(&mut app, &html_write(), &[]);
+    assert!(!drawn(cx, "html-preview-frame"));
+    cx.update(|_, cx| claudius_webview::set_factory(Some(factory), cx));
+    click(cx, "file-preview-toggle");
+    assert!(drawn(cx, "html-preview-frame"));
+    assert_eq!(
+        *made.borrow(),
+        [format!("{WS} docs/index.html Preview of index.html")]
+    );
+}
+
 #[test]
 fn show_previews_false_hides_the_preview() {
     let mut app = app();

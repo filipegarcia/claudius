@@ -1554,6 +1554,8 @@ pub struct Session {
     /// signal (its sender drops when it is over), which the next one waits
     /// for. See [`Session::try_set_permission_mode`].
     permission_mode_chain: Mutex<Option<oneshot::Receiver<()>>>,
+    /// U23a: the process that took this session over, once it has.
+    lost_claim_to: Mutex<Option<crate::session_locks::SessionOwner>>,
 }
 
 /// `SetPermissionModeResult` (CC 2.1.314 / SDK 0.3.332): what a switch reports
@@ -1743,6 +1745,7 @@ impl Session {
             full_usage: crate::usage_behaviors::FullUsageMemo::new(now_ms),
             mcp_notices: Default::default(),
             manager: std::sync::OnceLock::new(),
+            lost_claim_to: Mutex::new(None),
             permission_mode_chain: Mutex::new(None),
         }))
     }
@@ -3640,13 +3643,19 @@ impl Session {
     }
 
     /// `sendInput` with `text` and `images` as the route's body holds them.
-    /// `Err` is the TypeError TS throws, after the turn was marked running.
+    /// `Err` is the TypeError TS throws: after the turn was marked running,
+    /// except for a slash command, which marks it after its breadcrumb.
     pub fn send_input_value(
         &self,
         text: &Value,
         images: Option<&Value>,
         opts: SendOptions,
     ) -> Result<(), String> {
+        // U23a: another process took the session over: its CLI owns the
+        // transcript now, so nothing more goes to ours (it's being closed).
+        if !self.with(|st| st.done) && self.claim_lost_to().is_some() {
+            return Ok(());
+        }
         let uuid = input::uuid_or_new(opts.uuid.clone());
         let queued = self.with(|st| -> Result<Option<Value>, String> {
             if st.done {
@@ -3655,8 +3664,14 @@ impl Session {
             let was_mid_turn = st.turn_in_flight;
             st.bus.mark_user_input();
             st.saw_user_input = true;
-            st.turn_in_flight = true;
-            st.broadcast_turn_status_if_changed();
+            // A slash command marks the turn running only after its
+            // `slash_invoked` breadcrumb (below): the client arms the
+            // failed-`/compact` notice when the breadcrumb finds no turn in
+            // flight, and `turn_status` is buffered and replayed (U01t).
+            if !opts.slash {
+                st.turn_in_flight = true;
+                st.broadcast_turn_status_if_changed();
+            }
             // A recap of a conversation that's about to move would mislead.
             if let Some(recap) = st.recap_abort.take() {
                 recap.cancel();
@@ -3668,6 +3683,8 @@ impl Session {
                     "type": "system", "subtype": "slash_invoked", "command": command, "args": args,
                     "session_id": self.id, "uuid": uuid,
                 }}));
+                st.turn_in_flight = true;
+                st.broadcast_turn_status_if_changed();
                 return Ok(Some(json!({
                     "type": "user",
                     "message": {"role": "user", "content": text},
@@ -5170,6 +5187,38 @@ impl Session {
             st.holder_id = Some(tab_id.to_owned());
             st.announce_holder();
         });
+    }
+
+    /// U23a `lostClaim()`: the owner that took this session over, if one has
+    /// (no re-read).
+    pub fn lost_claim(&self) -> Option<crate::session_locks::SessionOwner> {
+        self.lost_claim_to.lock().unwrap().clone()
+    }
+
+    /// U23a `claimLostTo()`: re-read the session lock through the manager
+    /// that registered the session. `None` while this process still owns it;
+    /// otherwise the new owner, and the session is being closed.
+    pub fn claim_lost_to(&self) -> Option<crate::session_locks::SessionOwner> {
+        if let Some(lost) = self.lost_claim() {
+            return Some(lost);
+        }
+        self.manager
+            .get()
+            .and_then(Weak::upgrade)?
+            .check_claim(self)
+    }
+
+    /// U23a `announceClaimLost(owner)`: tell every tab another process took
+    /// this session over, once. The manager closes the session right after.
+    pub fn announce_claim_lost(&self, owner: &crate::session_locks::SessionOwner) {
+        {
+            let mut lost = self.lost_claim_to.lock().unwrap();
+            if lost.is_some() {
+                return;
+            }
+            *lost = Some(owner.clone());
+        }
+        self.broadcast(json!({"type": "claim_lost", "owner": owner.to_json()}));
     }
 
     /// `(asks, permissions, elicitations)` for `/pending-prompts`.

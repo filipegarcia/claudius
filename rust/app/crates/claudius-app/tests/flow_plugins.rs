@@ -587,3 +587,155 @@ fn cc_parity_2_1_325_plugin_trust_warnings() {
         close(cx);
     });
 }
+
+// ---- cc-parity-2.1.336-plugin-option-default ----------------------------------
+
+/// The spec's options (:26-41): one region that is already the default, and
+/// a real choice.
+fn region_and_tier() -> (Value, Value) {
+    (
+        json!({
+            "name": "region",
+            "type": "enum",
+            "title": "Region",
+            "description": "Where the deploy bot runs. Only one region is available today.",
+            "default": "us-east-1",
+            "options": ["us-east-1"],
+        }),
+        json!({
+            "name": "tier",
+            "type": "enum",
+            "title": "Tier",
+            "description": "Which plan the bot bills against.",
+            "default": "free",
+            "options": ["free", "pro"],
+        }),
+    )
+}
+
+#[test]
+fn cc_parity_2_1_336_plugin_option_default() {
+    own_process("cc_parity_2_1_336_plugin_option_default", || {
+        use claudius_plugins::view::option_selector;
+
+        let w = world(test_bins::fake_claude(), &["Claudius"]);
+        let t = plugins_routes(&w);
+        // `mockPlugins` (:56-114): the listing GET, `{}` for anything else.
+        t.route("**/api/plugins*", |r| {
+            if r.method != "GET" {
+                return Some(Reply::json("{}"));
+            }
+            let (region, tier) = region_and_tier();
+            let mut user = empty_scope("user", "/home/user/.claude/settings.json");
+            user["enabledPlugins"] = json!({
+                "deploybot@acme": true,
+                "hookbot@acme": true,
+                "regionbot@acme": true,
+            });
+            Some(Reply::json(
+                json!({
+                    "cwd": "/home/user/acme",
+                    "scopes": [
+                        user,
+                        empty_scope("project", "/home/user/acme/.claude/settings.json"),
+                        empty_scope("local", "/home/user/acme/.claude/settings.local.json"),
+                    ],
+                    "installed": [
+                        {
+                            "name": "deploybot",
+                            "source": "deploybot@acme",
+                            "path": "/home/user/.claude/plugins/cache/acme/deploybot",
+                            "version": "2.0.0",
+                            "description": "Deploys the current branch. One region today, more later.",
+                            "userConfig": [region.clone(), tier],
+                        },
+                        {
+                            "name": "hookbot",
+                            "source": "hookbot@acme",
+                            "path": "/home/user/.claude/plugins/cache/acme/hookbot",
+                            "version": "1.1.0",
+                            "description": "Same options, but its command hooks read them from settings.",
+                            "userConfig": [region.clone()],
+                            "hasCommandHooks": true,
+                        },
+                        {
+                            "name": "regionbot",
+                            "source": "regionbot@acme",
+                            "path": "/home/user/.claude/plugins/cache/acme/regionbot",
+                            "version": "0.3.0",
+                            "description": "Only option is the single region, already the default.",
+                            "userConfig": [region],
+                        },
+                    ],
+                    "installedError": null,
+                    "pluginErrors": [],
+                })
+                .to_string(),
+            ))
+        });
+        t.route("**/api/plugins/available", |_| {
+            Some(Reply::json(r#"{"plugins":[]}"#))
+        });
+        t.route("**/api/sessions", |r| {
+            (r.method == "GET").then(|| Reply::json("[]"))
+        });
+
+        let mut a = app();
+        let (shell, cx) = plugins_page(&mut a, &w, Arc::new(t), "store.json");
+        goto(&shell, cx, "/plugins");
+
+        // :120-125: the three rows.
+        cx.wait_until_real("the deploybot row", LIMIT, |cx| {
+            cx.drawn("plugin-row-deploybot@acme")
+        });
+        assert!(cx.drawn("plugin-row-hookbot@acme"));
+        assert!(cx.drawn("plugin-row-regionbot@acme"));
+
+        // :127-129: deploybot offers `tier`, not `region`.
+        reveal(cx, "plugin-row-head-deploybot@acme");
+        cx.click("plugin-row-head-deploybot@acme");
+        assert!(cx.drawn("plugin-options-deploybot@acme"));
+        assert!(cx.drawn(&option_selector("deploybot@acme", "tier")));
+        assert!(!cx.drawn(&option_selector("deploybot@acme", "region")));
+        let rows = page_model(&shell, cx, |p| {
+            p.options_form("deploybot@acme")
+                .map(|f| f.rows.into_iter().map(|r| r.name).collect::<Vec<_>>())
+        });
+        assert_eq!(rows.as_deref(), Some(&["tier".to_owned()][..]));
+
+        // :131-133: command hooks can read the saved value, so it stays.
+        reveal(cx, "plugin-row-head-hookbot@acme");
+        cx.click("plugin-row-head-hookbot@acme");
+        assert!(cx.drawn("plugin-options-hookbot@acme"));
+        assert!(cx.drawn(&option_selector("hookbot@acme", "region")));
+
+        // :135-138: nothing left to configure, so no Options section at
+        // all; the description is still drawn (its text read from the
+        // row the view draws it from).
+        reveal(cx, "plugin-row-head-regionbot@acme");
+        cx.click("plugin-row-head-regionbot@acme");
+        assert!(cx.drawn("plugin-details-regionbot@acme"));
+        assert!(cx.drawn("plugin-description-regionbot@acme"));
+        let description = page_model(&shell, cx, |p| {
+            p.rows()
+                .into_iter()
+                .find(|r| r.id == "regionbot@acme")
+                .and_then(|r| r.installed)
+                .and_then(|i| i.description)
+        });
+        assert!(
+            description
+                .as_deref()
+                .is_some_and(|d| d.contains("Only option is the single region")),
+            "{description:?}"
+        );
+        assert!(!cx.drawn("plugin-options-regionbot@acme"));
+        assert!(!cx.drawn("plugin-options-scope-regionbot@acme"));
+        assert!(!cx.drawn(&option_selector("regionbot@acme", "region")));
+        assert!(page_model(&shell, cx, |p| p
+            .options_form("regionbot@acme")
+            .is_none()));
+
+        close(cx);
+    });
+}

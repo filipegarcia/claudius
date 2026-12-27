@@ -228,6 +228,29 @@ also moves one of the crate's own tests: in `test_wrap_line_break_opportunities`
 "aaa foo/bar" now wraps at 4. GPUI still can't break inside a shaped
 cluster (Geist's `->` ligature) where Chromium can (U36c2k1).
 
+U36c2k1b lets the line layout break inside a shaped cluster. Geist Sans
+shapes `->` and `-->` as one glyph; Chromium shapes each line apart and
+breaks inside them, where GPUI's wrap skipped every opportunity no glyph
+starts at. `wrap_boundaries` (`line_layout.rs`) now measures such an
+opportunity with each side of the break shaped on its own from the
+cluster's edges (Chromium reshapes a line's ends only back to the nearest
+safe-to-break point, so the glyphs around the cluster keep their shaping)
+and takes it when the line fits. The wrapped line's layout then holds the
+two sides' glyphs (`split_clusters`) and the glyphs after them move by the
+change in width, so paint, hit-testing, selection and `x_for_index` see
+what the wrap measured. Each side is cached as a line of its own, and the
+wrapped line's cache key gains the line clamp, which decides its wraps (so
+a clamped wrap is no longer handed back to the same text unclamped:
+`crates/claudius-chat/tests/gpui_line_clamp.rs`).
+Only a line whose glyphs are in text order breaks inside a cluster; a line
+with no such opportunity wraps as before and shapes nothing new.
+`crates/claudius-gpui-theme/tests/gpui_wrap.rs` breaks the golden pairs and
+the app strings inside the arrows where Chromium does, matches the eight
+breaks `scripts/geist-arrows-golden.mjs` records in headless Chromium and
+each glyph's x on both lines within 1/32 px, and checks the two sides'
+widths, index and x across the break, the cache, and that ordinary wraps
+shape nothing.
+
 U22e2a1 adds a tab-stop anchor (`tab_stop.rs`, `window.rs`). GPUI orders
 Tab stops by paint order, so an element drawn over others comes after them,
 and a tab group sorts after every ungrouped stop beside it. The web orders
@@ -299,6 +322,59 @@ platform then reads the control area under the pointer as Windows does:
 `crates/claudius-app/tests/traffic_lights.rs` checks the title bar's
 Minimize / Maximize / Close and drag areas through it.
 
+U18a1 adds a window zoom, Chromium's page zoom (`window.rs`,
+`platform.rs`, `app/test_context.rs`). gpui-pre had no production way to
+scale a window: `set_scale_factor` is test-only and `set_rem_size` scales
+only `rems()`, which the app doesn't use. `Window::set_zoom_factor` draws
+each logical pixel that many times as large: `scale_factor` is the
+display's times the zoom, `viewport_size` the content size over it, and
+the whole tree lays out again, with glyphs, SVGs and images rastered at the
+new scale. GPUI converts at the platform boundary. Pointer, touch and
+file-drop positions, and pixel scroll deltas, are divided by the zoom
+before dispatch (`unzoom_input`, in the window's `on_input` callback). The
+text input's rectangles (`PlatformInputHandler::bounds_for_range`, the
+selection and element bounds, which place the IME candidate window) are
+multiplied on their way out, and `character_index_for_point`'s point
+divided on its way in; so are the window menu's position, the client
+inset, corner radii and input region. `mouse_position`, `insets` and
+`visual_viewport_bounds` are logical. The window's place on screen
+(`bounds`, `window_bounds`, `resize`, the displays) and the macOS traffic
+lights stay in screen points, as in Chromium. Accessibility frames need
+nothing: GPUI writes them in device pixels at the window's scale factor.
+`VisualTestContext::platform_bounds_for_range`,
+`platform_ime_candidate_bounds` and `platform_character_index_for_point`
+read the focused input as the platform does.
+`crates/claudius-app/tests/zoom.rs` checks the layout size, presses,
+hover and pixel scrolls, the IME rectangles at 200 %, 125 % and 50 %, and in
+the shell a control, the title bar's drag area, the strip's right-click
+menu and the composer's caret; the app's View → Actual Size, Zoom In and
+Zoom Out drive it.
+
+U22n lets a headless test connect an assistive technology. The test
+platform's window (`platform/test/window.rs`) had no accessibility adapter,
+so GPUI never built a tree under `TestAppContext`. It now keeps the callbacks
+`a11y_init` gives it and the tree updates GPUI sends, and
+`TestAppContext::simulate_window_a11y_activation` (with `_deactivation` and
+`_action`) and `VisualTestContext::simulate_a11y_activation`
+(`app/test_context.rs`) call them as macOS does when VoiceOver connects.
+`Window::debug_a11y_tree_update` (`window/a11y.rs`, from
+`window/a11y/debug.rs`) returns the last full tree.
+`crates/claudius-app/tests/a11y_tree.rs` keeps whole-window goldens of the
+chat, Settings, an open select and the command palette, read through
+`claudius_a11y::Tree`.
+
+U22h3 honours an active descendant in a list the focused node controls.
+GPUI kept `.aria_active_descendant()` only on a descendant of the focused
+node, so a combobox whose field keeps the focus while it drives a sibling
+list (ARIA 1.2's pattern, and the command palette's) lost it.
+`.aria_controls(author_id)` (`elements/div.rs`) names the controlled
+element by its `accessibility_id`. The builder (`window/a11y.rs`) turns that
+into AccessKit's `controls` relation when the frame ends, and also accepts
+a claim from inside an element the focused node controls. Without a
+`controls` relation the rule is unchanged. The controlled element must be
+prepainted after the focused one. `crates/claudius-app/tests/a11y_tree.rs`
+checks the palette, and `window/a11y.rs`'s unit tests check the gate.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.
@@ -308,7 +384,9 @@ manifest's example and test targets. Apply `gpui-pre-0.3.12.patch` with
 `patch -p1` inside the copy. The copy also trims two blank doc lines in
 `src/_accessibility.rs`. Remove the Cargo override once upstream
 passes the same wrap, baseline and tab-stop tests, keeps a removed focus's
-place, and has a way to order a stop other than by paint.
+place, has a way to order a stop other than by paint, can zoom a
+window, lets a test window connect an assistive technology and honours an
+active descendant in a controlled list.
 
 ## `gpui-base-0.10.0/`
 
@@ -504,6 +582,54 @@ handles `ReplaceMisspelling` (one undo step) and `AddToDictionary`.
 `src/input/mod.rs` declares the module and exports its API. Tested in
 `claudius-context-menu/tests/field_menu.rs` with a fake dictionary.
 
+U36c2k2: the inputs soft-wrap a line where Chromium's `<textarea>` does.
+gpui-base's wrapper took its break opportunities from `unicode_linebreak`
+(UAX #14 alone), which allows a break after a `/` before a letter, so the
+chat composer and every multi-line field wrapped a path or a URL after any
+`/` ("Please read src/" | "view.rs") where Chromium moves it to the next
+line whole ("Please read " | "src/view.rs"). `measured_wrap` now asks the
+vendored gpui-pre's `LineWrapper::break_opportunities` (Blink's rule,
+U36c2k, which the clamp and the other wrapped text share), still filtered to
+whole graphemes; the soft-wrap widths, the oversized-word fallback, the
+indent, the row cache and the cursor mapping are as before, and an input
+with inline elements already wrapped through `LineWrapper::wrap_line`. Its
+test-only oracle, `measured_wrap_boundaries`, takes the same opportunities,
+so the differential tests compare the two algorithms over one rule
+(`src/input/editor/display_map/text_wrapper.rs`; `unicode-linebreak` stays
+in the manifest, unused). `claudius-composer/tests/wrap_view.rs` lays out
+`rust/scripts/composer-wrap-golden.mjs`'s headless-Chromium text areas (a
+path, a URL, a bash-mode path, a long path, a hyphen and a space) in the
+composer at Chromium's widths. This part can go once gpui-kit's input breaks
+lines as Blink does; that test must still pass.
+
+U22a, U22f3: a markdown `TextView`'s laid-out text for an accessibility
+tree. gpui-base kept no layout an app could read, so the transcript's
+accessibility nodes had only their text block's bounds and no text runs for
+word and character navigation. The new `src/text/a11y_geometry.rs` (all of
+it Claudius U22a / U22f3) adds `collect_text_geometry`: it runs a prepaint
+and returns, for each `TextView` prepainted in it, each top-level block's
+bounds and the text its `Inline`s laid out, with the rows. Outside a
+collection nothing is recorded. `BlockGeometry::text_runs` makes AccessKit
+`TextRun` nodes for a byte range of a block's text, one per drawn row and
+at most 255 characters each (grapheme clusters as characters, each one's
+position and width, a word starting after whitespace as in
+`src/input/base/a11y_text.rs`, the row's bounds). Hooks: `TextView`'s
+prepaint opens a view scope (`src/text/text_view.rs`); `render_root` wraps
+each top-level block, only while an assistive technology is connected, in a
+layout-transparent element that records its bounds
+(`src/text/document.rs`); `Inline`'s prepaint reports its laid-out text
+(`src/text/inline.rs`, whose `GlyphBox` and `glyph_boxes` are `pub(super)`
+for it); `src/text/mod.rs` declares the module and exports its API.
+`src/text/state.rs` is untouched. `claudius-a11y`'s `BlockA11y` gives each
+markdown node its own runs and bounds; tested in
+`crates/claudius-chat/tests/markdown_a11y_runs.rs` and the module's unit
+tests.
+
+U22h3: an input names the list it drives. `InputAccessibility::with_controls`
+(`src/input/base/state.rs`) puts gpui-pre's `.aria_controls` on the
+editor's node, so the command palette's search field keeps the focus while
+the results' highlighted row is its active descendant.
+
 ### Files
 
 - `gpui-base-0.10.0/`: the published crate's `src/`, `README.md`,
@@ -530,7 +656,10 @@ gpui-kit takes a disabled input out of the Tab order, marks its editor's
 node disabled and lets an input set its placeholder colour; the tests named
 above must still pass. The spelling part (U18c1b) can go once gpui-kit's
 inputs spellcheck through a service the app can supply, with Blink's
-underline and context-click selection; `field_menu.rs` must still pass. On a
+underline and context-click selection; `field_menu.rs` must still pass. The
+accessibility parts (U22a, U22f3, U22h3) can go once gpui-kit exposes a
+`TextView`'s per-block bounds and laid-out rows and lets an input set
+`aria-controls`; `markdown_a11y_runs.rs` and `a11y_tree.rs` must still pass. On a
 gpui-kit bump without it, copy the new published crate here as above, apply
 the patch (fix the hunks by hand if they don't apply), regenerate the `.patch`
 with `diff -u` against the pristine crate, and rename both and the `[patch]`
@@ -596,6 +725,20 @@ the built-in menu. `claudius-context-menu` builds the TS template there
 selection's extras). Tested in `claudius-context-menu/tests/field_menu.rs`
 and `view.rs`.
 
+U18a1: the native right-click menu (`src/native_menu/macos.rs`) handed the
+click's logical position to `popUpMenuPositioningItem:atLocation:inView:`
+as view points. Under gpui-pre's window zoom (`Window::set_zoom_factor`,
+vendored) a view point is a logical pixel times the zoom, so the position
+is multiplied by it first. The Win32 menu already scales by the window's
+scale factor, which includes the zoom, and the in-window fallback is
+logical. AppKit's menu can't be popped up headless: this one is checked at
+the machine.
+
+U22h3: `Input::aria_controls` (`src/input/input.rs`) passes the author id
+of the list a field drives to gpui-base's `InputAccessibility`, so the
+command palette's field can name its results (checked in
+`crates/claudius-app/tests/a11y_tree.rs`).
+
 ### Files
 
 - `gpui-component-0.10.0/`: the published crate's `src/`, `locales/` (read
@@ -615,7 +758,9 @@ syntect backend resumes a changed block itself (an upstream PR is the user's
 call); `incremental_highlight.rs` then needs another way to reach the
 uncached parse and the lines parsed. The menu part (U18c1b) can go once
 gpui-kit lets an app supply every input's menu; `field_menu.rs` must still
-pass. On a gpui-kit bump without it, copy the
+pass. The zoom part (U18a1) goes with gpui-pre's. The U22h3 part can go once
+gpui-kit's `Input` sets `aria-controls`; `a11y_tree.rs` must still pass. On a
+gpui-kit bump without it, copy the
 new published crate here as above, apply the patch (fix the hunks by hand if
 they don't apply), regenerate the `.patch` with `diff -u` against the
 pristine crate, and rename both and the `[patch]` path to the new version.

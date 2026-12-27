@@ -1,9 +1,10 @@
 //! What a headless test can see of an element's AccessKit node.
 //!
-//! GPUI's test window never turns accessibility on (the platform's
-//! `a11y_init` is a no-op the test window doesn't override), so a headless
-//! window builds no accessibility tree and `Window::debug_a11y_tree_json` is
-//! `None`. The probe builds the node an element would contribute instead,
+//! GPUI builds an accessibility tree only while an assistive technology is
+//! connected, which a headless window isn't unless a test connects one
+//! (U22n: the vendored gpui-pre's `VisualTestContext::simulate_a11y_activation`,
+//! then [`crate::Tree`] reads the whole tree). The probe builds the node an
+//! element would contribute without one,
 //! through the public `Element::a11y_role()` + `Element::write_a11y_info()`,
 //! as GPUI's own draw does when a screen reader is on (gpui-pre `element.rs`
 //! ~426-441) and as gpui-base's `test_support.rs` (~480-500) does:
@@ -35,8 +36,8 @@
 //! - what the platform adapter does with a node (whether VoiceOver spoke a
 //!   live region): only the live setting and value that make it speak.
 //!
-//! Whole-window tree dumps need GPUI's test window to turn accessibility on:
-//! U22a (the decision) and U22n (the dump).
+//! [`crate::Tree`] sees all of that, once a test connects an assistive
+//! technology to the window (U22n).
 //!
 //! # Text fields (U22h5)
 //!

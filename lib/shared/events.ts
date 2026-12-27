@@ -1311,6 +1311,27 @@ export type HolderChangedEvent = {
   holderId: string | null;
 };
 
+/**
+ * U23a — the Claudius process that owns a session (its lock file under
+ * `~/.claude/.claudius/session-locks/`, see `lib/server/session-locks.ts`), as
+ * the create route's 409 and the `claim_lost` event name it.
+ */
+export type SessionOwner = {
+  pid: number;
+  host: string;
+  takenAt: number;
+};
+
+/**
+ * U23a — another Claudius process took this session over (its "Take over"
+ * rewrote the lock). This process has closed its CLI and dropped the session;
+ * the tab shows the transcript read-only until the user takes it back.
+ */
+export type ClaimLostEvent = {
+  type: "claim_lost";
+  owner: SessionOwner;
+};
+
 export type ServerEvent =
   | {
       type: "sdk";
@@ -1363,6 +1384,7 @@ export type ServerEvent =
   | PlanUsageEvent
   | PlanUsageUnavailableEvent
   | HolderChangedEvent
+  | ClaimLostEvent
   | LoopWakeupsCancelledEvent;
 
 /**
@@ -1486,6 +1508,12 @@ export type CreateSessionRequest = {
   resume?: string;
   /** When resuming, only replay messages up to and including this message uuid. */
   resumeSessionAt?: string;
+  /**
+   * U23a — "Take over": resume even though another Claudius process owns the
+   * session, rewriting its lock. That process closes its CLI on its next
+   * check. Without it, a resume of an owned session answers 409.
+   */
+  takeover?: boolean;
   /**
    * Seed the composer textarea with this text. Written to the per-session
    * prompt-draft row as part of session creation so the renderer's draft

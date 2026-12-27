@@ -12,6 +12,7 @@ import { getWorkspace, listWorkspaces, type Workspace } from "@/lib/server/works
 import { info as sessionFileInfo } from "@/lib/server/sessions-store";
 import { resumeAgent, resumePermissionMode } from "@/lib/server/session-resume";
 import { forkWorktreeCwd } from "@/lib/server/fork-worktrees";
+import { SessionOwnedError } from "@/lib/server/session-locks";
 import { setPromptDraft } from "@/lib/server/prompt-drafts-db";
 import type { CreateSessionRequest } from "@/lib/shared/events";
 import { mergeSessionDefaults } from "@/lib/shared/session-defaults";
@@ -216,8 +217,16 @@ export async function POST(req: Request) {
       restrictedMode,
       resume: body.resume,
       resumeSessionAt: body.resumeSessionAt,
+      // U23a — "Take over" a session another Claudius process owns.
+      takeover: body.takeover === true,
     });
   } catch (err) {
+    // U23a — another Claudius process owns this session (its lock under
+    // ~/.claude/.claudius/session-locks): say who, so the tab can show it
+    // read-only and offer "Take over" (the same POST with `takeover: true`).
+    if (err instanceof SessionOwnedError) {
+      return NextResponse.json({ error: err.message, owner: err.owner }, { status: 409 });
+    }
     const message = err instanceof Error ? err.message : String(err);
     const name = err instanceof Error ? err.name : "Error";
     console.error("[api/sessions] sessionManager.create failed:", err);

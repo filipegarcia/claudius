@@ -294,3 +294,45 @@ async fn requests_at_and_after_cleanup_settle_like_the_sdk() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// `cli_closed_stdin` many times at once, as the golden runs it among the
+/// other cases: a CLI that closed its stdin has no reader left while other
+/// CLIs are being spawned, so the second request still finds the transport
+/// not ready, as in the SDK. A child forked by a concurrent spawn used to
+/// hold the closing CLI's stdin read end until it exec'd, and then that
+/// write went into the pipe (the golden failed so under load). A stress
+/// test, run by hand (`--ignored`): with spawns one at a time it fails far
+/// less often, but on a machine loaded several times over (and only then)
+/// one copy in a few hundred still finds its pipe open with no process
+/// holding the read end.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "stress test: a rarer race remains under heavy load"]
+async fn a_closed_stdin_stays_closed_while_other_clis_spawn() {
+    const COPIES: usize = 32;
+    let fx = fixture();
+    let settle = Duration::from_millis(fx["settleMs"].as_u64().unwrap());
+    let case = fx["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "cli_closed_stdin")
+        .unwrap()
+        .clone();
+    let runs = (0..COPIES)
+        .map(|_| tokio::spawn(replay(case.clone(), settle)))
+        .collect::<Vec<_>>();
+    let mut failures = Vec::new();
+    for run in runs {
+        let (_, got) = run.await.unwrap();
+        if got != case["want"] {
+            failures.push(got.to_string());
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of {COPIES} copies differ from the sdk's {}:\n{}",
+        failures.len(),
+        case["want"],
+        failures.join("\n")
+    );
+}

@@ -549,12 +549,47 @@ impl MarkdownBlocks {
         + 'static,
         cx: &mut Context<V>,
     ) -> AnyElement {
+        self.element_with_plugins(
+            key,
+            text,
+            math,
+            theme,
+            text_px,
+            find,
+            on_link_click,
+            |ext| ext,
+            cx,
+        )
+    }
+
+    /// Like [`Self::element_with_find_and_link`], with this block's own
+    /// plugins added to the registration (`TranscriptView`'s image cards,
+    /// U21p11f2b, which keep their state per block). The plugins must parse
+    /// alike on every draw of a block (renderer-only changes don't parse
+    /// it again).
+    #[allow(clippy::too_many_arguments)]
+    pub fn element_with_plugins<V: 'static>(
+        &mut self,
+        key: &str,
+        text: &Arc<str>,
+        math: bool,
+        theme: ThemeName,
+        text_px: f32,
+        find: Option<(&CompiledFind, &str, &mut usize)>,
+        on_link_click: impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App)
+        + Send
+        + Sync
+        + 'static,
+        plugins: impl FnOnce(MarkdownExtensions) -> MarkdownExtensions,
+        cx: &mut Context<V>,
+    ) -> AnyElement {
         let math = math && (text.contains("$$") || text.contains("math"));
         let ext = match self.linked_ext(theme, math.then_some(text_px)) {
             Some(ext) => ext,
             None if math => self.math_ext(text_px),
             None => self.ext.clone(),
         };
+        let ext = plugins(ext);
         let state = self.cache.get(key, text, cx);
         self.cache.sync_highlights(key, theme, find, cx);
         TextView::new(&state)

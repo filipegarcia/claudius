@@ -1,7 +1,8 @@
 //! `claudius_core::plugins` against what `rust/scripts/plugins-golden.mjs`
 //! recorded from the real TS (`fixtures/plugins_golden.json`, `module`):
 //! the pure helpers (`plugin_errors` rows, plugin subdirs, metadata merge,
-//! `userConfig` schemas, option edits, marketplace-name lint, the redacted
+//! `userConfig` schemas, option edits, the command-hook walk behind
+//! `hasCommandHooks`, marketplace-name lint, the redacted
 //! marketplace views and the structural marketplace edits, `?force=`, the
 //! 422 text), `listAvailable` over scripted `~/.claude` trees and
 //! `enrichInstalled` over scripted plugin dirs. Each input is JSON text,
@@ -94,6 +95,15 @@ fn set_option_matches_the_ts() {
             v.get("value"),
         );
         text(next.map(Value::Object))
+    });
+}
+
+/// CC 2.1.336 (U13i): `hooksHaveCommand`, the walk behind `hasCommandHooks`
+/// (inline hooks, a hooks file's shape, the depth cap, duplicate keys).
+#[test]
+fn hooks_have_command_matches_the_ts() {
+    replay("hooks", 40, |v, _| {
+        Value::Bool(plugins::hooks_have_command(v))
     });
 }
 
@@ -269,7 +279,13 @@ fn enrich_installed_matches_the_ts() {
         apply(&root, op, "$ROOT");
     }
     let cases = enrich["cases"].as_array().unwrap();
-    assert!(cases.len() >= 20);
+    assert!(cases.len() >= 50);
+    // CC 2.1.336 (U13i): the recording reads `hasCommandHooks` both ways.
+    let with_hooks = cases
+        .iter()
+        .filter(|c| str_of(c, "out").contains(r#""hasCommandHooks":true"#))
+        .count();
+    assert!(with_hooks >= 15, "{with_hooks} rows with hasCommandHooks");
     for case in cases {
         let input = str_of(case, "in");
         let raw = js::json_parse(&input.replace("$ROOT", r)).unwrap();

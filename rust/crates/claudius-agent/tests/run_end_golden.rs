@@ -5,6 +5,20 @@
 //! point among the script's marks. The user line written and the messages
 //! yielded must match too. Plus the SDK's ceiling-env parser, value by value,
 //! and [`oneshot`].
+//!
+//! Each script delay waits first for `$ACK/<n>`, which the replay creates
+//! as it gets the n-th message (the recorder does the same): a delay starts
+//! once the host has acted on the messages before it, however late it read
+//! them.
+//!
+//! No CLI is spawned while a case waits in a delay for stdin to close. A
+//! child between its fork and its exec holds a copy of every descriptor of
+//! this process, the other CLIs' stdin write ends among them, so the CLI
+//! whose stdin the host had just ended saw EOF only once that child exec'd
+//! (Node's `posix_spawn` has no such window), late under load: the mark
+//! after the delay came first. So the tests that spawn take [`CLIS`] in
+//! turn, the golden replays its cases one after another, and the stalled
+//! replay spawns every case before any reads.
 
 #[path = "support/test_bins.rs"]
 mod test_bins;
@@ -26,6 +40,9 @@ fn fixture() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/run_end_golden.json");
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
+
+/// Held by each test that spawns CLIs, for its whole run (module docs).
+static CLIS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn fake_bin() -> PathBuf {
     test_bins::private_copy(env!("CARGO_BIN_EXE_claudius-fake-claude"))
@@ -101,18 +118,30 @@ fn json_lines(path: &std::path::Path) -> Vec<Value> {
         .collect()
 }
 
-/// What the recorder captures for one case, from the Rust side.
-async fn replay(case: Value) -> (String, Vec<String>) {
+/// What the recorder captures for one case, from the Rust side. With a
+/// `stall`, the replay blocks its thread that long right after the spawn
+/// (after `spawned`, if given, lets every replay through): on a
+/// current-thread runtime nothing reads the CLI's output meanwhile.
+async fn replay(
+    case: Value,
+    stall: Duration,
+    spawned: Option<&std::sync::Barrier>,
+) -> (String, Vec<String>) {
     let name = case["name"].as_str().unwrap().to_owned();
     let tmp = tempfile::tempdir().unwrap();
     let log = tmp.path().join("stdin.log");
     let events = tmp.path().join("events.log");
+    let acks = tmp.path().join("acks");
+    std::fs::create_dir(&acks).unwrap();
+    let script = case["script"]
+        .to_string()
+        .replace("$ACK", &acks.display().to_string());
     let mut env: Vec<(String, String)> = vec![
         ("PATH".into(), "/usr/bin:/bin".into()),
         ("HOME".into(), tmp.path().display().to_string()),
         ("FAKE_CLAUDE_LOG".into(), log.display().to_string()),
         ("FAKE_CLAUDE_EVENTS".into(), events.display().to_string()),
-        ("FAKE_CLAUDE_SCRIPT".into(), case["script"].to_string()),
+        ("FAKE_CLAUDE_SCRIPT".into(), script),
     ];
     if let Some(extra) = case["spec"]["env"].as_object() {
         env.extend(
@@ -124,6 +153,12 @@ async fn replay(case: Value) -> (String, Vec<String>) {
     let mut opts = options(&case["spec"], env);
     opts.cwd = Some(tmp.path().to_path_buf());
     let mut q = Query::spawn_prompt("go", opts).await.unwrap();
+    if let Some(all) = spawned {
+        all.wait();
+    }
+    if !stall.is_zero() {
+        std::thread::sleep(stall);
+    }
     let mut yielded = Vec::new();
     let mut follow_up = case["spec"]["followUp"].as_str();
     loop {
@@ -137,6 +172,9 @@ async fn replay(case: Value) -> (String, Vec<String>) {
                     Some(st) => format!("{}/{st}", m["type"].as_str().unwrap()),
                     None => m["type"].as_str().unwrap().to_owned(),
                 });
+                // The host has acted on this message: the fake's gate on it
+                // opens.
+                std::fs::write(acks.join(yielded.len().to_string()), "").unwrap();
                 // The recorder's `streamInput` of one more prompt.
                 if m["type"] == "result"
                     && let Some(text) = follow_up.take()
@@ -192,13 +230,62 @@ async fn single_turn_run_end_matches_the_sdk() {
     let fx = fixture();
     let cases = fx["cases"].as_array().unwrap().clone();
     assert!(cases.len() >= 19, "fixture has only {} cases", cases.len());
-    let runs = cases
+    // A fixture from the recorder with the gates: every delay waits for an
+    // ack first.
+    for case in &cases {
+        for turn in case["script"]["turns"].as_array().unwrap() {
+            let steps = turn["steps"].as_array().unwrap();
+            for (i, step) in steps.iter().enumerate() {
+                if step.get("$delay_ms").is_some() {
+                    let gate = i
+                        .checked_sub(1)
+                        .and_then(|j| steps[j]["$wait_file"].as_str());
+                    assert!(
+                        gate.is_some_and(|g| g.starts_with("$ACK/")),
+                        "{}: a delay with no ack gate before it (re-record)",
+                        case["name"]
+                    );
+                }
+            }
+        }
+    }
+    let _clis = CLIS.lock().await;
+    let mut failures = Vec::new();
+    for case in cases {
+        failures.extend(replay(case, Duration::ZERO, None).await.1);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Every case with the host stalled for a second after the spawn, each on
+/// its own current-thread runtime: the CLI writes its first messages, and
+/// nothing reads them until the stall is over, as on a loaded machine. The
+/// fake's delays start once the host has yielded the messages before them
+/// (`$ACK`), so stdin still closes at the recorded point. Before the gates,
+/// a delay ran out during the stall and the fake exited first (no `eof`).
+/// Every case is spawned before the stalls start (module docs).
+#[test]
+fn a_host_that_reads_late_closes_stdin_at_the_same_point() {
+    let _clis = CLIS.blocking_lock();
+    let fx = fixture();
+    let cases = fx["cases"].as_array().unwrap().clone();
+    let spawned = Arc::new(std::sync::Barrier::new(cases.len()));
+    let threads = cases
         .into_iter()
-        .map(|c| tokio::spawn(replay(c)))
+        .map(|c| {
+            let spawned = spawned.clone();
+            std::thread::spawn(move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(replay(c, Duration::from_secs(1), Some(&spawned)))
+            })
+        })
         .collect::<Vec<_>>();
     let mut failures = Vec::new();
-    for run in runs {
-        failures.extend(run.await.unwrap().1);
+    for t in threads {
+        failures.extend(t.join().unwrap().1);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
@@ -220,6 +307,7 @@ fn ceiling_env_parses_like_the_sdk() {
 
 #[tokio::test]
 async fn oneshot_returns_the_first_result_and_closes() {
+    let _clis = CLIS.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     let pid_file = tmp.path().join("pid");
     // `running` + a callback: the run doesn't end at the result, so only
@@ -278,6 +366,7 @@ async fn assert_gone(pid_file: &std::path::Path) {
 
 #[tokio::test]
 async fn oneshot_without_a_result_is_none() {
+    let _clis = CLIS.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     let script =
         json!({"turns": [{"steps": [{"$text": "no result"}, {"$exit": 0}], "result": false}]});

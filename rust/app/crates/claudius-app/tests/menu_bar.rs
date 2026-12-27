@@ -318,16 +318,14 @@ fn the_synced_ids_are_the_shortcut_items() {
     }
 }
 
+/// Every item is enabled, the zoom items too since the app zooms (U18a1),
+/// as Electron's roles are.
 #[test]
-fn only_the_zoom_items_are_disabled() {
+fn every_item_is_enabled() {
     for mac in [true, false] {
         for m in model(mac, &Overrides::default()) {
             for i in m.items() {
-                let zoom = matches!(
-                    i.command,
-                    Command::ResetZoom | Command::ZoomIn | Command::ZoomOut
-                );
-                assert_eq!(i.enabled, !zoom, "{}", i.label);
+                assert!(i.enabled, "{}", i.label);
                 // Every item but the two macOS fills has an action.
                 let os_filled = matches!(i.command, Command::Services | Command::WindowList);
                 assert_eq!(i.command.action().is_some(), !os_filled, "{}", i.label);
@@ -482,8 +480,8 @@ fn the_fixed_items_name_their_registry_rows() {
         assert_eq!(command.role(), role, "{id}");
         let item = fixed_item(id, true).unwrap_or_else(|| panic!("{id} has an item"));
         assert_eq!(item.command, command, "{id}");
-        // The zoom items are in the menu, disabled (U18a1).
-        assert_eq!(item.enabled, !id.starts_with("view."), "{id}");
+        // The zoom items are enabled too (U18a1).
+        assert!(item.enabled, "{id}");
     }
     // The item's own chord, which each fixed row's registry default now is
     // on both platforms (U18a5: full screen's was ⌘F, Find session's).

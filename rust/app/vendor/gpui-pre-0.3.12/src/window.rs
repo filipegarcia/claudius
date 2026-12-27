@@ -18,8 +18,8 @@ use crate::{
     PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point,
     PolychromeSprite, Priority, PromptButton, PromptLevel, Quad, Render, RenderGlyphParams,
     RenderImage, RenderImageParams, RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR,
-    SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size,
-    StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
+    SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, ScrollDelta, Shadow,
+    SharedString, Size, StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
     SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
     TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState, TransformationMatrix,
     Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
@@ -1297,6 +1297,8 @@ pub struct Window {
     modifiers: Modifiers,
     capslock: Capslock,
     scale_factor: f32,
+    /// Claudius U18a1: see [`Window::set_zoom_factor`].
+    zoom_factor: f32,
     pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
     appearance: WindowAppearance,
     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
@@ -1602,6 +1604,113 @@ pub(crate) struct ElementStateBox {
     pub(crate) inner: Box<dyn Any>,
     #[cfg(debug_assertions)]
     pub(crate) type_name: &'static str,
+}
+
+// Claudius U18a1: the platform boundary under `Window::set_zoom_factor`.
+
+/// A length from the platform's window points to the window's zoomed
+/// logical pixels.
+pub(crate) fn unzoomed(value: Pixels, zoom: f32) -> Pixels {
+    if zoom == 1.0 {
+        value
+    } else {
+        Pixels(value.0 / zoom)
+    }
+}
+
+/// A length from the window's zoomed logical pixels to the platform's window
+/// points.
+pub(crate) fn zoomed(value: Pixels, zoom: f32) -> Pixels {
+    if zoom == 1.0 {
+        value
+    } else {
+        Pixels(value.0 * zoom)
+    }
+}
+
+/// A rectangle from the window's zoomed logical pixels to the platform's
+/// window points.
+pub(crate) fn zoomed_bounds(bounds: Bounds<Pixels>, zoom: f32) -> Bounds<Pixels> {
+    bounds.map(|v| zoomed(v, zoom))
+}
+
+/// A platform input event with its positions, and its pixel scroll delta, in
+/// the window's zoomed logical pixels. Line scroll deltas, pressure, pinch
+/// and gesture progress have no length and are kept.
+fn unzoom_input(event: PlatformInput, zoom: f32) -> PlatformInput {
+    if zoom == 1.0 {
+        return event;
+    }
+    let at = |position: Point<Pixels>| position.map(|v| unzoomed(v, zoom));
+    match event {
+        PlatformInput::KeyDown(_)
+        | PlatformInput::KeyUp(_)
+        | PlatformInput::ModifiersChanged(_) => event,
+        PlatformInput::MouseDown(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::MouseDown(e)
+        }
+        PlatformInput::MouseUp(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::MouseUp(e)
+        }
+        PlatformInput::MousePressure(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::MousePressure(e)
+        }
+        PlatformInput::MouseMove(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::MouseMove(e)
+        }
+        PlatformInput::MouseExited(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::MouseExited(e)
+        }
+        PlatformInput::Scroll(mut e) => {
+            e.position = at(e.position);
+            if let ScrollDelta::Pixels(delta) = e.delta {
+                e.delta = ScrollDelta::Pixels(at(delta));
+            }
+            PlatformInput::Scroll(e)
+        }
+        PlatformInput::Pinch(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::Pinch(e)
+        }
+        PlatformInput::LongPress(mut e) => {
+            e.start_position = at(e.start_position);
+            e.position = at(e.position);
+            PlatformInput::LongPress(e)
+        }
+        PlatformInput::TouchDrag(mut e) => {
+            e.start_position = at(e.start_position);
+            e.position = at(e.position);
+            PlatformInput::TouchDrag(e)
+        }
+        PlatformInput::BackGesture(mut e) => {
+            e.start_position = at(e.start_position);
+            PlatformInput::BackGesture(e)
+        }
+        PlatformInput::FileDrop(e) => PlatformInput::FileDrop(match e {
+            FileDropEvent::Entered { position, paths } => FileDropEvent::Entered {
+                position: at(position),
+                paths,
+            },
+            FileDropEvent::Pending { position } => FileDropEvent::Pending {
+                position: at(position),
+            },
+            FileDropEvent::Submit { position } => FileDropEvent::Submit {
+                position: at(position),
+            },
+            FileDropEvent::Exited => FileDropEvent::Exited,
+            FileDropEvent::Ended => FileDropEvent::Ended,
+        }),
+        PlatformInput::Touch(mut e) => {
+            e.position = at(e.position);
+            e.predicted_position = e.predicted_position.map(at);
+            PlatformInput::Touch(e)
+        }
+    }
 }
 
 fn default_bounds(display_id: Option<DisplayId>, cx: &mut App) -> WindowBounds {
@@ -2277,7 +2386,12 @@ impl Window {
             let mut cx = cx.to_async();
             Box::new(move |event| {
                 handle
-                    .update(&mut cx, |_, window, cx| window.dispatch_event(event, cx))
+                    .update(&mut cx, |_, window, cx| {
+                        // Claudius U18a1: the platform's window points to the
+                        // window's zoomed logical pixels.
+                        let event = unzoom_input(event, window.zoom_factor);
+                        window.dispatch_event(event, cx)
+                    })
                     .with_context(|| {
                         format!("dispatching input for window {:?}", handle.window_id())
                     })
@@ -2418,6 +2532,7 @@ impl Window {
             modifiers,
             capslock,
             scale_factor,
+            zoom_factor: 1.0,
             bounds_observers: SingleSubscriberSet::new(),
             appearance,
             appearance_observers: SingleSubscriberSet::new(),
@@ -2891,7 +3006,18 @@ impl Window {
     /// - `Some(&[])` is an empty region, so the window receives no pointer or touch input.
     /// - `None` resets the region to the default, so the whole window receives input again.
     pub fn set_input_region(&self, region: Option<&[Bounds<Pixels>]>) {
-        self.platform_window.set_input_region(region);
+        // Claudius U18a1: in the platform's window points.
+        let zoom = self.zoom_factor;
+        if zoom == 1.0 {
+            self.platform_window.set_input_region(region);
+        } else {
+            let region = region.map(|r| {
+                r.iter()
+                    .map(|b| zoomed_bounds(*b, zoom))
+                    .collect::<Vec<_>>()
+            });
+            self.platform_window.set_input_region(region.as_deref());
+        }
     }
 
     /// Return the `WindowBounds` to indicate that how a window should be opened
@@ -3161,9 +3287,18 @@ impl Window {
     /// the platform window, then notifies observers. Normally called automatically
     /// by the platform's resize callback, but exposed publicly for test infrastructure.
     pub fn bounds_changed(&mut self, cx: &mut App) {
-        self.scale_factor = self.platform_window.scale_factor();
-        self.viewport_size = self.platform_window.content_size();
-        self.mouse_position = self.platform_window.mouse_position();
+        // Claudius U18a1: under a zoom the window draws its logical pixels
+        // that much larger (see `set_zoom_factor`).
+        let zoom = self.zoom_factor;
+        self.scale_factor = self.platform_window.scale_factor() * zoom;
+        self.viewport_size = self
+            .platform_window
+            .content_size()
+            .map(|v| unzoomed(v, zoom));
+        self.mouse_position = self
+            .platform_window
+            .mouse_position()
+            .map(|v| unzoomed(v, zoom));
 
         self.refresh();
 
@@ -3245,7 +3380,14 @@ impl Window {
 
     /// Returns the regions of this window obscured by system UI and the keyboard.
     pub fn insets(&self) -> WindowInsets {
-        self.platform_window.insets()
+        // Claudius U18a1: in the window's zoomed logical pixels.
+        let zoom = self.zoom_factor;
+        let insets = self.platform_window.insets();
+        WindowInsets {
+            safe_area: insets.safe_area.map(|v| unzoomed(*v, zoom)),
+            ime: insets.ime.map(|v| unzoomed(*v, zoom)),
+            corner_radii: insets.corner_radii.map(|v| unzoomed(*v, zoom)),
+        }
     }
 
     /// Renders the current frame's scene to a texture and returns the pixel data as an RGBA image.
@@ -3326,7 +3468,11 @@ impl Window {
     /// During drawing this is a consistent frame snapshot. Outside drawing it
     /// reflects the latest platform sample, not a synchronous geometry query.
     pub fn visual_viewport_bounds(&self) -> Bounds<Pixels> {
-        self.platform_window.visual_viewport_bounds()
+        // Claudius U18a1: in the window's zoomed logical pixels.
+        let zoom = self.zoom_factor;
+        self.platform_window
+            .visual_viewport_bounds()
+            .map(|v| unzoomed(v, zoom))
     }
 
     /// Returns a conservative rectangle avoiding platform-known obscured content.
@@ -3334,7 +3480,7 @@ impl Window {
     /// Intersects the visual viewport with the full layout area inset by system
     /// safe areas and keyboard occlusion. Unknown overlays cannot be excluded.
     pub fn fully_visible_bounds(&self) -> Bounds<Pixels> {
-        let insets = self.platform_window.insets().effective();
+        let insets = self.insets().effective();
         let viewport = self.viewport_size();
         let left = insets.left.max(Pixels::ZERO).min(viewport.width);
         let top = insets.top.max(Pixels::ZERO).min(viewport.height);
@@ -3387,7 +3533,10 @@ impl Window {
 
     /// Opens the native title bar context menu, useful when implementing client side decorations (Wayland and X11)
     pub fn show_window_menu(&self, position: Point<Pixels>) {
-        self.platform_window.show_window_menu(position)
+        // Claudius U18a1: in the platform's window points.
+        let zoom = self.zoom_factor;
+        self.platform_window
+            .show_window_menu(position.map(|v| zoomed(v, zoom)))
     }
 
     /// Handle window movement for Linux and macOS.
@@ -3401,12 +3550,17 @@ impl Window {
     /// When using client side decorations, set this to the width of the invisible decorations (Wayland and X11)
     pub fn set_client_inset(&mut self, inset: Pixels) {
         self.client_inset = Some(inset);
-        self.platform_window.set_client_inset(inset);
+        // Claudius U18a1: in the platform's window points.
+        self.platform_window
+            .set_client_inset(zoomed(inset, self.zoom_factor));
     }
 
     /// Sets the client-drawn corner radii so platform effects can match the window's shape.
     pub fn set_client_corner_radii(&mut self, radii: Corners<Pixels>) {
-        self.platform_window.set_client_corner_radii(radii);
+        // Claudius U18a1: in the platform's window points.
+        let zoom = self.zoom_factor;
+        self.platform_window
+            .set_client_corner_radii(radii.map(|v| zoomed(*v, zoom)));
     }
 
     /// Returns the client_inset value by [`Self::set_client_inset`].
@@ -3491,8 +3645,49 @@ impl Window {
     /// Overrides the display scale factor for tests.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_scale_factor(&mut self, scale_factor: f32) {
-        self.scale_factor = scale_factor;
+        // Claudius U18a1: the display's, under the window's zoom.
+        self.scale_factor = scale_factor * self.zoom_factor;
         self.refresh();
+    }
+
+    /// Claudius U18a1: the window's zoom (Chromium's page zoom, Electron's
+    /// `webContents.zoomFactor`); 1.0 unless [`Self::set_zoom_factor`]
+    /// changed it.
+    pub fn zoom_factor(&self) -> f32 {
+        self.zoom_factor
+    }
+
+    /// Claudius U18a1: zooms the window's contents by `zoom`, as Chromium's
+    /// page zoom does: each logical pixel is drawn `zoom` times as large, so
+    /// [`Self::scale_factor`] is the display's times `zoom` and
+    /// [`Self::viewport_size`] the window's content size over `zoom`, and the
+    /// whole tree lays out again at the new size (glyphs, SVGs and images
+    /// raster at the new scale, so they stay sharp).
+    ///
+    /// GPUI converts at the platform boundary: pointer, touch and file-drop
+    /// positions and pixel scroll deltas from the platform are divided by
+    /// `zoom` before they are dispatched (so hit testing, hover and drags
+    /// stay in logical pixels); the text input handler's rectangles (the IME
+    /// candidate window's position) and the window menu, client inset,
+    /// corner radii and input region go to the platform multiplied by it;
+    /// [`Self::mouse_position`], [`Self::insets`] and
+    /// [`Self::visual_viewport_bounds`] are logical. The window's place on
+    /// screen is not zoomed: [`Self::bounds`], [`Self::window_bounds`],
+    /// [`Self::resize`] and the displays stay in screen points, and so do the
+    /// macOS traffic lights, which Chromium doesn't zoom either.
+    ///
+    /// A `zoom` that isn't finite and positive is ignored. Bounds observers
+    /// run, as they do for a resize.
+    pub fn set_zoom_factor(&mut self, zoom: f32, cx: &mut App) {
+        if !zoom.is_finite() || zoom <= 0.0 || zoom == self.zoom_factor {
+            return;
+        }
+        self.zoom_factor = zoom;
+        if let Some(inset) = self.client_inset {
+            self.platform_window.set_client_inset(zoomed(inset, zoom));
+        }
+        self.bounds_changed(cx);
+        self.invalidate_character_coordinates();
     }
 
     /// The size of an em for the base font of the application. Adjusting this value allows the

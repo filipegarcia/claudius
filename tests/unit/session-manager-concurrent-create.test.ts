@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { makeTempHome, type TmpHome } from "./helpers/tmp-home";
 
 /**
  * Regression coverage for the "I came back to my workspace and my messages
@@ -79,6 +80,15 @@ class StubSession {
   onSubscriberCountChange(): () => void {
     return () => {};
   }
+  // U23a — the owner-lock hooks the manager installs and reads.
+  setClaimCheck(): void {}
+  lostClaim(): null {
+    return null;
+  }
+  claimLostTo(): null {
+    return null;
+  }
+  announceClaimLost(): void {}
   async end(): Promise<void> {
     this.endCalls += 1;
   }
@@ -90,8 +100,11 @@ vi.mock("@/lib/server/session", () => ({ Session: StubSession }));
 const { SessionManager } = await import("@/lib/server/session-manager");
 
 let manager: InstanceType<typeof SessionManager>;
+// U23a — `create()` takes the session's owner lock under HOME.
+let home: TmpHome;
 
 beforeEach(() => {
+  home = makeTempHome();
   constructed = [];
   releaseStart = undefined;
   manager = new SessionManager();
@@ -100,6 +113,7 @@ beforeEach(() => {
 afterEach(async () => {
   // Cancels the 60-minute reap timers create() arms, so they don't dangle.
   for (const s of constructed) await manager.remove(s.id).catch(() => {});
+  home.restore();
 });
 
 describe("SessionManager.create — concurrent resume of a reaped session", () => {

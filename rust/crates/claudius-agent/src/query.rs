@@ -50,6 +50,21 @@ const KILL_GRACE: Duration = Duration::from_secs(5);
 /// the SDK's exit hook sends SIGTERM, and its process is gone right after.
 const EXIT_KILL_GRACE: Duration = Duration::from_secs(2);
 
+/// Held across each CLI's fork and exec ([`Query::spawn`]): one at a time,
+/// as Node's spawns (one thread, and on macOS `posix_spawn` with
+/// `POSIX_SPAWN_CLOEXEC_DEFAULT`). Until a child execs it holds a copy of
+/// every descriptor the host had at the fork, close-on-exec or not, and
+/// while a spawn runs the host holds the new CLI's ends of its pipes. So a
+/// CLI forked while another was being spawned held that one's stdin read
+/// end for as long as its own `pre_exec` and exec took (longer under load):
+/// a CLI that had closed its stdin still had a reader, the host's next
+/// write went into the pipe instead of failing, and the write that should
+/// have found the transport not ready was the first to fail
+/// (`cleanup_golden`'s `cli_closed_stdin`). After a spawn returns, the host
+/// keeps only its own ends, which the next child can't use to hold a pipe
+/// open for reading. An async lock: spawns that wait don't block a worker.
+static SPAWN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Cancelled by [`begin_exit`].
 static EXITING: std::sync::LazyLock<CancellationToken> =
     std::sync::LazyLock::new(CancellationToken::new);
@@ -457,8 +472,9 @@ impl Query {
         #[cfg(unix)]
         {
             prepare_fork();
-            // SAFETY: the closure only calls the async-signal-safe
-            // `getrlimit`, `fcntl` and `close`.
+            // SAFETY: the closure only makes system calls (`proc_pidinfo`
+            // on macOS, `getrlimit`, `fcntl`, `close`): no allocation, no
+            // locks.
             unsafe {
                 cmd.pre_exec(close_leaked_fds);
             }
@@ -467,7 +483,10 @@ impl Query {
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         tracing::debug!(exe = %exe.display(), args = ?args, "Spawning Claude Code");
-        let mut child: Child = cmd.spawn().map_err(|source| AgentError::Spawn {
+        let spawning = SPAWN.lock().await;
+        let spawned = cmd.spawn();
+        drop(spawning);
+        let mut child: Child = spawned.map_err(|source| AgentError::Spawn {
             message: binary::launch_error_message(
                 &source,
                 &exe,
@@ -825,8 +844,45 @@ pub fn prepare_fork() {
 /// from one thread). Descriptors that are close-on-exec, such as `std`'s own
 /// exec-error pipe, are left for exec to close. Use it (`pre_exec`) for
 /// any other long-lived child the host spawns, after [`prepare_fork`].
+///
+/// Until it execs, the child holds a copy of every descriptor the host had,
+/// other CLIs' pipes included, so this has to be quick. On macOS it asks
+/// the kernel which descriptors are open (`proc_pidinfo`) instead of
+/// probing every number up to the descriptor limit: with a limit of 65 536
+/// the probe made each spawn's window last 10 ms, and hundreds under load.
+/// For that long another CLI whose stdin the host had just ended saw no
+/// EOF (the child held a copy of the write end), and each spawn held
+/// `SPAWN` that long.
 #[cfg(unix)]
 pub fn close_leaked_fds() -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        const MAX: usize = 1024;
+        let mut fds = [libc::proc_fdinfo {
+            proc_fd: 0,
+            proc_fdtype: 0,
+        }; MAX];
+        let size = std::mem::size_of_val(&fds) as libc::c_int;
+        // SAFETY: `proc_pidinfo` (a system call) writes at most `size`
+        // bytes of `proc_fdinfo` records into the buffer we pass.
+        let got = unsafe {
+            libc::proc_pidinfo(
+                libc::getpid(),
+                libc::PROC_PIDLISTFDS,
+                0,
+                fds.as_mut_ptr().cast(),
+                size,
+            )
+        };
+        // A full buffer may have been cut short: probe them all then.
+        if got > 0 && got < size {
+            let n = got as usize / std::mem::size_of::<libc::proc_fdinfo>();
+            for info in &fds[..n] {
+                close_if_inheritable(info.proc_fd);
+            }
+            return Ok(());
+        }
+    }
     let mut lim = libc::rlimit {
         rlim_cur: 0,
         rlim_max: 0,
@@ -838,16 +894,26 @@ pub fn close_leaked_fds() -> std::io::Result<()> {
         4096
     };
     for fd in 3..max {
-        // SAFETY: probing / closing a descriptor number; invalid ones fail
-        // with EBADF.
-        unsafe {
-            let flags = libc::fcntl(fd, libc::F_GETFD);
-            if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {
-                libc::close(fd);
-            }
-        }
+        close_if_inheritable(fd);
     }
     Ok(())
+}
+
+/// [`close_leaked_fds`]'s step: close `fd` (above stdio) unless it is
+/// close-on-exec.
+#[cfg(unix)]
+fn close_if_inheritable(fd: libc::c_int) {
+    if fd <= 2 {
+        return;
+    }
+    // SAFETY: probing / closing a descriptor number; invalid ones fail with
+    // EBADF.
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFD);
+        if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {
+            libc::close(fd);
+        }
+    }
 }
 
 /// `ProcessTransport.close()`'s timer, once stdin has been ended (by

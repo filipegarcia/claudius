@@ -54,8 +54,10 @@ fn measured_wrap_boundaries(
         .grapheme_indices(true)
         .map(|(ix, grapheme)| ix + grapheme.len())
         .collect();
-    let opportunities: Vec<usize> = unicode_linebreak::linebreaks(text)
-        .map(|(ix, _)| ix)
+    // Claudius U36c2k2: the same opportunities as `measured_wrap`'s, so the
+    // differential tests compare the two algorithms over one rule.
+    let opportunities: Vec<usize> = gpui::LineWrapper::break_opportunities(text)
+        .into_iter()
         .filter(|ix| ends.binary_search(ix).is_ok())
         .collect();
     let mut result = Vec::new();
@@ -131,8 +133,15 @@ fn measured_wrap(
         .grapheme_indices(true)
         .map(|(ix, grapheme)| ix + grapheme.len())
         .collect();
-    let opportunities: Vec<usize> = unicode_linebreak::linebreaks(text)
-        .map(|(ix, _)| ix)
+    // Claudius U36c2k2: where Chromium (Blink) may break a line, as its
+    // `<textarea>` does: the vendored gpui-pre's `LineWrapper::
+    // break_opportunities` (U36c2k), which every other wrapped text in the
+    // app shares. `unicode_linebreak` (UAX #14 alone) broke after a `/`
+    // before a letter, so a path or a URL in the composer wrapped after any
+    // `/` where Chromium moves it to the next line whole
+    // (claudius-composer/tests/wrap_view.rs).
+    let opportunities: Vec<usize> = gpui::LineWrapper::break_opportunities(text)
+        .into_iter()
         .filter(|ix| ends.binary_search(ix).is_ok())
         .collect();
     let mut result = Vec::new();

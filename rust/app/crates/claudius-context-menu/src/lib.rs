@@ -40,6 +40,7 @@ pub mod spelling;
 pub use keys::{MenuKeys, SHOW_MENU_KEY, ShowMenu};
 pub use links::{open_app_url, open_external, safe_external_url};
 pub use native::{
-    field_menu, field_target, init, on_link_click, show, show_input_menu, show_selection_menu,
+    ClickRouter, click_link, field_menu, field_target, init, on_link_click, set_click_opener, show,
+    show_input_menu, show_selection_menu,
 };
 pub use rules::{Command, EditFlags, Entry, Host, Target, build};

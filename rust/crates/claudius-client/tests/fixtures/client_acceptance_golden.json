@@ -21,6 +21,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -776,6 +778,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -2469,6 +2473,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -3336,6 +3342,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -4282,6 +4290,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -5178,6 +5188,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -6086,6 +6098,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -6774,6 +6788,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -7812,6 +7828,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -8973,6 +8991,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -9397,17 +9417,8 @@
     },
     {
      "dt": 100,
-     "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}",
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002400}",
      "at": 1763300002400,
-     "state": {
-      "pending": true,
-      "turnStartedAt": 1763300002400
-     }
-    },
-    {
-     "dt": 100,
-     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002500}",
-     "at": 1763300002500,
      "state": {
       "systemEntries": [
        {
@@ -9424,6 +9435,15 @@
         "label": "Running /compact\u2026"
        }
       ]
+     }
+    },
+    {
+     "dt": 100,
+     "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}",
+     "at": 1763300002500,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300002500
      }
     },
     {
@@ -9600,6 +9620,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -10430,6 +10452,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -11114,6 +11138,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -11814,6 +11840,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -12837,6 +12865,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -13956,6 +13986,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -14818,6 +14850,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -15395,6 +15429,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -16063,6 +16099,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -16522,6 +16560,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -17883,6 +17923,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -20072,6 +20114,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -20808,6 +20852,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -21232,17 +21278,8 @@
     },
     {
      "dt": 100,
-     "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}",
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002400}",
      "at": 1763300002400,
-     "state": {
-      "pending": true,
-      "turnStartedAt": 1763300002400
-     }
-    },
-    {
-     "dt": 100,
-     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002500}",
-     "at": 1763300002500,
      "state": {
       "systemEntries": [
        {
@@ -21259,6 +21296,15 @@
         "label": "Running /compact\u2026"
        }
       ]
+     }
+    },
+    {
+     "dt": 100,
+     "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}",
+     "at": 1763300002500,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300002500
      }
     },
     {
@@ -21303,6 +21349,9 @@
       "pending": false,
       "turnStartedAt": null,
       "lastTurnCompletedAt": 1763300002800,
+      "errors": [
+       "Compaction failed: Not enough messages to compact."
+      ],
       "sessions": [
        {
         "id": "00000000-0000-4000-a000-000000000001",
@@ -21375,6 +21424,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -21585,17 +21636,8 @@
     },
     {
      "dt": 100,
-     "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}",
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\"},\"at\":1763300000300}",
      "at": 1763300000300,
-     "state": {
-      "pending": true,
-      "turnStartedAt": 1763300000300
-     }
-    },
-    {
-     "dt": 100,
-     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\"},\"at\":1763300000400}",
-     "at": 1763300000400,
      "state": {
       "systemEntries": [
        {
@@ -21612,6 +21654,15 @@
         "label": "Running /compact\u2026"
        }
       ]
+     }
+    },
+    {
+     "dt": 100,
+     "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}",
+     "at": 1763300000400,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300000400
      }
     },
     {
@@ -21967,6 +22018,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -23574,6 +23627,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -26093,6 +26148,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -26737,17 +26794,8 @@
     },
     {
      "dt": 100,
-     "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}",
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/clear\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"},\"at\":1763300004100}",
      "at": 1763300004100,
-     "state": {
-      "pending": true,
-      "turnStartedAt": 1763300004100
-     }
-    },
-    {
-     "dt": 100,
-     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/clear\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"},\"at\":1763300004200}",
-     "at": 1763300004200,
      "state": {
       "systemEntries": [
        {
@@ -26764,6 +26812,15 @@
         "label": "Running /clear\u2026"
        }
       ]
+     }
+    },
+    {
+     "dt": 100,
+     "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}",
+     "at": 1763300004200,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300004200
      }
     },
     {
@@ -26904,17 +26961,8 @@
     },
     {
      "dt": 100,
-     "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}",
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/model\",\"args\":\"claude-sonnet-4-5\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000003\"},\"at\":1763300005800}",
      "at": 1763300005800,
-     "state": {
-      "pending": true,
-      "turnStartedAt": 1763300005800
-     }
-    },
-    {
-     "dt": 100,
-     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/model\",\"args\":\"claude-sonnet-4-5\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000003\"},\"at\":1763300005900}",
-     "at": 1763300005900,
      "state": {
       "systemEntries": [
        {
@@ -26946,6 +26994,15 @@
         "label": "Running /model claude-sonnet-4-5\u2026"
        }
       ]
+     }
+    },
+    {
+     "dt": 100,
+     "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}",
+     "at": 1763300005900,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300005900
      }
     },
     {
@@ -27420,6 +27477,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -28089,6 +28148,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,
@@ -29683,6 +29744,8 @@
      "observedPromptCacheTtl": null,
      "promptCacheTouchedAt": null,
      "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
      "messages": [],
      "systemEntries": [],
      "runningHook": null,

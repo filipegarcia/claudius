@@ -335,7 +335,7 @@ fn reason_text(cx: &mut VisualTestContext) -> Bounds<Pixels> {
 /// the cut ends in "…". The clamped text is exactly its first three
 /// lines whether they come from the text's own line breaks, from one
 /// line that wraps, or from both; and the text opened is whole again each
-/// time (GPUI's bare clamp does neither: `tests/gpui_line_clamp.rs`).
+/// time (GPUI's bare clamp counts only wraps: `tests/gpui_line_clamp.rs`).
 #[test]
 fn the_clamped_hook_reason_is_cut_to_three_lines_and_opens_whole() {
     let ten: Vec<String> = (1..=10).map(|i| format!("line {i} of the trace")).collect();

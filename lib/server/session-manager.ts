@@ -1,7 +1,15 @@
 import { Session } from "./session";
+import {
+  acquireSessionLock,
+  checkSessionLock,
+  CLAIM_CHECK_MS,
+  releaseSessionLock,
+  SessionOwnedError,
+  type LockIdentity,
+} from "./session-locks";
 import { queueReminder } from "./system-reminders";
 import { buildReplayedTurnReminder } from "./thinking-replay-recovery";
-import type { CreateSessionRequest } from "@/lib/shared/events";
+import type { CreateSessionRequest, SessionOwner } from "@/lib/shared/events";
 
 /**
  * How long a session is allowed to sit with zero SSE subscribers before
@@ -124,7 +132,23 @@ export class SessionManager {
    * fully-started session with a complete buffer.
    */
   private starting = new Map<string, Promise<Session>>();
+  /**
+   * U23a — who this manager's session locks name. Unset: this process
+   * (`selfIdentity()`); unit tests give two managers on one HOME their own.
+   */
+  private readonly lockIdentity?: LockIdentity;
+  /** The every-5 s re-check of this manager's locks (armed with a session). */
+  private claimTimer: NodeJS.Timeout | null = null;
 
+  constructor(opts: { lockIdentity?: LockIdentity } = {}) {
+    this.lockIdentity = opts.lockIdentity;
+  }
+
+  /**
+   * U23a — `opts.takeover` resumes a session another Claudius process owns
+   * (its "Take over"); without it that resume throws `SessionOwnedError`, the
+   * create route's 409. See `session-locks.ts`.
+   */
   async create(opts: CreateSessionRequest = {}): Promise<Session> {
     // Idempotent resume: if the caller is resuming an id we already have
     // alive, return the existing Session rather than spawning a second SDK
@@ -146,6 +170,13 @@ export class SessionManager {
       if (inFlight) return inFlight;
     }
     const session = new Session(opts);
+    // U23a — own the session before its CLI spawns: a second `--resume` of a
+    // transcript another process is writing would append to it.
+    const lock = acquireSessionLock(session.id, {
+      takeover: opts.takeover === true,
+      self: this.lockIdentity,
+    });
+    if (!lock.ok) throw new SessionOwnedError(lock.owner);
 
     // Publish the in-flight promise BEFORE the first await so a concurrent
     // `create()` for the same id can't slip past the check above.
@@ -169,6 +200,7 @@ export class SessionManager {
       // ever call `remove()` on it. Tear down whatever the SDK managed to
       // spawn rather than leaking the child process, then surface the error.
       await session.end().catch(() => {});
+      releaseSessionLock(session.id, this.lockIdentity);
       throw err;
     } finally {
       this.starting.delete(session.id);
@@ -183,6 +215,8 @@ export class SessionManager {
    */
   private register(session: Session): void {
     this.sessions.set(session.id, session);
+    session.setClaimCheck(() => this.checkClaim(session));
+    this.armClaimTimer();
     const unsubscribe = session.onSubscriberCountChange((count) => {
       this.handleSubscriberCount(session.id, count);
     });
@@ -242,6 +276,38 @@ export class SessionManager {
     }
     await session.end();
     this.sessions.delete(id);
+    // U23a — a lock another process took over stays theirs.
+    releaseSessionLock(id, this.lockIdentity);
+  }
+
+  /**
+   * U23a — re-read a live session's lock: null while this process still owns
+   * it. When another process has taken it over, the session announces
+   * `claim_lost` to its tabs and is closed (its CLI with it), and the new
+   * owner is returned. Runs before each `sendInput` and every 5 s.
+   */
+  checkClaim(session: Session): SessionOwner | null {
+    const lost = session.lostClaim();
+    if (lost) return lost;
+    if (this.sessions.get(session.id) !== session) return null;
+    const owner = checkSessionLock(session.id, this.lockIdentity);
+    if (!owner) return null;
+    session.announceClaimLost(owner);
+    void this.remove(session.id).catch(() => {});
+    return owner;
+  }
+
+  private armClaimTimer(): void {
+    if (this.claimTimer) return;
+    this.claimTimer = setInterval(() => {
+      for (const s of [...this.sessions.values()]) this.checkClaim(s);
+      if (this.sessions.size === 0 && this.claimTimer) {
+        clearInterval(this.claimTimer);
+        this.claimTimer = null;
+      }
+    }, CLAIM_CHECK_MS);
+    // Don't keep the event loop alive solely for this timer.
+    this.claimTimer.unref?.();
   }
 
   /**

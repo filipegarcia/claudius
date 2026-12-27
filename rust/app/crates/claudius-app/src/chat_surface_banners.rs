@@ -2813,17 +2813,61 @@ pub(crate) fn error_list_el(this: &Shell, tab: &str) -> Option<AnyElement> {
     Some(wrap.into_any_element())
 }
 
-/// `TabClaimBanner` (`ChatSurface.tsx:2867`). Shown when `session.readOnly`
-/// (another tab holds the write lock; U23 resting tabs have `holder_tab_id: None`
-/// so `read_only()` is false).
+/// The banner's copy (`tabClaimCopy` in `TabClaimBanner.tsx`): another
+/// tab's hold, or (U23a) another Claudius process's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabClaimCopy {
+    pub message: &'static str,
+    /// The message's tooltip: which process owns the session.
+    pub detail: Option<String>,
+    pub take_over_title: &'static str,
+}
+
+/// `tabClaimCopy(owner)`: `owner` is `session.ownedElsewhere`.
+pub fn tab_claim_copy(owner: Option<&serde_json::Value>) -> TabClaimCopy {
+    use serde_json::Value;
+    let truthy = |v: &&Value| !matches!(v, Value::Null | Value::Bool(false));
+    match owner.filter(truthy) {
+        Some(o) => {
+            // `${owner.pid}` / `${owner.host}`.
+            let part = |k: &str| {
+                o.get(k).map_or_else(
+                    || "undefined".to_owned(),
+                    |v| claudius_core::js_string::to_js_string(v).unwrap_or_default(),
+                )
+            };
+            TabClaimCopy {
+                message: "Open in another Claudius window \u{2014} this view is read-only.",
+                detail: Some(format!(
+                    "Claudius process {} on {}",
+                    part("pid"),
+                    part("host")
+                )),
+                take_over_title: "Close the session in the other window and resume it here",
+            }
+        }
+        None => TabClaimCopy {
+            message: "Active in another tab \u{2014} this view is read-only.",
+            detail: None,
+            take_over_title: "Disable input in the other tab and resume here",
+        },
+    }
+}
+
+/// `TabClaimBanner` (`ChatSurface.tsx:2867`). Shown when `session.readOnly`:
+/// another tab holds the write lock, or (U23a) another Claudius process owns
+/// the session (`ownedElsewhere`, the process copy). The app-level resting
+/// tabs (U23) have `holder_tab_id: None`, so `read_only()` is false there.
 pub(crate) fn tab_claim_el(this: &Shell, tab: &str, cx: &mut Context<Shell>) -> Option<AnyElement> {
-    let read_only = read_bound(this, tab, |s| s.read_only())?;
+    let (read_only, owner) = read_bound(this, tab, |s| (s.read_only(), s.owned_elsewhere.clone()))?;
     if !read_only {
         return None;
     }
     let c = Colors::of(this.theme);
     let col = chat_col(this);
-    let msg = "Active in another tab \u{2014} this view is read-only.";
+    let copy = tab_claim_copy(owner.as_ref());
+    let msg = copy.message;
+    let detail = copy.detail.clone();
     Some(
         div()
             .id("tab-claim-banner")
@@ -2848,7 +2892,18 @@ pub(crate) fn tab_claim_el(this: &Shell, tab: &str, cx: &mut Context<Shell>) -> 
                     .items_center()
                     .gap(px(8.))
                     .child(icon(IconName::Eye, 14., Colors::step("amber-200")))
-                    .child(div().min_w_0().flex_1().child(msg))
+                    .child({
+                        let text = div()
+                            .id("tab-claim-message")
+                            .debug_selector(|| "tab-claim-message".into())
+                            .min_w_0()
+                            .flex_1()
+                            .child(msg);
+                        match detail {
+                            Some(d) => text.tooltip(tooltip(d)),
+                            None => text,
+                        }
+                    })
                     .child(
                         div()
                             .id("tab-claim-take-over")
@@ -2865,9 +2920,7 @@ pub(crate) fn tab_claim_el(this: &Shell, tab: &str, cx: &mut Context<Shell>) -> 
                             .font_weight(FontWeight::MEDIUM)
                             .hover(|d| d.bg(step_alpha("amber-500", 0.3)))
                             .cursor_pointer()
-                            .tooltip(tooltip(
-                                "Disable input in the other tab and resume here".into(),
-                            ))
+                            .tooltip(tooltip(copy.take_over_title.into()))
                             .child("Take over")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.surface_banner_act(SurfaceBannerAct::TakeOver, cx);

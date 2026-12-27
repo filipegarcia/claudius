@@ -2,9 +2,9 @@
 //! `claudius_gpui_theme::clamp::clamped_text` (U36c2), not GPUI's own
 //! clamp.
 //!
-//! GPUI's `line_clamp(n)` is not the browser's: bare, it draws no "…", it
-//! counts only soft wraps and its wrapped-line cache doesn't key on the
-//! clamp (`claudius-chat/tests/gpui_line_clamp.rs` pins all three); with
+//! GPUI's `line_clamp(n)` is not the browser's: bare, it draws no "…" and
+//! it counts only soft wraps (`claudius-chat/tests/gpui_line_clamp.rs`
+//! pins both, and that the vendored cache keys on the clamp); with
 //! `text_ellipsis()` (U36c, U36c1) it ends in "…" but fills the last line
 //! with the next line's words (`LineWrapper::truncate_wrapped_line`,
 //! "…and API-co…" where Chromium draws "…and API-…").

@@ -386,8 +386,19 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     opts.cwd = cwd;
     opts.resume = resume;
     let effective_mode = opts.permission_mode.clone();
-    let s = match app.mgr.create(opts).await {
+    // U23a: "Take over" a session another Claudius process owns.
+    let takeover = body.get("takeover") == Some(&Value::Bool(true));
+    let s = match app.mgr.create_with(opts, takeover).await {
         Ok(s) => s,
+        // U23a: another Claudius process owns this session (its lock under
+        // ~/.claude/.claudius/session-locks): say who, so the tab can show it
+        // read-only and offer "Take over" (the same POST with `takeover`).
+        Err(claudius_core::session_manager::CreateError::Owned(e)) => {
+            return json(
+                StatusCode::CONFLICT,
+                json!({"error": e.to_string(), "owner": e.owner.to_json()}),
+            );
+        }
         Err(e) => {
             tracing::error!(target: log::API, "[api/sessions] sessionManager.create failed: {e}");
             return json(
@@ -557,6 +568,14 @@ async fn input(State(app): State<AppState>, Path(id): Path<String>, body: Bytes)
         Ok(live) => live.session,
         Err(reason) => return dead_session(&reason),
     };
+    // U23a: another Claudius process took this session over: the message
+    // would go nowhere (the session is closing), so say who owns it instead.
+    if let Some(owner) = s.claim_lost_to() {
+        return json(
+            StatusCode::CONFLICT,
+            json!({"error": claudius_core::session_locks::SESSION_OWNED_ERROR, "owner": owner.to_json()}),
+        );
+    }
     // `body.uuid ?? randomUUID()` and `body.text ?? ""`: what was posted, of
     // any type, goes everywhere TS hands it (S29a).
     let nullish = |k: &str, or: fn() -> Value| match &b[k] {

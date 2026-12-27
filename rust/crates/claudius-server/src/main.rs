@@ -305,6 +305,8 @@ async fn main() -> anyhow::Result<()> {
     // is orphaned.
     let ids: Vec<String> = mgr.list().into_iter().map(|s| s.id.clone()).collect();
     futures::future::join_all(ids.iter().map(|id| mgr.remove(id))).await;
+    // U23a: and drop any session lock still held (TS's exit hook).
+    claudius_core::session_locks::release_all();
     // Then stop HTTP. Open SSE streams never finish on their own, so don't let
     // graceful shutdown wait on them forever.
     let _ = stop_http.send(());

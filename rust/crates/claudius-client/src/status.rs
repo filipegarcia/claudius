@@ -43,7 +43,7 @@ impl ChatState {
     /// `sessionIdRef.current` where the action's `if (!id) return;` lets
     /// it through.
     pub(crate) fn bound_id(&self) -> Option<String> {
-        self.session_id.clone().filter(|id| !id.is_empty())
+        self.session_ref().filter(|id| !id.is_empty())
     }
 
     /// A `POST /api/sessions/{id}/{route}` with a JSON body.
@@ -274,7 +274,7 @@ impl ChatState {
         // `await r.json().catch(() => ({}))`; a `null` body throws on the
         // read, which the `try` swallows.
         let body = outcome.json().unwrap_or_else(|| json!({}));
-        if body.is_null() || self.session_id.as_deref() != Some(id) {
+        if body.is_null() || self.session_ref().as_deref() != Some(id) {
             return;
         }
         let Some(warning) = as_str(prop(Some(&body), "unrecognizedModelWarning"))
@@ -331,8 +331,28 @@ impl ChatState {
     ) -> Vec<Effect> {
         let mut cx = Cx::new(env);
         let Some(id) = self.bound_id() else {
+            // U23b: so is a model pick.
+            if self.resting_id.is_some() {
+                let then = crate::lifecycle::WakeThen::Model {
+                    m: m.map(str::to_owned),
+                    source: source.map(str::to_owned),
+                };
+                self.wake(then, &mut cx);
+            }
             return cx.out;
         };
+        self.set_model_to(id, m, source, &mut cx);
+        cx.out
+    }
+
+    /// `setModel`'s body once it has its session `id`.
+    pub(crate) fn set_model_to(
+        &mut self,
+        id: String,
+        m: Option<&str>,
+        source: Option<&str>,
+        cx: &mut Cx<'_>,
+    ) {
         self.model = m.map_or(Value::Null, |m| json!(m));
         let source = source.unwrap_or("picker");
         let body = json!({ "model": m, "source": source });
@@ -341,8 +361,7 @@ impl ChatState {
             chat_command: source == "chat_command",
             id: id.clone(),
         };
-        self.post_status(&mut cx, &id, "model", &body, then);
-        cx.out
+        self.post_status(cx, &id, "model", &body, then);
     }
 
     /// `nextEffortWait(level)`: what picking `level` now would do to the
@@ -376,8 +395,28 @@ impl ChatState {
     ) -> Vec<Effect> {
         let mut cx = Cx::new(env);
         let Some(id) = self.bound_id() else {
+            // U23b: and an effort change.
+            if self.resting_id.is_some() {
+                let then = crate::lifecycle::WakeThen::Effort {
+                    level: level.to_owned(),
+                    session_only,
+                };
+                self.wake(then, &mut cx);
+            }
             return cx.out;
         };
+        self.set_effort_to(id, level, session_only, &mut cx);
+        cx.out
+    }
+
+    /// `setEffort`'s body once it has its session `id`.
+    pub(crate) fn set_effort_to(
+        &mut self,
+        id: String,
+        level: &str,
+        session_only: bool,
+        cx: &mut Cx<'_>,
+    ) {
         let next = self.next_effort_wait(level);
         self.effort_change_waits = next.waits;
         self.effort_wait = next;
@@ -387,8 +426,7 @@ impl ChatState {
         if session_only {
             body["sessionOnly"] = json!(true);
         }
-        self.post_status(&mut cx, &id, "effort", &body, StatusThen::Ignore);
-        cx.out
+        self.post_status(cx, &id, "effort", &body, StatusThen::Ignore);
     }
 
     /// `setUltracode(enabled)`; the effort mirror is left alone.

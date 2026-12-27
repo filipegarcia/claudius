@@ -275,7 +275,8 @@ fn shown(cx: &mut VisualTestContext, selector: String) -> bool {
 /// (`electronMenuOwned`), and the rows the menu bar owns with a chord of
 /// its own (Quit, the window and the zoom items) say so and take no chord.
 /// Every other row keeps its Record button. U18a6: Reload and Toggle
-/// Developer Tools, Electron's own, have no row at all.
+/// Developer Tools, Electron's own, have no row at all. U18a1: the zoom
+/// items are enabled, so their rows have the plain reason.
 #[test]
 fn the_menu_rows_carry_the_badge_and_the_fixed_ones_take_no_chord() {
     let mut app = app();
@@ -290,9 +291,13 @@ fn the_menu_rows_carry_the_badge_and_the_fixed_ones_take_no_chord() {
         "window.minimize",
         "window.zoom",
         "window.toggleFullscreen",
+        "view.zoomIn",
+        "view.zoomOut",
+        "view.zoomReset",
         "app.quit",
     ];
-    let fixed_off = ["view.zoomIn", "view.zoomOut", "view.zoomReset"];
+    // No menu item is disabled any more.
+    let fixed_off: [&str; 0] = [];
     // Off macOS Zoom has no handler; here every drawn row has one.
     let no_handler: [&str; 0] = [];
     let missing = ["view.toggleDevTools", "view.reload"];
@@ -371,7 +376,7 @@ fn the_menu_rows_carry_the_badge_and_the_fixed_ones_take_no_chord() {
         "shortcut-menu-badge-app.quit",
         "shortcut-menu-fixed-app.quit",
         "shortcut-row-window.minimize",
-        "shortcut-menu-fixed-off-view.zoomIn",
+        "shortcut-menu-fixed-view.zoomIn",
     ] {
         click(cx, selector);
         assert_eq!(recording(&shell, cx), None, "{selector}");

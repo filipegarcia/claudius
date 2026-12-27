@@ -330,6 +330,10 @@ fn main() -> anyhow::Result<()> {
             // in `init`, so the tests' screenshots don't depend on the
             // machine's dictionary.
             claudius_context_menu::spelling::install_system(cx);
+            // The native web views (U06c, U18e): the HTML previews' wry
+            // panes, the in-app browser and the link clicks' link-target
+            // routing. Not in `init`: no test makes a web view.
+            claudius_app::webview_host::install(cx);
             // The app menu's About is AppKit's standard panel (U18a4).
             #[cfg(target_os = "macos")]
             claudius_app::menu_bar::set_about_panel(

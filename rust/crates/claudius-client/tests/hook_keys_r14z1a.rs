@@ -42,7 +42,8 @@ fn snap(s: &ChatState, key: &str) -> Value {
 #[test]
 fn the_snapshot_has_the_hooks_keys_in_its_order() {
     // `Object.keys(useSession(...))` minus the functions, at c0758cfa
-    // (use-session.ts:7400-7520).
+    // (use-session.ts:7400-7520), plus U23's `resting` / `ownedElsewhere`
+    // after `readOnly` (use-session.ts:7601-7604).
     let want = [
         "sessionId",
         "ready",
@@ -53,6 +54,8 @@ fn the_snapshot_has_the_hooks_keys_in_its_order() {
         "observedPromptCacheTtl",
         "promptCacheTouchedAt",
         "readOnly",
+        "resting",
+        "ownedElsewhere",
         "messages",
         "systemEntries",
         "runningHook",

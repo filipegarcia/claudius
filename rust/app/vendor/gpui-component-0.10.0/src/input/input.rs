@@ -182,6 +182,8 @@ pub struct Input {
     role: RoleOverride,
     accessibility_id: Option<SharedString>,
     aria_label: Option<SharedString>,
+    /// Claudius U22h3: see [`Self::aria_controls`].
+    aria_controls: Option<SharedString>,
 
     /// An optional context menu builder to allow a custom context menu on the input.
     ///
@@ -294,6 +296,7 @@ impl Input {
             role: RoleOverride::default(),
             accessibility_id: None,
             aria_label: None,
+            aria_controls: None,
             context_menu_builder: None,
             paste_handler: None,
             token_renderer: None,
@@ -320,6 +323,16 @@ impl Input {
 
     pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
         self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Claudius U22h3: the field controls the element whose accessibility id
+    /// is `author_id` (`aria-controls`), such as the list a search field
+    /// filters. While the field has the focus, that list's highlighted
+    /// option may claim `aria_active_descendant` (gpui-pre's
+    /// `aria_controls`).
+    pub fn aria_controls(mut self, author_id: impl Into<SharedString>) -> Self {
+        self.aria_controls = Some(author_id.into());
         self
     }
 
@@ -811,6 +824,7 @@ impl RenderOnce for Input {
                 .with_label(aria_label)
                 .with_placeholder(placeholder)
                 .with_accessibility_id(self.accessibility_id)
+                .with_controls(self.aria_controls)
                 .with_value_exposed(exposes_accessibility_value(content_type)),
             cx,
         );

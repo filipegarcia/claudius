@@ -1220,6 +1220,8 @@ impl Element for Inline {
         self.styled_text
             .prepaint(id, inspector_id, bounds, &mut (), window, cx);
         self.report_to_editor();
+        // Claudius U22a: the text's rows, for an accessibility tree.
+        super::a11y_geometry::report_inline(&self.text, self.styled_text.layout(), window);
 
         // Report this element's laid-out extent so an ancestor TextView with
         // `max_lines` can snap its clip to a whole-line boundary. The state
@@ -1568,12 +1570,13 @@ impl Element for Inline {
 /// Where one glyph of laid-out text paints: its row, and its horizontal
 /// extent past the text's origin, alignment applied. `text` is the byte range
 /// of the text it draws.
+// Claudius U22a: `pub(super)` for `a11y_geometry`.
 #[derive(Clone, Debug, PartialEq)]
-struct GlyphBox {
-    text: Range<usize>,
-    row: usize,
-    left: Pixels,
-    right: Pixels,
+pub(super) struct GlyphBox {
+    pub(super) text: Range<usize>,
+    pub(super) row: usize,
+    pub(super) left: Pixels,
+    pub(super) right: Pixels,
 }
 
 /// The glyphs of `text_layout`, sorted by the text they draw, each placed
@@ -1582,7 +1585,11 @@ struct GlyphBox {
 ///
 /// Glyphs are read in the order they paint, so right-to-left text, whose
 /// glyphs paint in the reverse order of its text, is placed as it shows.
-fn glyph_boxes(text_layout: &TextLayout, align: TextAlign, align_width: Pixels) -> Vec<GlyphBox> {
+pub(super) fn glyph_boxes(
+    text_layout: &TextLayout,
+    align: TextAlign,
+    align_width: Pixels,
+) -> Vec<GlyphBox> {
     let mut boxes = Vec::new();
     let mut row = 0;
     let mut line_start = 0;

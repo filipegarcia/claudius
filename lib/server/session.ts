@@ -135,7 +135,7 @@ import {
   releaseHolds as releaseQueuedHolds,
   type QueuedMessageRow,
 } from "./queued-messages-db";
-import type { QueuedMessageMeta, TaskEndReason } from "@/lib/shared/events";
+import type { QueuedMessageMeta, SessionOwner, TaskEndReason } from "@/lib/shared/events";
 import { extractUserPromptText, isAnchorableUserPrompt } from "@/lib/shared/user-prompt";
 import { stripPastedContentTags } from "@/lib/shared/large-paste";
 import {
@@ -4616,6 +4616,9 @@ export class Session {
     opts?: { uuid?: string; slash?: boolean; priority?: "now"; inlinePastes?: string[] },
   ): void {
     if (this.done) return;
+    // U23a — another process took the session over: its CLI owns the
+    // transcript now, so nothing more goes to ours (it's being closed).
+    if (this.claimLostTo()) return;
     type ContentBlock =
       | { type: "text"; text: string }
       | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
@@ -4665,8 +4668,15 @@ export class Session {
     // signal for the session.
     notificationBus.markUserInput(this.id);
     this.sawUserInput = true;
-    this.turnInFlight = true;
-    this.broadcastTurnStatusIfChanged();
+    // A slash command marks the turn running only after its `slash_invoked`
+    // breadcrumb has gone out (below): the client arms the failed-`/compact`
+    // notice when that breadcrumb finds no turn in flight, and `turn_status`
+    // is buffered and replayed, so running-first meant the notice was never
+    // armed, live or on reload (U01t).
+    if (!opts?.slash) {
+      this.turnInFlight = true;
+      this.broadcastTurnStatusIfChanged();
+    }
 
     // Cancel any in-flight recap — a "where were we?" banner against a
     // conversation that's about to advance would mislead. The aborted-result
@@ -4706,6 +4716,8 @@ export class Session {
           uuid,
         } as unknown as SDKMessage,
       });
+      this.turnInFlight = true;
+      this.broadcastTurnStatusIfChanged();
       this.inputQueue.push({
         type: "user",
         message,
@@ -8576,6 +8588,41 @@ export class Session {
   public claimHolder(tabId: string): void {
     this.holderId = tabId;
     this.announceHolder();
+  }
+
+  /**
+   * U23a — the session manager's lock re-check (`SessionManager.checkClaim`),
+   * installed when the session is registered.
+   */
+  private claimCheck: (() => SessionOwner | null) | null = null;
+  /** U23a — the process that took this session over, once it has. */
+  private lostClaimTo: SessionOwner | null = null;
+
+  setClaimCheck(check: () => SessionOwner | null): void {
+    this.claimCheck = check;
+  }
+
+  /** U23a — the owner that took this session over, if one has (no re-read). */
+  lostClaim(): SessionOwner | null {
+    return this.lostClaimTo;
+  }
+
+  /**
+   * U23a — re-read the session lock: null while this process still owns the
+   * session; otherwise the new owner, and the session is being closed.
+   */
+  claimLostTo(): SessionOwner | null {
+    return this.lostClaimTo ?? this.claimCheck?.() ?? null;
+  }
+
+  /**
+   * U23a — tell every tab another process took this session over, once. The
+   * session manager closes the session right after.
+   */
+  announceClaimLost(owner: SessionOwner): void {
+    if (this.lostClaimTo) return;
+    this.lostClaimTo = owner;
+    this.broadcast({ type: "claim_lost", owner });
   }
 
   private async sendQueueSnapshot(fn: Subscriber): Promise<void> {

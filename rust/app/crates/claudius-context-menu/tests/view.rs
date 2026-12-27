@@ -265,6 +265,42 @@ fn open_link_uses_the_opener_a_left_click_uses() {
     assert_eq!(ui.shown(), None, "no menu on a left click");
 }
 
+/// U18e: with the app's router installed (its link-target routing), a
+/// click goes there, not to the OS; "Open Link in Browser" still goes to
+/// the OS, as `context-menu.ts`'s `openExternal`. Without one a click is
+/// the menu's opener again.
+#[test]
+fn a_click_goes_through_the_apps_router_and_the_menu_item_to_the_os() {
+    let routed: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+    let mut ui = open();
+    let log = routed.clone();
+    ui.cx.update(|_, cx| {
+        claudius_context_menu::set_click_opener(
+            Some(std::rc::Rc::new(move |url: &str, _: &mut gpui::App| {
+                log.borrow_mut().push(url.to_owned())
+            })),
+            cx,
+        )
+    });
+    let at = ui.on_text("link");
+    ui.cx.simulate_click(at, Modifiers::none());
+    ui.settle();
+    assert_eq!(*routed.borrow(), [HREF]);
+    assert_eq!(ui.opened(), None);
+    ui.right_click(at);
+    ui.pick("Open Link in Browser");
+    assert_eq!(ui.opened().as_deref(), Some(HREF));
+    assert_eq!(routed.borrow().len(), 1);
+    // The router gone: a click opens through the OS again.
+    let mut ui = open();
+    ui.cx
+        .update(|_, cx| claudius_context_menu::set_click_opener(None, cx));
+    let at = ui.on_text("link");
+    ui.cx.simulate_click(at, Modifiers::none());
+    ui.settle();
+    assert_eq!(ui.opened().as_deref(), Some(HREF));
+}
+
 #[test]
 fn a_link_in_a_scheme_the_os_would_launch_is_never_opened() {
     // U18c4: the left click refuses it...

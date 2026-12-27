@@ -1019,7 +1019,14 @@ impl Element for TextView {
         // line spans when `max_lines` is set, and table cells look for the
         // selection anchor.
         GlobalState::global(cx).push_text_view_state(state.clone());
+        // Claudius U22a / U22f3: inside `collect_text_geometry`, the blocks'
+        // bounds and laid-out text.
+        let a11y_view = super::a11y_geometry::ViewScope::begin(
+            &state.read(cx).parsed_content.document.blocks,
+            window,
+        );
         request_layout.element.prepaint(window, cx);
+        drop(a11y_view);
         GlobalState::global(cx).pop_text_view_state();
 
         let mut clip_bottom = None;

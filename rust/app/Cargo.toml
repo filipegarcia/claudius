@@ -9,6 +9,7 @@ members = [
     "crates/claudius-agents-page",
     "crates/claudius-app",
     "crates/claudius-assets",
+    "crates/claudius-audio-mac",
     "crates/claudius-bundle",
     "crates/claudius-chat",
     "crates/claudius-community",
@@ -42,6 +43,7 @@ members = [
     "crates/claudius-status",
     "crates/claudius-ui-driver",
     "crates/claudius-usage",
+    "crates/claudius-webview",
     "crates/claudius-workspaces-ui",
     "crates/claudius-workspace-page",
 ]
@@ -73,6 +75,9 @@ claudius-cost = { path = "crates/claudius-cost" }
 claudius-a11y = { path = "crates/claudius-a11y" }
 # The pages' in-window alert() / confirm() / prompt() (U35).
 claudius-dialog = { path = "crates/claudius-dialog" }
+# The native WebView (U06c, U18e): the sandboxed HTML preview pane and the
+# in-app browser window. The only crate that links wry.
+claudius-webview = { path = "crates/claudius-webview" }
 # macOS file-permission priming (U18f): the scan, the marker, the first-run
 # modal and its gate.
 claudius-file-permissions = { path = "crates/claudius-file-permissions" }
@@ -131,6 +136,9 @@ claudius-notifications = { path = "crates/claudius-notifications" }
 # OS notifications and the dock badge (U15b): the delivery gate, the click
 # routing and the badge count over the Desktop trait, and the macOS layer.
 claudius-os-notifications = { path = "crates/claudius-os-notifications" }
+# The macOS microphone for dictation (U07c3a): AVAudioEngine with voice
+# processing behind the composer's AudioSource.
+claudius-audio-mac = { path = "crates/claudius-audio-mac" }
 # The engine in-process (U04b): the server's state and router, and the
 # transport that joins it to the chat's state machine.
 claudius-agent = { path = "../crates/claudius-agent" }

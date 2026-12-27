@@ -27,8 +27,9 @@
 //!   window list (the `window` role).
 //! - Reload, Force Reload and Toggle Developer Tools are dropped: there is
 //!   no page to reload and no web inspector.
-//! - Actual Size, Zoom In and Zoom Out stay, disabled: the native app has
-//!   no zoom yet.
+//! - Actual Size, Zoom In and Zoom Out zoom every window as Electron's
+//!   roles do (U18a1, [`crate::zoom`]): the level ±0.5 or 0, drawn at
+//!   `1.2 ^ level`, handled app-wide so they reach every window.
 //! - Quit is menu.ts's double press (`handleQuitChord`): the first shows
 //!   the "Press again to quit" HUD for [`QUIT_WARNING_MS`], a second press
 //!   inside it quits.
@@ -580,16 +581,9 @@ pub fn model(mac: bool, overrides: &Overrides) -> Vec<Menu> {
         entries: edit,
     });
     // Reload, Force Reload and Toggle Developer Tools (and the separator
-    // after them) are Electron's: dropped. The zoom items have no native
-    // zoom to drive yet.
-    let zoom = |label: &str, key, command| {
-        Entry::Item(Item {
-            label: label.to_owned(),
-            accel: cc(false, false, key),
-            enabled: false,
-            command,
-        })
-    };
+    // after them) are Electron's: dropped. The zoom items are the roles
+    // with menu.ts's accelerators (U18a1).
+    let zoom = |label: &str, key, command| fixed(label, cc(false, false, key), command);
     menus.push(Menu {
         label: "View",
         entries: vec![
@@ -778,6 +772,11 @@ pub fn bind(cx: &mut App) {
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.on_action(|_: &BringAllToFront, cx| cx.activate(true));
+    // View's zoom items zoom every window (U18a1), from whichever window
+    // has the focus, as Electron's per-host zoom does.
+    cx.on_action(|_: &ResetZoom, cx| crate::zoom::step(crate::zoom::Step::Reset, cx));
+    cx.on_action(|_: &ZoomIn, cx| crate::zoom::step(crate::zoom::Step::In, cx));
+    cx.on_action(|_: &ZoomOut, cx| crate::zoom::step(crate::zoom::Step::Out, cx));
     cx.on_action(|_: &OpenGitHub, cx| {
         crate::link_target::open(GITHUB_URL, cx);
     });

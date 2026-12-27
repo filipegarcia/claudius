@@ -520,7 +520,9 @@ impl Actor {
         // The hook makes this a fork (see `prepare_fork`).
         claudius_agent::prepare_fork();
         #[cfg(unix)]
-        // SAFETY: setsid is async-signal-safe and touches no Rust state.
+        // SAFETY: setsid is async-signal-safe and touches no Rust state;
+        // `close_leaked_fds` uses only fcntl, close and, on macOS,
+        // `proc_pidinfo` (system calls into a stack buffer, no allocation).
         unsafe {
             cmd.pre_exec(|| {
                 libc::setsid();

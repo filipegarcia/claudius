@@ -136,7 +136,7 @@ pub fn process_start_ms(pid: i32) -> Option<f64> {
         )
     };
     (n == size)
-        .then(|| info.pbi_start_tvsec as f64 * 1000.0 + info.pbi_start_tvusec as f64 / 1000.0)
+        .then_some(info.pbi_start_tvsec as f64 * 1000.0 + info.pbi_start_tvusec as f64 / 1000.0)
 }
 
 /// When `pid` started, in ms since the epoch: `/proc/<pid>/stat`'s

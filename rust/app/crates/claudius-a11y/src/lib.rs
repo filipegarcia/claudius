@@ -25,9 +25,8 @@
 //!   (`ChatSurface.tsx` ~1918-1934): a visually hidden Status node, polite
 //!   or assertive, whose value is the message; cleared first so the same
 //!   message is read again, set 100 ms later, cleared 5 s after that.
-//! - [`probe`]: what a headless test can see of an element's AccessKit node.
-//!   GPUI's test window never turns accessibility on, so there is no tree to
-//!   dump (`Window::debug_a11y_tree_json` is `None`); the probe builds the
+//! - [`probe`]: what a headless test can see of an element's AccessKit node
+//!   without an assistive technology connected: the probe builds the
 //!   node an element would contribute through the public `a11y_role()` +
 //!   `write_a11y_info()` (as gpui-base's `test_support.rs` does), either
 //!   from an element in hand ([`probe::node_of`]) or as drawn in a window
@@ -36,6 +35,9 @@
 //!   With the crate's `test-support` feature it also reads the text fields
 //!   and sliders gpui-component draws ([`probe::fields`], U22h5;
 //!   [`probe::sliders`], U22k4b).
+//! - [`tree`]: [`Tree`], the window's whole accessibility tree once a test
+//!   connects an assistive technology (U22n, the vendored gpui-pre's
+//!   `simulate_a11y_activation`), and its text for whole-window goldens.
 //! - [`scroll`]: a control Tab focuses is scrolled into view, inside a
 //!   scroll area marked with [`FocusScroll::scroll_focus_into_view`]
 //!   (U22k2).
@@ -74,6 +76,7 @@ pub mod scroller;
 pub mod tab;
 pub mod tab_order;
 pub mod table;
+pub mod tree;
 
 pub use announce::{Announcer, Politeness};
 pub use block::{A11yNode, BlockA11y, Kind, Plan, block_a11y};
@@ -84,3 +87,4 @@ pub use pane::{Pane, PaneExt, PaneRect};
 pub use press::{Place, Pressable, Ring};
 pub use scroll::{FocusField, FocusScroll, FocusScrolled, area_handle, field};
 pub use tab::tab_leaves;
+pub use tree::Tree;

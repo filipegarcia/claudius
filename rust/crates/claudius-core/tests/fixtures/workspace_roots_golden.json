@@ -1128,6 +1128,701 @@
    "launched": []
   },
   {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": "{\"permissions\":{\"additionalDirectories\":[\"$ROOT/d2\"]}}"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d2\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": "{\"permissions\":{\"additionalDirectories\":[\"../d3\",\"\",\" \",7,null,\"$ROOT/d1\",\".\",\"$ROOT/p3/\",\"../d2/\",\"$ROOT/d2\",\"../d3\"]}}"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d3\",\"source\":\"local-settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/d2\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "rm",
+   "path": "$ROOT/p3/.claude/settings.json"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d3\",\"source\":\"local-settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d1\",\"source\":\"local-settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/d2\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.json",
+   "text": "{"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d3\",\"source\":\"local-settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d1\",\"source\":\"local-settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/d2\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "rm",
+   "path": "$ROOT/p3/.claude/settings.json"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d3\",\"source\":\"local-settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d1\",\"source\":\"local-settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/d2\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "mkdir",
+   "path": "$ROOT/p3/.claude/settings.json"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d3\",\"source\":\"local-settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d1\",\"source\":\"local-settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/d2\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "rm",
+   "path": "$ROOT/p3/.claude/settings.json"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d3\",\"source\":\"local-settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d1\",\"source\":\"local-settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/d2\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.json",
+   "text": "{\"permissions\":{\"additionalDirectories\":[\"$ROOT/d1\"]}}"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d3\",\"source\":\"local-settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/d2\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": "null"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": "5"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": "[]"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": "{"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": ""
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": " \n"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "hex": "efbbbf7b227065726d697373696f6e73223a7b226164646974696f6e616c4469726563746f72696573223a5b222f626f6d2d6c6f63616c225d7d7d"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"/bom-local\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": "{\"permissions\":null}"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": "{\"permissions\":{\"additionalDirectories\":\"x\"}}"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": "{\"permissions\":{\"additionalDirectories\":{\"0\":\"/a\",\"length\":1}}}"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": "{\"permissions\":{\"additionalDirectories\":[\"$ROOT/d2\"]},\"permissions\":{\"additionalDirectories\":[\"$ROOT/d3\"]}}"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d3\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": "{\"permissions\":{\"additionalDirectories\":[\"/\\ud800\",\"/a\\u0000\"]}}"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"/\\ud800\",\"source\":\"local-settings\"},{\"id\":\"extra:2\",\"absPath\":\"/a\\u0000\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "rm",
+   "path": "$ROOT/p3/.claude/settings.local.json"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "mkdir",
+   "path": "$ROOT/p3/.claude/settings.local.json"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "rm",
+   "path": "$ROOT/p3/.claude/settings.local.json"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "symlink",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "target": "$ROOT/p3/.claude/settings.json"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "rm",
+   "path": "$ROOT/p3/.claude/settings.local.json"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "symlink",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "target": "$ROOT/nowhere-local.json"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "rm",
+   "path": "$ROOT/p3/.claude/settings.local.json"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "text": "{\"permissions\":{\"additionalDirectories\":[\"$ROOT/d2\"]}}"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d2\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "chmod",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "mode": 0
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "chmod",
+   "path": "$ROOT/p3/.claude/settings.local.json",
+   "mode": 420
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d2\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/workspaces/wks_r00000000018/reveal",
+   "body": "{\"root\":\"extra:1\"}",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"ok\":true}"
+   },
+   "launched": [
+    {
+     "name": "open",
+     "cwd": "$ROOT/project",
+     "io": "ccc",
+     "leader": "1",
+     "mark": "mark-d02",
+     "args": [
+      "$ROOT/d2"
+     ]
+    }
+   ],
+   "os": true
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/workspaces/wks_r00000000018/reveal",
+   "body": "{\"root\":\"extra:1\",\"relPath\":\"../p3\"}",
+   "got": {
+    "status": 400,
+    "type": "application/json",
+    "body": "{\"error\":\"path escapes workspace root\"}"
+   },
+   "launched": []
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/workspaces/wks_r00000000018/reveal",
+   "body": "{\"root\":\"extra:2\"}",
+   "got": {
+    "status": 404,
+    "type": "application/json",
+    "body": "{\"error\":\"unknown root\"}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "rm",
+   "path": "$ROOT/p3/.claude/settings.local.json"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000018/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/workspaces/wks_r00000000018/reveal",
+   "body": "{\"root\":\"extra:1\"}",
+   "got": {
+    "status": 404,
+    "type": "application/json",
+    "body": "{\"error\":\"unknown root\"}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "write",
+   "path": "$ROOT/p1/.claude/settings.local.json",
+   "text": "{\"permissions\":{\"additionalDirectories\":[\"$ROOT/d1\",\"$ROOT/d5\",\"rel\",\"sub\",\"$ROOT/d3/\",\"../p2\",\"$ROOT/p1\",\"sub/\"]}}"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000001/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"workspace\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"workspace\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/d2\",\"source\":\"workspace\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/d3\",\"source\":\"workspace\"},{\"id\":\"extra:4\",\"absPath\":\"$ROOT/\u00e9t\u00e9 \ud83d\ude00\",\"source\":\"workspace\"},{\"id\":\"extra:5\",\"absPath\":\"$ROOT/project/ $ROOT/d1 \",\"source\":\"workspace\"},{\"id\":\"extra:6\",\"absPath\":\"$ROOT/project/\u00a0$ROOT/d4\",\"source\":\"workspace\"},{\"id\":\"extra:7\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:8\",\"absPath\":\"$ROOT/p1/rel\",\"source\":\"settings\"},{\"id\":\"extra:9\",\"absPath\":\"$ROOT/p1/rel2\",\"source\":\"settings\"},{\"id\":\"extra:10\",\"absPath\":\"$ROOT/p1/sub\",\"source\":\"local-settings\"},{\"id\":\"extra:11\",\"absPath\":\"$ROOT/p2\",\"source\":\"local-settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/workspaces/wks_r00000000001/reveal",
+   "body": "{\"root\":\"extra:10\",\"relPath\":\"b.txt\"}",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"ok\":true}"
+   },
+   "launched": [
+    {
+     "name": "open",
+     "cwd": "$ROOT/project",
+     "io": "ccc",
+     "leader": "1",
+     "mark": "mark-d02",
+     "args": [
+      "-R",
+      "$ROOT/p1/sub/b.txt"
+     ]
+    }
+   ],
+   "os": true
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/workspaces/wks_r00000000001/reveal",
+   "body": "{\"root\":\"extra:11\"}",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"ok\":true}"
+   },
+   "launched": [
+    {
+     "name": "open",
+     "cwd": "$ROOT/project",
+     "io": "ccc",
+     "leader": "1",
+     "mark": "mark-d02",
+     "args": [
+      "$ROOT/p2"
+     ]
+    }
+   ],
+   "os": true
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/workspaces/wks_r00000000001/reveal",
+   "body": "{\"root\":\"extra:10\",\"relPath\":\"../a.txt\"}",
+   "got": {
+    "status": 400,
+    "type": "application/json",
+    "body": "{\"error\":\"path escapes workspace root\"}"
+   },
+   "launched": []
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/workspaces/wks_r00000000001/reveal",
+   "body": "{\"root\":\"extra:12\"}",
+   "got": {
+    "status": 404,
+    "type": "application/json",
+    "body": "{\"error\":\"unknown root\"}"
+   },
+   "launched": []
+  },
+  {
+   "op": "fs",
+   "act": "rm",
+   "path": "$ROOT/p1/.claude/settings.local.json"
+  },
+  {
+   "op": "req",
+   "method": "GET",
+   "path": "/api/workspaces/wks_r00000000001/roots",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"workspace\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"workspace\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/d2\",\"source\":\"workspace\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/d3\",\"source\":\"workspace\"},{\"id\":\"extra:4\",\"absPath\":\"$ROOT/\u00e9t\u00e9 \ud83d\ude00\",\"source\":\"workspace\"},{\"id\":\"extra:5\",\"absPath\":\"$ROOT/project/ $ROOT/d1 \",\"source\":\"workspace\"},{\"id\":\"extra:6\",\"absPath\":\"$ROOT/project/\u00a0$ROOT/d4\",\"source\":\"workspace\"},{\"id\":\"extra:7\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:8\",\"absPath\":\"$ROOT/p1/rel\",\"source\":\"settings\"},{\"id\":\"extra:9\",\"absPath\":\"$ROOT/p1/rel2\",\"source\":\"settings\"}]}"
+   },
+   "launched": []
+  },
+  {
+   "op": "req",
+   "method": "POST",
+   "path": "/api/workspaces/wks_r00000000001/reveal",
+   "body": "{\"root\":\"extra:10\"}",
+   "got": {
+    "status": 404,
+    "type": "application/json",
+    "body": "{\"error\":\"unknown root\"}"
+   },
+   "launched": []
+  },
+  {
    "op": "req",
    "method": "POST",
    "path": "/api/workspaces/wks_r00000000001/reveal",

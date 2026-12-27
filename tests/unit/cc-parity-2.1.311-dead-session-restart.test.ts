@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   DEAD_RESTART_COOLDOWN_MS,
   MAX_DEAD_RESTARTS,
@@ -7,6 +7,7 @@ import {
 } from "@/lib/server/session-manager";
 import { Session } from "@/lib/server/session";
 import type { ServerEvent } from "@/lib/shared/events";
+import { makeTempHome, type TmpHome } from "./helpers/tmp-home";
 
 /**
  * CC 2.1.311 parity — "Fixed a background session that crashed between turns
@@ -41,6 +42,11 @@ function stubSession(id: string, dead: boolean, cameUpLive = true): { stub: Stub
       stub.closeStreamsCalls += 1;
     },
     onSubscriberCountChange: () => () => {},
+    // U23a — the owner-lock hooks the manager installs and reads.
+    setClaimCheck: () => {},
+    lostClaim: () => null,
+    claimLostTo: () => null,
+    announceClaimLost: () => {},
   } as unknown as Session;
   return { stub, session };
 }
@@ -59,6 +65,16 @@ function stubCreate(manager: SessionManager, opts: { fail?: boolean; delayMs?: n
     return session;
   });
 }
+
+// U23a — the manager releases, and its claim check re-takes, session owner
+// locks under HOME: keep them out of the real one.
+let home: TmpHome;
+beforeEach(() => {
+  home = makeTempHome();
+});
+afterEach(() => {
+  home.restore();
+});
 
 describe("SessionManager.restartIfDead", () => {
   test("a live session is returned unchanged", async () => {

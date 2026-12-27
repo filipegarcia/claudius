@@ -86,7 +86,7 @@ impl ChatState {
 
     /// `sessionIdRef.current`, when truthy (`if (!id) return`).
     fn bound_session(&self) -> Option<String> {
-        self.session_id.clone().filter(|id| !id.is_empty())
+        self.bound_id()
     }
 
     // ---------------------------------------------------------- events
@@ -235,8 +235,19 @@ impl ChatState {
     pub fn set_permission_mode(&mut self, mode: &str, env: &mut dyn ClientEnv) -> Vec<Effect> {
         let mut cx = Cx::new(env);
         let Some(id) = self.bound_session() else {
+            // U23b: a mode change is an act: wake a resting tab first.
+            if self.resting_id.is_some() {
+                let then = crate::lifecycle::WakeThen::PermissionMode(mode.to_owned());
+                self.wake(then, &mut cx);
+            }
             return cx.out;
         };
+        self.set_permission_mode_to(id, mode, &mut cx);
+        cx.out
+    }
+
+    /// `setPermissionMode`'s body once it has its session `id`.
+    pub(crate) fn set_permission_mode_to(&mut self, id: String, mode: &str, cx: &mut Cx<'_>) {
         self.permission_mode_req += 1;
         let req = self.permission_mode_req;
         let mode_v = Value::String(mode.to_owned());
@@ -244,7 +255,7 @@ impl ChatState {
         self.mode_change_refused_notice = Value::Null;
         let body = body(None, "mode", &mode_v);
         self.fetch(
-            &mut cx,
+            cx,
             "POST",
             format!("/api/sessions/{id}/mode"),
             vec![("Content-Type", "application/json")],
@@ -255,7 +266,6 @@ impl ChatState {
                 mode: mode.to_owned(),
             },
         );
-        cx.out
     }
 
     /// `setPermissionMode`'s POST settled (use-session.ts:6706-6727): a
@@ -284,7 +294,7 @@ impl ChatState {
         let current = prop(body, "mode");
         if !truthy(current)
             || req != self.permission_mode_req
-            || self.session_id.as_deref() != Some(id.as_str())
+            || self.session_ref().as_deref() != Some(id.as_str())
         {
             return;
         }

@@ -39,6 +39,9 @@ claudius-core.workspace = true
 claudius-context-menu.workspace = true
 # The Restore files modal dialog (U27b).
 claudius-dialog.workspace = true
+# The HTML previews' web view panes (U06c, U21p11f3): the only way the
+# transcript reaches wry.
+claudius-webview.workspace = true
 claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 futures = "0.3"

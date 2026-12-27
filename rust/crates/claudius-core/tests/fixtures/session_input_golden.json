@@ -8397,11 +8397,6 @@
       ],
       "events": [
        {
-        "type": "turn_status",
-        "status": "running",
-        "backgroundTasks": 0
-       },
-       {
         "type": "sdk",
         "message": {
          "type": "system",
@@ -8412,6 +8407,11 @@
          "uuid": "u-slash-1"
         },
         "at": "$NOW"
+       },
+       {
+        "type": "turn_status",
+        "status": "running",
+        "backgroundTasks": 0
        },
        {
         "type": "turn_status",
@@ -8434,11 +8434,6 @@
       ],
       "events": [
        {
-        "type": "turn_status",
-        "status": "running",
-        "backgroundTasks": 0
-       },
-       {
         "type": "sdk",
         "message": {
          "type": "system",
@@ -8449,6 +8444,11 @@
          "uuid": "u-slash-2"
         },
         "at": "$NOW"
+       },
+       {
+        "type": "turn_status",
+        "status": "running",
+        "backgroundTasks": 0
        },
        {
         "type": "turn_status",
@@ -8471,11 +8471,6 @@
       ],
       "events": [
        {
-        "type": "turn_status",
-        "status": "running",
-        "backgroundTasks": 0
-       },
-       {
         "type": "sdk",
         "message": {
          "type": "system",
@@ -8486,6 +8481,11 @@
          "uuid": "u-slash-3"
         },
         "at": "$NOW"
+       },
+       {
+        "type": "turn_status",
+        "status": "running",
+        "backgroundTasks": 0
        },
        {
         "type": "turn_status",
@@ -8508,11 +8508,6 @@
       ],
       "events": [
        {
-        "type": "turn_status",
-        "status": "running",
-        "backgroundTasks": 0
-       },
-       {
         "type": "sdk",
         "message": {
          "type": "system",
@@ -8523,6 +8518,11 @@
          "uuid": "u-slash-4"
         },
         "at": "$NOW"
+       },
+       {
+        "type": "turn_status",
+        "status": "running",
+        "backgroundTasks": 0
        },
        {
         "type": "turn_status",
@@ -8545,11 +8545,6 @@
       ],
       "events": [
        {
-        "type": "turn_status",
-        "status": "running",
-        "backgroundTasks": 0
-       },
-       {
         "type": "sdk",
         "message": {
          "type": "system",
@@ -8560,6 +8555,11 @@
          "uuid": "u-slash-5"
         },
         "at": "$NOW"
+       },
+       {
+        "type": "turn_status",
+        "status": "running",
+        "backgroundTasks": 0
        },
        {
         "type": "turn_status",
@@ -8750,11 +8750,6 @@
         "sdkQueuedTurns": 0
        },
        {
-        "type": "turn_status",
-        "status": "running",
-        "backgroundTasks": 0
-       },
-       {
         "type": "sdk",
         "message": {
          "type": "system",
@@ -8765,6 +8760,11 @@
          "uuid": "u-slash-q"
         },
         "at": "$NOW"
+       },
+       {
+        "type": "turn_status",
+        "status": "running",
+        "backgroundTasks": 0
        },
        {
         "type": "queue:updated",
@@ -8851,11 +8851,6 @@
          "at": "$NOW"
         },
         {
-         "type": "turn_status",
-         "status": "running",
-         "backgroundTasks": 0
-        },
-        {
          "type": "sdk",
          "message": {
           "type": "system",
@@ -8866,6 +8861,11 @@
           "uuid": "u-slash-1"
          },
          "at": "$NOW"
+        },
+        {
+         "type": "turn_status",
+         "status": "running",
+         "backgroundTasks": 0
         },
         {
          "type": "sdk",
@@ -8919,11 +8919,6 @@
          "backgroundTasks": 0
         },
         {
-         "type": "turn_status",
-         "status": "running",
-         "backgroundTasks": 0
-        },
-        {
          "type": "sdk",
          "message": {
           "type": "system",
@@ -8934,6 +8929,11 @@
           "uuid": "u-slash-2"
          },
          "at": "$NOW"
+        },
+        {
+         "type": "turn_status",
+         "status": "running",
+         "backgroundTasks": 0
         },
         {
          "type": "sdk",
@@ -8987,11 +8987,6 @@
          "backgroundTasks": 0
         },
         {
-         "type": "turn_status",
-         "status": "running",
-         "backgroundTasks": 0
-        },
-        {
          "type": "sdk",
          "message": {
           "type": "system",
@@ -9002,6 +8997,11 @@
           "uuid": "u-slash-3"
          },
          "at": "$NOW"
+        },
+        {
+         "type": "turn_status",
+         "status": "running",
+         "backgroundTasks": 0
         },
         {
          "type": "sdk",
@@ -9055,11 +9055,6 @@
          "backgroundTasks": 0
         },
         {
-         "type": "turn_status",
-         "status": "running",
-         "backgroundTasks": 0
-        },
-        {
          "type": "sdk",
          "message": {
           "type": "system",
@@ -9070,6 +9065,11 @@
           "uuid": "u-slash-4"
          },
          "at": "$NOW"
+        },
+        {
+         "type": "turn_status",
+         "status": "running",
+         "backgroundTasks": 0
         },
         {
          "type": "sdk",
@@ -9123,11 +9123,6 @@
          "backgroundTasks": 0
         },
         {
-         "type": "turn_status",
-         "status": "running",
-         "backgroundTasks": 0
-        },
-        {
          "type": "sdk",
          "message": {
           "type": "system",
@@ -9138,6 +9133,11 @@
           "uuid": "u-slash-5"
          },
          "at": "$NOW"
+        },
+        {
+         "type": "turn_status",
+         "status": "running",
+         "backgroundTasks": 0
         },
         {
          "type": "sdk",
@@ -9191,11 +9191,6 @@
          "backgroundTasks": 0
         },
         {
-         "type": "turn_status",
-         "status": "running",
-         "backgroundTasks": 0
-        },
-        {
          "type": "sdk",
          "message": {
           "type": "system",
@@ -9206,6 +9201,11 @@
           "uuid": "u-slash-q"
          },
          "at": "$NOW"
+        },
+        {
+         "type": "turn_status",
+         "status": "running",
+         "backgroundTasks": 0
         },
         {
          "type": "sdk",

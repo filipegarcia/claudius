@@ -1386,6 +1386,21 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Claudius U22h3: the element controls the one whose
+    /// [`accessibility_id`][Self::accessibility_id] is `author_id`
+    /// (`aria-controls`), which becomes AccessKit's `controls` relation.
+    ///
+    /// While this element holds the focus, a descendant of the controlled
+    /// element may claim [`aria_active_descendant`][Self::aria_active_descendant]
+    /// as a descendant of the focused element can: a combobox's text field
+    /// keeps the focus for typing while its sibling list reports the
+    /// highlighted option. The controlled element must be drawn after this
+    /// one in the frame (a list after its field, or in a `deferred` layer).
+    fn aria_controls(mut self, author_id: impl Into<SharedString>) -> Self {
+        self.interactivity().aria.controls.push(author_id.into());
+        self
+    }
+
     /// Set the accessible label for this element.
     fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
         self.interactivity().aria.label = Some(label.into());
@@ -2186,6 +2201,8 @@ pub(crate) struct AriaProperties {
     pub(crate) column_index: Option<usize>,
     pub(crate) row_count: Option<usize>,
     pub(crate) column_count: Option<usize>,
+    /// Claudius U22h3: the author ids of the elements this one controls.
+    pub(crate) controls: Vec<SharedString>,
 }
 
 /// The interactivity struct. Powers all of the general-purpose
@@ -2386,6 +2403,15 @@ impl Interactivity {
                 }
             },
         );
+
+        // Claudius U22h3: before the focus, which the gate reads it for.
+        if !self.aria.controls.is_empty() && window.a11y.is_active() {
+            if let Some(global_id) = global_id {
+                window
+                    .a11y
+                    .set_controls(global_id.accesskit_node_id(), self.aria.controls.clone());
+            }
+        }
 
         if let Some(focus_handle) = self.tracked_focus_handle.as_ref() {
             window.set_focus_handle(focus_handle, cx);

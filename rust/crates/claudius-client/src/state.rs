@@ -206,7 +206,7 @@ pub(crate) enum Then {
 }
 
 /// What runs after a `refreshSessions` settles.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum AfterRefresh {
     /// The poll: settle a turn the server says is over.
     Poll,
@@ -262,6 +262,16 @@ pub struct ChatState {
     pub prompt_cache_touched_at: Option<f64>,
     /// `holder_changed`'s `holderId`, as sent (`None` = `undefined`).
     pub holder_tab_id: Field,
+    /// U23b: the restored tab the chat rests on (`restingId` /
+    /// `restingIdRef`): its transcript read off disk, no stream and no CLI,
+    /// until the user acts in it. While it's set, `session_id` names that
+    /// tab (`sessionId`) but [`ChatState::session_ref`] is `None`
+    /// (`sessionIdRef` stays null), so nothing posts to it.
+    pub resting_id: Option<String>,
+    /// U23a: the Claudius process that owns the resting tab's session
+    /// (`ownedElsewhere`, `{ pid, host, takenAt }`), from a create's 409 or
+    /// `claim_lost` (as sent: `None` = `undefined`); `null` when none does.
+    pub owned_elsewhere: Field,
     /// The transcript, each message shared (U04d): a snapshot
     /// (`ChatState::clone`) copies the list of pointers, and an event that
     /// writes a message copies only that one ([`MessageSlot::message_mut`]).
@@ -493,6 +503,8 @@ impl ChatState {
             observed_prompt_cache_ttl: None,
             prompt_cache_touched_at: None,
             holder_tab_id: Some(Value::Null),
+            resting_id: None,
+            owned_elsewhere: Some(Value::Null),
             messages: Vec::new(),
             message_index: Default::default(),
             system_entries: Vec::new(),
@@ -616,13 +628,39 @@ impl ChatState {
     }
 
     /// `readOnly`: another tab holds the write lock (`holderTabId !== null
-    /// && holderTabId !== myTabId`; `undefined` counts as another tab).
+    /// && holderTabId !== myTabId`; `undefined` counts as another tab), or
+    /// another Claudius process owns the session (U23a: `ownedElsewhere !==
+    /// null`).
     pub fn read_only(&self) -> bool {
-        match &self.holder_tab_id {
+        let other_tab = match &self.holder_tab_id {
             Some(Value::Null) => false,
             Some(Value::String(s)) => *s != self.my_tab_id,
             _ => true,
+        };
+        other_tab || self.is_owned_elsewhere()
+    }
+
+    /// U23a: another Claudius process owns the session (`ownedElsewhere !==
+    /// null`): "Take over" resumes it with `takeover: true`, and the page
+    /// never claims it on its own.
+    pub fn is_owned_elsewhere(&self) -> bool {
+        self.owned_elsewhere != Some(Value::Null)
+    }
+
+    /// `resting` (U23b): the chat shows a restored tab's transcript without
+    /// a live session (`restingId !== null && restingId === sessionId`).
+    pub fn resting(&self) -> bool {
+        self.resting_id.is_some() && self.resting_id == self.session_id
+    }
+
+    /// `sessionIdRef.current`: the session, unless the chat only rests on
+    /// it (U23b: resting keeps the ref null while `sessionId` names the
+    /// tab).
+    pub(crate) fn session_ref(&self) -> Option<String> {
+        if self.resting_id.is_some() {
+            return None;
         }
+        self.session_id.clone()
     }
 
     /// `skippedBootSession`: the skipped session's id while the fresh one it
@@ -711,7 +749,7 @@ impl ChatState {
             })
         });
         let blocking: Vec<&Prompt> = self.pending_blocking_permissions().collect();
-        let entries: [(&str, Value); 88] = [
+        let entries: [(&str, Value); 90] = [
             ("sessionId", opt(&self.session_id)),
             ("ready", json!(self.ready)),
             ("pending", json!(self.pending)),
@@ -724,6 +762,8 @@ impl ChatState {
             ),
             ("promptCacheTouchedAt", time(self.prompt_cache_touched_at)),
             ("readOnly", json!(self.read_only())),
+            ("resting", json!(self.resting())),
+            ("ownedElsewhere", field(&self.owned_elsewhere)),
             ("messages", ser(&messages)),
             ("systemEntries", ser(&self.system_entries)),
             ("runningHook", self.running_hook.clone()),
@@ -914,8 +954,26 @@ mod tests {
     fn a_fresh_snapshot_has_every_key_once() {
         let snap = ChatState::new("tab-1").snapshot();
         let keys = snap.as_object().unwrap();
-        assert_eq!(keys.len(), 88);
+        assert_eq!(keys.len(), 90);
         assert_eq!(keys["appliedEffort"], json!({ "$undefined": true }));
         assert_eq!(keys["readOnly"], json!(false));
+        assert_eq!(keys["resting"], json!(false));
+        assert_eq!(keys["ownedElsewhere"], Value::Null);
+    }
+
+    #[test]
+    fn resting_keeps_the_ref_null_and_an_owner_makes_it_read_only() {
+        let mut s = ChatState::new("tab-1");
+        s.session_id = Some("sess-1".into());
+        assert_eq!(s.session_ref().as_deref(), Some("sess-1"));
+        s.resting_id = Some("sess-1".into());
+        assert!(s.resting());
+        assert_eq!(s.session_ref(), None);
+        assert!(!s.read_only());
+        s.owned_elsewhere = Some(json!({ "pid": 1, "host": "h", "takenAt": 2 }));
+        assert!(s.read_only() && s.is_owned_elsewhere());
+        // `undefined` (a `claim_lost` without an owner) isn't `null` either.
+        s.owned_elsewhere = None;
+        assert!(s.read_only());
     }
 }

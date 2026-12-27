@@ -133,6 +133,7 @@ pub mod session_consume;
 pub mod session_file;
 pub mod session_fork;
 pub mod session_history;
+pub mod session_locks;
 pub mod session_loops;
 pub mod session_manager;
 pub mod session_notify;

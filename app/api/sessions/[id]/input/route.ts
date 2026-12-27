@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { recordSendUses } from "@/lib/server/asset-ingest";
 import { deadSessionResponse, sessionManager } from "@/lib/server/session-manager";
+import { SESSION_OWNED_ERROR } from "@/lib/server/session-locks";
 import { recordSuggestedMessage } from "@/lib/server/suggested-messages-db";
 import { recordGoalMessage } from "@/lib/server/goal-messages-db";
 import type { SendInputRequest, SendInputResponse } from "@/lib/shared/events";
@@ -29,6 +30,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     return NextResponse.json({ error }, { status });
   }
   const session = live.session;
+  // U23a — another Claudius process took this session over: the message
+  // would go nowhere (the session is closing), so say who owns it instead.
+  const owner = session.claimLostTo();
+  if (owner) {
+    return NextResponse.json({ error: SESSION_OWNED_ERROR, owner }, { status: 409 });
+  }
 
   // Stable uuid for this message — used by both branches (immediate dispatch
   // and queue enqueue) so provenance bookkeeping below is consistent whether

@@ -59,6 +59,12 @@ pub(crate) struct TestWindowState {
     appearance: WindowAppearance,
     external_drag_files: Vec<(PathBuf, bool)>,
     start_external_drag_result: bool,
+    // Claudius U22n: the accessibility adapter GPUI set up for this window
+    // (`a11y_init`), so a test can connect an assistive technology, and the
+    // tree updates GPUI sent it.
+    a11y_callbacks: Option<Rc<crate::A11yCallbacks>>,
+    a11y_tree_update: Option<accesskit::TreeUpdate>,
+    a11y_tree_update_count: usize,
 }
 
 #[derive(Clone)]
@@ -135,6 +141,9 @@ impl TestWindow {
             appearance: WindowAppearance::Light,
             external_drag_files: Vec::new(),
             start_external_drag_result: false,
+            a11y_callbacks: None,
+            a11y_tree_update: None,
+            a11y_tree_update_count: 0,
         })))
     }
     pub fn simulate_close(&self) {
@@ -311,6 +320,50 @@ impl TestWindow {
 
     pub fn set_start_external_drag_result(&self, result: bool) {
         self.0.lock().start_external_drag_result = result;
+    }
+
+    // Claudius U22n: an assistive technology connecting, acting and leaving,
+    // as a platform adapter reports them. GPUI's test window took no adapter
+    // (`a11y_init` was the trait's no-op), so a headless window never built
+    // an accessibility tree and `Window::debug_a11y_tree_json` stayed `None`.
+
+    /// Simulates an assistive technology connecting to this window: GPUI
+    /// builds an accessibility tree from the next frame on. `false` when the
+    /// window has no adapter (the app was made inaccessible).
+    pub fn simulate_a11y_activation(&self) -> bool {
+        let callbacks = self.0.lock().a11y_callbacks.clone();
+        callbacks.is_some_and(|callbacks| {
+            (callbacks.activation)();
+            true
+        })
+    }
+
+    /// Simulates the assistive technology disconnecting.
+    pub fn simulate_a11y_deactivation(&self) -> bool {
+        let callbacks = self.0.lock().a11y_callbacks.clone();
+        callbacks.is_some_and(|callbacks| {
+            (callbacks.deactivation)();
+            true
+        })
+    }
+
+    /// Simulates the assistive technology requesting an action on a node.
+    pub fn simulate_a11y_action(&self, request: accesskit::ActionRequest) -> bool {
+        let callbacks = self.0.lock().a11y_callbacks.clone();
+        callbacks.is_some_and(|callbacks| {
+            (callbacks.action)(request);
+            true
+        })
+    }
+
+    /// The last accessibility tree update GPUI sent this window's adapter.
+    pub fn last_a11y_tree_update(&self) -> Option<accesskit::TreeUpdate> {
+        self.0.lock().a11y_tree_update.clone()
+    }
+
+    /// How many accessibility tree updates GPUI sent this window's adapter.
+    pub fn a11y_tree_update_count(&self) -> usize {
+        self.0.lock().a11y_tree_update_count
     }
 }
 
@@ -618,5 +671,16 @@ impl PlatformWindow for TestWindow {
 
     fn gpu_specs(&self) -> Option<GpuSpecs> {
         None
+    }
+
+    // Claudius U22n: keep the adapter's callbacks and what GPUI sends it.
+    fn a11y_init(&self, callbacks: crate::A11yCallbacks) {
+        self.0.lock().a11y_callbacks = Some(Rc::new(callbacks));
+    }
+
+    fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
+        let mut state = self.0.lock();
+        state.a11y_tree_update = Some(tree_update);
+        state.a11y_tree_update_count += 1;
     }
 }

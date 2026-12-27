@@ -28,27 +28,34 @@
 //! traces), where the clamp's rule is the reference. On base GPUI (UAX #14
 //! alone) both layouts differed on 2,304 pairs (1,962 breaks Chromium
 //! doesn't have, 342 it has), 9 of the 14 sweeps (24 and 15) and 21 of the
-//! 24 app strings (67 and 12). What the rule can't change: the line layout
-//! breaks only where a glyph starts, so not inside Geist's `->` and `-->`
-//! ligatures, where Chromium does ([`Laid::clustered`], U36c2k1). Then two
+//! 24 app strings (67 and 12). Inside a shaped cluster (Geist's `->` and
+//! `-->` ligatures, [`Laid::clustered`]) the line layout broke nowhere, where
+//! Chromium breaks because it shapes each line apart; it now shapes the two
+//! sides of such a break apart too (U36c2k1b) and breaks there. Then two
 //! plain `StyledText`s: a stack trace line wraps before its "(" and a URL
-//! only after its "-"s, as Chromium.
+//! only after its "-"s, as Chromium. Last, U36c2k1b's broken ligature: its
+//! halves' glyphs and widths, index and x across the break, the layout
+//! cache, and ordinary wraps shaping nothing new.
 //! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use claudius_gpui_theme::ThemeName;
 use claudius_gpui_theme::clamp::{break_opportunities, wrap_line};
 use claudius_gpui_theme::fonts;
 use gpui::{
-    App, AppContext as _, Context, Font, IndentAdjustment, IntoElement, LineFragment,
-    ParentElement as _, Render, ShapedLine, SharedString, Styled as _, StyledText, TestAppContext,
-    TestDispatcher, TextLayout, TextRun, VisualTestContext, Window, WindowOptions, WrappedLine,
-    div, px, size,
+    App, AppContext as _, Bounds, Context, DevicePixels, Font, FontId, FontMetrics, FontRun,
+    GlyphId, Hsla, IndentAdjustment, IntoElement, LineFragment, LineLayout, MissingGlyphSink,
+    ParentElement as _, Pixels, PlatformTextSystem, Point, Render, RenderGlyphParams, ShapedLine,
+    SharedString, Size, Styled as _, StyledText, TestAppContext, TestDispatcher, TextLayout,
+    TextRenderingMode, TextRun, VisualTestContext, Window, WindowOptions, WrappedLine, div, point,
+    px, size,
 };
 use gpui_apple::AppleTextSystem;
 use icu_segmenter::LineSegmenter;
@@ -142,11 +149,11 @@ impl Ui {
 }
 
 fn open(text: &str, width: f32) -> Ui {
-    let app = TestAppContext::build_with_text_system(
-        TestDispatcher::new(0),
-        None,
-        Arc::new(AppleTextSystem::new()),
-    );
+    open_with(text, width, Arc::new(AppleTextSystem::new()))
+}
+
+fn open_with(text: &str, width: f32, text_system: Arc<dyn PlatformTextSystem>) -> Ui {
+    let app = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, text_system);
     app.update(|cx| {
         gpui_kit::init(cx);
         claudius_gpui_theme::init(ThemeName::Light, cx);
@@ -197,8 +204,8 @@ struct Laid {
     /// The offsets it breaks at.
     breaks: Vec<usize>,
     /// The offsets no glyph starts at: inside a cluster CoreText shaped as
-    /// one glyph run (Geist's `->` ligature), where the line layout
-    /// can't break whatever the rule says.
+    /// one glyph (Geist's `->` ligature), where the line layout breaks by
+    /// shaping each side on its own (U36c2k1b).
     clustered: Vec<usize>,
 }
 
@@ -206,7 +213,11 @@ struct Laid {
 /// `StyledText`'s `shape_text`) breaks at: `LEAD + text` laid out at the
 /// width its ink up to the offset takes, the spaces before the offset
 /// hanging (U13f8), plus [`SLACK`]; an opportunity when the first line
-/// ends at the offset.
+/// ends at the offset. Inside a shaped cluster, the ink's width is the
+/// cluster's x plus its part of the cluster shaped alone, as Chromium
+/// measures such a line's end (U36c2k1b; the unwrapped line's
+/// `x_for_index` there is the cluster's end, a width the whole cluster fits
+/// in).
 fn layout_breaks(window: &mut Window, text: &str, at: &[usize]) -> Laid {
     let font = sans();
     let full = SharedString::from(format!("{LEAD}{text}"));
@@ -217,7 +228,7 @@ fn layout_breaks(window: &mut Window, text: &str, at: &[usize]) -> Laid {
         .iter()
         .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.index))
         .collect();
-    let clustered = at
+    let clustered: Vec<usize> = at
         .iter()
         .copied()
         .filter(|b| !starts.contains(&(LEAD.len() + b)))
@@ -226,9 +237,18 @@ fn layout_breaks(window: &mut Window, text: &str, at: &[usize]) -> Laid {
         .iter()
         .copied()
         .filter(|&b| {
+            let inside = clustered.contains(&b);
             let b = LEAD.len() + b;
             let ink = full[..b].trim_end_matches(' ').len();
-            let wrap = line.x_for_index(ink) + px(SLACK);
+            let ink_width = if inside {
+                let start = starts.iter().copied().filter(|s| *s < b).max().unwrap();
+                let part = SharedString::from(full[start..ink].to_owned());
+                let part = ts.shape_line(part.clone(), px(SIZE), &runs(&font, part.len()), None);
+                line.x_for_index(start) + part.width()
+            } else {
+                line.x_for_index(ink)
+            };
+            let wrap = ink_width + px(SLACK);
             let lines = ts
                 .shape_text(
                     full.clone(),
@@ -310,8 +330,10 @@ struct Tally {
     gpui_only: Vec<String>,
     /// Chromium (the clamp) breaks, GPUI doesn't.
     blink_only: Vec<String>,
-    /// Chromium (the clamp) breaks inside a shaped cluster, where GPUI's
-    /// line layout can't ([`Laid::clustered`]): not the rule's doing.
+    /// Chromium's (the clamp's) breaks inside a shaped cluster
+    /// ([`Laid::clustered`]), where GPUI's line layout breaks only by
+    /// shaping the two sides apart (U36c2k1b); in `blink_only` too if it
+    /// doesn't break there.
     in_cluster: Vec<String>,
 }
 
@@ -332,20 +354,19 @@ impl Tally {
             a.iter().copied().filter(|x| !b.contains(x)).collect()
         };
         let g = only(gpui, blink);
-        let (k, c): (Vec<usize>, Vec<usize>) = only(blink, gpui)
-            .into_iter()
-            .partition(|b| clustered.contains(b));
+        let c = only(blink, gpui);
         if !g.is_empty() || !c.is_empty() {
             self.differ += 1;
         }
         self.gpui_only.extend(g.into_iter().map(|b| mark(text, b)));
         self.blink_only.extend(c.into_iter().map(|b| mark(text, b)));
-        self.in_cluster.extend(k.into_iter().map(|b| mark(text, b)));
+        let k = blink.iter().filter(|b| clustered.contains(b));
+        self.in_cluster.extend(k.map(|&b| mark(text, b)));
     }
 
     fn summary(&self, name: &str) -> String {
         format!(
-            "{name}: {} strings, {} offsets, {} strings differ; GPUI-only breaks {}: {:?}; Chromium-only breaks {}: {:?}; Chromium's inside a shaped cluster {}: {:?}",
+            "{name}: {} strings, {} offsets, {} strings differ; GPUI-only breaks {}: {:?}; Chromium-only breaks {}: {:?}; Chromium's inside a shaped cluster (checked too) {}: {:?}",
             self.strings,
             self.checked,
             self.differ,
@@ -468,7 +489,8 @@ fn gpui_breaks_the_golden_pairs_where_chromium_does() {
     assert_eq!((wrap.checked, shape.checked), (6 * 94 * 94, 6 * 94 * 94));
     assert_eq!(uax_differs, 2304);
     // Geist shapes "->" as one glyph: Chromium breaks inside it (each
-    // line is shaped apart), GPUI's line layout can't (U36c2k1).
+    // line is shaped apart), and so does GPUI's line layout, shaping the
+    // two sides apart (U36c2k1b; `agrees` checks these too).
     assert_eq!(
         shape.in_cluster,
         ["-|>", "x-|>x", "1-|>1", "(-|>)", "-|>", "x-|>"]
@@ -501,7 +523,7 @@ fn gpui_breaks_app_text_where_the_clamp_does() {
         (shape, wrap)
     });
     assert_eq!(shape.strings, APP_TEXT.len());
-    // Geist's "-->" ligature (U36c2k1, as "->" in the pairs).
+    // Geist's "-->" ligature, broken inside as "->" in the pairs (U36c2k1b).
     assert_eq!(
         shape.in_cluster,
         ["ched types -|-> crates/cl", "hed types --|> crates/cla"]
@@ -601,20 +623,33 @@ fn a_url_wraps_only_where_blink_breaks() {
 
 /// U36c2k1a: Chromium in Geist Sans (scripts/geist-arrows-golden.mjs),
 /// at fixed widths independent of the unwrapped glyph's caret positions.
-/// These opportunities exist even though CoreText shaped one arrow.
-/// U36c2k1b should replace the observed GPUI offsets with the golden ones.
+/// These opportunities exist even though CoreText shaped one arrow, and
+/// GPUI's line layout breaks at each, as Chromium (U36c2k1b). Each glyph
+/// starts where Chromium puts its first character, from its line's start,
+/// within 1/32 px (the golden's `xs`): the arrow's two sides apart, and
+/// every glyph around them in its place. (The rest of a `-->` that starts
+/// a line is a `->` ligature in both; Chromium spreads the characters
+/// inside a ligature across its advance, GPUI has one glyph.)
 #[test]
 fn geist_arrow_breaks_inside_shaped_clusters() {
     let cases: Vec<Value> =
         serde_json::from_str(include_str!("fixtures/geist_arrows.json")).unwrap();
     let mut ui = window();
     assert_eq!(cases.len(), 8);
+    let mut worst = 0f32;
     for case in &cases {
         let text = case["text"].as_str().unwrap();
         let end = case["end"].as_u64().unwrap() as usize;
         assert_eq!(clamp_s(text, &[end]), [end]);
         let width = case["width"].as_f64().unwrap() as f32;
-        let got = ui.cx.update(|window, _| {
+        let chromium: Vec<f32> = case["xs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_f64().unwrap() as f32)
+            .collect();
+        assert_eq!(chromium.len(), text.len());
+        let (got, xs) = ui.cx.update(|window, _| {
             let full = SharedString::from(format!("{LEAD}{text}"));
             let lines = window
                 .text_system()
@@ -626,10 +661,30 @@ fn geist_arrow_breaks_inside_shaped_clusters() {
                     None,
                 )
                 .unwrap();
-            first_wrap(&lines[0]).map(|b| b - LEAD.len())
+            let layout = &lines[0].unwrapped_layout;
+            let second = layout.x_for_index(LEAD.len() + end);
+            let starts = starts(layout);
+            let xs: Vec<Option<f32>> = (0..text.len())
+                .map(|i| {
+                    let x = layout.x_for_index(LEAD.len() + i);
+                    let x = f32::from(if i < end { x } else { x - second });
+                    starts.contains(&(LEAD.len() + i)).then_some(x)
+                })
+                .collect();
+            (first_wrap(&lines[0]).map(|b| b - LEAD.len()), xs)
         });
-        assert_ne!(got, Some(end), "{case}");
+        assert_eq!(got, Some(end), "{case}");
+        assert!(xs[end - 1].is_some() && xs[end].is_some(), "{case}");
+        for (i, (x, want)) in xs.iter().zip(&chromium).enumerate() {
+            let Some(x) = x else { continue };
+            worst = worst.max((x - want).abs());
+            assert!(
+                (x - want).abs() <= 1. / 32.,
+                "{text:?} at {width}: byte {i} at {x}, Chromium {want}"
+            );
+        }
     }
+    eprintln!("the farthest glyph from Chromium's x: {worst} px");
 }
 
 /// U05v: retained Markdown can skip measurement for many frames. A new
@@ -675,4 +730,352 @@ fn retained_glyphs_survive_idle_frames_without_pinning_dropped_lines() {
     idle(&mut ui.cx);
     assert!(glyphs.upgrade().is_none());
     assert!(!shape(&mut ui.cx, 70.).wrap_boundaries.is_empty());
+}
+
+/// U36c2k1b's case: Geist's `->` between two letters, at the width
+/// Chromium breaks it at (`geist_arrows.json`: `x-|>x` at 110 px).
+const ARROW: &str = "x->x";
+const ARROW_WIDTH: f32 = 110.;
+const LINE_HEIGHT: f32 = 20.;
+
+/// `text` laid out by the line layout (`shape_text`, as a `StyledText`)
+/// at `wrap` with `clamp` lines at most: its only line.
+fn wrap(
+    cx: &mut VisualTestContext,
+    text: &str,
+    wrap: Option<f32>,
+    clamp: Option<usize>,
+) -> WrappedLine {
+    cx.update(|window, _| {
+        let text = SharedString::from(text.to_owned());
+        window
+            .text_system()
+            .shape_text(
+                text.clone(),
+                px(SIZE),
+                &runs(&sans(), text.len()),
+                wrap.map(px),
+                clamp,
+            )
+            .unwrap()
+            .remove(0)
+    })
+}
+
+/// `text` shaped unwrapped (`shape_line`).
+fn line(cx: &mut VisualTestContext, text: &str) -> ShapedLine {
+    cx.update(|window, _| {
+        let text = SharedString::from(text.to_owned());
+        let len = text.len();
+        window
+            .text_system()
+            .shape_line(text, px(SIZE), &runs(&sans(), len), None)
+    })
+}
+
+/// The bytes a glyph of `layout` starts at.
+fn starts(layout: &LineLayout) -> Vec<usize> {
+    layout
+        .runs
+        .iter()
+        .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.index))
+        .collect()
+}
+
+/// Each glyph of `layout`: its id and x.
+fn glyphs(layout: &LineLayout) -> Vec<(u32, f32)> {
+    layout
+        .runs
+        .iter()
+        .flat_map(|run| run.glyphs.iter())
+        .map(|glyph| (glyph.id.0, f32::from(glyph.position.x)))
+        .collect()
+}
+
+fn near(a: Pixels, b: Pixels) -> bool {
+    (f32::from(a) - f32::from(b)).abs() < 1e-3
+}
+
+/// `at` is `want`, to float error.
+#[track_caller]
+fn assert_at(at: Option<Point<Pixels>>, want: Point<Pixels>) {
+    let at = at.expect("a position");
+    assert!(
+        near(at.x, want.x) && near(at.y, want.y),
+        "{at:?} != {want:?}"
+    );
+}
+
+/// The next frame: the layout cache's frames swap.
+fn next_frame(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+}
+
+/// U36c2k1b: where the line breaks inside Geist's `->` (`x-|>x`), the
+/// wrapped line's layout holds the arrow's two sides shaped apart, as
+/// Chromium draws them (each side reshaped from the arrow's edges): the
+/// glyphs before the arrow keep their places, the `-` glyph ends the first
+/// line at the arrow's x plus its own advance, the `>` glyph starts the
+/// second, and the glyph after the arrow moves by the change in width. No
+/// ligature glyph is left.
+#[test]
+fn a_ligature_broken_by_a_wrap_is_drawn_as_its_two_sides() {
+    let mut ui = window();
+    let full = format!("{LEAD}{ARROW}");
+    let (arrow_at, k) = (LEAD.len() + 1, LEAD.len() + 2);
+    let wrapped = wrap(&mut ui.cx, &full, Some(ARROW_WIDTH), None);
+    assert_eq!(first_wrap(&wrapped), Some(k), "x-|>x");
+    let unwrapped = line(&mut ui.cx, &full);
+    let (hyphen, arrow, gt) = (
+        line(&mut ui.cx, "-"),
+        line(&mut ui.cx, "->"),
+        line(&mut ui.cx, ">"),
+    );
+    assert_eq!(glyphs(&arrow).len(), 1, "Geist shapes -> as one glyph");
+    let whole = glyphs(&unwrapped);
+    let n = starts(&unwrapped).iter().filter(|i| **i < arrow_at).count();
+    assert_eq!(
+        whole[n].0,
+        glyphs(&arrow)[0].0,
+        "the unwrapped line keeps it"
+    );
+
+    let layout = &wrapped.unwrapped_layout;
+    let all = glyphs(layout);
+    assert_eq!(all.len(), whole.len() + 1, "{all:?}");
+    assert_eq!(all[..n], whole[..n], "the glyphs before the arrow");
+    let arrow_x = unwrapped.x_for_index(arrow_at);
+    let (first_end, second) = (all[n], all[n + 1]);
+    assert_eq!(first_end.0, glyphs(&hyphen)[0].0);
+    assert!(near(px(first_end.1), arrow_x));
+    // The second line starts with the `>` glyph, where the first ends.
+    let b = wrapped.wrap_boundaries[0];
+    let start = &layout.runs[b.run_ix].glyphs[b.glyph_ix];
+    assert_eq!((start.index, start.id.0), (k, glyphs(&gt)[0].0));
+    assert_eq!(second.0, start.id.0);
+    assert!(near(start.position.x, arrow_x + hyphen.width()), "{all:?}");
+    // The last `x` follows the `>`'s own advance, and the line ends after
+    // the `x`'s.
+    let last_x = layout.x_for_index(k + 1);
+    assert!(near(last_x, arrow_x + hyphen.width() + gt.width()));
+    let x_advance = unwrapped.width() - unwrapped.x_for_index(k + 1);
+    assert!(near(layout.width, last_x + x_advance));
+    assert!(
+        all.iter().all(|(id, _)| *id != glyphs(&arrow)[0].0),
+        "{all:?}"
+    );
+}
+
+/// U36c2k1b: hit-testing and selection see the broken ligature's two
+/// sides where they are drawn: an index's position and the index at a
+/// position agree across the break, in the wrapped line and in a plain
+/// `StyledText`'s `TextLayout` (what selection reads), as at any other
+/// break (the break's own index is the first line's end).
+#[test]
+fn index_and_x_agree_across_a_break_inside_a_ligature() {
+    let full = format!("{LEAD}{ARROW}");
+    let k = LEAD.len() + 2;
+    let lh = px(LINE_HEIGHT);
+    let mut ui = open(&full, ARROW_WIDTH);
+    assert_eq!(ui.wrapped(), "wwwwwwww\u{200b}x-\n>x");
+    let wrapped = wrap(&mut ui.cx, &full, Some(ARROW_WIDTH), None);
+    let arrow_x = line(&mut ui.cx, &full).x_for_index(k - 1);
+    let gt = line(&mut ui.cx, ">").width();
+    let w1 = arrow_x + line(&mut ui.cx, "-").width();
+    assert_at(wrapped.position_for_index(k, lh), point(w1, px(0.)));
+    assert_at(
+        wrapped.position_for_index(k - 1, lh),
+        point(arrow_x, px(0.)),
+    );
+    assert_at(wrapped.position_for_index(k + 1, lh), point(gt, lh));
+    let in_line = |x: Pixels, row: f32| point(x, lh * row);
+    assert_eq!(
+        wrapped.index_for_position(in_line(w1 - px(1.), 0.5), lh),
+        Ok(k - 1)
+    );
+    assert_eq!(
+        wrapped.index_for_position(in_line(w1 + px(1.), 0.5), lh),
+        Err(k)
+    );
+    assert_eq!(wrapped.index_for_position(in_line(gt / 2., 1.5), lh), Ok(k));
+    assert_eq!(
+        wrapped.index_for_position(in_line(gt + px(1.), 1.5), lh),
+        Ok(k + 1)
+    );
+    assert_eq!(
+        wrapped.closest_index_for_position(in_line(gt * 0.25, 1.5), lh),
+        Ok(k)
+    );
+    assert_eq!(
+        wrapped.closest_index_for_position(in_line(gt * 0.75, 1.5), lh),
+        Ok(k + 1)
+    );
+
+    let layout = ui.layout.borrow().clone().unwrap();
+    let origin = layout.bounds().origin;
+    assert_at(layout.position_for_index(k + 1), origin + point(gt, lh));
+    assert_at(layout.position_for_index(k), origin + point(w1, px(0.)));
+    assert_eq!(
+        layout.index_for_position(origin + in_line(gt / 2., 1.5)),
+        Ok(k)
+    );
+    assert_eq!(
+        layout.index_for_position(origin + in_line(w1 - px(1.), 0.5)),
+        Ok(k - 1)
+    );
+}
+
+/// U36c2k1b: the layout cache keeps a wrapped line whose ligature a break
+/// splits apart from the same text unwrapped (`shape_line`, or
+/// `shape_text` with no width, which share one entry) whichever is laid
+/// out first, in one frame and the next; a second wrap at the same width
+/// is the same layout. A line clamp is part of a wrapped line's key: the
+/// clamped line (no wrap) and the free one (split) don't collide.
+#[test]
+fn a_split_ligature_and_its_unwrapped_line_keep_apart_in_the_cache() {
+    let full = format!("{LEAD}{ARROW}");
+    let k = LEAD.len() + 2;
+    let split = |line: &WrappedLine| {
+        first_wrap(line) == Some(k) && starts(&line.unwrapped_layout).contains(&k)
+    };
+    let whole = |layout: &LineLayout| !starts(layout).contains(&k);
+
+    let mut ui = window();
+    for _frame in 0..2 {
+        let wrapped = wrap(&mut ui.cx, &full, Some(ARROW_WIDTH), None);
+        assert!(split(&wrapped));
+        let shaped = line(&mut ui.cx, &full);
+        assert!(whole(&shaped));
+        let unwrapped = wrap(&mut ui.cx, &full, None, None);
+        assert!(unwrapped.wrap_boundaries.is_empty() && whole(&unwrapped.unwrapped_layout));
+        assert!(std::ptr::eq(&*unwrapped.unwrapped_layout, &**shaped));
+        let again = wrap(&mut ui.cx, &full, Some(ARROW_WIDTH), None);
+        assert!(Arc::ptr_eq(&*again, &*wrapped));
+        next_frame(&mut ui.cx);
+    }
+
+    let mut ui = window();
+    assert!(whole(&line(&mut ui.cx, &full)));
+    assert!(whole(&wrap(&mut ui.cx, &full, None, None).unwrapped_layout));
+    assert!(split(&wrap(&mut ui.cx, &full, Some(ARROW_WIDTH), None)));
+
+    let mut ui = window();
+    for _ in 0..2 {
+        let clamped = wrap(&mut ui.cx, &full, Some(ARROW_WIDTH), Some(1));
+        assert!(clamped.wrap_boundaries.is_empty() && whole(&clamped.unwrapped_layout));
+        assert!(split(&wrap(&mut ui.cx, &full, Some(ARROW_WIDTH), None)));
+    }
+}
+
+/// CoreText, counting the lines it shapes.
+struct Counting {
+    text: AppleTextSystem,
+    lines: AtomicUsize,
+}
+
+impl PlatformTextSystem for Counting {
+    fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> gpui::Result<()> {
+        self.text.add_fonts(fonts)
+    }
+    fn set_missing_glyph_sink(&self, sink: Option<Arc<dyn MissingGlyphSink>>) {
+        self.text.set_missing_glyph_sink(sink)
+    }
+    fn all_font_names(&self) -> Vec<String> {
+        self.text.all_font_names()
+    }
+    fn font_id(&self, font: &Font) -> gpui::Result<FontId> {
+        self.text.font_id(font)
+    }
+    fn prewarm_fonts(&self, ids: &[FontId]) {
+        self.text.prewarm_fonts(ids)
+    }
+    fn font_metrics(&self, id: FontId) -> FontMetrics {
+        self.text.font_metrics(id)
+    }
+    fn typographic_bounds(&self, id: FontId, glyph: GlyphId) -> gpui::Result<Bounds<f32>> {
+        self.text.typographic_bounds(id, glyph)
+    }
+    fn advance(&self, id: FontId, glyph: GlyphId) -> gpui::Result<Size<f32>> {
+        self.text.advance(id, glyph)
+    }
+    fn glyph_for_char(&self, id: FontId, ch: char) -> Option<GlyphId> {
+        self.text.glyph_for_char(id, ch)
+    }
+    fn glyph_raster_bounds(
+        &self,
+        params: &RenderGlyphParams,
+    ) -> gpui::Result<Bounds<DevicePixels>> {
+        self.text.glyph_raster_bounds(params)
+    }
+    fn rasterize_glyph(
+        &self,
+        params: &RenderGlyphParams,
+        bounds: Bounds<DevicePixels>,
+    ) -> gpui::Result<(Size<DevicePixels>, Vec<u8>)> {
+        self.text.rasterize_glyph(params, bounds)
+    }
+    fn layout_line(&self, text: &str, size: Pixels, runs: &[FontRun]) -> LineLayout {
+        self.lines.fetch_add(1, Ordering::SeqCst);
+        self.text.layout_line(text, size, runs)
+    }
+    fn recommended_rendering_mode(&self, id: FontId, size: Pixels) -> TextRenderingMode {
+        self.text.recommended_rendering_mode(id, size)
+    }
+    fn glyph_dilation_for_color(&self, color: Hsla) -> u8 {
+        self.text.glyph_dilation_for_color(color)
+    }
+}
+
+/// U36c2k1b: wrapping text with no break inside a shaped cluster takes the
+/// path it took before: a new width shapes nothing (the line's glyphs come
+/// from the cache, the wraps are computed over them) and the wrapped line
+/// shares the unwrapped line's layout. That holds for a line with a `->`
+/// broken elsewhere too. A break inside the `->` shapes its two sides once
+/// each; they are cached lines of their own, so another width that breaks
+/// there shapes nothing.
+#[test]
+fn only_a_break_inside_a_cluster_shapes_anything_new() {
+    let counting = Arc::new(Counting {
+        text: AppleTextSystem::new(),
+        lines: AtomicUsize::new(0),
+    });
+    let mut ui = open_with("", 100., counting.clone());
+    let shaped = |ui: &mut Ui, f: &mut dyn FnMut(&mut VisualTestContext)| {
+        let before = counting.lines.load(Ordering::SeqCst);
+        f(&mut ui.cx);
+        counting.lines.load(Ordering::SeqCst) - before
+    };
+    for text in [
+        "Wrapping ordinary text shapes each of its lines once, at any width.",
+        "See a->b first, then the words after the arrow wrap at a space.",
+    ] {
+        let unwrapped = line(&mut ui.cx, text);
+        for width in [120., 200., 330.] {
+            let n = shaped(&mut ui, &mut |cx| {
+                let wrapped = wrap(cx, text, Some(width), None);
+                assert!(!wrapped.wrap_boundaries.is_empty(), "{text:?} at {width}");
+                assert!(std::ptr::eq(&*wrapped.unwrapped_layout, &**unwrapped));
+            });
+            assert_eq!(n, 0, "{text:?} at {width}");
+        }
+    }
+    let full = format!("{LEAD}{ARROW}");
+    line(&mut ui.cx, &full);
+    let n = shaped(&mut ui, &mut |cx| {
+        assert_eq!(
+            first_wrap(&wrap(cx, &full, Some(ARROW_WIDTH), None)),
+            Some(LEAD.len() + 2)
+        );
+    });
+    assert_eq!(n, 2, "the `-` and the `>`, once each");
+    let n = shaped(&mut ui, &mut |cx| {
+        assert_eq!(
+            first_wrap(&wrap(cx, &full, Some(ARROW_WIDTH + 1.), None)),
+            Some(LEAD.len() + 2)
+        );
+    });
+    assert_eq!(n, 0, "cached");
 }
