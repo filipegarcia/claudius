@@ -278,6 +278,7 @@ fn goal_banner_controls_expose_roles_and_names() {
             summary: serde_json::Value::Null,
             set_at: serde_json::Value::Null,
             achieved_at: serde_json::Value::Null,
+            ended_by: None,
         });
     });
     settle(&mut cx);

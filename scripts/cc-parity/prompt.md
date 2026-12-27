@@ -414,14 +414,14 @@ Rust port answers: it serves the same routes natively and its GUI
 mirrors the React surfaces (see `CLAUDE.md`'s "Rust port" section; the
 parity rules are in `rust/PORT_PLAN.md`). Its golden fixtures are
 recorded from the real TypeScript, and the orchestrator's `rust` gate
-step (`rust/scripts/update-gate.sh --changed-since origin/main`)
+step (`rust/scripts/update-gate.sh --changed-since {{BASE_REF}}`)
 re-records the SDK-stamped ones plus every recorder that reads a file
 this branch changed (the script maps them through the TS imports), then
 runs the root cargo workspace's fmt, clippy and tests. A fixture that
 changed, or a failing Rust test, fails the gate.
 
 1. **Re-record what you touched.**
-   `node rust/scripts/rerecord-goldens.mjs --changed-since origin/main --list`
+   `node rust/scripts/rerecord-goldens.mjs --changed-since {{BASE_REF}} --list`
    (node 22; on macOS put `/opt/homebrew/opt/node@22/bin` first on
    `PATH`) lists the recorders the gate will run, each that your change
    reaches with the file that reaches it. Re-record those:
@@ -429,13 +429,13 @@ changed, or a failing Rust test, fails the gate.
    tagged `changed:`. It runs each twice, fails on a nondeterministic
    recorder and lists the fixtures that changed. Commit them.
 2. **Port the change** until
-   `rust/scripts/update-gate.sh --changed-since origin/main` ends with
+   `rust/scripts/update-gate.sh --changed-since {{BASE_REF}}` ends with
    `update-gate: ok`. A new `app/api/**` route or method also needs
    `rust/scripts/route-coverage.sh` re-run (it rewrites
    `rust/ROUTES.md`). The re-record and `cargo test` take minutes: run
    them in the background.
 3. **When a port is real work beyond this run**, defer it: put that
-   fixture back as it is on main (`git checkout origin/main --
+   fixture back as it is on {{BASE_BRANCH}} (`git checkout {{BASE_REF}} --
    <fixture>`), add a task to `rust/TODO.md` saying what changed, list
    the fixture with the task id in `PENDING_TS_RERECORD` in
    `rust/crates/claudius-agent/tests/sdk_snapshot.rs`, and name the task
@@ -492,7 +492,7 @@ is red, the run ends as a process-issue with **no PR opened**.
    run `make test` once which installs it. **This is the one most
    often skipped — do not skip it.**
 4b. When the repo has `rust/`:
-   `rust/scripts/update-gate.sh --changed-since origin/main` ends with
+   `rust/scripts/update-gate.sh --changed-since {{BASE_REF}}` ends with
    `update-gate: ok` (Step 4b).
 5. `.claudius/cc-parity/run-notes/{{NEW_VERSION}}.md` exists and
    contains all six `## ` headings listed above, each with
@@ -523,7 +523,7 @@ is red, the run ends as a process-issue with **no PR opened**.
   right now — the orchestrator, this prompt, the check/state logic, the
   gate — NOT part of the Claudius app you're working on. A gate failure that points into that harness (a TypeScript
   error in `scripts/cc-parity/orchestrate.ts`, a failing `scripts/`-related
-  unit test) is almost always a pre-existing bug on `main` that has nothing
+  unit test) is almost always a pre-existing bug on `{{BASE_BRANCH}}` that has nothing
   to do with Claude Code parity. Do **not** fix it — note it under
   "## Risks / follow-ups" with the exact error and continue. Editing the
   harness mid-run buries an unrelated fix in a parity PR where it doesn't
@@ -533,7 +533,7 @@ is red, the run ends as a process-issue with **no PR opened**.
 - **Never** `--no-verify` on commits or `--force` on pushes.
 - **Never** stage anything under `.claudius/` except your own run-notes
   file (see the clean-tree check above for the exact command).
-- **Never** rewrite history on `main` or on any branch other than
+- **Never** rewrite history on `{{BASE_BRANCH}}` or on any branch other than
   `{{BRANCH}}`.
 
 ### Work autonomously — there is no human to ask

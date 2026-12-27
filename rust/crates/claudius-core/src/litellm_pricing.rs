@@ -776,10 +776,25 @@ mod tests {
     #[test]
     fn the_bundle_is_the_ts_snapshot() {
         let b = bundled();
-        assert_eq!(b.len(), 219);
+        assert_eq!(b.len(), 221);
         assert!(b.get("_meta").is_none());
         let opus = b.get("claude-opus-4-7").unwrap();
         assert_eq!(opus.input_cost_per_token, Some(5e-6));
+    }
+
+    /// `tests/unit/cc-parity-2.1.354-models.test.ts`: the bundle prices
+    /// Opus 5.6 and Sonnet 5.6 from their own entries (CC 2.1.354).
+    #[test]
+    fn cc_2_1_354_the_bundle_resolves_the_5_6_ids() {
+        let b = bundled();
+        let opus = price_for_model(Some("claude-opus-5-6"), b).unwrap();
+        assert_eq!(opus.input_cost_per_token, Some(0.000004));
+        assert_eq!(opus.output_cost_per_token, Some(0.00002));
+        let bedrock = price_for_model(Some("us.anthropic.claude-opus-5-6-v1:0"), b).unwrap();
+        assert_eq!(bedrock.input_cost_per_token, Some(0.000004));
+        let sonnet = price_for_model(Some("claude-sonnet-5-6"), b).unwrap();
+        assert_eq!(sonnet.input_cost_per_token, Some(0.000002));
+        assert_eq!(sonnet.cache_read_input_token_cost, Some(1e-7));
     }
 
     #[test]

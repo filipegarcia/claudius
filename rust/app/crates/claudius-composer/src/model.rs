@@ -366,6 +366,15 @@ enum CallThen {
     Lift,
     /// A slash command's continuation (U07d).
     Native(Then),
+    /// `startGoal`'s `setGoal` (CC 2.1.354): the send waits on it, with
+    /// the images the box held at submit (it is empty by then) and, for
+    /// `/goal <text>` sent with images, the typed prompt's continuation
+    /// (`handleSend` returns the send's outcome).
+    Goal {
+        then: Then,
+        images: Vec<AttachedImage>,
+        delivered: Option<Box<CallThen>>,
+    },
 }
 
 /// The composer.
@@ -1957,6 +1966,18 @@ impl Composer {
         actions: Vec<Action>,
         delivered: Option<CallThen>,
     ) {
+        self.run_actions_with(out, actions, delivered, None);
+    }
+
+    /// [`Self::run_actions`]; `images`: what a send with the composer's
+    /// images carries (`None`: the box's, as they are now).
+    fn run_actions_with(
+        &mut self,
+        out: &mut Vec<Out>,
+        actions: Vec<Action>,
+        delivered: Option<CallThen>,
+        images: Option<Vec<AttachedImage>>,
+    ) {
         let mut delivered = delivered;
         for a in actions {
             match a {
@@ -1969,11 +1990,20 @@ impl Composer {
                 }),
                 Action::Send {
                     text,
-                    images,
+                    images: with_images,
                     opts,
+                    expect_session,
                     delivered: d,
                 } => {
                     let then = if d { delivered.take() } else { None };
+                    // `send`'s `expectSessionId` (CC 2.1.354): the session
+                    // switched while the goal was being set.
+                    if let Some(expected) = expect_session
+                        && self.session_id.as_deref() != Some(expected.as_str())
+                    {
+                        self.undelivered(out, then, "no session");
+                        continue;
+                    }
                     let token = then.map(|then| {
                         let t = self.id();
                         self.calls.insert(t, then);
@@ -1983,14 +2013,18 @@ impl Composer {
                         token,
                         call: SessionCall::Send {
                             text,
-                            images: if images {
-                                self.images.clone()
-                            } else {
-                                Vec::new()
+                            images: match (with_images, &images) {
+                                (false, _) => Vec::new(),
+                                (true, Some(held)) => held.clone(),
+                                (true, None) => self.images.clone(),
                             },
                             opts: opts.unwrap_or_default(),
                         },
                     });
+                }
+                Action::Undelivered { error } => {
+                    let then = delivered.take();
+                    self.undelivered(out, then, error);
                 }
                 Action::Announce(msg) => self.announce(out, msg),
                 Action::Toast { text, .. } => out.push(Out::Notice(text)),
@@ -1998,7 +2032,23 @@ impl Composer {
                 Action::Call { call, then } => {
                     let token = then.map(|then| {
                         let t = self.id();
-                        self.calls.insert(t, CallThen::Native(then));
+                        let entry = match &then {
+                            dispatch::Then::GoalStart(g) => CallThen::Goal {
+                                images: if g.images {
+                                    images.clone().unwrap_or_else(|| self.images.clone())
+                                } else {
+                                    Vec::new()
+                                },
+                                delivered: if g.delivered {
+                                    delivered.take().map(Box::new)
+                                } else {
+                                    None
+                                },
+                                then,
+                            },
+                            _ => CallThen::Native(then),
+                        };
+                        self.calls.insert(t, entry);
                         t
                     });
                     out.push(Out::Call { token, call });
@@ -2039,6 +2089,14 @@ impl Composer {
                     self.run_actions(out, more, None);
                 }
             }
+        }
+    }
+
+    /// The promise `handleSend` returned settled undelivered with `error`
+    /// and no send: a typed prompt goes back in the box.
+    fn undelivered(&mut self, out: &mut Vec<Out>, then: Option<CallThen>, error: &str) {
+        if let Some(CallThen::Send { session_id, sent }) = then {
+            self.restore_undelivered(out, session_id, sent, error);
         }
     }
 
@@ -2436,6 +2494,14 @@ impl Composer {
             CallThen::Native(then) => {
                 let actions = dispatch::settle(&then, Settled::Call(value.as_ref()));
                 self.run_actions(&mut out, actions, None);
+            }
+            CallThen::Goal {
+                then,
+                images,
+                delivered,
+            } => {
+                let actions = dispatch::settle(&then, Settled::Call(value.as_ref()));
+                self.run_actions_with(&mut out, actions, delivered.map(|b| *b), Some(images));
             }
             CallThen::Lift => {
                 let Some(item) = value.filter(|v| !v.is_null()) else {

@@ -90,9 +90,15 @@ fn clamp(n: f64, lo: f64, hi: f64) -> f64 {
     lo.max(hi.min(n))
 }
 
+/// Toggle Sidebar's key (`lib/client/useSidebarHidden.ts`): `"1"` hides the
+/// left nav rail.
+pub const SIDEBAR_HIDDEN_KEY: &str = "claudius.sidebar.hidden";
+
 /// `app/layout.tsx`'s inline bootstrap, run before hydration: the theme,
 /// the chat-size overrides (`parseFloat`, unlike the hook's `Number()`; a
-/// Full column, exactly `"full"`, is `100%`) and the Electron marker.
+/// Full column, exactly `"full"`, is `100%`), the hidden nav rail
+/// (`data-sidebar-hidden`, the dataset's `sidebarHidden`, for exactly
+/// `"1"`) and the Electron marker.
 pub fn bootstrap(host: &mut dyn Host, user_agent: &str) {
     let theme = match host.get_item(THEME_STORAGE_KEY) {
         Ok(saved) => bootstrap_theme_attr(saved.as_deref()),
@@ -119,6 +125,11 @@ pub fn bootstrap(host: &mut dyn Host, user_agent: &str) {
         }
         Ok(())
     })();
+    if let Ok(Some(v)) = host.get_item(SIDEBAR_HIDDEN_KEY)
+        && v == "1"
+    {
+        host.set_dataset("sidebarHidden", "1");
+    }
     if user_agent.contains("Electron") {
         host.set_dataset("electron", "1");
     }

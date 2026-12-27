@@ -61,6 +61,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -276,6 +277,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -538,6 +540,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -743,7 +746,8 @@
        "achieved": false,
        "summary": null,
        "setAt": 1763300005000,
-       "achievedAt": null
+       "achievedAt": null,
+       "endedBy": null
       }
      }
     },
@@ -793,7 +797,8 @@
        "achieved": true,
        "summary": "Done",
        "setAt": 1763300005000,
-       "achievedAt": 1763300011000
+       "achievedAt": 1763300011000,
+       "endedBy": "achieved"
       }
      }
     },
@@ -867,6 +872,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -1132,6 +1138,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -1375,6 +1382,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -1671,6 +1679,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -1906,6 +1915,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -2155,6 +2165,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -2303,7 +2314,8 @@
        "achieved": false,
        "summary": null,
        "setAt": 1763300000000,
-       "achievedAt": null
+       "achievedAt": null,
+       "endedBy": null
       }
      }
     },
@@ -2316,7 +2328,8 @@
        "achieved": true,
        "summary": "Shipped",
        "setAt": 1763300000000,
-       "achievedAt": 1763300009000
+       "achievedAt": 1763300009000,
+       "endedBy": "achieved"
       }
      }
     },
@@ -2336,7 +2349,8 @@
        "achieved": false,
        "summary": null,
        "setAt": null,
-       "achievedAt": null
+       "achievedAt": null,
+       "endedBy": null
       }
      }
     },
@@ -2356,7 +2370,8 @@
        "achieved": true,
        "summary": 0,
        "setAt": "soon",
-       "achievedAt": null
+       "achievedAt": null,
+       "endedBy": "achieved"
       }
      }
     },
@@ -2378,8 +2393,309 @@
        "achieved": false,
        "summary": null,
        "setAt": null,
-       "achievedAt": null
+       "achievedAt": null,
+       "endedBy": null
       }
+     }
+    }
+   ]
+  },
+  {
+   "name": "goal_changed endedBy",
+   "prelude": {
+    "eventSource": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-1",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "openElsewhereNotice": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [
+      {
+       "id": "sess-1",
+       "cwd": "/work/proj",
+       "title": null,
+       "lastModified": 1763299000000,
+       "status": "idle"
+      }
+     ],
+     "skills": [],
+     "cwd": "/work/proj",
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"sess-1\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"sess-1\",\"cwd\":\"/work/proj\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/advisor",
+      "response": {
+       "status": 200,
+       "body": "{\"model\":null}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/all?limit=25",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "sess-1"
+      }
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"sess-1\",\"at\":1763300000000,\"load\":1763299995000}"
+    }
+   },
+   "steps": [
+    {
+     "data": "{\"type\":\"goal_changed\",\"goal\":\"Retry the deploy\",\"achieved\":false,\"endedBy\":\"limit\",\"setAt\":1763300000000}",
+     "at": 1763300001000,
+     "state": {
+      "goal": {
+       "text": "Retry the deploy",
+       "achieved": false,
+       "summary": null,
+       "setAt": 1763300000000,
+       "achievedAt": null,
+       "endedBy": null
+      }
+     }
+    },
+    {
+     "data": "{\"type\":\"goal_changed\",\"goal\":\"Retry the deploy\",\"achieved\":true,\"endedBy\":\"limit\",\"summary\":\"Stopped after 3 tries\",\"setAt\":1763300000000,\"achievedAt\":1763300009000}",
+     "at": 1763300002000,
+     "state": {
+      "goal": {
+       "text": "Retry the deploy",
+       "achieved": true,
+       "summary": "Stopped after 3 tries",
+       "setAt": 1763300000000,
+       "achievedAt": 1763300009000,
+       "endedBy": "limit"
+      }
+     }
+    },
+    {
+     "data": "{\"type\":\"goal_changed\",\"goal\":\"Retry the deploy\",\"achieved\":true,\"endedBy\":\"achieved\",\"summary\":\"Deployed\"}",
+     "at": 1763300003000,
+     "state": {
+      "goal": {
+       "text": "Retry the deploy",
+       "achieved": true,
+       "summary": "Deployed",
+       "setAt": null,
+       "achievedAt": null,
+       "endedBy": "achieved"
+      }
+     }
+    },
+    {
+     "data": "{\"type\":\"goal_changed\",\"goal\":\"Retry the deploy\",\"achieved\":true,\"endedBy\":null}",
+     "at": 1763300004000,
+     "state": {
+      "goal": {
+       "text": "Retry the deploy",
+       "achieved": true,
+       "summary": null,
+       "setAt": null,
+       "achievedAt": null,
+       "endedBy": "achieved"
+      }
+     }
+    },
+    {
+     "data": "{\"type\":\"goal_changed\",\"goal\":\"Retry the deploy\",\"achieved\":true,\"endedBy\":\"LIMIT\"}",
+     "at": 1763300005000,
+     "state": {}
+    },
+    {
+     "data": "{\"type\":\"goal_changed\",\"goal\":\"Retry the deploy\",\"achieved\":true,\"endedBy\":[\"limit\"]}",
+     "at": 1763300006000,
+     "state": {}
+    },
+    {
+     "data": "{\"type\":\"goal_changed\",\"goal\":\"Retry the deploy\",\"achieved\":1,\"endedBy\":\"limit\"}",
+     "at": 1763300007000,
+     "state": {
+      "goal": {
+       "text": "Retry the deploy",
+       "achieved": true,
+       "summary": null,
+       "setAt": null,
+       "achievedAt": null,
+       "endedBy": "limit"
+      }
+     }
+    },
+    {
+     "data": "{\"type\":\"goal_changed\",\"goal\":\"Retry the deploy\",\"achieved\":\"\",\"endedBy\":\"limit\"}",
+     "at": 1763300008000,
+     "state": {
+      "goal": {
+       "text": "Retry the deploy",
+       "achieved": false,
+       "summary": null,
+       "setAt": null,
+       "achievedAt": null,
+       "endedBy": null
+      }
+     }
+    },
+    {
+     "data": "{\"type\":\"goal_changed\",\"goal\":\"\",\"achieved\":true,\"endedBy\":\"limit\"}",
+     "at": 1763300009000,
+     "state": {
+      "goal": null
      }
     }
    ]
@@ -2441,6 +2757,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -2746,6 +3063,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -2991,6 +3309,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -3297,6 +3616,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -3782,6 +4102,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -4060,6 +4381,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -4650,6 +4972,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -4915,6 +5238,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -5181,6 +5505,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -5490,6 +5815,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -5907,6 +6233,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -6280,6 +6607,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -6543,6 +6871,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -6837,6 +7166,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -7263,6 +7593,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -7720,6 +8051,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -8309,6 +8641,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -8798,6 +9131,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -9155,6 +9489,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -9777,6 +10112,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -10881,6 +11217,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -12820,6 +13157,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -14499,6 +14837,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -15779,6 +16118,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -17986,6 +18326,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -18582,6 +18923,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -18863,6 +19205,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -20035,6 +20378,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -20888,6 +21232,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -21420,6 +21765,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -28272,6 +28618,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -28753,6 +29100,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -29199,6 +29547,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -29746,6 +30095,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -30273,6 +30623,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -30713,6 +31064,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -31156,6 +31508,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -31646,6 +31999,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -32002,6 +32356,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -32473,6 +32828,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -32996,6 +33352,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -33502,6 +33859,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -34140,6 +34498,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -34840,6 +35199,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -35281,6 +35641,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -35584,6 +35945,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -36067,6 +36429,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -36521,6 +36884,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -37102,6 +37466,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -39105,6 +39470,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -40053,6 +40419,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -42312,6 +42679,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -43736,6 +44104,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -48045,6 +48414,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -57393,6 +57763,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -58321,6 +58692,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -59185,6 +59557,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -59872,6 +60245,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -64701,6 +65075,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -65071,6 +65446,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -65556,6 +65932,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -65872,6 +66249,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -66907,6 +67285,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -68746,6 +69125,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -69174,6 +69554,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -72597,6 +72978,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -72917,6 +73299,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -73447,6 +73830,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -73971,6 +74355,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -74744,6 +75129,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -75896,6 +76282,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -76356,6 +76743,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -76783,6 +77171,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -77355,6 +77744,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -77909,6 +78299,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -78228,6 +78619,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -93102,6 +93494,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -105622,6 +106015,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -109979,6 +110373,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -114022,6 +114417,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -115856,6 +116252,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -116482,6 +116879,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -117218,6 +117616,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -118161,6 +118560,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -118632,6 +119032,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -118987,6 +119388,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -119452,6 +119854,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -120963,6 +121366,366 @@
    ]
   },
   {
+   "name": "queue-send only to the expected session",
+   "routes": [
+    [
+     "POST",
+     "^/api/sessions/[^/]+/input$",
+     {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "queued": false
+      }
+     }
+    ]
+   ],
+   "prelude": {
+    "eventSource": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-1",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "openElsewhereNotice": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [
+      {
+       "id": "sess-1",
+       "cwd": "/work/proj",
+       "title": null,
+       "lastModified": 1763299000000,
+       "status": "idle"
+      }
+     ],
+     "skills": [],
+     "cwd": "/work/proj",
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"sess-1\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"sess-1\",\"cwd\":\"/work/proj\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/advisor",
+      "response": {
+       "status": 200,
+       "body": "{\"model\":null}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/all?limit=25",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "sess-1"
+      }
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"sess-1\",\"at\":1763300000000,\"load\":1763299995000}"
+    }
+   },
+   "steps": [
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-1\"}",
+     "at": 1763300001000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "action": "send",
+     "args": [
+      "to sess-1",
+      null,
+      {
+       "fromGoal": true,
+       "expectSessionId": "sess-1"
+      }
+     ],
+     "resolved": {
+      "ok": true
+     },
+     "at": 1763300002000,
+     "state": {
+      "messages": [
+       {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "to sess-1"
+         }
+        ],
+        "createdAt": 1763300002000,
+        "pending": true
+       }
+      ],
+      "goalUuids": [
+       "00000000-0000-4000-8000-000000000001"
+      ]
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions/sess-1/input",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"text\":\"to sess-1\",\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"fromGoal\":true}",
+       "response": {
+        "status": 200,
+        "body": "{\"ok\":true,\"queued\":false}"
+       }
+      }
+     ]
+    },
+    {
+     "action": "send",
+     "args": [
+      "to sess-9",
+      [
+       {
+        "data": "aGk=",
+        "mediaType": "image/png"
+       }
+      ],
+      {
+       "fromGoal": true,
+       "expectSessionId": "sess-9"
+      }
+     ],
+     "resolved": {
+      "ok": false,
+      "error": "no session"
+     },
+     "at": 1763300003000,
+     "state": {}
+    },
+    {
+     "action": "send",
+     "args": [
+      "no expectation",
+      null,
+      {
+       "expectSessionId": ""
+      }
+     ],
+     "resolved": {
+      "ok": true
+     },
+     "at": 1763300004000,
+     "state": {
+      "messages": [
+       {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "to sess-1"
+         }
+        ],
+        "createdAt": 1763300002000,
+        "pending": true
+       },
+       {
+        "uuid": "00000000-0000-4000-8000-000000000002",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "no expectation"
+         }
+        ],
+        "createdAt": 1763300004000,
+        "pending": true
+       }
+      ]
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions/sess-1/input",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"text\":\"no expectation\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"ok\":true,\"queued\":false}"
+       }
+      }
+     ]
+    },
+    {
+     "action": "send",
+     "args": [
+      "   ",
+      null,
+      {
+       "expectSessionId": "sess-9"
+      }
+     ],
+     "resolved": {
+      "ok": true
+     },
+     "at": 1763300005000,
+     "state": {}
+    }
+   ]
+  },
+  {
    "name": "queue-send failures",
    "routes": [
     [
@@ -121087,6 +121850,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -121704,6 +122468,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -122273,6 +123038,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -123041,6 +123807,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -123695,6 +124462,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -124233,6 +125001,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -124388,7 +125157,8 @@
        "achieved": true,
        "summary": "done",
        "setAt": 1763300000000,
-       "achievedAt": 1763300000005
+       "achievedAt": 1763300000005,
+       "endedBy": "achieved"
       }
      }
     },
@@ -124407,7 +125177,8 @@
        "achieved": false,
        "summary": null,
        "setAt": 1763300003000,
-       "achievedAt": null
+       "achievedAt": null,
+       "endedBy": null
       }
      },
      "fetches": [
@@ -124657,7 +125428,8 @@
        "achieved": false,
        "summary": null,
        "setAt": 1763300000009,
-       "achievedAt": null
+       "achievedAt": null,
+       "endedBy": null
       }
      }
     }
@@ -124802,6 +125574,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -125386,6 +126159,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -125684,6 +126458,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -126068,6 +126843,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -126337,6 +127113,457 @@
    ]
   },
   {
+   "name": "life-boot rests on a restored tab, and a send for another session wakes it undelivered",
+   "routes": [
+    [
+     "POST",
+     "^/api/sessions$",
+     {
+      "status": 200,
+      "body": {
+       "id": "sess-7",
+       "cwd": "/work/seven"
+      }
+     }
+    ],
+    [
+     "POST",
+     "^/api/sessions/[^/]+/input$",
+     {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "queued": false
+      }
+     }
+    ]
+   ],
+   "url": "http://localhost:3000/",
+   "bootRoutes": [
+    [
+     "GET",
+     "^/api/sessions/open-tabs$",
+     {
+      "status": 200,
+      "body": {
+       "activeId": "sess-7"
+      }
+     }
+    ],
+    [
+     "GET",
+     "^/api/sessions/transcript/sess-7$",
+     {
+      "status": 200,
+      "body": {
+       "messages": [
+        {
+         "type": "user",
+         "message": {
+          "role": "user",
+          "content": "earlier question"
+         },
+         "parent_tool_use_id": null,
+         "session_id": "sess-7",
+         "uuid": "t7-u1",
+         "timestamp": "2026-01-02T03:04:05.000Z"
+        },
+        {
+         "type": "assistant",
+         "message": {
+          "id": "msg_T7A",
+          "type": "message",
+          "role": "assistant",
+          "model": "claude-opus-4-5",
+          "content": [
+           {
+            "type": "text",
+            "text": "earlier answer"
+           }
+          ],
+          "stop_reason": "end_turn",
+          "usage": {
+           "input_tokens": 10,
+           "output_tokens": 5,
+           "cache_read_input_tokens": 0,
+           "cache_creation_input_tokens": 0
+          }
+         },
+         "parent_tool_use_id": null,
+         "session_id": "sess-7",
+         "uuid": "t7-a1"
+        },
+        {
+         "type": "user",
+         "message": {
+          "role": "user",
+          "content": "and then"
+         },
+         "parent_tool_use_id": null,
+         "session_id": "sess-7",
+         "uuid": "t7-u2",
+         "timestamp": "not a date"
+        }
+       ]
+      }
+     }
+    ]
+   ],
+   "noStream": true,
+   "prelude": {
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-7",
+     "ready": true,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": 1763300000000,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": false,
+     "resting": true,
+     "ownedElsewhere": null,
+     "messages": [
+      {
+       "uuid": "t7-u1",
+       "role": "user",
+       "blocks": [
+        {
+         "kind": "text",
+         "text": "earlier question"
+        }
+       ],
+       "createdAt": 1767323045000
+      },
+      {
+       "uuid": "msg_T7A",
+       "role": "assistant",
+       "blocks": [
+        {
+         "kind": "text",
+         "text": "earlier answer"
+        }
+       ],
+       "streaming": false,
+       "foldedSdkUuids": [
+        "t7-a1"
+       ],
+       "createdAt": 1767323045001
+      },
+      {
+       "uuid": "t7-u2",
+       "role": "user",
+       "blocks": [
+        {
+         "kind": "text",
+         "text": "and then"
+        }
+       ],
+       "createdAt": 1767323045002
+      }
+     ],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "openElsewhereNotice": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [],
+     "skills": [],
+     "cwd": null,
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": {
+      "totalCostUsd": 0.000525,
+      "numTurns": 0,
+      "durationMs": 0,
+      "durationApiMs": 0,
+      "inputTokens": 10,
+      "outputTokens": 5,
+      "cacheReadInputTokens": 0,
+      "cacheCreationInputTokens": 0
+     },
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": false,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": false,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "GET",
+      "url": "/api/sessions/open-tabs",
+      "response": {
+       "status": 200,
+       "body": "{\"activeId\":\"sess-7\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/transcript/sess-7",
+      "response": {
+       "status": 200,
+       "body": "{\"messages\":[{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"earlier question\"},\"parent_tool_use_id\":null,\"session_id\":\"sess-7\",\"uuid\":\"t7-u1\",\"timestamp\":\"2026-01-02T03:04:05.000Z\"},{\"type\":\"assistant\",\"message\":{\"id\":\"msg_T7A\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"earlier answer\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"parent_tool_use_id\":null,\"session_id\":\"sess-7\",\"uuid\":\"t7-a1\"},{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"and then\"},\"parent_tool_use_id\":null,\"session_id\":\"sess-7\",\"uuid\":\"t7-u2\",\"timestamp\":\"not a date\"}]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-7/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-7/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ]
+   },
+   "steps": [
+    {
+     "action": "send",
+     "args": [
+      "for sess-1",
+      null,
+      {
+       "fromGoal": true,
+       "expectSessionId": "sess-1"
+      }
+     ],
+     "resolved": {
+      "ok": false,
+      "error": "no session"
+     },
+     "at": 1763300001000,
+     "state": {
+      "ready": false,
+      "lastTurnCompletedAt": null,
+      "resting": false,
+      "messages": [],
+      "sessions": [
+       {
+        "id": "sess-1",
+        "cwd": "/work/proj",
+        "title": null,
+        "lastModified": 1763299000000,
+        "status": "idle"
+       }
+      ],
+      "cwd": "/work/seven",
+      "usage": null,
+      "replaying": true,
+      "catchingUp": true
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-7\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-7\",\"cwd\":\"/work/seven\"}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-7/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-7"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "open",
+       "es": 0,
+       "url": "/api/sessions/sess-7/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "es": "open",
+     "at": 1763300002000,
+     "state": {}
+    },
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-7\"}",
+     "at": 1763300003000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "action": "send",
+     "args": [
+      "for sess-7",
+      null,
+      {
+       "fromGoal": true,
+       "expectSessionId": "sess-7"
+      }
+     ],
+     "resolved": {
+      "ok": true
+     },
+     "at": 1763300004000,
+     "state": {
+      "messages": [
+       {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "for sess-7"
+         }
+        ],
+        "createdAt": 1763300004000,
+        "pending": true
+       }
+      ],
+      "goalUuids": [
+       "00000000-0000-4000-8000-000000000001"
+      ]
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions/sess-7/input",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"text\":\"for sess-7\",\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"fromGoal\":true}",
+       "response": {
+        "status": 200,
+        "body": "{\"ok\":true,\"queued\":false}"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
    "name": "life-boot rests on a restored tab, and a mode change wakes it",
    "routes": [
     [
@@ -126526,6 +127753,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -126842,6 +128070,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -127083,6 +128312,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -127461,6 +128691,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -127774,6 +129005,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -127921,6 +129153,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -128312,6 +129545,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -128698,6 +129932,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -128935,6 +130170,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -129147,6 +130383,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -129360,6 +130597,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -129573,6 +130811,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -129788,6 +131027,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -130003,6 +131243,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -130206,6 +131447,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -130416,6 +131658,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -130645,6 +131888,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": "sess-1",
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -131106,6 +132350,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": "sess-1",
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -131325,6 +132570,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -131552,6 +132798,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -131783,6 +133030,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -132012,6 +133260,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -132598,6 +133847,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -133225,6 +134475,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -133738,6 +134989,2143 @@
    ]
   },
   {
+   "name": "life-switchSession keeps the reply's openElsewhere",
+   "routes": [
+    [
+     "POST",
+     "^/api/sessions$",
+     [
+      {
+       "status": 200,
+       "body": {
+        "id": "sess-2",
+        "openElsewhere": {
+         "pid": 4242,
+         "name": "fix the flaky test",
+         "entrypoint": "cli"
+        }
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "id": "sess-3",
+        "openElsewhere": {
+         "pid": 0,
+         "entrypoint": "cli"
+        }
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "id": "sess-4",
+        "openElsewhere": {
+         "pid": 77,
+         "name": "",
+         "entrypoint": "claude-desktop"
+        }
+       }
+      },
+      {
+       "reject": "Failed to fetch"
+      },
+      {
+       "status": 200,
+       "body": {
+        "id": "sess-6",
+        "openElsewhere": {
+         "pid": 5.5
+        }
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "id": "sess-7",
+        "openElsewhere": {
+         "pid": 88,
+         "entrypoint": "sdk-py"
+        }
+       }
+      },
+      {
+       "status": 409,
+       "body": {
+        "error": "session owned by another process",
+        "owner": {
+         "pid": 4242,
+         "host": "other-mac",
+         "takenAt": 1763299940000
+        }
+       }
+      },
+      {
+       "status": 500,
+       "body": {
+        "error": "boom",
+        "openElsewhere": {
+         "pid": 9
+        }
+       }
+      },
+      {
+       "status": 200,
+       "text": "null"
+      },
+      {
+       "status": 200,
+       "body": {
+        "id": "sess-10",
+        "openElsewhere": {
+         "pid": 10,
+         "name": 3,
+         "entrypoint": [
+          "cli"
+         ]
+        }
+       }
+      },
+      {
+       "status": 200,
+       "text": "not json"
+      },
+      {
+       "status": 200,
+       "body": {
+        "id": "sess-12",
+        "openElsewhere": "pid 12"
+       }
+      },
+      {
+       "status": 409,
+       "body": {
+        "error": "conflict"
+       }
+      }
+     ]
+    ],
+    [
+     "GET",
+     "^/api/sessions/transcript/sess-8$",
+     {
+      "status": 200,
+      "body": {
+       "messages": []
+      }
+     }
+    ]
+   ],
+   "prelude": {
+    "eventSource": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-1",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "openElsewhereNotice": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [
+      {
+       "id": "sess-1",
+       "cwd": "/work/proj",
+       "title": null,
+       "lastModified": 1763299000000,
+       "status": "idle"
+      }
+     ],
+     "skills": [],
+     "cwd": "/work/proj",
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"sess-1\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"sess-1\",\"cwd\":\"/work/proj\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/advisor",
+      "response": {
+       "status": 200,
+       "body": "{\"model\":null}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/all?limit=25",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "sess-1"
+      }
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"sess-1\",\"at\":1763300000000,\"load\":1763299995000}"
+    }
+   },
+   "steps": [
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-1\"}",
+     "at": 1763300001000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "at": 1763300002000,
+     "state": {
+      "replaying": false,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/pending-prompts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+       }
+      }
+     ],
+     "storage": {}
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-2"
+     ],
+     "at": 1763300003000,
+     "state": {
+      "sessionId": "sess-2",
+      "ready": false,
+      "openElsewhereNotice": {
+       "pid": 4242,
+       "name": "fix the flaky test",
+       "entrypoint": "cli"
+      },
+      "cwd": null,
+      "replaying": true,
+      "catchingUp": true
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-2\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-2\",\"openElsewhere\":{\"pid\":4242,\"name\":\"fix the flaky test\",\"entrypoint\":\"cli\"}}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-2/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-2/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-2/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-2"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 0
+      },
+      {
+       "op": "open",
+       "es": 1,
+       "url": "/api/sessions/sess-2/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "es": "open",
+     "at": 1763300004000,
+     "state": {}
+    },
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-2\"}",
+     "at": 1763300005000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "action": "dismissOpenElsewhere",
+     "args": [],
+     "at": 1763300006000,
+     "state": {
+      "openElsewhereNotice": null
+     }
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-3"
+     ],
+     "at": 1763300007000,
+     "state": {
+      "sessionId": "sess-3",
+      "ready": false
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-3\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-3\",\"openElsewhere\":{\"pid\":0,\"entrypoint\":\"cli\"}}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-3/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-3/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-3/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-3"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 1
+      },
+      {
+       "op": "open",
+       "es": 2,
+       "url": "/api/sessions/sess-3/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-4"
+     ],
+     "at": 1763300008000,
+     "state": {
+      "sessionId": "sess-4",
+      "openElsewhereNotice": {
+       "pid": 77,
+       "name": null,
+       "entrypoint": "claude-desktop"
+      }
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-4\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-4\",\"openElsewhere\":{\"pid\":77,\"name\":\"\",\"entrypoint\":\"claude-desktop\"}}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-4/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-4/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-4/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-4"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 2
+      },
+      {
+       "op": "open",
+       "es": 3,
+       "url": "/api/sessions/sess-4/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-5"
+     ],
+     "at": 1763300009000,
+     "state": {
+      "sessionId": "sess-5",
+      "openElsewhereNotice": null
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-5\"}",
+       "reject": "TypeError: Failed to fetch"
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-5/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-5/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-5/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-5"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 3
+      },
+      {
+       "op": "open",
+       "es": 4,
+       "url": "/api/sessions/sess-5/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-6"
+     ],
+     "at": 1763300010000,
+     "state": {
+      "sessionId": "sess-6"
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-6\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-6\",\"openElsewhere\":{\"pid\":5.5}}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-6/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-6/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-6/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-6"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 4
+      },
+      {
+       "op": "open",
+       "es": 5,
+       "url": "/api/sessions/sess-6/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-7"
+     ],
+     "at": 1763300011000,
+     "state": {
+      "sessionId": "sess-7",
+      "openElsewhereNotice": {
+       "pid": 88,
+       "name": null,
+       "entrypoint": "sdk-py"
+      }
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-7\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-7\",\"openElsewhere\":{\"pid\":88,\"entrypoint\":\"sdk-py\"}}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-7/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-7/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-7/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-7"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 5
+      },
+      {
+       "op": "open",
+       "es": 6,
+       "url": "/api/sessions/sess-7/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-8"
+     ],
+     "at": 1763300012000,
+     "state": {
+      "sessionId": "sess-8",
+      "ready": true,
+      "readOnly": true,
+      "resting": true,
+      "ownedElsewhere": {
+       "pid": 4242,
+       "host": "other-mac",
+       "takenAt": 1763299940000
+      },
+      "openElsewhereNotice": null,
+      "replaying": false,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-8\"}",
+       "response": {
+        "status": 409,
+        "body": "{\"error\":\"session owned by another process\",\"owner\":{\"pid\":4242,\"host\":\"other-mac\",\"takenAt\":1763299940000}}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/transcript/sess-8",
+       "response": {
+        "status": 200,
+        "body": "{\"messages\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-8/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-8/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 6
+      }
+     ]
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-9"
+     ],
+     "at": 1763300013000,
+     "state": {
+      "sessionId": "sess-9",
+      "ready": false,
+      "readOnly": false,
+      "resting": false,
+      "ownedElsewhere": null,
+      "replaying": true,
+      "catchingUp": true
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-9\"}",
+       "response": {
+        "status": 500,
+        "body": "{\"error\":\"boom\",\"openElsewhere\":{\"pid\":9}}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-9/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-9/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-9/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-9"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "open",
+       "es": 7,
+       "url": "/api/sessions/sess-9/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-7"
+     ],
+     "at": 1763300014000,
+     "state": {
+      "sessionId": "sess-7"
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-7\"}",
+       "response": {
+        "status": 200,
+        "body": "null"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-7/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-7/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-7/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-7"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 7
+      },
+      {
+       "op": "open",
+       "es": 8,
+       "url": "/api/sessions/sess-7/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-10"
+     ],
+     "at": 1763300015000,
+     "state": {
+      "sessionId": "sess-10",
+      "openElsewhereNotice": {
+       "pid": 10,
+       "name": null,
+       "entrypoint": null
+      }
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-10\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-10\",\"openElsewhere\":{\"pid\":10,\"name\":3,\"entrypoint\":[\"cli\"]}}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-10/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-10/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-10/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-10"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 8
+      },
+      {
+       "op": "open",
+       "es": 9,
+       "url": "/api/sessions/sess-10/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-11"
+     ],
+     "at": 1763300016000,
+     "state": {
+      "sessionId": "sess-11",
+      "openElsewhereNotice": null
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-11\"}",
+       "response": {
+        "status": 200,
+        "body": "not json"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-11/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-11/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-11/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-11"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 9
+      },
+      {
+       "op": "open",
+       "es": 10,
+       "url": "/api/sessions/sess-11/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-12"
+     ],
+     "at": 1763300017000,
+     "state": {
+      "sessionId": "sess-12"
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-12\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-12\",\"openElsewhere\":\"pid 12\"}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-12/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-12/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-12/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-12"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 10
+      },
+      {
+       "op": "open",
+       "es": 11,
+       "url": "/api/sessions/sess-12/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-13"
+     ],
+     "at": 1763300018000,
+     "state": {
+      "sessionId": "sess-13"
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-13\"}",
+       "response": {
+        "status": 409,
+        "body": "{\"error\":\"conflict\"}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-13/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-13/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-13/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-13"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 11
+      },
+      {
+       "op": "open",
+       "es": 12,
+       "url": "/api/sessions/sess-13/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "life-createSession keeps the reply's openElsewhere",
+   "routes": [
+    [
+     "POST",
+     "^/api/sessions$",
+     [
+      {
+       "status": 200,
+       "body": {
+        "id": "sess-2",
+        "openElsewhere": {
+         "pid": 2,
+         "entrypoint": "claude-jetbrains"
+        }
+       }
+      },
+      {
+       "status": 500,
+       "body": {
+        "error": "spawn failed",
+        "name": "Error"
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "id": "sess-3"
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "id": "sess-4",
+        "openElsewhere": {
+         "pid": 4,
+         "entrypoint": "sdk-ts"
+        }
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "id": "sess-5",
+        "openElsewhere": {
+         "pid": 5
+        }
+       }
+      }
+     ]
+    ]
+   ],
+   "url": "http://localhost:3000/?session=sess-1",
+   "bootRoutes": [
+    [
+     "POST",
+     "^/api/sessions$",
+     {
+      "status": 200,
+      "body": {
+       "id": "sess-1",
+       "cwd": "/work/proj",
+       "openElsewhere": {
+        "pid": 31337,
+        "name": "refactor",
+        "entrypoint": "claude-vscode"
+       }
+      }
+     }
+    ]
+   ],
+   "prelude": {
+    "eventSource": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-1",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "openElsewhereNotice": {
+      "pid": 31337,
+      "name": "refactor",
+      "entrypoint": "claude-vscode"
+     },
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [
+      {
+       "id": "sess-1",
+       "cwd": "/work/proj",
+       "title": null,
+       "lastModified": 1763299000000,
+       "status": "idle"
+      }
+     ],
+     "skills": [],
+     "cwd": "/work/proj",
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"sess-1\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"openElsewhere\":{\"pid\":31337,\"name\":\"refactor\",\"entrypoint\":\"claude-vscode\"}}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/advisor",
+      "response": {
+       "status": 200,
+       "body": "{\"model\":null}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/all?limit=25",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "sess-1"
+      }
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"sess-1\",\"at\":1763300000000,\"load\":1763299995000}"
+    }
+   },
+   "steps": [
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-1\"}",
+     "at": 1763300001000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "at": 1763300002000,
+     "state": {
+      "replaying": false,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/pending-prompts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+       }
+      }
+     ],
+     "storage": {}
+    },
+    {
+     "action": "createNewSession",
+     "args": [],
+     "resolved": "sess-2",
+     "at": 1763300003000,
+     "state": {
+      "sessionId": "sess-2",
+      "ready": false,
+      "openElsewhereNotice": {
+       "pid": 2,
+       "name": null,
+       "entrypoint": "claude-jetbrains"
+      },
+      "cwd": null,
+      "replaying": true
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-2\",\"openElsewhere\":{\"pid\":2,\"entrypoint\":\"claude-jetbrains\"}}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-2/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-2/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-2/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-2"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 0
+      },
+      {
+       "op": "open",
+       "es": 1,
+       "url": "/api/sessions/sess-2/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "action": "createNewSession",
+     "args": [],
+     "resolved": null,
+     "at": 1763300004000,
+     "state": {
+      "sessionId": null,
+      "errors": [
+       "create session failed: server error (500) — Error: spawn failed"
+      ],
+      "createError": "create session failed: server error (500) — Error: spawn failed",
+      "openElsewhereNotice": null
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{}",
+       "response": {
+        "status": 500,
+        "body": "{\"error\":\"spawn failed\",\"name\":\"Error\"}"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 1
+      }
+     ]
+    },
+    {
+     "action": "createNewSession",
+     "args": [],
+     "resolved": "sess-3",
+     "at": 1763300005000,
+     "state": {
+      "sessionId": "sess-3",
+      "errors": [],
+      "createError": null
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-3\"}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-3/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-3/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-3/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-3"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "open",
+       "es": 2,
+       "url": "/api/sessions/sess-3/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "action": "createSessionAt",
+     "args": [
+      "/tmp/x"
+     ],
+     "at": 1763300006000,
+     "state": {
+      "sessionId": "sess-4",
+      "openElsewhereNotice": {
+       "pid": 4,
+       "name": null,
+       "entrypoint": "sdk-ts"
+      }
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"cwd\":\"/tmp/x\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-4\",\"openElsewhere\":{\"pid\":4,\"entrypoint\":\"sdk-ts\"}}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-4/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-4/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-4/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-4"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 2
+      },
+      {
+       "op": "open",
+       "es": 3,
+       "url": "/api/sessions/sess-4/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    },
+    {
+     "action": "switchSession",
+     "args": [
+      "sess-1"
+     ],
+     "at": 1763300007000,
+     "state": {
+      "sessionId": "sess-1",
+      "openElsewhereNotice": {
+       "pid": 5,
+       "name": null,
+       "entrypoint": null
+      },
+      "catchingUp": true
+     },
+     "fetches": [
+      {
+       "method": "POST",
+       "url": "/api/sessions",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"resume\":\"sess-1\"}",
+       "response": {
+        "status": 200,
+        "body": "{\"id\":\"sess-5\",\"openElsewhere\":{\"pid\":5}}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/advisor",
+       "response": {
+        "status": 200,
+        "body": "{\"model\":null}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/all?limit=25",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/suggested-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/goal-messages",
+       "response": {
+        "status": 200,
+        "body": "{\"uuids\":[]}"
+       }
+      }
+     ],
+     "windowEvents": [
+      {
+       "type": "claudius:session-bound",
+       "detail": {
+        "sessionId": "sess-1"
+       }
+      }
+     ],
+     "streams": [
+      {
+       "op": "close",
+       "es": 3
+      },
+      {
+       "op": "open",
+       "es": 4,
+       "url": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "name": "life-the browser reconnects a dropped stream",
    "prelude": {
     "eventSource": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
@@ -133794,6 +137182,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -134184,6 +137573,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -134872,6 +138262,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -135301,6 +138692,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -135677,6 +139069,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -136026,6 +139419,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -136267,6 +139661,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -137171,6 +140566,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -137395,6 +140791,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -137769,6 +141166,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -138644,6 +142042,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -139205,6 +142604,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -140091,6 +143491,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -140702,6 +144103,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -141423,6 +144825,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -141955,6 +145358,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -142953,6 +146357,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -144520,6 +147925,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -146919,6 +150325,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -147244,6 +150651,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -148189,6 +151597,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -148657,6 +152066,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,
@@ -149244,6 +152654,7 @@
      "account": null,
      "transcriptPath": null,
      "skippedBootSession": null,
+     "openElsewhereNotice": null,
      "accountsConfigured": 0,
      "permissionMode": "default",
      "model": null,

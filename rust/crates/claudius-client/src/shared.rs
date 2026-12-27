@@ -688,6 +688,7 @@ pub fn read_search_found(tool_use_result: Option<&Value>) -> Option<crate::Searc
     let mode = as_str(prop(t, "mode"))
         .filter(|m| matches!(*m, "content" | "files_with_matches" | "count"))
         .map(str::to_owned);
+    let timed_out = (prop(t, "timedOut") == Some(&Value::Bool(true))).then_some(true);
     Some(crate::SearchFound {
         filenames,
         num_files,
@@ -700,8 +701,21 @@ pub fn read_search_found(tool_use_result: Option<&Value>) -> Option<crate::Searc
         truncated: (prop(t, "truncated") == Some(&Value::Bool(true))).then_some(true),
         count_is_complete: (prop(t, "countIsComplete") == Some(&Value::Bool(false)))
             .then_some(false),
-        timed_out: (prop(t, "timedOut") == Some(&Value::Bool(true))).then_some(true),
+        timed_out,
+        // Only meaningful alongside `timedOut` (the SDK sets both); never
+        // reported alone (SDK 0.3.354).
+        stopped_by_message: (timed_out.is_some()
+            && prop(t, "stoppedByMessage") == Some(&Value::Bool(true)))
+        .then_some(true),
     })
+}
+
+/// `searchStoppedNote(f)` (SDK 0.3.354): the note shown next to the count
+/// when a new message stopped the search, or `None`. The count is already
+/// a floor ("12+ files"); this says it was cut by the message, not by a
+/// slow search.
+pub fn search_stopped_note(f: &crate::SearchFound) -> Option<&'static str> {
+    (f.stopped_by_message == Some(true)).then_some("stopped by new message")
 }
 
 fn plural_js(n: f64, one: &str, many: &str) -> String {

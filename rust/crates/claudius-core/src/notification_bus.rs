@@ -325,14 +325,34 @@ pub fn is_kind_enabled(kind: &str, prefs: Option<&Value>) -> Result<bool, JsErro
     }
 }
 
-/// `mapEventToKind(event, ctx, lastUserInputAt)`: the row an event makes, or
-/// `None`. Fields of odd types pass through as the JS code reads them
-/// (template strings print `String(v)`, `??` falls through `null` and
-/// `undefined`); where the JS throws, this is an `Err` with V8's message.
+/// `mapEventToKind`'s `opts` (default `{}`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MapOpts {
+    /// CC 2.1.353 — `showPreviews`: anything but `Some(false)` adds the
+    /// start of the reply to a `session_idle` body (`opts.showPreviews !==
+    /// false`).
+    pub show_previews: Option<bool>,
+}
+
+/// `mapEventToKind(event, ctx, lastUserInputAt)`, its `opts` left out
+/// (previews on): see [`map_event_to_kind_with`].
 pub fn map_event_to_kind(
     event: &Value,
     ctx: &RecordContext,
     last_user_input_at: &HashMap<String, f64>,
+) -> Result<Option<MappedEvent>, JsError> {
+    map_event_to_kind_with(event, ctx, last_user_input_at, MapOpts::default())
+}
+
+/// `mapEventToKind(event, ctx, lastUserInputAt, opts)`: the row an event
+/// makes, or `None`. Fields of odd types pass through as the JS code reads
+/// them (template strings print `String(v)`, `??` falls through `null` and
+/// `undefined`); where the JS throws, this is an `Err` with V8's message.
+pub fn map_event_to_kind_with(
+    event: &Value,
+    ctx: &RecordContext,
+    last_user_input_at: &HashMap<String, f64>,
+    opts: MapOpts,
 ) -> Result<Option<MappedEvent>, JsError> {
     let ty = get_or_throw(event, "type")?.and_then(Value::as_str);
     let field = |k: &str| get(event, k);
@@ -450,7 +470,16 @@ pub fn map_event_to_kind(
             if last_user_input_at.get(sid).copied().unwrap_or(0.0) == 0.0 {
                 return Ok(None);
             }
-            let body = ctx.session_title.clone().unwrap_or_else(|| ctx.cwd.clone());
+            // The session label, so the inbox shows which session went
+            // idle (the cwd for callers that don't supply one); CC 2.1.353:
+            // then the start of Claude's reply, unless the workspace turned
+            // previews off.
+            let label = ctx.session_title.as_deref().unwrap_or(&ctx.cwd);
+            let body = ndb::session_idle_body(
+                label,
+                js::prop(field("message"), "result"),
+                opts.show_previews != Some(false),
+            );
             mapped(
                 "session_idle",
                 "Claude finished a turn",
@@ -845,10 +874,14 @@ impl NotificationBus {
                 self.schedule_state_emit(&ws.id, &ctx.cwd);
             }
         };
-        // 3. event → kind.
+        // 3. event → kind. CC 2.1.353: `showPreviews` (default on) adds the
+        // reply's start to `session_idle`.
+        let opts = MapOpts {
+            show_previews: Some(js::prop(prefs, "showPreviews") != Some(&Value::Bool(false))),
+        };
         let mapped = {
             let st = self.shared.lock();
-            map_event_to_kind(event, ctx, &st.last_user_input_at)?
+            map_event_to_kind_with(event, ctx, &st.last_user_input_at, opts)?
         };
         let Some(mapped) = mapped else {
             emit_status_sync();

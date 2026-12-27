@@ -56,6 +56,7 @@ import {
   parseSemver,
   repoRoot,
 } from "../sdk-update/check";
+import { baseBranch } from "../lib/base-branch.mjs";
 
 // Re-export the pure helpers so unit tests can pin them through the
 // cc-parity surface without importing the SDK-update module too.
@@ -559,10 +560,12 @@ export function decideCcCombinedRun(args: {
 
 // ── Defer-to-open-combined-PR (standalone path only) ──────────────────
 
-/** One open PR as returned by `gh pr list --json number,headRefName,url,title`. */
+/** One open PR as returned by `gh pr list --json number,headRefName,baseRefName,url,title`. */
 export type OpenPrSummary = {
   number: number;
   headRefName: string;
+  /** The PR's target branch. Absent in older fixtures, which then match any base. */
+  baseRefName?: string;
   url: string;
   title: string;
 };
@@ -583,13 +586,19 @@ export type OpenPrSummary = {
  * that one is this pipeline's OWN branch, reused in place via `gh`'s
  * `--head` idempotency — deferring to it would deadlock the pipeline
  * against itself.
+ *
+ * Only a PR into `base` (the pipelines' base branch, PIPELINE_BASE_BRANCH,
+ * default main) counts: a combined PR into another branch doesn't carry the
+ * parity work to this one.
  */
 export function pickCombinedPrCarryingCc(
   prs: OpenPrSummary[],
   ccVersion: string,
+  base: string = baseBranch(),
 ): OpenPrSummary | null {
   for (const p of prs) {
     if (!p.headRefName.startsWith("sdk-update/")) continue;
+    if (p.baseRefName !== undefined && p.baseRefName !== base) continue;
     // Parse via the shared inverse of buildCombinedPrTitle so producer and
     // parser can't drift — a title format change breaks the round-trip
     // test in sdk-update, not silently in production.
@@ -610,7 +619,7 @@ export function pickCombinedPrCarryingCc(
 function findOpenCombinedPrForCc(ccVersion: string, root: string): OpenPrSummary | null {
   const res = spawnSync(
     "gh",
-    ["pr", "list", "--state", "open", "--json", "number,headRefName,url,title", "--limit", "100"],
+    ["pr", "list", "--state", "open", "--json", "number,headRefName,baseRefName,url,title", "--limit", "100"],
     { cwd: root, encoding: "utf8" },
   );
   if (res.status !== 0) {

@@ -3801,6 +3801,209 @@
    }
   }
  ],
+ "permissionDocked": [
+  {
+   "name": "described",
+   "request": {
+    "type": "permission_request",
+    "requestId": "r1",
+    "toolName": "Bash",
+    "toolUseId": "t1",
+    "input": {
+     "command": "rm -rf dist",
+     "description": "Remove the build output"
+    },
+    "nonBlocking": true
+   },
+   "out": {
+    "title": "Claude wants to use Bash",
+    "claudeDescription": "Claude: Remove the build output",
+    "command": "rm -rf dist",
+    "hidden": null
+   }
+  },
+  {
+   "name": "described, padded",
+   "request": {
+    "type": "permission_request",
+    "requestId": "r1",
+    "toolName": "Bash",
+    "toolUseId": "t1",
+    "input": {
+     "command": "ls",
+     "description": "  List the files\n"
+    },
+    "nonBlocking": true
+   },
+   "out": {
+    "title": "Claude wants to use Bash",
+    "claudeDescription": "Claude: List the files",
+    "command": "ls",
+    "hidden": null
+   }
+  },
+  {
+   "name": "repeats the subtitle",
+   "request": {
+    "type": "permission_request",
+    "requestId": "r1",
+    "toolName": "Bash",
+    "toolUseId": "t1",
+    "input": {
+     "command": "ls",
+     "description": "List files"
+    },
+    "nonBlocking": true,
+    "description": " List files "
+   },
+   "out": {
+    "title": "Claude wants to use Bash",
+    "claudeDescription": null,
+    "command": "ls",
+    "hidden": null
+   }
+  },
+  {
+   "name": "differs from the subtitle",
+   "request": {
+    "type": "permission_request",
+    "requestId": "r1",
+    "toolName": "Bash",
+    "toolUseId": "t1",
+    "input": {
+     "command": "ls",
+     "description": "List files"
+    },
+    "nonBlocking": true,
+    "description": "Auto mode: listing"
+   },
+   "out": {
+    "title": "Claude wants to use Bash",
+    "claudeDescription": "Claude: List files",
+    "command": "ls",
+    "hidden": null
+   }
+  },
+  {
+   "name": "blank description",
+   "request": {
+    "type": "permission_request",
+    "requestId": "r1",
+    "toolName": "Bash",
+    "toolUseId": "t1",
+    "input": {
+     "command": "ls",
+     "description": " \t "
+    },
+    "nonBlocking": true
+   },
+   "out": {
+    "title": "Claude wants to use Bash",
+    "claudeDescription": null,
+    "command": "ls",
+    "hidden": null
+   }
+  },
+  {
+   "name": "no command",
+   "request": {
+    "type": "permission_request",
+    "requestId": "r1",
+    "toolName": "Edit",
+    "toolUseId": "t1",
+    "input": {
+     "file_path": "a.rs",
+     "description": "Edit a.rs"
+    },
+    "nonBlocking": true
+   },
+   "out": {
+    "title": "Claude wants to use Edit",
+    "claudeDescription": null,
+    "command": null,
+    "hidden": null
+   }
+  },
+  {
+   "name": "empty command",
+   "request": {
+    "type": "permission_request",
+    "requestId": "r1",
+    "toolName": "Bash",
+    "toolUseId": "t1",
+    "input": {
+     "command": "",
+     "description": "Nothing"
+    },
+    "nonBlocking": true
+   },
+   "out": {
+    "title": "Claude wants to use Bash",
+    "claudeDescription": null,
+    "command": null,
+    "hidden": null
+   }
+  },
+  {
+   "name": "description not a string",
+   "request": {
+    "type": "permission_request",
+    "requestId": "r1",
+    "toolName": "Bash",
+    "toolUseId": "t1",
+    "input": {
+     "command": "ls",
+     "description": 7
+    },
+    "nonBlocking": true
+   },
+   "out": {
+    "title": "Claude wants to use Bash",
+    "claudeDescription": null,
+    "command": "ls",
+    "hidden": null
+   }
+  },
+  {
+   "name": "hidden characters",
+   "request": {
+    "type": "permission_request",
+    "requestId": "r1",
+    "toolName": "Bash",
+    "toolUseId": "t1",
+    "input": {
+     "command": "ls",
+     "description": "List \u202efiles\u200b"
+    },
+    "nonBlocking": true
+   },
+   "out": {
+    "title": "Claude wants to use Bash",
+    "claudeDescription": "Claude: List \u2039U+202E\u203afiles\u2039U+200B\u203a",
+    "command": "ls",
+    "hidden": "Contains 2 hidden/bidi characters, shown as \u2039U+\u2026\u203a \u2014 read it carefully."
+   }
+  },
+  {
+   "name": "no description",
+   "request": {
+    "type": "permission_request",
+    "requestId": "r1",
+    "toolName": "Bash",
+    "toolUseId": "t1",
+    "input": {
+     "command": "git status"
+    },
+    "nonBlocking": true
+   },
+   "out": {
+    "title": "Claude wants to use Bash",
+    "claudeDescription": null,
+    "command": "git status",
+    "hidden": null
+   }
+  }
+ ],
  "elicitationCard": [
   {
    "name": "empty-form",

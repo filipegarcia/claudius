@@ -462,6 +462,35 @@ fn picking_a_model_an_effort_and_fast_mode() {
     assert_eq!(chat.fetched().iter().filter(|u| **u == url).count(), 4);
 }
 
+/// CC 2.1.354: on an `opus[1m]` session the `opus` row is checked, and
+/// clicking it posts nothing (the saved alias stays), the picker staying
+/// open as SessionCard has no `onRepick`; another row still posts.
+#[gpui::test]
+fn cc_2_1_354_re_picking_the_checked_row_keeps_an_opus_1m_session() {
+    let mut app = app();
+    let chat = FixtureStatus::new("s1");
+    chat.update(|s| s.model = json!("opus[1m]"));
+    chat.reply(
+        &picker::models_url(Some("s1")).unwrap(),
+        200,
+        models_reply(),
+    );
+    let (view, cx) = open(&mut app, &chat, 1200.);
+    click(cx, "status-line-model");
+    click(cx, "model-picker-option-opus");
+    assert_eq!(posted(&chat, "model"), Vec::<Value>::new());
+    assert!(drawn(cx, "model-picker-panel"));
+    assert_eq!(
+        model(&view, cx).model.map(|m| m.model),
+        Some("opus[1m]".into())
+    );
+    click(cx, "model-picker-option-sonnet");
+    assert_eq!(
+        posted(&chat, "model"),
+        vec![json!({ "model": "sonnet", "source": "picker" })]
+    );
+}
+
 #[gpui::test]
 fn the_model_picker_shows_a_failed_load() {
     let mut app = app();
@@ -492,6 +521,26 @@ fn a_deprecated_model_shows_its_warning_chip() {
     assert!(drawn(cx, "status-line-model-deprecated"));
     assert!(!drawn(cx, "status-line-model"));
     assert!(model(&view, cx).model.unwrap().deprecated);
+}
+
+/// CC 2.1.353: a Bedrock Opus 4.1 session draws the amber chip too.
+#[gpui::test]
+fn cc_2_1_353_bedrock_opus_4_1_shows_the_retirement_chip() {
+    let mut app = app();
+    let chat = FixtureStatus::new("s1");
+    chat.update(|s| s.model = json!("us.anthropic.claude-opus-4-1-20250805-v1:0"));
+    let (view, cx) = open(&mut app, &chat, 1200.);
+    assert!(drawn(cx, "status-line-model-deprecated"));
+    assert!(!drawn(cx, "status-line-model"));
+    let m = model(&view, cx).model.unwrap();
+    assert_eq!(
+        m.provider,
+        Some(claudius_status::line::RetirementProvider::Bedrock)
+    );
+    chat.update(|s| s.model = json!("claude-opus-4-1-20250805"));
+    settle(cx);
+    assert!(drawn(cx, "status-line-model"));
+    assert!(!drawn(cx, "status-line-model-deprecated"));
 }
 
 #[gpui::test]

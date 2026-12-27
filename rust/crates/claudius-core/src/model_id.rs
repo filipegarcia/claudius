@@ -5,7 +5,8 @@
 //! model ids behind a gateway priced as an older model") and
 //! [`strip_one_m_tag`], which the server's unknown-model warning
 //! (`model_recognition`, CC 2.1.316) compares ids by. The file's other
-//! `[1m]`-tag helpers are picker lookups on the client (R14).
+//! `[1m]`-tag helpers are picker lookups on the client (R14), and
+//! [`is_repick_of_current_model`] the pickers' re-pick rule (CC 2.1.354).
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -96,6 +97,21 @@ pub fn find_model_entry<'a>(
         .copied()
         .find(|m| val_of(m) != Some("default"))
         .or_else(|| by_resolved.first().copied())
+}
+
+/// `isRepickOfCurrentModel(rowValue, current)` (`lib/shared/model-id.ts`,
+/// CC 2.1.354): a click on the picker row `row_value` is the current
+/// setting again (the same `value`, or it with a `[1m]` tag: `opus[1m]` on
+/// the `opus` row), so it saves nothing and keeps a saved alias such as
+/// `opus[1m]`. A row checked only through its `resolvedModel` (a pinned
+/// `claude-opus-5-6[1m]` checks the `opus` alias row) is a different
+/// setting: clicking it still switches to the alias.
+pub fn is_repick_of_current_model(row_value: &str, current: Option<&str>) -> bool {
+    let Some(current) = current.filter(|c| !c.is_empty()) else {
+        return false;
+    };
+    row_value == current
+        || strip_one_m_tag(current).to_lowercase() == strip_one_m_tag(row_value).to_lowercase()
 }
 
 /// `savedModelAfterPick(pick, saved, catalog)` (`lib/shared/default-model-pick.ts`,
@@ -240,5 +256,30 @@ mod tests {
             saved_model_after_pick(Some("opus"), Some("opus"), Some(&catalog)),
             None
         );
+    }
+
+    /// `tests/unit/cc-parity-2.1.354-model-repick.test.ts`: only the row
+    /// that IS the current setting (its value, or it with `[1m]`) is a
+    /// re-pick; a row checked through its `resolvedModel` still switches.
+    #[test]
+    fn cc_2_1_354_a_repick_is_the_current_setting_only() {
+        use super::{find_model_entry, is_repick_of_current_model as repick};
+        let rows = [
+            serde_json::json!({"value": "default", "resolvedModel": "claude-opus-5-6"}),
+            serde_json::json!({"value": "opus", "resolvedModel": "claude-opus-5-6"}),
+            serde_json::json!({"value": "sonnet", "resolvedModel": "claude-sonnet-5-6"}),
+        ];
+        let checked = |current: &str| find_model_entry(&rows, current).map(|m| m["value"].clone());
+        assert!(repick("opus", Some("opus")));
+        assert_eq!(checked("opus[1m]"), Some("opus".into()));
+        assert!(repick("opus", Some("opus[1m]")));
+        assert!(repick("Opus", Some(" opus[1M] ")));
+        assert_eq!(checked("claude-opus-5-6[1m]"), Some("opus".into()));
+        assert!(!repick("opus", Some("claude-opus-5-6[1m]")));
+        assert!(!repick("sonnet", Some("opus")));
+        assert!(!repick("opus", None));
+        assert!(!repick("opus", Some("")));
+        // As the TS compares: both sides strip to "".
+        assert!(repick("", Some("[1m]")));
     }
 }

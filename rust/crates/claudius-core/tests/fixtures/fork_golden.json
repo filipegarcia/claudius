@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.352",
+  "sdkVersion": "0.3.358",
   "cases": [
     {
       "name": "full_copy_with_title",
@@ -411,7 +411,7 @@
         "lines": [
           "{\"type\":\"api-request-route\",\"provider\":\"unrecorded\",\"credential\":\"unrecorded\",\"sessionId\":\"$FORK\"}",
           "{\"type\":\"user\",\"uuid\":\"$U1\",\"parentUuid\":null,\"sessionId\":\"$FORK\",\"message\":{\"role\":\"user\",\"content\":\"no ts\"},\"isSidechain\":false,\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000001\"}}",
-          "{\"type\":\"assistant\",\"uuid\":\"$U2\",\"parentUuid\":\"$U1\",\"sessionId\":\"$FORK\",\"message\":{\"id\":\"m\",\"content\":[]},\"timestamp\":\"$NOW\",\"isSidechain\":false,\"requestSessionId\":\"11111111-1111-4111-8111-111111111111\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000002\"}}",
+          "{\"type\":\"assistant\",\"uuid\":\"$U2\",\"parentUuid\":\"$U1\",\"sessionId\":\"$FORK\",\"message\":{\"id\":\"m\",\"content\":[]},\"isSidechain\":false,\"requestSessionId\":\"11111111-1111-4111-8111-111111111111\",\"forkedFrom\":{\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"messageUuid\":\"00000000-0000-4000-8000-000000000002\"},\"timestamp\":\"$NOW\"}",
           "{\"type\":\"custom-title\",\"sessionId\":\"$FORK\",\"customTitle\":\"no ts (fork)\",\"uuid\":\"$U3\",\"timestamp\":\"$NOW\"}",
           ""
         ]

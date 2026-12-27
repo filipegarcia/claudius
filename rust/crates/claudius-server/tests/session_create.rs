@@ -221,6 +221,16 @@ fn create_body_types_match_the_ts() {
                 let _ = std::fs::remove_file(dir.join(f));
             }
         }
+        // CC 2.1.354: the registry records a resume finds (left in place).
+        for pair in case["registry"].as_array().into_iter().flatten() {
+            let dir = world.home.join(".claude/sessions");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join(pair[0].as_str().unwrap()),
+                serde_json::to_string(&pair[1]).unwrap(),
+            )
+            .unwrap();
+        }
         let mut body: Map<String, Value> = case["body"].as_object().unwrap().clone();
         if body.get("cwd") == Some(&json!("$CASE")) {
             body.insert("cwd".into(), json!(cwd(i).display().to_string()));

@@ -25,7 +25,8 @@
 // Placeholders: `$ROOT` is the root and `$EROOT` its `encodeProjectDir`
 // form (so `$EROOT-project` is the project's dir under
 // `home/.claude/projects`). They are swapped textually in paths, URLs,
-// bodies, file texts and results.
+// bodies, file texts and results. In results, `.claudius-save-$SAVE` stands
+// for the `<pid>-<n>` of a `writeFileReplacing` temp name (CC 2.1.354).
 //
 // Records:
 // - `pure`: `encodeProjectDir`, `autoMemoryDir`, `isValidMemoryFilename`,
@@ -225,7 +226,13 @@ const J = (v) => JSON.stringify(v);
 const encodeDir = (s) => s.replace(/[^A-Za-z0-9]/g, "-");
 const EROOT = encodeDir(ROOT);
 const toAbs = (s) => s.replaceAll("$EROOT", EROOT).replaceAll("$ROOT", ROOT);
-const toRel = (s) => s.replaceAll(EROOT, "$EROOT").replaceAll(ROOT, "$ROOT");
+// `writeFileReplacing`'s temp names (`.<name>.claudius-save-<pid>-<n>`)
+// hold this process's pid and save count: `.claudius-save-$SAVE`.
+const toRel = (s) =>
+  s
+    .replaceAll(EROOT, "$EROOT")
+    .replaceAll(ROOT, "$ROOT")
+    .replace(/\.claudius-save-\d+-\d+/g, () => ".claudius-save-$SAVE");
 /** `f` over every string (keys too) of a JSON value. */
 function deep(v, f) {
   if (typeof v === "string") return f(v);

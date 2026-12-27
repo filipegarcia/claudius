@@ -180,6 +180,47 @@ fn non_blocking_permission_docks_above_composer_ignores_esc_and_does_not_block_e
 }
 
 #[test]
+fn cc_2_1_353_the_docked_card_shows_claude_s_description_of_the_command() {
+    let t = FixturePrompts::new("s1");
+    let mut nb = samples::permission_bash("nb1");
+    nb["nonBlocking"] = json!(true);
+    nb["description"] = json!("Auto mode blocked a force push");
+    t.event(nb);
+    let mut app = app();
+    let (_, cx) = open(&mut app, t.clone());
+
+    assert!(drawn(cx, "permission-nonblocking"));
+    let subtitle = cx
+        .debug_bounds("permission-nonblocking-description")
+        .expect("the subtitle");
+    let claude = cx
+        .debug_bounds("permission-nonblocking-claude-description")
+        .expect("Claude's description");
+    let command = cx
+        .debug_bounds("permission-nonblocking-command")
+        .expect("the command");
+    // `mt-1 text-xs`: a 16 px line 4 px under the subtitle, 4 px over the
+    // command's `<pre>`.
+    assert_eq!(claude.top() - subtitle.bottom(), px(4.));
+    assert_eq!(claude.size.height, px(16.));
+    assert_eq!(command.top() - claude.bottom(), px(4.));
+    assert_eq!(claude.left(), command.left());
+}
+
+#[test]
+fn cc_2_1_353_a_description_repeating_the_subtitle_is_not_shown_twice() {
+    let t = FixturePrompts::new("s1");
+    let mut nb = samples::permission_bash("nb1");
+    nb["nonBlocking"] = json!(true);
+    nb["description"] = json!(" Push the branch ");
+    t.event(nb);
+    let mut app = app();
+    let (_, cx) = open(&mut app, t.clone());
+    assert!(drawn(cx, "permission-nonblocking-description"));
+    assert!(!drawn(cx, "permission-nonblocking-claude-description"));
+}
+
+#[test]
 fn permission_modal_shows_safety_reason_unchecked_managed_only_and_fits_short_windows() {
     let t = FixturePrompts::new("s1");
     let mut req = samples::permission_bash("p1");

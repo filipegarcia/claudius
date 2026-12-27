@@ -455,6 +455,8 @@ fn replay(rig: &Rig, case: &Value) -> Vec<String> {
         }
         let req = &step["request"];
         let method = s(&req["method"]);
+        // `/api/doctor` itself; `/api/doctor/files` runs no probe.
+        let full = method == "GET" && s(&req["path"]) == "/api/doctor";
         let before = rig.snapshot();
         let t0 = Instant::now();
         let (status, content_type, body) = request(
@@ -465,7 +467,7 @@ fn replay(rig: &Rig, case: &Value) -> Vec<String> {
         );
         let took = t0.elapsed();
         let mut body = rig.rel(&body);
-        if method == "GET" && status == 200 {
+        if full && status == 200 {
             assert!(body.contains(&platform_arch), "{body}");
             body = body.replacen(
                 &platform_arch,
@@ -482,7 +484,11 @@ fn replay(rig: &Rig, case: &Value) -> Vec<String> {
             Some(_) => json!({"threw": true}),
             None => step["got"].clone(),
         };
-        let where_ = format!("{name} step {i} ({method} {})", req["body"]);
+        let where_ = format!(
+            "{name} step {i} ({method} {} {})",
+            s(&req["path"]),
+            req["body"]
+        );
         if got != want {
             bad.push(format!(
                 "{where_}\n  want {}\n  got  {}",
@@ -498,7 +504,7 @@ fn replay(rig: &Rig, case: &Value) -> Vec<String> {
             ));
         }
         let node = rig.argv("node");
-        let want_node = if method == "GET" {
+        let want_node = if full {
             json!(["--version"])
         } else {
             Value::Null

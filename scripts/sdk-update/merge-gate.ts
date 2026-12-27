@@ -9,9 +9,11 @@
  *
  * Merging here is a release, not just a merge: every push to main fires
  * auto-tag.yml → release.yml, which builds and publishes the desktop app
- * that installs auto-update to. So the bar is "a reviewer would merge
- * this without asking anything", checked in two layers that BOTH have to
- * pass:
+ * that installs auto-update to. (With PIPELINE_BASE_BRANCH naming another
+ * branch, the PR targets that branch instead and a merge cuts no release
+ * until that branch reaches main; the bar stays the same.) So the bar is "a
+ * reviewer would merge this without asking anything", checked in two layers
+ * that BOTH have to pass:
  *
  *   1. Deterministic blockers: cheap facts from gh/git that no amount of
  *      judgment overrides (head moved, conflicts, CI not green, a
@@ -31,6 +33,8 @@
  * orchestrate.ts, which both pipelines call. This file imports nothing
  * from orchestrate.ts, so there is no import cycle.
  */
+
+import { baseBranch, DEFAULT_BASE_BRANCH } from "../lib/base-branch.mjs";
 
 /** A human puts this on a PR to keep the bot from ever merging it. The pipeline never removes it. */
 export const AUTO_MERGE_HOLD_LABEL = "no-automerge";
@@ -189,7 +193,7 @@ export function packageJsonBlockers(baseText: string | null, headText: string | 
     base = JSON.parse(baseText) as Record<string, unknown>;
     head = JSON.parse(headText) as Record<string, unknown>;
   } catch {
-    return ["Could not compare `package.json` with main, so dependency changes can't be ruled out."];
+    return [`Could not compare \`package.json\` with ${baseBranch()}, so dependency changes can't be ruled out.`];
   }
   const changes: string[] = [];
   for (const key of new Set([...Object.keys(base), ...Object.keys(head)])) {
@@ -220,14 +224,22 @@ export function deterministicBlockers(args: {
   headMatchesLocal: boolean;
   /** `ciVerdict` over the PR head's checks, or "unknown" when gh couldn't be read. */
   ciVerdict: string;
+  /**
+   * Checks on the PR head that failed but are allowed to fail
+   * (PIPELINE_CI_ALLOWED_FAILURES). GitHub still reports such a PR's merge
+   * state as UNSTABLE, which is accepted only when this is non-empty and the
+   * verdict over the other checks is "pass".
+   */
+  allowedCiFailures?: readonly string[];
   bodyPlaceholders: readonly string[];
   files: readonly string[];
   packageJson: readonly string[];
 }): string[] {
   const { facts } = args;
+  const base = baseBranch();
   const out: string[] = [];
   if (facts.state !== "OPEN") out.push(`The PR is ${facts.state || "not open"}.`);
-  if (facts.baseRefName !== "main") out.push(`The PR targets \`${facts.baseRefName}\`, not \`main\`.`);
+  if (facts.baseRefName !== base) out.push(`The PR targets \`${facts.baseRefName}\`, not \`${base}\`.`);
   if (facts.isDraft) out.push("The PR is still a draft.");
   if (!args.headMatchesLocal) {
     out.push(
@@ -237,14 +249,15 @@ export function deterministicBlockers(args: {
   }
   if (args.ciVerdict !== "pass") out.push(`CI on the PR head is \`${args.ciVerdict}\`, not green.`);
   if (facts.mergeable === "CONFLICTING") {
-    out.push("The branch conflicts with `main`.");
+    out.push(`The branch conflicts with \`${base}\`.`);
   } else if (facts.mergeable !== "MERGEABLE") {
     out.push(`GitHub reports mergeable=\`${facts.mergeable || "UNKNOWN"}\`.`);
   }
   if (
     facts.mergeable !== "CONFLICTING" &&
     facts.mergeStateStatus !== "CLEAN" &&
-    facts.mergeStateStatus !== "HAS_HOOKS"
+    facts.mergeStateStatus !== "HAS_HOOKS" &&
+    !unstableOnlyFromAllowedFailures(facts.mergeStateStatus, args.ciVerdict, args.allowedCiFailures)
   ) {
     out.push(`GitHub reports merge state \`${facts.mergeStateStatus || "UNKNOWN"}\`, not \`CLEAN\`.`);
   }
@@ -262,6 +275,21 @@ export function deterministicBlockers(args: {
   out.push(...sensitivePathBlockers(args.files));
   out.push(...args.packageJson);
   return out;
+}
+
+/**
+ * GitHub reports UNSTABLE ("mergeable with non-passing commit status") for
+ * a PR with a failing check that isn't required, such as a
+ * `continue-on-error` job. When every failing check is on the allowed list
+ * and the verdict over the rest is green, that state is expected, not a
+ * blocker. Exported for tests.
+ */
+export function unstableOnlyFromAllowedFailures(
+  mergeStateStatus: string,
+  ciVerdict: string,
+  allowedCiFailures: readonly string[] | undefined,
+): boolean {
+  return mergeStateStatus === "UNSTABLE" && ciVerdict === "pass" && (allowedCiFailures?.length ?? 0) > 0;
 }
 
 // ── Claude review ─────────────────────────────────────────────────────
@@ -410,12 +438,16 @@ export function upsertDecisionBlock(body: string, block: string): string {
 // ── Announcements ─────────────────────────────────────────────────────
 
 export function buildAutoMergedAnnouncement(args: { prUrl: string; title: string; summary: string }): string {
+  const base = baseBranch();
   return [
     `🔀 **Auto-merged:** ${args.title}`,
     "",
     args.summary ? `Review: ${oneLine(args.summary, 600)}` : "",
     `PR: ${args.prUrl}`,
-    "Release build starting from main.",
+    // Only a push to main cuts a release (auto-tag.yml → release.yml).
+    base === DEFAULT_BASE_BRANCH
+      ? "Release build starting from main."
+      : `Merged into \`${base}\`. No release: releases are cut from main only.`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -451,6 +483,12 @@ export type AutoMergeDeps = {
   /** Does commit `sha` carry the same tree as the locally checked-out HEAD? */
   headMatchesLocal: (facts: PrMergeFacts) => boolean;
   ciVerdict: () => string;
+  /**
+   * Allowed-to-fail checks that are failing on the PR head (see
+   * `deterministicBlockers`). Called right after `ciVerdict()`, so it may
+   * answer from the same read. Optional: absent means none.
+   */
+  allowedCiFailures?: () => string[];
   changedFiles: () => string[];
   packageJsonBlockers: (files: readonly string[]) => string[];
   bodyPlaceholders: (body: string) => string[];
@@ -483,10 +521,19 @@ export async function autoMergeWith(deps: AutoMergeDeps): Promise<AutoMergeOutco
   const gather = () => {
     const facts = deps.readFacts();
     const files = deps.changedFiles();
+    const headMatchesLocal = deps.headMatchesLocal(facts);
+    const ciVerdict = deps.ciVerdict();
+    const allowedCiFailures = deps.allowedCiFailures?.() ?? [];
+    if (unstableOnlyFromAllowedFailures(facts.mergeStateStatus, ciVerdict, allowedCiFailures)) {
+      deps.log(
+        `merge state UNSTABLE accepted: the only failing checks are allowed to fail (${allowedCiFailures.join(", ")})`,
+      );
+    }
     const blockers = deterministicBlockers({
       facts,
-      headMatchesLocal: deps.headMatchesLocal(facts),
-      ciVerdict: deps.ciVerdict(),
+      headMatchesLocal,
+      ciVerdict,
+      allowedCiFailures,
       bodyPlaceholders: deps.bodyPlaceholders(stripDecisionBlock(facts.body)),
       files,
       packageJson: files.includes("package.json") ? deps.packageJsonBlockers(files) : [],

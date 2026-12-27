@@ -148,7 +148,7 @@ fn the_checks_group_by_category() {
     assert_eq!(p.general().len(), 7);
     assert_eq!(
         AUDIT_EMPTY,
-        "No CLAUDE.md files, skills, agents, or commands found to audit yet."
+        "No CLAUDE.md files, skills, agents, commands, or saved memories found to audit yet."
     );
     // Nothing before a report.
     let (p, _) = DoctorPage::new(None);

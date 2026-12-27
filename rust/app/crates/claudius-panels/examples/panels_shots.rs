@@ -234,6 +234,7 @@ mod shots {
             summary: Value::Null,
             set_at: json!(T0 - 900_000.0),
             achieved_at: Value::Null,
+            ended_by: None,
         });
     }
 
@@ -251,6 +252,7 @@ mod shots {
             ),
             set_at: json!(T0 - 900_000.0),
             achieved_at: json!(T0 - 5000.0),
+            ended_by: Some(claudius_core::sessions_db::GoalEndedBy::Achieved),
         });
     }
 

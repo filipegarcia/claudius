@@ -59,6 +59,13 @@ pub struct SendOpts {
     /// The composer shows its own hint, so a network failure raises no
     /// banner.
     pub reports_failure_inline: bool,
+    /// `expectSessionId`: deliver only if this is still the session (bound,
+    /// or the one a resting tab woke into). A caller that awaits something
+    /// first (`/goal` setting the goal before it sends, CC 2.1.354) passes
+    /// the id it started on, so a switch in between reports the send
+    /// undelivered (`"no session"`) instead of sending it to the new
+    /// session. Empty or `None` checks nothing.
+    pub expect_session_id: Option<String>,
 }
 
 /// `submitFeedback`'s `input`.
@@ -207,6 +214,19 @@ impl ChatState {
         opts: &SendOpts,
         cx: &mut Cx<'_>,
     ) {
+        // The caller started on another session (it switched during an
+        // await): don't deliver this message to the session that is bound
+        // now.
+        if let Some(expect) = opts.expect_session_id.as_deref()
+            && !expect.is_empty()
+            && expect != id
+        {
+            cx.out.push(resolved(
+                Action::Send,
+                json!({ "ok": false, "error": "no session" }),
+            ));
+            return;
+        }
         let has_images = images.is_some_and(|i| !i.is_empty());
         self.session_recap = SessionRecap::idle();
         let normalized: Option<Vec<AttachedImage>> = images.filter(|_| has_images).map(|imgs| {
@@ -452,6 +472,7 @@ impl ChatState {
             summary: Value::Null,
             set_at: num::to_value(cx.env.now_ms()),
             achieved_at: Value::Null,
+            ended_by: None,
         };
         self.post_goal(&mut cx, &id, Some(goal), Action::SetGoal);
         cx.out
@@ -882,6 +903,7 @@ mod tests {
             summary: Value::Null,
             set_at: json!(1),
             achieved_at: json!(2),
+            ended_by: Some(claudius_core::sessions_db::GoalEndedBy::Achieved),
         });
         let (id, req, body) = fetch_of(&s.set_goal("  ", &mut env));
         assert_eq!(req, "POST /api/sessions/s/goal");

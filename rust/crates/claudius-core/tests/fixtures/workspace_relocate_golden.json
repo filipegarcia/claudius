@@ -394,7 +394,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -497,7 +497,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -526,7 +527,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -554,7 +557,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -582,7 +587,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -1090,7 +1097,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -1193,7 +1200,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -1222,7 +1230,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -1250,7 +1260,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -1278,7 +1290,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -1966,7 +1980,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -2069,7 +2083,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -2098,7 +2113,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -2126,7 +2143,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -2154,7 +2173,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -2610,7 +2631,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -2688,7 +2709,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -2717,7 +2739,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -4475,7 +4499,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -4553,7 +4577,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": []
           },
@@ -4878,7 +4903,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -4956,7 +4981,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": []
           },
@@ -5177,7 +5203,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -5255,7 +5281,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -5284,7 +5311,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -5576,7 +5605,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -5654,7 +5683,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": []
           },
@@ -5973,7 +6003,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -6051,7 +6081,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -6080,7 +6111,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -6356,7 +6389,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -6385,7 +6419,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -6668,7 +6704,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -6746,7 +6782,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -6775,7 +6812,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -7090,7 +7129,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -7168,7 +7207,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -7197,7 +7237,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -7225,7 +7267,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -7253,7 +7297,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -7538,7 +7584,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -7616,7 +7662,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -7645,7 +7692,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -7673,7 +7722,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -7701,7 +7752,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -8520,7 +8573,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -8598,7 +8651,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -8627,7 +8681,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -8655,7 +8711,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -8683,7 +8741,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -8711,7 +8771,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -8739,7 +8801,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "null",
@@ -8767,7 +8831,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "null",
@@ -8795,7 +8861,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "blob",
@@ -8823,7 +8891,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "blob",
@@ -8851,7 +8921,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -8879,7 +8951,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -8907,7 +8981,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -9288,7 +9364,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -9366,7 +9442,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -9395,7 +9472,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -9776,7 +9855,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -9854,7 +9933,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -9883,7 +9963,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -9911,7 +9993,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -9939,7 +10023,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -9967,7 +10053,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -9995,7 +10083,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -10023,7 +10113,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "blob",
@@ -10051,7 +10143,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -10079,7 +10173,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "null",
@@ -10107,7 +10203,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -10315,7 +10413,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -10393,7 +10491,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -10422,7 +10521,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -10630,7 +10731,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -10708,7 +10809,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -10737,7 +10839,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -10765,7 +10869,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -10973,7 +11079,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -11051,7 +11157,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -11080,7 +11187,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -11108,7 +11217,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -11136,7 +11247,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -12722,7 +12835,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -12800,7 +12913,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -12829,7 +12943,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -12857,7 +12973,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -12885,7 +13003,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -13302,7 +13422,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -13380,7 +13500,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -13409,7 +13530,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -13437,7 +13560,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -13465,7 +13590,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -13824,7 +13951,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -13902,7 +14029,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -13931,7 +14059,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -13959,7 +14089,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -13987,7 +14119,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -14409,7 +14543,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -14487,7 +14621,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -14516,7 +14651,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -14544,7 +14681,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -14572,7 +14711,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -15704,7 +15845,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -15782,7 +15923,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -15811,7 +15953,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -15839,7 +15983,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -15867,7 +16013,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },
@@ -16531,7 +16679,7 @@
              "text",
              "version",
              "text",
-             "26"
+             "27"
             ],
             [
              "text",
@@ -16609,7 +16757,8 @@
             "goal_summary",
             "goal_set_at",
             "goal_achieved_at",
-            "state"
+            "state",
+            "goal_ended_by"
            ],
            "rows": [
             [
@@ -16638,7 +16787,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -16666,7 +16817,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -16694,7 +16847,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ],
             [
              "text",
@@ -16722,7 +16877,9 @@
              "null",
              null,
              "text",
-             "{}"
+             "{}",
+             "null",
+             null
             ]
            ]
           },

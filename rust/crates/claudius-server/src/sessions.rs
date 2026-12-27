@@ -383,6 +383,19 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
         }
         opts.agent = resolved;
     }
+    // CC 2.1.354 — notice when the conversation is still open in another
+    // process (a terminal `claude`, the desktop app, another Claudius). Asked
+    // before spawning, and only when this server isn't already hosting it,
+    // or our own CLI child would be the registry record found.
+    let open_elsewhere = resume
+        .as_deref()
+        .filter(|r| app.mgr.get(r).is_none())
+        .and_then(|r| {
+            claudius_core::peer_source::find_session_open_elsewhere(
+                r,
+                &claudius_core::peer_source::default_roots(),
+            )
+        });
     opts.cwd = cwd;
     opts.resume = resume;
     let effective_mode = opts.permission_mode.clone();
@@ -430,6 +443,17 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     let model = s.model_value();
     if !model.is_null() {
         out["model"] = model;
+    }
+    // `...(openElsewhere ? { openElsewhere } : {})`: a registry name may hold
+    // a lone surrogate, which only the JS printer writes back as its escape.
+    if let Some(info) = open_elsewhere {
+        out["openElsewhere"] = info.to_value();
+        return (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            claudius_core::js_string::stringify(&out),
+        )
+            .into_response();
     }
     ok(out)
 }

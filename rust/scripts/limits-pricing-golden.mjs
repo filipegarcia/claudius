@@ -543,6 +543,14 @@ const BUNDLE_MODELS = [
   "claude-sonnet-5-5[1m]",
   "claude-opus-5",
   "claude-opus-5-5",
+  // CC 2.1.354: Opus 5.6 / Sonnet 5.6 have their own entries.
+  "claude-opus-5-6",
+  "claude-opus-5-6[1m]",
+  "us.anthropic.claude-opus-5-6-v1:0",
+  "claude-opus-5.6",
+  "claude-sonnet-5-6",
+  "global.anthropic.claude-sonnet-5-6",
+  "claude-sonnet-5.6",
   "claude-fable-5-1",
   "claude-fable-5-1-20991231",
   "claude-fable-9",
@@ -707,6 +715,9 @@ const PRICINGS = [
   { input_cost_per_token: Infinity, output_cost_per_token: 1e-6 },
   { input_cost_per_token: 1e-6, cache_creation_input_token_cost: 0, cache_read_input_token_cost: -0 },
   { cache_read_input_token_cost_above_200k_tokens: 1e-6, input_cost_per_token_above_100k_tokens: 2e-6 },
+  // CC 2.1.354.
+  BUNDLE["claude-opus-5-6"],
+  BUNDLE["claude-sonnet-5-6"],
 ];
 const USAGES = [
   { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 },

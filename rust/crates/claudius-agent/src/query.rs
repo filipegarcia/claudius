@@ -183,6 +183,9 @@ struct RunState {
     /// `resumeFailed`: the last `result` had `resume_failed: true`. Only the
     /// next result changes it.
     resume_failed: bool,
+    /// `sessionStopped` (0.3.358): the last `result` had `session_stopped:
+    /// true`. Only the next result changes it.
+    session_stopped: bool,
     /// `modelLessTurnEnded`: the last `result` was a turn that never reached
     /// the model (`success`, `num_turns: 0`, empty `result`), e.g. a local
     /// slash command after a failed turn.
@@ -1006,6 +1009,14 @@ impl QueryHandle {
     /// read it once the stream ended with an error.
     pub fn resume_failed(&self) -> bool {
         self.shared.run.lock().unwrap().resume_failed
+    }
+
+    /// The SDK's `sessionStopped` (0.3.358): the last `result` had
+    /// `session_stopped: true`. Like [`Self::resume_failed`], the SDK sets
+    /// `sessionStopped: true` on the error the query then ends with; read it
+    /// once the stream ended with an error.
+    pub fn session_stopped(&self) -> bool {
+        self.shared.run.lock().unwrap().session_stopped
     }
 
     pub fn stderr_tail(&self) -> String {
@@ -1961,6 +1972,7 @@ impl QueryHandle {
                     .map(str::to_owned);
                 run.startup_failure_label_length = v.get("startup_failure_label_length").cloned();
                 run.resume_failed = v.get("resume_failed") == Some(&Value::Bool(true));
+                run.session_stopped = v.get("session_stopped") == Some(&Value::Bool(true));
                 run.model_less_turn_ended = success
                     && !v.get("is_error").is_some_and(js::truthy)
                     && v.get("num_turns").and_then(Value::as_f64) == Some(0.0)

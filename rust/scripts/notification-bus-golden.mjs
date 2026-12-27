@@ -36,7 +36,9 @@
 // (`cached`: [readwrite, readonly]). Each scenario restarts the id counter.
 //
 // `pure` holds direct calls of the exported `isKindEnabled` and
-// `mapEventToKind`.
+// `mapEventToKind` (with its `opts` when the case has them), and of
+// lib/shared/notifications.ts's `replyPreview` and `sessionIdleBody` (CC
+// 2.1.353).
 //
 // Written to rust/crates/claudius-core/tests/fixtures/notification_bus_golden.json;
 // replayed by crates/claudius-core/tests/notification_bus_golden.rs.
@@ -175,6 +177,7 @@ const { default: Database } = await import("better-sqlite3");
 const { getCachedDb, openDb } = await import(join(repo, "lib/server/db.ts"));
 const ndb = await import(join(repo, "lib/server/notifications-db.ts"));
 const { notificationBus, isKindEnabled, mapEventToKind } = await import(join(repo, "lib/server/notification-bus.ts"));
+const { replyPreview, sessionIdleBody } = await import(join(repo, "lib/shared/notifications.ts"));
 
 // ------------------------------- the world -------------------------------
 
@@ -287,6 +290,40 @@ const NEWER_SCHEMA =
 
 const scenarios = [];
 const S = (name, watch, steps, subs = 2) => scenarios.push({ name, watch, subs, steps });
+
+// CC 2.1.353: "Claude finished a turn" carries the start of the reply, unless
+// the workspace turned previews off (`showPreviews: false`); rows already
+// written keep theirs.
+{
+  const A = "/g/previews/a";
+  const B = "/g/previews/b";
+  const C = "/g/previews/c";
+  const REPLY = "I fixed the flaky test.\n\n```ts\nexpect(x).toBe(1);\n```\nIt was a race between the two timers, and it no longer shows up in a hundred runs of the suite.";
+  S("previews", [A, B, C], [
+    WS([
+      W("wks_pa", A, {}),
+      W("wks_pb", B, { notifications: { showPreviews: false } }),
+      W("wks_pc", C, { notifications: { showPreviews: true, enabledKinds: ["session_idle"] } }),
+    ]),
+    AT(BASE + 2_000),
+    INPUT("s1"),
+    REC(A, "s1", sdkResult({ result: REPLY }), { sessionTitle: "Flaky test" }),
+    REC(A, "s1", sdkResult({ result: "Done." })),
+    REC(A, "s1", sdkResult({ result: "   \n  " }), { sessionTitle: "blank reply" }),
+    REC(A, "s1", sdkResult({ result: 42 }), { sessionTitle: "odd reply" }),
+    REC(A, "s1", sdkResult({ subtype: "error_max_turns", result: "Stopped early" }), { sessionTitle: "error turn" }),
+    REC(B, "s1", sdkResult({ result: REPLY }), { sessionTitle: "previews off" }),
+    REC(C, "s1", sdkResult({ result: "\u00e9t\u00e9 ".repeat(40) }), { sessionTitle: "previews on" }),
+    FLUSH,
+    // Turned off later: new rows stop carrying one.
+    WS([W("wks_pa", A, { notifications: { showPreviews: false } })]),
+    REC(A, "s1", sdkResult({ result: "After the switch" }), { sessionTitle: "now off" }),
+    WS([W("wks_pa", A, { notifications: { showPreviews: 0 } })]),
+    REC(A, "s1", sdkResult({ result: "Only false turns it off" }), { sessionTitle: "zero" }),
+    FLUSH,
+    { op: "list", ws: "wks_pa" },
+  ]);
+}
 
 // The kinds, dedupe, status sync, the idle heuristic.
 {
@@ -1081,6 +1118,58 @@ const pure = [];
   for (const event of EVENTS) {
     for (const ctx of CTX) pure.push({ fn: "map", event, ctx, inputs: INPUTS });
   }
+  // CC 2.1.353: the idle row's reply preview, on by default.
+  const REPLIES = [
+    sdkResult({ result: "All green." }),
+    sdkResult({ result: "```\ncode only\n```" }),
+    sdkResult({ result: null }),
+    { type: "sdk", message: { type: "result", subtype: "success", result: "x".repeat(150) } },
+  ];
+  for (const event of REPLIES) {
+    for (const ctx of [CTX[0], CTX[1]]) {
+      for (const opts of [undefined, {}, { showPreviews: true }, { showPreviews: false }]) {
+        pure.push({ fn: "map", event, ctx, inputs: INPUTS, ...(opts === undefined ? {} : { opts }) });
+      }
+    }
+  }
+  const TEXTS = [
+    undefined,
+    null,
+    5,
+    ["a"],
+    "",
+    "   \n\t ",
+    "Done.",
+    "  Fixed   the\n\nbug.  ",
+    "```ts\nconst x = 1;\n```\nAll set.",
+    "Before ```inline fence\nafter",
+    "``````\nsix ticks",
+    "````",
+    "a ``` b ``` c",
+    "Windows\r\nlines```\r\nnext",
+    "a".repeat(99),
+    "a".repeat(100),
+    "a".repeat(101),
+    "word ".repeat(30),
+    `${"x".repeat(98)} yz`,
+    `${"x".repeat(97)}   tail`,
+    "\ud83d\ude00".repeat(120),
+    "\u00a0nbsp\u2028line\u3000ideographic\ufeffbom\u0085nel\u180emvs",
+    "\u00a0\u3000",
+  ];
+  for (const text of TEXTS) pure.push({ fn: "replyPreview", ...(text === undefined ? {} : { text }) });
+  for (const max of [1, 2, 5, 11, 12]) pure.push({ fn: "replyPreview", text: "hello world", max });
+  for (const [label, reply, showPreviews] of [
+    ["My tab", "The answer is 42.", true],
+    ["My tab", "The answer is 42.", false],
+    ["My tab", "   ", true],
+    ["My tab", undefined, true],
+    ["/work/repo", "```\n```", true],
+    ["", "Reply", true],
+    ["Long", "b".repeat(200), true],
+  ]) {
+    pure.push({ fn: "idleBody", label, ...(reply === undefined ? {} : { reply }), showPreviews });
+  }
 }
 
 // ------------------------------- run -------------------------------
@@ -1237,6 +1326,9 @@ const pureOut = pure.map((p) => {
   let got;
   try {
     if (p.fn === "kindEnabled") got = isKindEnabled(p.kind, p.prefs);
+    else if (p.fn === "replyPreview") got = json(p.max === undefined ? replyPreview(p.text) : replyPreview(p.text, p.max));
+    else if (p.fn === "idleBody") got = sessionIdleBody(p.label, p.reply, p.showPreviews);
+    else if (p.opts !== undefined) got = json(mapEventToKind(p.event, p.ctx, new Map(p.inputs), p.opts));
     else got = json(mapEventToKind(p.event, p.ctx, new Map(p.inputs)));
   } catch (e) {
     got = threw(e);

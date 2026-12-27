@@ -380,8 +380,9 @@ fn trim_trailing_punct(url: &str) -> (&str, &str) {
 }
 
 /// `linkifyUrls(body)`: `/\bhttps?:\/\/[^\s<>]+/g` matches as anchors,
-/// their trailing sentence punctuation back into the text, adjacent text
-/// merged.
+/// ended at the port when CJK text follows it (CC 2.1.353,
+/// `urlEndBeforeCjkAfterPort`), their trailing sentence punctuation back
+/// into the text, adjacent text merged.
 pub fn linkify_urls(body: &str) -> Vec<Segment> {
     let mut segments: Vec<Segment> = Vec::new();
     if body.is_empty() {
@@ -424,7 +425,14 @@ pub fn linkify_urls(body: &str) -> Vec<Segment> {
             i += scheme;
             continue;
         }
-        let raw = &rest[..scheme + run];
+        let mut raw = &rest[..scheme + run];
+        // CC 2.1.353: CJK text glued to the port isn't part of the URL; the
+        // match ends there and the scan resumes right after the port.
+        if let Some(end) =
+            gpui_kit::base::text::url_end_before_cjk_after_port(raw).filter(|end| *end < raw.len())
+        {
+            raw = &raw[..end];
+        }
         let (url, trailing) = trim_trailing_punct(raw);
         if url.is_empty() {
             i += raw.len();

@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.352",
+ "sdkVersion": "0.3.358",
  "node": "v22.23.3",
  "wrapper": "#!/bin/sh\n# The claude binary of the models golden: the fake CLI, with its script\n# picked by --model= and that model's argv, env and stdin logged.\nmodel=\"\"\nfor a in \"$@\"; do\n  case \"$a\" in\n    --model=*) model=\"${a#--model=}\" ;;\n  esac\ndone\nd=\"$MODELS_WRAP_DIR\"\ns=\"$d/scripts/$model.json\"\n[ -n \"$model\" ] && [ -f \"$s\" ] || s=\"$d/scripts/default.json\"\nw=\"$d/wire/$model\"\nFAKE_CLAUDE_SCRIPT=\"$s\" FAKE_CLAUDE_ARGV=\"$w.argv.json\" FAKE_CLAUDE_ENV=\"$w.env.json\" FAKE_CLAUDE_LOG=\"$w.stdin.log\"\nexport FAKE_CLAUDE_SCRIPT FAKE_CLAUDE_ARGV FAKE_CLAUDE_ENV FAKE_CLAUDE_LOG\nexec \"$MODELS_WRAP_FAKE\" \"$@\"\n",
  "shellAdded": [
@@ -25,9 +25,14 @@
    "description": "Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking."
   },
   {
+   "value": "claude-opus-5-6",
+   "displayName": "Opus 5.6",
+   "description": "Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks; 1M context."
+  },
+  {
    "value": "claude-opus-5-5",
    "displayName": "Opus 5.5",
-   "description": "Pinned to Opus 5.5. Deepest reasoning on complex, long-horizon tasks; 1M context."
+   "description": "Pinned to Opus 5.5 (prior generation). Deepest reasoning on complex, long-horizon tasks; 1M context."
   },
   {
    "value": "claude-opus-5",
@@ -50,9 +55,14 @@
    "description": "Pinned to Opus 4.6."
   },
   {
+   "value": "claude-sonnet-5-6",
+   "displayName": "Sonnet 5.6",
+   "description": "Pinned to Sonnet 5.6. Balanced speed and quality; 1M context."
+  },
+  {
    "value": "claude-sonnet-5-5",
    "displayName": "Sonnet 5.5",
-   "description": "Pinned to Sonnet 5.5. Balanced speed and quality; supports adaptive thinking + xhigh effort."
+   "description": "Pinned to Sonnet 5.5 (prior generation). Balanced speed and quality; supports adaptive thinking + xhigh effort."
   },
   {
    "value": "claude-sonnet-5",
@@ -11300,7 +11310,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":true},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":true},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5. Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":true},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
+    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-opus-5-6\",\"displayName\":\"Opus 5.6\",\"description\":\"Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5 (prior generation). Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":true},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":true},{\"value\":\"claude-sonnet-5-6\",\"displayName\":\"Sonnet 5.6\",\"description\":\"Pinned to Sonnet 5.6. Balanced speed and quality; 1M context.\",\"ok\":true},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5 (prior generation). Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":true},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
    },
    "wire": {
     "claude-fable-5-2": {
@@ -11320,7 +11330,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11371,7 +11381,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11422,7 +11432,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-opus-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-opus-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-opus-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11473,7 +11534,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11524,7 +11585,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11575,7 +11636,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11626,7 +11687,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11677,7 +11738,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-sonnet-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-sonnet-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-sonnet-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11728,7 +11840,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11779,7 +11891,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11830,7 +11942,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11881,7 +11993,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -11932,7 +12044,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12015,7 +12127,7 @@
       }
      ]
     },
-    "claude-opus-5-5": {
+    "claude-opus-5-6": {
      "turns": [
       {
        "steps": [],
@@ -12025,7 +12137,7 @@
       }
      ]
     },
-    "claude-opus-5": {
+    "claude-opus-5-5": {
      "turns": [
       {
        "steps": [],
@@ -12037,7 +12149,7 @@
       }
      ]
     },
-    "claude-opus-4-8": {
+    "claude-opus-5": {
      "turns": [
       {
        "steps": [],
@@ -12047,7 +12159,7 @@
       }
      ]
     },
-    "claude-opus-4-7": {
+    "claude-opus-4-8": {
      "turns": [
       {
        "steps": [],
@@ -12057,7 +12169,7 @@
       }
      ]
     },
-    "claude-opus-4-6": {
+    "claude-opus-4-7": {
      "turns": [
       {
        "steps": [
@@ -12079,7 +12191,7 @@
       }
      ]
     },
-    "claude-sonnet-5-5": {
+    "claude-opus-4-6": {
      "turns": [
       {
        "steps": [
@@ -12113,7 +12225,7 @@
       }
      ]
     },
-    "claude-sonnet-5": {
+    "claude-sonnet-5-6": {
      "turns": [
       {
        "steps": [
@@ -12140,7 +12252,7 @@
       }
      ]
     },
-    "claude-sonnet-4-6": {
+    "claude-sonnet-5-5": {
      "turns": [
       {
        "steps": [],
@@ -12152,7 +12264,7 @@
       }
      ]
     },
-    "claude-haiku-5-5": {
+    "claude-sonnet-5": {
      "turns": [
       {
        "steps": [],
@@ -12168,7 +12280,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"model_not_found\"},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"entitlement_required\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"api_error_404\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"success\"},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"unknown_error\"},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"error_max_turns\"},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":true},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":true},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5. Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":{\"code\":1,\"why\":[\"a\"]}},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":false,\"error\":\"api_error_529\"},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":false,\"error\":42},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
+    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"model_not_found\"},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"entitlement_required\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"api_error_404\"},{\"value\":\"claude-opus-5-6\",\"displayName\":\"Opus 5.6\",\"description\":\"Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"success\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5 (prior generation). Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"unknown_error\"},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"error_max_turns\"},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":true},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":true},{\"value\":\"claude-sonnet-5-6\",\"displayName\":\"Sonnet 5.6\",\"description\":\"Pinned to Sonnet 5.6. Balanced speed and quality; 1M context.\",\"ok\":false,\"error\":{\"code\":1,\"why\":[\"a\"]}},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5 (prior generation). Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":\"api_error_529\"},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":42},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":true},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
    },
    "wire": {
     "claude-fable-5-2": {
@@ -12188,7 +12300,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12239,7 +12351,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12290,7 +12402,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-opus-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-opus-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-opus-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12341,7 +12504,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12392,7 +12555,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12443,7 +12606,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12494,7 +12657,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12545,7 +12708,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-sonnet-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-sonnet-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-sonnet-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12596,7 +12810,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12647,7 +12861,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12698,7 +12912,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12749,7 +12963,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12800,7 +13014,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -12872,7 +13086,7 @@
       }
      ]
     },
-    "claude-opus-5-5": {
+    "claude-opus-5-6": {
      "turns": [
       {
        "steps": [],
@@ -12887,7 +13101,7 @@
       }
      ]
     },
-    "claude-opus-5": {
+    "claude-opus-5-5": {
      "turns": [
       {
        "steps": [],
@@ -12898,7 +13112,7 @@
       }
      ]
     },
-    "claude-opus-4-8": {
+    "claude-opus-5": {
      "turns": [
       {
        "steps": [],
@@ -12909,7 +13123,7 @@
       }
      ]
     },
-    "claude-opus-4-7": {
+    "claude-opus-4-8": {
      "turns": [
       {
        "steps": [],
@@ -12920,7 +13134,7 @@
       }
      ]
     },
-    "claude-opus-4-6": {
+    "claude-opus-4-7": {
      "turns": [
       {
        "steps": [],
@@ -12931,7 +13145,7 @@
       }
      ]
     },
-    "claude-sonnet-5-5": {
+    "claude-opus-4-6": {
      "turns": [
       {
        "steps": [],
@@ -12942,7 +13156,7 @@
       }
      ]
     },
-    "claude-sonnet-5": {
+    "claude-sonnet-5-6": {
      "turns": [
       {
        "steps": [],
@@ -12953,7 +13167,7 @@
       }
      ]
     },
-    "claude-sonnet-4-6": {
+    "claude-sonnet-5-5": {
      "turns": [
       {
        "steps": [],
@@ -12964,7 +13178,7 @@
       }
      ]
     },
-    "claude-haiku-5-5": {
+    "claude-sonnet-5": {
      "turns": [
       {
        "steps": [],
@@ -12980,7 +13194,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"api_error_abc\"},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"success\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"api_error_1.5\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"api_error_4,0,4\"},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"api_error_[object Object]\"},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"api_error_true\"},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":false,\"error\":\"api_error_1e+21\"},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":false,\"error\":5},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5. Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":\"error_during_execution\"},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":false,\"error\":\"\"},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":false,\"error\":false},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
+    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"api_error_abc\"},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"success\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"api_error_1.5\"},{\"value\":\"claude-opus-5-6\",\"displayName\":\"Opus 5.6\",\"description\":\"Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"api_error_4,0,4\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5 (prior generation). Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"api_error_[object Object]\"},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"api_error_true\"},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"api_error_1e+21\"},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":false,\"error\":5},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":true},{\"value\":\"claude-sonnet-5-6\",\"displayName\":\"Sonnet 5.6\",\"description\":\"Pinned to Sonnet 5.6. Balanced speed and quality; 1M context.\",\"ok\":false,\"error\":\"error_during_execution\"},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5 (prior generation). Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":\"\"},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":false},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":true},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
    },
    "wire": {
     "claude-fable-5-2": {
@@ -13000,7 +13214,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13051,7 +13265,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13102,7 +13316,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-opus-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-opus-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-opus-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13153,7 +13418,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13204,7 +13469,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13255,7 +13520,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13306,7 +13571,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13357,7 +13622,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-sonnet-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-sonnet-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-sonnet-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13408,7 +13724,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13459,7 +13775,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13510,7 +13826,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13561,7 +13877,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13612,7 +13928,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13682,7 +13998,7 @@
       }
      ]
     },
-    "claude-opus-5-5": {
+    "claude-opus-5-6": {
      "turns": [
       {
        "steps": [],
@@ -13693,7 +14009,7 @@
       }
      ]
     },
-    "claude-opus-5": {
+    "claude-opus-5-5": {
      "turns": [
       {
        "steps": [],
@@ -13704,7 +14020,7 @@
       }
      ]
     },
-    "claude-opus-4-8": {
+    "claude-opus-5": {
      "turns": [
       {
        "steps": [],
@@ -13715,7 +14031,7 @@
       }
      ]
     },
-    "claude-opus-4-7": {
+    "claude-opus-4-8": {
      "turns": [
       {
        "steps": [],
@@ -13726,7 +14042,7 @@
       }
      ]
     },
-    "claude-opus-4-6": {
+    "claude-opus-4-7": {
      "turns": [
       {
        "steps": [],
@@ -13746,7 +14062,7 @@
       }
      ]
     },
-    "claude-sonnet-5-5": {
+    "claude-opus-4-6": {
      "turns": [
       {
        "steps": [
@@ -13768,7 +14084,7 @@
       }
      ]
     },
-    "claude-sonnet-5": {
+    "claude-sonnet-5-6": {
      "turns": [
       {
        "steps": [
@@ -13790,7 +14106,7 @@
       }
      ]
     },
-    "claude-sonnet-4-6": {
+    "claude-sonnet-5-5": {
      "turns": [
       {
        "steps": [
@@ -13812,7 +14128,7 @@
       }
      ]
     },
-    "claude-haiku-5-5": {
+    "claude-sonnet-5": {
      "turns": [
       {
        "steps": [
@@ -13841,7 +14157,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"success\"},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"Success\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"été 😀\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"api_error_12345678901234567000\"},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"success\"},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"api_error_-1\"},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":false,\"error\":\"api_error_1e-7\"},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":false,\"error\":\"api_error_,x,1,2\"},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5. Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":false,\"error\":true},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":false,\"error\":[\"x\"]},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
+    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"success\"},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"Success\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"été 😀\"},{\"value\":\"claude-opus-5-6\",\"displayName\":\"Opus 5.6\",\"description\":\"Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"api_error_12345678901234567000\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5 (prior generation). Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"success\"},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"api_error_-1\"},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"api_error_1e-7\"},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":false,\"error\":\"api_error_,x,1,2\"},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":true},{\"value\":\"claude-sonnet-5-6\",\"displayName\":\"Sonnet 5.6\",\"description\":\"Pinned to Sonnet 5.6. Balanced speed and quality; 1M context.\",\"ok\":true},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5 (prior generation). Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":true},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":[\"x\"]},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":true},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
    },
    "wire": {
     "claude-fable-5-2": {
@@ -13861,7 +14177,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13912,7 +14228,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -13963,7 +14279,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-opus-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-opus-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-opus-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14014,7 +14381,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14065,7 +14432,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14116,7 +14483,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14167,7 +14534,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14218,7 +14585,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-sonnet-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-sonnet-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-sonnet-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14269,7 +14687,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14320,7 +14738,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14371,7 +14789,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14422,7 +14840,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14473,7 +14891,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14556,7 +14974,7 @@
       }
      ]
     },
-    "claude-opus-5-5": {
+    "claude-opus-5-6": {
      "turns": [
       {
        "steps": [],
@@ -14567,7 +14985,7 @@
       }
      ]
     },
-    "claude-opus-5": {
+    "claude-opus-5-5": {
      "control": {
       "initialize": {
        "$no_reply": true
@@ -14579,7 +14997,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"error_during_execution\"},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"api_error_400\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"rate_limit\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"error_during_execution\"},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":true},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":true},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5. Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":true},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
+    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"error_during_execution\"},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"api_error_400\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"rate_limit\"},{\"value\":\"claude-opus-5-6\",\"displayName\":\"Opus 5.6\",\"description\":\"Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"error_during_execution\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5 (prior generation). Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":true},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":true},{\"value\":\"claude-sonnet-5-6\",\"displayName\":\"Sonnet 5.6\",\"description\":\"Pinned to Sonnet 5.6. Balanced speed and quality; 1M context.\",\"ok\":true},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5 (prior generation). Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":true},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
    },
    "wire": {
     "claude-fable-5-2": {
@@ -14599,7 +15017,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14650,7 +15068,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14701,7 +15119,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-opus-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-opus-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-opus-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14752,7 +15221,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14803,7 +15272,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14854,7 +15323,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14905,7 +15374,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -14956,7 +15425,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-sonnet-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-sonnet-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-sonnet-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15007,7 +15527,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15058,7 +15578,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15109,7 +15629,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15160,7 +15680,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15211,7 +15731,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15286,7 +15806,7 @@
       }
      ]
     },
-    "claude-opus-5-5": {
+    "claude-opus-5-6": {
      "turns": [
       {
        "steps": [
@@ -15297,14 +15817,14 @@
       }
      ]
     },
-    "claude-opus-5": {
+    "claude-opus-5-5": {
      "control": {
       "initialize": {
        "$error": "initialize refused"
       }
      }
     },
-    "claude-opus-4-8": {
+    "claude-opus-5": {
      "turns": [
       {
        "steps": [
@@ -15338,7 +15858,7 @@
       }
      ]
     },
-    "claude-opus-4-7": {
+    "claude-opus-4-8": {
      "turns": [
       {
        "steps": [
@@ -15362,7 +15882,7 @@
       }
      ]
     },
-    "claude-opus-4-6": {
+    "claude-opus-4-7": {
      "turns": [
       {
        "steps": [
@@ -15373,7 +15893,7 @@
       }
      ]
     },
-    "claude-sonnet-5-5": {
+    "claude-opus-4-6": {
      "turns": [
       {
        "steps": [
@@ -15390,7 +15910,7 @@
       }
      ]
     },
-    "claude-sonnet-5": {
+    "claude-sonnet-5-6": {
      "turns": [
       {
        "steps": [
@@ -15406,7 +15926,7 @@
       }
      ]
     },
-    "claude-sonnet-4-6": {
+    "claude-sonnet-5-5": {
      "control": {
       "initialize": {
        "$no_reply": true,
@@ -15418,7 +15938,7 @@
       }
      }
     },
-    "claude-haiku-5-5": {
+    "claude-sonnet-5": {
      "control": {
       "initialize": {
        "$error": ""
@@ -15430,7 +15950,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"Claude Code process exited with code 2. stderr: fatal: no access\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"Claude Code process terminated by signal SIGKILL\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"Claude Code process terminated by signal SIGTERM\"},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":true},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":false,\"error\":\"Claude Code process exited with code 1\"},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5. Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":\"Claude Code process exited with code 3. stderr: line one\\nline two\"},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":false,\"error\":\"Claude Code process exited with code 4\"},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
+    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"Claude Code process exited with code 2. stderr: fatal: no access\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"Claude Code process terminated by signal SIGKILL\"},{\"value\":\"claude-opus-5-6\",\"displayName\":\"Opus 5.6\",\"description\":\"Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"Claude Code process terminated by signal SIGTERM\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5 (prior generation). Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":false,\"error\":\"Claude Code process exited with code 1\"},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":false,\"error\":\"Claude Code process exited with code 3. stderr: line one\\nline two\"},{\"value\":\"claude-sonnet-5-6\",\"displayName\":\"Sonnet 5.6\",\"description\":\"Pinned to Sonnet 5.6. Balanced speed and quality; 1M context.\",\"ok\":true},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5 (prior generation). Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":\"Claude Code process exited with code 4\"},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":true},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
    },
    "wire": {
     "claude-fable-5-2": {
@@ -15450,7 +15970,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15501,7 +16021,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15552,7 +16072,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-opus-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-opus-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-opus-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15603,7 +16174,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15654,7 +16225,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15705,7 +16276,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15756,7 +16327,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15807,7 +16378,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-sonnet-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-sonnet-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-sonnet-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15858,7 +16480,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15875,20 +16497,6 @@
          ""
         ]
        }
-      },
-      {
-       "type": "user",
-       "session_id": "",
-       "message": {
-        "role": "user",
-        "content": [
-         {
-          "type": "text",
-          "text": "Reply with exactly: ok"
-         }
-        ]
-       },
-       "parent_tool_use_id": null
       }
      ]
     },
@@ -15909,7 +16517,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15960,7 +16568,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -15977,6 +16585,20 @@
          ""
         ]
        }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
       }
      ]
     },
@@ -15997,7 +16619,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16048,7 +16670,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16087,7 +16709,7 @@
   {
    "name": "two probes time out",
    "scripts": {
-    "claude-opus-5-5": {
+    "claude-opus-5-6": {
      "turns": [
       {
        "steps": [
@@ -16098,7 +16720,7 @@
       }
      ]
     },
-    "claude-sonnet-5-5": {
+    "claude-opus-4-6": {
      "control": {
       "initialize": {
        "$no_reply": true
@@ -16116,7 +16738,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"timed out\"},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":true},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":true},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5. Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":\"timed out\"},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":true},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
+    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":true},{\"value\":\"claude-opus-5-6\",\"displayName\":\"Opus 5.6\",\"description\":\"Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"timed out\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5 (prior generation). Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":true},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":true},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":false,\"error\":\"timed out\"},{\"value\":\"claude-sonnet-5-6\",\"displayName\":\"Sonnet 5.6\",\"description\":\"Pinned to Sonnet 5.6. Balanced speed and quality; 1M context.\",\"ok\":true},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5 (prior generation). Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":true},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":true},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":true},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":true}]}"
    },
    "wire": {
     "claude-fable-5-2": {
@@ -16136,7 +16758,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16187,7 +16809,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16238,7 +16860,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-opus-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-opus-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-opus-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16289,7 +16962,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16340,7 +17013,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16391,7 +17064,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16442,7 +17115,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16493,7 +17166,58 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
+       "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+       "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+       "NoDefaultCurrentDirectoryInExePath": "1"
+      },
+      "removed": []
+     },
+     "stdin": [
+      {
+       "request_id": "$ID0",
+       "type": "control_request",
+       "request": {
+        "subtype": "initialize",
+        "systemPrompt": [
+         ""
+        ]
+       }
+      },
+      {
+       "type": "user",
+       "session_id": "",
+       "message": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "Reply with exactly: ok"
+         }
+        ]
+       },
+       "parent_tool_use_id": null
+      }
+     ]
+    },
+    "claude-sonnet-5-6": {
+     "argv": [
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--max-turns=1",
+      "--model=claude-sonnet-5-6",
+      "--permission-mode=default",
+      "--no-session-persistence",
+      "--settings",
+      "{\"advisorModel\":\"claude-sonnet-5-6\"}"
+     ],
+     "env": {
+      "added": {
+       "BUN_ENABLE_CRASH_REPORTING": "0",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16544,7 +17268,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16595,7 +17319,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16646,7 +17370,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16697,7 +17421,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16748,7 +17472,7 @@
      "env": {
       "added": {
        "BUN_ENABLE_CRASH_REPORTING": "0",
-       "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+       "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
        "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
        "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
        "NoDefaultCurrentDirectoryInExePath": "1"
@@ -16792,7 +17516,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5. Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"}]}"
+    "body": "{\"results\":[{\"value\":\"claude-fable-5-2\",\"displayName\":\"Fable 5.2\",\"description\":\"Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-fable-5-1\",\"displayName\":\"Fable 5.1\",\"description\":\"Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-fable-5\",\"displayName\":\"Fable 5\",\"description\":\"Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-opus-5-6\",\"displayName\":\"Opus 5.6\",\"description\":\"Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\",\"description\":\"Pinned to Opus 5.5 (prior generation). Deepest reasoning on complex, long-horizon tasks; 1M context.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-opus-5\",\"displayName\":\"Opus 5\",\"description\":\"Pinned to Opus 5 (prior generation). Deep reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\",\"description\":\"Pinned to Opus 4.8 (prior generation). Deepest reasoning on complex, long-horizon tasks.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-opus-4-7\",\"displayName\":\"Opus 4.7\",\"description\":\"Pinned to Opus 4.7.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-opus-4-6\",\"displayName\":\"Opus 4.6\",\"description\":\"Pinned to Opus 4.6.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-sonnet-5-6\",\"displayName\":\"Sonnet 5.6\",\"description\":\"Pinned to Sonnet 5.6. Balanced speed and quality; 1M context.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\",\"description\":\"Pinned to Sonnet 5.5 (prior generation). Balanced speed and quality; supports adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-sonnet-5\",\"displayName\":\"Sonnet 5\",\"description\":\"Pinned to Sonnet 5 (prior generation). Balanced speed and quality; adaptive thinking + xhigh effort.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-sonnet-4-6\",\"displayName\":\"Sonnet 4.6\",\"description\":\"Pinned to Sonnet 4.6. Balanced speed and quality; supports adaptive thinking.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-haiku-5-5\",\"displayName\":\"Haiku 5.5\",\"description\":\"Pinned to Haiku 5.5. Fastest responses for lightweight tasks; 1M context.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"},{\"value\":\"claude-haiku-4-5\",\"displayName\":\"Haiku 4.5\",\"description\":\"Pinned to Haiku 4.5 (prior generation). Fast responses for lightweight tasks.\",\"ok\":false,\"error\":\"Claude Code native binary not found at /nonexistent/claudius-models-golden/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.\"}]}"
    },
    "wire": null
   }

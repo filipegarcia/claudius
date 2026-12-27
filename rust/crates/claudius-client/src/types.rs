@@ -127,8 +127,14 @@ pub struct SearchFound {
     pub truncated: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count_is_complete: Option<bool>,
+    /// True when the time limit, or since SDK 0.3.354 an interruption, cut
+    /// the search short.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timed_out: Option<bool>,
+    /// SDK 0.3.354 `GrepOutput` / `GlobOutput.stoppedByMessage`: set with
+    /// `timed_out` when a new message (not the clock) stopped the search.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_by_message: Option<bool>,
 }
 
 /// A `tool_use` block's `result`.

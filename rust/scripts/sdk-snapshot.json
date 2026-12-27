@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.352",
+  "sdkVersion": "0.3.358",
   "controlRequests": {
     "declared": [
       "apply_flag_settings",
@@ -336,9 +336,11 @@
     "transport": {
       "BUN_CRASH_REPORT_URL": "key",
       "BUN_ENABLE_CRASH_REPORTING": "key,set",
+      "CLAUDE_CODE_ARGS_FROM_ENV": "set",
       "CLAUDE_CODE_ENTRYPOINT": "read,set",
       "DEBUG": "delete,set",
       "DEBUG_CLAUDE_AGENT_SDK": "read",
+      "LD_LIBRARY_PATH": "read,set",
       "NODE_OPTIONS": "delete"
     },
     "query": {

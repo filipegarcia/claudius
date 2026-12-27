@@ -46,7 +46,8 @@
 //
 // Placeholders: `$ROOT` in paths, URLs, bodies, file texts and link targets;
 // `$RREL` is the root without its leading `/` (relative to a `/` root). The
-// world root itself is pinned as `""`.
+// world root itself is pinned as `""`. `.claudius-save-$SAVE` stands for the
+// `<pid>-<n>` of a `writeFileReplacing` temp name (CC 2.1.354).
 // Strings stay ASCII here: non-ASCII text is built with String.fromCodePoint
 // and lone surrogates with String.fromCharCode.
 //
@@ -206,7 +207,13 @@ const unit = (...units) => String.fromCharCode(...units);
 const sha = (buf) => createHash("sha256").update(buf).digest("hex");
 // `$RREL` is the root without its leading `/` (a path relative to `/`).
 const real = (s) => s.replaceAll("$ROOT", ROOT).replaceAll("$RREL", ROOT.slice(1));
-const fake = (s) => s.replaceAll(ROOT, "$ROOT").replaceAll(ROOT.slice(1), "$RREL");
+// `writeFileReplacing`'s temp names (`.<name>.claudius-save-<pid>-<n>`)
+// hold this process's pid and save count: `.claudius-save-$SAVE`.
+const fake = (s) =>
+  s
+    .replaceAll(ROOT, "$ROOT")
+    .replaceAll(ROOT.slice(1), "$RREL")
+    .replace(/\.claudius-save-\d+-\d+/g, () => ".claudius-save-$SAVE");
 /** `fake` on raw bytes. */
 function fakeBytes(buf) {
   const parts = [];

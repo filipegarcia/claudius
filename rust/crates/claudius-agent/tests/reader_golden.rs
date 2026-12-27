@@ -3,14 +3,15 @@
 //! [`Query::spawn_prompt`]. Each case is one scripted single-user turn. The
 //! messages yielded, the error the stream ends with, and
 //! `supported_commands()` once it's over must all match, and so must what
-//! the SDK sets on that error (`errorProps`: [`ErrorResult`]'s fields and
-//! [`QueryHandle::resume_failed`]). That covers the reader's `sdk_host_only`
+//! the SDK sets on that error (`errorProps`: [`ErrorResult`]'s fields,
+//! [`QueryHandle::resume_failed`] and [`QueryHandle::session_stopped`]). That covers the reader's `sdk_host_only`
 //! drop, the error-result swap for exit errors, its throw on a line that
 //! isn't an object, `commands_changed`, and the transport's decoding, line
 //! splitting, stderr tail and signal names.
 //!
 //! [`ErrorResult`]: claudius_agent::ErrorResult
 //! [`QueryHandle::resume_failed`]: claudius_agent::QueryHandle::resume_failed
+//! [`QueryHandle::session_stopped`]: claudius_agent::QueryHandle::session_stopped
 
 #[path = "support/test_bins.rs"]
 mod test_bins;
@@ -80,7 +81,8 @@ async fn replay(case: Value) -> (String, Vec<String>) {
             Some(Ok(m)) => yielded.push(describe(&m)),
             Some(Err(e)) => {
                 error = json!(e.to_string());
-                let props = error_props_of(&e, q.handle().resume_failed());
+                let props =
+                    error_props_of(&e, q.handle().resume_failed(), q.handle().session_stopped());
                 if !props.is_empty() {
                     error_props = Value::Object(props);
                 }
@@ -114,7 +116,11 @@ async fn replay(case: Value) -> (String, Vec<String>) {
 
 /// The recorder's `errorProps`: what the SDK set on the error, in its
 /// `ERROR_PROPS` order.
-fn error_props_of(e: &AgentError, resume_failed: bool) -> Map<String, Value> {
+fn error_props_of(
+    e: &AgentError,
+    resume_failed: bool,
+    session_stopped: bool,
+) -> Map<String, Value> {
     let mut props = Map::new();
     if let AgentError::ErrorResult(r) = e {
         let fields = [
@@ -138,6 +144,9 @@ fn error_props_of(e: &AgentError, resume_failed: bool) -> Map<String, Value> {
     if resume_failed {
         props.insert("resumeFailed".into(), Value::Bool(true));
     }
+    if session_stopped {
+        props.insert("sessionStopped".into(), Value::Bool(true));
+    }
     props
 }
 
@@ -151,8 +160,8 @@ async fn reader_matches_the_sdk() {
         .filter(|c| c["os"].as_str().is_none_or(|os| os == std::env::consts::OS))
         .cloned()
         .collect();
-    // 85 recorded, one of them macOS-only.
-    assert!(cases.len() >= 84, "fixture has only {} cases", cases.len());
+    // 91 recorded, one of them macOS-only.
+    assert!(cases.len() >= 90, "fixture has only {} cases", cases.len());
     let runs = cases
         .into_iter()
         .map(|c| tokio::spawn(replay(c)))

@@ -51,8 +51,8 @@ use super::pre_wrap::PreWrapText;
 use super::{Colors, TranscriptView, a, h, icon, kb, key_scroll, step, text_px, tip};
 use crate::cards::{
     CallBody, CallCard, CallMain, CallStatus, Card, Chip, ChipMark, ChipTone, Details, EditorLink,
-    FilePreviewCard, FilesLink, FoundFiles, GoalCard, GoalState, JsonView, MdText, PULSE_SECS,
-    PreBox, PreFold, PreText, ResultTone, SubBlock, SubMessage, TaskCard, WorkflowCard,
+    FilePreviewCard, FilesLink, FoundCard, FoundFiles, GoalCard, GoalState, JsonView, MdText,
+    PULSE_SECS, PreBox, PreFold, PreText, ResultTone, SubBlock, SubMessage, TaskCard, WorkflowCard,
     pulse_opacity,
 };
 use crate::find_highlight;
@@ -1004,6 +1004,31 @@ impl TranscriptView {
                             )
                             .tooltip(tip(f.title.into())),
                     );
+                    // SDK 0.3.354 (ToolCall.tsx:465-473): a new message cut
+                    // the search short, noted after the count in 10px
+                    // amber-400 (`text-[10px] text-amber-400`).
+                    if let Some(note) = f.stopped {
+                        let scope = t.tool_use_id.clone().unwrap_or_else(|| t.key.clone());
+                        d = d.child(
+                            header_text(10.)
+                                .id(sid(format!("found-stopped-{}", t.key)))
+                                .debug_selector(|| "tool-call-found-stopped".into())
+                                .text_color(h(step("amber-400")))
+                                .child(
+                                    div()
+                                        .debug_selector(move || {
+                                            format!("tool-call-found-stopped:{scope}")
+                                        })
+                                        .child(self.titled_a11y(
+                                            &k("found-stopped"),
+                                            note,
+                                            FoundCard::STOPPED_TITLE,
+                                            note,
+                                        )),
+                                )
+                                .tooltip(tip(FoundCard::STOPPED_TITLE.into())),
+                        );
+                    }
                 }
                 if let Some(outcome) = &t.fetch_outcome {
                     use claudius_client::shared::WebFetchOutcomeKind;

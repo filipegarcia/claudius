@@ -642,7 +642,7 @@ const fn candidate(
 }
 
 /// `PROBE_CANDIDATES`, in the order the probe answers.
-pub const PROBE_CANDIDATES: [ProbeCandidate; 13] = [
+pub const PROBE_CANDIDATES: [ProbeCandidate; 15] = [
     // CC 2.1.321 made Fable 5.2 the default Fable (1M context).
     candidate(
         "claude-fable-5-2",
@@ -661,10 +661,18 @@ pub const PROBE_CANDIDATES: [ProbeCandidate; 13] = [
         "Fable 5",
         "Pinned to Fable 5 (prior generation). Full effort tiers + adaptive thinking.",
     ),
+    // CC 2.1.354 made Opus 5.6 the default Opus on most plans and providers
+    // (1M context); probing reports unavailable on accounts without access.
+    candidate(
+        "claude-opus-5-6",
+        "Opus 5.6",
+        "Pinned to Opus 5.6. Deepest reasoning on complex, long-horizon tasks; 1M context.",
+    ),
+    // Opus 5.5, prior generation since 2.1.354.
     candidate(
         "claude-opus-5-5",
         "Opus 5.5",
-        "Pinned to Opus 5.5. Deepest reasoning on complex, long-horizon tasks; 1M context.",
+        "Pinned to Opus 5.5 (prior generation). Deepest reasoning on complex, long-horizon tasks; 1M context.",
     ),
     candidate(
         "claude-opus-5",
@@ -678,10 +686,17 @@ pub const PROBE_CANDIDATES: [ProbeCandidate; 13] = [
     ),
     candidate("claude-opus-4-7", "Opus 4.7", "Pinned to Opus 4.7."),
     candidate("claude-opus-4-6", "Opus 4.6", "Pinned to Opus 4.6."),
+    // CC 2.1.354 made Sonnet 5.6 the default Sonnet (1M context).
+    candidate(
+        "claude-sonnet-5-6",
+        "Sonnet 5.6",
+        "Pinned to Sonnet 5.6. Balanced speed and quality; 1M context.",
+    ),
+    // Sonnet 5.5, prior generation since 2.1.354.
     candidate(
         "claude-sonnet-5-5",
         "Sonnet 5.5",
-        "Pinned to Sonnet 5.5. Balanced speed and quality; supports adaptive thinking + xhigh effort.",
+        "Pinned to Sonnet 5.5 (prior generation). Balanced speed and quality; supports adaptive thinking + xhigh effort.",
     ),
     candidate(
         "claude-sonnet-5",

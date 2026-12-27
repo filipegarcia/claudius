@@ -12,10 +12,7 @@ port's `rust` gate when the repo has `rust/`) and GitHub CI are
 green. Green tests don't make it safe to merge, and that's what you
 decide.
 
-**Merging is a release.** Every push to `main` runs `auto-tag.yml` →
-`release.yml`, which builds and publishes the desktop app. Installs
-auto-update to it. A wrong merge ships to users. A wrong escalation
-costs a human one click. **When in doubt, answer `needs_human`.**
+{{MERGE_CONSEQUENCE}}
 
 - **PR:** #{{PR_NUMBER}}: {{PR_TITLE}}
 - **URL:** {{PR_URL}}
@@ -23,7 +20,7 @@ costs a human one click. **When in doubt, answer `needs_human`.**
   this commit.
 
 You have read-only tools (`Read`, `Grep`, `Glob`). The full diff
-against `main` is below. Read any file in the working tree for context,
+against `{{BASE_BRANCH}}` is below. Read any file in the working tree for context,
 and read `CLAUDE.md` for this repo's conventions. You cannot run
 commands or edit anything, and nobody will answer questions mid-run.
 
@@ -106,7 +103,7 @@ must name one of the options.
 
 ---
 
-## Diff stat (`git diff --stat origin/main...HEAD`)
+## Diff stat (`git diff --stat {{BASE_REF}}...HEAD`)
 
 ``````
 {{DIFF_STAT}}
@@ -116,7 +113,7 @@ must name one of the options.
 
 {{PR_BODY}}
 
-## Diff (`git diff origin/main...HEAD`, lockfile and images excluded)
+## Diff (`git diff {{BASE_REF}}...HEAD`, lockfile and images excluded)
 
 ``````diff
 {{DIFF}}

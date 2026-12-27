@@ -33,7 +33,7 @@ use crate::traffic_lights::TitleBarStyle;
 
 /// The claudius version the rail shows (`CLAUDIUS_VERSION_DISPLAY`: the
 /// SDK's version from `package.json`, then the release, `0` locally).
-pub const VERSION_DISPLAY: &str = "v0.3.352.0";
+pub const VERSION_DISPLAY: &str = "v0.3.358.0";
 
 /// The title bar's height (`--titlebar-height`, 32 px in the desktop app).
 pub(crate) const TITLE_BAR_PX: f32 = 32.;

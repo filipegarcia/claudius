@@ -6,6 +6,10 @@ releases, lets Claude do the upgrade end-to-end, opens a PR against
 channel. Designed to be installed as a cron on a long-lived host you
 control (a Linux server or a Mac — locking is portable, no `flock`).
 
+`main` and `origin/main` in this README mean the pipelines' **base
+branch**: `main` unless `PIPELINE_BASE_BRANCH` names another branch. See
+[Running the pipeline on another branch](#running-the-pipeline-on-another-branch).
+
 The recommended entrypoint runs BOTH this pipeline and the cc-parity
 reviewer from **one** cron line — see
 [scripts/update-pipeline.sh](../update-pipeline.sh) and
@@ -231,7 +235,13 @@ additive on top of the standalone flows.
        for both full and draft PRs. The draft message includes the
        reason it couldn't reach green. This post is best-effort: a
        chat-server hiccup logs a warning but never aborts the run.
-   16. `gh pr checks <url> --watch --fail-fast` (full PRs only).
+   16. `gh pr checks <url> --watch --fail-fast` (full PRs only). A check
+       on the allowed-failure list (`PIPELINE_CI_ALLOWED_FAILURES`; by
+       default the two `continue-on-error` jobs `rust-app (ubuntu-latest)`
+       and `rust-app (windows-latest)`) can fail without making CI red.
+       Each such failure is logged once, and while one is failing the
+       watch polls every 30 s instead of `--fail-fast` (which would return
+       at once on it).
    17. If CI is green, a **second** announce with `pin: true` marks the
        version shipped.
    18. **Auto-merge or ask.** Merging a green PR is a release (every
@@ -258,9 +268,12 @@ both layers pass:
    - The PR head isn't the tree this run gated.
    - CI on the head isn't green.
    - GitHub reports a conflict, or the merge state isn't `CLEAN`.
+     `UNSTABLE` is accepted when the only failing checks are on the
+     allowed-failure list and every other check passed.
    - The PR is a draft, or a reviewer requested changes.
    - The PR has the `needs-human` or `no-automerge` label.
    - The body still has run-note placeholders.
+   - The PR targets a branch other than the base branch.
    - The PR touches `.github/`, the update pipeline itself
      (`scripts/sdk-update|cc-parity|lib/`, `update-pipeline.sh`), a
      SQLite migration, or the Electron main process / packaging.
@@ -355,7 +368,8 @@ and a fixture in both lists.
 - **Skipping.** `SKIP=rust` (or `--skip-gates=rust`) skips it, like any
   other step, on a host that can't run it.
 - **Reproducing.** `rust/scripts/update-gate.sh --changed-since origin/main`
-  from the repo root runs exactly what the gate ran (its failure line
+  (`origin/<base>` with `PIPELINE_BASE_BRANCH` set) from the repo root
+  runs exactly what the gate ran (its failure line
   repeats the flags). `node rust/scripts/rerecord-goldens.mjs` without
   `--check` re-records and leaves the fixtures for you to commit;
   `--list` shows the set (with `--changed-since`, each recorder a
@@ -499,6 +513,9 @@ SDK_UPDATE_ROOM_SLUG=sdk-update
 # SDK_UPDATE_MAX_TURNS=200
 # SDK_UPDATE_MAX_WALL_MIN=360
 # SDK_UPDATE_MAX_MINOR_JUMP=1
+# Both pipelines (this file is sourced by bash: quote values with spaces):
+# PIPELINE_BASE_BRANCH=main
+# PIPELINE_CI_ALLOWED_FAILURES="rust-app (ubuntu-latest),rust-app (windows-latest)"
 EOF
 chmod 600 .claudius/sdk-updater/env
 ```
@@ -570,6 +587,176 @@ manually, or temporarily set `SDK_UPDATE_MAX_MINOR_JUMP` higher.
 
 ---
 
+## Running the pipeline on another branch
+
+Both pipelines work against `main` by default. `PIPELINE_BASE_BRANCH`
+points them at another branch, for example the Rust port branch
+`feat/rust-port-2026-11-16`, to try them there before that branch
+merges into main. Unset, nothing changes.
+
+**What follows the base branch** (`<base>` below):
+
+- `check.ts` reads the installed SDK range from `origin/<base>:package.json`.
+- A run fetches `origin/<base>` and cuts its branch from it, or resumes
+  an existing one and merges `origin/<base>` into it. It diffs and gates
+  against it (`rust/scripts/update-gate.sh --changed-since origin/<base>`),
+  and the prompts tell Claude to do the same.
+- PRs open with `gh pr create --base <base>`. A run only stacks onto an
+  open update PR **into `<base>`**, and cc-parity only defers to a
+  combined PR into `<base>`.
+- Branch names gain `-on-<base, with / as ->`:
+  `sdk-update/0.3.360-on-feat-rust-port-2026-11-16`,
+  `cc-parity/2.1.360-on-feat-rust-port-2026-11-16`. So a run against
+  one base never resumes, pushes to or edits the PR of a run against the
+  other base for the same version.
+- The merge gate wants the PR to target `<base>`, and an auto-merge
+  into a branch other than main is announced as "No release".
+- A successful run leaves the working tree on `<base>`, and
+  `update-pipeline.sh` fast-forwards `<base>` from `origin/<base>` before
+  each firing (only while HEAD is on `<base>`; otherwise it runs the
+  checkout as it is).
+
+**What stays main-only, or shared:**
+
+- **Releases.** `auto-tag.yml` (tag, then `release.yml`), `pages.yml`
+  and `releases.yml` run on pushes to `main` only, and CodeQL scans only
+  PRs into `main`. A pipeline PR merged into `<base>` ships nothing until
+  `<base>` reaches main. CI still runs: `ci.yml`, `rust.yml` and
+  `rust-app.yml` run on every PR, and `port-branch-ci.yml` on pushes to
+  `feat/rust-port-**`.
+- **Auto-merge is on** (`UPDATE_AUTO_MERGE=1`): a PR that passes the
+  merge gate is merged into `<base>`. Set `UPDATE_AUTO_MERGE=review` in
+  the env file while testing to get the decision block without merges.
+- **Announcements still post** to the same room (start, changelog, PR
+  opened, shipped, auto-merged), and run issues are filed as usual.
+  Tell the channel, or point `SDK_UPDATE_ROOM_SLUG` at a test room.
+- **State is shared.** `.claudius/sdk-updater/state.json` and
+  `.claudius/cc-parity/state.json` don't depend on the base. A version
+  completed against `<base>` counts as done when you switch back to main
+  (main then waits for the next release; cc-parity's next run diffs from
+  that version). Back them up before switching and restore them after if
+  main should redo those versions itself (steps below). Run-notes and
+  `docs/sdk-updates/<version>/` are per version, so if both bases do the
+  same version their copies conflict when `<base>` merges into main.
+- The daily heartbeat lists pipeline PRs into any base.
+- `make sdk-update-check` and `make cc-parity-check` run `check.ts`
+  directly and don't read the env file: pass `PIPELINE_BASE_BRANCH` on
+  the command line, as below. With it set, `sdk-update-check` logs
+  `base=origin/<base>` on stderr.
+
+### Testing on `feat/rust-port-2026-11-16`
+
+**First, the port branch should be at main's SDK version** (merge main
+into it and push). `check.ts` compares `origin/<base>`'s SDK range with
+npm's latest and with the shared `state.json`. On a branch behind main it
+either noops with `already completed <v> — waiting on merge` (npm's
+latest is the version main already did) or runs one bump across every
+version main already took, which repeats main's work and conflicts at
+the next merge of main into the branch. Step 3 below checks this.
+
+On the update host, in the clone the cron runs from (`/srv/claudius`
+here):
+
+```bash
+cd /srv/claudius
+
+# 1. Nothing running, nothing uncommitted.
+make sdk-update-status          # "run.lock.d is currently HELD" = a run is live: wait
+git status --short              # must print nothing
+
+# 2. Keep main's pipeline state to restore later (optional, see "State is shared").
+cp -p .claudius/sdk-updater/state.json .claudius/sdk-updater/state.json.main-backup
+cp -p .claudius/cc-parity/state.json   .claudius/cc-parity/state.json.main-backup
+
+# 3. Switch the checkout to the port branch and install its dependencies.
+git fetch origin feat/rust-port-2026-11-16
+git checkout feat/rust-port-2026-11-16
+git merge --ff-only origin/feat/rust-port-2026-11-16
+git rev-parse --abbrev-ref HEAD   # must print feat/rust-port-2026-11-16
+git fetch origin main
+git show origin/main:package.json | grep '"@anthropic-ai/claude-agent-sdk"'
+git show HEAD:package.json        | grep '"@anthropic-ai/claude-agent-sdk"'   # same range as main
+bun install
+
+# 4. The port branch has rust/, so the gate's `rust` step runs. It needs
+#    cargo (rustup), node 22 and bun; update-gate.sh puts ~/.cargo/bin and
+#    Homebrew's node@22 on PATH itself.
+~/.cargo/bin/cargo --version
+/opt/homebrew/opt/node@22/bin/node --version   # Intel Mac: /usr/local/opt/node@22; Linux: node 22 on PATH
+#    No Rust toolchain on this host? Uncomment the two *_SKIP_GATES=rust
+#    lines in step 5 to skip the step instead.
+
+# 5. Point both pipelines at the branch. update-pipeline.sh hands it to the
+#    cc-parity half too. If .claudius/cc-parity/env exists, add the same line
+#    there as well, for `make cc-parity-run` or a cc-parity-only cron.
+cat >> .claudius/sdk-updater/env <<'EOF'
+PIPELINE_BASE_BRANCH=feat/rust-port-2026-11-16
+# Optional while testing:
+# UPDATE_AUTO_MERGE=review
+# SDK_UPDATE_SKIP_GATES=rust
+# CC_PARITY_SKIP_GATES=rust
+EOF
+
+# 6. Dry checks: no branch, commit or PR (sdk-update-check only fetches the
+#    base), but they do update state.json (lastCheckedAt; cc-parity also
+#    counts a `run` decision as an attempt).
+PIPELINE_BASE_BRANCH=feat/rust-port-2026-11-16 make sdk-update-check
+PIPELINE_BASE_BRANCH=feat/rust-port-2026-11-16 make cc-parity-check
+```
+
+`git checkout feat/rust-port-2026-11-16` must create a branch tracking
+`origin/feat/rust-port-2026-11-16`. If it says no such branch exists,
+the clone was made with `--single-branch`: run
+`git remote set-branches --add origin feat/rust-port-2026-11-16` and
+fetch again.
+
+The cron line doesn't change. From the next firing (or
+`make update-dry-run` / `make update-run` by hand), when there is a new
+release, a run:
+
+- fetches `origin/feat/rust-port-2026-11-16` and creates
+  `sdk-update/<version>-on-feat-rust-port-2026-11-16` (or
+  `cc-parity/<version>-on-feat-rust-port-2026-11-16`) from it,
+- runs Claude and the gates (lint, unit, build, e2e, rust) on that branch,
+- pushes it and opens the PR **into `feat/rust-port-2026-11-16`**,
+- watches CI, ignoring the allowed failures, then auto-merges into
+  `feat/rust-port-2026-11-16` or escalates (no release either way),
+- and checks `feat/rust-port-2026-11-16` back out.
+
+Each firing logs `base branch: feat/rust-port-2026-11-16
+(PIPELINE_BASE_BRANCH) …` near its start in
+`.claudius/logs/update-pipeline.log` (`make update-logs`).
+
+### Switching back to main
+
+```bash
+cd /srv/claudius
+make sdk-update-status          # wait until no run is live
+git status --short              # must print nothing
+
+# Remove the PIPELINE_BASE_BRANCH line (and any testing-only lines) from
+# .claudius/sdk-updater/env, and from .claudius/cc-parity/env if you added it there.
+sed -i.bak '/^PIPELINE_BASE_BRANCH=/d' .claudius/sdk-updater/env
+
+git fetch origin main
+git checkout main
+git merge --ff-only origin/main
+bun install
+
+# Optional: undo the test runs' effect on main's pipeline state.
+cp -p .claudius/sdk-updater/state.json.main-backup .claudius/sdk-updater/state.json
+cp -p .claudius/cc-parity/state.json.main-backup   .claudius/cc-parity/state.json
+
+make sdk-update-check
+make cc-parity-check
+```
+
+PRs the test opened into the port branch that are still open stay open
+there; merge or close them by hand. Their branches carry the `-on-feat-rust-port-2026-11-16`
+suffix, so the main pipeline never picks them up.
+
+---
+
 ## Configuration
 
 All env vars are optional unless flagged otherwise.
@@ -600,6 +787,8 @@ All env vars are optional unless flagged otherwise.
 | `UPDATE_MERGE_REVIEW_MODEL` | `claude-opus-5-5` | Model for the read-only merge review. |
 | `UPDATE_MERGE_REVIEW_EFFORT` | `high` | Effort for the merge review. |
 | `UPDATE_MERGE_REVIEW_MAX_MIN` | `30` | Wall-clock budget for the merge review. Running out escalates to a human. |
+| `PIPELINE_BASE_BRANCH` | `main` | Applies to both pipelines and `update-pipeline.sh`. The branch runs are cut from, diffed and gated against, and open their PRs into. Letters, digits and `. _ / -` only (no leading `-`, no `..`); a set but empty or invalid value stops the run instead of falling back to `main`. `update-pipeline.sh` reads it from this env file too, before its self-sync. See [Running the pipeline on another branch](#running-the-pipeline-on-another-branch). |
+| `PIPELINE_CI_ALLOWED_FAILURES` | `rust-app (ubuntu-latest),rust-app (windows-latest)` | Applies to both pipelines. Comma-separated PR check names (exact, as `gh pr checks` prints them) whose failure doesn't make CI red: the CI watch, the fix prompt's check table and the merge gate skip over them. A listed check that is still running is waited for. Quote the value in the env file (it has spaces and parentheses). Set it empty (`PIPELINE_CI_ALLOWED_FAILURES=`) to count every check. |
 
 ---
 

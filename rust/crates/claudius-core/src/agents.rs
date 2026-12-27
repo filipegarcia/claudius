@@ -16,7 +16,7 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::node_path::{join, resolve};
-use crate::{collate, db_agents, node_fs, node_path, paths, yaml};
+use crate::{collate, db_agents, node_fs, node_path, paths, write_file_replacing, yaml};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentScope {
@@ -255,7 +255,7 @@ pub fn write_agent(
     if !p.starts_with(&format!("{base}/")) {
         return Err("path escapes base directory".into());
     }
-    node_fs::write_file(&p, raw, 0o666).map_err(|e| e.message)?;
+    write_file_replacing::write(&p, raw.as_bytes(), &base).map_err(|e| e.message().to_owned())?;
     Ok(())
 }
 

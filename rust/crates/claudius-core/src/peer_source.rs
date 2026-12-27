@@ -496,6 +496,138 @@ fn from_registry(q: &PeerSourceQuery, roots: &PeerSourceRoots) -> Option<PeerSou
     None
 }
 
+/// `OpenElsewhereInfo` (`lib/shared/open-elsewhere.ts`, CC 2.1.354): a
+/// still-running process that has the conversation open. `POST
+/// /api/sessions` returns it as `openElsewhere`, and the chat shows the
+/// notice built from it. Strings are JS strings ([`js_string`]: a lone
+/// surrogate is its stand-in, written back as its escape).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenElsewhereInfo {
+    /// A safe positive integer.
+    pub pid: i64,
+    /// The registry's display name for the session, when it has one.
+    pub name: Option<String>,
+    /// The registry's `entrypoint` (`cli`, `claude-desktop`, `claude-vscode`,
+    /// `sdk-ts`, …).
+    pub entrypoint: Option<String>,
+}
+
+impl OpenElsewhereInfo {
+    /// `{pid, name, entrypoint}`, as the route sends it.
+    pub fn to_value(&self) -> serde_json::Value {
+        serde_json::json!({"pid": self.pid, "name": self.name, "entrypoint": self.entrypoint})
+    }
+
+    /// `parseOpenElsewhere(raw)`: the `openElsewhere` field of a
+    /// session-create reply, validated; `None` for anything that isn't an
+    /// object with a safe positive integer `pid`.
+    pub fn parse(raw: Option<&serde_json::Value>) -> Option<OpenElsewhereInfo> {
+        let r = raw?.as_object()?;
+        let pid = r.get("pid")?.as_f64()?;
+        if !is_safe_integer(pid) || pid <= 0.0 {
+            return None;
+        }
+        let s = |k: &str| {
+            r.get(k)
+                .and_then(serde_json::Value::as_str)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        };
+        Some(OpenElsewhereInfo {
+            pid: pid as i64,
+            name: s("name"),
+            entrypoint: s("entrypoint"),
+        })
+    }
+}
+
+/// `openElsewhereWhere(entrypoint)`: where the other copy is open, in words.
+pub fn open_elsewhere_where(entrypoint: Option<&str>) -> &'static str {
+    match entrypoint {
+        Some("cli") => "a terminal",
+        Some("claude-desktop") => "the Claude desktop app",
+        Some("claude-vscode") => "VS Code",
+        Some("claude-jetbrains") => "a JetBrains IDE",
+        Some("sdk-ts" | "sdk-py") => "another app",
+        _ => "another app or terminal",
+    }
+}
+
+/// `openElsewhereNotice(info)`: the notice text shown in the chat after such
+/// a resume. Names the conversation when the registry has a name; the pid
+/// goes in the tooltip ([`open_elsewhere_title`]).
+pub fn open_elsewhere_notice(info: &OpenElsewhereInfo) -> String {
+    let which = match &info.name {
+        Some(name) => format!("This conversation ({name})"),
+        None => "This conversation".to_owned(),
+    };
+    format!(
+        "{which} is still open in {}. Claude in each copy won't see the other's turns — close one before continuing, or replies may interleave.",
+        open_elsewhere_where(info.entrypoint.as_deref())
+    )
+}
+
+/// `openElsewhereTitle(info)`: the notice's tooltip.
+pub fn open_elsewhere_title(info: &OpenElsewhereInfo) -> String {
+    format!("Open in process {}", info.pid)
+}
+
+/// `findSessionOpenElsewhere(sessionId, roots)` (CC 2.1.354, "a notice when
+/// you resume a conversation … while it's still open in the desktop app or
+/// another terminal"): the registry record of a still-running process other
+/// than this one that has `session_id` open, scanning every `^\d+\.json$`
+/// record (strcmp order, main dir first). Call it only when this server has
+/// no live session for the id, or Claudius's own CLI child is the record
+/// found. Informational only: nothing is gated on it.
+pub fn find_session_open_elsewhere(
+    session_id: &str,
+    roots: &PeerSourceRoots,
+) -> Option<OpenElsewhereInfo> {
+    let wanted = units(session_id);
+    if !is_session_id(&wanted) {
+        return None;
+    }
+    let own = f64::from(std::process::id());
+    for base in registry_dirs(roots) {
+        let Ok(names) = node_fs::readdir(&base) else {
+            continue;
+        };
+        for n in names {
+            if !is_pid_json(&n) {
+                continue;
+            }
+            let file = node_path::resolve(&[&base, &n]);
+            if !file.starts_with(&format!("{base}/")) {
+                continue;
+            }
+            let Some(rec) = read_record(&file) else {
+                continue;
+            };
+            let rec = Some(&rec);
+            if !matches!(get(rec, "sessionId"), Some(Js::Str(id)) if *id == wanted) {
+                continue;
+            }
+            let Some(&Js::Num(pid)) = get(rec, "pid") else {
+                continue;
+            };
+            if !is_safe_integer(pid) || pid <= 0.0 {
+                continue;
+            }
+            // A crashed process can leave its record behind.
+            if pid == own || !pid_alive(pid) {
+                continue;
+            }
+            return Some(OpenElsewhereInfo {
+                pid: pid as i64,
+                name: non_empty_str(get(rec, "name")).map(|u| js_string::from_units(&u)),
+                entrypoint: non_empty_str(get(rec, "entrypoint"))
+                    .map(|u| js_string::from_units(&u)),
+            });
+        }
+    }
+    None
+}
+
 /// `isSendMessageFor`: a `SendMessage` `tool_use` whose trimmed
 /// `input.message` starts with `snippet`.
 fn is_send_message_for(rec: &Js, snippet: &[u16]) -> bool {
@@ -619,6 +751,58 @@ pub fn workspace_for_cwd(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CC 2.1.354 (`cc-parity-2.1.354-open-elsewhere.test.ts`, "open-elsewhere
+    /// notice copy"): the notice names where the other copy is open, and the
+    /// create reply's `openElsewhere` is read only when well formed.
+    #[test]
+    fn open_elsewhere_notice_copy_and_parse() {
+        assert_eq!(open_elsewhere_where(Some("cli")), "a terminal");
+        assert_eq!(
+            open_elsewhere_where(Some("claude-desktop")),
+            "the Claude desktop app"
+        );
+        assert_eq!(open_elsewhere_where(Some("claude-vscode")), "VS Code");
+        assert_eq!(
+            open_elsewhere_where(Some("claude-jetbrains")),
+            "a JetBrains IDE"
+        );
+        assert_eq!(open_elsewhere_where(Some("sdk-py")), "another app");
+        assert_eq!(open_elsewhere_where(None), "another app or terminal");
+        let info = |name: Option<&str>| OpenElsewhereInfo {
+            pid: 4242,
+            name: name.map(str::to_owned),
+            entrypoint: Some("cli".into()),
+        };
+        assert_eq!(
+            open_elsewhere_notice(&info(Some("refactor"))),
+            "This conversation (refactor) is still open in a terminal. Claude in each copy won't see the other's turns \u{2014} close one before continuing, or replies may interleave."
+        );
+        assert!(
+            open_elsewhere_notice(&info(None)).starts_with(
+                "This conversation is still open in a terminal. Claude in each copy won't see the other's turns"
+            )
+        );
+        assert_eq!(open_elsewhere_title(&info(None)), "Open in process 4242");
+
+        let parse = |v: serde_json::Value| OpenElsewhereInfo::parse(Some(&v)).map(|i| i.to_value());
+        let x = serde_json::json!({"pid": 12, "name": "x", "entrypoint": "cli"});
+        assert_eq!(parse(x.clone()), Some(x));
+        assert_eq!(
+            parse(serde_json::json!({"pid": 12})),
+            Some(serde_json::json!({"pid": 12, "name": null, "entrypoint": null}))
+        );
+        assert_eq!(
+            parse(serde_json::json!({"pid": 12, "name": "", "entrypoint": 7})),
+            Some(serde_json::json!({"pid": 12, "name": null, "entrypoint": null}))
+        );
+        assert_eq!(parse(serde_json::json!({"pid": "12"})), None);
+        for bad in [0.0, -3.0, 1.5, 9_007_199_254_740_992.0] {
+            assert_eq!(parse(serde_json::json!({"pid": bad})), None, "{bad}");
+        }
+        assert_eq!(parse(serde_json::json!([12])), None);
+        assert_eq!(OpenElsewhereInfo::parse(None), None);
+    }
 
     #[test]
     fn small_predicates() {

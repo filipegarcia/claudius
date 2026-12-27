@@ -45,7 +45,7 @@ use gpui_kit::{
     AnyElement, ClickEvent, Context, FontWeight, HighlightStyle, Hsla, InteractiveElement as _,
     InteractiveText, IntoElement, ParentElement as _, Pixels, PromptLevel,
     StatefulInteractiveElement as _, Styled as _, StyledText, Task, TextRun, UnderlineStyle,
-    Window, div, font, px,
+    Window, div, font, px, relative,
 };
 use serde_json::Value;
 
@@ -126,16 +126,16 @@ pub fn clear_asks_first(message_count: usize) -> bool {
 /// The amber of both banners (`border-amber-500/30 bg-amber-500/10
 /// text-amber-200`, the × `text-amber-400`, a hovered button
 /// `bg-amber-500/20`).
-struct Amber {
+pub(crate) struct Amber {
     border: Hsla,
     bg: Hsla,
     hover: Hsla,
-    text: Hsla,
+    pub(crate) text: Hsla,
     x: Hsla,
 }
 
 impl Amber {
-    fn new() -> Amber {
+    pub(crate) fn new() -> Amber {
         let a = |pct: f32| Hsla {
             a: pct,
             ..Colors::step("amber-500")
@@ -151,10 +151,14 @@ impl Amber {
 }
 
 /// The banner row: `flex items-center gap-2 border-b px-4 py-1.5
-/// text-[11px]`.
-fn row(name: &'static str, amber: &Amber) -> gpui_kit::Div {
-    div()
-        .debug_selector(move || name.into())
+/// text-[11px]` (CC 2.1.354's notices too, [`crate::chat_notices`]), on
+/// the page's unitless 1.5 line (preflight's `html { line-height: 1.5 }`):
+/// 16.5 px for the 11 px text, 15 for a 10 px button's, kept fractional
+/// as Chromium lays them (`rust/scripts/chat-notices-chromium.test.mjs`).
+pub(crate) fn row(name: &'static str, amber: &Amber) -> gpui_kit::Div {
+    let mut row = div();
+    row.text_style().fractional_line_height = Some(true);
+    row.debug_selector(move || name.into())
         .flex()
         .flex_none()
         .items_center()
@@ -165,11 +169,17 @@ fn row(name: &'static str, amber: &Amber) -> gpui_kit::Div {
         .px(px(16.))
         .py(px(6.))
         .text_size(px(11.))
+        .line_height(relative(1.5))
         .text_color(amber.text)
 }
 
 /// The text with its bold and mono runs (`<strong>`, `font-mono`).
-fn runs(text: &str, bold: Range<usize>, mono: Option<Range<usize>>, color: Hsla) -> StyledText {
+pub(crate) fn runs(
+    text: &str,
+    bold: Range<usize>,
+    mono: Option<Range<usize>>,
+    color: Hsla,
+) -> StyledText {
     let sans = font(fonts::SANS);
     let run = |len: usize, f: gpui_kit::Font| TextRun {
         len,
@@ -206,7 +216,7 @@ fn runs(text: &str, bold: Range<usize>, mono: Option<Range<usize>>, color: Hsla)
 
 /// The × of both banners: `flex items-center rounded-md p-0.5
 /// text-amber-400 hover:bg-amber-500/20`, an X `h-3.5 w-3.5`.
-fn dismiss(name: &'static str, amber: &Amber) -> gpui_kit::Stateful<gpui_kit::Div> {
+pub(crate) fn dismiss(name: &'static str, amber: &Amber) -> gpui_kit::Stateful<gpui_kit::Div> {
     div()
         .id(name)
         .debug_selector(move || name.into())
@@ -226,7 +236,7 @@ fn dismiss(name: &'static str, amber: &Amber) -> gpui_kit::Stateful<gpui_kit::Di
 
 /// A bordered amber button: `rounded-md border border-amber-500/30
 /// bg-amber-500/10 px-2 py-0.5 text-[10px] hover:bg-amber-500/20`.
-fn button(name: &'static str, amber: &Amber) -> gpui_kit::Stateful<gpui_kit::Div> {
+pub(crate) fn button(name: &'static str, amber: &Amber) -> gpui_kit::Stateful<gpui_kit::Div> {
     div()
         .id(name)
         .debug_selector(move || name.into())
@@ -898,6 +908,8 @@ pub(crate) struct Notices {
     /// answered on: ChatSurface's state, so it goes when the page leaves
     /// that route (a remount).
     resume_answered: Option<(String, String)>,
+    /// `MemoryIndexLimitNotice`'s check and dismissals (CC 2.1.354).
+    pub(crate) memory: crate::chat_notices::MemoryNotice,
 }
 
 /// Before each render: the window width, and the fades of the bound
@@ -907,6 +919,7 @@ pub(crate) struct Notices {
 pub(crate) fn sync_notices(this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     this.notices.width = window.viewport_size().width;
     sync_compact_clock(this, cx);
+    crate::chat_notices::sync_memory_notice(this, cx);
     if answered_off_route(this) {
         this.notices.resume_answered = None;
     }

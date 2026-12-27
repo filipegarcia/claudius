@@ -129,6 +129,7 @@ payload!(
         summary: "summary",
         set_at: "setAt",
         achieved_at: "achievedAt",
+        ended_by: "endedBy",
     }
 );
 

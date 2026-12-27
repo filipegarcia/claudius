@@ -18442,8 +18442,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18456,6 +18458,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18465,8 +18471,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18479,6 +18487,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18488,8 +18500,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18502,6 +18516,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18511,8 +18529,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18525,6 +18545,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18534,8 +18558,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "midnight",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18548,6 +18574,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18557,8 +18587,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "paper",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18571,6 +18603,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18580,8 +18616,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "tui",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18594,6 +18632,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18603,8 +18645,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "tui-light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18617,6 +18661,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18626,8 +18674,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "synthwave",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18640,6 +18690,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18649,8 +18703,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18663,6 +18719,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18672,8 +18732,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18686,6 +18748,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18695,8 +18761,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18709,6 +18777,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18718,8 +18790,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18732,6 +18806,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18741,8 +18819,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "toString",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18755,6 +18835,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18764,8 +18848,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "constructor",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18778,6 +18864,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18787,8 +18877,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "__proto__",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18801,6 +18893,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18810,8 +18906,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "hasOwnProperty",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18824,6 +18922,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18833,8 +18935,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "valueOf",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18847,6 +18951,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18856,8 +18964,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18870,6 +18980,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18879,8 +18993,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18893,6 +19009,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18902,8 +19022,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18916,6 +19038,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18925,8 +19051,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "__defineGetter__",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18939,6 +19067,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18948,8 +19080,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "__defineSetter__",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18962,6 +19096,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18971,8 +19109,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "__lookupGetter__",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -18985,6 +19125,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -18994,8 +19138,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "__lookupSetter__",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19008,6 +19154,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19017,8 +19167,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "isPrototypeOf",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19031,6 +19183,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19040,8 +19196,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "propertyIsEnumerable",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19054,6 +19212,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19063,8 +19225,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "toLocaleString",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19077,6 +19241,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19086,8 +19254,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19100,6 +19270,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19109,8 +19283,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19123,6 +19299,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19132,8 +19312,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19146,6 +19328,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19155,8 +19341,10 @@
     "text": null,
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19169,6 +19357,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19178,8 +19370,10 @@
     "text": "",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19192,6 +19386,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19201,8 +19399,10 @@
     "text": " ",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19215,6 +19415,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19224,8 +19428,10 @@
     "text": "40",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19248,6 +19454,10 @@
       "setProperty",
       "--chat-text",
       "40px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19257,8 +19467,10 @@
     "text": "40.5",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19281,6 +19493,10 @@
       "setProperty",
       "--chat-text",
       "40.5px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19290,8 +19506,10 @@
     "text": " 50 ",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19314,6 +19532,10 @@
       "setProperty",
       "--chat-text",
       "48px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19323,8 +19545,10 @@
     "text": "40rem",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19347,6 +19571,10 @@
       "setProperty",
       "--chat-text",
       "40px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19356,8 +19584,10 @@
     "text": "0x30",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19380,6 +19610,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19389,8 +19623,10 @@
     "text": "1e3",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19413,6 +19649,10 @@
       "setProperty",
       "--chat-text",
       "48px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19422,8 +19662,10 @@
     "text": "-5",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19446,6 +19688,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19455,8 +19701,10 @@
     "text": "35.99",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19479,6 +19727,10 @@
       "setProperty",
       "--chat-text",
       "35.99px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19488,8 +19740,10 @@
     "text": "36",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19512,6 +19766,10 @@
       "setProperty",
       "--chat-text",
       "36px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19521,8 +19779,10 @@
     "text": "400",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19545,6 +19805,10 @@
       "setProperty",
       "--chat-text",
       "48px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19554,8 +19818,10 @@
     "text": "400.5",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19578,6 +19844,10 @@
       "setProperty",
       "--chat-text",
       "48px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19587,8 +19857,10 @@
     "text": "12",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19611,6 +19883,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19620,8 +19896,10 @@
     "text": "13",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19644,6 +19922,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19653,8 +19935,10 @@
     "text": "48",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19677,6 +19961,10 @@
       "setProperty",
       "--chat-text",
       "48px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19686,8 +19974,10 @@
     "text": "48.25",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19710,6 +20000,10 @@
       "setProperty",
       "--chat-text",
       "48px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19719,8 +20013,10 @@
     "text": "100",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19743,6 +20039,10 @@
       "setProperty",
       "--chat-text",
       "48px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19752,8 +20052,10 @@
     "text": "Infinity",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19766,6 +20068,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19775,8 +20081,10 @@
     "text": "-Infinity",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19789,6 +20097,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19798,8 +20110,10 @@
     "text": "NaN",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19812,6 +20126,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19821,8 +20139,10 @@
     "text": "1e400",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19835,6 +20155,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19844,8 +20168,10 @@
     "text": "-0",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19868,6 +20194,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19877,8 +20207,10 @@
     "text": "0",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19901,6 +20233,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19910,8 +20246,10 @@
     "text": " 40",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19934,6 +20272,10 @@
       "setProperty",
       "--chat-text",
       "40px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19943,8 +20285,10 @@
     "text": "4e1",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -19967,6 +20311,10 @@
       "setProperty",
       "--chat-text",
       "40px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -19976,8 +20324,10 @@
     "text": ".5e2",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20000,6 +20350,10 @@
       "setProperty",
       "--chat-text",
       "48px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20009,8 +20363,10 @@
     "text": "50.",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20033,6 +20389,10 @@
       "setProperty",
       "--chat-text",
       "48px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20042,8 +20402,10 @@
     "text": "+45",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20066,6 +20428,10 @@
       "setProperty",
       "--chat-text",
       "45px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20075,8 +20441,10 @@
     "text": "1_0",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20099,6 +20467,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20108,8 +20480,10 @@
     "text": "0b101010",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20132,6 +20506,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20141,8 +20519,10 @@
     "text": "12px",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20165,6 +20545,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20174,8 +20558,10 @@
     "text": "abc",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20188,6 +20574,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20197,8 +20587,10 @@
     "text": "\u000b20",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20221,6 +20613,10 @@
       "setProperty",
       "--chat-text",
       "20px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20230,8 +20626,10 @@
     "text": "0o17",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20254,6 +20652,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20263,8 +20665,10 @@
     "text": "0X3c",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20287,6 +20691,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20296,8 +20704,10 @@
     "text": "-0x10",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20320,6 +20730,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20329,8 +20743,10 @@
     "text": "1e",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20353,6 +20769,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20362,8 +20782,10 @@
     "text": "1e+2",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20386,6 +20808,10 @@
       "setProperty",
       "--chat-text",
       "48px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20395,8 +20821,10 @@
     "text": ".",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20409,6 +20837,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20418,8 +20850,10 @@
     "text": "+.5",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20442,6 +20876,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20451,8 +20889,10 @@
     "text": "Infinityx",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20465,6 +20905,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20474,8 +20918,10 @@
     "text": "0x",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20498,6 +20944,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20507,8 +20957,10 @@
     "text": "-.5e1",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20531,6 +20983,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20540,8 +20996,10 @@
     "text": "0B11",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20564,6 +21022,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20573,8 +21035,10 @@
     "text": "0O7",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20597,6 +21061,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20606,8 +21074,10 @@
     "text": "45e-1",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20630,6 +21100,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20639,8 +21113,10 @@
     "text": "﻿42",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20663,6 +21139,10 @@
       "setProperty",
       "--chat-text",
       "42px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20672,8 +21152,10 @@
     "text": "42",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20686,6 +21168,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20695,8 +21181,10 @@
     "text": "42",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20719,6 +21207,10 @@
       "setProperty",
       "--chat-text",
       "42px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20728,8 +21220,10 @@
     "text": " 42",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20752,6 +21246,10 @@
       "setProperty",
       "--chat-text",
       "42px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20761,8 +21259,10 @@
     "text": "1e-7",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20785,6 +21285,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20794,8 +21298,10 @@
     "text": "0x1g",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20818,6 +21324,10 @@
       "setProperty",
       "--chat-text",
       "13px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20827,8 +21337,10 @@
     "text": "full",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20846,6 +21358,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20855,8 +21371,10 @@
     "text": "Full",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20869,6 +21387,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20878,8 +21400,10 @@
     "text": "FULL",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20892,6 +21416,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20901,8 +21429,10 @@
     "text": " full",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20915,6 +21445,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20924,8 +21458,10 @@
     "text": "full ",
     "throws": [],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "light",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20938,6 +21474,10 @@
      [
       "getItem",
       "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20947,8 +21487,10 @@
     "text": "17",
     "throws": [],
     "ua": "Mozilla/5.0 Claudius Electron/42.0.0",
+    "sidebar": null,
     "dataTheme": "paper",
     "electron": "1",
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -20971,6 +21513,10 @@
       "setProperty",
       "--chat-text",
       "17px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -20982,8 +21528,10 @@
      "*"
     ],
     "ua": "Electron",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": "1",
+    "sidebarHidden": null,
     "log": []
    },
    {
@@ -20994,8 +21542,10 @@
      "claudius.theme"
     ],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "dark",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -21014,6 +21564,10 @@
       "setProperty",
       "--chat-text",
       "17px"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -21025,12 +21579,18 @@
      "claudius.chatColRem"
     ],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "paper",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
       "claudius.theme"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    },
@@ -21042,8 +21602,10 @@
      "claudius.chatTextPx"
     ],
     "ua": "Chrome",
+    "sidebar": null,
     "dataTheme": "paper",
     "electron": null,
+    "sidebarHidden": null,
     "log": [
      [
       "getItem",
@@ -21057,6 +21619,205 @@
       "setProperty",
       "--chat-col",
       "60rem"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
+     ]
+    ]
+   },
+   {
+    "theme": "dark",
+    "col": null,
+    "text": null,
+    "sidebar": "1",
+    "throws": [],
+    "ua": "Chrome",
+    "dataTheme": "dark",
+    "electron": null,
+    "sidebarHidden": "1",
+    "log": [
+     [
+      "getItem",
+      "claudius.theme"
+     ],
+     [
+      "getItem",
+      "claudius.chatColRem"
+     ],
+     [
+      "getItem",
+      "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
+     ]
+    ]
+   },
+   {
+    "theme": "dark",
+    "col": null,
+    "text": null,
+    "sidebar": "0",
+    "throws": [],
+    "ua": "Chrome",
+    "dataTheme": "dark",
+    "electron": null,
+    "sidebarHidden": null,
+    "log": [
+     [
+      "getItem",
+      "claudius.theme"
+     ],
+     [
+      "getItem",
+      "claudius.chatColRem"
+     ],
+     [
+      "getItem",
+      "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
+     ]
+    ]
+   },
+   {
+    "theme": "dark",
+    "col": null,
+    "text": null,
+    "sidebar": "true",
+    "throws": [],
+    "ua": "Chrome",
+    "dataTheme": "dark",
+    "electron": null,
+    "sidebarHidden": null,
+    "log": [
+     [
+      "getItem",
+      "claudius.theme"
+     ],
+     [
+      "getItem",
+      "claudius.chatColRem"
+     ],
+     [
+      "getItem",
+      "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
+     ]
+    ]
+   },
+   {
+    "theme": "dark",
+    "col": null,
+    "text": null,
+    "sidebar": " 1",
+    "throws": [],
+    "ua": "Chrome",
+    "dataTheme": "dark",
+    "electron": null,
+    "sidebarHidden": null,
+    "log": [
+     [
+      "getItem",
+      "claudius.theme"
+     ],
+     [
+      "getItem",
+      "claudius.chatColRem"
+     ],
+     [
+      "getItem",
+      "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
+     ]
+    ]
+   },
+   {
+    "theme": "dark",
+    "col": null,
+    "text": null,
+    "sidebar": "",
+    "throws": [],
+    "ua": "Chrome",
+    "dataTheme": "dark",
+    "electron": null,
+    "sidebarHidden": null,
+    "log": [
+     [
+      "getItem",
+      "claudius.theme"
+     ],
+     [
+      "getItem",
+      "claudius.chatColRem"
+     ],
+     [
+      "getItem",
+      "claudius.chatTextPx"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
+     ]
+    ]
+   },
+   {
+    "theme": "dark",
+    "col": null,
+    "text": null,
+    "sidebar": "1",
+    "throws": [
+     "claudius.sidebar.hidden"
+    ],
+    "ua": "Chrome",
+    "dataTheme": "dark",
+    "electron": null,
+    "sidebarHidden": null,
+    "log": [
+     [
+      "getItem",
+      "claudius.theme"
+     ],
+     [
+      "getItem",
+      "claudius.chatColRem"
+     ],
+     [
+      "getItem",
+      "claudius.chatTextPx"
+     ]
+    ]
+   },
+   {
+    "theme": "dark",
+    "col": "60",
+    "text": "17",
+    "sidebar": "1",
+    "throws": [
+     "claudius.chatColRem"
+    ],
+    "ua": "Chrome",
+    "dataTheme": "dark",
+    "electron": null,
+    "sidebarHidden": "1",
+    "log": [
+     [
+      "getItem",
+      "claudius.theme"
+     ],
+     [
+      "getItem",
+      "claudius.sidebar.hidden"
      ]
     ]
    }

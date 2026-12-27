@@ -547,6 +547,23 @@ impl HandlerType {
     }
 }
 
+/// `HookOnFailure` (hook-events.ts:185): `"block"`, and `"continue"` since
+/// CC 2.1.353.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HookOnFailure {
+    Continue,
+    Block,
+}
+
+impl HookOnFailure {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HookOnFailure::Continue => "continue",
+            HookOnFailure::Block => "block",
+        }
+    }
+}
+
 /// `handlerSupportsOnFailure(type)` (hook-events.ts:289): `command`,
 /// `http`, and `mcp_tool` (CC 2.1.328).
 pub fn handler_supports_on_failure(t: &str) -> bool {
@@ -631,6 +648,15 @@ fn handler_type(h: &Value) -> Option<&str> {
 pub fn handler_blocks_on_failure(h: &Value) -> bool {
     handler_type(h).is_some_and(handler_supports_on_failure)
         && h.get("onFailure").and_then(Value::as_str) == Some("block")
+}
+
+/// `handlerContinuesOnFailure(h)` (hook-events.ts:301, CC 2.1.353): a
+/// `command` / `http` / `mcp_tool` handler explicitly fail-open
+/// (`onFailure === "continue"`). Since CC 2.1.354 an unset one goes ahead
+/// too (an `mcp_tool` one after a retry); the chip marks the explicit choice.
+pub fn handler_continues_on_failure(h: &Value) -> bool {
+    handler_type(h).is_some_and(handler_supports_on_failure)
+        && h.get("onFailure").and_then(Value::as_str) == Some("continue")
 }
 
 /// `isLegacyAgentHook(h)` (hook-events.ts:193).
@@ -857,6 +883,11 @@ pub const ON_FAILURE_MCP_TOOL_TITLE: &str = "If the server isn't connected or si
 /// The ignored `onFailure` badge's tooltip for a background hook
 /// (page.tsx:374).
 pub const ON_FAILURE_ASYNC_TITLE: &str = "A background hook can't block the action \u{2014} it has already proceeded by the time the hook fails";
+/// The `onFailure=continue` chip's tooltip for `mcp_tool` (page.tsx:403,
+/// CC 2.1.353).
+pub const ON_FAILURE_CONTINUE_MCP_TOOL_TITLE: &str = "If the call fails \u{2014} including when the server's connection or session is lost \u{2014} the failure is reported and the action goes ahead";
+/// The `onFailure=continue` chip's tooltip for command/http (page.tsx:404).
+pub const ON_FAILURE_CONTINUE_TITLE: &str = "Set explicitly to fail-open: if this hook fails, the failure is reported and the action goes ahead (also what happens when it's unset)";
 
 /// A truthy `key` on an object handler (`"key" in h && h.key`).
 fn flag(h: &Value, key: &str) -> bool {
@@ -986,6 +1017,18 @@ pub fn handler_pieces(event: &str, h: &Value) -> Vec<Piece> {
                 })
                 .test_id("hook-onfailure-badge"),
         });
+    }
+    // CC 2.1.353: the explicit fail-open chip (page.tsx:396-410).
+    if handler_continues_on_failure(h) {
+        out.push(
+            Piece::new(PieceKind::Muted, "onFailure=continue")
+                .title(if t == "mcp_tool" {
+                    ON_FAILURE_CONTINUE_MCP_TOOL_TITLE
+                } else {
+                    ON_FAILURE_CONTINUE_TITLE
+                })
+                .test_id("hook-onfailure-continue-badge"),
+        );
     }
     if flag(h, "continueOnBlock") {
         out.push(Piece::new(PieceKind::Muted, "continueOnBlock"));

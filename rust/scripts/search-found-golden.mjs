@@ -23,8 +23,9 @@
 //   toolCall:  args `[name, input, result, cwd, agentCwd, showAll]`: `ToolCall`
 //              drawn under `FileLinkProvider value={{ workspaceId: "ws1", cwd,
 //              agentCwd }}` (no provider when `cwd` is null). out:
-//              `{ count, list }`: `count` the `tool-call-found-count` span's
-//              `{ text, title }` (null when not drawn), `list` the
+//              `{ count, stopped, list }`: `count` the `tool-call-found-count`
+//              span's `{ text, title }` (null when not drawn), `stopped` the
+//              `tool-call-found-stopped` note's (SDK 0.3.354), `list` the
 //              `tool-call-found-files` `<ul>`'s `{ label, items, unlisted,
 //              more }` (null when not drawn): `label` its `aria-label`, each
 //              item `{ testid, head, tail, title, href }` (`head` / `tail`
@@ -33,10 +34,11 @@
 //              toggle's text.
 //   taskBlock: args `[innerToolCalls]`: an open `TaskBlock` whose subagent
 //              made those calls (`[name, input, result]`); out is, per call,
-//              `{ count, list }` as above.
+//              `{ count, stopped, list }` as above.
 //   styles:    the classes of each element the row draws (the count, the
-//              `<ul>`, a link's `<li>`, the link, a plain path, the unlisted
-//              `<li>`, the toggle's `<li>` and the toggle), and of the
+//              stopped note, the `<ul>`, a link's `<li>`, the link, a plain
+//              path, the unlisted `<li>`, the toggle's `<li>` and the
+//              toggle), and of the
 //              message column the card sits in (AssistantMessage.tsx), whose
 //              line height the 10px items inherit.
 // The file is ASCII, every other code unit written as a `\u` escape.
@@ -207,8 +209,10 @@ function draw(el, cwd, agentCwd, showAll) {
 function found(card) {
   const counts = byTestId(card, "tool-call-found-count");
   const lists = byTestId(card, "tool-call-found-files");
-  if (counts.length > 1 || lists.length > 1) throw new Error("a card draws two found counts or lists");
+  const stops = byTestId(card, "tool-call-found-stopped");
+  if (counts.length > 1 || lists.length > 1 || stops.length > 1) throw new Error("a card draws two found counts, notes or lists");
   const count = counts[0] ? { text: textOf(counts[0]), title: counts[0].attrs.title ?? null } : null;
+  const stopped = stops[0] ? { text: textOf(stops[0]), title: stops[0].attrs.title ?? null } : null;
   let list = null;
   if (lists[0]) {
     const ul = lists[0];
@@ -243,7 +247,7 @@ function found(card) {
     }
     list = { label: ul.attrs["aria-label"] ?? null, items, unlisted, more };
   }
-  return { count, list };
+  return { count, stopped, list };
 }
 
 const toolCall = (name, input, result) =>
@@ -337,6 +341,14 @@ record(
     ["Grep", { ...grep, output_mode: "content" }, ok("", { mode: "content", numFiles: 2, filenames: [], numLines: 40, totalLines: 90 }), ROOT, null, false],
     ["Grep", grep, ok("", { numFiles: 40, filenames: ["a.ts"], totalFiles: 312 }), ROOT, null, false],
     ["Grep", grep, ok("No files found", { numFiles: 0, filenames: [] }), ROOT, null, false],
+    // SDK 0.3.354: a new message stopped the search (`stoppedByMessage`, set
+    // with `timedOut`; `readSearchFound` keeps it only then), noted next to
+    // the count, and not on a failed call.
+    ["Grep", grep, ok("", { mode: "files_with_matches", numFiles: 2, filenames: ["a.ts", "b.ts"], timedOut: true, stoppedByMessage: true }), ROOT, null, false],
+    ["Glob", glob, ok("", { numFiles: 1, filenames: ["x"], timedOut: true, stoppedByMessage: true }), ROOT, null, false],
+    ["Grep", { ...grep, output_mode: "count" }, ok("", { mode: "count", numFiles: 0, filenames: [], numMatches: 0, timedOut: true, stoppedByMessage: true }), ROOT, null, false],
+    ["Glob", glob, ok("", { numFiles: 0, filenames: [], stoppedByMessage: true }), ROOT, null, false],
+    ["Glob", glob, { content: "boom", isError: true, found: { numFiles: 1, filenames: ["a.ts"], timedOut: true, stoppedByMessage: true } }, ROOT, null, false],
     // Only a finished Grep / Glob: not an error, not running, no other tool.
     ["Glob", glob, { content: "boom", isError: true, found: { numFiles: 1, filenames: ["a.ts"] } }, ROOT, null, false],
     ["Glob", glob, null, ROOT, null, false],
@@ -385,6 +397,10 @@ record(
     switch (which) {
       case "count":
         return pick(byTestId(root, "tool-call-found-count")[0]);
+      case "stopped": {
+        const r = draw(toolCall("Grep", grep, ok("", { numFiles: 1, filenames: ["a.ts"], timedOut: true, stoppedByMessage: true })), ROOT, null, false);
+        return pick(byTestId(r, "tool-call-found-stopped")[0]);
+      }
       case "list":
         return pick(ul);
       case "linkItem":
@@ -411,7 +427,7 @@ record(
         throw new Error(`styles: no ${which}`);
     }
   },
-  ["count", "list", "linkItem", "link", "linkHead", "linkTail", "plain", "unlisted", "moreItem", "more", "column"].map((w) => [w]),
+  ["count", "stopped", "list", "linkItem", "link", "linkHead", "linkTail", "plain", "unlisted", "moreItem", "more", "column"].map((w) => [w]),
 );
 
 // ASCII only: every other code unit (all inside strings) as a \u escape.

@@ -870,6 +870,22 @@ const scenarios = [
       ev({ type: "goal_changed", goal: { text: "obj" }, achieved: 0, summary: null }),
     ],
   },
+  // CC 2.1.354: how an ended goal ended. An ended goal without `endedBy`
+  // (an older server) reads as achieved; a running one has none.
+  {
+    name: "goal_changed endedBy",
+    steps: [
+      ev({ type: "goal_changed", goal: "Retry the deploy", achieved: false, endedBy: "limit", setAt: NOW }),
+      ev({ type: "goal_changed", goal: "Retry the deploy", achieved: true, endedBy: "limit", summary: "Stopped after 3 tries", setAt: NOW, achievedAt: NOW + 9000 }),
+      ev({ type: "goal_changed", goal: "Retry the deploy", achieved: true, endedBy: "achieved", summary: "Deployed" }),
+      ev({ type: "goal_changed", goal: "Retry the deploy", achieved: true, endedBy: null }),
+      ev({ type: "goal_changed", goal: "Retry the deploy", achieved: true, endedBy: "LIMIT" }),
+      ev({ type: "goal_changed", goal: "Retry the deploy", achieved: true, endedBy: ["limit"] }),
+      ev({ type: "goal_changed", goal: "Retry the deploy", achieved: 1, endedBy: "limit" }),
+      ev({ type: "goal_changed", goal: "Retry the deploy", achieved: "", endedBy: "limit" }),
+      ev({ type: "goal_changed", goal: "", achieved: true, endedBy: "limit" }),
+    ],
+  },
   {
     name: "account, agent and mode",
     steps: [
@@ -3662,6 +3678,19 @@ scenarios.push(
       ev(RUNNING),
     ],
   },
+  // CC 2.1.354: `/goal` awaits `setGoal` before it sends, passing the
+  // session it started on; a switch in between leaves the send undelivered.
+  {
+    name: "queue-send only to the expected session",
+    routes: [["POST", INPUT_URL, { status: 200, body: { ok: true, queued: false } }]],
+    steps: [
+      ev(READY),
+      callR("send", "to sess-1", undefined, { fromGoal: true, expectSessionId: "sess-1" }),
+      callR("send", "to sess-9", [{ data: "aGk=", mediaType: "image/png" }], { fromGoal: true, expectSessionId: "sess-9" }),
+      callR("send", "no expectation", undefined, { expectSessionId: "" }),
+      callR("send", "   ", undefined, { expectSessionId: "sess-9" }),
+    ],
+  },
   {
     name: "queue-send failures",
     routes: [
@@ -4022,6 +4051,25 @@ scenarios.push(
     ],
   },
   {
+    name: "life-boot rests on a restored tab, and a send for another session wakes it undelivered",
+    url: FRESH_URL,
+    noStream: true,
+    bootRoutes: [
+      ["GET", "^/api/sessions/open-tabs$", { status: 200, body: { activeId: "sess-7" } }],
+      ["GET", "^/api/sessions/transcript/sess-7$", { status: 200, body: TRANSCRIPT_7 }],
+    ],
+    routes: [
+      ["POST", POST_SESSIONS, created("sess-7", "/work/seven")],
+      ["POST", INPUT_URL, { status: 200, body: { ok: true, queued: false } }],
+    ],
+    steps: [
+      callR("send", "for sess-1", undefined, { fromGoal: true, expectSessionId: "sess-1" }),
+      esOpen(),
+      ev({ ...READY, sessionId: "sess-7" }),
+      callR("send", "for sess-7", undefined, { fromGoal: true, expectSessionId: "sess-7" }),
+    ],
+  },
+  {
     name: "life-boot rests on a restored tab, and a mode change wakes it",
     url: FRESH_URL,
     noStream: true,
@@ -4272,6 +4320,87 @@ scenarios.push(
       call("switchSession", "sess-3"),
       esOpen(),
       ev(REPLAYED),
+    ],
+  },
+  // CC 2.1.354: a resume that finds the conversation still open in another
+  // process says so (`openElsewhere`); the notice shows above that session
+  // only, until dismissed or the next switch.
+  {
+    name: "life-switchSession keeps the reply's openElsewhere",
+    routes: [
+      [
+        "POST",
+        POST_SESSIONS,
+        [
+          { status: 200, body: { id: "sess-2", openElsewhere: { pid: 4242, name: "fix the flaky test", entrypoint: "cli" } } },
+          { status: 200, body: { id: "sess-3", openElsewhere: { pid: 0, entrypoint: "cli" } } },
+          { status: 200, body: { id: "sess-4", openElsewhere: { pid: 77, name: "", entrypoint: "claude-desktop" } } },
+          { reject: "Failed to fetch" },
+          { status: 200, body: { id: "sess-6", openElsewhere: { pid: 5.5 } } },
+          { status: 200, body: { id: "sess-7", openElsewhere: { pid: 88, entrypoint: "sdk-py" } } },
+          { status: 409, body: { error: "session owned by another process", owner: OWNER } },
+          { status: 500, body: { error: "boom", openElsewhere: { pid: 9 } } },
+          { status: 200, text: "null" },
+          { status: 200, body: { id: "sess-10", openElsewhere: { pid: 10, name: 3, entrypoint: ["cli"] } } },
+          { status: 200, text: "not json" },
+          { status: 200, body: { id: "sess-12", openElsewhere: "pid 12" } },
+          { status: 409, body: { error: "conflict" } },
+        ],
+      ],
+      ["GET", "^/api/sessions/transcript/sess-8$", { status: 200, body: { messages: [] } }],
+    ],
+    steps: [
+      ev(READY),
+      ev(REPLAYED),
+      call("switchSession", "sess-2"),
+      esOpen(),
+      ev({ ...READY, sessionId: "sess-2" }),
+      call("dismissOpenElsewhere"),
+      call("switchSession", "sess-3"),
+      call("switchSession", "sess-4"),
+      // A failed wake POST still binds, and drops the notice.
+      call("switchSession", "sess-5"),
+      call("switchSession", "sess-6"),
+      call("switchSession", "sess-7"),
+      // A 409: another Claudius owns it, so the chat rests read-only.
+      call("switchSession", "sess-8"),
+      call("switchSession", "sess-9"),
+      call("switchSession", "sess-7"),
+      call("switchSession", "sess-10"),
+      call("switchSession", "sess-11"),
+      call("switchSession", "sess-12"),
+      call("switchSession", "sess-13"),
+    ],
+  },
+  {
+    name: "life-createSession keeps the reply's openElsewhere",
+    url: "http://localhost:3000/?session=sess-1",
+    bootRoutes: [
+      ["POST", POST_SESSIONS, { status: 200, body: { id: "sess-1", cwd: "/work/proj", openElsewhere: { pid: 31337, name: "refactor", entrypoint: "claude-vscode" } } }],
+    ],
+    routes: [
+      [
+        "POST",
+        POST_SESSIONS,
+        [
+          { status: 200, body: { id: "sess-2", openElsewhere: { pid: 2, entrypoint: "claude-jetbrains" } } },
+          { status: 500, body: { error: "spawn failed", name: "Error" } },
+          { status: 200, body: { id: "sess-3" } },
+          { status: 200, body: { id: "sess-4", openElsewhere: { pid: 4, entrypoint: "sdk-ts" } } },
+          { status: 200, body: { id: "sess-5", openElsewhere: { pid: 5 } } },
+        ],
+      ],
+    ],
+    steps: [
+      ev(READY),
+      ev(REPLAYED),
+      callR("createNewSession"),
+      callR("createNewSession"),
+      callR("createNewSession"),
+      call("createSessionAt", "/tmp/x"),
+      // A switch keeps it for the session it asked for, whatever id the
+      // reply names.
+      call("switchSession", "sess-1"),
     ],
   },
   {

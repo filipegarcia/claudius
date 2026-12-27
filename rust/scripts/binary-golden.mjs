@@ -21,6 +21,11 @@
 //    `executableArgs`. The script records its argv and exec args.
 // 5. `errnoNames`: `util.getSystemErrorName(-n)` for n = 1..120, the names
 //    those messages use.
+// 6. `ldLibraryPath` (SDK 0.3.358): the launch env's `LD_LIBRARY_PATH` tidy
+//    (`sG`), sliced out of sdk.mjs by shape and run with a fake
+//    `process.platform` over a list of values (`null`: unset), with its
+//    protection flag read as the SDK's own reader reads it when no reader is
+//    installed (the default).
 //
 // Written to rust/crates/claudius-agent/tests/fixtures/binary_golden.json and
 // replayed by crates/claudius-agent/tests/binary_golden.rs.
@@ -216,10 +221,55 @@ const jsEntries = [await jsEntry("entry.js", ["--no-warnings", "--max-old-space-
 
 const errnoNames = Array.from({ length: 120 }, (_, i) => getSystemErrorName(-(i + 1)));
 
+// ---- 6. LD_LIBRARY_PATH tidy ----
+function extractLdTidy() {
+  const head = /function ([\w$]+)\(([\w$]+)\)\{if\(process\.platform!=="linux"\|\|!\2\.LD_LIBRARY_PATH\)return;/.exec(bundle);
+  if (!head) throw new Error("the LD_LIBRARY_PATH tidy moved in sdk.mjs: re-derive the extraction");
+  let depth = 1;
+  let end = -1;
+  for (let i = head.index + head[0].length; i < bundle.length; i++) {
+    if (bundle[i] === "{") depth++;
+    else if (bundle[i] === "}" && --depth === 0) {
+      end = i + 1;
+      break;
+    }
+  }
+  const src = bundle.slice(head.index, end);
+  // `&&flagRead(FLAG,!0))e.LD_LIBRARY_PATH=t||FALLBACK}`
+  const tail = /&&([\w$]+)\(([\w$]+),!0\)\)[\w$]+\.LD_LIBRARY_PATH=[\w$]+\|\|([\w$]+)\}$/.exec(src);
+  const fallback = tail && new RegExp(`[,;]${tail[3].replace(/\$/g, "\\$")}="([^"]*)"`).exec(bundle);
+  if (end < 0 || src.length > 600 || !tail || !fallback) {
+    throw new Error("the LD_LIBRARY_PATH tidy slice is wrong: re-derive the extraction");
+  }
+  // The flag reader returns the default when no protection reader is
+  // installed, as in the SDK host.
+  return (platform) =>
+    new Function("process", tail[1], tail[2], tail[3], `${src};return ${head[1]};`)(
+      { platform },
+      (_flag, dflt) => dflt,
+      "flag",
+      fallback[1],
+    );
+}
+const tidyFor = extractLdTidy();
+const LD_VALUES = [
+  null, "", "/usr/lib", "/a:/b", ":", "::", ";", "\n", ":;\n", "/a:", ":/a", "::/a::", ";/a;",
+  "/a::/b", "/a:::/b", "/a;;/b", "/a\n\n/b", "/a:;/b", "/a;:/b", "/a:\n:/b", "/a;b", "/a\nb",
+  "/a::/b;;/c", "/a:;:/b", " :/a", "/a: :/b", "\t:/a", "/a:\r:/b", "/a\u00e9::/b", "/a::\u2028",
+  "\ud83d\ude00::/x", "/dev/null/none",
+];
+const ldLibraryPath = [];
+for (const platform of ["linux", "darwin"])
+  for (const value of platform === "linux" ? LD_VALUES : ["::/a::", ":"]) {
+    const env = value === null ? { PATH: "/bin" } : { PATH: "/bin", LD_LIBRARY_PATH: value };
+    tidyFor(platform)(env);
+    ldLibraryPath.push({ platform, value, after: env.LD_LIBRARY_PATH ?? null, keys: Object.keys(env) });
+  }
+
 rmSync(tmp, { recursive: true, force: true });
 const file = join(rustDir, "crates/claudius-agent/tests/fixtures/binary_golden.json");
 // The secret-shaped paths go through scannerSafeJson (push protection).
-writeFileSync(file, scannerSafeJson(`${JSON.stringify({ sdkVersion, os: "macos", candidates, notFound, launches, jsEntries, errnoNames }, null, 1)}\n`));
+writeFileSync(file, scannerSafeJson(`${JSON.stringify({ sdkVersion, os: "macos", candidates, notFound, launches, jsEntries, errnoNames, ldLibraryPath }, null, 1)}\n`));
 for (const l of launches) console.log(`${l.name.padEnd(26)} ${l.threw ? "(threw) " : ""}${l.error}`);
 for (const j of jsEntries) console.log(`${j.file.padEnd(26)} ${JSON.stringify(j.execArgv)} ${JSON.stringify(j.argv.slice(0, 4))}\u2026 ${j.error}`);
 console.log(`${candidates.length} lookup cases; wrote ${file.slice(repo.length + 1)}`);

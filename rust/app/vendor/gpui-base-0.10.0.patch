@@ -162,7 +162,7 @@
              SelectionEdge::End => end,
 --- a/src/text/format/markdown.rs
 +++ b/src/text/format/markdown.rs
-@@ -16,11 +16,24 @@
+@@ -16,15 +16,31 @@
      },
  };
  
@@ -189,7 +189,14 @@
      let mut prose = options;
      prose.constructs.math_text = false;
      prose.constructs.math_flow = false;
-@@ -75,7 +88,12 @@
+     flatten_unclaimed_math(&mut root, source, &prose, cx);
++    // Claudius CC 2.1.353: an autolink ends at a port CJK text follows, as
++    // the TS's `remarkCjkUrlBoundary` (after remark-gfm) ends it.
++    crate::text::split_cjk_port_autolinks(&mut root);
+     Ok(ast_to_document(source, root, cx))
+ }
+ 
+@@ -75,7 +91,12 @@
      if !may_hold_inline_markup(literal) {
          return None;
      }
@@ -203,7 +210,7 @@
          return None;
      };
      let [Node::Paragraph(paragraph)] = root.children.as_mut_slice() else {
-@@ -1124,6 +1142,24 @@
+@@ -1124,6 +1145,24 @@
      ParsedDocument {
          source: source.to_string().into(),
          blocks: Arc::new(blocks),
@@ -230,7 +237,7 @@
  
 --- a/src/text/state.rs
 +++ b/src/text/state.rs
-@@ -287,6 +287,14 @@
+@@ -287,6 +287,13 @@
      /// Get the text content.
      pub(crate) fn source(&self) -> SharedString {
          self.parsed_content.document.source.clone()
@@ -238,14 +245,13 @@
 +
 +    /// Claudius I45: whether the text shown is one markdown-rs panicked on
 +    /// (as of the last parse that landed), so this view shows it as it is:
-+    /// one paragraph, line breaks and spaces kept. After an append, only
-+    /// what that append parsed again (the last block on) is shown so.
++    /// one paragraph, line breaks and spaces kept.
 +    pub fn parse_failed(&self) -> bool {
 +        self.parsed_content.unparsed
      }
  
      /// Set whether the text is selectable, default false.
-@@ -1280,6 +1288,9 @@
+@@ -1280,6 +1287,9 @@
  pub(crate) struct ParsedContent {
      pub(crate) document: ParsedDocument,
      pub(crate) node_cx: node::NodeContext,
@@ -255,7 +261,28 @@
  }
  
  struct UpdateFuture {
-@@ -1431,10 +1442,20 @@
+@@ -1314,6 +1324,20 @@
+                     let hit_coalesce_budget =
+                         merge_pending_options(&mut options, self.rx.as_ref().get_ref());
+ 
++                    // Claudius I45c: a link definition can affect earlier blocks
++                    // and even whether markdown-rs panics. Keep the selection
++                    // compatible, but invalidate the whole layout in that case.
++                    let previous = &self.content.document.source;
++                    if options.append
++                        && matches!(self.format, TextViewFormat::Markdown)
++                        && (previous.contains("]:")
++                            || options.pending_text.contains("]:")
++                            || (previous.ends_with(']') && options.pending_text.starts_with(':')))
++                    {
++                        options.pending_text.insert_str(0, previous);
++                        options.append = false;
++                    }
++
+                     let res = parse_content(self.format, self.content.clone(), &options);
+                     if let Ok(content) = &res {
+                         self.content = content.clone();
+@@ -1431,10 +1455,20 @@
          source.push_str(&options.pending_text);
      }
  
@@ -278,7 +305,7 @@
  
      if options.append {
          content.document.source =
-@@ -1444,6 +1465,9 @@
+@@ -1444,6 +1478,9 @@
      } else {
          content.document = new_document;
      }
@@ -297,7 +324,7 @@
 +    pub(crate) selection_line: Option<(std::sync::Arc<gpui::ShapedLine>, Pixels)>,
      pub(crate) baseline: Option<Pixels>,
  }
-
+ 
 @@ -15,9 +16,17 @@
          Self {
              element: element.into_any_element(),
@@ -305,7 +332,7 @@
 +            selection_line: None,
          }
      }
-
+ 
 +    /// Allow a single-line text object to select individual glyph clusters.
 +    /// The line must shape the node's plain text, at the given left inset.
 +    pub fn with_selection_line(mut self, line: gpui::ShapedLine, inset: Pixels) -> Self {
@@ -358,7 +385,7 @@
 @@ -148,17 +153,67 @@
      }
  }
-
+ 
 +#[derive(Clone, Debug, Default)]
 +pub(super) enum ObjectSelection {
 +    #[default]
@@ -379,7 +406,7 @@
 +    selected: std::sync::Weak<Mutex<ObjectSelection>>,
      bounds: Bounds<Pixels>,
  }
-
+ 
  impl InlineObjectSelectionProjection {
 +    fn selection(&self, start: gpui::Point<Pixels>, end: gpui::Point<Pixels>) -> ObjectSelection {
 +        let Some((line, inset)) = &self.line else {
@@ -424,7 +451,7 @@
 +            *selected = self.selection(start, end);
          }
      }
-
+ 
 @@ -166,7 +221,7 @@
          if let Some(selected) = self.selected.upgrade()
              && let Ok(mut selected) = selected.lock()
@@ -561,7 +588,7 @@
 +        }
      }
  }
-
+ 
 --- a/src/text/node.rs
 +++ b/src/text/node.rs
 @@ -1,3 +1,4 @@
@@ -595,7 +622,7 @@
 @@ -1787,6 +1795,28 @@
          (text, highlights, links)
      }
-
+ 
 +    fn selected_object_fragment(&self) -> Option<String> {
 +        if self.state.lock().ok()?.selection.is_some() {
 +            return None;
@@ -620,7 +647,7 @@
 +
      pub(super) fn selected_text(&self) -> String {
          let mut text = String::new();
-
+ 
 @@ -1798,9 +1828,13 @@
                  text.push_str(&state.text[selection.start..selection.end]);
              }
@@ -636,27 +663,27 @@
 +                }
              }
          }
-
+ 
 @@ -1883,7 +1917,7 @@
                  selected.merge(run_range);
-
+ 
                  match child.custom_selection.lock() {
 -                    Ok(value) if *value => {
 +                    Ok(value) if matches!(*value, ObjectSelection::Whole) => {
                          if run.is_empty() || (run_selection.emitted && run_selection.at_end) {
                              merge_images(&mut selected, &mut pending_images);
                          }
-@@ -1896,6 +1930,10 @@
-                                 .unwrap_or(SourceRangeSelection::Unmapped),
+@@ -1897,6 +1931,10 @@
                          );
                          enters_image = true;
-+                    }
+                     }
 +                    Ok(value) if value.any() => {
 +                        selected.merge(SourceRangeSelection::Unmapped);
 +                        enters_image = false;
-                     }
++                    }
                      Ok(_) => enters_image = false,
                      Err(_) => {
+                         selected.merge(SourceRangeSelection::Unmapped);
 @@ -1985,15 +2023,21 @@
          for child in self.children.iter() {
              if child.custom.is_some() {
@@ -780,7 +807,7 @@
 +    pub fn range_backgrounds(&self) -> &[(Range<usize>, gpui::Hsla)] {
 +        &self.backgrounds
      }
-
+ 
      /// Markdown representation of this custom node.
 --- a/src/text/range_highlight.rs
 +++ b/src/text/range_highlight.rs
@@ -801,9 +828,9 @@
 +    /// objects, so reveal continues to target the surrounding text.
      objects: Vec<Range<usize>>,
  }
-
+ 
 @@ -294,7 +294,11 @@
-
+ 
      /// The leaf ranges `range` paints over, which are none when it covers no
      /// leaf text, or `None` when it is not a range of the text.
 -    fn resolve(&self, range: &Range<usize>) -> Option<Vec<(TextLeafKey, Range<usize>)>> {
@@ -2223,17 +2250,24 @@
 +}
 --- a/src/text/mod.rs
 +++ b/src/text/mod.rs
-@@ -1,3 +1,5 @@
+@@ -1,5 +1,9 @@
 +// Claudius U22a / U22f3: the view's layout for an accessibility tree.
 +mod a11y_geometry;
  #[cfg(test)]
  mod block_surface_tests;
++// Claudius CC 2.1.353: autolinks end at a port CJK text follows.
++mod cjk_url_boundary;
  mod document;
-@@ -21,6 +23,7 @@
+ pub mod editor_host;
+ mod editor_seam;
+@@ -21,6 +25,10 @@
  mod text_view;
  mod utils;
  
 +pub use a11y_geometry::{BlockGeometry, TextGeometry, collect_text_geometry};
++pub use cjk_url_boundary::{
++    is_cjk_url_stop, split_cjk_port_autolinks, url_end_before_cjk_after_port,
++};
  use gpui::{App, ElementId, IntoElement, RenderOnce, SharedString, Window};
  pub use inline_element::*;
  pub use markdown_ext::*;
@@ -3072,3 +3106,134 @@
          .filter(|ix| ends.binary_search(ix).is_ok())
          .collect();
      let mut result = Vec::new();
+--- a/src/text/cjk_url_boundary.rs
++++ b/src/text/cjk_url_boundary.rs
+@@ -0,0 +1,128 @@
++//! Claudius CC 2.1.353: a link such as `http://localhost:3000` ends at its
++//! port when Chinese, Japanese or Korean text follows it.
++//!
++//! CJK prose has no spaces between words, so in
++//! `サーバーは http://localhost:3000で動いています` GFM's autolink literal
++//! takes the rest of the sentence into the URL. The TS app ends such a link
++//! at its port (`lib/shared/cjk-url-boundary.ts`'s `remarkCjkUrlBoundary`,
++//! run after remark-gfm in `components/chat/Markdown.tsx`; and
++//! `urlEndBeforeCjkAfterPort` in the community chat's `linkifyUrls`): a port
++//! is digits only, so CJK text right after `host:port` isn't part of the
++//! URL. CJK in a path (`https://example.com/页面`) is left alone.
++//!
++//! [`split_cjk_port_autolinks`] runs on every parse (`format::markdown`),
++//! after the math flattening, as the TS plugin runs after remark-gfm.
++
++use std::sync::LazyLock;
++
++use markdown::mdast::{Node, Text};
++use markdown::unist::{Point, Position};
++use regex::Regex;
++
++/// `CJK_CHAR`: Han, kana, Hangul, CJK punctuation (U+3000–303F) and
++/// full-width forms (U+FF00–FFEF).
++static CJK_CHAR: LazyLock<Regex> = LazyLock::new(|| {
++    Regex::new(
++        r"^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\x{3000}-\x{303f}\x{ff00}-\x{ffef}]",
++    )
++    .expect("a fixed pattern")
++});
++
++/// Whether `c` is one of `CJK_CHAR`'s characters.
++pub fn is_cjk_url_stop(c: char) -> bool {
++    let mut buf = [0; 4];
++    CJK_CHAR.is_match(c.encode_utf8(&mut buf))
++}
++
++/// `urlEndBeforeCjkAfterPort(url)`: the length in bytes of the real URL when
++/// `url` has CJK text glued to its port, else `None`. Only the authority
++/// (between `://` and the first `/`, `?` or `#`) is examined: the first `:`
++/// followed by ASCII digits and then a CJK character
++/// (`/:\d+(?=CJK_CHAR)/u`).
++pub fn url_end_before_cjk_after_port(url: &str) -> Option<usize> {
++    let auth_start = url.find("://")? + 3;
++    let auth_end = url[auth_start..]
++        .find(['/', '?', '#'])
++        .map_or(url.len(), |i| auth_start + i);
++    let authority = &url[auth_start..auth_end];
++    authority.match_indices(':').find_map(|(colon, _)| {
++        let after = &authority[colon + 1..];
++        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
++        let next = after[digits..].chars().next()?;
++        (digits > 0 && is_cjk_url_stop(next)).then_some(auth_start + colon + 1 + digits)
++    })
++}
++
++/// `splitAutolink(node)`: an autolink literal (a link whose one text child
++/// is its URL) cut at [`url_end_before_cjk_after_port`] into the link and a
++/// text node with the rest. A `[label](url)` link is never touched: its
++/// text isn't the URL. The two nodes keep their parts of the link's source
++/// position (the TS drops the text's; this parser maps text to its source
++/// by position).
++fn split_autolink(node: &Node) -> Option<[Node; 2]> {
++    let Node::Link(link) = node else {
++        return None;
++    };
++    let [Node::Text(text)] = link.children.as_slice() else {
++        return None;
++    };
++    if text.value != link.url {
++        return None;
++    }
++    let end = url_end_before_cjk_after_port(&text.value).filter(|e| *e < text.value.len())?;
++    let (head, rest) = text.value.split_at(end);
++    let at = |p: &Point| Point {
++        line: p.line,
++        column: p.column + head.chars().count(),
++        offset: p.offset + end,
++    };
++    let cut = |p: &Option<Position>| {
++        p.as_ref().map(|p| {
++            (
++                Position {
++                    start: p.start.clone(),
++                    end: at(&p.start),
++                },
++                Position {
++                    start: at(&p.start),
++                    end: p.end.clone(),
++                },
++            )
++        })
++    };
++    let (link_head, link_rest) = cut(&link.position).unzip();
++    let (text_head, _) = cut(&text.position).unzip();
++    let mut head_link = link.clone();
++    head_link.url = head.to_owned();
++    head_link.position = link_head;
++    head_link.children = vec![Node::Text(Text {
++        value: head.to_owned(),
++        position: text_head,
++    })];
++    Some([
++        Node::Link(head_link),
++        Node::Text(Text {
++            value: rest.to_owned(),
++            position: link_rest,
++        }),
++    ])
++}
++
++/// `remarkCjkUrlBoundary`'s walk: every autolink literal under `node` that
++/// has CJK text glued to its port ends at the port, the rest a text node
++/// after it.
++pub fn split_cjk_port_autolinks(node: &mut Node) {
++    let Some(children) = node.children_mut() else {
++        return;
++    };
++    let mut ix = 0;
++    while ix < children.len() {
++        if let Some(parts) = split_autolink(&children[ix]) {
++            children.splice(ix..=ix, parts);
++            ix += 2;
++            continue;
++        }
++        split_cjk_port_autolinks(&mut children[ix]);
++        ix += 1;
++    }
++}

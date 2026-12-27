@@ -27,11 +27,19 @@ const MIRRORED: &[&str] = &[
     "CLAUDE_CODE_SDK_READS_SESSION_STATE",
     "DEBUG",
     "DEBUG_CLAUDE_AGENT_SDK",
+    // 0.3.358 tidies it on Linux (`options::tidy_ld_library_path`).
+    "LD_LIBRARY_PATH",
     "NODE_OPTIONS",
 ];
 
 /// Env variables the SDK touches that the Rust host doesn't, and why.
 const NOT_MIRRORED: &[(&str, &str)] = &[
+    (
+        "CLAUDE_CODE_ARGS_FROM_ENV",
+        "set only under `ProcessTransport`'s internal `argsInEnvironment` option, which \
+         Claudius doesn't pass (in the bundle before 0.3.358 too; `sdk-diff` only follows \
+         the env object into helpers since then)",
+    ),
     (
         "CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH",
         "set only with the undeclared `getOAuthToken` callback, which Claudius doesn't pass",

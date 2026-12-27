@@ -255,9 +255,21 @@ fn requests_match_the_ts_bodies() {
         flag: Flag::DenyInsteadOfPrompting,
         on: true,
     });
+    // CC 2.1.354 (`permissionsBody`): the user file is the same whatever the
+    // workspace, so a user-scope save sends no `cwd`.
     assert_eq!(
         body_of(&flag),
-        r#"{"scope":"user","cwd":"/w","patch":{"denyInsteadOfPrompting":true}}"#
+        r#"{"scope":"user","patch":{"denyInsteadOfPrompting":true}}"#
+    );
+    let user_rule = request::save(&Save::Rule {
+        scope: Scope::User,
+        cwd: "/w".into(),
+        kind: RuleKind::Ask,
+        delta: Delta::Add("Bash(git push *)".into()),
+    });
+    assert_eq!(
+        body_of(&user_rule),
+        r#"{"scope":"user","ruleDelta":{"kind":"ask","add":["Bash(git push *)"]}}"#
     );
     let flag = request::save(&Save::Flag {
         scope: Scope::Project,
@@ -269,7 +281,8 @@ fn requests_match_the_ts_bodies() {
         body_of(&flag),
         r#"{"scope":"project","cwd":"/w","patch":{"blockWritesOutsideWorkingDirectories":false}}"#
     );
-    // No workspace: `""` is sent, as `permissionsBody` sends it (U13g2).
+    // No workspace: no `cwd` either, so the route keeps its own fallback
+    // (`permissionsBody`'s `!cwd`, CC 2.1.354).
     let r = request::save(&Save::Flag {
         scope: Scope::Local,
         cwd: String::new(),
@@ -278,7 +291,7 @@ fn requests_match_the_ts_bodies() {
     });
     assert_eq!(
         body_of(&r),
-        r#"{"scope":"local","cwd":"","patch":{"blockReadsOutsideWorkingDirectories":true}}"#
+        r#"{"scope":"local","patch":{"blockReadsOutsideWorkingDirectories":true}}"#
     );
     // `permissionsUrl(cwd)`: `?cwd=` only for a root (U13g2).
     assert_eq!(request::rules("").url, "/api/settings/permissions");
@@ -780,6 +793,83 @@ fn a_landed_rule_save_shows_the_merged_list_and_clears_the_banner() {
         SaveReply::Ok(Some(json!({"settings": {"permissions": {"allow": ["Y"]}}}))),
     );
     assert_eq!(p.rules.project.allow, ["Z"]);
+}
+
+/// CC 2.1.354 (3869cfde, `settle`'s `forCwd`): a save's answer that lands
+/// after the workspace's root moved belongs to the old root. A Project or
+/// Local one shows nothing (no banner, no rollback read, the banner left as
+/// it was, no merged list); a user-scope one settles as before, but its
+/// merged list isn't shown. A save made under the new root settles.
+#[test]
+fn a_save_answered_after_the_root_moved_is_the_old_root_s() {
+    let mut p = mounted();
+    let outs = p.add(RuleKind::Allow, "Bash(ls)");
+    let Out::Save(project) = outs[0].clone() else {
+        panic!()
+    };
+    assert_eq!(project.cwd(), "/w");
+    p.set_scope(Scope::Local);
+    let outs = p.add(RuleKind::Deny, "Read(./secret)");
+    let Out::Save(local) = outs[0].clone() else {
+        panic!()
+    };
+    p.set_ia_scope(IaScope::Account);
+    let outs = p.add(RuleKind::Allow, "Read(~/x)");
+    let Out::Save(user) = outs[0].clone() else {
+        panic!()
+    };
+    assert_eq!(user.scope(), Scope::User);
+    p.set_ia_scope(IaScope::Workspace);
+    p.set_cwd("/v");
+    p.rules_settled(2, Ok(types::scoped_rules_from_json(&json!({})).unwrap()));
+    p.save_error = Some("earlier".into());
+    let before = p.clone();
+    // The old root's project save: a refusal shows nothing, reads nothing.
+    let failed = SaveReply::Failed {
+        status: 500,
+        body: Some(json!({"error": "Couldn't save /w/.claude/settings.json: EACCES"})),
+    };
+    assert_eq!(p.save_settled(&project, failed.clone()), []);
+    assert_eq!(p, before);
+    // So does the old root's local save.
+    assert_eq!(p.save_settled(&local, failed.clone()), []);
+    assert_eq!(p, before);
+    // A landed one neither clears the banner nor shows its merged list.
+    let merged = |r: &str| json!({"settings": {"permissions": {"allow": [r]}}});
+    assert_eq!(
+        p.save_settled(&project, SaveReply::Ok(Some(merged("W")))),
+        []
+    );
+    assert_eq!(p, before);
+    // The user save still settles: a refusal shows and reads again ...
+    assert_eq!(
+        p.save_settled(&user, failed),
+        [Out::Rules {
+            cwd: "/v".into(),
+            ticket: 3
+        }]
+    );
+    assert_eq!(
+        p.save_error.as_deref(),
+        Some("Couldn't save /w/.claude/settings.json: EACCES")
+    );
+    p.rules_settled(3, Ok(types::scoped_rules_from_json(&json!({})).unwrap()));
+    // ... a landed one clears the banner, but its list stays the old root's.
+    assert_eq!(p.save_settled(&user, SaveReply::Ok(Some(merged("U")))), []);
+    assert_eq!(p.save_error, None);
+    assert!(p.rules.user.allow.is_empty());
+    // A save under the page's root shows its merged list.
+    let outs = p.add(RuleKind::Allow, "Bash(pwd)");
+    let Out::Save(now) = outs[0].clone() else {
+        panic!()
+    };
+    assert_eq!(now.cwd(), "/v");
+    p.save_settled(&now, SaveReply::Ok(Some(merged("V"))));
+    assert_eq!(p.rules.project.allow, ["V"]);
+    // Back on the first root, its save's answer counts again.
+    p.set_cwd("/w");
+    p.save_settled(&project, SaveReply::Ok(Some(merged("W"))));
+    assert_eq!(p.rules.project.allow, ["W"]);
 }
 
 #[test]

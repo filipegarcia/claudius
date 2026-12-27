@@ -416,6 +416,86 @@ const TABLE_SPREAD_DIFFERENCES: usize = 26;
 /// wooorm/markdown-rs#298; the vendored copy resets it): the handwritten
 /// texts' trees are the TS pipeline's exactly, and the generated texts of
 /// table and container pieces' but for markdown-rs's pinned differences.
+/// CC 2.1.353's `urlEndBeforeCjkAfterPort` (gpui-base's port, which the
+/// parse runs): tests/unit/cc-parity-2.1.353-cjk-url-boundary.test.ts's
+/// cases, and a few edges.
+#[test]
+fn cc_2_1_353_the_url_ends_at_a_port_cjk_text_follows() {
+    use gpui_kit::base::text::url_end_before_cjk_after_port as end_of;
+    let end = |u: &'static str| end_of(u).map(|e| &u[..e]);
+    for (url, want) in [
+        (
+            "http://localhost:3000\u{3067}\u{52d5}\u{3044}\u{3066}",
+            "http://localhost:3000",
+        ),
+        ("http://127.0.0.1:8080\u{c744}", "http://127.0.0.1:8080"),
+        ("https://example.com:443\u{3002}", "https://example.com:443"),
+        ("http://localhost:5173\u{ff0c}ok", "http://localhost:5173"),
+        (
+            "http://user:pass@host:3000\u{3067}",
+            "http://user:pass@host:3000",
+        ),
+    ] {
+        assert_eq!(end(url), Some(want), "{url:?}");
+    }
+    for url in [
+        "http://localhost:3000",
+        "http://localhost:3000/path",
+        "https://example.com/\u{9875}\u{9762}",
+        "http://localhost:3000/\u{4e2d}\u{6587}",
+        "http://localhost:3000?q=\u{4e2d}\u{6587}",
+        "not a url",
+        "http://host:\u{3067}",
+        // Full-width digits aren't `\d`.
+        "http://localhost:\u{ff13}\u{3067}",
+    ] {
+        assert_eq!(end(url), None, "{url:?}");
+    }
+}
+
+/// A tree's links, `[url, text]` (the recorder's `links`).
+fn links_of(node: &Node, out: &mut Vec<(String, String)>) {
+    fn text_of(node: &Node) -> String {
+        match node {
+            Node::Text(t) => t.value.clone(),
+            Node::InlineCode(t) => t.value.clone(),
+            _ => node
+                .children()
+                .map(|c| c.iter().map(text_of).collect())
+                .unwrap_or_default(),
+        }
+    }
+    if let Node::Link(l) = node {
+        out.push((l.url.clone(), text_of(node)));
+    }
+    for child in node.children().into_iter().flatten() {
+        links_of(child, out);
+    }
+}
+
+/// CC 2.1.353: an autolink with CJK text glued to its port ends at the port
+/// (`remarkCjkUrlBoundary` after remark-gfm), in the parse the
+/// accessibility tree reads (and gpui-base's, which splits the same way):
+/// the TS pipeline's trees and links (the fixture's `cjkUrls`).
+#[test]
+fn cc_2_1_353_cjk_text_after_a_port_ends_the_link_as_the_ts_pipeline_ends_it() {
+    let fixture: serde_json::Value = serde_json::from_str(STRUCTURE).expect("the fixture");
+    let cases = fixture["cjkUrls"]
+        .as_array()
+        .expect("re-record the fixture");
+    assert!(cases.len() > 15);
+    for c in cases {
+        let text = c["in"].as_str().unwrap();
+        let root = markdown_a11y::parse(text).expect("it parses");
+        assert_eq!(tree(&root), c["tree"].as_str().unwrap(), "{text:?}");
+        let mut links = Vec::new();
+        links_of(&root, &mut links);
+        let want: Vec<(String, String)> =
+            serde_json::from_value(c["links"].clone()).expect("[url, text] pairs");
+        assert_eq!(links, want, "{text:?}");
+    }
+}
+
 #[test]
 fn tables_after_a_row_ending_in_a_pipe_are_the_ts_pipeline_s() {
     let fixture: serde_json::Value = serde_json::from_str(STRUCTURE).expect("the fixture");
@@ -609,10 +689,8 @@ fn a_text_view_state_shows_a_text_the_parser_panics_on_as_it_is() {
         cx.update(|cx| assert!(!state.read(cx).parse_failed(), "{delta:?}"));
     }
 
-    // Streamed: the delta that makes the last block one the parser panics
-    // on, after a heading that stays formatted. (An append parses the last
-    // block with the delta, so the definition has to come in the delta that
-    // ends the text: in smaller ones the tail parsed never holds it.)
+    // I45c: the boundary falls back for the entire message, even when
+    // earlier blocks have already been formatted.
     let state = cx.new(|cx| TextViewState::markdown("# Plan\n\nIntro.\n\n", cx));
     cx.run_until_parked();
     state.update(&mut cx, |s, cx| s.push_str("[a]: b\n- \na\n=", cx));
@@ -620,18 +698,36 @@ fn a_text_view_state_shows_a_text_the_parser_panics_on_as_it_is() {
     cx.update(|cx| {
         let s = state.read(cx);
         assert!(s.parse_failed());
-        let rendered = s.rendered_text();
-        assert_eq!(rendered.source(), "# Plan\n\nIntro.\n\n[a]: b\n- \na\n=");
-        // The heading is still one; the paragraph on is its source.
-        let shown = shown(s);
-        assert!(shown.starts_with("Plan"), "{shown:?}");
-        assert!(!shown.contains('#'), "{shown:?}");
-        assert!(shown.ends_with("Intro.\n\n[a]: b\n- \na\n="), "{shown:?}");
+        let source = "# Plan\n\nIntro.\n\n[a]: b\n- \na\n=";
+        assert_eq!(s.rendered_text().source(), source);
+        assert_eq!(shown(s), source);
     });
     // A text that parses formats again: what the whole text parses to.
     state.update(&mut cx, |s, cx| s.set_text("# Plan\n\n1. Apply it.\n", cx));
     cx.run_until_parked();
     cx.update(|cx| assert!(!state.read(cx).parse_failed()));
+}
+
+#[test]
+fn streamed_definitions_match_a_full_parse_at_each_character() {
+    let mut cx = app();
+    for text in PANICKING {
+        let mut source = String::from("# Plan\n\n");
+        let state = cx.new(|cx| TextViewState::markdown(&source, cx));
+        cx.run_until_parked();
+        for ch in text.chars().chain("more".chars()) {
+            source.push(ch);
+            state.update(&mut cx, |s, cx| s.push_str(&ch.to_string(), cx));
+            let full = cx.new(|cx| TextViewState::markdown(&source, cx));
+            cx.run_until_parked();
+            cx.update(|cx| {
+                let (stream, full) = (state.read(cx), full.read(cx));
+                assert_eq!(stream.rendered_text().source(), source.as_str());
+                assert_eq!(stream.parse_failed(), full.parse_failed(), "{source:?}");
+                assert_eq!(shown(stream), shown(full), "{source:?}");
+            });
+        }
+    }
 }
 
 /// I45a: replies 1.0.0 panicked on format, with no note: their nodes are
@@ -822,6 +918,14 @@ fn a_reply_streamed_through_a_panicking_text_never_panics() {
     let (steps, failed_steps) = stream_reply(&chunks);
     assert!(steps > words, "{steps} events");
     assert_eq!(failed_steps, 1, "the stream never reached a panicking text");
+}
+
+/// I45c: the definition leaves the tail before the failing delta.
+#[test]
+fn a_split_definition_shows_the_same_note_as_the_accessibility_tree() {
+    let chunks = ["# Plan\n\n[a]", ": b\n", "- \n", "a\n", "=", " More."].map(String::from);
+    let (_, failed_steps) = stream_reply(&chunks);
+    assert_eq!(failed_steps, 1);
 }
 
 /// Find reads a block it never drew through the app's own parse: a reply

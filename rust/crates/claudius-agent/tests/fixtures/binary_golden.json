@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.352",
+ "sdkVersion": "0.3.358",
  "os": "macos",
  "candidates": [
   {
@@ -4237,5 +4237,312 @@
   "Unknown system error -118",
   "Unknown system error -119",
   "Unknown system error -120"
+ ],
+ "ldLibraryPath": [
+  {
+   "platform": "linux",
+   "value": null,
+   "after": null,
+   "keys": [
+    "PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "",
+   "after": "",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/usr/lib",
+   "after": "/usr/lib",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a:/b",
+   "after": "/a:/b",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": ":",
+   "after": "/dev/null/none",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "::",
+   "after": "/dev/null/none",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": ";",
+   "after": "/dev/null/none",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "\n",
+   "after": "/dev/null/none",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": ":;\n",
+   "after": "/dev/null/none",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a:",
+   "after": "/a",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": ":/a",
+   "after": "/a",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "::/a::",
+   "after": "/a",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": ";/a;",
+   "after": "/a",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a::/b",
+   "after": "/a:/b",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a:::/b",
+   "after": "/a:/b",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a;;/b",
+   "after": "/a;/b",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a\n\n/b",
+   "after": "/a\n/b",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a:;/b",
+   "after": "/a:/b",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a;:/b",
+   "after": "/a:/b",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a:\n:/b",
+   "after": "/a:/b",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a;b",
+   "after": "/a;b",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a\nb",
+   "after": "/a\nb",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a::/b;;/c",
+   "after": "/a:/b;/c",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a:;:/b",
+   "after": "/a:/b",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": " :/a",
+   "after": " :/a",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a: :/b",
+   "after": "/a: :/b",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "\t:/a",
+   "after": "\t:/a",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a:\r:/b",
+   "after": "/a:\r:/b",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/aé::/b",
+   "after": "/aé:/b",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/a:: ",
+   "after": "/a: ",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "😀::/x",
+   "after": "😀:/x",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "linux",
+   "value": "/dev/null/none",
+   "after": "/dev/null/none",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "darwin",
+   "value": "::/a::",
+   "after": "::/a::",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  },
+  {
+   "platform": "darwin",
+   "value": ":",
+   "after": ":",
+   "keys": [
+    "PATH",
+    "LD_LIBRARY_PATH"
+   ]
+  }
  ]
 }

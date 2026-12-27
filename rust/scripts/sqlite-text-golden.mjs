@@ -217,7 +217,9 @@ const OPS = {
   getSessionTitle: (cwd, id) => sessionsDb.getSessionTitle(cwd, id),
   setSessionGoal: (cwd, id, g) => sessionsDb.setSessionGoal(cwd, id, g),
   clearSessionGoal: (cwd, id) => sessionsDb.clearSessionGoal(cwd, id),
-  setGoalAchieved: (cwd, id, s) => sessionsDb.setGoalAchieved(cwd, id, s),
+  // A 4th arg, when the run gives one, is how the goal ended (CC 2.1.354).
+  setGoalAchieved: (cwd, id, s, endedBy) =>
+    endedBy === undefined ? sessionsDb.setGoalAchieved(cwd, id, s) : sessionsDb.setGoalAchieved(cwd, id, s, endedBy),
   getSessionGoal: (cwd, id) => sessionsDb.getSessionGoal(cwd, id),
   mergeSessionState: (cwd, id, p) => sessionsDb.mergeSessionState(cwd, id, p),
   getSessionState: (cwd, id) => sessionsDb.getSessionState(cwd, id),
@@ -338,6 +340,9 @@ for (const [i, [name, s]] of STRINGS.entries()) {
     await run("setGoalAchieved", cwd, id, `sum${s}`);
     await run("mergeSessionState", cwd, id, { k: `v${s}` });
     await run("upsertSession", { id: other, cwd, title: s });
+    // A goal its own limit ended (CC 2.1.354, `goal_ended_by`).
+    await run("setSessionGoal", cwd, other, `lim${s}`);
+    await run("setGoalAchieved", cwd, other, `L${s}`, "limit");
     await run("setPromptDraft", cwd, id, `d${s}`, []);
     await run("recordGoalMessage", cwd, { sessionId: id, messageUuid: `m${s}`, text: `x${s}` });
     // The binds that clear: a blank title, the goal, an empty draft.
@@ -360,6 +365,7 @@ for (const [i, [name, s]] of STRINGS.entries()) {
     await run("getSessionTitle", cwd, other);
     await run("getSessionTitle", cwd, rt(id));
     await run("getSessionGoal", cwd, id);
+    await run("getSessionGoal", cwd, other);
     await run("getSessionState", cwd, id);
     await run("listIndexedSessions", cwd);
     await run("listIndexedSessions", rt(cwd));

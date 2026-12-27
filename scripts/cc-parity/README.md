@@ -17,6 +17,10 @@ on purpose: whether run back-to-back by the combined entrypoint or as
 two separate firings, a long-running one makes the other back off
 cleanly.
 
+`main` and `origin/main` in this README mean the pipelines' **base
+branch**: `main` unless `PIPELINE_BASE_BRANCH` names another branch. See
+[Running the pipeline on another branch](#running-the-pipeline-on-another-branch).
+
 ---
 
 ## Operating modes
@@ -234,7 +238,8 @@ Everything under `.claudius/` is already gitignored.
 4. If `run`, **`orchestrate.ts`** takes over:
    1. Pre-flight: auth, `gh`, working tree.
    2. `git fetch origin` and create `cc-parity/<version>` fresh off
-      `origin/main`.
+      `origin/main` (with `PIPELINE_BASE_BRANCH` set:
+      `cc-parity/<version>-on-<base, / as ->` off `origin/<base>`).
    3. **Announce** "🆔 New claude-code release: PREV → NEW. Starting
       parity review on branch …" — the 🆔 emoji differs from the SDK
       updater's 🆕 so the channel can tell the two pipelines apart.
@@ -283,7 +288,9 @@ Everything under `.claudius/` is already gitignored.
        collided with the next real SDK release.)
    14. Push, open the draft PR via `openPr()`, retitle to
        `feat(cc-parity): claude-code <prev> → <new>`, announce.
-   15. Watch CI. On green, mark ready, drop `needs-human`, post the
+   15. Watch CI (a failing check on the allowed-failure list,
+       `PIPELINE_CI_ALLOWED_FAILURES`, doesn't count; see the SDK
+       updater's step 16). On green, mark ready, drop `needs-human`, post the
        pinned "shipped" announce. Update `state.json`:
        `lastCompletedVersion = newVersion`, clear `inFlight`.
    16. Auto-merge or ask, through the same merge gate as the SDK
@@ -347,12 +354,27 @@ CC_PARITY_ROOM_SLUG=sdk-update
 # CC_PARITY_MAX_RUN_ATTEMPTS=3           # failed runs before a version is parked
 # CC_PARITY_MAX_CATCHUP_RELEASES=5       # releases per run when catching up (0 = no chunking)
 # CC_PARITY_MIN_HOURS_BETWEEN_RUNS=0     # RESERVED, not yet honored
+# Both pipelines; keep these the same as in .claudius/sdk-updater/env
+# (bash-sourced: quote values with spaces):
+# PIPELINE_BASE_BRANCH=main
+# PIPELINE_CI_ALLOWED_FAILURES="rust-app (ubuntu-latest),rust-app (windows-latest)"
 EOF
 chmod 600 .claudius/cc-parity/env
 ```
 
 If you skip this file the SDK updater's env gets used and the
 defaults take effect — no further setup needed.
+
+`PIPELINE_BASE_BRANCH` (default `main`: the branch runs are cut from and
+open PRs into) and `PIPELINE_CI_ALLOWED_FAILURES` (default
+`rust-app (ubuntu-latest),rust-app (windows-latest)`: PR checks whose
+failure doesn't make CI red) are shared with the SDK updater; they're
+described in its [Tunables](../sdk-update/README.md#tunables). Under
+`update-pipeline.sh` this pipeline gets the base branch from
+`.claudius/sdk-updater/env` even when this file exists, unless this file
+sets a different one (the firing logs a WARN then). If this file exists,
+`make cc-parity-run` and a cc-parity-only cron read only it, so give it
+the same `PIPELINE_BASE_BRANCH` line.
 
 > Note: most of the `CC_PARITY_*` tunables aren't actually
 > separately honoured today (the orchestrator reuses
@@ -399,6 +421,34 @@ The first time `cc-parity-check` runs it noops with "no baseline yet"
 and records `lastSeenVersion = latest`. The second firing (next cron
 tick) starts comparing against that baseline — no giant catch-up
 review on day one.
+
+---
+
+## Running the pipeline on another branch
+
+`PIPELINE_BASE_BRANCH` points both pipelines at a branch other than
+`main`, e.g. `feat/rust-port-2026-11-16` to try them on the Rust port
+before it merges into main. The host steps (switching the checkout,
+`bun install`, the Rust toolchain or `SKIP=rust`, the env line, dry
+checks, and switching back) and what stays main-only (releases, auto-merge
+on by default, announcements, the shared `state.json`) are in the SDK
+updater's README:
+[Running the pipeline on another branch](../sdk-update/README.md#running-the-pipeline-on-another-branch).
+
+For this pipeline, with the base set:
+
+- `check.ts` only defers to an open combined SDK+CC PR **into the base
+  branch**.
+- A run creates `cc-parity/<version>-on-<base, / as ->` off
+  `origin/<base>` (so `cc-parity/2.1.360-on-feat-rust-port-2026-11-16`),
+  gates with `--changed-since origin/<base>`, and opens its PR into the
+  base branch.
+- `make cc-parity-check` doesn't read the env file and doesn't look at
+  git for its decision; run it as
+  `PIPELINE_BASE_BRANCH=feat/rust-port-2026-11-16 make cc-parity-check`
+  anyway, so the combined-PR lookup uses the right base.
+- `make cc-parity-fix-pr PR=<n>` logs a WARN when PR `<n>` targets a
+  branch other than the configured base.
 
 ---
 

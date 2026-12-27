@@ -11,7 +11,8 @@
  * files, the run lock and multi-GB logs. The orchestrator's `--no-verify`
  * rescue commit then committed it. Once HEAD tracked `state.json`, every hourly
  * firing rewrote it and `git checkout --detach origin/main` refused to run
- * (issue #383).
+ * (issue #383). (`origin/main` is the pipelines' default base branch; see
+ * base-branch.mjs.)
  *
  * The rule: under `.claudius/` only run-notes Markdown may be tracked; the
  * repo-root `.claudius.db*` files never may be. Everything else is "runtime
@@ -29,6 +30,8 @@
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+
+import { baseRef } from "./base-branch.mjs";
 
 const RUN_NOTES_RE = /^\.claudius\/(?:sdk-updater|cc-parity)\/run-notes\/[^/]+\.md$/;
 
@@ -139,12 +142,15 @@ function checkStaged() {
 function checkPush(stdin) {
   const ZERO = /^0+$/;
   const bad = new Set();
+  // The pipelines' base branch (origin/main unless PIPELINE_BASE_BRANCH says
+  // otherwise; a push from the orchestrator inherits its env).
+  const fallbackBase = baseRef();
   for (const line of stdin.split("\n")) {
     const [, localSha, , remoteSha] = line.trim().split(/\s+/);
     if (!localSha || ZERO.test(localSha)) continue;
-    // Prefer the remote's current tip as the base; fall back to origin/main
-    // for a new branch (or a remote tip this clone hasn't fetched).
-    let base = "origin/main";
+    // Prefer the remote's current tip as the base; fall back to the base
+    // branch for a new branch (or a remote tip this clone hasn't fetched).
+    let base = fallbackBase;
     if (remoteSha && !ZERO.test(remoteSha) && git(["cat-file", "-e", `${remoteSha}^{commit}`]).status === 0) {
       base = remoteSha;
     }
@@ -158,7 +164,7 @@ function checkPush(stdin) {
   process.stderr.write(
     `✖ Refusing to push: these commits add pipeline runtime state:\n${listPaths([...bad].sort())}\n\n` +
       "  It can include credentials (.claudius/sdk-updater/env). Rewrite the branch so no\n" +
-      "  commit adds these paths (e.g. `git rebase -i origin/main` and drop or edit those\n" +
+      `  commit adds these paths (e.g. \`git rebase -i ${fallbackBase}\` and drop or edit those\n` +
       "  commits) before pushing. A later commit that only deletes them is not enough:\n" +
       "  the file would still be in the pushed history.\n",
   );

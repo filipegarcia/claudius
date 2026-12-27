@@ -89,6 +89,8 @@ fn ctx_json(ctx: &ToolPermissionContext) -> Value {
     put(&mut m, "description", s(&ctx.description));
     put(&mut m, "defaultToNo", b(ctx.default_to_no));
     put(&mut m, "nonBlocking", b(ctx.non_blocking));
+    put(&mut m, "promptQuestion", s(&ctx.prompt_question));
+    put(&mut m, "promptDetail", s(&ctx.prompt_detail));
     put(&mut m, "autoModeUnchecked", b(ctx.auto_mode_unchecked));
     put(
         &mut m,
@@ -362,7 +364,7 @@ async fn control_requests_match_the_sdk() {
         "a GAPS entry isn't in the fixture"
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert!(ids.len() >= 86, "fixture has only {} requests", ids.len());
+    assert!(ids.len() >= 89, "fixture has only {} requests", ids.len());
 }
 
 /// Every subtype the SDK handles or deliberately ignores (per

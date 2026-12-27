@@ -2,6 +2,10 @@
 //! path-aware keyword finder, which gates the per-turn "deeper reasoning"
 //! reminder (`session::ultrathink_reminder_body`).
 //!
+//! A prompt that starts with a slash command (`/review …`) never matches; one
+//! that starts with a file path (`/src/app.ts …`) is scanned like any other
+//! (CC 2.1.353, [`starts_with_slash_command`]).
+//!
 //! Everything here runs on UTF-16 code units, like the TS: the span scan
 //! indexes `text[i]`, the regex is a non-`u` `/\bultrathink\b/gi` (ASCII
 //! `\b` and ASCII-only case folding), and `isWordChar` is `/[\p{L}\p{N}_]/u`
@@ -13,6 +17,8 @@
 
 use icu_properties::CodePointMapData;
 use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
+
+use claudius_agent::js;
 
 use crate::js_string;
 
@@ -47,6 +53,29 @@ fn is_ascii_word(unit: Option<u16>) -> bool {
     u < 128 && ((u as u8).is_ascii_alphanumeric() || u as u8 == b'_')
 }
 
+/// `SLASH_COMMAND_TOKEN`'s class, `[\p{L}\p{N}_:-]` of a `u` regex: one code
+/// point. A lone surrogate's stand-in is private use, so it matches nothing.
+fn is_command_char(c: char) -> bool {
+    if matches!(c, '_' | ':' | '-') {
+        return true;
+    }
+    let gc = CodePointMapData::<GeneralCategory>::new().get32(u32::from(c));
+    GeneralCategoryGroup::Letter.contains(gc) || GeneralCategoryGroup::Number.contains(gc)
+}
+
+/// `startsWithSlashCommand(text)` (CC 2.1.353, "Fixed `ultrathink` being
+/// ignored when the prompt starts with a file path"): the leading token
+/// (`text.split(/\s/, 1)[0]`) is shaped like a command name,
+/// `/^\/[\p{L}\p{N}_:-]+$/u`: `/review`, `/plugin:cmd`, `/run-skill`. A second
+/// `/`, a `\` or a `.` makes it a file path, which doesn't skip the scan.
+pub fn starts_with_slash_command(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('/') else {
+        return false;
+    };
+    let token = rest.split(js::is_whitespace).next().unwrap_or("");
+    !token.is_empty() && token.chars().all(is_command_char)
+}
+
 /// `KeywordMatch`: UTF-16 unit offsets into the scanned text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeywordMatch {
@@ -60,7 +89,7 @@ pub fn find_keyword(text: &str, keyword: &str) -> Vec<KeywordMatch> {
     if !js_string::to_lower(text).contains(keyword) {
         return Vec::new();
     }
-    if text.starts_with('/') {
+    if starts_with_slash_command(text) {
         return Vec::new();
     }
     let units = js_string::units(text);
@@ -246,9 +275,46 @@ mod tests {
         assert!(hit("ultrathink."));
     }
 
+    // tests/unit/ultrathink-reminder.test.ts (CC 2.1.353): only a leading
+    // slash-command name skips the scan.
     #[test]
-    fn a_slash_prefixed_prompt_never_matches() {
+    fn a_prompt_that_starts_with_a_slash_command_never_matches() {
         assert!(!hit("/compact ultrathink"));
+        assert!(!hit("/review ultrathink"));
+        assert!(!hit("/my-plugin:audit ultrathink this"));
+        assert!(!hit("/compact\nultrathink"));
+        assert!(!hit("/ultrathink"));
+        assert!(!hit("/tmp/ultrathink/notes"));
+    }
+
+    #[test]
+    fn a_prompt_that_starts_with_a_file_path_still_matches() {
+        assert!(hit("/tmp/notes ultrathink"));
+        assert!(hit("/Users/me/app.ts ultrathink why does this crash"));
+        assert!(hit("/notes.md ultrathink"));
+        assert!(hit("/src/app.ts:12 ultrathink"));
+        // A leading path doesn't un-skip a keyword that is itself a path.
+        assert!(!hit("/src/app.ts see docs/ultrathink.md"));
+    }
+
+    #[test]
+    fn the_command_token_is_the_text_up_to_the_first_js_space() {
+        assert!(starts_with_slash_command("/review"));
+        assert!(starts_with_slash_command("/r\u{e9}vise\u{a0}x"));
+        assert!(starts_with_slash_command("/x\u{feff}y"));
+        assert!(starts_with_slash_command("/\u{663}_:-"));
+        assert!(!starts_with_slash_command("/"));
+        assert!(!starts_with_slash_command("/ review"));
+        assert!(!starts_with_slash_command("review"));
+        assert!(!starts_with_slash_command("/a\\b"));
+        assert!(!starts_with_slash_command("/a.b"));
+        assert!(!starts_with_slash_command("/a/b"));
+        // U+0085 isn't JS whitespace, and it isn't a letter either.
+        assert!(!starts_with_slash_command("/a\u{85}b"));
+        assert!(!starts_with_slash_command(&format!(
+            "/a{}",
+            js_string::lone(0xD83D)
+        )));
     }
 
     #[test]

@@ -1223,9 +1223,15 @@ fn left_cluster(
                 .hover(|d| d.opacity(1.))
                 .child(model.text.clone())
         };
+        // The deprecation chip's `aria-label` (CC 2.1.353) names it; the
+        // plain label has none, so the trigger says what it opens.
+        let name = model
+            .aria_label
+            .clone()
+            .unwrap_or_else(|| format!("Model: {}", model.text));
         let trigger = trigger
             .cursor_pointer()
-            .pressable(Role::Button, format!("Model: {}", model.text), c.accent)
+            .pressable(Role::Button, name, c.accent)
             .disclosure(open)
             .tooltip(tip(model.title.clone()))
             .on_mouse_down(
@@ -1846,87 +1852,90 @@ fn model_panel(
             }
             for row in pm.rows.clone() {
                 let name = format!("model-picker-option-{}", row.value);
-                let v = row.value.clone();
-                panel =
-                    panel.child(
-                        div()
-                            .id(id(name.clone()))
-                            .debug_selector(sel(name))
-                            .flex()
-                            .items_start()
-                            .gap(px(8.))
-                            .px(px(12.))
-                            .py(px(8.))
-                            .cursor_pointer()
-                            .when(row.current, |d| d.bg(a(c.panel_2, 40.)))
-                            .hover(|d| d.bg(a(c.panel_2, 60.)))
-                            .child(div().mt(px(2.)).flex_none().children(icon(
-                                "Check",
-                                12.,
-                                if row.current {
-                                    hsla(c.accent)
-                                } else {
-                                    Hsla::transparent_black()
-                                },
-                            )))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(8.))
-                                            .child(
-                                                div()
-                                                    .truncate()
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(hsla(c.foreground))
-                                                    .child(row.label.clone()),
-                                            )
-                                            .when(row.effort_tag, |d| {
-                                                d.child(tag(c, Chip::Panel, "effort"))
-                                            })
-                                            .when(row.fast_tag, |d| {
-                                                d.child(tag(c, Chip::Amber, "fast"))
-                                            }),
-                                    )
-                                    .when(!row.description.is_empty(), |d| {
-                                        d.child(
+                let row_pick = row.pick.clone();
+                panel = panel.child(
+                    div()
+                        .id(id(name.clone()))
+                        .debug_selector(sel(name))
+                        .flex()
+                        .items_start()
+                        .gap(px(8.))
+                        .px(px(12.))
+                        .py(px(8.))
+                        .cursor_pointer()
+                        .when(row.current, |d| d.bg(a(c.panel_2, 40.)))
+                        .hover(|d| d.bg(a(c.panel_2, 60.)))
+                        .child(div().mt(px(2.)).flex_none().children(icon(
+                            "Check",
+                            12.,
+                            if row.current {
+                                hsla(c.accent)
+                            } else {
+                                Hsla::transparent_black()
+                            },
+                        )))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(
                                             div()
-                                                .mt(px(2.))
                                                 .truncate()
-                                                .text_size(px(10.))
-                                                .child(row.description.clone()),
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(hsla(c.foreground))
+                                                .child(row.label.clone()),
                                         )
-                                    })
-                                    .when(row.credits, |d| {
-                                        d.child(
-                                            div()
-                                                .mt(px(2.))
-                                                .text_size(px(9.))
-                                                .text_color(step_a("amber-200", 80.))
-                                                .child("Draws from usage credits"),
-                                        )
-                                    })
-                                    .child(
+                                        .when(row.effort_tag, |d| {
+                                            d.child(tag(c, Chip::Panel, "effort"))
+                                        })
+                                        .when(row.fast_tag, |d| {
+                                            d.child(tag(c, Chip::Amber, "fast"))
+                                        }),
+                                )
+                                .when(!row.description.is_empty(), |d| {
+                                    d.child(
                                         div()
                                             .mt(px(2.))
                                             .truncate()
-                                            .font_family(fonts::MONO)
+                                            .text_size(px(10.))
+                                            .child(row.description.clone()),
+                                    )
+                                })
+                                .when(row.credits, |d| {
+                                    d.child(
+                                        div()
+                                            .mt(px(2.))
                                             .text_size(px(9.))
-                                            .text_color(a(c.muted, 80.))
-                                            .child(row.value.clone()),
-                                    ),
-                            )
-                            .pressable(Role::MenuItem, row.label.clone(), c.accent)
-                            .aria_selected(row.current)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.pick(Pick::Model(v.clone()), cx)
-                            }))
-                            .a11y(),
-                    );
+                                            .text_color(step_a("amber-200", 80.))
+                                            .child("Draws from usage credits"),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .mt(px(2.))
+                                        .truncate()
+                                        .font_family(fonts::MONO)
+                                        .text_size(px(9.))
+                                        .text_color(a(c.muted, 80.))
+                                        .child(row.value.clone()),
+                                ),
+                        )
+                        .pressable(Role::MenuItem, row.label.clone(), c.accent)
+                        .aria_selected(row.current)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            // CC 2.1.354: a re-pick of the current
+                            // setting saves nothing.
+                            if let Some(p) = row_pick.clone() {
+                                this.pick(p, cx)
+                            }
+                        }))
+                        .a11y(),
+                );
             }
             loaded = Some(pm);
         }

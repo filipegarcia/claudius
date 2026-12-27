@@ -34,6 +34,7 @@ pub mod prepass;
 pub mod rate_limit;
 pub mod rows;
 pub mod script;
+pub mod scroll_gate;
 pub mod source;
 pub mod spinner;
 pub mod splash;

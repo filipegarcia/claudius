@@ -1,0 +1,333 @@
+//! CC 2.1.354's two chat notices, where `ChatSurface` mounts them
+//! (ChatSurface.tsx:3615-3616: after `SkippedSessionNotice`, before
+//! `ClearedFromBanner`), in the same amber strip:
+//!
+//! - `OpenElsewhereNotice` (`components/chat/OpenElsewhereNotice.tsx`): the
+//!   resumed conversation is still open in another process (the resume
+//!   POST's `openElsewhere`, `lib/shared/open-elsewhere.ts`). Its text and
+//!   tooltip are claudius-core's ([`open_elsewhere_notice`],
+//!   [`open_elsewhere_title`]).
+//! - `MemoryIndexLimitNotice` (`components/chat/MemoryIndexLimitNotice.tsx`):
+//!   auto memory's MEMORY.md is over its load limit. Once per
+//!   workspace / session bind it asks `GET /api/doctor/files?workspaceId=
+//!   &kind=memory` for the workspace's `memory` problem
+//!   ([`memory_problem_url`], [`memory_problem_reason`]) and shows its text,
+//!   with "Open Memory" (`/<workspace>/memory`) and a × that hides it for
+//!   that workspace and wording until the app restarts (the TS's
+//!   `dismissedThisLoad`, a page load).
+//!
+//! The open-elsewhere notice reads the bound session's
+//! `openElsewhereNotice` and its × is `dismissOpenElsewhere()`: the client
+//! state's ([`ChatState::open_elsewhere_notice`],
+//! [`ChatState::dismiss_open_elsewhere`]).
+
+use std::collections::HashSet;
+
+use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role as A11yRole};
+use claudius_client::effect::FetchOutcome;
+use claudius_core::peer_source::{OpenElsewhereInfo, open_elsewhere_notice, open_elsewhere_title};
+use claudius_gpui_theme::ThemeName;
+use gpui_kit::assets::IconName;
+use gpui_kit::{
+    AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div,
+};
+use serde_json::Value;
+
+use crate::chat_banners::{
+    Amber, button as banner_button, dismiss as banner_dismiss, read_bound, row as banner_row, runs,
+};
+use crate::shell::Shell;
+use crate::ui::{icon, tooltip};
+
+// ---------------------------------------------------------------------------
+// OpenElsewhereNotice
+
+/// The notice's × `aria-label` (its `title` is "Dismiss").
+pub const OPEN_ELSEWHERE_DISMISS_LABEL: &str = "Dismiss notice";
+
+/// `<OpenElsewhereNotice info onDismiss>`: nothing without `info`, else the
+/// amber strip, `MonitorSmartphone`, the sentence, and the × (`ml-auto`).
+pub fn open_elsewhere_el(
+    info: Option<&OpenElsewhereInfo>,
+    theme: ThemeName,
+    on_dismiss: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Option<AnyElement> {
+    let info = info?;
+    let amber = Amber::new();
+    let text = open_elsewhere_notice(info);
+    Some(
+        banner_row("open-elsewhere-notice", &amber)
+            .id("open-elsewhere-notice")
+            .role(A11yRole::Status)
+            .aria_value(text.clone())
+            .tooltip(tooltip(open_elsewhere_title(info)))
+            .child(icon(IconName::MonitorSmartphone, 14., amber.text))
+            .child(
+                div()
+                    .debug_selector(|| "open-elsewhere-text".into())
+                    .min_w_0()
+                    .child(text),
+            )
+            .child(
+                banner_dismiss("open-elsewhere-dismiss", &amber)
+                    .ml_auto()
+                    .pressable(A11yRole::Button, OPEN_ELSEWHERE_DISMISS_LABEL, theme)
+                    .on_click(on_dismiss)
+                    .a11y(),
+            )
+            .a11y_live(Live::Polite)
+            .into_any_element(),
+    )
+}
+
+/// The notice over the tab's session.
+pub(crate) fn open_elsewhere_notice_el(
+    this: &Shell,
+    tab: &str,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    // `openElsewhereNotice`: shown only above the session it was reported
+    // for (use-session.ts:5979).
+    let info = read_bound(this, tab, |s| s.open_elsewhere_notice().cloned()).flatten();
+    open_elsewhere_el(
+        info.as_ref(),
+        this.theme(),
+        cx.listener(|this, _, _, cx| this.dismiss_open_elsewhere(cx)),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// MemoryIndexLimitNotice
+
+/// The bold lead (`<strong>Auto memory:</strong>`).
+pub const MEMORY_LEAD: &str = "Auto memory:";
+/// "Open Memory"'s `title`.
+pub const OPEN_MEMORY_TITLE: &str = "Open this workspace's memory";
+/// The × `aria-label` (its `title` is "Dismiss").
+pub const MEMORY_DISMISS_LABEL: &str = "Dismiss notice";
+
+/// The check's request: `/api/doctor/files?` + `new URLSearchParams({
+/// workspaceId, kind: "memory" })`.
+pub fn memory_problem_url(workspace_id: &str) -> String {
+    format!(
+        "/api/doctor/files?workspaceId={}&kind=memory",
+        crate::route::form_encode(workspace_id)
+    )
+}
+
+/// What the check reads off the reply: the first `memory` problem's
+/// `reason` (`problems.find((p) => p && p.kind === "memory" && typeof
+/// p.reason === "string")`), `Some(None)` for none. `None` where the TS's
+/// `.then` throws (not ok, not JSON): the notice keeps what it had.
+pub fn memory_problem_reason(outcome: &FetchOutcome) -> Option<Option<String>> {
+    let FetchOutcome::Response { status, body } = outcome else {
+        return None;
+    };
+    if !(200..300).contains(status) {
+        return None;
+    }
+    let text = body.strip_prefix('\u{feff}').unwrap_or(body);
+    let data = claudius_core::js_string::parse(text).ok()?;
+    let problems = data
+        .get("problems")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    Some(problems.iter().find_map(|p| {
+        let reason = p.get("reason")?.as_str()?;
+        (p.get("kind").and_then(Value::as_str) == Some("memory")).then(|| reason.to_owned())
+    }))
+}
+
+/// The notice's state on the shell.
+#[derive(Default)]
+pub(crate) struct MemoryNotice {
+    /// `fetched`: the `workspaceId:sessionId` key the last answer was for,
+    /// and its problem's text.
+    fetched: Option<(String, Option<String>)>,
+    /// The key the effect last ran for, and its request (dropped to
+    /// abort).
+    asked: Option<(String, Task<()>)>,
+    /// `dismissedThisLoad`: `workspaceId:reason` keys.
+    dismissed: HashSet<String>,
+}
+
+/// `workspaceId && sessionId ? `${workspaceId}:${sessionId}` : null`, over
+/// the chat route's workspace (`activeWorkspaceId`) and bound session.
+fn memory_key(this: &Shell) -> Option<(String, String)> {
+    let tab = this.chat_tab()?;
+    let ws = this.state.route().workspace()?.to_owned();
+    let sid = read_bound(this, &tab, |s| s.session_id.clone())
+        .flatten()
+        .filter(|s| !s.is_empty())?;
+    Some((format!("{ws}:{sid}"), ws))
+}
+
+/// Before each render: the effect on `[key, workspaceId]`. A new key
+/// drops (aborts) the request in flight and asks again; off the chat
+/// route the notice is unmounted, so its answer goes with it.
+pub(crate) fn sync_memory_notice(this: &mut Shell, cx: &mut Context<Shell>) {
+    if this.chat_tab().is_none() {
+        this.notices.memory.asked = None;
+        this.notices.memory.fetched = None;
+        return;
+    }
+    let key = memory_key(this);
+    let asked = this.notices.memory.asked.as_ref().map(|(k, _)| k.as_str());
+    if asked == key.as_ref().map(|(k, _)| k.as_str()) {
+        return;
+    }
+    let Some((key, ws)) = key else {
+        this.notices.memory.asked = None;
+        return;
+    };
+    let Some(target) = this.composer_target.clone() else {
+        return;
+    };
+    let rx = target.fetch(claudius_status::target::get(memory_problem_url(&ws)));
+    let k = key.clone();
+    let task = cx.spawn(async move |this, cx| {
+        // Best-effort: a failed check leaves the notice as it was.
+        let Ok(outcome) = rx.await else { return };
+        let Some(reason) = memory_problem_reason(&outcome) else {
+            return;
+        };
+        this.update(cx, |this, cx| {
+            this.notices.memory.fetched = Some((k, reason));
+            cx.notify();
+        })
+        .ok();
+    });
+    this.notices.memory.asked = Some((key, task));
+}
+
+/// The notice's text when it shows: the key's answer has a problem that
+/// wasn't dismissed for this workspace.
+fn memory_reason(this: &Shell) -> Option<(String, String)> {
+    let (key, ws) = memory_key(this)?;
+    let (fetched_key, reason) = this.notices.memory.fetched.as_ref()?;
+    let reason = reason.as_ref().filter(|_| *fetched_key == key)?;
+    (!this
+        .notices
+        .memory
+        .dismissed
+        .contains(&format!("{ws}:{reason}")))
+    .then(|| (ws, reason.clone()))
+}
+
+/// `<MemoryIndexLimitNotice workspaceId sessionId>` once it has `reason`:
+/// the amber strip, `BookOpen`, "**Auto memory:** <reason>", "Open Memory"
+/// (`ml-auto`, `/<workspace>/memory`) and the ×.
+pub fn memory_el(
+    reason: &str,
+    theme: ThemeName,
+    on_open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_dismiss: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let amber = Amber::new();
+    let text = format!("{MEMORY_LEAD} {reason}");
+    banner_row("memory-index-limit-notice", &amber)
+        .id("memory-index-limit-notice")
+        .role(A11yRole::Status)
+        .aria_value(text.clone())
+        .child(icon(IconName::BookOpen, 14., amber.text))
+        .child(
+            div()
+                .debug_selector(|| "memory-index-limit-text".into())
+                .min_w_0()
+                .child(runs(&text, 0..MEMORY_LEAD.len(), None, amber.text)),
+        )
+        .child(
+            banner_button("memory-index-limit-open", &amber)
+                .pressable(A11yRole::Link, "Open Memory", theme)
+                .ml_auto()
+                .child("Open Memory")
+                .tooltip(tooltip(OPEN_MEMORY_TITLE.into()))
+                .on_click(on_open)
+                .a11y(),
+        )
+        .child(
+            banner_dismiss("memory-index-limit-dismiss", &amber)
+                .pressable(A11yRole::Button, MEMORY_DISMISS_LABEL, theme)
+                .on_click(on_dismiss)
+                .a11y(),
+        )
+        .a11y_live(Live::Polite)
+        .into_any_element()
+}
+
+/// The notice over the chat route's workspace and bound session.
+pub(crate) fn memory_notice_el(this: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let (ws, reason) = memory_reason(this)?;
+    let href = format!("/{ws}/memory");
+    let dismiss_key = format!("{ws}:{reason}");
+    Some(memory_el(
+        &reason,
+        this.theme(),
+        cx.listener(move |this, _, _, cx| this.open_url(&href, cx)),
+        cx.listener(move |this, _, _, cx| {
+            this.notices.memory.dismissed.insert(dismiss_key.clone());
+            cx.notify();
+        }),
+    ))
+}
+
+impl Shell {
+    /// The open-elsewhere notice's × (`dismissOpenElsewhere`).
+    pub fn dismiss_open_elsewhere(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.chat_tab()
+            && let Some(chat) = self.chat_for_session(&tab)
+        {
+            chat.act(|s, _| {
+                s.dismiss_open_elsewhere();
+                Vec::new()
+            });
+        }
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_memory_check_asks_for_the_workspace_s_memory_problem() {
+        assert_eq!(
+            memory_problem_url("ws 1/\u{e9}"),
+            "/api/doctor/files?workspaceId=ws+1%2F%C3%A9&kind=memory"
+        );
+        let reply = |status: u16, body: &str| FetchOutcome::Response {
+            status,
+            body: body.into(),
+        };
+        let reason = "MEMORY.md is 240 lines \u{2014} only the first 200 load.";
+        let body = serde_json::json!({ "problems": [
+            { "kind": "telemetry", "reason": "x" },
+            { "kind": "memory", "reason": 7 },
+            { "kind": "memory", "reason": reason },
+            { "kind": "memory", "reason": "later" },
+        ]})
+        .to_string();
+        assert_eq!(
+            memory_problem_reason(&reply(200, &body)),
+            Some(Some(reason.into()))
+        );
+        assert_eq!(
+            memory_problem_reason(&reply(200, r#"{"problems":[]}"#)),
+            Some(None)
+        );
+        assert_eq!(
+            memory_problem_reason(&reply(200, r#"{"problems":7}"#)),
+            Some(None)
+        );
+        assert_eq!(memory_problem_reason(&reply(200, "{}")), Some(None));
+        assert_eq!(memory_problem_reason(&reply(500, &body)), None);
+        assert_eq!(memory_problem_reason(&reply(200, "<html>")), None);
+        assert_eq!(
+            memory_problem_reason(&FetchOutcome::Failed("x".into())),
+            None
+        );
+    }
+}

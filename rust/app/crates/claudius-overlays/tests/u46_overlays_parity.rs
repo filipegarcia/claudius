@@ -17,9 +17,9 @@ use claudius_overlays::diff::{
     parse_repos_reply, repo_source_label,
 };
 use claudius_overlays::status::{
-    ConfigFileProblems, DOCTOR_CONFIG_FILES_HREF, ModelCatalogRow, StatusFacts,
-    Value as StatusValue, parse_doctor_files, parse_model_catalog, plan_mode_model, plan_mode_note,
-    rows_with_extras,
+    ConfigFileProblems, DOCTOR_CONFIG_FILES_HREF, MemoryProblem, ModelCatalogRow, StatusFacts,
+    Value as StatusValue, memory_notices, parse_doctor_files, parse_model_catalog, plan_mode_model,
+    plan_mode_note, rows_with_extras, same_dir,
 };
 use serde_json::json;
 
@@ -478,6 +478,7 @@ fn status_doctor_files_problems_and_telemetry_notices() {
         ConfigFileProblems {
             count: 3,
             notices: vec!["OTEL_METRICS_EXPORTER is set to otlp without an endpoint".into()],
+            memory: Vec::new(),
         }
     );
 
@@ -488,6 +489,7 @@ fn status_doctor_files_problems_and_telemetry_notices() {
         StatusValue::Problems {
             count: 3,
             notices: vec!["OTEL_METRICS_EXPORTER is set to otlp without an endpoint".into()],
+            memory: Vec::new(),
         }
     );
 
@@ -518,6 +520,157 @@ fn status_doctor_files_problems_and_telemetry_notices() {
         }
         .url(),
         "/api/sessions/s%201/model"
+    );
+}
+
+// ---- /status MEMORY.md load limit (CC 2.1.354) -----------------------------
+
+/// The memory-limit spec's two problems (cc-parity-2.1.355-memory-limit
+/// .spec.ts): this project's, and another workspace's.
+const MEMORY_OWN_REASON: &str = "MEMORY.md is 240 lines \u{2014} only the first 200 load. Move detail into topic files and keep MEMORY.md a short index.";
+const MEMORY_OTHER_REASON: &str = "MEMORY.md is 31.2KB \u{2014} only the first 25KB load. Move detail into topic files and keep MEMORY.md a short index.";
+const MEMORY_CWD: &str = "/Users/me/Projects/claudius";
+
+fn memory_limit_problems() -> serde_json::Value {
+    json!({
+        "problems": [
+            {
+                "kind": "memory",
+                "scope": "project",
+                "name": "MEMORY.md",
+                "path": "/Users/me/.claude/projects/-this-project/memory/MEMORY.md",
+                "reason": MEMORY_OWN_REASON,
+                "workspace": { "id": "ws-this", "name": "claudius" },
+                "projectRoot": MEMORY_CWD
+            },
+            {
+                "kind": "memory",
+                "scope": "project",
+                "name": "MEMORY.md",
+                "path": "/Users/me/.claude/projects/-Users-me-other-project/memory/MEMORY.md",
+                "reason": MEMORY_OTHER_REASON,
+                "workspace": { "id": "ws-other", "name": "other-project" },
+                "projectRoot": "/Users/me/other-project"
+            }
+        ]
+    })
+}
+
+#[test]
+fn status_memory_problems_parse_like_the_ts() {
+    let parsed = parse_doctor_files(&Reply::json_ok(&memory_limit_problems())).unwrap();
+    assert_eq!(parsed.count, 2);
+    assert!(parsed.notices.is_empty());
+    assert_eq!(
+        parsed.memory,
+        [
+            MemoryProblem {
+                project_root: MEMORY_CWD.into(),
+                reason: MEMORY_OWN_REASON.into(),
+                workspace_id: Some("ws-this".into()),
+            },
+            MemoryProblem {
+                project_root: "/Users/me/other-project".into(),
+                reason: MEMORY_OTHER_REASON.into(),
+                workspace_id: Some("ws-other".into()),
+            },
+        ]
+    );
+
+    // `typeof p.reason === "string" && typeof p.projectRoot === "string"`;
+    // `workspace.id` only when a string. Every problem still counts.
+    let parsed = parse_doctor_files(&Reply::json_ok(&json!({
+        "problems": [
+            { "kind": "memory", "reason": "no root" },
+            { "kind": "memory", "projectRoot": "/p" },
+            { "kind": "memory", "reason": 3, "projectRoot": "/p" },
+            { "kind": "memory", "reason": "numeric id", "projectRoot": "/p", "workspace": { "id": 7 } },
+            { "kind": "memory", "reason": "null workspace", "projectRoot": "/q", "workspace": null },
+            { "kind": "telemetry", "reason": "otel", "projectRoot": "/p" },
+            null
+        ]
+    })))
+    .unwrap();
+    assert_eq!(parsed.count, 7);
+    assert_eq!(parsed.notices, ["otel"]);
+    assert_eq!(
+        parsed.memory,
+        [
+            MemoryProblem {
+                project_root: "/p".into(),
+                reason: "numeric id".into(),
+                workspace_id: None,
+            },
+            MemoryProblem {
+                project_root: "/q".into(),
+                reason: "null workspace".into(),
+                workspace_id: None,
+            },
+        ]
+    );
+}
+
+#[test]
+fn status_same_dir_ignores_trailing_separators() {
+    assert!(same_dir("/a/b", "/a/b"));
+    assert!(same_dir("/a/b/", "/a/b"));
+    assert!(same_dir("/a/b", "/a/b//"));
+    assert!(same_dir("C:\\proj\\", "C:\\proj"));
+    assert!(same_dir("/", "/"));
+    // `p.length > 1`: a lone separator stays; a longer run of them is
+    // trimmed to nothing.
+    assert!(!same_dir("/", "//"));
+    assert!(same_dir("//", "///"));
+    assert!(!same_dir("/a/b", "/a/bc"));
+    assert!(!same_dir("/a/b", "/a"));
+}
+
+#[test]
+fn status_memory_notices_are_the_session_s_own_project_s() {
+    let memory = parse_doctor_files(&Reply::json_ok(&memory_limit_problems()))
+        .unwrap()
+        .memory;
+    // By workspace id when the chat has one, whatever the cwd (a /fork
+    // worktree's cwd isn't the workspace root).
+    assert_eq!(
+        memory_notices(&memory, Some("ws-this"), Some("/elsewhere")),
+        [MEMORY_OWN_REASON]
+    );
+    assert_eq!(
+        memory_notices(&memory, Some("ws-other"), Some(MEMORY_CWD)),
+        [MEMORY_OTHER_REASON]
+    );
+    assert!(memory_notices(&memory, Some("ws-none"), Some(MEMORY_CWD)).is_empty());
+    // No workspace (`""` is falsy too): by directory, trailing separator
+    // ignored.
+    let own_dir = format!("{MEMORY_CWD}/");
+    assert_eq!(
+        memory_notices(&memory, None, Some(&own_dir)),
+        [MEMORY_OWN_REASON]
+    );
+    assert_eq!(
+        memory_notices(&memory, Some(""), Some(MEMORY_CWD)),
+        [MEMORY_OWN_REASON]
+    );
+    // Neither: none.
+    assert!(memory_notices(&memory, None, None).is_empty());
+    assert!(memory_notices(&memory, None, Some("")).is_empty());
+
+    // The row: the global count, this session's line only.
+    let parsed = parse_doctor_files(&Reply::json_ok(&memory_limit_problems())).unwrap();
+    let facts = StatusFacts {
+        cwd: Some(MEMORY_CWD.into()),
+        workspace_id: Some("ws-this".into()),
+        ..StatusFacts::default()
+    };
+    let rows = rows_with_extras(&facts, Some(&parsed), None);
+    assert_eq!(
+        rows.last().unwrap().value,
+        StatusValue::Problems {
+            count: 2,
+            notices: Vec::new(),
+            memory: vec![MEMORY_OWN_REASON.into()],
+        }
     );
 }
 
@@ -775,6 +928,80 @@ mod views {
             *events.borrow(),
             [StatusEvent::Navigate(DOCTOR_CONFIG_FILES_HREF.to_owned())]
         );
+    }
+
+    /// cc-parity-2.1.355-memory-limit.spec.ts: the card counts both
+    /// projects' MEMORY.md problems and shows this session's own line,
+    /// muted, under the count; a chat in the other workspace shows the
+    /// other's.
+    #[test]
+    fn cc_parity_2_1_355_status_shows_this_project_s_memory_limit_only() {
+        let mut app = app();
+        let fx = Arc::new(FixtureOverlayData::demo());
+        fx.set_doctor_files(Ok(Reply::json_ok(&memory_limit_problems())));
+        let facts = StatusFacts {
+            session_id: Some("s1".into()),
+            cwd: Some(MEMORY_CWD.into()),
+            workspace_id: Some("ws-this".into()),
+            ready: true,
+            ..StatusFacts::default()
+        };
+        let (view, cx) = app.add_window_view(move |window, cx| {
+            StatusOverlayView::with_data(facts, Some(fx), ThemeName::Dark, window, cx)
+        });
+        cx.simulate_resize(size(px(900.), px(700.)));
+        settle(cx);
+
+        assert!(cx.debug_bounds("status-problems").is_some());
+        let line = cx
+            .debug_bounds("status-memory-limit")
+            .expect("own MEMORY.md line drawn");
+        assert!(cx.debug_bounds("status-memory-limit-1").is_none());
+        assert!(cx.debug_bounds("status-notice").is_none());
+        // `mt-1 block`: its own line under the count and link.
+        let link = cx.debug_bounds("status-problems-link").unwrap();
+        assert!(line.origin.y >= link.origin.y + link.size.height + px(4.) - px(0.5));
+        let rows = view.read_with(cx, |v, _| {
+            claudius_overlays::status::rows_with_extras(v.facts(), v.problems(), None)
+        });
+        assert_eq!(
+            rows.last().unwrap().value,
+            StatusValue::Problems {
+                count: 2,
+                notices: Vec::new(),
+                memory: vec![MEMORY_OWN_REASON.into()],
+            }
+        );
+
+        // The other workspace's chat (same fetch): the other line.
+        view.update(cx, |v, cx| {
+            let mut f = v.facts().clone();
+            f.workspace_id = Some("ws-other".into());
+            v.set_facts(f, cx);
+        });
+        settle(cx);
+        assert!(cx.debug_bounds("status-memory-limit").is_some());
+        let rows = view.read_with(cx, |v, _| {
+            claudius_overlays::status::rows_with_extras(v.facts(), v.problems(), None)
+        });
+        assert_eq!(
+            rows.last().unwrap().value,
+            StatusValue::Problems {
+                count: 2,
+                notices: Vec::new(),
+                memory: vec![MEMORY_OTHER_REASON.into()],
+            }
+        );
+
+        // A workspace with no over-limit MEMORY.md: the count only.
+        view.update(cx, |v, cx| {
+            let mut f = v.facts().clone();
+            f.workspace_id = Some("ws-none".into());
+            v.set_facts(f, cx);
+        });
+        settle(cx);
+        assert!(cx.debug_bounds("status-problems").is_some());
+        assert!(cx.debug_bounds("status-memory-limit").is_none());
     }
 
     #[test]

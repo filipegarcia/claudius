@@ -1,14 +1,21 @@
-//! `lib/server/config-file-problems.ts` (CC 2.1.327 + CC 2.1.328 + CC 2.1.340):
-//! broken agent/skill frontmatter, `~/.claude/keybindings.json` errors, and
-//! OpenTelemetry no-endpoint notices.
+//! `lib/server/config-file-problems.ts` (CC 2.1.327, 2.1.328, 2.1.340 and
+//! 2.1.354): broken agent/skill frontmatter, `~/.claude/keybindings.json`
+//! errors, OpenTelemetry no-endpoint notices, and a project's auto-memory
+//! `MEMORY.md` over the engine's 200-line / 25KB load limit (`kind:
+//! "memory"`, one per project workspace with auto memory on; /status shows
+//! its text when it's the overlay's own project, and the chat's start-up
+//! notice fetches it per workspace with `?workspaceId=…&kind=memory`).
 //!
-//! Used by `GET /api/doctor/files` (and shareable with `GET /api/doctor`).
+//! Used by `GET /api/doctor/files` and `GET /api/doctor`.
 
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
 use crate::agents::{self, AgentScope};
+use crate::auto_memory;
+use crate::auto_memory_enabled;
+use crate::engine_env;
 use crate::keybindings;
 use crate::skills::{self, SkillScope};
 use crate::telemetry_env;
@@ -19,6 +26,7 @@ pub enum ConfigFileKind {
     Skill,
     Keybindings,
     Telemetry,
+    Memory,
 }
 
 impl ConfigFileKind {
@@ -28,6 +36,7 @@ impl ConfigFileKind {
             ConfigFileKind::Skill => "skill",
             ConfigFileKind::Keybindings => "keybindings",
             ConfigFileKind::Telemetry => "telemetry",
+            ConfigFileKind::Memory => "memory",
         }
     }
 }
@@ -61,6 +70,9 @@ pub struct ConfigFileProblem {
     pub path: String,
     pub reason: String,
     pub workspace: Option<ProblemWorkspace>,
+    /// `memory` only: the project root the `MEMORY.md` belongs to, so
+    /// /status can match its own cwd.
+    pub project_root: Option<String>,
 }
 
 impl ConfigFileProblem {
@@ -74,6 +86,9 @@ impl ConfigFileProblem {
         if let Some(ws) = &self.workspace {
             m.insert("workspace".into(), json!({ "id": ws.id, "name": ws.name }));
         }
+        if let Some(root) = &self.project_root {
+            m.insert("projectRoot".into(), json!(root));
+        }
         Value::Object(m)
     }
 }
@@ -83,6 +98,56 @@ pub struct ConfigFileWorkspace {
     pub id: String,
     pub name: String,
     pub root_path: String,
+    /// `(ws.kind ?? "project") === "project"`: a project workspace (the
+    /// store's default), the only kind with an auto-memory folder to check.
+    pub project: bool,
+}
+
+impl ConfigFileWorkspace {
+    /// A workspace store record.
+    pub fn of(ws: &crate::workspaces::Workspace) -> ConfigFileWorkspace {
+        ConfigFileWorkspace {
+            id: ws.id.clone(),
+            name: ws.name.clone(),
+            root_path: ws.root_path.clone(),
+            project: match ws.extra.get("kind") {
+                None | Some(Value::Null) => true,
+                Some(Value::String(k)) => k == "project",
+                Some(_) => false,
+            },
+        }
+    }
+}
+
+/// `memoryIndexProblem(ws, env)` (CC 2.1.354): the over-limit `MEMORY.md`
+/// problem for one project workspace; `None` when it's within both limits,
+/// absent or unreadable, when auto memory is off there (nothing is loaded),
+/// or when anything on the way throws.
+pub fn memory_index_problem(
+    home: &str,
+    ws: &ConfigFileWorkspace,
+    env: &HashMap<String, String>,
+) -> Option<ConfigFileProblem> {
+    if !ws.project {
+        return None;
+    }
+    if !auto_memory_enabled::auto_memory_checks_apply(&ws.root_path, env).ok()? {
+        return None;
+    }
+    let status = auto_memory::memory_index_load_status(home, &ws.root_path).ok()??;
+    let reason = auto_memory::memory_index_limit_reason(Some(&status))?;
+    Some(ConfigFileProblem {
+        kind: ConfigFileKind::Memory,
+        scope: ConfigFileScope::Project,
+        name: "MEMORY.md".into(),
+        path: status.path,
+        reason,
+        workspace: Some(ProblemWorkspace {
+            id: ws.id.clone(),
+            name: ws.name.clone(),
+        }),
+        project_root: Some(ws.root_path.clone()),
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,6 +217,7 @@ pub fn scope_file_problems(
                     path: a.path,
                     reason,
                     workspace: workspace.clone(),
+                    project_root: None,
                 });
             }
         }
@@ -171,6 +237,7 @@ pub fn scope_file_problems(
                     path: s.path,
                     reason,
                     workspace: workspace.clone(),
+                    project_root: None,
                 });
             }
         }
@@ -199,6 +266,7 @@ pub fn keybindings_problem(home: &str) -> Option<ConfigFileProblem> {
                     path,
                     reason: "Expected a JSON object".into(),
                     workspace: None,
+                    project_root: None,
                 });
             }
             None
@@ -217,20 +285,46 @@ pub fn keybindings_problem(home: &str) -> Option<ConfigFileProblem> {
                 path: keybindings::keybindings_path(home),
                 reason,
                 workspace: None,
+                project_root: None,
             })
         }
     }
 }
 
+/// Which problems [`list_config_file_problems`] collects: `only: "memory"`
+/// (CC 2.1.354) is the over-limit `MEMORY.md` problems alone, not deduped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ProblemSet {
+    #[default]
+    All,
+    MemoryOnly,
+}
+
 /// Every problem across the user scope, `keybindings.json`, optional
-/// OpenTelemetry env, and the project scope of each given workspace. Deduped
-/// by `path`.
+/// OpenTelemetry env, and the project scope of each given workspace (its
+/// agent and skill files, then its `MEMORY.md`). Deduped by `path`. The
+/// memory checks read `env` (`engineEnv()` when there is none).
 pub fn list_config_file_problems(
     home: &str,
     workspaces: &[ConfigFileWorkspace],
     env: Option<&HashMap<String, String>>,
+    only: ProblemSet,
 ) -> Vec<ConfigFileProblem> {
     let mut all = Vec::new();
+    let engine;
+    let memory_env = match env {
+        Some(env) => env,
+        None => {
+            engine = engine_env::engine_env();
+            &engine
+        }
+    };
+    if only == ProblemSet::MemoryOnly {
+        return workspaces
+            .iter()
+            .filter_map(|ws| memory_index_problem(home, ws, memory_env))
+            .collect();
+    }
     if let Some(env) = env {
         for reason in telemetry_env::otel_endpoint_notices(env) {
             all.push(ConfigFileProblem {
@@ -240,6 +334,7 @@ pub fn list_config_file_problems(
                 path: "env:OpenTelemetry".into(),
                 reason,
                 workspace: None,
+                project_root: None,
             });
         }
     }
@@ -257,6 +352,7 @@ pub fn list_config_file_problems(
                 name: ws.name.clone(),
             }),
         ));
+        all.extend(memory_index_problem(home, ws, memory_env));
     }
 
     let mut seen = HashSet::new();
@@ -273,6 +369,13 @@ fn problem_link(p: &ConfigFileProblem) -> CheckLink {
         ConfigFileKind::Telemetry => CheckLink {
             href: "/settings".into(),
             label: "Open Settings \u{2192} Environment".into(),
+        },
+        ConfigFileKind::Memory => CheckLink {
+            href: match &p.workspace {
+                Some(ws) => format!("/{}/memory", ws.id),
+                None => "/memory".into(),
+            },
+            label: "Open Memory".into(),
         },
         ConfigFileKind::Agent | ConfigFileKind::Skill => {
             let (page, label) = if p.kind == ConfigFileKind::Agent {
@@ -309,12 +412,29 @@ pub fn config_file_checks(problems: &[ConfigFileProblem]) -> Vec<ConfigFileCheck
                     category: "config-files",
                 };
             }
+            if p.kind == ConfigFileKind::Memory {
+                // CC 2.1.354 — MEMORY.md over the engine's load limit.
+                return ConfigFileCheck {
+                    id: format!(
+                        "config-file:memory:{}",
+                        p.workspace.as_ref().map_or("user", |w| w.id.as_str())
+                    ),
+                    label: format!(
+                        "MEMORY.md over its load limit \u{2014} {}",
+                        p.workspace.as_ref().map_or("user", |w| w.name.as_str())
+                    ),
+                    status: "warn",
+                    detail: format!("{} \u{2014} {}", p.path, p.reason),
+                    link: Some(problem_link(p)),
+                    category: "config-files",
+                };
+            }
             let where_str = p.workspace.as_ref().map_or("user", |w| w.name.as_str());
             let what = match p.kind {
                 ConfigFileKind::Agent => "Broken agent",
                 ConfigFileKind::Skill => "Broken skill",
                 ConfigFileKind::Keybindings => "Broken keybindings.json",
-                ConfigFileKind::Telemetry => unreachable!(),
+                ConfigFileKind::Telemetry | ConfigFileKind::Memory => unreachable!(),
             };
             let ws_id = p.workspace.as_ref().map_or("user", |w| w.id.as_str());
             let label = if p.kind == ConfigFileKind::Keybindings {
@@ -370,7 +490,7 @@ mod tests {
     fn clean_home_produces_two_ok_checks() {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path().to_str().unwrap();
-        let problems = list_config_file_problems(home, &[], None);
+        let problems = list_config_file_problems(home, &[], None, ProblemSet::All);
         assert!(problems.is_empty());
         let checks = config_file_checks(&problems);
         assert_eq!(checks.len(), 2);
@@ -417,8 +537,10 @@ mod tests {
             id: "ws-1".into(),
             name: "My Proj".into(),
             root_path: proj.to_str().unwrap().to_owned(),
+            project: true,
         };
-        let problems = list_config_file_problems(home.to_str().unwrap(), &[ws], Some(&env));
+        let problems =
+            list_config_file_problems(home.to_str().unwrap(), &[ws], Some(&env), ProblemSet::All);
         assert_eq!(problems.len(), 4);
         assert_eq!(problems[0].kind, ConfigFileKind::Telemetry);
         assert_eq!(problems[1].kind, ConfigFileKind::Agent);
@@ -460,8 +582,10 @@ mod tests {
             id: "ws-big".into(),
             name: "Big".into(),
             root_path: proj.to_str().unwrap().to_owned(),
+            project: true,
         };
-        let problems = list_config_file_problems(home.to_str().unwrap(), &[ws], None);
+        let problems =
+            list_config_file_problems(home.to_str().unwrap(), &[ws], None, ProblemSet::All);
         assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].scope, ConfigFileScope::Project);
         assert!(problems[0].reason.contains("over 64 KB"));
@@ -478,8 +602,9 @@ mod tests {
             id: "ws-home".into(),
             name: "Home".into(),
             root_path: home.to_owned(),
+            project: true,
         };
-        let problems = list_config_file_problems(home, &[ws], None);
+        let problems = list_config_file_problems(home, &[ws], None, ProblemSet::All);
         assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].scope, ConfigFileScope::User);
     }

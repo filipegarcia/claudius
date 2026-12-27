@@ -291,8 +291,7 @@ impl TextViewState {
 
     /// Claudius I45: whether the text shown is one markdown-rs panicked on
     /// (as of the last parse that landed), so this view shows it as it is:
-    /// one paragraph, line breaks and spaces kept. After an append, only
-    /// what that append parsed again (the last block on) is shown so.
+    /// one paragraph, line breaks and spaces kept.
     pub fn parse_failed(&self) -> bool {
         self.parsed_content.unparsed
     }
@@ -1324,6 +1323,20 @@ impl Future for UpdateFuture {
                 Poll::Ready(Some(mut options)) => {
                     let hit_coalesce_budget =
                         merge_pending_options(&mut options, self.rx.as_ref().get_ref());
+
+                    // Claudius I45c: a link definition can affect earlier blocks
+                    // and even whether markdown-rs panics. Keep the selection
+                    // compatible, but invalidate the whole layout in that case.
+                    let previous = &self.content.document.source;
+                    if options.append
+                        && matches!(self.format, TextViewFormat::Markdown)
+                        && (previous.contains("]:")
+                            || options.pending_text.contains("]:")
+                            || (previous.ends_with(']') && options.pending_text.starts_with(':')))
+                    {
+                        options.pending_text.insert_str(0, previous);
+                        options.append = false;
+                    }
 
                     let res = parse_content(self.format, self.content.clone(), &options);
                     if let Ok(content) = &res {

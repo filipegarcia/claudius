@@ -1193,9 +1193,13 @@ impl Shell {
     }
 
     /// The status card's facts now (a chat with no session: the hook's
-    /// initial state).
+    /// initial state), with the chat's workspace: `workspaceId=
+    /// {activeWorkspaceId}`, `kind === "workspace" ? contextId : null`
+    /// (ChatSurface.tsx:494, :3164), the route's, as the diff card's.
     fn status_facts(&self, cx: &App) -> StatusFacts {
-        self.read_chat(cx, status_facts_of).unwrap_or_default()
+        let mut facts = self.read_chat(cx, status_facts_of).unwrap_or_default();
+        facts.workspace_id = self.state.route().workspace().map(str::to_owned);
+        facts
     }
 
     /// The cost overlay's facts now (ChatSurface.tsx:3027-3035).
@@ -1573,9 +1577,10 @@ fn element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     }
 }
 
-/// The status card's facts off a chat's state (ChatSurface.tsx:3056-3070),
+/// The status card's facts off a chat's state (ChatSurface.tsx:3161-3178),
 /// through claudius-status's own reading of it (`StatusProps::of`, the
-/// status line's props) and its worktree badge rule.
+/// status line's props) and its worktree badge rule. The workspace id is
+/// the route's, not the chat state's: the shell sets it.
 pub fn status_facts_of(s: &ChatState) -> StatusFacts {
     let p = claudius_status::line::StatusProps::of(s);
     let worktree =
@@ -1584,6 +1589,7 @@ pub fn status_facts_of(s: &ChatState) -> StatusFacts {
     StatusFacts {
         session_id: p.session_id,
         cwd: p.session_root,
+        workspace_id: None,
         model: p.model,
         permission_mode: p.permission_mode,
         ready: p.ready,

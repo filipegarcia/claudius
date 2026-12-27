@@ -1030,6 +1030,13 @@ impl Shell {
                     c.update(cx, |c, cx| c.inject(text, window, cx));
                 }
             }
+            // The goal banner's `startGoal` toasts (ChatSurface's
+            // `showToast`, the composer's).
+            claudius_panels::RailEvent::Toast(text) => {
+                if let Some(c) = self.composer.clone() {
+                    c.update(cx, |c, cx| c.show_toast(text.clone(), cx));
+                }
+            }
             // The transcript jump, the output viewer, the context overlay.
             ev => crate::rail_links::on_link(self, ev, window, cx),
         }

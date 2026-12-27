@@ -41,6 +41,7 @@ use crate::state::{
 };
 use crate::text::{prop, push_js, strict_eq, to_js_string, truthy};
 use crate::{ClientEnv, JsThrow, SystemEntry, SystemEntryKind};
+use claudius_core::sessions_db::GoalEndedBy;
 
 /// One input's run: the environment it reads and the effects it starts.
 pub(crate) struct Cx<'a> {
@@ -429,13 +430,26 @@ impl ChatState {
 
     fn on_goal(&mut self, e: GoalChangedEvent) {
         self.goal = match e.goal {
-            Some(text) if claudius_agent::js::truthy(&text) => Some(GoalState {
-                text,
-                achieved: truthy(e.achieved.as_ref()),
-                summary: or_null(e.summary),
-                set_at: or_null(e.set_at),
-                achieved_at: or_null(e.achieved_at),
-            }),
+            Some(text) if claudius_agent::js::truthy(&text) => {
+                let achieved = truthy(e.achieved.as_ref());
+                // CC 2.1.354 — an ended goal from an older server (no
+                // `endedBy`) could only have been achieved.
+                let ended_by = achieved.then(|| {
+                    if e.ended_by.as_ref().and_then(Value::as_str) == Some("limit") {
+                        GoalEndedBy::Limit
+                    } else {
+                        GoalEndedBy::Achieved
+                    }
+                });
+                Some(GoalState {
+                    text,
+                    achieved,
+                    summary: or_null(e.summary),
+                    set_at: or_null(e.set_at),
+                    achieved_at: or_null(e.achieved_at),
+                    ended_by,
+                })
+            }
             _ => None,
         };
     }

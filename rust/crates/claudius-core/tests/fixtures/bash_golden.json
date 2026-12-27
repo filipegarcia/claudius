@@ -1483,6 +1483,38 @@
             "timedOut": false
           }
         }
+      },
+      {
+        "id": "live",
+        "body": "{\"command\":\"printf '\\\\033[1;31mred\\\\033[0m plain'\",\"uuid\":\"u-23\"}",
+        "got": {
+          "status": 200,
+          "body": {
+            "ok": true,
+            "uuid": "u-23",
+            "stdout": "red plain",
+            "stderr": "",
+            "exitCode": 0,
+            "truncated": false,
+            "timedOut": false
+          }
+        }
+      },
+      {
+        "id": "live",
+        "body": "{\"command\":\"printf './a\\\\0./b\\\\0'; printf 'e\\\\0' >&2\",\"uuid\":\"u-24\"}",
+        "got": {
+          "status": 200,
+          "body": {
+            "ok": true,
+            "uuid": "u-24",
+            "stdout": "./a\n./b\n",
+            "stderr": "e\n",
+            "exitCode": 0,
+            "truncated": false,
+            "timedOut": false
+          }
+        }
       }
     ],
     "events": [
@@ -1827,8 +1859,34 @@
           "session_id": "golden-session",
           "uuid": "u-22"
         }
+      },
+      {
+        "type": "sdk",
+        "message": {
+          "type": "user",
+          "message": {
+            "role": "user",
+            "content": "<bash-input>printf '\\033[1;31mred\\033[0m plain'</bash-input>\n<bash-stdout>red plain</bash-stdout><bash-stderr></bash-stderr>"
+          },
+          "parent_tool_use_id": null,
+          "session_id": "golden-session",
+          "uuid": "u-23"
+        }
+      },
+      {
+        "type": "sdk",
+        "message": {
+          "type": "user",
+          "message": {
+            "role": "user",
+            "content": "<bash-input>printf './a\\0./b\\0'; printf 'e\\0' >&2</bash-input>\n<bash-stdout>./a\n./b\n</bash-stdout><bash-stderr>e\n</bash-stderr>"
+          },
+          "parent_tool_use_id": null,
+          "session_id": "golden-session",
+          "uuid": "u-24"
+        }
       }
     ],
-    "pending": "<bash-input></bash-input>\n<bash-stdout></bash-stdout><bash-stderr>/bin/bash: line 1: : command not found</bash-stderr>\n<bash-input>echo hi</bash-input>\n<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>printf out; printf err >&2</bash-input>\n<bash-stdout>out</bash-stdout><bash-stderr>err</bash-stderr>\n<bash-input>echo hi</bash-input>\n<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>echo hi</bash-input>\n<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>echo hi</bash-input>\n<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>echo hi</bash-input>\n<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>sudo ls</bash-input>\n<bash-stdout>sudo[-S -p  ls] pw[pw]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>  sudo ls</bash-input>\n<bash-stdout>sudo[-S -p  ls] pw[pw]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input> sudo ls</bash-input>\n<bash-stdout></bash-stdout><bash-stderr>/bin/bash: line 41:  sudo: command not found</bash-stderr>\n<bash-input>sudo ls</bash-input>\n<bash-stdout></bash-stdout><bash-stderr>/bin/bash: line 47: sudo: command not found</bash-stderr>\n<bash-input>sudoers</bash-input>\n<bash-stdout></bash-stdout><bash-stderr>/bin/bash: line 53: sudoers: command not found</bash-stderr>\n<bash-input>echo sudo</bash-input>\n<bash-stdout>sudo</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>sudo a && sudo b</bash-input>\n<bash-stdout></bash-stdout><bash-stderr>claudius: compound sudo commands aren't supported in `!`-mode. Wrap them in a single `sudo bash -c \"…\"` so one password unlocks the whole run.</bash-stderr>\n<bash-input>sudo a; sudo b</bash-input>\n<bash-stdout></bash-stdout><bash-stderr>claudius: compound sudo commands aren't supported in `!`-mode. Wrap them in a single `sudo bash -c \"…\"` so one password unlocks the whole run.</bash-stderr>\n<bash-input>sudo id</bash-input>\n<bash-stdout>sudo[id]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>sudo id</bash-input>\n<bash-stdout>sudo[id]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>echo multi\necho line</bash-input>\n<bash-stdout>multi\nline</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>sudo -n true</bash-input>\n<bash-stdout>sudo[-S -p  -n true] pw[p'w\"$x]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>sudo cat</bash-input>\n<bash-stdout>sudo[-S -p  cat] pw[line1]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>SUDO ls</bash-input>\n<bash-stdout>sudo[ls]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>cd /tmp && echo moved</bash-input>\n<bash-stdout>moved</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>pwd</bash-input>\n<bash-stdout>/tmp</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>export FOO=bar</bash-input>\n<bash-stdout></bash-stdout><bash-stderr></bash-stderr>\n<bash-input>echo $FOO</bash-input>\n<bash-stdout>bar</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>(exit 7)</bash-input>\n<bash-stdout></bash-stdout><bash-stderr></bash-stderr>\n"
+    "pending": "<bash-input></bash-input>\n<bash-stdout></bash-stdout><bash-stderr>/bin/bash: line 1: : command not found</bash-stderr>\n<bash-input>echo hi</bash-input>\n<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>printf out; printf err >&2</bash-input>\n<bash-stdout>out</bash-stdout><bash-stderr>err</bash-stderr>\n<bash-input>echo hi</bash-input>\n<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>echo hi</bash-input>\n<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>echo hi</bash-input>\n<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>echo hi</bash-input>\n<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>sudo ls</bash-input>\n<bash-stdout>sudo[-S -p  ls] pw[pw]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>  sudo ls</bash-input>\n<bash-stdout>sudo[-S -p  ls] pw[pw]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input> sudo ls</bash-input>\n<bash-stdout></bash-stdout><bash-stderr>/bin/bash: line 41:  sudo: command not found</bash-stderr>\n<bash-input>sudo ls</bash-input>\n<bash-stdout></bash-stdout><bash-stderr>/bin/bash: line 47: sudo: command not found</bash-stderr>\n<bash-input>sudoers</bash-input>\n<bash-stdout></bash-stdout><bash-stderr>/bin/bash: line 53: sudoers: command not found</bash-stderr>\n<bash-input>echo sudo</bash-input>\n<bash-stdout>sudo</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>sudo a && sudo b</bash-input>\n<bash-stdout></bash-stdout><bash-stderr>claudius: compound sudo commands aren't supported in `!`-mode. Wrap them in a single `sudo bash -c \"…\"` so one password unlocks the whole run.</bash-stderr>\n<bash-input>sudo a; sudo b</bash-input>\n<bash-stdout></bash-stdout><bash-stderr>claudius: compound sudo commands aren't supported in `!`-mode. Wrap them in a single `sudo bash -c \"…\"` so one password unlocks the whole run.</bash-stderr>\n<bash-input>sudo id</bash-input>\n<bash-stdout>sudo[id]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>sudo id</bash-input>\n<bash-stdout>sudo[id]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>echo multi\necho line</bash-input>\n<bash-stdout>multi\nline</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>sudo -n true</bash-input>\n<bash-stdout>sudo[-S -p  -n true] pw[p'w\"$x]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>sudo cat</bash-input>\n<bash-stdout>sudo[-S -p  cat] pw[line1]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>SUDO ls</bash-input>\n<bash-stdout>sudo[ls]</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>cd /tmp && echo moved</bash-input>\n<bash-stdout>moved</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>pwd</bash-input>\n<bash-stdout>/tmp</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>export FOO=bar</bash-input>\n<bash-stdout></bash-stdout><bash-stderr></bash-stderr>\n<bash-input>echo $FOO</bash-input>\n<bash-stdout>bar</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>(exit 7)</bash-input>\n<bash-stdout></bash-stdout><bash-stderr></bash-stderr>\n<bash-input>printf '\\033[1;31mred\\033[0m plain'</bash-input>\n<bash-stdout>red plain</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>printf './a\\0./b\\0'; printf 'e\\0' >&2</bash-input>\n<bash-stdout>./a\n./b\n</bash-stdout><bash-stderr>e\n</bash-stderr>\n"
   }
 }

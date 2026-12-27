@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Golden fixture for the SDK's sandbox merge (`CZ()` + `bZ()`).
+// Golden fixture for the SDK's sandbox merge (0.3.358 `AO()` + `que()`;
+// 0.3.352 `CZ()` + `bZ()`).
 //
 //   node rust/scripts/sandbox-merge-golden.mjs
 //
@@ -22,7 +23,14 @@
 // `os.homedir()`: the names the slice imports from `path` / `os` are bound
 // to the real modules, with `process.cwd()` and `HOME` pinned to
 // GOLDEN_CWD / GOLDEN_HOME (both recorded) so the fixture is the same on
-// every machine.
+// every machine. 0.3.358 reworked the schema: `network.allow` /
+// `allowedDomains` and `filesystem.allow` / `allowWrite` from the option
+// replace both inherited keys together; `limits: "all"` (not `default:
+// "deny"`) re-enables the filesystem and an inherited `limits: "network"`
+// goes; `filesystem.deny` / `ask` rules (strings, or `{path}` objects
+// without `access`) prune `allowRead` beside `denyRead`; and `network.allow`
+// / `ask` / `deny` restrict domains (where any key ending in Read / Write
+// did).
 import { readFileSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -50,7 +58,8 @@ function shape(re, what, haystack = bundle) {
   return m;
 }
 function oneLiner(name) {
-  const m = bundle.match(new RegExp(`function ${name}\\([^)]*\\)\\{[^}]*\\}`));
+  // A name can hold `$` (0.3.358's dedupe is `$e`), a regex anchor.
+  const m = bundle.match(new RegExp(`function ${name.replaceAll("$", "\\$")}\\([^)]*\\)\\{[^}]*\\}`));
   if (!m) throw new Error(`function ${name} is not a one-liner in sdk.mjs ${sdkVersion}`);
   return m[0];
 }
@@ -419,6 +428,115 @@ const cases = [
     },
     S({ network: { askRead: ["b", "c"], askWrite: ["w2"], denyRead: ["r", "r2"], denyWrite: ["x"], allowRead: ["k2"] } }),
   ],
+  // SDK 0.3.358 (R15a).
+  // `network.allow` / `allowedDomains`, `filesystem.allow` / `allowWrite`:
+  // either key in the option drops both inherited ones before the merge.
+  [
+    "replaced_together_network_allow",
+    { settings: S({ sandbox: { network: { allow: ["a.com"], allowedDomains: ["b.com"], deniedDomains: ["d.com"], x: 1 } } }) },
+    S({ network: { allow: ["c.com"] } }),
+  ],
+  [
+    "replaced_together_network_allowed_domains",
+    { settings: S({ sandbox: { network: { allow: ["a.com"], allowedDomains: ["b.com"] } } }) },
+    S({ network: { allowedDomains: ["c.com"] } }),
+  ],
+  [
+    "replaced_together_null_counts",
+    { settings: S({ sandbox: { network: { allow: ["a.com"], allowedDomains: ["b.com"], httpProxyPort: 1 } } }) },
+    S({ network: { allow: null } }),
+  ],
+  [
+    "replaced_together_neither_key",
+    { settings: S({ sandbox: { network: { allow: ["a.com"], allowedDomains: ["b.com"] }, filesystem: { allow: ["/a"], allowWrite: ["/w"] } } }) },
+    S({ network: { ask: ["q.com"] }, filesystem: { denyWrite: ["/x"] } }),
+  ],
+  [
+    "replaced_together_filesystem",
+    { settings: S({ sandbox: { filesystem: { allow: ["/a"], allowWrite: ["/w"], denyWrite: ["/d"] } } }) },
+    S({ filesystem: { allowWrite: ["/z"] } }),
+  ],
+  [
+    "replaced_together_filesystem_allow",
+    { settings: S({ sandbox: { filesystem: { allow: ["/a"], allowWrite: ["/w"] } } }) },
+    S({ filesystem: { allow: [{ path: "/p", access: "read" }] } }),
+  ],
+  [
+    "replaced_together_inherited_not_object",
+    { settings: S({ sandbox: { network: ["allow"], filesystem: "x" } }) },
+    S({ network: { allow: ["c.com"] }, filesystem: { allow: ["/z"] } }),
+  ],
+  [
+    "replaced_together_option_section_string",
+    { settings: S({ sandbox: { network: { allow: ["a.com"], allowedDomains: ["b.com"] } } }) },
+    S({ network: "allow" }),
+  ],
+  [
+    "replaced_together_option_section_array",
+    { settings: S({ sandbox: { network: { allow: ["a.com"], 0: "z" } } }) },
+    S({ network: ["allow"] }),
+  ],
+  // Unions: `filesystem.ask` / `deny`, `network.ask` / `deny`.
+  [
+    "union_ask_deny_rules",
+    {
+      settings: S({
+        sandbox: { filesystem: { ask: ["/a"], deny: ["/d"] }, network: { ask: ["a.com"], deny: ["d.com"], allow: ["k.com"] } },
+      }),
+    },
+    S({ filesystem: { ask: ["/a", "/b"], deny: [{ path: "/e" }] }, network: { ask: ["b.com"], deny: ["d.com", "e.com"] } }),
+  ],
+  // `limits: "all"` re-enables the filesystem; an inherited `limits:
+  // "network"` goes when the option configures it and sets no `limits`.
+  ["fs_disabled_dropped_by_limits_all", { settings: S({ sandbox: { filesystem: { disabled: true } } }) }, S({ limits: "all" })],
+  ["fs_disabled_kept_for_limits_network", { settings: S({ sandbox: { filesystem: { disabled: true } } }) }, S({ limits: "network" })],
+  ["fs_disabled_kept_for_default_deny", { settings: S({ sandbox: { filesystem: { disabled: true } } }) }, S({ default: "deny" })],
+  ["limits_network_dropped", { settings: S({ sandbox: { limits: "network", x: 1 } }) }, S({ filesystem: {} })],
+  ["limits_network_dropped_by_limits_all", { settings: S({ sandbox: { limits: "network" } }) }, S({ limits: "all" })],
+  ["limits_network_kept_for_option_limits_null", { settings: S({ sandbox: { limits: "network" } }) }, S({ filesystem: {}, limits: null })],
+  ["limits_network_kept_without_fs_option", { settings: S({ sandbox: { limits: "network" } }) }, S({ network: {} })],
+  ["limits_all_kept", { settings: S({ sandbox: { limits: "all" } }) }, S({ filesystem: {} })],
+  ["limits_network_dropped_by_credential_file", { settings: S({ sandbox: { limits: "network" } }) }, S({ credentials: { files: ["~/.aws"] } })],
+  ["default_allow_no_longer_dropped", { settings: S({ sandbox: { default: "allow", filesystem: { default: "allow" } } }) }, S({ filesystem: { denyWrite: ["/w"] } })],
+  // `filesystem.deny` / `ask` rules prune `allowRead` too: strings, and the
+  // `path` (a string or an array) of a rule without a truthy `access`.
+  [
+    "allow_read_pruned_by_deny_and_ask_rules",
+    {
+      settings: S({
+        sandbox: {
+          filesystem: {
+            allowRead: ["/etc/passwd", "/srv/a", "/srv/b/x", "/opt/q", "/opt/r", "/keep", "/var/one", "/var/two", "/nested/x", "/deeper/x", "rel"],
+          },
+        },
+      }),
+    },
+    S({
+      filesystem: {
+        deny: ["/etc", { path: "/srv/a" }, { path: ["/srv/b", 5] }, { path: "/keep", access: "read" }, [["/nested"], "/var/one"]],
+        ask: [{ path: "/opt/q", access: "" }, { path: "/opt/r", access: 0 }, [[["/deeper"]]], 7, true],
+      },
+    }),
+  ],
+  ["allow_read_pruned_by_deny_string", { settings: S({ sandbox: { filesystem: { allowRead: ["/etc/x", "/k"] } } }) }, S({ filesystem: { deny: "/etc" } })],
+  ["allow_read_pruned_by_ask_object", { settings: S({ sandbox: { filesystem: { allowRead: ["/etc/x", "/k"] } } }) }, S({ filesystem: { ask: { path: "/etc" } } })],
+  ["allow_read_kept_for_deny_access_rules", { settings: S({ sandbox: { filesystem: { allowRead: ["/etc/x", "rel"] } } }) }, S({ filesystem: { deny: [{ path: "/etc", access: "write" }] } })],
+  ["allow_read_kept_for_deny_numbers", { settings: S({ sandbox: { filesystem: { allowRead: ["/etc/x", "rel"] } } }) }, S({ filesystem: { deny: [5, false, { path: 3 }] } })],
+  ["allow_read_deny_null_section", { settings: S({ sandbox: { filesystem: { allowRead: ["/etc/x", "rel"] } } }) }, S({ filesystem: { deny: null, ask: null, denyRead: null } })],
+  ["allow_read_deny_and_deny_read", { settings: S({ sandbox: { filesystem: { allowRead: ["/a/x", "/b/x", "/c"] } } }) }, S({ filesystem: { denyRead: "/a", deny: ["/b"] } })],
+  ["deny_read_string_now_prunes", { settings: S({ sandbox: { filesystem: { allowRead: ["/etc/x", "rel", "/k"] } } }) }, S({ filesystem: { denyRead: "/etc" } })],
+  // A `null` rule (at either flattened level) reads `null.access`: a TypeError.
+  ["deny_null_rule_throws", {}, S({ filesystem: { deny: [null] } })],
+  ["ask_nested_null_rule_throws", { settings: S({ sandbox: { filesystem: { allowRead: ["/x"] } } }) }, S({ filesystem: { ask: [[null]] } })],
+  ["deny_deep_null_rule_ignored", {}, S({ filesystem: { deny: [[[null]]] } })],
+  ["deny_null_rule_with_settings_path_conflict", { settings: "/etc/s.json" }, S({ filesystem: { deny: [null] } })],
+  ["filesystem_option_string_no_rules", { settings: S({ sandbox: { filesystem: { allowRead: ["rel"], disabled: true } } }) }, S({ filesystem: "deny" })],
+  // `network.allow` / `ask` / `deny` (truthy) restrict domains.
+  ["proxy_ports_dropped_by_network_allow", { settings: S({ sandbox: { network: { httpProxyPort: 1, socksProxyPort: 2, trustGitOverSsh: true } } }) }, S({ network: { allow: ["a.com"] } })],
+  ["proxy_ports_dropped_by_network_ask", { settings: S({ sandbox: { network: { httpProxyPort: 1 } } }) }, S({ network: { ask: "a.com" } })],
+  ["proxy_ports_dropped_by_network_deny_empty_array", { settings: S({ sandbox: { network: { httpProxyPort: 1 } } }) }, S({ network: { deny: [] } })],
+  ["proxy_ports_kept_for_falsy_allow", { settings: S({ sandbox: { network: { httpProxyPort: 1, trustGitOverSsh: true } } }) }, S({ network: { allow: null, ask: 0, deny: "" } })],
+  ["proxy_ports_kept_for_read_key_now", { settings: S({ sandbox: { network: { httpProxyPort: 1 } } }) }, S({ network: { askRead: ["a.com"], denyWrite: ["b"] } })],
 ];
 
 const out = cases.map(([name, args, sandboxJson]) => {

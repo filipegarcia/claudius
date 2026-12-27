@@ -609,3 +609,76 @@ fn parity_checks_and_config_files_section_render_and_deep_link() {
     // Deep-linked to config-files: scrolled down.
     assert!(ui.scroll_top() > 0.);
 }
+
+/// cc-parity-2.1.355-memory-limit's /doctor half and
+/// cc-parity-2.1.353-doctor-sandbox's rows (CC 2.1.354's new `/api/doctor`
+/// checks): `config-file:memory:<ws>` under Config files with its "Open
+/// Memory" link to `/<ws>/memory`; `sandbox-windows-paths` and
+/// `sandbox-managed-off` (warn, no category) under Checks; `prompt-caching`
+/// with its link to `/settings`. Each link goes through the host.
+#[test]
+fn cc_parity_2_1_355_memory_sandbox_and_prompt_caching_rows() {
+    let reason = "MEMORY.md is 240 lines \u{2014} only the first 200 load. Move detail into topic files and keep MEMORY.md a short index.";
+    let report = json!({
+        "runtime": {"node": "22.0.0", "platform": "darwin", "arch": "arm64"},
+        "sdk": {"version": "0.3.358"},
+        "checks": [
+            {"id": "node", "label": "Node.js", "status": "ok", "detail": "v22.0.0"},
+            {"id": "sandbox-windows-paths", "label": "Sandbox paths", "status": "warn",
+             "detail": "Sandbox paths written for Windows name no folder on this computer: C:\\Users\\me\\work"},
+            {"id": "sandbox-managed-off", "label": "Sandbox", "status": "warn",
+             "detail": "Managed settings turn the sandbox off, so sandbox.enabled: true in ~/.claude/settings.json does nothing. Removing sandbox.enabled from your own settings stops this warning."},
+            {"id": "prompt-caching", "label": "Prompt caching", "status": "warn",
+             "detail": "DISABLE_PROMPT_CACHING_OPUS is set: prompt caching is off for Opus models.",
+             "link": {"href": "/settings", "label": "Open Settings \u{2192} Environment"}},
+            {"id": "config-file:memory:ws-this", "label": "MEMORY.md over its load limit \u{2014} claudius",
+             "status": "warn",
+             "detail": format!("/Users/me/.claude/projects/-this-project/memory/MEMORY.md \u{2014} {reason}"),
+             "link": {"href": "/ws-this/memory", "label": "Open Memory"}, "category": "config-files"},
+            {"id": "config-file:agents-skills", "label": "Agent and skill files", "status": "ok",
+             "detail": "No broken agent or skill files found.", "category": "config-files"},
+        ],
+    });
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureDoctorData::new(report));
+    for id in [
+        "sandbox-windows-paths",
+        "sandbox-managed-off",
+        "prompt-caching",
+    ] {
+        let row = format!("doctor-check-{id}");
+        assert!(ui.within(&row, "doctor-checks-section"), "{id}");
+        assert!(!ui.within(&row, "doctor-config-files-section"), "{id}");
+    }
+    for id in ["config-file:memory:ws-this", "config-file:agents-skills"] {
+        assert!(
+            ui.within(&format!("doctor-check-{id}"), "doctor-config-files-section"),
+            "{id}"
+        );
+    }
+    let memory = ui.page(|p| {
+        p.config_files()
+            .into_iter()
+            .find(|c| c.id == "config-file:memory:ws-this")
+            .cloned()
+    });
+    let memory = memory.expect("the memory row");
+    assert_eq!(memory.status, claudius_doctor::types::Status::Warn);
+    assert!(memory.detail.as_deref().unwrap().ends_with(reason));
+    // A warn row's link shows; the ok rows have none.
+    assert!(ui.drawn("doctor-link-config-file:memory:ws-this"));
+    assert!(ui.drawn("doctor-link-prompt-caching"));
+    assert!(!ui.drawn("doctor-link-sandbox-windows-paths"));
+    assert!(!ui.drawn("doctor-link-config-file:agents-skills"));
+    // Nothing for the prompt audit in this report: its empty note.
+    assert!(ui.drawn("doctor-prompt-audit-empty"));
+    ui.click("doctor-link-config-file:memory:ws-this");
+    ui.click("doctor-link-prompt-caching");
+    assert_eq!(
+        ui.events(),
+        [
+            DoctorEvent::Navigate("/ws-this/memory".into()),
+            DoctorEvent::Navigate("/settings".into()),
+        ]
+    );
+}

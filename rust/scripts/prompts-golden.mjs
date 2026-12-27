@@ -25,6 +25,9 @@
 // - `permissionCard`, `elicitationCard`, `askCard`: each card rendered with
 //   `renderToStaticMarkup`, reduced to the texts and controls it shows
 //   (by `data-testid` and the elements named below).
+// - `permissionDocked`: the card auto mode's block docks above the composer
+//   (`nonBlocking`, CC 2.1.347), with Claude's own description of the
+//   command (CC 2.1.353).
 //
 // Written to rust/app/crates/claudius-prompts/tests/fixtures/prompts_golden.json
 // and replayed by rust/app/crates/claudius-prompts/tests/prompts_golden.rs.
@@ -475,6 +478,35 @@ sections.permissionCard = PERMS.map(({ name, request, props, state }) => ({
     render(PermissionPrompt, { request, onResolve: noop, onSwitchToAutoMode: noop, ...props }, state ? { 0: state[0], 1: state[1], 2: state[2] } : null),
   ),
 }));
+
+// ------------------- docked card (auto mode blocked it) -----------------
+
+const D = (input, extra) => P({ nonBlocking: true, input, ...extra });
+const DOCKED = [
+  { name: "described", request: D({ command: "rm -rf dist", description: "Remove the build output" }) },
+  { name: "described, padded", request: D({ command: "ls", description: "  List the files\n" }) },
+  { name: "repeats the subtitle", request: D({ command: "ls", description: "List files" }, { description: " List files " }) },
+  { name: "differs from the subtitle", request: D({ command: "ls", description: "List files" }, { description: "Auto mode: listing" }) },
+  { name: "blank description", request: D({ command: "ls", description: " \t " }) },
+  { name: "no command", request: D({ file_path: "a.rs", description: "Edit a.rs" }, { toolName: "Edit" }) },
+  { name: "empty command", request: D({ command: "", description: "Nothing" }) },
+  { name: "description not a string", request: D({ command: "ls", description: 7 }) },
+  { name: "hidden characters", request: D({ command: "ls", description: "List \u{202E}files\u{200B}" }) },
+  { name: "no description", request: D({ command: "git status" }) },
+];
+sections.permissionDocked = DOCKED.map(({ name, request }) => {
+  const root = render(PermissionPrompt, { request, onResolve: noop, onSwitchToAutoMode: noop, autoModeAvailable: true }, null);
+  return {
+    name,
+    request,
+    out: {
+      title: textOf(byTestId(root, "permission-nonblocking-title")),
+      claudeDescription: textOf(byTestId(root, "permission-nonblocking-claude-description")),
+      command: textOf(byTestId(root, "permission-nonblocking-command")),
+      hidden: textOf(byTestId(root, "permission-nonblocking-hidden-chars")),
+    },
+  };
+});
 
 // --------------------------- elicitation card --------------------------
 

@@ -8,7 +8,8 @@
 //! (`lib/shared/turn-status-label.ts`), `formatElapsed` /
 //! `useElapsedSeconds` (`lib/client/use-elapsed.ts`, ported in
 //! `claudius_chat::tool_text`), `worktreeBadge` (`lib/client/worktree.ts`),
-//! `modelDeprecationDate` (`lib/shared/model-deprecations.ts`),
+//! `modelDeprecationDate` / `modelRetirementNotice`
+//! (`lib/shared/model-deprecations.ts`),
 //! `prettyModelName` (`lib/shared/advisor.ts`, ported in
 //! `claudius_client::shared`), `fastModeDisabledReasonLabel`
 //! (`lib/shared/fast-mode.ts`) and `formatClockTime`
@@ -125,13 +126,179 @@ pub const DEPRECATED_MODELS: [(&str, &str); 17] = [
 ];
 
 /// `modelDeprecationDate(model)` (model-deprecations.ts:43): the id
-/// verbatim, `None` when it isn't listed.
+/// verbatim, else a provider retirement's date (CC 2.1.353), `None` when
+/// it is neither.
 pub fn model_deprecation_date(model: Option<&str>) -> Option<&'static str> {
     let model = model.filter(|m| !m.is_empty())?;
+    listed_deprecation(model).or_else(|| retirement_for(model).map(|r| r.date))
+}
+
+fn listed_deprecation(model: &str) -> Option<&'static str> {
     DEPRECATED_MODELS
         .iter()
         .find(|(id, _)| *id == model)
         .map(|(_, date)| *date)
+}
+
+/// `RetirementProvider` (model-deprecations.ts:49): a third-party provider
+/// that retires a model on its own schedule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RetirementProvider {
+    Bedrock,
+    Vertex,
+}
+
+impl RetirementProvider {
+    /// The provider's name, as `data-provider` and the message print it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RetirementProvider::Bedrock => "Bedrock",
+            RetirementProvider::Vertex => "Vertex",
+        }
+    }
+}
+
+/// One `PROVIDER_RETIREMENTS` entry (model-deprecations.ts:51).
+struct ProviderRetirement {
+    name: &'static str,
+    provider: RetirementProvider,
+    /// Display date, in [`DEPRECATED_MODELS`]' style.
+    date: &'static str,
+    /// The date's UTC midnight (`Date.parse(`${isoDay}T00:00:00Z`)`).
+    at_ms: f64,
+    matches: fn(&str) -> bool,
+}
+
+/// `/(?:^|[./:])anthropic\.claude-opus-4-1(?!\d)/i`: a Bedrock Opus 4.1 id,
+/// bare, with a region prefix or inside an ARN. Without the `u` flag only
+/// ASCII letters fold, so lowercasing the ASCII keeps every byte offset.
+fn bedrock_opus_41(model: &str) -> bool {
+    const NEEDLE: &str = "anthropic.claude-opus-4-1";
+    let lower = model.to_ascii_lowercase();
+    lower.match_indices(NEEDLE).any(|(i, _)| {
+        let before = lower[..i].bytes().next_back();
+        let after = lower.as_bytes().get(i + NEEDLE.len());
+        matches!(before, None | Some(b'.' | b'/' | b':')) && !after.is_some_and(u8::is_ascii_digit)
+    })
+}
+
+/// `/(?:^|\/)claude-opus-4-1@/i`: a Vertex Opus 4.1 id (`@` version), bare
+/// or as a publisher path.
+fn vertex_opus_41(model: &str) -> bool {
+    const NEEDLE: &str = "claude-opus-4-1@";
+    let lower = model.to_ascii_lowercase();
+    lower
+        .match_indices(NEEDLE)
+        .any(|(i, _)| matches!(lower[..i].bytes().next_back(), None | Some(b'/')))
+}
+
+/// `PROVIDER_RETIREMENTS` (model-deprecations.ts:76), CC 2.1.353: Opus 4.1
+/// retires on Bedrock on January 8th, 2027 and was retired on Vertex on
+/// September 14th, 2026. Read from the id's shape, so a first-party
+/// `claude-opus-4-1` doesn't warn.
+const PROVIDER_RETIREMENTS: [ProviderRetirement; 2] = [
+    ProviderRetirement {
+        name: "Claude Opus 4.1",
+        provider: RetirementProvider::Bedrock,
+        date: "January 8th, 2027",
+        // 2027-01-08T00:00:00Z.
+        at_ms: 1_799_366_400_000.0,
+        matches: bedrock_opus_41,
+    },
+    ProviderRetirement {
+        name: "Claude Opus 4.1",
+        provider: RetirementProvider::Vertex,
+        date: "September 14th, 2026",
+        // 2026-09-14T00:00:00Z.
+        at_ms: 1_789_344_000_000.0,
+        matches: vertex_opus_41,
+    },
+];
+
+fn retirement_for(model: &str) -> Option<&'static ProviderRetirement> {
+    PROVIDER_RETIREMENTS.iter().find(|r| (r.matches)(model))
+}
+
+/// `parseDisplayDate(date)` (model-deprecations.ts:110): `"November 6th,
+/// 2024"` → epoch ms at its UTC midnight, `NaN` for anything else. The
+/// dates are [`DEPRECATED_MODELS`]' own, all `<Month> <day><suffix>,
+/// <year>`.
+fn parse_display_date(date: &str) -> f64 {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let parse = || {
+        let (month, rest) = date.split_once(' ')?;
+        let (day, year) = rest.split_once(", ")?;
+        let month = MONTHS.iter().position(|m| *m == month)? as u32 + 1;
+        let day = ["st", "nd", "rd", "th"]
+            .iter()
+            .find_map(|s| day.strip_suffix(s))
+            .unwrap_or(day);
+        let d = chrono::NaiveDate::from_ymd_opt(year.parse().ok()?, month, day.parse().ok()?)?;
+        Some(d.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis() as f64)
+    };
+    parse().unwrap_or(f64::NAN)
+}
+
+/// `ModelRetirementNotice` (model-deprecations.ts:97): the StatusLine
+/// chip's warning.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelRetirementNotice {
+    /// Display date.
+    pub date: &'static str,
+    /// Set when only that provider retires the model.
+    pub provider: Option<RetirementProvider>,
+    /// The date has passed (`now` on or after its UTC midnight).
+    pub retired: bool,
+    /// The chip's tooltip / accessible text.
+    pub message: String,
+}
+
+/// `modelRetirementNotice(model, now)` (model-deprecations.ts:119): the
+/// chip's warning for `model`, `None` when it isn't deprecated anywhere.
+/// The verbatim list keeps its wording, in the right tense; a provider
+/// retirement names the provider and says "was retired" once its day came.
+pub fn model_retirement_notice(model: Option<&str>, now_ms: f64) -> Option<ModelRetirementNotice> {
+    let model = model.filter(|m| !m.is_empty())?;
+    if let Some(listed) = listed_deprecation(model) {
+        let at = parse_display_date(listed);
+        let retired = at.is_finite() && now_ms >= at;
+        let verb = if retired { "reached" } else { "reaches" };
+        return Some(ModelRetirementNotice {
+            date: listed,
+            provider: None,
+            retired,
+            message: format!(
+                "Model {model} {verb} end-of-life on {listed}. Switch to a current model to avoid an automatic fallback."
+            ),
+        });
+    }
+    let r = retirement_for(model)?;
+    let retired = now_ms >= r.at_ms;
+    let verb = if retired { "was retired" } else { "retires" };
+    Some(ModelRetirementNotice {
+        date: r.date,
+        provider: Some(r.provider),
+        retired,
+        message: format!(
+            "{} {verb} on {} on {}. Use /model to switch to a current model.",
+            r.name,
+            r.provider.as_str(),
+            r.date
+        ),
+    })
 }
 
 /// `FAST_MODE_DISABLED_REASON_LABELS` (fast-mode.ts:34).
@@ -550,7 +717,7 @@ pub struct Badge {
     pub title: String,
 }
 
-/// The model segment (StatusLine.tsx:413).
+/// The model segment (StatusLine.tsx:433).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelChip {
     /// `prettyModelName(model)`.
@@ -558,8 +725,16 @@ pub struct ModelChip {
     /// The raw id (the deprecation chip's `data-model`).
     pub model: String,
     pub title: String,
-    /// On the deprecation list: an amber chip with a warning icon.
+    /// Deprecated, on the list or by a provider (`modelRetirementNotice`):
+    /// an amber chip with a warning icon.
     pub deprecated: bool,
+    /// The deprecation chip's `data-retired`: its date has passed.
+    pub retired: bool,
+    /// The deprecation chip's `data-provider` (CC 2.1.353).
+    pub provider: Option<RetirementProvider>,
+    /// The deprecation chip's `aria-label`: the message, after the pretty
+    /// name unless a provider retires it. `None` for the plain label.
+    pub aria_label: Option<String>,
 }
 
 /// The agent pill (StatusLine.tsx:465): `ChatSurface` passes
@@ -742,17 +917,31 @@ where
             title: worktree_title(p.agent_cwd.as_deref().unwrap_or_default()),
         });
     let model = p.model.as_deref().filter(|m| !m.is_empty()).map(|m| {
-        let eol = model_deprecation_date(Some(m));
-        ModelChip {
-            text: pretty_model_name(Some(m)),
-            model: m.to_owned(),
-            title: match eol {
-                Some(eol) => format!(
-                    "Model {m} reaches end-of-life on {eol}. Switch to a current model to avoid an automatic fallback."
-                ),
-                None => m.to_owned(),
+        // CC 2.1.353: provider-scoped retirements (Opus 4.1 on Bedrock /
+        // Vertex) name the provider and turn past tense once due.
+        let text = pretty_model_name(Some(m));
+        match model_retirement_notice(Some(m), now_ms) {
+            Some(n) => ModelChip {
+                aria_label: Some(match n.provider {
+                    Some(_) => n.message.clone(),
+                    None => format!("{text} \u{2014} {}", n.message),
+                }),
+                text,
+                model: m.to_owned(),
+                title: n.message,
+                deprecated: true,
+                retired: n.retired,
+                provider: n.provider,
             },
-            deprecated: eol.is_some(),
+            None => ModelChip {
+                text,
+                model: m.to_owned(),
+                title: m.to_owned(),
+                deprecated: false,
+                retired: false,
+                provider: None,
+                aria_label: None,
+            },
         }
     });
     // `currentAgent ?? "Default"` for the text, `currentAgent ? … : …`

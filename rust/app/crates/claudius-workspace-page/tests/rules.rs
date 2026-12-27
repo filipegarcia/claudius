@@ -6,8 +6,8 @@ use claudius_transport::Response;
 use claudius_workspace_page::data::{read_move, request};
 use claudius_workspace_page::fixture::demo_workspace;
 use claudius_workspace_page::page::{
-    ActiveWorkspace, Field, MoveReply, Out, PATTERN_ERROR, PrefixPreview, WorkspacePage,
-    same_kind_set, update_kind_set,
+    ActiveWorkspace, Field, MoveReply, NOTIFY_KEYWORDS, Out, PATTERN_ERROR, PrefixPreview,
+    WorkspacePage, same_kind_set, update_kind_set,
 };
 use claudius_workspaces_ui::form::{IconKind, PendingImage};
 use claudius_workspaces_ui::move_sessions::PreviewCounts;
@@ -114,6 +114,40 @@ fn hydrates_the_stored_defaults_prefix_and_notifications() {
     let mut v = bare();
     v["defaults"] = json!({"notifications": {"enabled": null}});
     assert!(page(v).notify_enabled);
+}
+
+// CC 2.1.353 (cc-parity-2.1.353-notification-previews): "Show previews in
+// notifications", on unless `showPreviews` is explicitly `false`; a change
+// dirties the form and the save carries it.
+#[test]
+fn show_previews_hydrates_dirties_and_saves() {
+    let p = page(bare());
+    assert!(p.notify_show_previews);
+    for (stored, want) in [
+        (json!(false), false),
+        (json!(true), true),
+        (json!(null), true),
+        (json!(0), true),
+        (json!("false"), true),
+    ] {
+        let mut v = bare();
+        v["defaults"] = json!({"notifications": {"showPreviews": stored}});
+        let p = page(v);
+        assert_eq!(p.notify_show_previews, want, "{stored}");
+        assert!(!p.notify_dirty(), "{stored}");
+    }
+    let mut p = page(bare());
+    p.notify_show_previews = false;
+    assert!(p.notify_dirty());
+    assert!(p.dirty());
+    let body = p.patch(&active(bare()));
+    assert_eq!(body["defaults"]["notifications"]["showPreviews"], false);
+    p.notify_show_previews = true;
+    assert!(!p.notify_dirty());
+    // The section's search words (page.tsx:384).
+    for w in ["preview", "previews", "reply"] {
+        assert!(NOTIFY_KEYWORDS.split(' ').any(|k| k == w), "{w}");
+    }
 }
 
 #[test]
@@ -354,7 +388,7 @@ fn the_patch_carries_the_defaults_forward_in_order() {
         concat!(
             r##"{"name":"Renamed","rootPath":"/r/proj","##,
             r##""defaults":{"agent":"rev","permissionMode":"bypassPermissions","maxTurns":3,"##,
-            r##""notifications":{"enabled":true,"onClick":"jump","enabledKinds":["permission_request","ask_user_question","plan_approval_request","session_idle","scheduled_run_finished"]}},"##,
+            r##""notifications":{"enabled":true,"onClick":"jump","enabledKinds":["permission_request","ask_user_question","plan_approval_request","session_idle","scheduled_run_finished"],"showPreviews":true}},"##,
             r##""commitPrefix":{"enabled":false,"branchPattern":"{id}","template":" #{id} "},"##,
             r##""icon":{"kind":"letter","letter":"P","color":"#2e9d8f"}}"##
         )

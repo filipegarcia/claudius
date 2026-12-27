@@ -51,7 +51,7 @@ message so the reviewer can see your reasoning):
 1. **Reproduce the failure locally first.** Run the gate command for
    whichever check is red (`bun run lint`, `bun run test`,
    `bun run build`, `bun run test:e2e`,
-   `rust/scripts/update-gate.sh --changed-since origin/main`)
+   `rust/scripts/update-gate.sh --changed-since {{BASE_REF}}`)
    and read the actual error. CI and local should agree.
 2. **Fix the root cause, not the symptom.** If a test is failing
    because the behaviour genuinely changed, update the test to match
@@ -70,7 +70,7 @@ message so the reviewer can see your reasoning):
    node 22, naming their recorders, and commit them), or `fmt` /
    `clippy` / `test`. Port each failing Rust test's change
    (`rust/PORT_PLAN.md` has the parity rules). When that's real work
-   beyond this PR, restore the fixture from main, list it in
+   beyond this PR, restore the fixture from {{BASE_BRANCH}}, list it in
    `rust/crates/claudius-agent/tests/sdk_snapshot.rs` with a new task
    in `rust/TODO.md` (`PENDING_RERECORD` when the restored fixture is
    on the old SDK, `PENDING_TS_RERECORD` when it is on this SDK and
@@ -91,7 +91,7 @@ human.
 4. `bun run test:e2e` (Playwright, chromium project) — every spec
    passes. If the browser isn't installed, run `make test` once.
 5. When the repo has `rust/`:
-   `rust/scripts/update-gate.sh --changed-since origin/main` ends with
+   `rust/scripts/update-gate.sh --changed-since {{BASE_REF}}` ends with
    `update-gate: ok`.
 6. The working tree is clean — everything you changed is committed on
    `{{BRANCH}}`.
@@ -101,7 +101,7 @@ human.
 - **Never** edit files under `node_modules/`.
 - **Never** disable a test, hook, or lint rule to make the suite green.
 - **Never** `--no-verify` on commits or `--force` on pushes.
-- **Never** rewrite history on `main` or on any branch other than
+- **Never** rewrite history on `{{BASE_BRANCH}}` or on any branch other than
   `{{BRANCH}}`.
 - If you get genuinely stuck (a failing check you can't fix, ambiguous
   feedback), commit what you have with a message explaining the

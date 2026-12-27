@@ -2,6 +2,1308 @@
  "base": 1700000000000,
  "scenarios": [
   {
+   "name": "previews",
+   "watch": [
+    "/g/previews/a",
+    "/g/previews/b",
+    "/g/previews/c"
+   ],
+   "subs": 2,
+   "steps": [
+    {
+     "op": "ws",
+     "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_pa\",\"name\":\"ws wks_pa\",\"rootPath\":\"/g/previews/a\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{}},{\"id\":\"wks_pb\",\"name\":\"ws wks_pb\",\"rootPath\":\"/g/previews/b\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"showPreviews\":false}}},{\"id\":\"wks_pc\",\"name\":\"ws wks_pc\",\"rootPath\":\"/g/previews/c\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"showPreviews\":true,\"enabledKinds\":[\"session_idle\"]}}}]}",
+     "mtime": 1000010,
+     "got": null,
+     "envs": [
+      [],
+      []
+     ],
+     "rows": {
+      "/g/previews/a": null,
+      "/g/previews/b": null,
+      "/g/previews/c": null
+     },
+     "cached": {
+      "/g/previews/a": [
+       false,
+       false
+      ],
+      "/g/previews/b": [
+       false,
+       false
+      ],
+      "/g/previews/c": [
+       false,
+       false
+      ]
+     },
+     "clockAfter": 1700000000000,
+     "idsAfter": 0
+    },
+    {
+     "op": "clock",
+     "clock": 1700000002000,
+     "tick": 0,
+     "got": null,
+     "envs": [
+      [],
+      []
+     ],
+     "clockAfter": 1700000002000,
+     "idsAfter": 0
+    },
+    {
+     "op": "input",
+     "sid": "s1",
+     "got": null,
+     "envs": [
+      [],
+      []
+     ],
+     "clockAfter": 1700000002000,
+     "idsAfter": 0
+    },
+    {
+     "op": "record",
+     "cwd": "/g/previews/a",
+     "sid": "s1",
+     "event": {
+      "type": "sdk",
+      "message": {
+       "type": "result",
+       "subtype": "success",
+       "result": "I fixed the flaky test.\n\n```ts\nexpect(x).toBe(1);\n```\nIt was a race between the two timers, and it no longer shows up in a hundred runs of the suite."
+      }
+     },
+     "opts": {
+      "sessionTitle": "Flaky test"
+     },
+     "got": null,
+     "envs": [
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000001",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "Flaky test — I fixed the flaky test. expect(x).toBe(1); It was a race between the two timers, and it no longer s…",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ],
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000001",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "Flaky test — I fixed the flaky test. expect(x).toBe(1); It was a race between the two timers, and it no longer s…",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ]
+     ],
+     "rows": {
+      "/g/previews/a": [
+       [
+        [
+         "text",
+         "30303030303030302D303030302D343030302D613030302D303030303030303030303031"
+        ],
+        [
+         "text",
+         "7331"
+        ],
+        [
+         "null",
+         ""
+        ],
+        [
+         "null",
+         ""
+        ],
+        [
+         "text",
+         "73657373696F6E5F69646C65"
+        ],
+        [
+         "text",
+         "436C617564652066696E69736865642061207475726E"
+        ],
+        [
+         "text",
+         "466C616B79207465737420E2809420492066697865642074686520666C616B7920746573742E206578706563742878292E746F42652831293B2049742077617320612072616365206265747765656E207468652074776F2074696D6572732C20616E64206974206E6F206C6F6E6765722073E280A6"
+        ],
+        [
+         "null",
+         ""
+        ],
+        [
+         "null",
+         ""
+        ],
+        [
+         "integer",
+         "1700000002000"
+        ],
+        [
+         "null",
+         ""
+        ]
+       ]
+      ]
+     },
+     "cached": {
+      "/g/previews/a": [
+       true,
+       true
+      ]
+     },
+     "clockAfter": 1700000002000,
+     "idsAfter": 1
+    },
+    {
+     "op": "record",
+     "cwd": "/g/previews/a",
+     "sid": "s1",
+     "event": {
+      "type": "sdk",
+      "message": {
+       "type": "result",
+       "subtype": "success",
+       "result": "Done."
+      }
+     },
+     "got": null,
+     "envs": [
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000002",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "/g/previews/a — Done.",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ],
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000002",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "/g/previews/a — Done.",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ]
+     ],
+     "rows": {
+      "/g/previews/a": {
+       "len": 2,
+       "changed": [
+        [
+         1,
+         [
+          [
+           "text",
+           "30303030303030302D303030302D343030302D613030302D303030303030303030303032"
+          ],
+          [
+           "text",
+           "7331"
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "text",
+           "73657373696F6E5F69646C65"
+          ],
+          [
+           "text",
+           "436C617564652066696E69736865642061207475726E"
+          ],
+          [
+           "text",
+           "2F672F70726576696577732F6120E2809420446F6E652E"
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "integer",
+           "1700000002000"
+          ],
+          [
+           "null",
+           ""
+          ]
+         ]
+        ]
+       ]
+      }
+     },
+     "clockAfter": 1700000002000,
+     "idsAfter": 2
+    },
+    {
+     "op": "record",
+     "cwd": "/g/previews/a",
+     "sid": "s1",
+     "event": {
+      "type": "sdk",
+      "message": {
+       "type": "result",
+       "subtype": "success",
+       "result": "   \n  "
+      }
+     },
+     "opts": {
+      "sessionTitle": "blank reply"
+     },
+     "got": null,
+     "envs": [
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000003",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "blank reply",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ],
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000003",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "blank reply",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ]
+     ],
+     "rows": {
+      "/g/previews/a": {
+       "len": 3,
+       "changed": [
+        [
+         2,
+         [
+          [
+           "text",
+           "30303030303030302D303030302D343030302D613030302D303030303030303030303033"
+          ],
+          [
+           "text",
+           "7331"
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "text",
+           "73657373696F6E5F69646C65"
+          ],
+          [
+           "text",
+           "436C617564652066696E69736865642061207475726E"
+          ],
+          [
+           "text",
+           "626C616E6B207265706C79"
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "integer",
+           "1700000002000"
+          ],
+          [
+           "null",
+           ""
+          ]
+         ]
+        ]
+       ]
+      }
+     },
+     "clockAfter": 1700000002000,
+     "idsAfter": 3
+    },
+    {
+     "op": "record",
+     "cwd": "/g/previews/a",
+     "sid": "s1",
+     "event": {
+      "type": "sdk",
+      "message": {
+       "type": "result",
+       "subtype": "success",
+       "result": 42
+      }
+     },
+     "opts": {
+      "sessionTitle": "odd reply"
+     },
+     "got": null,
+     "envs": [
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000004",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "odd reply",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ],
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000004",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "odd reply",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ]
+     ],
+     "rows": {
+      "/g/previews/a": {
+       "len": 4,
+       "changed": [
+        [
+         3,
+         [
+          [
+           "text",
+           "30303030303030302D303030302D343030302D613030302D303030303030303030303034"
+          ],
+          [
+           "text",
+           "7331"
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "text",
+           "73657373696F6E5F69646C65"
+          ],
+          [
+           "text",
+           "436C617564652066696E69736865642061207475726E"
+          ],
+          [
+           "text",
+           "6F6464207265706C79"
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "integer",
+           "1700000002000"
+          ],
+          [
+           "null",
+           ""
+          ]
+         ]
+        ]
+       ]
+      }
+     },
+     "clockAfter": 1700000002000,
+     "idsAfter": 4
+    },
+    {
+     "op": "record",
+     "cwd": "/g/previews/a",
+     "sid": "s1",
+     "event": {
+      "type": "sdk",
+      "message": {
+       "type": "result",
+       "subtype": "error_max_turns",
+       "result": "Stopped early"
+      }
+     },
+     "opts": {
+      "sessionTitle": "error turn"
+     },
+     "got": null,
+     "envs": [
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000005",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "error turn — Stopped early",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ],
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000005",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "error turn — Stopped early",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ]
+     ],
+     "rows": {
+      "/g/previews/a": {
+       "len": 5,
+       "changed": [
+        [
+         4,
+         [
+          [
+           "text",
+           "30303030303030302D303030302D343030302D613030302D303030303030303030303035"
+          ],
+          [
+           "text",
+           "7331"
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "text",
+           "73657373696F6E5F69646C65"
+          ],
+          [
+           "text",
+           "436C617564652066696E69736865642061207475726E"
+          ],
+          [
+           "text",
+           "6572726F72207475726E20E280942053746F70706564206561726C79"
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "integer",
+           "1700000002000"
+          ],
+          [
+           "null",
+           ""
+          ]
+         ]
+        ]
+       ]
+      }
+     },
+     "clockAfter": 1700000002000,
+     "idsAfter": 5
+    },
+    {
+     "op": "record",
+     "cwd": "/g/previews/b",
+     "sid": "s1",
+     "event": {
+      "type": "sdk",
+      "message": {
+       "type": "result",
+       "subtype": "success",
+       "result": "I fixed the flaky test.\n\n```ts\nexpect(x).toBe(1);\n```\nIt was a race between the two timers, and it no longer shows up in a hundred runs of the suite."
+      }
+     },
+     "opts": {
+      "sessionTitle": "previews off"
+     },
+     "got": null,
+     "envs": [
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000006",
+         "workspaceId": "wks_pb",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "previews off",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ],
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000006",
+         "workspaceId": "wks_pb",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "previews off",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ]
+     ],
+     "rows": {
+      "/g/previews/b": [
+       [
+        [
+         "text",
+         "30303030303030302D303030302D343030302D613030302D303030303030303030303036"
+        ],
+        [
+         "text",
+         "7331"
+        ],
+        [
+         "null",
+         ""
+        ],
+        [
+         "null",
+         ""
+        ],
+        [
+         "text",
+         "73657373696F6E5F69646C65"
+        ],
+        [
+         "text",
+         "436C617564652066696E69736865642061207475726E"
+        ],
+        [
+         "text",
+         "7072657669657773206F6666"
+        ],
+        [
+         "null",
+         ""
+        ],
+        [
+         "null",
+         ""
+        ],
+        [
+         "integer",
+         "1700000002000"
+        ],
+        [
+         "null",
+         ""
+        ]
+       ]
+      ]
+     },
+     "cached": {
+      "/g/previews/b": [
+       true,
+       true
+      ]
+     },
+     "clockAfter": 1700000002000,
+     "idsAfter": 6
+    },
+    {
+     "op": "record",
+     "cwd": "/g/previews/c",
+     "sid": "s1",
+     "event": {
+      "type": "sdk",
+      "message": {
+       "type": "result",
+       "subtype": "success",
+       "result": "été été été été été été été été été été été été été été été été été été été été été été été été été été été été été été été été été été été été été été été été "
+      }
+     },
+     "opts": {
+      "sessionTitle": "previews on"
+     },
+     "got": null,
+     "envs": [
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000007",
+         "workspaceId": "wks_pc",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "previews on — été été été été été été été été été été été été été été été été été été été été été été été été été…",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ],
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000007",
+         "workspaceId": "wks_pc",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "previews on — été été été été été été été été été été été été été été été été été été été été été été été été été…",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ]
+     ],
+     "rows": {
+      "/g/previews/c": [
+       [
+        [
+         "text",
+         "30303030303030302D303030302D343030302D613030302D303030303030303030303037"
+        ],
+        [
+         "text",
+         "7331"
+        ],
+        [
+         "null",
+         ""
+        ],
+        [
+         "null",
+         ""
+        ],
+        [
+         "text",
+         "73657373696F6E5F69646C65"
+        ],
+        [
+         "text",
+         "436C617564652066696E69736865642061207475726E"
+        ],
+        [
+         "text",
+         "7072657669657773206F6E20E2809420C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A920C3A974C3A9E280A6"
+        ],
+        [
+         "null",
+         ""
+        ],
+        [
+         "null",
+         ""
+        ],
+        [
+         "integer",
+         "1700000002000"
+        ],
+        [
+         "null",
+         ""
+        ]
+       ]
+      ]
+     },
+     "cached": {
+      "/g/previews/c": [
+       true,
+       true
+      ]
+     },
+     "clockAfter": 1700000002000,
+     "idsAfter": 7
+    },
+    {
+     "op": "flush",
+     "got": [],
+     "envs": [
+      [
+       {
+        "type": "state",
+        "workspaceId": "wks_pa",
+        "version": 1,
+        "totalUnread": 5,
+        "perSession": {
+         "s1": 5
+        }
+       },
+       {
+        "type": "state",
+        "workspaceId": "wks_pb",
+        "version": 1,
+        "totalUnread": 1,
+        "perSession": {
+         "s1": 1
+        }
+       },
+       {
+        "type": "state",
+        "workspaceId": "wks_pc",
+        "version": 1,
+        "totalUnread": 1,
+        "perSession": {
+         "s1": 1
+        }
+       }
+      ],
+      [
+       {
+        "type": "state",
+        "workspaceId": "wks_pa",
+        "version": 1,
+        "totalUnread": 5,
+        "perSession": {
+         "s1": 5
+        }
+       },
+       {
+        "type": "state",
+        "workspaceId": "wks_pb",
+        "version": 1,
+        "totalUnread": 1,
+        "perSession": {
+         "s1": 1
+        }
+       },
+       {
+        "type": "state",
+        "workspaceId": "wks_pc",
+        "version": 1,
+        "totalUnread": 1,
+        "perSession": {
+         "s1": 1
+        }
+       }
+      ]
+     ],
+     "clockAfter": 1700000002000,
+     "idsAfter": 7
+    },
+    {
+     "op": "ws",
+     "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_pa\",\"name\":\"ws wks_pa\",\"rootPath\":\"/g/previews/a\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"showPreviews\":false}}}]}",
+     "mtime": 1000020,
+     "got": null,
+     "envs": [
+      [],
+      []
+     ],
+     "clockAfter": 1700000002000,
+     "idsAfter": 7
+    },
+    {
+     "op": "record",
+     "cwd": "/g/previews/a",
+     "sid": "s1",
+     "event": {
+      "type": "sdk",
+      "message": {
+       "type": "result",
+       "subtype": "success",
+       "result": "After the switch"
+      }
+     },
+     "opts": {
+      "sessionTitle": "now off"
+     },
+     "got": null,
+     "envs": [
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000008",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "now off",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ],
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000008",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "now off",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ]
+     ],
+     "rows": {
+      "/g/previews/a": {
+       "len": 6,
+       "changed": [
+        [
+         5,
+         [
+          [
+           "text",
+           "30303030303030302D303030302D343030302D613030302D303030303030303030303038"
+          ],
+          [
+           "text",
+           "7331"
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "text",
+           "73657373696F6E5F69646C65"
+          ],
+          [
+           "text",
+           "436C617564652066696E69736865642061207475726E"
+          ],
+          [
+           "text",
+           "6E6F77206F6666"
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "integer",
+           "1700000002000"
+          ],
+          [
+           "null",
+           ""
+          ]
+         ]
+        ]
+       ]
+      }
+     },
+     "clockAfter": 1700000002000,
+     "idsAfter": 8
+    },
+    {
+     "op": "ws",
+     "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_pa\",\"name\":\"ws wks_pa\",\"rootPath\":\"/g/previews/a\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"showPreviews\":0}}}]}",
+     "mtime": 1000030,
+     "got": null,
+     "envs": [
+      [],
+      []
+     ],
+     "clockAfter": 1700000002000,
+     "idsAfter": 8
+    },
+    {
+     "op": "record",
+     "cwd": "/g/previews/a",
+     "sid": "s1",
+     "event": {
+      "type": "sdk",
+      "message": {
+       "type": "result",
+       "subtype": "success",
+       "result": "Only false turns it off"
+      }
+     },
+     "opts": {
+      "sessionTitle": "zero"
+     },
+     "got": null,
+     "envs": [
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000009",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "zero — Only false turns it off",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ],
+      [
+       {
+        "type": "notification",
+        "notification": {
+         "id": "00000000-0000-4000-a000-000000000009",
+         "workspaceId": "wks_pa",
+         "sessionId": "s1",
+         "runId": null,
+         "jobId": null,
+         "kind": "session_idle",
+         "title": "Claude finished a turn",
+         "body": "zero — Only false turns it off",
+         "payload": null,
+         "createdAt": 1700000002000,
+         "readAt": null
+        }
+       }
+      ]
+     ],
+     "rows": {
+      "/g/previews/a": {
+       "len": 7,
+       "changed": [
+        [
+         6,
+         [
+          [
+           "text",
+           "30303030303030302D303030302D343030302D613030302D303030303030303030303039"
+          ],
+          [
+           "text",
+           "7331"
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "text",
+           "73657373696F6E5F69646C65"
+          ],
+          [
+           "text",
+           "436C617564652066696E69736865642061207475726E"
+          ],
+          [
+           "text",
+           "7A65726F20E28094204F6E6C792066616C7365207475726E73206974206F6666"
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "null",
+           ""
+          ],
+          [
+           "integer",
+           "1700000002000"
+          ],
+          [
+           "null",
+           ""
+          ]
+         ]
+        ]
+       ]
+      }
+     },
+     "clockAfter": 1700000002000,
+     "idsAfter": 9
+    },
+    {
+     "op": "flush",
+     "got": [],
+     "envs": [
+      [
+       {
+        "type": "state",
+        "workspaceId": "wks_pa",
+        "version": 2,
+        "totalUnread": 7,
+        "perSession": {
+         "s1": 7
+        }
+       }
+      ],
+      [
+       {
+        "type": "state",
+        "workspaceId": "wks_pa",
+        "version": 2,
+        "totalUnread": 7,
+        "perSession": {
+         "s1": 7
+        }
+       }
+      ]
+     ],
+     "clockAfter": 1700000002000,
+     "idsAfter": 9
+    },
+    {
+     "op": "list",
+     "ws": "wks_pa",
+     "got": [
+      {
+       "id": "00000000-0000-4000-a000-000000000001",
+       "workspaceId": "wks_pa",
+       "sessionId": "s1",
+       "runId": null,
+       "jobId": null,
+       "kind": "session_idle",
+       "title": "Claude finished a turn",
+       "body": "Flaky test — I fixed the flaky test. expect(x).toBe(1); It was a race between the two timers, and it no longer s…",
+       "payload": null,
+       "createdAt": 1700000002000,
+       "readAt": null
+      },
+      {
+       "id": "00000000-0000-4000-a000-000000000002",
+       "workspaceId": "wks_pa",
+       "sessionId": "s1",
+       "runId": null,
+       "jobId": null,
+       "kind": "session_idle",
+       "title": "Claude finished a turn",
+       "body": "/g/previews/a — Done.",
+       "payload": null,
+       "createdAt": 1700000002000,
+       "readAt": null
+      },
+      {
+       "id": "00000000-0000-4000-a000-000000000003",
+       "workspaceId": "wks_pa",
+       "sessionId": "s1",
+       "runId": null,
+       "jobId": null,
+       "kind": "session_idle",
+       "title": "Claude finished a turn",
+       "body": "blank reply",
+       "payload": null,
+       "createdAt": 1700000002000,
+       "readAt": null
+      },
+      {
+       "id": "00000000-0000-4000-a000-000000000004",
+       "workspaceId": "wks_pa",
+       "sessionId": "s1",
+       "runId": null,
+       "jobId": null,
+       "kind": "session_idle",
+       "title": "Claude finished a turn",
+       "body": "odd reply",
+       "payload": null,
+       "createdAt": 1700000002000,
+       "readAt": null
+      },
+      {
+       "id": "00000000-0000-4000-a000-000000000005",
+       "workspaceId": "wks_pa",
+       "sessionId": "s1",
+       "runId": null,
+       "jobId": null,
+       "kind": "session_idle",
+       "title": "Claude finished a turn",
+       "body": "error turn — Stopped early",
+       "payload": null,
+       "createdAt": 1700000002000,
+       "readAt": null
+      },
+      {
+       "id": "00000000-0000-4000-a000-000000000008",
+       "workspaceId": "wks_pa",
+       "sessionId": "s1",
+       "runId": null,
+       "jobId": null,
+       "kind": "session_idle",
+       "title": "Claude finished a turn",
+       "body": "now off",
+       "payload": null,
+       "createdAt": 1700000002000,
+       "readAt": null
+      },
+      {
+       "id": "00000000-0000-4000-a000-000000000009",
+       "workspaceId": "wks_pa",
+       "sessionId": "s1",
+       "runId": null,
+       "jobId": null,
+       "kind": "session_idle",
+       "title": "Claude finished a turn",
+       "body": "zero — Only false turns it off",
+       "payload": null,
+       "createdAt": 1700000002000,
+       "readAt": null
+      }
+     ],
+     "envs": [
+      [],
+      []
+     ],
+     "clockAfter": 1700000002000,
+     "idsAfter": 9
+    }
+   ]
+  },
+  {
    "name": "kinds",
    "watch": [
     "/g/kinds/a",
@@ -12,7 +1314,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_ka\",\"name\":\"ws wks_ka\",\"rootPath\":\"/g/kinds/a\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{}},{\"id\":\"wks_kb\",\"name\":\"ws wks_kb\",\"rootPath\":\"/g/kinds/b\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":[\"permission_request\",\"ask_user_question\",\"plan_approval_request\",\"session_idle\",\"scheduled_run_finished\",\"session_error\"]}}}]}",
-     "mtime": 1000010,
+     "mtime": 1000040,
      "got": null,
      "envs": [
       [],
@@ -32,7 +1334,7 @@
        false
       ]
      },
-     "clockAfter": 1700000000000,
+     "clockAfter": 1700000002000,
      "idsAfter": 0
     },
     {
@@ -3016,7 +4318,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_sa\",\"name\":\"ws wks_sa\",\"rootPath\":\"/g/sched/a\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1},{\"id\":\"wks_sb\",\"name\":\"ws wks_sb\",\"rootPath\":\"/g/sched/b\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":[\"permission_request\",\"ask_user_question\",\"plan_approval_request\",\"session_idle\",\"scheduled_run_finished\",\"session_error\"]}}}]}",
-     "mtime": 1000020,
+     "mtime": 1000050,
      "got": null,
      "envs": [
       [],
@@ -4320,7 +5622,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_cc\",\"name\":\"ws wks_cc\",\"rootPath\":\"/g/co/c\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1},{\"id\":\"wks_cd\",\"name\":\"ws wks_cd\",\"rootPath\":\"/g/co/d\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000030,
+     "mtime": 1000060,
      "got": null,
      "envs": [
       [],
@@ -6719,7 +8021,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_bg\",\"name\":\"ws wks_bg\",\"rootPath\":\"/g/bg/a\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":[\"permission_request\",\"ask_user_question\",\"plan_approval_request\",\"session_idle\",\"scheduled_run_finished\",\"session_error\"]}}}]}",
-     "mtime": 1000040,
+     "mtime": 1000070,
      "got": null,
      "envs": [
       [],
@@ -7793,7 +9095,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_f_off\",\"name\":\"ws wks_f_off\",\"rootPath\":\"/g/filters/off\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabled\":false,\"enabledKinds\":[\"permission_request\",\"ask_user_question\",\"plan_approval_request\",\"session_idle\",\"scheduled_run_finished\",\"session_error\"]}}},{\"id\":\"wks_f_offString\",\"name\":\"ws wks_f_offString\",\"rootPath\":\"/g/filters/offString\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabled\":\"false\"}}},{\"id\":\"wks_f_empty\",\"name\":\"ws wks_f_empty\",\"rootPath\":\"/g/filters/empty\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":[]}}},{\"id\":\"wks_f_string\",\"name\":\"ws wks_f_string\",\"rootPath\":\"/g/filters/string\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":\"session_error,permission_request\"}}},{\"id\":\"wks_f_number\",\"name\":\"ws wks_f_number\",\"rootPath\":\"/g/filters/number\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":5}}},{\"id\":\"wks_f_object\",\"name\":\"ws wks_f_object\",\"rootPath\":\"/g/filters/object\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":{\"0\":\"permission_request\"}}}},{\"id\":\"wks_f_nullKinds\",\"name\":\"ws wks_f_nullKinds\",\"rootPath\":\"/g/filters/nullKinds\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":null}}},{\"id\":\"wks_f_notifString\",\"name\":\"ws wks_f_notifString\",\"rootPath\":\"/g/filters/notifString\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":\"x\"}},{\"id\":\"wks_f_notifNull\",\"name\":\"ws wks_f_notifNull\",\"rootPath\":\"/g/filters/notifNull\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":null}},{\"id\":\"wks_f_defaultsNumber\",\"name\":\"ws wks_f_defaultsNumber\",\"rootPath\":\"/g/filters/defaultsNumber\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":7},{\"id\":\"wks_f_defaultsNull\",\"name\":\"ws wks_f_defaultsNull\",\"rootPath\":\"/g/filters/defaultsNull\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":null},{\"id\":\"wks_f_defaultsArray\",\"name\":\"ws wks_f_defaultsArray\",\"rootPath\":\"/g/filters/defaultsArray\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":[]}]}",
-     "mtime": 1000050,
+     "mtime": 1000080,
      "got": null,
      "envs": [
       []
@@ -9617,7 +10919,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_m\",\"name\":\"ws wks_m\",\"rootPath\":\"/g/mute/a\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1},{\"id\":\"wks_mn\",\"name\":\"ws wks_mn\",\"rootPath\":\"/g/mute/noprefs\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000060,
+     "mtime": 1000090,
      "got": null,
      "envs": [
       [],
@@ -10913,7 +12215,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_r\",\"name\":\"ws wks_r\",\"rootPath\":\"/g/reads/r\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":[\"permission_request\",\"ask_user_question\",\"plan_approval_request\",\"session_idle\",\"scheduled_run_finished\",\"session_error\"]}}},{\"id\":\"wks_r2\",\"name\":\"ws wks_r2\",\"rootPath\":\"/g/reads/r2\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":[\"permission_request\",\"ask_user_question\",\"plan_approval_request\",\"session_idle\",\"scheduled_run_finished\",\"session_error\"]}}},{\"id\":\"wks_re\",\"name\":\"ws wks_re\",\"rootPath\":\"/g/reads/empty\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000070,
+     "mtime": 1000100,
      "got": null,
      "envs": [
       [],
@@ -15625,7 +16927,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_ff\",\"name\":\"ws wks_ff\",\"rootPath\":\"/g/foreign/f\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":[\"permission_request\",\"ask_user_question\",\"plan_approval_request\",\"session_idle\",\"scheduled_run_finished\",\"session_error\"]}}},{\"id\":\"wks_fl\",\"name\":\"ws wks_fl\",\"rootPath\":\"/g/foreign/loose\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":[\"permission_request\",\"ask_user_question\",\"plan_approval_request\",\"session_idle\",\"scheduled_run_finished\",\"session_error\"]}}},{\"id\":\"wks_fg\",\"name\":\"ws wks_fg\",\"rootPath\":\"/g/foreign/g\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":[\"permission_request\",\"ask_user_question\",\"plan_approval_request\",\"session_idle\",\"scheduled_run_finished\",\"session_error\"]}}}]}",
-     "mtime": 1000080,
+     "mtime": 1000110,
      "got": null,
      "envs": [
       [],
@@ -19945,7 +21247,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_k\",\"name\":\"ws wks_k\",\"rootPath\":\"/g/cold/k\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1},{\"id\":\"wks_k2\",\"name\":\"ws wks_k2\",\"rootPath\":\"/g/cold/k2\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1},{\"id\":\"wks_brk\",\"name\":\"ws wks_brk\",\"rootPath\":\"/g/cold/broken\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":[\"permission_request\",\"ask_user_question\",\"plan_approval_request\",\"session_idle\",\"scheduled_run_finished\",\"session_error\"]}}},{\"id\":\"wks_old\",\"name\":\"ws wks_old\",\"rootPath\":\"/g/cold/newer\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":[\"permission_request\",\"ask_user_question\",\"plan_approval_request\",\"session_idle\",\"scheduled_run_finished\",\"session_error\"]}}},{\"id\":\"wks_off\",\"name\":\"ws wks_off\",\"rootPath\":\"/g/cold/off\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabled\":false}}},{\"id\":\"wks_noroot\",\"name\":\"no root\"},{\"id\":\"wks_numroot\",\"rootPath\":42}]}",
-     "mtime": 1000090,
+     "mtime": 1000120,
      "got": null,
      "envs": [
       [],
@@ -20941,7 +22243,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_x\",\"name\":\"ws wks_x\",\"rootPath\":\"/g/map/x\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000100,
+     "mtime": 1000130,
      "got": null,
      "envs": [
       [],
@@ -21101,7 +22403,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_x\",\"name\":\"ws wks_x\",\"rootPath\":\"/g/map/y\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000100,
+     "mtime": 1000130,
      "got": null,
      "envs": [
       [],
@@ -21294,7 +22596,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_x\",\"name\":\"ws wks_x\",\"rootPath\":\"/g/map/y\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000110,
+     "mtime": 1000140,
      "got": null,
      "envs": [
       [],
@@ -21476,7 +22778,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_first\",\"name\":\"ws wks_first\",\"rootPath\":\"/g/map/x\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1},{\"id\":\"wks_second\",\"name\":\"ws wks_second\",\"rootPath\":\"/g/map/x\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1},{\"id\":\"wks_y\",\"name\":\"ws wks_y\",\"rootPath\":\"/g/map/y\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000120,
+     "mtime": 1000150,
      "got": null,
      "envs": [
       [],
@@ -21636,7 +22938,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"\",\"name\":\"ws \",\"rootPath\":\"/g/map/x\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1},{\"id\":\"wks_y\",\"name\":\"ws wks_y\",\"rootPath\":\"/g/map/y\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000130,
+     "mtime": 1000160,
      "got": null,
      "envs": [
       [],
@@ -21818,7 +23120,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_x\",\"name\":\"ws wks_x\",\"rootPath\":\"/g/map/x\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1},\"a string\",5,[{\"id\":\"wks_y\",\"name\":\"ws wks_y\",\"rootPath\":\"/g/map/y\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}],{\"id\":\"wks_u\",\"name\":\"ws wks_u\",\"rootPath\":\"/g/map/ünicöde 😀\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000140,
+     "mtime": 1000170,
      "got": null,
      "envs": [
       [],
@@ -22154,7 +23456,7 @@
     {
      "op": "ws",
      "text": "{not json",
-     "mtime": 1000150,
+     "mtime": 1000180,
      "got": null,
      "envs": [
       [],
@@ -22188,7 +23490,7 @@
     {
      "op": "ws",
      "text": "﻿{\"version\":1,\"workspaces\":[{\"id\":\"wks_x\",\"name\":\"ws wks_x\",\"rootPath\":\"/g/map/x\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000160,
+     "mtime": 1000190,
      "got": null,
      "envs": [
       [],
@@ -22222,7 +23524,7 @@
     {
      "op": "ws",
      "text": "{\"version\":2,\"workspaces\":[{\"id\":\"wks_x\",\"name\":\"ws wks_x\",\"rootPath\":\"/g/map/x\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000170,
+     "mtime": 1000200,
      "got": null,
      "envs": [
       [],
@@ -22256,7 +23558,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":{\"0\":{\"id\":\"wks_x\",\"name\":\"ws wks_x\",\"rootPath\":\"/g/map/x\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}}}",
-     "mtime": 1000180,
+     "mtime": 1000210,
      "got": null,
      "envs": [
       [],
@@ -22290,7 +23592,7 @@
     {
      "op": "ws",
      "text": "null",
-     "mtime": 1000190,
+     "mtime": 1000220,
      "got": null,
      "envs": [
       [],
@@ -22324,7 +23626,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1e0,\"workspaces\":[{\"id\":\"wks_x\",\"rootPath\":\"/g/map/x\"}],\"extra\":true}",
-     "mtime": 1000200,
+     "mtime": 1000230,
      "got": null,
      "envs": [
       [],
@@ -22484,7 +23786,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_x\",\"name\":\"ws wks_x\",\"rootPath\":\"/g/map/x\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1},null,{\"id\":\"wks_y\",\"name\":\"ws wks_y\",\"rootPath\":\"/g/map/y\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000210,
+     "mtime": 1000240,
      "got": null,
      "envs": [
       [],
@@ -22920,7 +24222,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_x\",\"name\":\"ws wks_x\",\"rootPath\":\"/g/map/x\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1},{\"id\":\"wks_y\",\"name\":\"ws wks_y\",\"rootPath\":\"/g/map/y\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000220,
+     "mtime": 1000250,
      "got": null,
      "envs": [
       [],
@@ -23045,7 +24347,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_o\",\"name\":\"ws wks_o\",\"rootPath\":\"/g/odd/o\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":[\"permission_request\",\"ask_user_question\",\"plan_approval_request\",\"session_idle\",\"scheduled_run_finished\",\"session_error\"]}}}]}",
-     "mtime": 1000230,
+     "mtime": 1000260,
      "got": null,
      "envs": [
       []
@@ -29526,7 +30828,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_p\",\"name\":\"ws wks_p\",\"rootPath\":\"/g/paging/p\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000240,
+     "mtime": 1000270,
      "got": null,
      "envs": [
       []
@@ -33520,7 +34822,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_na\",\"name\":\"ws wks_na\",\"rootPath\":\"/g/nullsort/a\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1},{\"id\":\"wks_nb\",\"name\":\"ws wks_nb\",\"rootPath\":\"/g/nullsort/b\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1}]}",
-     "mtime": 1000250,
+     "mtime": 1000280,
      "got": null,
      "envs": [
       []
@@ -33978,7 +35280,7 @@
     {
      "op": "ws",
      "text": "{\"version\":1,\"workspaces\":[{\"id\":\"wks_ro\",\"name\":\"ws wks_ro\",\"rootPath\":\"/g/readonly/r\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#5588dd\"},\"createdAt\":1,\"updatedAt\":1,\"defaults\":{\"notifications\":{\"enabledKinds\":[\"permission_request\",\"ask_user_question\",\"plan_approval_request\",\"session_idle\",\"scheduled_run_finished\",\"session_error\"]}}}]}",
-     "mtime": 1000260,
+     "mtime": 1000290,
      "got": null,
      "envs": [
       []
@@ -39059,6 +40361,1248 @@
     ]
    ],
    "got": null
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "All green."
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c — All green."
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "All green."
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {},
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c — All green."
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "All green."
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": true
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c — All green."
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "All green."
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": false
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "All green."
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title — All green."
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "All green."
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {},
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title — All green."
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "All green."
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": true
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title — All green."
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "All green."
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": false
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "```\ncode only\n```"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c — code only"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "```\ncode only\n```"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {},
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c — code only"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "```\ncode only\n```"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": true
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c — code only"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "```\ncode only\n```"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": false
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "```\ncode only\n```"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title — code only"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "```\ncode only\n```"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {},
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title — code only"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "```\ncode only\n```"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": true
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title — code only"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "```\ncode only\n```"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": false
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": null
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": null
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {},
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": null
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": true
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": null
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": false
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": null
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": null
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {},
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": null
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": true
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": null
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": false
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c — xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {},
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c — xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": true
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c — xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1"
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": false
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "/c"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title — xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {},
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title — xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": true
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title — xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   }
+  },
+  {
+   "fn": "map",
+   "event": {
+    "type": "sdk",
+    "message": {
+     "type": "result",
+     "subtype": "success",
+     "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "ctx": {
+    "cwd": "/c",
+    "sessionId": "s1",
+    "sessionTitle": "Title",
+    "hasActiveBackgroundWork": false
+   },
+   "inputs": [
+    [
+     "s1",
+     1
+    ],
+    [
+     "s2",
+     0
+    ]
+   ],
+   "opts": {
+    "showPreviews": false
+   },
+   "got": {
+    "kind": "session_idle",
+    "title": "Claude finished a turn",
+    "body": "Title"
+   }
+  },
+  {
+   "fn": "replyPreview",
+   "got": null
+  },
+  {
+   "fn": "replyPreview",
+   "text": null,
+   "got": null
+  },
+  {
+   "fn": "replyPreview",
+   "text": 5,
+   "got": null
+  },
+  {
+   "fn": "replyPreview",
+   "text": [
+    "a"
+   ],
+   "got": null
+  },
+  {
+   "fn": "replyPreview",
+   "text": "",
+   "got": null
+  },
+  {
+   "fn": "replyPreview",
+   "text": "   \n\t ",
+   "got": null
+  },
+  {
+   "fn": "replyPreview",
+   "text": "Done.",
+   "got": "Done."
+  },
+  {
+   "fn": "replyPreview",
+   "text": "  Fixed   the\n\nbug.  ",
+   "got": "Fixed the bug."
+  },
+  {
+   "fn": "replyPreview",
+   "text": "```ts\nconst x = 1;\n```\nAll set.",
+   "got": "const x = 1; All set."
+  },
+  {
+   "fn": "replyPreview",
+   "text": "Before ```inline fence\nafter",
+   "got": "Before after"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "``````\nsix ticks",
+   "got": "six ticks"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "````",
+   "got": null
+  },
+  {
+   "fn": "replyPreview",
+   "text": "a ``` b ``` c",
+   "got": "a"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "Windows\r\nlines```\r\nnext",
+   "got": "Windows lines next"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "got": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "got": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "got": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+   "got": "word word word word word word word word word word word word word word word word word word word word…"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yz",
+   "got": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx   tail",
+   "got": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx t…"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "got": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀…"
+  },
+  {
+   "fn": "replyPreview",
+   "text": " nbsp line　ideographic﻿bomnel᠎mvs",
+   "got": "nbsp line ideographic bomnel᠎mvs"
+  },
+  {
+   "fn": "replyPreview",
+   "text": " 　",
+   "got": null
+  },
+  {
+   "fn": "replyPreview",
+   "text": "hello world",
+   "max": 1,
+   "got": "…"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "hello world",
+   "max": 2,
+   "got": "h…"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "hello world",
+   "max": 5,
+   "got": "hell…"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "hello world",
+   "max": 11,
+   "got": "hello world"
+  },
+  {
+   "fn": "replyPreview",
+   "text": "hello world",
+   "max": 12,
+   "got": "hello world"
+  },
+  {
+   "fn": "idleBody",
+   "label": "My tab",
+   "reply": "The answer is 42.",
+   "showPreviews": true,
+   "got": "My tab — The answer is 42."
+  },
+  {
+   "fn": "idleBody",
+   "label": "My tab",
+   "reply": "The answer is 42.",
+   "showPreviews": false,
+   "got": "My tab"
+  },
+  {
+   "fn": "idleBody",
+   "label": "My tab",
+   "reply": "   ",
+   "showPreviews": true,
+   "got": "My tab"
+  },
+  {
+   "fn": "idleBody",
+   "label": "My tab",
+   "showPreviews": true,
+   "got": "My tab"
+  },
+  {
+   "fn": "idleBody",
+   "label": "/work/repo",
+   "reply": "```\n```",
+   "showPreviews": true,
+   "got": "/work/repo"
+  },
+  {
+   "fn": "idleBody",
+   "label": "",
+   "reply": "Reply",
+   "showPreviews": true,
+   "got": " — Reply"
+  },
+  {
+   "fn": "idleBody",
+   "label": "Long",
+   "reply": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "showPreviews": true,
+   "got": "Long — bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb…"
   }
  ]
 }

@@ -55,6 +55,7 @@ import {
   announceSafe,
   assertMainCarriesNoRuntimeState,
   autoMergeOrEscalate,
+  baseBranchTemplateVars,
   branchContextNote,
   branchShipBlocker,
   buildGateFailureBanner,
@@ -66,6 +67,7 @@ import {
   openPr,
   parseEffort,
   parseSkipGates,
+  prBaseMismatchWarning,
   preflight,
   pushBranch,
   readPrMeta,
@@ -85,6 +87,7 @@ import {
   type GateStep,
   type PrMeta,
 } from "../sdk-update/orchestrate";
+import { baseBranch, baseRef, pipelineBranchName } from "../lib/base-branch.mjs";
 
 // ── Config ────────────────────────────────────────────────────────────
 
@@ -162,20 +165,24 @@ function shStream(cmd: string, args: string[], opts: SpawnOptions = {}): number 
 
 // ── Branch management ─────────────────────────────────────────────────
 
+/** `cc-parity/<version>`; on a base other than main it gains `-on-<base>` (pipelineBranchName). */
 function branchName(version: string): string {
-  return `cc-parity/${version}`;
+  return pipelineBranchName(`cc-parity/${version}`);
 }
 
 /**
  * Mirrors `scripts/sdk-update/orchestrate.ts:checkoutFreshBranch`. See
  * the doc comment there for the three cases (no prior work / clean
- * resume / merge-conflict fall back to fresh start). Kept as a separate
- * copy rather than imported to avoid a circular import — the SDK
- * orchestrator already dynamically imports from this file.
+ * resume / merge-conflict fall back to fresh start), all against the base
+ * branch's origin ref (origin/main unless PIPELINE_BASE_BRANCH says
+ * otherwise). Kept as a separate copy rather than imported to avoid a
+ * circular import — the SDK orchestrator already dynamically imports from
+ * this file. `opts.cwd` (default: the repo root) exists for tests.
+ * Exported for tests.
  */
-function checkoutFreshBranch(
+export function checkoutFreshBranch(
   version: string,
-  opts: { branchOverride?: string } = {},
+  opts: { branchOverride?: string; cwd?: string } = {},
 ): { branch: string; resumed: boolean } {
   // `branchOverride` is set when we're CONTINUING an already-open update PR
   // (see findOpenSdkUpdatePr, shared with the SDK pipeline): the working
@@ -187,38 +194,42 @@ function checkoutFreshBranch(
   // working cc version comes from `version` (the check.ts newVersion arg),
   // never from the branch name, so adopting a foreign-prefix branch is safe.
   const branch = opts.branchOverride ?? branchName(version);
-  log(`syncing origin/main`);
-  sh("git", ["fetch", "origin", "main", "--prune"]);
+  const cwd = opts.cwd ?? ROOT;
+  const git = (args: string[]): string => sh("git", args, { cwd });
+  const base = baseBranch();
+  const ref = baseRef();
+  log(`syncing ${ref}`);
+  git(["fetch", "origin", base, "--prune"]);
 
   let remoteExists = false;
   try {
-    sh("git", ["fetch", "origin", branch]);
-    const rb = sh("git", ["branch", "-r", "--list", `origin/${branch}`]).trim();
+    git(["fetch", "origin", branch]);
+    const rb = git(["branch", "-r", "--list", `origin/${branch}`]).trim();
     remoteExists = rb !== "";
   } catch {
     remoteExists = false;
   }
   let localExists =
-    sh("git", ["branch", "--list", branch]).trim() !== "";
+    git(["branch", "--list", branch]).trim() !== "";
 
-  assertMainCarriesNoRuntimeState();
+  assertMainCarriesNoRuntimeState(cwd);
 
-  sh("git", ["checkout", "--detach", "origin/main"]);
+  git(["checkout", "--detach", ref]);
 
   // Never resume a branch that carries pipeline runtime state (issue #383);
   // see the sdk-update copy of this function.
   if (localExists || remoteExists) {
-    const poisoned = runtimeStateOnBranch(remoteExists ? `origin/${branch}` : branch);
+    const poisoned = runtimeStateOnBranch(remoteExists ? `origin/${branch}` : branch, ref, cwd);
     if (poisoned.length > 0) {
-      retirePoisonedBranch(branch, poisoned);
+      retirePoisonedBranch(branch, poisoned, cwd);
       localExists = false;
       remoteExists = false;
     }
   }
 
   if (!localExists && !remoteExists) {
-    log(`creating ${branch} off origin/main (no prior work to resume)`);
-    sh("git", ["checkout", "-b", branch, "origin/main"]);
+    log(`creating ${branch} off ${ref} (no prior work to resume)`);
+    git(["checkout", "-b", branch, ref]);
     return { branch, resumed: false };
   }
 
@@ -229,39 +240,39 @@ function checkoutFreshBranch(
   // checkout start-point stable across the delete.
   const source = remoteExists
     ? `origin/${branch}`
-    : sh("git", ["rev-parse", branch]).trim();
+    : git(["rev-parse", branch]).trim();
   log(
     `prior work found on ${branch} (local=${localExists}, remote=${remoteExists}); ` +
-      `resuming from ${source} and merging origin/main in`,
+      `resuming from ${source} and merging ${ref} in`,
   );
   if (localExists) {
-    sh("git", ["branch", "-D", branch]);
+    git(["branch", "-D", branch]);
   }
-  sh("git", ["checkout", "-b", branch, source]);
+  git(["checkout", "-b", branch, source]);
 
   const mergeRes = spawnSync(
     "git",
-    ["merge", "origin/main", "--no-edit", "--no-ff", "-m", `Merge origin/main into ${branch} (resume)`],
-    { cwd: ROOT, encoding: "utf8" },
+    ["merge", ref, "--no-edit", "--no-ff", "-m", `Merge ${ref} into ${branch} (resume)`],
+    { cwd, encoding: "utf8" },
   );
   if (mergeRes.status === 0) {
-    log(`resumed ${branch}: origin/main merged in cleanly`);
+    log(`resumed ${branch}: ${ref} merged in cleanly`);
     return { branch, resumed: true };
   }
 
   const stderr = (mergeRes.stderr ?? "").trim();
   log(
-    `merge of origin/main into ${branch} hit conflicts (status=${mergeRes.status}):\n${stderr || "(no stderr)"}\n` +
+    `merge of ${ref} into ${branch} hit conflicts (status=${mergeRes.status}):\n${stderr || "(no stderr)"}\n` +
       `→ falling back to fresh-start behavior; abandoning prior work on ${branch}`,
   );
   try {
-    sh("git", ["merge", "--abort"]);
+    git(["merge", "--abort"]);
   } catch {
     // best-effort
   }
-  sh("git", ["checkout", "--detach", "origin/main"]);
-  sh("git", ["branch", "-D", branch]);
-  sh("git", ["checkout", "-b", branch, "origin/main"]);
+  git(["checkout", "--detach", ref]);
+  git(["branch", "-D", branch]);
+  git(["checkout", "-b", branch, ref]);
   return { branch, resumed: false };
 }
 
@@ -385,7 +396,7 @@ export function buildCombinedPreamble(
     `> \`${combinedWith.sdkPrev}\` to \`${combinedWith.sdkNew}\` has just been`,
     "> completed on this same branch. Read the SDK run-notes at",
     `> \`.claudius/sdk-updater/run-notes/${combinedWith.sdkNew}.md\` AND the recent`,
-    "> commits on this branch (`git log origin/main..HEAD`) to see what the SDK pipeline",
+    `> commits on this branch (\`git log ${baseRef()}..HEAD\`) to see what the SDK pipeline`,
     "> already migrated. Bucket-A items in the CC changelog that were ALREADY",
     "> handled by the SDK migration must be marked",
     "> `[skip — already shipped via SDK migration on this branch]` in the",
@@ -409,6 +420,7 @@ export function renderPrompt(
     COMBINED_PREAMBLE: buildCombinedPreamble(combinedWith),
     BRANCH: branch,
     BRANCH_NOTE: branchContextNote(branch, branchName(newVersion)),
+    ...baseBranchTemplateVars(),
   });
 }
 
@@ -1094,7 +1106,7 @@ async function reportProcessIssueSafe(args: {
  *
  * Best-effort and defensive: any dirty tree is snapshotted into a WIP
  * commit first (so nothing is lost), then we draft only if the branch has
- * commits ahead of origin/main. Never throws — a failure here just falls
+ * commits ahead of the base ref (origin/main by default). Never throws — a failure here just falls
  * back to the plain crash-issue path. Returns the draft PR url or null.
  */
 async function draftStrandedWorkSafe(args: {
@@ -1141,9 +1153,10 @@ async function draftStrandedWorkSafe(args: {
       ]);
       log(`${label}: snapshotted ${paths.length} dirty file(s) into a WIP commit (screenshot churn left out)`);
     }
-    const ahead = sh("git", ["log", "origin/main..HEAD", "--oneline"]).trim();
+    const ref = baseRef();
+    const ahead = sh("git", ["log", `${ref}..HEAD`, "--oneline"]).trim();
     if (!ahead) {
-      log(`${label}: no commits ahead of origin/main — nothing to draft`);
+      log(`${label}: no commits ahead of ${ref} — nothing to draft`);
       return null;
     }
     log(
@@ -1228,7 +1241,7 @@ function fixPromptArchivePath(prNumber: string): string {
   );
 }
 
-function renderFixPrompt(args: {
+export function renderFixPrompt(args: {
   prNumber: string;
   meta: PrMeta;
   instruction: string;
@@ -1247,6 +1260,7 @@ function renderFixPrompt(args: {
     INSTRUCTION_BLOCK: instructionBlock,
     CI_CHECKS: args.checks,
     REVIEW_COMMENTS: args.reviews,
+    ...baseBranchTemplateVars(),
   });
 }
 
@@ -1307,6 +1321,8 @@ async function fixPr(
   }
   const branch = meta.headRefName;
   log(`fix-pr #${prNumber} "${meta.title}" on branch ${branch} (draft=${meta.isDraft})`);
+  const baseWarning = prBaseMismatchWarning(meta);
+  if (baseWarning) log(baseWarning);
 
   await announceSafe(
     buildCcFixStartAnnouncement({
@@ -1696,7 +1712,7 @@ async function main(): Promise<void> {
   let branchForCatch: string | null = null;
   // Set true only when the run reaches its normal end (or the
   // already-shipped skip) without throwing. Gates the "switch the working
-  // tree back to main" step in `finally` so it fires on a successful
+  // tree back to the base branch" step in `finally` so it fires on a successful
   // finish but NOT on a crash, a local-gate failure, or a dry-run (which
   // all leave HEAD on the branch for inspection).
   let completedOk = false;
@@ -1766,7 +1782,7 @@ async function main(): Promise<void> {
       if (existsSync(tx)) {
         log(`  transcript: ${relative(ROOT, tx)} (${readFileSync(tx, "utf8").length} bytes, JSONL)`);
       }
-      log(`Clean up:         git checkout main && git branch -D ${branch}`);
+      log(`Clean up:         git checkout ${baseBranch()} && git branch -D ${branch}`);
       log("──────────────────────────────────────────────────────────");
       return;
     }
@@ -1838,7 +1854,7 @@ async function main(): Promise<void> {
         `⏭️ cc-parity ${prevVersion} → ${newVersion}: ${shipBlocker}. No PR opened.`,
         { pin: false },
       );
-      // Already-shipped is a successful finish → let `finally` return to main.
+      // Already-shipped is a successful finish → let `finally` return to the base branch.
       completedOk = true;
       return;
     }
@@ -1955,7 +1971,7 @@ async function main(): Promise<void> {
 
     // Reached the normal end of the run without throwing (PR opened,
     // whether CI went green or was left as a draft for a reviewer) — mark
-    // success so `finally` returns the working tree to main. A dry-run or
+    // success so `finally` returns the working tree to the base branch. A dry-run or
     // local-gate failure returns earlier; a crash jumps to catch.
     completedOk = true;
   } catch (err) {
@@ -1990,7 +2006,7 @@ async function main(): Promise<void> {
       log(`final state: shipped=${shipped} pr=${prUrl}`);
     }
     // On a successful finish, return the working tree (and any running dev
-    // server) to main. Skipped on crash / gate-fail / dry-run so those
+    // server) to the base branch. Skipped on crash / gate-fail / dry-run so those
     // stay on the branch for debugging.
     if (completedOk) {
       returnToMainBestEffort();

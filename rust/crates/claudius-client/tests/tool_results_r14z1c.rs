@@ -258,6 +258,7 @@ fn read_search_found_and_labels_match_ts() {
         truncated: None,
         count_is_complete: None,
         timed_out: None,
+        stopped_by_message: None,
     };
     assert_eq!(
         search_found_label("Glob", &mk(0.0)).as_deref(),

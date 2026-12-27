@@ -3,9 +3,10 @@
  *
  * Decide, in isolation, whether a new claude-agent-sdk release is out
  * and whether we should kick off an upgrade run for it. This module
- * does no network beyond one npm registry GET and one `git fetch` of
- * origin/main (to read the SDK range main actually ships), no Claude API
- * calls — it just answers "yes/no, and at what version".
+ * does no network beyond one npm registry GET and one `git fetch` of the
+ * base branch (origin/main unless PIPELINE_BASE_BRANCH names another; it
+ * reads the SDK range that branch actually ships), no Claude API calls — it
+ * just answers "yes/no, and at what version".
  *
  * It's used in two places:
  *   - as a CLI (`bun scripts/sdk-update/check.ts`), invoked by run.sh
@@ -24,6 +25,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { baseBranch, baseRef, DEFAULT_BASE_BRANCH } from "../lib/base-branch.mjs";
 
 // ── Paths ─────────────────────────────────────────────────────────────
 
@@ -217,25 +220,29 @@ export function readInstalledRange(root = repoRoot()): string {
 }
 
 /**
- * The SDK range `origin/main` depends on (what has actually shipped), not
- * the working tree's. The hourly job runs in the operator's checkout, which
- * can sit on a stale local `main` or a feature branch: on 2026-11-13 it still
- * read `^0.3.322` an hour after #362 merged 0.3.323, so the SDK pipeline
- * "upgraded" to 0.3.323 a second time and opened the junk PR #364. Falls back
- * to the working tree, loudly, when git can't answer (offline, no remote).
+ * The SDK range the base branch's origin ref (`origin/main` unless
+ * PIPELINE_BASE_BRANCH names another branch) depends on (what has actually
+ * shipped there), not the working tree's. The hourly job runs in the
+ * operator's checkout, which can sit on a stale local `main` or a feature
+ * branch: on 2026-11-13 it still read `^0.3.322` an hour after #362 merged
+ * 0.3.323, so the SDK pipeline "upgraded" to 0.3.323 a second time and opened
+ * the junk PR #364. Falls back to the working tree, loudly, when git can't
+ * answer (offline, no remote).
  */
 export function readMainInstalledRange(
   root = repoRoot(),
   warn: (msg: string) => void = (msg) => console.error(msg),
 ): string {
+  const base = baseBranch();
+  const ref = baseRef();
   // Best-effort refresh; a failed fetch still leaves the last-known
-  // origin/main, which is no staler than the working tree.
-  spawnSync("git", ["fetch", "origin", "main", "--quiet"], {
+  // origin ref, which is no staler than the working tree.
+  spawnSync("git", ["fetch", "origin", base, "--quiet"], {
     cwd: root,
     encoding: "utf8",
     timeout: 120_000,
   });
-  const show = spawnSync("git", ["show", "origin/main:package.json"], {
+  const show = spawnSync("git", ["show", `${ref}:package.json`], {
     cwd: root,
     encoding: "utf8",
   });
@@ -251,7 +258,7 @@ export function readMainInstalledRange(
     }
   }
   warn(
-    `WARN could not read ${SDK_NAME} from origin/main:package.json (${why}) — ` +
+    `WARN could not read ${SDK_NAME} from ${ref}:package.json (${why}) — ` +
       `falling back to the working tree, which may be stale`,
   );
   return readInstalledRange(root);
@@ -420,7 +427,7 @@ export function decide(
 
 async function main(): Promise<void> {
   const root = repoRoot();
-  // origin/main, not the working tree: see readMainInstalledRange.
+  // The base branch's origin ref, not the working tree: see readMainInstalledRange.
   const installed = readMainInstalledRange(root);
 
   let latest: string;
@@ -501,7 +508,9 @@ async function main(): Promise<void> {
   // parser (used when `jq` isn't installed on the host) can't walk
   // nested objects. Keep `decision` nested too for any non-shell
   // consumer that wants the full structured form.
-  console.error(`[sdk-update/check] installed=${installed} latest=${latest} → ${decision.kind}`);
+  // Name the base only when it isn't main, so the default log line is unchanged.
+  const baseNote = baseBranch() === DEFAULT_BASE_BRANCH ? "" : ` base=${baseRef()}`;
+  console.error(`[sdk-update/check]${baseNote} installed=${installed} latest=${latest} → ${decision.kind}`);
   if (decision.kind !== "run") {
     console.error(
       `[sdk-update/check] ${"reason" in decision ? decision.reason : ""}`,

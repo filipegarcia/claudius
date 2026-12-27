@@ -788,6 +788,9 @@ fn checkbox(checked: bool, c: &Colors) -> Div {
 /// drawn, and the end of the checkbox's name.
 const PREFIX_ENABLED_HINT: &str = "When the current branch matches the pattern, the empty commit textarea starts with the rendered prefix and the cursor is placed at the end.";
 const NOTIFY_ENABLED_HINT: &str = "Requires browser permission. The inbox writes rows even when this is off \u{2014} turning it off only suppresses OS notifications.";
+/// The "Show previews in notifications" row's note (page.tsx:837-841, CC
+/// 2.1.353).
+pub const NOTIFY_PREVIEWS_HINT: &str = "\u{201c}Long task finished\u{201d} notifications show the session name and the start of Claude's reply. Turn off to show only the session name \u{2014} in OS notifications and the inbox.";
 
 /// A section: its `h2`, its blurb, then the card (page.tsx:434-444).
 fn section(id: &str, title: &str, blurb: impl IntoElement, c: &Colors) -> (Div, Div) {
@@ -1450,6 +1453,38 @@ impl WorkspaceScreen {
                 cx.notify();
             }))
             .a11y();
+        // page.tsx:827-844 (CC 2.1.353): "Show previews in notifications",
+        // `mt-3`, a checkbox in a `<label>`.
+        let previews = hit("notify-show-previews")
+            .mt(px(12.))
+            .flex()
+            .items_start()
+            .gap(px(8.))
+            .cursor_pointer()
+            .child(checkbox(self.page.notify_show_previews, c))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Show previews in notifications"),
+                    )
+                    .child(hint(NOTIFY_PREVIEWS_HINT, c)),
+            )
+            .pressable(
+                Role::CheckBox,
+                format!("Show previews in notifications {NOTIFY_PREVIEWS_HINT}"),
+                c.accent,
+            )
+            .toggle(self.page.notify_show_previews)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.page.notify_show_previews = !this.page.notify_show_previews;
+                cx.notify();
+            }))
+            .a11y();
         let click = |value: &'static str, label: &str, desc: &str, cx: &mut Context<Self>| {
             radio(
                 format!("ws-page-click-{value}"),
@@ -1513,6 +1548,7 @@ impl WorkspaceScreen {
         });
         section.child(
             card.child(enabled)
+                .child(previews)
                 .child(
                     div()
                         .mt(px(16.))

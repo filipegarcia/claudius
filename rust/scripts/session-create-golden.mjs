@@ -37,7 +37,9 @@
 // non-string `planModeInstructions`, `.includes` on a non-string `model`
 // while an advisor is armed) is a 500 whose `name` is the error's: that's
 // `status` + `response`. A case's `settings` is the user settings.json text
-// it starts with (null: no file), `settingsAfter` the text it leaves.
+// it starts with (null: no file), `settingsAfter` the text it leaves. A
+// case's `registry` ([file, record] pairs) is written to
+// `$HOME/.claude/sessions` before its POST (CC 2.1.354's `openElsewhere`).
 //
 // Every case dir is a registered workspace, so an explicit `cwd` of `"$CASE"`
 // (this case's dir) is trusted. The fake CLI writes its argv, environment and
@@ -280,6 +282,11 @@ const settingsFile = join(HOME, ".claude", "settings.json");
 
 // ------------------------------- the cases -------------------------------
 
+// The resumed conversations (`resume` must be a uuid).
+const OPEN_A = "00000000-0000-4000-8000-0000000354a1";
+const OPEN_B = "00000000-0000-4000-8000-0000000354b2";
+const OPEN_C = "00000000-0000-4000-8000-0000000354c3";
+
 // `cwd: "$CASE"` is this case's own dir (a registered workspace).
 const CASES = [
   { name: "typed options", body: { cwd: "$CASE", model: "claude-opus-4-5", maxTurns: 3, maxBudgetUsd: 1.5, taskBudgetTokens: 2048, agent: "builder" } },
@@ -321,6 +328,28 @@ const CASES = [
   { name: "number model with an advisor", settings: '{\n  "advisorModel": "opus"\n}\n', body: { cwd: "$CASE", model: 5 } },
   { name: "array model with an advisor", settings: '{\n  "advisorModel": "opus"\n}\n', body: { cwd: "$CASE", model: ["fable"] } },
   { name: "other model keeps the advisor", settings: '{\n  "advisorModel": "opus"\n}\n', body: { cwd: "$CASE", model: "claude-opus-4-5" } },
+  // CC 2.1.354: a resume of a conversation still open in another process
+  // (its record in `~/.claude/sessions`, `registry`: written before the
+  // POST and left in place) replies `openElsewhere`. pid 1 is always
+  // running; 99999xxx never is.
+  {
+    name: "resume open elsewhere",
+    registry: [["1.json", { pid: 1, sessionId: OPEN_A, cwd: "/elsewhere", name: "Billing fix", entrypoint: "claude-desktop" }]],
+    body: { cwd: "$CASE", resume: OPEN_A },
+  },
+  {
+    name: "resume open elsewhere without a name",
+    registry: [["2147483646.json", { pid: 1, sessionId: OPEN_B, name: "", entrypoint: 7 }]],
+    body: { cwd: "$CASE", resume: OPEN_B },
+  },
+  {
+    name: "resume whose only record is a dead process",
+    registry: [
+      ["99999120.json", { pid: 99999120, sessionId: OPEN_C, name: "crashed" }],
+      ["abc.json", { pid: 1, sessionId: OPEN_C }],
+    ],
+    body: { cwd: "$CASE", resume: OPEN_C },
+  },
 ];
 
 // Every case dir is a registered workspace (so its `cwd` is trusted).
@@ -353,6 +382,10 @@ const cases = [];
 for (const [i, c] of CASES.entries()) {
   if (c.settings == null) rmSync(settingsFile, { force: true });
   else writeFileSync(settingsFile, c.settings);
+  for (const [name, rec] of c.registry ?? []) {
+    mkdirSync(join(HOME, ".claude", "sessions"), { recursive: true });
+    writeFileSync(join(HOME, ".claude", "sessions", name), JSON.stringify(rec));
+  }
   const body = { ...c.body };
   if (body.cwd === "$CASE") body.cwd = dirs[i];
   // The CLI's files sit next to its cwd, which is the session's cwd: clear
@@ -398,6 +431,7 @@ for (const [i, c] of CASES.entries()) {
   if (id) response = response.split(id).join("$ID");
   cases.push({
     name: c.name,
+    ...(c.registry ? { registry: c.registry } : {}),
     body: c.body,
     status: res.status,
     response: JSON.parse(response),

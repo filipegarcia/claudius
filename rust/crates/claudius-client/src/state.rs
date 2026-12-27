@@ -123,7 +123,12 @@ impl SessionRecap {
 }
 
 /// `GoalState`, built by `goal_changed`. `text` is the event's truthy
-/// `goal` as sent; the rest are `?? null` of their fields.
+/// `goal` as sent; the rest are `?? null` of their fields. `achieved` means
+/// the goal has ENDED; `ended_by` says how (CC 2.1.354): `Limit` when only
+/// the stop condition the user wrote into the goal ended it (a neutral
+/// "limit reached" strip, not a celebration), `Achieved` otherwise, also
+/// for an ended goal from a server that sends no `endedBy`; `None` while
+/// the goal is active.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GoalState {
     pub text: Value,
@@ -131,6 +136,7 @@ pub struct GoalState {
     pub summary: Value,
     pub set_at: Value,
     pub achieved_at: Value,
+    pub ended_by: Option<claudius_core::sessions_db::GoalEndedBy>,
 }
 
 /// A queued interactive prompt (`PermissionRequestEvent`,
@@ -272,6 +278,11 @@ pub struct ChatState {
     /// (`ownedElsewhere`, `{ pid, host, takenAt }`), from a create's 409 or
     /// `claim_lost` (as sent: `None` = `undefined`); `null` when none does.
     pub owned_elsewhere: Field,
+    /// CC 2.1.354: the conversation a resume POST (a switch's wake POST or
+    /// a create with `resume`) found still open in another process, with
+    /// the session it was found for (`openElsewhere`); see
+    /// [`ChatState::open_elsewhere_notice`].
+    pub open_elsewhere: Option<(String, claudius_core::peer_source::OpenElsewhereInfo)>,
     /// The transcript, each message shared (U04d): a snapshot
     /// (`ChatState::clone`) copies the list of pointers, and an event that
     /// writes a message copies only that one ([`MessageSlot::message_mut`]).
@@ -505,6 +516,7 @@ impl ChatState {
             holder_tab_id: Some(Value::Null),
             resting_id: None,
             owned_elsewhere: Some(Value::Null),
+            open_elsewhere: None,
             messages: Vec::new(),
             message_index: Default::default(),
             system_entries: Vec::new(),
@@ -663,6 +675,17 @@ impl ChatState {
         self.session_id.clone()
     }
 
+    /// `openElsewhereNotice` (CC 2.1.354): the other process holding the
+    /// shown session open, while the session it was found for is shown. The
+    /// chat's notice reads `peer_source::open_elsewhere_notice` /
+    /// `open_elsewhere_title` of it.
+    pub fn open_elsewhere_notice(&self) -> Option<&claudius_core::peer_source::OpenElsewhereInfo> {
+        self.open_elsewhere
+            .as_ref()
+            .filter(|(id, _)| self.session_id.as_deref() == Some(id.as_str()))
+            .map(|(_, info)| info)
+    }
+
     /// `skippedBootSession`: the skipped session's id while the fresh one it
     /// was skipped for is bound (`scopeSkippedBoot(skippedBoot, sessionId)?.id
     /// ?? null`).
@@ -746,10 +769,11 @@ impl ChatState {
                 "summary": g.summary,
                 "setAt": g.set_at,
                 "achievedAt": g.achieved_at,
+                "endedBy": g.ended_by,
             })
         });
         let blocking: Vec<&Prompt> = self.pending_blocking_permissions().collect();
-        let entries: [(&str, Value); 90] = [
+        let entries: [(&str, Value); 91] = [
             ("sessionId", opt(&self.session_id)),
             ("ready", json!(self.ready)),
             ("pending", json!(self.pending)),
@@ -813,6 +837,13 @@ impl ChatState {
             ("account", field(&self.account)),
             ("transcriptPath", opt(&self.transcript_path)),
             ("skippedBootSession", opt(&self.skipped_boot_session())),
+            (
+                "openElsewhereNotice",
+                self.open_elsewhere_notice().map_or(
+                    Value::Null,
+                    claudius_core::peer_source::OpenElsewhereInfo::to_value,
+                ),
+            ),
             (
                 "accountsConfigured",
                 num::to_value(self.accounts_configured),
@@ -954,11 +985,12 @@ mod tests {
     fn a_fresh_snapshot_has_every_key_once() {
         let snap = ChatState::new("tab-1").snapshot();
         let keys = snap.as_object().unwrap();
-        assert_eq!(keys.len(), 90);
+        assert_eq!(keys.len(), 91);
         assert_eq!(keys["appliedEffort"], json!({ "$undefined": true }));
         assert_eq!(keys["readOnly"], json!(false));
         assert_eq!(keys["resting"], json!(false));
         assert_eq!(keys["ownedElsewhere"], Value::Null);
+        assert_eq!(keys["openElsewhereNotice"], Value::Null);
     }
 
     #[test]

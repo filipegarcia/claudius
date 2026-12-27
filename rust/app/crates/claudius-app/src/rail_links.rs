@@ -55,7 +55,7 @@ pub(crate) fn on_link(
         RailEvent::OpenCost => {
             shell.open_named_overlay("cost", window, cx);
         }
-        RailEvent::Pref { .. } | RailEvent::Draft(_) => {}
+        RailEvent::Pref { .. } | RailEvent::Draft(_) | RailEvent::Toast(_) => {}
     }
 }
 

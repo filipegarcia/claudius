@@ -136,6 +136,11 @@ pub struct PermissionCard {
     pub symlink: Option<SymlinkRow>,
     /// `request.input.command` when a string, visualized (for the docked card).
     pub command: Option<String>,
+    /// Claude's own description of the command (CC 2.1.353): the tool
+    /// input's `description`, trimmed and visualized, when there's a
+    /// command and it doesn't just repeat `description` (the docked card's
+    /// `Claude: …` line).
+    pub claude_description: Option<String>,
     /// Whether the docked card shows the collapsible "Tool input" disclosure
     /// (`!command || inputHiddenCount > commandHiddenCount`, CC 2.1.347).
     pub show_input_disclosure: bool,
@@ -174,6 +179,9 @@ pub fn docked_hidden_chars_text(n: usize) -> String {
         if n == 1 { "" } else { "s" }
     )
 }
+
+/// The muted lead of the docked card's Claude description (CC 2.1.353).
+pub const CLAUDE_LEAD: &str = "Claude: ";
 
 /// `autoModeUnchecked` banner text (PermissionPrompt.tsx:485).
 pub const AUTO_MODE_UNCHECKED_TEXT: &str =
@@ -234,6 +242,16 @@ impl PermissionCard {
             .and_then(Value::as_str)
             .filter(|c| !c.is_empty())
             .map(visualize_invisible_unicode);
+        // `command && typeof input.description === "string" &&
+        // input.description.trim() ? input.description.trim() : null`, kept
+        // unless it equals `request.description?.trim()`.
+        let claude_description = command_vis
+            .as_ref()
+            .and(input.get("description").and_then(Value::as_str))
+            .map(js::trim)
+            .filter(|d| !d.is_empty())
+            .filter(|d| Some(*d) != str_field(request, "description").map(js::trim))
+            .map(|d| visualize_invisible_unicode(d).0);
         let show_input_disclosure = match &command_vis {
             None => true,
             Some((_, cmd_n)) => input_n > *cmd_n,
@@ -314,6 +332,7 @@ impl PermissionCard {
                 operation: js::to_string(s.get("operation")),
             }),
             command: command_vis.map(|(c, _)| c),
+            claude_description,
             show_input_disclosure,
             input_text,
             hidden_char_count,
@@ -324,6 +343,13 @@ impl PermissionCard {
             auto_mode_tip: tool_name == "Bash" && auto_mode_available && !hide_auto_mode_tip,
             tool_name,
         }
+    }
+
+    /// The docked card's Claude line: `Claude: ` and the description.
+    pub fn claude_description_text(&self) -> Option<String> {
+        self.claude_description
+            .as_ref()
+            .map(|d| format!("{CLAUDE_LEAD}{d}"))
     }
 
     /// The hook row's text: `Asked by a hook` (`:` and the reason when the

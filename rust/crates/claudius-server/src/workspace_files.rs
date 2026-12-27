@@ -59,7 +59,7 @@ use claudius_core::workspace_files::{
 };
 use claudius_core::{
     customizations, file_types, fs_list, git, js_string, log, node_fs, node_path, workspace_roots,
-    workspaces,
+    workspaces, write_file_replacing,
 };
 use serde_json::{Value, json};
 
@@ -487,15 +487,17 @@ fn put_in(root: &str, target: &str, text: &str) -> Response {
     if let Err(e) = node_fs::sys::mkdir_recursive(FsPath::new(&parent)) {
         return fs_error(&e.message);
     }
-    if let Some(r) = nul_arg("path", &dest) {
-        return r;
-    }
-    match node_fs::sys::write_file(
-        FsPath::new(&dest),
+    // Temp file + rename (CC 2.1.354): a write the disk or a network mount
+    // can't complete fails the save and keeps the old file. `within: base`
+    // repeats the guard above inline at the writer's own fs calls (and a
+    // NUL in the name fails Node's argument check on its temp path).
+    match write_file_replacing::write(
+        &dest,
         &text_encoding::encode_text(&text.encode_utf16().collect::<Vec<u16>>(), encoding),
+        &base,
     ) {
         Ok(()) => ok(),
-        Err(e) => fs_error(&e.message),
+        Err(e) => fs_error(e.message()),
     }
 }
 

@@ -10,8 +10,10 @@
 //! the banner's own state: editing (the inline editor), and the hidden
 //! setting (`useGoalBannerHidden`, `claudius.goalBannerHidden`, handed in
 //! and reported back as [`RailEvent::Pref`]). Submitting runs
-//! `handleGoalSubmit` (ChatSurface.tsx:2090): `setGoal(text)`, awaited,
-//! then `send(text, { fromGoal: true })`.
+//! `handleGoalSubmit` (ChatSurface.tsx:2709) through `startGoal` (:1705,
+//! CC 2.1.354): `setGoal(text)`, awaited, then `send(text, { fromGoal:
+//! true })` to the session it started on, sent even when the goal failed
+//! (whose toast, like "No active session", is [`RailEvent::Toast`]).
 //!
 //! The editor is a plain one-line input (the React editor is the chat's
 //! `PromptInput`: images and @-mentions are not here). The session
@@ -211,8 +213,10 @@ impl GoalBannerView {
     }
 
     /// Enter in the editor: a blank goal sends nothing (the composer
-    /// doesn't send an empty prompt); else the editor closes and
-    /// `handleGoalSubmit` runs.
+    /// doesn't send an empty prompt; `planGoalSubmit`'s `"none"`, this
+    /// editor attaching no images); else the editor closes and
+    /// `handleGoalSubmit` runs `startGoal(text, text, undefined, {
+    /// sendIfGoalFails: true })`.
     pub fn submit(&mut self, cx: &mut Context<Self>) {
         let Some(text) = self.draft(cx) else { return };
         let Some(text) = goal::goal_submit_text(&text) else {
@@ -220,10 +224,26 @@ impl GoalBannerView {
         };
         self.editing = false;
         let target = self.target.clone();
+        let Some(started_on) = bound_session(target.as_ref()) else {
+            cx.emit(RailEvent::Toast("No active session".into()));
+            self.refresh(cx);
+            return;
+        };
         let rx = target.set_goal(text.clone());
-        self.submit = Some(cx.spawn(async move |_, _| {
-            // `await session.setGoal(trimmed)`: its outcome isn't read.
-            let _ = rx.await;
+        self.submit = Some(cx.spawn(async move |this, cx| {
+            // `await session.setGoal(goalText)`; a rejected one throws out
+            // of `startGoal` (nothing is sent).
+            let Ok(r) = rx.await else { return };
+            if let Err(e) = crate::target::outcome(Some(&r)) {
+                let toast = RailEvent::Toast(format!("Goal failed: {e}"));
+                if this.update(cx, |_, cx| cx.emit(toast)).is_err() {
+                    return;
+                }
+            }
+            // `send`'s `expectSessionId`: not to a session bound since.
+            if bound_session(target.as_ref()).as_deref() != Some(started_on.as_str()) {
+                return;
+            }
             drop(target.send(
                 text,
                 SendOpts {
@@ -273,9 +293,18 @@ impl Render for GoalBannerView {
             Banner::Goal {
                 text,
                 achieved,
+                limit_reached,
                 summary,
                 edit_label,
-            } => goal_row(&text, achieved, summary.as_deref(), edit_label, &c, cx),
+            } => goal_row(
+                &text,
+                achieved,
+                limit_reached,
+                summary.as_deref(),
+                edit_label,
+                &c,
+                cx,
+            ),
         };
         // No frame: the session header's panel draws the border and the
         // background around the title row and this one.
@@ -412,9 +441,20 @@ fn empty(c: &Colors, cx: &mut Context<GoalBannerView>) -> AnyElement {
         .into_any_element()
 }
 
+/// The bound session (`session.sessionId`, a non-empty one).
+fn bound_session(target: &dyn RailTarget) -> Option<String> {
+    let mut id = None;
+    target.read(&mut |s: &ChatState| {
+        id = s.session_id.clone().filter(|x| !x.is_empty());
+    });
+    id
+}
+
+#[allow(clippy::too_many_arguments)]
 fn goal_row(
     text: &str,
     achieved: bool,
+    limit_reached: bool,
     summary: Option<&str>,
     edit_label: &'static str,
     c: &Colors,
@@ -431,6 +471,14 @@ fn goal_row(
             .rounded_full()
             .bg(step_a("emerald-500", 20.))
             .children(icon("Check", 10., step("emerald-300")))
+    } else if limit_reached {
+        // `<Hourglass className="mt-0.5 h-3.5 w-3.5 shrink-0
+        // text-[var(--muted)]" />` (CC 2.1.354).
+        div()
+            .debug_selector(|| "goal-banner-hourglass".into())
+            .mt(px(2.))
+            .flex_none()
+            .children(icon("Hourglass", 14., c.muted()))
     } else {
         div()
             .mt(px(2.))
@@ -507,6 +555,21 @@ fn goal_row(
                                     .text_color(step("emerald-300"))
                                     .children(icon("Sparkles", 12., step("emerald-300")))
                                     .child(tracked("GOAL ACHIEVED", TRACKING_WIDE)),
+                            )
+                        })
+                        .when(limit_reached, |d| {
+                            // `shrink-0 text-[10px] font-semibold uppercase
+                            // tracking-wide text-[var(--muted)]` (CC
+                            // 2.1.354), on the badge's 13.33 px line.
+                            d.child(
+                                div()
+                                    .debug_selector(|| "goal-banner-limit".into())
+                                    .flex_none()
+                                    .text_size(px(10.))
+                                    .line_height(px(10. * 4. / 3.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(c.muted())
+                                    .child(tracked(upper(goal::LIMIT_LABEL), TRACKING_WIDE)),
                             )
                         }),
                 )

@@ -17,8 +17,10 @@ use crate::types::{
     ApiConnectivityReport, CONFIG_FILES, Check, ConnectivityState, PROMPT_AUDIT, Report,
 };
 
-/// The Prompt audit section's empty state (page.tsx:200).
-pub const AUDIT_EMPTY: &str = "No CLAUDE.md files, skills, agents, or commands found to audit yet.";
+/// The Prompt audit section's empty state (page.tsx:202; CC 2.1.354 names
+/// saved memories, which the audit now reads).
+pub const AUDIT_EMPTY: &str =
+    "No CLAUDE.md files, skills, agents, commands, or saved memories found to audit yet.";
 
 /// The API connectivity section's testing copy (page.tsx:269).
 pub const CONNECTIVITY_TESTING: &str = "Testing whether the API can be reached\u{2026}";

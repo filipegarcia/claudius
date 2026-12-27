@@ -13,7 +13,9 @@ use claudius_prompts::elicitation::{
     ElicitationCard, ElicitationForm, Field, FieldKind, FieldValue, FormValues,
     build_elicitation_content, initial_form_values, parse_elicitation_schema, safe_elicitation_url,
 };
-use claudius_prompts::permission::{PermissionCard, PermissionForm, hidden_chars_text};
+use claudius_prompts::permission::{
+    PermissionCard, PermissionForm, docked_hidden_chars_text, hidden_chars_text,
+};
 use claudius_prompts::unicode::{
     strip_invisible_unicode, visualize_hidden_name_unicode, visualize_invisible_unicode,
 };
@@ -189,6 +191,26 @@ fn the_permission_card_renders_what_the_ts_renders() {
             "buttons": buttons,
             "denyPanel": form.show_deny,
             "input": opt_str(form.show_input.then(|| card.input_text.clone())),
+        });
+        same(&got, &c["out"], name);
+    }
+}
+
+#[test]
+fn the_docked_card_shows_claude_s_description_as_the_ts_does() {
+    // CC 2.1.353: the tool input's own `description`, unless it repeats the
+    // card's subtitle or there's no command.
+    let cases = section("permissionDocked");
+    assert!(cases.len() >= 10);
+    for c in cases {
+        let name = c["name"].as_str().unwrap();
+        let card = PermissionCard::new(&c["request"], None, true);
+        assert!(card.non_blocking, "{name}");
+        let got = json!({
+            "title": card.summary,
+            "claudeDescription": opt_str(card.claude_description_text()),
+            "command": opt_str(card.command.clone()),
+            "hidden": opt_str((card.hidden_char_count > 0).then(|| docked_hidden_chars_text(card.hidden_char_count))),
         });
         same(&got, &c["out"], name);
     }

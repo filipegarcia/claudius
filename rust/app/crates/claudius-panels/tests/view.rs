@@ -1771,6 +1771,7 @@ fn the_goal_banner_shows_hides_edits_and_clears() {
             summary: json!("Shipped with screenshots"),
             set_at: json!(T0),
             achieved_at: json!(T0),
+            ended_by: Some(claudius_core::sessions_db::GoalEndedBy::Achieved),
         })
     });
     settle(o.cx);
@@ -1856,6 +1857,7 @@ fn a_hidden_goal_banner_stays_hidden_but_a_goal_shows() {
             summary: Value::Null,
             set_at: json!(T0),
             achieved_at: Value::Null,
+            ended_by: None,
         })
     });
     let mut app3 = self::app();
@@ -2038,6 +2040,15 @@ fn goal_changed(chat: &FixtureRail, achieved: bool, summary: Value) {
     }));
 }
 
+/// The spec's goal, ended by its own stop condition (`endedBy: "limit"`,
+/// CC 2.1.354).
+fn goal_limit_reached(chat: &FixtureRail, summary: Value) {
+    chat.status.event(json!({
+        "type": "goal_changed", "goal": SPEC_GOAL, "achieved": true, "summary": summary,
+        "setAt": T0, "achievedAt": T0 + 1000., "endedBy": "limit",
+    }));
+}
+
 fn spec_banner(goal: &Entity<GoalBannerView>, cx: &mut VisualTestContext) -> Option<Banner> {
     goal.read_with(cx, |g, _| g.banner().cloned())
 }
@@ -2104,6 +2115,7 @@ fn goal_spec_set_achieved_after_a_reload_and_cleared() {
         Some(Banner::Goal {
             text: SPEC_GOAL.into(),
             achieved: false,
+            limit_reached: false,
             summary: None,
             edit_label: "Edit goal",
         })
@@ -2118,6 +2130,7 @@ fn goal_spec_set_achieved_after_a_reload_and_cleared() {
         Some(Banner::Goal {
             text: SPEC_GOAL.into(),
             achieved: true,
+            limit_reached: false,
             summary: Some(SPEC_SUMMARY.into()),
             edit_label: "Set a new goal",
         })
@@ -2137,6 +2150,7 @@ fn goal_spec_set_achieved_after_a_reload_and_cleared() {
         Some(Banner::Goal {
             text: SPEC_GOAL.into(),
             achieved: false,
+            limit_reached: false,
             summary: None,
             edit_label: "Edit goal",
         })
@@ -2298,4 +2312,118 @@ fn an_add_todo_row_is_the_ts_s_box() {
     assert_eq!(l, 17., "{drawn}");
     // `py-1` under the border, the 17 px line centred on the 16.5.
     assert!((y - 4.75).abs() <= 0.5, "{drawn}");
+}
+
+/// CC 2.1.354, `cc-parity-2.1.355` "goal-limit-reached": a goal its own
+/// stop condition ended shows the hourglass and "Goal ended — limit
+/// reached" in the muted colour, with the summary, not the achievement.
+#[gpui::test]
+fn a_goal_ended_by_its_limit_is_a_neutral_strip() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let goal = o.goal.clone();
+    goal_limit_reached(
+        &chat,
+        json!("Stopped at the 20-turn limit: 11 of 13 checkout specs pass."),
+    );
+    settle(o.cx);
+    assert!(drawn(o.cx, "goal-banner-limit"));
+    assert!(drawn(o.cx, "goal-banner-hourglass"));
+    assert!(drawn(o.cx, "goal-banner-summary"));
+    assert!(!drawn(o.cx, "goal-banner-achieved"), "not celebrated");
+    assert_eq!(
+        spec_banner(&goal, o.cx),
+        Some(Banner::Goal {
+            text: SPEC_GOAL.into(),
+            achieved: false,
+            limit_reached: true,
+            summary: Some("Stopped at the 20-turn limit: 11 of 13 checkout specs pass.".into()),
+            edit_label: "Set a new goal",
+        })
+    );
+    // The label sits `gap-2` after the goal's text.
+    let text = o.cx.debug_bounds("goal-banner-text").unwrap();
+    let label = o.cx.debug_bounds("goal-banner-limit").unwrap();
+    assert_eq!(label.origin.x, text.origin.x + text.size.width + px(8.));
+}
+
+/// The limit-reached caps as Chromium draws them in the goal row's
+/// `text-xs` (`rust/scripts/tracking-chromium.test.mjs`, `goalLimit`, the
+/// TS's markup): `tracking-wide`, 158.67 px, on the 13.33 px line
+/// `text-[10px]` takes from `text-xs`; natively the text's box is rounded
+/// up and the line snapped to the device pixel.
+#[gpui::test]
+fn the_goal_limit_label_is_tracked_wide_on_a_13_px_line() {
+    struct GoalHost {
+        goal: Entity<GoalBannerView>,
+    }
+    impl Render for GoalHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .font_family(claudius_gpui_theme::fonts::SANS)
+                .child(self.goal.clone())
+        }
+    }
+    let mut app = app();
+    let chat = chat();
+    let target: Arc<dyn RailTarget> = chat.clone();
+    let (_, cx) = app.add_window_view(move |_, cx| GoalHost {
+        goal: cx.new(|cx| GoalBannerView::new(target, ThemeName::Dark, None, cx)),
+    });
+    cx.simulate_resize(size(px(1280.), px(900.)));
+    goal_limit_reached(&chat, json!(SPEC_SUMMARY));
+    settle(cx);
+    let label = cx
+        .debug_bounds("goal-banner-limit")
+        .expect("the label is drawn");
+    let line = cx.update(|window, _| window.pixel_snap(px(10. * 4. / 3.)));
+    assert_eq!(label.size.width, px(159.));
+    assert_eq!(label.size.height, line);
+}
+
+/// `startGoal`'s toasts from the goal editor (CC 2.1.354): a failed
+/// `setGoal` says so and still sends (`sendIfGoalFails`, the editor has
+/// closed); with no session nothing is asked of the agent.
+#[gpui::test]
+fn the_goal_editor_reports_a_failed_goal_and_still_starts_claude() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let goal = o.goal.clone();
+    click(o.cx, "goal-banner-set");
+    o.cx.update(|w, cx| goal.update(cx, |g, cx| g.set_draft("Ship", w, cx)));
+    goal.update(o.cx, |g, cx| g.submit(cx));
+    settle(o.cx);
+    assert_eq!(chat.held(), vec![("setGoal", "Ship".to_owned())]);
+    chat.answer(json!({ "ok": false, "error": "http 500" }));
+    settle(o.cx);
+    assert_eq!(
+        o.events.lock().unwrap().last(),
+        Some(&RailEvent::Toast("Goal failed: http 500".into()))
+    );
+    assert_eq!(chat.held(), vec![("send", "Ship".to_owned())]);
+    assert!(chat.held_opts().is_some_and(|o| o.from_goal));
+}
+
+#[gpui::test]
+fn a_goal_set_while_the_session_changed_is_not_sent_to_the_new_one() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let goal = o.goal.clone();
+    click(o.cx, "goal-banner-set");
+    o.cx.update(|w, cx| goal.update(cx, |g, cx| g.set_draft("Ship", w, cx)));
+    goal.update(o.cx, |g, cx| g.submit(cx));
+    settle(o.cx);
+    update(&chat, |s| s.session_id = Some("s2".into()));
+    chat.answer(json!({ "ok": true }));
+    settle(o.cx);
+    assert!(
+        chat.held().is_empty(),
+        "send refused: another session is bound"
+    );
 }

@@ -165,7 +165,15 @@ fn run(op: &str, a: &[Value]) -> Value {
             |g| serde_json::to_value(g).unwrap(),
         ),
         "setGoalAchieved" => js(
-            sessions_db::set_goal_achieved(s(&a[0]), s(&a[1]), s(&a[2])),
+            sessions_db::set_goal_achieved(
+                s(&a[0]),
+                s(&a[1]),
+                s(&a[2]),
+                match a.get(3).and_then(Value::as_str) {
+                    Some("limit") => sessions_db::GoalEndedBy::Limit,
+                    _ => sessions_db::GoalEndedBy::Achieved,
+                },
+            ),
             |g| serde_json::to_value(g).unwrap(),
         ),
         "clearSessionGoal" => js(sessions_db::clear_session_goal(s(&a[0]), s(&a[1])), |g| {

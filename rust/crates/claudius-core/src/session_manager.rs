@@ -739,6 +739,83 @@ impl SessionManager {
         }
         fallback
     }
+
+    /// `carryRewindPermissionMode(sourceId, forkId, {rewind})` (CC 2.1.354):
+    /// a rewind (`rewind`, a fork with `upToMessageId`) or a `/fork` keeps
+    /// the source's mode. The fresh fork id has no live session or mode
+    /// record, so a resume would only see the truncated transcript: a
+    /// user-picked Manual source reopened in the workspace default, and a
+    /// source in plan rewound to a pre-plan prompt left plan. Resolved once,
+    /// at fork time, into the fork's state-bag record:
+    /// - on a rewind, a chosen prompt stamped plan turns plan on (a plain
+    ///   `/fork`'s last stamp may predate a switch with no prompt after it);
+    /// - else the source's current mode, limited to what a resume carries
+    ///   ([`Self::resume_permission_mode`] with no fallback: plan, or a
+    ///   user-picked Manual);
+    /// - else nothing is written.
+    ///
+    /// The record is stamped strictly newer than the fork's last transcript
+    /// stamp, so [`pick_recorded_permission_mode`] prefers it, and a prompt or
+    /// switch in the fork afterwards supersedes it. Best-effort.
+    pub fn carry_rewind_permission_mode(&self, source_id: &str, fork_id: &str, rewind: bool) {
+        let source_cwd = match self.get(source_id) {
+            Some(live) => Some(live.cwd.clone()),
+            None => permission_mode_state_cwd(source_id),
+        };
+        let carried = source_cwd
+            .filter(|c| !c.is_empty())
+            .and_then(|c| self.resume_permission_mode(source_id, &c, None));
+        let Some(fork_cwd) = permission_mode_state_cwd(fork_id).filter(|c| !c.is_empty()) else {
+            return;
+        };
+        // A worktree fork's JSONL may sit under the source repo's project dir.
+        let mut stamp = last_recorded_permission_mode_at(fork_id, &fork_cwd);
+        if stamp.is_none()
+            && let Some(cwd) = sessions_store::info(fork_id, None)
+                .and_then(|i| i.cwd)
+                .filter(|c| !c.is_empty() && *c != fork_cwd)
+        {
+            stamp = last_recorded_permission_mode_at(fork_id, &cwd);
+        }
+        let mode = match &stamp {
+            Some(t) if rewind && t.mode == "plan" => Some("plan".to_owned()),
+            _ => carried,
+        };
+        let Some(mode) = mode.filter(|m| m == "plan" || m == "default") else {
+            return;
+        };
+        // `Math.max(Date.now(), (stamp?.at ?? 0) + 1)`.
+        let after = stamp.and_then(|t| t.at).unwrap_or(0.0) + 1.0;
+        let at = (crate::now_ms() as f64).max(after) as i64;
+        let _ = crate::sessions_db::merge_session_state(
+            &fork_cwd,
+            fork_id,
+            crate::permission_mode_record::permission_mode_record(&mode, at, mode == "default"),
+        );
+    }
+
+    /// `carryForkGoal(sourceId, forkId)` (CC 2.1.354): a `/fork` or rewind
+    /// carries a still-active goal (set, not ended) into the fork, under the
+    /// cwd its resume reads; Claudius's `/goal` is a row in its own DB keyed
+    /// by session id, so every fork dropped it. An ended goal isn't carried.
+    /// Best-effort.
+    pub fn carry_fork_goal(&self, source_id: &str, fork_id: &str) {
+        let source_cwd = match self.get(source_id) {
+            Some(live) => Some(live.cwd.clone()),
+            None => permission_mode_state_cwd(source_id),
+        };
+        let Some(source_cwd) = source_cwd.filter(|c| !c.is_empty()) else {
+            return;
+        };
+        let goal = crate::sessions_db::get_session_goal(&source_cwd, source_id);
+        let Some(text) = goal.goal.filter(|_| !goal.achieved) else {
+            return;
+        };
+        let Some(fork_cwd) = permission_mode_state_cwd(fork_id).filter(|c| !c.is_empty()) else {
+            return;
+        };
+        let _ = crate::sessions_db::set_session_goal(&fork_cwd, fork_id, &text);
+    }
 }
 
 /// `lastRecordedPermissionMode` — last top-level `permissionMode` stamped in
@@ -798,6 +875,18 @@ pub fn last_recorded_permission_mode_at(id: &str, cwd: &str) -> Option<Transcrip
         }
     }
     last
+}
+
+/// `permissionModeStateCwd(id)`: the cwd `POST /api/sessions` resumes a
+/// session under when the request names none (its registered `/fork`
+/// worktree, else the cwd its transcript records), and so the key
+/// `resumePermissionMode` reads the mode record with. Unlike
+/// [`fork_agent_state_cwd`], a worktree session is keyed by the worktree.
+pub fn permission_mode_state_cwd(id: &str) -> Option<String> {
+    if let Some((cwd, _)) = crate::trusted_cwd::fork_worktree_cwd(id) {
+        return Some(cwd);
+    }
+    sessions_store::info(id, None).and_then(|i| i.cwd)
 }
 
 // ────────────────────────── fork agent (CC 2.1.334) ──────────────────────────

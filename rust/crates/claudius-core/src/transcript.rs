@@ -21,6 +21,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
+use claudius_agent::js;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
@@ -29,9 +30,10 @@ pub type Obj = Map<String, Value>;
 static RUN_ID_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_.:-]{1,128}$").unwrap());
 
-/// `AD` (0.3.312 `aL`, 0.3.327 `AF`) — synthetic tool_result / user texts
-/// that count as a "reply". 0.3.312 added the second one (a subagent cut off
-/// by the session's end), 0.3.322 the fourth and 0.3.327 the third.
+/// `MG` (0.3.358; 0.3.312 `aL`, 0.3.327 `AF`) — synthetic tool_result /
+/// user texts that count as a "reply". 0.3.312 added the second one (a
+/// subagent cut off by the session's end), 0.3.322 the fourth, 0.3.327 the
+/// third, and 0.3.352 the unsettled auto-mode permission.
 pub(crate) const INTERRUPT_PREFIXES: &[&str] = &[
     "[Request interrupted by user]",
     "[Request interrupted: the session ended before this agent finished. Nobody asked it to stop.]",
@@ -42,6 +44,7 @@ pub(crate) const INTERRUPT_PREFIXES: &[&str] = &[
     "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]",
     "[Tool call result not in this copy: this session was copied from another session before that session recorded this call's result. The call may have finished there, may still be running there, or may never have run. Check whether it took effect before relying on it or running it again.]",
     "The user doesn't want to take this action right now. STOP what you are doing and wait for the user to tell you how to proceed.",
+    "Permission for this action was not settled: auto mode flagged it, and a new message ended the turn. The action did not run, and the user did not decline it. In auto mode, a re-run is judged again.",
     "[Tool call skipped: the turn was stopped before this call ran, by the check whose denial is on another call in this batch. Nothing refused this call and it had no effects; re-run it if still needed.]",
     "[Tool call skipped: the turn ended to deliver the message that follows before this call ran. Nothing refused it; re-run it if still needed.]",
 ];
@@ -260,24 +263,70 @@ fn valid_run_id(v: Option<&Value>) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// `dE` (0.3.312 `yb`) — normalize a task-notification origin. 0.3.312 keeps
-/// `taskKind`, but only when it's exactly `"mcp-task"`.
+/// `Number.isInteger(v)` for a JSON value.
+fn js_integer(v: Option<&Value>) -> Option<f64> {
+    v?.as_f64().filter(|x| x.is_finite() && x.fract() == 0.0)
+}
+
+/// `Number.isSafeInteger(v)` for a JSON value.
+fn js_safe_integer(v: Option<&Value>) -> Option<f64> {
+    js_integer(v).filter(|x| x.abs() <= 9_007_199_254_740_991.0)
+}
+
+/// `fk` (0.3.358; 0.3.312 `yb`) — normalize a task-notification origin:
+/// `taskKind` only when it's exactly `"mcp-task"`, a valid `runId`, and the
+/// validated `failure` / `mcpTask` / `turnLimit` / `noReportNote`.
 fn normalize_origin(origin: &Value) -> Value {
     if origin.get("kind").and_then(Value::as_str) != Some("task-notification") {
         return origin.clone();
     }
     let mut m = Obj::new();
     m.insert("kind".into(), json!("task-notification"));
-    for k in ["subkind", "fireReason", "producer"] {
+    for k in ["subkind", "fireReason"] {
         if let Some(v) = origin.get(k) {
             m.insert(k.into(), v.clone());
         }
     }
+    if origin.get("sentBySession") == Some(&Value::Bool(true)) {
+        m.insert("sentBySession".into(), json!(true));
+    }
+    if let Some(v) = origin.get("producer") {
+        m.insert("producer".into(), v.clone());
+    }
     if let Some(r) = valid_run_id(origin.get("runId")) {
         m.insert("runId".into(), json!(r));
     }
+    // `PW`
+    let failure = origin.get("failure");
+    if let (Some(Value::String(msg)), Some(Value::String(details))) =
+        (js::prop(failure, "message"), js::prop(failure, "details"))
+    {
+        m.insert(
+            "failure".into(),
+            json!({"message": msg, "details": details}),
+        );
+    }
     if origin.get("taskKind").and_then(Value::as_str) == Some("mcp-task") {
         m.insert("taskKind".into(), json!("mcp-task"));
+    }
+    let task = origin.get("mcpTask");
+    if let Some(Value::String(d)) = js::prop(task, "description") {
+        let mut t = Obj::new();
+        t.insert("description".into(), json!(d));
+        if let Some(Value::String(r)) = js::prop(task, "reason") {
+            t.insert("reason".into(), json!(r));
+        }
+        m.insert("mcpTask".into(), Value::Object(t));
+    }
+    let limit = origin.get("turnLimit");
+    if let (Some(Value::String(note)), Some(turns)) = (
+        js::prop(limit, "note"),
+        js::prop(limit, "turns").filter(|t| js_integer(Some(t)).is_some()),
+    ) {
+        m.insert("turnLimit".into(), json!({"turns": turns, "note": note}));
+    }
+    if let Some(Value::String(n)) = origin.get("noReportNote") {
+        m.insert("noReportNote".into(), json!(n));
     }
     Value::Object(m)
 }
@@ -1004,6 +1053,35 @@ fn synthesize_queued(
     synthesized_queued(x, delivered, uuids, keep_meta).unwrap_or_else(|| x.clone())
 }
 
+/// `bY` (0.3.352) — a string prompt a plugin queued (not as the user) is
+/// shown wrapped in `NW`'s note, naming the plugin (`tqe`: `unnamed` unless
+/// its `name` is 1–40 of `[\w.@:-]`).
+fn plugin_prompt(origin: Option<&Value>, prompt: &Value) -> Value {
+    let Some(text) = prompt.as_str() else {
+        return prompt.clone();
+    };
+    let Some(o) = origin.filter(|o| o.get("kind").and_then(Value::as_str) == Some("plugin")) else {
+        return prompt.clone();
+    };
+    if o.get("asUser") == Some(&Value::Bool(true)) {
+        return prompt.clone();
+    }
+    let name = o
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|n| {
+            (1..=40).contains(&n.len())
+                && n.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"_.@:-".contains(&c))
+        })
+        .unwrap_or("unnamed");
+    Value::String(format!(
+        "The {name} plugin sent a message while you were working:\n{text}\n\nThis is how Claude Code \
+         surfaces prompts a plugin submits mid-turn — within the running turn, often alongside \
+         the next tool result. Address the message above as you continue this turn."
+    ))
+}
+
 /// [`synthesize_queued`]'s user message, or `None` where it keeps `x`.
 pub(crate) fn synthesized_queued(
     x: &Obj,
@@ -1064,13 +1142,21 @@ pub(crate) fn synthesized_queued(
             m.insert(k.into(), v.clone());
         }
     }
+    let content = plugin_prompt(origin, prompt.unwrap());
     m.insert(
         "message".into(),
-        json!({"role": "user", "content": prompt.unwrap()}),
+        json!({"role": "user", "content": content}),
     );
     m.insert("isMeta".into(), json!(truthy(att, "isMeta")));
     if let Some(o) = norm_origin {
         m.insert("origin".into(), o);
+    }
+    // `R9e` (0.3.352)
+    if is_true(att, "resultEndsInWaitingNote") {
+        m.insert("resultEndsInWaitingNote".into(), json!(true));
+    }
+    if let Some(v) = att.get("reportPointer") {
+        m.insert("reportPointer".into(), v.clone());
     }
     m.insert("isQueuedCommand".into(), json!(true));
     for k in ["isSidechain", "teamName"] {
@@ -1148,10 +1234,32 @@ pub fn reference_session_messages(text: &str, include_system: bool) -> Vec<Value
         .collect()
 }
 
-/// `Lve` — the entries `getSessionMessages` returns.
+/// `DB` — the text of an assistant reply that only closes a quiet turn.
+pub(crate) const NO_RESPONSE_REQUESTED: &str = "No response requested.";
+
+/// `vY` (0.3.352) — an assistant entry marked `closesQuietTurn` whose content
+/// is one text block (`oqe`) that is empty or [`NO_RESPONSE_REQUESTED`].
+fn closes_quiet_turn(x: &Obj) -> bool {
+    if ty(x) != Some("assistant") || !is_true(x, "closesQuietTurn") {
+        return false;
+    }
+    match x.get("message").and_then(|m| m.as_object()?.get("content")) {
+        Some(Value::Array(blocks)) => match blocks.as_slice() {
+            [b] if b.get("type").and_then(Value::as_str) == Some("text") => b
+                .get("text")
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.is_empty() || t == NO_RESPONSE_REQUESTED),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// `pE` (0.3.358; `Lve` before) — the entries `getSessionMessages` returns.
 pub(crate) fn kept(x: &Obj, include_system: bool) -> bool {
     let kind_ok = is_turn(x) || (ty(x) == Some("system") && include_system);
     kind_ok
+        && !closes_quiet_turn(x)
         && !(truthy(x, "isMeta") && !origin_keeps_meta(x.get("origin").filter(|o| !o.is_null())))
         && !truthy(x, "isSidechain")
         && !truthy(x, "teamName")
@@ -1207,42 +1315,363 @@ fn refused_by(x: &Obj, kind: Option<&str>) -> Option<&'static str> {
     None
 }
 
-/// `lE`'s `tool_result_meta` (0.3.352): `[{id, non_execution_kind?, refused_by?}]`
-/// for an entry whose `message.content` holds exactly one `tool_result`, with a
-/// string `tool_use_id`.
-fn tool_result_meta(x: &Obj) -> Option<Value> {
-    let kind = s(x, "toolDenialKind").filter(|k| NON_EXECUTION_KINDS.contains(k));
-    let refused = refused_by(x, kind);
-    if kind.is_none() && refused.is_none() {
-        return None;
-    }
-    let content = x.get("message")?.as_object()?.get("content")?.as_array()?;
-    let results: Vec<Option<&Value>> = content
-        .iter()
-        .filter_map(Value::as_object)
-        .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
-        .map(|b| b.get("tool_use_id"))
-        .collect();
-    match results.as_slice() {
-        [Some(Value::String(id))] => {
-            let mut item = Obj::new();
-            item.insert("id".into(), Value::String(id.clone()));
-            if let Some(k) = kind {
-                item.insert("non_execution_kind".into(), json!(k));
-            }
-            if let Some(r) = refused {
-                item.insert("refused_by".into(), json!(r));
-            }
-            Some(Value::Array(vec![Value::Object(item)]))
+/// `YG` (0.3.352) — the `toolCallEnded` values `tool_result_meta` reports.
+const CALL_ENDED: &[&str] = &[
+    "not_started",
+    "refused",
+    "stopped_before_run",
+    "stopped_during_run",
+    "task_stopped",
+    "target_unavailable",
+    "end_unknown",
+];
+
+/// `n1e` — `check_failed` remedies' `check_failure`.
+const CHECK_FAILURES: &[&str] = &[
+    "timed_out",
+    "rate_limited",
+    "overloaded",
+    "server_error",
+    "connection_failed",
+    "response_ended",
+    "other",
+];
+
+/// `r1e` — `removal_refused` remedies' `removal_risk`.
+const REMOVAL_RISKS: &[&str] = &[
+    "top_folder",
+    "working_folder",
+    "variable_target",
+    "command_output",
+    "unknown_target",
+    "unread_command",
+];
+
+/// `s9e` — `toolResultFileRefusal` reasons.
+const FILE_REFUSALS: &[&str] = &[
+    "changed_since_read",
+    "not_read",
+    "text_not_found",
+    "text_repeated",
+    "no_change",
+    "file_not_found",
+    "folder_not_found",
+    "path_not_found",
+    "too_large",
+    "part_too_large",
+    "is_folder",
+    "not_text",
+    "no_worktree",
+];
+
+/// `RZ` — `toolResultParts` kinds.
+const PART_KINDS: &[&str] = &[
+    "wording",
+    "empty",
+    "question",
+    "answer",
+    "response",
+    "note",
+    "report",
+    "files",
+    "hits",
+    "counts",
+    "past_end",
+    "limit",
+    "total_matches",
+    "total_files",
+    "other",
+];
+
+/// `bVe` — `executedInput.sources` that make `input_changed`.
+const INPUT_SOURCES: &[&str] = &["mod", "settings-hook", "permission-answer"];
+
+/// `xW ?? vW ?? DW ?? IW` — a valid `toolResultRemedy`.
+fn remedy(v: Option<&Value>) -> Option<Value> {
+    let o = v?.as_object()?;
+    match s(o, "kind")? {
+        "allow_rule" => {
+            // `/^[\w-]{1,128}$/`
+            let tool = s(o, "tool").filter(|t| {
+                (1..=128).contains(&t.len())
+                    && t.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+            })?;
+            Some(json!({"kind": "allow_rule", "tool": tool}))
+        }
+        "check_failed" => {
+            let f = s(o, "check_failure").filter(|f| CHECK_FAILURES.contains(f))?;
+            Some(json!({"kind": "check_failed", "check_failure": f}))
+        }
+        "advice_to_claude" if is_true(o, "long_sleep") => {
+            Some(json!({"kind": "advice_to_claude", "long_sleep": true}))
+        }
+        "advice_to_claude" => Some(json!({"kind": "advice_to_claude"})),
+        "removal_refused" => {
+            let r = s(o, "removal_risk").filter(|r| REMOVAL_RISKS.contains(r))?;
+            Some(json!({"kind": "removal_refused", "removal_risk": r}))
         }
         _ => None,
     }
 }
 
-/// `EA` (0.3.327 `WT`) — an entry as a `SessionMessage` (it takes the
-/// entry's `message`).
+/// `CZ` — a valid `toolResultFileRefusal`.
+fn file_refusal(v: Option<&Value>) -> Option<Value> {
+    let o = v?.as_object()?;
+    let reason = s(o, "reason").filter(|r| FILE_REFUSALS.contains(r))?;
+    let mut m = Obj::new();
+    m.insert("reason".into(), json!(reason));
+    match reason {
+        "text_repeated" => {
+            let n = o.get("matches")?;
+            js_safe_integer(Some(n)).filter(|&x| x > 1.0)?;
+            m.insert("matches".into(), n.clone());
+        }
+        "too_large" => {
+            let n = o.get("bytes")?;
+            js_safe_integer(Some(n)).filter(|&x| x >= 0.0)?;
+            m.insert("bytes".into(), n.clone());
+        }
+        "file_not_found" | "folder_not_found" | "path_not_found" => {
+            if let Some(v @ Value::String(_)) = o.get("suggestion") {
+                m.insert("suggestion".into(), v.clone());
+            }
+        }
+        _ => {}
+    }
+    Some(Value::Object(m))
+}
+
+/// `AZ` — `toolResultForClaude`: 1–16 non-empty strings of at most 2000
+/// UTF-16 units.
+fn for_claude(v: Option<&Value>) -> Option<Value> {
+    let items = v?.as_array()?;
+    let ok = (1..=16).contains(&items.len())
+        && items.iter().all(|t| {
+            t.as_str()
+                .is_some_and(|t| !t.is_empty() && t.encode_utf16().count() <= 2000)
+        });
+    ok.then(|| v.unwrap().clone())
+}
+
+/// `TZ` — `toolRefusal`'s non-empty `lead` / `advice` and a `true`
+/// `only_names_call`.
+fn denial_words(v: Option<&Value>) -> Option<Value> {
+    let o = v?.as_object()?;
+    let mut m = Obj::new();
+    for k in ["lead", "advice"] {
+        if let Some(t) = s(o, k).filter(|t| !t.is_empty()) {
+            m.insert(k.into(), json!(t));
+        }
+    }
+    if is_true(o, "only_names_call") {
+        m.insert("only_names_call".into(), json!(true));
+    }
+    (!m.is_empty()).then_some(Value::Object(m))
+}
+
+/// `OZ` — `toolResultParts`: each `{kind, length}` with a known kind and an
+/// integer length ≥ 0.
+fn parts(v: Option<&Value>) -> Option<Value> {
+    let items = v?.as_array()?;
+    let mut out = Vec::with_capacity(items.len());
+    for t in items {
+        let kind = t
+            .get("kind")
+            .and_then(Value::as_str)
+            .filter(|k| PART_KINDS.contains(k))?;
+        let length = t.get("length")?;
+        js_integer(Some(length)).filter(|&x| x >= 0.0)?;
+        out.push(json!({"kind": kind, "length": length}));
+    }
+    (!out.is_empty()).then_some(Value::Array(out))
+}
+
+/// `VG` — `executedInput.sources` all hook / mod / answer sources.
+fn input_changed(v: Option<&Value>) -> bool {
+    js::prop(v, "sources")
+        .and_then(Value::as_array)
+        .is_some_and(|t| {
+            !t.is_empty()
+                && t.iter()
+                    .all(|n| n.as_str().is_some_and(|n| INPUT_SOURCES.contains(&n)))
+        })
+}
+
+/// `fE`'s `tool_result_meta` (0.3.358): an entry for each string
+/// `tool_use_id` of the content's `tool_result` blocks. Every field but
+/// `rewritten_by_plugin` needs exactly one of them; a plugin rewrite
+/// (`toolResultRewritten`) drops the fields that describe the result.
+/// `hook_framing` (0.3.358) rides on a hook's refusal.
+fn tool_result_meta(x: &Obj) -> Option<Value> {
+    let ids: Vec<Option<&Value>> =
+        match x.get("message").and_then(|m| m.as_object()?.get("content")) {
+            Some(Value::Array(blocks)) => blocks
+                .iter()
+                .filter_map(Value::as_object)
+                .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
+                .map(|b| b.get("tool_use_id"))
+                .collect(),
+            _ => Vec::new(),
+        };
+    let one = ids.len() == 1;
+    let rewritten = truthy(x, "toolResultRewritten");
+    let result = one && !rewritten;
+    let denial = s(x, "toolDenialKind").filter(|k| NON_EXECUTION_KINDS.contains(k));
+    let kind = denial.filter(|_| one);
+    let ended = s(x, "toolCallEnded").filter(|k| one && CALL_ENDED.contains(k));
+    let refused = one.then(|| refused_by(x, denial)).flatten();
+    let lead = js::prop(js::prop(x.get("permissionDecision"), "hookFraming"), "lead")
+        .and_then(Value::as_str);
+    let remedy = result.then(|| remedy(x.get("toolResultRemedy"))).flatten();
+    let file = result
+        .then(|| file_refusal(x.get("toolResultFileRefusal")))
+        .flatten();
+    let write_kind =
+        s(x, "toolResultWriteKind").filter(|k| result && matches!(*k, "create" | "update"));
+    let input_invalid = result && is_true(x, "toolInputInvalid");
+    let for_claude = result
+        .then(|| for_claude(x.get("toolResultForClaude")))
+        .flatten();
+    let words = result.then(|| denial_words(x.get("toolRefusal"))).flatten();
+    let parts = (result && !is_true(x, "remoteSourced"))
+        .then(|| parts(x.get("toolResultParts")))
+        .flatten();
+    let changed = one && input_changed(x.get("executedInput"));
+    let any = kind.is_some()
+        || ended.is_some()
+        || refused.is_some()
+        || remedy.is_some()
+        || file.is_some()
+        || write_kind.is_some()
+        || input_invalid
+        || for_claude.is_some()
+        || words.is_some()
+        || parts.is_some()
+        || rewritten
+        || changed;
+    if !any {
+        return None;
+    }
+    let items: Vec<Value> = ids
+        .iter()
+        .filter_map(|id| id.and_then(Value::as_str))
+        .map(|id| {
+            let mut item = Obj::new();
+            item.insert("id".into(), json!(id));
+            if let Some(k) = kind {
+                item.insert("non_execution_kind".into(), json!(k));
+            }
+            if let Some(e) = ended {
+                item.insert("call_ended".into(), json!(e));
+            }
+            if let Some(r) = refused {
+                item.insert("refused_by".into(), json!(r));
+                if let (Some(lead), "hook") = (lead, r) {
+                    item.insert("hook_framing".into(), json!({"lead": lead}));
+                }
+            }
+            for (k, v) in [("remedy", &remedy), ("file_refusal", &file)] {
+                if let Some(v) = v {
+                    item.insert(k.into(), v.clone());
+                }
+            }
+            if let Some(w) = write_kind {
+                item.insert("write_kind".into(), json!(w));
+            }
+            if input_invalid {
+                item.insert("input_invalid".into(), json!(true));
+            }
+            for (k, v) in [
+                ("for_claude", &for_claude),
+                ("denial_words", &words),
+                ("parts", &parts),
+            ] {
+                if let Some(v) = v {
+                    item.insert(k.into(), v.clone());
+                }
+            }
+            if rewritten {
+                item.insert("rewritten_by_plugin".into(), json!(true));
+            }
+            if changed {
+                item.insert("input_changed".into(), json!(true));
+            }
+            Value::Object(item)
+        })
+        .collect();
+    (!items.is_empty()).then_some(Value::Array(items))
+}
+
+/// `sqe` — the url of a `toolUseResult` that opened or made something.
+fn screened_url(v: Option<&Value>) -> Option<&Value> {
+    let o = v?.as_object()?;
+    let made = is_true(o, "opened")
+        || is_true(o, "created_from_type")
+        || (o.get("updated").is_some_and(Value::is_boolean) && !o.contains_key("type"));
+    o.get("url").filter(|u| made && u.is_string())
+}
+
+/// `DY` — `artifact_link`: an artifact's url that the entry's one
+/// `tool_result` text names, unless a plugin rewrote the result.
+fn artifact_link(x: &Obj) -> Option<Value> {
+    let (url, opened) = if x.get("toolResultScreened").is_some_and(Value::is_boolean) {
+        let r = x.get("toolUseResult");
+        (screened_url(r), js::prop(r, "opened"))
+    } else {
+        let link = x.get("teleportedArtifactLink");
+        (js::prop(link, "url"), js::prop(link, "opened"))
+    };
+    let url = url.and_then(Value::as_str)?;
+    if truthy(x, "toolResultRewritten") {
+        return None;
+    }
+    // `[message?.content].flat()`
+    let content = js::prop(x.get("message"), "content");
+    let blocks: Vec<&Value> = match content {
+        Some(Value::Array(items)) => items.iter().collect(),
+        Some(v) => vec![v],
+        None => Vec::new(),
+    };
+    let results: Vec<&Value> = blocks
+        .into_iter()
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
+        .collect();
+    let [only] = results.as_slice() else {
+        return None;
+    };
+    let text = only.get("content").and_then(Value::as_str)?;
+    text.contains(url)
+        .then(|| json!({"url": url, "opened": opened == Some(&Value::Bool(true))}))
+}
+
+/// `fE` (0.3.358; 0.3.352 `lE`, 0.3.327 `WT`) — an entry as a
+/// `SessionMessage` (it takes the entry's `message`). 0.3.358 adds
+/// `api_error_params` for an assistant entry that ran out of context with
+/// everything already compacted, and `hook_framing` in `tool_result_meta`.
 pub(crate) fn session_message(mut x: Obj) -> Value {
     let meta = tool_result_meta(&x);
+    let link = artifact_link(&x);
+    let content = js::prop(x.get("message"), "content");
+    let is_assistant = ty(&x) == Some("assistant");
+    let names_plan_file = s(&x, "namesPlanFile")
+        .filter(|l| matches!(*l, "in_default_directory" | "in_project"))
+        .filter(|_| {
+            is_assistant
+                && content
+                    .and_then(Value::as_array)
+                    .is_some_and(|c| c.len() == 1)
+        })
+        .map(str::to_owned);
+    let spoken: Vec<Value> = js::prop(x.get("spokenOnCall"), "lineUuids")
+        .and_then(Value::as_array)
+        .map(|l| {
+            l.iter()
+                .filter(|u| u.as_str().is_some_and(|u| !u.is_empty()))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
     let mut m = Obj::new();
     m.insert("type".into(), x.get("type").cloned().unwrap_or(Value::Null));
     m.insert("uuid".into(), x.get("uuid").cloned().unwrap_or(Value::Null));
@@ -1263,6 +1692,21 @@ pub(crate) fn session_message(mut x: Obj) -> Value {
     if let Some(meta) = meta {
         m.insert("tool_result_meta".into(), meta);
     }
+    if let Some(link) = link {
+        m.insert("artifact_link".into(), link);
+    }
+    if let Some(l) = names_plan_file {
+        m.insert("names_plan_file".into(), json!(l));
+    }
+    if is_assistant
+        && js::prop(x.get("apiErrorParams"), "context_full").and_then(Value::as_str)
+            == Some("fully_compacted")
+    {
+        m.insert(
+            "api_error_params".into(),
+            json!({"context_full": "fully_compacted"}),
+        );
+    }
     if is_true(&x, "isCompactSummary") {
         m.insert("isCompactSummary".into(), json!(true));
     }
@@ -1275,8 +1719,23 @@ pub(crate) fn session_message(mut x: Obj) -> Value {
     if is_true(&x, "isQueuedCommand") {
         m.insert("isQueuedCommand".into(), json!(true));
     }
+    if is_true(&x, "resultEndsInWaitingNote") {
+        m.insert("resultEndsInWaitingNote".into(), json!(true));
+    }
+    if let Some(v) = x.get("reportPointer") {
+        m.insert("reportPointer".into(), v.clone());
+    }
+    if is_true(&x, "queueTranscriptOnly") {
+        m.insert("queueTranscriptOnly".into(), json!(true));
+    }
+    if !spoken.is_empty() {
+        m.insert("spoken_line_uuids".into(), Value::Array(spoken));
+    }
     if is_true(&x, "isCompletedLocalCommand") {
         m.insert("isCompletedLocalCommand".into(), json!(true));
+        if is_true(&x, "noCommandRan") {
+            m.insert("noCommandRan".into(), json!(true));
+        }
     }
     if let Some(v) = x.get("timestamp") {
         m.insert("timestamp".into(), v.clone());

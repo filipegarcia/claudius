@@ -9,7 +9,8 @@
 //! `forkConfirmation`), `lib/shared/reload-plugins.ts`
 //! (`describeReloadPluginsResult`) and `lib/shared/advisor.ts`
 //! (`resolveAdvisorCommandArg`, `normalizeAdvisorChoice`, `advisorFamily`,
-//! `badgeAdvisorLabel`).
+//! `badgeAdvisorLabel`), and `lib/shared/goal-dispatch.ts` (`goalTextOf`,
+//! `goalCommandWithImages`).
 //!
 //! Each pattern is matched by hand (JS `\s` is [`is_js_space`]), except
 //! `SLASH_COMMAND_HEAD`'s Unicode classes, a fixed pattern
@@ -223,6 +224,142 @@ pub fn help_topic(args: &str) -> Option<String> {
 /// `isGoalClear(args)` (slash-help.ts:49).
 pub fn is_goal_clear(args: &str) -> bool {
     trim(args).to_lowercase() == "clear"
+}
+
+/// The length of an `[Image #N]` attachment token at byte `at` of `s`, if
+/// one starts there (`\[Image #\d+\]`, ASCII digits).
+fn image_token_len(s: &[u8], at: usize) -> Option<usize> {
+    const OPEN: &[u8] = b"[Image #";
+    let rest = s.get(at..)?;
+    if !rest.starts_with(OPEN) {
+        return None;
+    }
+    let digits = rest[OPEN.len()..]
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    if digits == 0 || rest.get(OPEN.len() + digits) != Some(&b']') {
+        return None;
+    }
+    Some(OPEN.len() + digits + 1)
+}
+
+/// `goalTextOf(text)` (goal-dispatch.ts:22, CC 2.1.354): the text with
+/// every `[Image #N]` token removed along with the one space before it
+/// (`/ ?\[Image #\d+\]/g`), then trimmed.
+pub fn goal_text_of(text: &str) -> String {
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let (mut i, mut last) = (0, 0);
+    while i < b.len() {
+        let spaced = if b[i] == b' ' {
+            image_token_len(b, i + 1).map(|n| n + 1)
+        } else {
+            None
+        };
+        match spaced.or_else(|| image_token_len(b, i)) {
+            Some(n) => {
+                out.push_str(&text[last..i]);
+                i += n;
+                last = i;
+            }
+            None => i += 1,
+        }
+    }
+    out.push_str(&text[last..]);
+    trim(&out).to_owned()
+}
+
+/// `LEADING_IMAGE_TOKENS_RE` (goal-dispatch.ts:27): the bytes of the
+/// leading `[Image #N]` tokens (each with the spaces and tabs after it).
+fn leading_image_tokens(s: &str) -> usize {
+    let b = s.as_bytes();
+    let mut i = 0;
+    while let Some(n) = image_token_len(b, i) {
+        i += n;
+        while matches!(b.get(i), Some(b' ' | b'\t')) {
+            i += 1;
+        }
+    }
+    i
+}
+
+/// `GoalWithImages` (goal-dispatch.ts:29).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GoalWithImages {
+    /// The objective to record (attachment tokens stripped).
+    pub goal_text: String,
+    /// What to send to Claude alongside the images (tokens kept).
+    pub send_text: String,
+}
+
+/// `goalCommandWithImages(text, imageCount, userOwnsHead)`
+/// (goal-dispatch.ts:53, CC 2.1.354): a submit carrying images that is
+/// `/goal <objective>` (or `/objective`), which sets the goal and starts
+/// Claude with the images. `None` leaves it a plain send: no images, not
+/// the goal command (or a user command owns the head), or no objective
+/// (`clear`, `--help`, only tokens). Leading `[Image #N]` tokens (an image
+/// pasted before `/goal` was typed) are carried into the sent text.
+pub fn goal_command_with_images(
+    text: &str,
+    image_count: usize,
+    user_owns_head: impl Fn(&str) -> bool,
+) -> Option<GoalWithImages> {
+    if image_count == 0 {
+        return None;
+    }
+    let trimmed = trim(text);
+    let (lead, rest) = trimmed.split_at(leading_image_tokens(trimmed));
+    let after = rest.strip_prefix('/')?;
+    let head = first_token(after);
+    if head.is_empty() || !is_slash_command_head(head) || user_owns_head(head) {
+        return None;
+    }
+    if find_slash_command(head)?.id != "goal" {
+        return None;
+    }
+    let args = trim(&after[head.len()..]);
+    let send_text = trim(&format!("{lead}{args}")).to_owned();
+    let goal_text = goal_text_of(&send_text);
+    if goal_text.is_empty() || is_goal_clear(&goal_text) || is_help_request(&goal_text) {
+        return None;
+    }
+    Some(GoalWithImages {
+        goal_text,
+        send_text,
+    })
+}
+
+/// `GoalSubmitPlan` (goal-dispatch.ts:75): what a goal-banner composer
+/// submit does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GoalSubmitPlan {
+    /// Nothing to do.
+    None,
+    /// Images with no objective text: send them, leave the goal untouched.
+    SendOnly,
+    /// Record `goal_text` as the goal and start Claude on the submit.
+    SetGoal { goal_text: String },
+}
+
+/// `planGoalSubmit(text, imageCount)` (goal-dispatch.ts:88, CC 2.1.354): an
+/// image-only submit (no text, or only `[Image #N]` tokens) sends the
+/// images instead of `setGoal("")`, which clears the goal. Without images
+/// the goal is the text as typed, trimmed (the native goal editor attaches
+/// none: claudius-panels' `goal_submit_text`).
+pub fn plan_goal_submit(text: &str, image_count: usize) -> GoalSubmitPlan {
+    let goal_text = if image_count > 0 {
+        goal_text_of(text)
+    } else {
+        trim(text).to_owned()
+    };
+    if !goal_text.is_empty() {
+        GoalSubmitPlan::SetGoal { goal_text }
+    } else if image_count > 0 {
+        GoalSubmitPlan::SendOnly
+    } else {
+        GoalSubmitPlan::None
+    }
 }
 
 /// `EffortCommand` (effort-flags.ts:59).

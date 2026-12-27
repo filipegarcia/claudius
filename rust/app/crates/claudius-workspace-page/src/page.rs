@@ -52,7 +52,7 @@ pub const IDENTITY_KEYWORDS: &str =
 pub const DEFAULTS_KEYWORDS: &str =
     "defaults for new chats model permission mode inherit accept edits plan bypass";
 pub const COMMIT_KEYWORDS: &str = "commit message prefix branch pattern template git test";
-pub const NOTIFY_KEYWORDS: &str = "notifications browser inbox click jump dismiss trigger permission requested question plan session error idle scheduled finished";
+pub const NOTIFY_KEYWORDS: &str = "notifications browser inbox click jump dismiss trigger permission requested question plan session error idle scheduled finished preview previews reply";
 
 /// The unset permission mode's radio (page.tsx:669-670, CC 2.1.321): what
 /// new chats get when the workspace sets no mode. It is not "Inherit":
@@ -114,6 +114,12 @@ impl ActiveWorkspace {
             None | Some(Value::Null) => "jump".into(),
             v => js::to_string(v),
         }
+    }
+
+    /// `np?.showPreviews !== false` (CC 2.1.353): reply previews in "Claude
+    /// finished a turn", on unless explicitly off.
+    pub fn notify_show_previews(&self) -> bool {
+        self.notifications().and_then(|n| n.get("showPreviews")) != Some(&Value::Bool(false))
     }
 
     /// `np?.enabledKinds` (`None`: absent, read as the defaults).
@@ -335,6 +341,8 @@ pub struct WorkspacePage {
     /// `"jump"` or `"dismiss"`.
     pub notify_on_click: String,
     pub notify_kinds: Vec<String>,
+    /// "Show previews in notifications" (CC 2.1.353, `notifyShowPreviews`).
+    pub notify_show_previews: bool,
     /// The delete `confirm()` is up.
     pub confirm_delete: bool,
     save: Option<SaveRun>,
@@ -373,6 +381,7 @@ impl Default for WorkspacePage {
                 .iter()
                 .map(|k| (*k).to_owned())
                 .collect(),
+            notify_show_previews: true,
             confirm_delete: false,
             save: None,
         }
@@ -430,6 +439,7 @@ impl WorkspacePage {
                 .map(|k| (*k).to_owned())
                 .collect()
         });
+        self.notify_show_previews = a.notify_show_previews();
     }
 
     /// The workspace the form was last filled for (`hydratedFor`,
@@ -545,6 +555,7 @@ impl WorkspacePage {
         };
         a.notify_enabled() != self.notify_enabled
             || a.notify_on_click() != self.notify_on_click
+            || a.notify_show_previews() != self.notify_show_previews
             || !same_kind_set(a.enabled_kinds().as_deref(), &self.notify_kinds)
     }
 
@@ -829,6 +840,7 @@ impl WorkspacePage {
         np.insert("enabled".into(), self.notify_enabled.into());
         np.insert("onClick".into(), self.notify_on_click.clone().into());
         np.insert("enabledKinds".into(), self.notify_kinds.clone().into());
+        np.insert("showPreviews".into(), self.notify_show_previews.into());
         defaults.insert("notifications".into(), Value::Object(np));
         let mut cp = Map::new();
         cp.insert("enabled".into(), self.prefix_enabled.into());

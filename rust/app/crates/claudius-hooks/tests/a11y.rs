@@ -987,21 +987,37 @@ fn pre_skill_shell_command_interrupt_and_mcp_tool_on_failure_a11y() {
             .name()
             .is_some_and(|n| n.starts_with("Interrupt \u{2014} ") && !n.contains("can block"))
     );
-    // mcp_tool exposes once and onFailure: block checkboxes, without async.
+    // mcp_tool exposes the once checkbox, without async; CC 2.1.353: its
+    // `onFailure` is the "On failure" select (page.tsx:857-866), named by
+    // its `Field`'s `<label>`, its value the option's text.
     assert!(!ui.drawn("hook-form-toggle-async"));
-    let on_fail = ui.find("hook-form-toggle-onfailure-block");
+    assert!(!ui.drawn("hook-form-toggle-onfailure-block"));
+    let once = ui.find("hook-form-toggle-once");
     assert_eq!(
-        (on_fail.role(), on_fail.name(), on_fail.toggled()),
+        (once.role(), once.name(), once.toggled()),
+        (Some(Role::CheckBox), Some("once"), Some(Toggled::False))
+    );
+    let on_fail = ui.find("hook-mcp-onfailure-select");
+    assert_eq!(
         (
-            Some(Role::CheckBox),
-            Some("onFailure: block"),
-            Some(Toggled::False)
+            on_fail.role(),
+            on_fail.name(),
+            on_fail.value(),
+            on_fail.expanded()
+        ),
+        (
+            Some(Role::ComboBox),
+            Some("On failure"),
+            Some("default (unset)"),
+            Some(false)
         )
     );
-    assert!(on_fail.focusable() && on_fail.clickable());
-    ui.click("hook-form-toggle-onfailure-block");
+    assert!(on_fail.focusable());
+    ui.click("hook-mcp-onfailure-select");
+    assert_eq!(ui.find("hook-mcp-onfailure-select").expanded(), Some(true));
+    ui.click("hook-mcp-onfailure-select-option-block");
     assert_eq!(
-        ui.find("hook-form-toggle-onfailure-block").toggled(),
-        Some(Toggled::True)
+        ui.find("hook-mcp-onfailure-select").value(),
+        Some("block \u{2014} stop the action")
     );
 }

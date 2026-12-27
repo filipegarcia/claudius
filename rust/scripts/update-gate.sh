@@ -20,8 +20,9 @@
 #   rust/scripts/update-gate.sh [rerecord-goldens.mjs flags]
 #
 # The orchestrator runs `rust/scripts/update-gate.sh --changed-since
-# origin/main` (RUST_GATE_ARGS); the same line reproduces it. Without flags
-# only the SDK-stamped recorders re-record; `--all` takes every recorder.
+# origin/main` (rustGateArgs(); origin/<branch> when PIPELINE_BASE_BRANCH
+# names another base); the same line reproduces it. Without flags only the
+# SDK-stamped recorders re-record; `--all` takes every recorder.
 #
 # Every step runs through clean-env.sh, and every step runs even after one
 # fails. A summary closes the output, so the gate's captured tail names every

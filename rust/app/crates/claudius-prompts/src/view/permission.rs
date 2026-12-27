@@ -7,9 +7,9 @@ use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, FocusHandle, FontWeight,
+    AppContext as _, Context, Entity, EventEmitter, FocusHandle, FontWeight, HighlightStyle,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Window, div, px,
 };
 
 use super::feedback;
@@ -18,7 +18,7 @@ use super::style::{
     inner_radius, panel, pill, step, tint,
 };
 use crate::permission::{
-    AUTO_MODE_UNCHECKED_TEXT, AlwaysRule, Decision, PermissionAction, PermissionCard,
+    AUTO_MODE_UNCHECKED_TEXT, AlwaysRule, CLAUDE_LEAD, Decision, PermissionAction, PermissionCard,
     PermissionForm, docked_hidden_chars_text, hidden_chars_text,
 };
 
@@ -209,6 +209,24 @@ impl PermissionView {
                     .line_height(px(16.))
                     .text_color(h(c.muted))
                     .child(d.clone()),
+            );
+        }
+        // CC 2.1.353: `<div className="mt-1 text-xs [overflow-wrap:anywhere]">
+        // <span className="text-[var(--muted)]">Claude: </span>{…}</div>`.
+        if let Some(text) = card.claude_description_text() {
+            body = body.child(
+                div()
+                    .debug_selector(|| "permission-nonblocking-claude-description".into())
+                    .mt(px(4.))
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .child(StyledText::new(text).with_highlights([(
+                        0..CLAUDE_LEAD.len(),
+                        HighlightStyle {
+                            color: Some(h(c.muted)),
+                            ..Default::default()
+                        },
+                    )])),
             );
         }
         if let Some(cmd) = &card.command {

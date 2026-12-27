@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.352",
+ "sdkVersion": "0.3.358",
  "rootLen": 100,
  "cases": [
   {
@@ -6366,6 +6366,235 @@
       "limit": 5
      },
      "result": "[{\"sessionId\":\"00000000-0000-4000-8000-000000000005\",\"summary\":\"in w/nn-q\",\"lastModified\":1767225605000,\"fileSize\":979,\"firstPrompt\":\"in w/nn-q\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/nn-q\",\"createdAt\":1767225601000}]"
+    }
+   ]
+  },
+  {
+   "name": "voice_call_summary",
+   "ops": [
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/v",
+      "sub": "00000000-0000-4000-8000-000000000001.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"cwd\":\"$ROOT/w/v\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"type\":\"system\",\"subtype\":\"voice_call_talk\",\"content\":\"said hello\",\"origin\":{\"kind\":\"voice-call\",\"callId\":\"c1\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225601000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/v",
+      "sub": "00000000-0000-4000-8000-000000000002.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"type\":\"system\",\"subtype\": \"voice_call_talk\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"cwd\":\"$ROOT/w/v\",\"uuid\":\"00000000-0000-4000-8000-a00000000001\"}\n"
+      }
+     ],
+     "mtime": "1767225602000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/v",
+      "sub": "00000000-0000-4000-8000-000000000003.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/v\",\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"a prompt first\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n{\"parentUuid\":\"00000000-0000-4000-8000-a00000000001\",\"isSidechain\":false,\"cwd\":\"$ROOT/w/v\",\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"type\":\"system\",\"subtype\":\"voice_call_talk\",\"content\":\"said hello\",\"origin\":{\"kind\":\"voice-call\",\"callId\":\"c1\"},\"uuid\":\"00000000-0000-4000-8000-a00000000002\",\"timestamp\":\"2026-01-01T00:00:02.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225603000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/v",
+      "sub": "00000000-0000-4000-8000-000000000004.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"type\":\"system\",\"subtype\":  \"voice_call_talk\",\"sessionId\":\"00000000-0000-4000-8000-000000000004\",\"cwd\":\"$ROOT/w/v\"}\n"
+      }
+     ],
+     "mtime": "1767225604000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/v",
+      "sub": "00000000-0000-4000-8000-000000000005.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"type\":\"system\",\"subtype\":\"voice_call_talker\",\"sessionId\":\"00000000-0000-4000-8000-000000000005\",\"cwd\":\"$ROOT/w/v\"}\n"
+      }
+     ],
+     "mtime": "1767225605000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/v",
+      "sub": "00000000-0000-4000-8000-000000000006.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"type\":\"system\",\"note\":\"\\\"subtype\\\":\\\"voice_call_talk\\\"\",\"sessionId\":\"00000000-0000-4000-8000-000000000006\",\"cwd\":\"$ROOT/w/v\"}\n"
+      }
+     ],
+     "mtime": "1767225606000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/v",
+      "sub": "00000000-0000-4000-8000-000000000007.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"cwd\":\"$ROOT/w/v\",\"sessionId\":\"00000000-0000-4000-8000-000000000007\",\"type\":\"system\",\"subtype\":\"voice_call_talk\",\"content\":\"said hello\",\"origin\":{\"kind\":\"voice-call\",\"callId\":\"c1\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n{\"type\":\"custom-title\",\"customTitle\":\"Named call\",\"sessionId\":\"00000000-0000-4000-8000-000000000007\"}\n"
+      }
+     ],
+     "mtime": "1767225607000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/v",
+      "sub": "00000000-0000-4000-8000-000000000008.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":true,\"cwd\":\"$ROOT/w/v\",\"sessionId\":\"00000000-0000-4000-8000-000000000008\",\"type\":\"system\",\"subtype\":\"voice_call_talk\",\"content\":\"said hello\",\"origin\":{\"kind\":\"voice-call\",\"callId\":\"c1\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225608000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/v",
+      "sub": "00000000-0000-4000-8000-000000000009.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"type\":\"summary\",\"summary\":\"\",\"leafUuid\":\"x\"}\n{\"parentUuid\":null,\"isSidechain\":false,\"cwd\":\"$ROOT/w/v\",\"sessionId\":\"00000000-0000-4000-8000-000000000009\",\"type\":\"system\",\"subtype\":\"voice_call_talk\",\"content\":\"said hello\",\"origin\":{\"kind\":\"voice-call\",\"callId\":\"c1\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n{\"type\":\"last-prompt\",\"lastPrompt\":\"\",\"sessionId\":\"00000000-0000-4000-8000-000000000009\"}\n"
+      }
+     ],
+     "mtime": "1767225609000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/v",
+      "sub": "00000000-0000-4000-8000-00000000000a.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"type\":\"system\",\"subtype\":\"init\",\"sessionId\":\"00000000-0000-4000-8000-00000000000a\",\"cwd\":\"$ROOT/w/v\"}\n"
+      },
+      {
+       "repeat": "{\"type\":\"filler\",\"pad\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n",
+       "count": 80
+      },
+      {
+       "text": "{\"parentUuid\":\"00000000-0000-4000-8000-a00000000002\",\"isSidechain\":false,\"cwd\":\"$ROOT/w/v\",\"sessionId\":\"00000000-0000-4000-8000-00000000000a\",\"type\":\"system\",\"subtype\":\"voice_call_talk\",\"content\":\"said hello\",\"origin\":{\"kind\":\"voice-call\",\"callId\":\"c1\"},\"uuid\":\"00000000-0000-4000-8000-a00000000003\",\"timestamp\":\"2026-01-01T00:00:03.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225610000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/v",
+      "sub": "00000000-0000-4000-8000-00000000000b.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"cwd\":\"$ROOT/w/v\",\"sessionId\":\"00000000-0000-4000-8000-00000000000b\",\"type\":\"system\",\"subtype\":\"voice_call_talk\",\"content\":\"said hello\",\"origin\":{\"kind\":\"voice-call\",\"callId\":\"c1\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      },
+      {
+       "repeat": "{\"type\":\"filler\",\"pad\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n",
+       "count": 80
+      }
+     ],
+     "mtime": "1767225611000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/v",
+      "sub": "00000000-0000-4000-8000-00000000000c.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"type\":\"system\",\"subtype\":\"init\",\"sessionId\":\"00000000-0000-4000-8000-00000000000c\",\"cwd\":\"$ROOT/w/v\"}\n"
+      },
+      {
+       "repeat": "{\"type\":\"filler\",\"pad\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n",
+       "count": 70
+      },
+      {
+       "text": "{\"parentUuid\":\"00000000-0000-4000-8000-a00000000002\",\"isSidechain\":false,\"cwd\":\"$ROOT/w/v\",\"sessionId\":\"00000000-0000-4000-8000-00000000000c\",\"type\":\"system\",\"subtype\":\"voice_call_talk\",\"content\":\"said hello\",\"origin\":{\"kind\":\"voice-call\",\"callId\":\"c1\"},\"uuid\":\"00000000-0000-4000-8000-a00000000003\",\"timestamp\":\"2026-01-01T00:00:03.000Z\"}\n"
+      },
+      {
+       "repeat": "{\"type\":\"filler\",\"pad\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n",
+       "count": 70
+      }
+     ],
+     "mtime": "1767225612000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/v",
+      "sub": "00000000-0000-4000-8000-00000000000d.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"cwd\":\"$ROOT/w/v\",\"sessionId\":\"00000000-0000-4000-8000-00000000000d\",\"type\":\"system\",\"subtype\":\"voice_call_talk\",\"content\":\"\",\"origin\":{\"kind\":\"voice-call\",\"callId\":\"c1\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n{\"parentUuid\":\"00000000-0000-4000-8000-a00000000001\",\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/v\",\"sessionId\":\"00000000-0000-4000-8000-00000000000d\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"AAAA\"}}]},\"uuid\":\"00000000-0000-4000-8000-a00000000002\",\"timestamp\":\"2026-01-01T00:00:02.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225613000000000"
+    }
+   ],
+   "calls": [
+    {
+     "fn": "sdk",
+     "opts": {
+      "dir": "$ROOT/w/v"
+     },
+     "result": "[{\"sessionId\":\"00000000-0000-4000-8000-00000000000d\",\"summary\":\"Image\",\"lastModified\":1767225613000,\"fileSize\":910,\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/v\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-00000000000b\",\"summary\":\"Voice call\",\"lastModified\":1767225611000,\"fileSize\":82561,\"cwd\":\"$ROOT/w/v\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-00000000000a\",\"summary\":\"Voice call\",\"lastModified\":1767225610000,\"fileSize\":82794,\"cwd\":\"$ROOT/w/v\"},{\"sessionId\":\"00000000-0000-4000-8000-000000000009\",\"summary\":\"Voice call\",\"lastModified\":1767225609000,\"fileSize\":538,\"cwd\":\"$ROOT/w/v\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000007\",\"summary\":\"Named call\",\"lastModified\":1767225607000,\"fileSize\":503,\"customTitle\":\"Named call\",\"cwd\":\"$ROOT/w/v\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"summary\":\"a prompt first\",\"lastModified\":1767225603000,\"fileSize\":852,\"firstPrompt\":\"a prompt first\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/v\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"summary\":\"Voice call\",\"lastModified\":1767225602000,\"fileSize\":257,\"cwd\":\"$ROOT/w/v\"},{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"summary\":\"Voice call\",\"lastModified\":1767225601000,\"fileSize\":401,\"cwd\":\"$ROOT/w/v\",\"createdAt\":1767225601000}]"
+    },
+    {
+     "fn": "info",
+     "sessionId": "00000000-0000-4000-8000-000000000001",
+     "opts": {
+      "dir": "$ROOT/w/v"
+     },
+     "result": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"summary\":\"Voice call\",\"lastModified\":1767225601000,\"fileSize\":401,\"cwd\":\"$ROOT/w/v\",\"createdAt\":1767225601000}"
+    },
+    {
+     "fn": "info",
+     "sessionId": "00000000-0000-4000-8000-00000000000a",
+     "opts": {
+      "dir": "$ROOT/w/v"
+     },
+     "result": "{\"sessionId\":\"00000000-0000-4000-8000-00000000000a\",\"summary\":\"Voice call\",\"lastModified\":1767225610000,\"fileSize\":82794,\"cwd\":\"$ROOT/w/v\"}"
+    },
+    {
+     "fn": "info",
+     "sessionId": "00000000-0000-4000-8000-00000000000c",
+     "opts": {
+      "dir": "$ROOT/w/v"
+     },
+     "result": "undefined"
     }
    ]
   }

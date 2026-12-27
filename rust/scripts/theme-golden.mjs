@@ -472,6 +472,12 @@ const storage = {
 };
 const docEl = {
   dataset: {},
+  // The bootstrap's `data-sidebar-hidden` (app/layout.tsx): an attribute
+  // write is the dataset's camel-cased key, as the browser maps it.
+  setAttribute(k, v) {
+    if (!k.startsWith("data-")) throw new Error(`unexpected attribute ${k}`);
+    docEl.dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = String(v);
+  },
   style: {
     setProperty(k, v) {
       log.push(["setProperty", k, v]);
@@ -600,7 +606,12 @@ const SAVED_SIZES = [
 const runBoot = (values, throws, ua) => {
   reset(values, throws);
   bootstrap(storage, { documentElement: docEl }, { userAgent: ua });
-  return { dataTheme: docEl.dataset.theme ?? null, electron: docEl.dataset.electron ?? null, log: log.slice() };
+  return {
+    dataTheme: docEl.dataset.theme ?? null,
+    electron: docEl.dataset.electron ?? null,
+    sidebarHidden: docEl.dataset.sidebarHidden ?? null,
+    log: log.slice(),
+  };
 };
 client.bootstrap = [
   ...SAVED_THEMES.map((t) => ({ theme: t, col: null, text: null, throws: [], ua: "Chrome" })),
@@ -610,9 +621,23 @@ client.bootstrap = [
   { theme: "paper", col: "60", text: "17", throws: ["claudius.theme"], ua: "Chrome" },
   { theme: "paper", col: "60", text: "17", throws: ["claudius.chatColRem"], ua: "Chrome" },
   { theme: "paper", col: "60", text: "17", throws: ["claudius.chatTextPx"], ua: "Chrome" },
+  // Toggle Sidebar (Cmd-B): only an exact "1" hides the rail at first paint.
+  ...["1", "0", "true", " 1", ""].map((h) => ({ theme: "dark", col: null, text: null, sidebar: h, throws: [], ua: "Chrome" })),
+  { theme: "dark", col: null, text: null, sidebar: "1", throws: ["claudius.sidebar.hidden"], ua: "Chrome" },
+  { theme: "dark", col: "60", text: "17", sidebar: "1", throws: ["claudius.chatColRem"], ua: "Chrome" },
 ].map((c) => ({
   ...c,
-  ...runBoot({ "claudius.theme": c.theme, "claudius.chatColRem": c.col, "claudius.chatTextPx": c.text }, c.throws, c.ua),
+  sidebar: c.sidebar ?? null,
+  ...runBoot(
+    {
+      "claudius.theme": c.theme,
+      "claudius.chatColRem": c.col,
+      "claudius.chatTextPx": c.text,
+      "claudius.sidebar.hidden": c.sidebar ?? null,
+    },
+    c.throws,
+    c.ua,
+  ),
 }));
 
 // lib/client/chat-size.ts.

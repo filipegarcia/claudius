@@ -636,6 +636,57 @@ fn a_refused_rule_keeps_its_draft_and_a_saved_invalid_rule_gets_a_red_icon() {
     assert_eq!(ui.page(|p| p.draft(RuleKind::Deny).to_owned()), "");
 }
 
+/// cc-parity-2.1.355-mcp-drive-path (CC 2.1.354): an MCP ask / deny rule
+/// with a bare `C:/` path gets the warning icon when saved and the warning
+/// while typed (it still adds); in allow it's refused, not warned about; a
+/// real parameter name clears it.
+#[test]
+fn cc_parity_2_1_355_an_mcp_rule_with_a_drive_path_is_warned_about() {
+    const RULE: &str = "mcp__fs__read_file(C:/repo/**)";
+    let mut app = app();
+    let data = FixturePermissionsData::empty();
+    data.set_permissions(
+        Scope::Project,
+        json!({"allow": [], "ask": ["mcp__fs__write_file(D:/data/**)"], "deny": []}),
+    );
+    let mut ui = open(&mut app, data);
+    // The saved ask rule: the icon, and not "skipped".
+    assert!(ui.drawn("permission-rule-ask-0"));
+    assert!(ui.drawn("permission-rule-mcp-drive-path-warning-icon-ask-0"));
+    assert!(!ui.drawn("permission-rule-skipped-icon-ask-0"));
+    // Allow: no drive-path warning (Add refuses it).
+    ui.type_into("permission-rule-input-allow", RULE);
+    assert!(!ui.drawn("permission-rule-mcp-drive-path-warning-allow"));
+    ui.click("permission-rule-add-allow");
+    assert!(ui.drawn("permission-rule-refused-allow"));
+    assert!(!ui.drawn("permission-rule-mcp-drive-path-warning-allow"));
+    ui.type_into("permission-rule-input-allow", "");
+    // Deny: the warning while typing, no refusal; Enter adds it.
+    ui.type_into("permission-rule-input-deny", RULE);
+    assert!(ui.drawn("permission-rule-mcp-drive-path-warning-deny"));
+    assert!(!ui.drawn("permission-rule-refused-deny"));
+    ui.data.clear_calls();
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert_eq!(
+        ui.saves(),
+        [Save::Rule {
+            scope: Scope::Project,
+            cwd: DEMO_CWD.into(),
+            kind: RuleKind::Deny,
+            delta: Delta::Add(RULE.into()),
+        }]
+    );
+    assert!(!ui.drawn("permission-rule-mcp-drive-path-warning-deny"));
+    assert!(ui.drawn("permission-rule-mcp-drive-path-warning-icon-deny-0"));
+    // A real parameter name clears the warning.
+    ui.type_into(
+        "permission-rule-input-deny",
+        "mcp__fs__read_file(path:C:/repo/**)",
+    );
+    assert!(!ui.drawn("permission-rule-mcp-drive-path-warning-deny"));
+}
+
 #[test]
 fn mcp_parameter_rules_load_in_deny_and_ask_and_are_refused_in_allow() {
     const RULE: &str = "mcp__github__create_pull_request(repo:acme*)";

@@ -37,12 +37,19 @@ use serde_json::{Map, Value};
 
 use crate::node_fs::{self, FsError};
 use crate::text_encoding::{self, Detected, Editable};
-use crate::{js_string, node_path, safe_path};
+use crate::{js_string, node_path, safe_path, write_file_replacing};
 
 pub use crate::paths::encode_project_dir;
 
-/// `MEMORY_INDEX_READ_LIMIT_BYTES`.
-pub const MEMORY_INDEX_READ_LIMIT_BYTES: usize = 20_000;
+/// `MEMORY_INDEX_READ_LIMIT_BYTES`: the engine loads only the first 25KB of
+/// `MEMORY.md` (CC 2.1.354), so appends are refused past it. 25_000 rather
+/// than 25_600, as the TS picks: the smaller "KB" never lets an append
+/// through that the engine would cut.
+pub const MEMORY_INDEX_READ_LIMIT_BYTES: usize = 25_000;
+
+/// `MEMORY_INDEX_MAX_LINES` (CC 2.1.354): the engine loads only the first
+/// 200 lines of `MEMORY.md`. A load limit only: appends aren't refused.
+pub const MEMORY_INDEX_MAX_LINES: usize = 200;
 
 /// `STALE_MEMORY_ERROR` (CC 2.1.347): returned on 409 (`code: "stale"`) when
 /// `expectedModifiedMs` doesn't match the file's current mtime.
@@ -325,11 +332,18 @@ fn read_encoded(path: &str) -> Result<Result<(String, Editable), &'static str>, 
     }
 }
 
-/// Encode `text` in `encoding` and write it to `path` (mode 0666).
-pub(crate) fn write_encoded(path: &str, text: &str, encoding: Editable) -> Result<(), FsError> {
+/// `writeFileReplacing(path, encodeText(text, encoding), { within })`:
+/// `text` encoded in `encoding`, saved through a temp file renamed over
+/// `path` (CC 2.1.354, [`write_file_replacing`]).
+pub(crate) fn write_encoded(
+    path: &str,
+    text: &str,
+    encoding: Editable,
+    within: &str,
+) -> Result<(), FsError> {
     let units: Vec<u16> = text.encode_utf16().collect();
     let bytes = text_encoding::encode_text(&units, encoding);
-    node_fs::write_bytes(path, &bytes, 0o666)
+    Ok(write_file_replacing::write(path, &bytes, within)?)
 }
 
 /// Why `MEMORY.md` can't be written back (its text-encoding `reason`), or
@@ -677,7 +691,7 @@ pub fn patch_memory_file(
         yaml_scalar(&string_of(&type_)?),
         string_of(&body)?
     );
-    if let Err(e) = write_encoded(&target, &content, encoding) {
+    if let Err(e) = write_encoded(&target, &content, encoding, &auto_memory_dir(home, cwd)) {
         return Ok(Err(Refusal::new(500, e.message)));
     }
     if description_changed {
@@ -766,7 +780,12 @@ fn replace_memory_index_line(
         return Ok(());
     };
     *line = format!("- [{name}]({filename}) \u{2014} {description}");
-    write_encoded(&index_path, &lines.join("\n"), encoding)
+    write_encoded(
+        &index_path,
+        &lines.join("\n"),
+        encoding,
+        &auto_memory_dir(home, cwd),
+    )
 }
 
 /// `removeMemoryIndexLine`: every index line holding `(<filename>)` dropped;
@@ -786,22 +805,115 @@ fn remove_memory_index_line(home: &str, cwd: &str, filename: &str) -> Result<(),
     if kept.len() == lines.len() {
         return Ok(());
     }
-    write_encoded(&index_path, &kept.join("\n"), encoding)
+    write_encoded(
+        &index_path,
+        &kept.join("\n"),
+        encoding,
+        &auto_memory_dir(home, cwd),
+    )
 }
 
-/// `measureMemoryIndexLoadedBytes(text)`: the UTF-8 length once a leading
-/// `--- … ---` block and every terminated `<!-- … -->` are gone.
-pub fn measure_memory_index_loaded_bytes(text: &str) -> usize {
-    // `text.replace(/^---\n[\s\S]*?\n---\n?/, "")`
-    let without_front_matter = text
-        .strip_prefix("---\n")
+/// `text.replace(/^---\n[\s\S]*?\n---\n?/, "")`: a leading `--- … ---`
+/// block (and the newline after it) removed.
+fn strip_front_matter(text: &str) -> &str {
+    text.strip_prefix("---\n")
         .and_then(|rest| {
             let close = rest.find("\n---")?;
             let after = &rest[close + 4..];
             Some(after.strip_prefix('\n').unwrap_or(after))
         })
-        .unwrap_or(text);
-    strip_html_comments(without_front_matter).len()
+        .unwrap_or(text)
+}
+
+/// `measureMemoryIndexLoadedBytes(text)`: the UTF-8 length once a leading
+/// `--- … ---` block and every terminated `<!-- … -->` are gone.
+pub fn measure_memory_index_loaded_bytes(text: &str) -> usize {
+    strip_html_comments(strip_front_matter(text)).len()
+}
+
+/// `countMemoryIndexLines(text)`: lines in loaded `MEMORY.md` text; a
+/// trailing newline doesn't start a line (as `wc -l` counts).
+pub fn count_memory_index_lines(text: &str) -> usize {
+    if text.is_empty() {
+        return 0;
+    }
+    let parts = text.split('\n').count();
+    if text.ends_with('\n') {
+        parts - 1
+    } else {
+        parts
+    }
+}
+
+/// `MemoryIndexLoadStatus` (CC 2.1.354): how much of a project's
+/// `MEMORY.md` the engine loads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemoryIndexLoadStatus {
+    /// `join(autoMemoryDir(projectCwd), "MEMORY.md")`.
+    pub path: String,
+    /// Lines of loaded content (front matter and HTML comments excluded).
+    pub lines: usize,
+    /// UTF-8 bytes of loaded content (same exclusions).
+    pub bytes: usize,
+    pub over_lines: bool,
+    pub over_bytes: bool,
+}
+
+/// `memoryIndexLoadStatus(projectCwd)`: `MEMORY.md`'s loaded line and byte
+/// counts against [`MEMORY_INDEX_MAX_LINES`] /
+/// [`MEMORY_INDEX_READ_LIMIT_BYTES`], read with its sniffed encoding (a
+/// UTF-16 index is counted by its text); `None` without a `MEMORY.md`.
+pub fn memory_index_load_status(
+    home: &str,
+    cwd: &str,
+) -> Result<Option<MemoryIndexLoadStatus>, FsError> {
+    let Some(read) = read_memory_file_with_stat(home, cwd, "MEMORY.md")? else {
+        return Ok(None);
+    };
+    // `.replace(/^\uFEFF/, "")`, then the front matter.
+    let text = read
+        .content
+        .strip_prefix('\u{feff}')
+        .unwrap_or(&read.content);
+    let loaded = strip_html_comments(strip_front_matter(text));
+    let lines = count_memory_index_lines(&loaded);
+    let bytes = loaded.len();
+    Ok(Some(MemoryIndexLoadStatus {
+        path: node_path::join(&[&auto_memory_dir(home, cwd), "MEMORY.md"]),
+        lines,
+        bytes,
+        over_lines: lines > MEMORY_INDEX_MAX_LINES,
+        over_bytes: bytes > MEMORY_INDEX_READ_LIMIT_BYTES,
+    }))
+}
+
+/// `memoryIndexLimitReason(status)`: the /status and start-up wording for an
+/// over-limit `MEMORY.md`, one sentence part per limit it's over; `None`
+/// within both.
+pub fn memory_index_limit_reason(status: Option<&MemoryIndexLoadStatus>) -> Option<String> {
+    let status = status.filter(|s| s.over_lines || s.over_bytes)?;
+    let mut parts: Vec<String> = Vec::new();
+    if status.over_lines {
+        parts.push(format!(
+            "MEMORY.md is {} lines \u{2014} only the first {MEMORY_INDEX_MAX_LINES} load",
+            status.lines
+        ));
+    }
+    if status.over_bytes {
+        // The size rounds up, so 25,001 bytes reads "25.1KB", never "25KB":
+        // `${Math.ceil(n / 100) / 10}KB`.
+        let kb_up = (status.bytes.div_ceil(100)) as f64 / 10.0;
+        let limit_kb = MEMORY_INDEX_READ_LIMIT_BYTES as f64 / 1000.0;
+        parts.push(format!(
+            "MEMORY.md is {}KB \u{2014} only the first {}KB load",
+            js::number_to_string(kb_up),
+            js::number_to_string(limit_kb)
+        ));
+    }
+    Some(format!(
+        "{}. Move detail into topic files and keep MEMORY.md a short index.",
+        parts.join("; ")
+    ))
 }
 
 /// `stripHtmlComments`: each `<!--` up to the first `-->` after it removed;
@@ -833,7 +945,8 @@ pub fn append_memory_index(
     name: &str,
     description: &str,
 ) -> Outcome<()> {
-    let index_path = node_path::join(&[&auto_memory_dir(home, cwd), "MEMORY.md"]);
+    let dir = auto_memory_dir(home, cwd);
+    let index_path = node_path::join(&[&dir, "MEMORY.md"]);
     let (existing, encoding) = match read_encoded(&index_path) {
         Ok(Ok(pair)) => pair,
         Ok(Err(reason)) => return Ok(Err(Refusal::new(409, reason))),
@@ -858,7 +971,7 @@ pub fn append_memory_index(
             ),
         )));
     }
-    write_encoded(&index_path, &next, encoding)?;
+    write_encoded(&index_path, &next, encoding, &dir)?;
     Ok(Ok(()))
 }
 

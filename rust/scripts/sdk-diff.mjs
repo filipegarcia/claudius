@@ -140,6 +140,10 @@ function readBundle() {
   const isAssign = (n) => ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken;
   // Functions that read `process.env[<their first parameter>]`.
   const envReaders = new Set();
+  // Top-level functions by name: the env function hands the env object to
+  // helpers (0.3.358: `sG(u)` tidies LD_LIBRARY_PATH; `Wue(j, u)` sets
+  // CLAUDE_CODE_ARGS_FROM_ENV), whose `param.NAME` reads and writes are rules too.
+  const fnDecls = new Map();
   const readsEnvParam = (fn) => {
     const param = fn.parameters?.[0]?.name;
     if (!fn.body || !param || !ts.isIdentifier(param)) return false;
@@ -154,6 +158,7 @@ function readBundle() {
   };
   (function visit(n) {
     if (ts.isFunctionDeclaration(n) && n.name && readsEnvParam(n)) envReaders.add(n.name.text);
+    if (ts.isFunctionDeclaration(n) && n.name && n.body && ts.isSourceFile(n.parent)) fnDecls.set(n.name.text, n);
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "request") {
       const arg = n.arguments[0];
       const subtype = arg && ts.isObjectLiteralExpression(arg) ? subtypeOf(arg) : undefined;
@@ -197,6 +202,23 @@ function readBundle() {
     const add = (key, op) => ops.set(key, (ops.get(key) ?? new Set()).add(op));
     const wholeEnvStatements = new Set();
     const isBody = (b) => ts.isBlock(b) && ts.isFunctionLike(b.parent);
+    const opOf = (p) => {
+      const gp = p.parent;
+      return isAssign(gp) && gp.left === p ? "set" : ts.isDeleteExpression(gp) ? "delete" : "read";
+    };
+    // `helper(..., env, ...)`: the helper's own `param.NAME` accesses.
+    const helperOps = (call, arg) => {
+      const decl = ts.isIdentifier(call.expression) ? fnDecls.get(call.expression.text) : undefined;
+      const param = decl?.parameters[call.arguments.indexOf(arg)]?.name;
+      if (!param || !ts.isIdentifier(param)) return;
+      (function walkHelper(h) {
+        if (h !== decl && ts.isFunctionLike(h) && h.parameters?.some((q) => q.name.getText() === param.text)) return;
+        if (ts.isPropertyAccessExpression(h) && ts.isIdentifier(h.expression) && h.expression.text === param.text && ENV_NAME.test(h.name.text)) {
+          add(h.name.text, opOf(h));
+        }
+        ts.forEachChild(h, walkHelper);
+      })(decl.body);
+    };
     (function walk(n) {
       if (isAssign(n) && ts.isPropertyAccessExpression(n.left) && n.left.expression.getText() === "process.env" && ENV_NAME.test(n.left.name.text)) {
         add(n.left.name.text, "host-set");
@@ -210,10 +232,11 @@ function readBundle() {
         const p = n.parent;
         if (ts.isPropertyAccessExpression(p) && p.expression === n && ENV_NAME.test(p.name.text)) {
           const gp = p.parent;
-          const op = isAssign(gp) && gp.left === p ? "set" : ts.isDeleteExpression(gp) ? "delete" : "read";
+          const op = opOf(p);
           add(p.name.text, op);
           if (op === "set" && p.name.text === "CLAUDE_AGENT_SDK_VERSION" && ts.isStringLiteral(gp.right)) bundleVersion = gp.right.text;
         } else if (!(ts.isPropertyAccessExpression(p) && p.name === n)) {
+          if (ts.isCallExpression(p) && p.arguments.includes(n)) helperOps(p, n);
           let s = n;
           while (s.parent && !isBody(s.parent) && !ts.isFunctionLike(s.parent)) s = s.parent;
           wholeEnvStatements.add(s);

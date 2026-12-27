@@ -21,10 +21,13 @@ use std::time::{Duration, UNIX_EPOCH};
 use claudius_agent::js;
 use claudius_core::db::{Mode, cached_db, open_db};
 use claudius_core::notification_bus::{
-    BusOptions, NotificationBus, NotificationSubscription, RecordContext, SessionEventOpts,
-    StreamEvent, Timers, is_kind_enabled, map_event_to_kind,
+    BusOptions, MapOpts, NotificationBus, NotificationSubscription, RecordContext,
+    SessionEventOpts, StreamEvent, Timers, is_kind_enabled, map_event_to_kind,
+    map_event_to_kind_with,
 };
-use claudius_core::notifications_db::{self as ndb, ListOpts, NewNotification};
+use claudius_core::notifications_db::{
+    self as ndb, ListOpts, NewNotification, REPLY_PREVIEW_MAX, reply_preview, session_idle_body,
+};
 use claudius_core::{js_num, paths, workspaces};
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Value, json};
@@ -609,11 +612,34 @@ fn pure_functions_replay_the_ts() {
                     .iter()
                     .map(|p| (p[0].as_str().unwrap().to_owned(), p[1].as_f64().unwrap()))
                     .collect();
-                match map_event_to_kind(&c["event"], &record_context(&c["ctx"]), &inputs) {
+                let ctx = record_context(&c["ctx"]);
+                let mapped = match c.get("opts") {
+                    None => map_event_to_kind(&c["event"], &ctx, &inputs),
+                    Some(o) => {
+                        let opts = MapOpts {
+                            show_previews: o.get("showPreviews").and_then(Value::as_bool),
+                        };
+                        map_event_to_kind_with(&c["event"], &ctx, &inputs, opts)
+                    }
+                };
+                match mapped {
                     Ok(m) => m.map_or(Value::Null, |m| m.to_json()),
                     Err(e) => json!({"threw": e.0}),
                 }
             }
+            // CC 2.1.353 (lib/shared/notifications.ts).
+            "replyPreview" => {
+                let max = c
+                    .get("max")
+                    .and_then(Value::as_u64)
+                    .map_or(REPLY_PREVIEW_MAX, |m| m as usize);
+                reply_preview(c.get("text"), max).map_or(Value::Null, Value::String)
+            }
+            "idleBody" => json!(session_idle_body(
+                s(c, "label"),
+                c.get("reply"),
+                c["showPreviews"].as_bool().unwrap()
+            )),
             other => panic!("fn {other}"),
         };
         if js::stringify(&got) != js::stringify(&c["got"]) {

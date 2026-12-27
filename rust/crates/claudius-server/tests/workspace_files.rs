@@ -197,8 +197,10 @@ impl World {
     }
 
     fn fake(&self, s: &str) -> String {
-        s.replace(&self.root, "$ROOT")
-            .replace(&self.root[1..], "$RREL")
+        save_names(
+            s.replace(&self.root, "$ROOT")
+                .replace(&self.root[1..], "$RREL"),
+        )
     }
 
     /// `fake` on bytes (the root only).
@@ -725,4 +727,27 @@ fn write_perms() {
 #[test]
 fn store() {
     replay("store");
+}
+
+/// The recorder's `.claudius-save-$SAVE`: a safe save's temp name holds the
+/// pid and a save count (`.claudius-save-<pid>-<n>`).
+fn save_names(s: String) -> String {
+    const TAG: &str = ".claudius-save-";
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s.as_str();
+    while let Some(at) = rest.find(TAG) {
+        out.push_str(&rest[..at + TAG.len()]);
+        rest = &rest[at + TAG.len()..];
+        let digits = |t: &str| t.bytes().take_while(u8::is_ascii_digit).count();
+        let pid = digits(rest);
+        if pid > 0 && rest[pid..].starts_with('-') {
+            let n = digits(&rest[pid + 1..]);
+            if n > 0 {
+                out.push_str("$SAVE");
+                rest = &rest[pid + 1 + n..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }

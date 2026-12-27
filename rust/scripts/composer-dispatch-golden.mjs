@@ -2,7 +2,7 @@
 // Golden fixture for the native composer's slash dispatch (U07d, U10c):
 // ChatSurface.tsx's `handleSend` and the `runNative` it calls, cut out of
 // the component's source with the TypeScript parser (with the
-// `openSessionHere` / `openRailModelPicker` callbacks and the private
+// `openSessionHere` / `openRailModelPicker` / `startGoal` callbacks and the private
 // `WARNING_TOAST_MS`, `EXTERNAL_SLASH_MESSAGE`, `SLASH_LINKS` and
 // `openExternalUrl` they read) and run, as the window's main chat (no split
 // pane), over recording stubs for the session, the router, the toast and the
@@ -20,7 +20,8 @@
 // Each case is `{ name, text, images, fromSuggestion, facts, reply, out,
 // sync, ret }`: `out` is every stub call in order, `out[0..sync]` the ones
 // made before `handleSend` returned (the rest ran once its promises
-// settled), and `ret` whether `handleSend` returned a promise. `reply` is
+// settled), `ret` whether `handleSend` returned a promise and `resolved`
+// what that promise settled to (null without one). `reply` is
 // what the one awaited call (`call`) or request (`fetch`: `{status, body}`
 // or `"reject"`) answers. The file is ASCII: every other character is a
 // \u escape.
@@ -164,6 +165,7 @@ export function make(env: any) {
   ${openExternal}
   const openSessionHere = ${callbackArrow("openSessionHere")};
   const openRailModelPicker = ${callbackArrow("openRailModelPicker")};
+  const startGoal = ${callbackArrow("startGoal")};
   const runNative = ${callbackArrow("runNative")};
   const handleSend = ${callbackArrow("handleSend")};
   return handleSend;
@@ -295,19 +297,27 @@ async function run(c) {
     navigator: { clipboard: { writeText: (t) => (r("clipboard.writeText", t), Promise.resolve()) } },
     Math: M,
   });
-  const ret = handleSend(c.text, c.images ?? undefined, c.fromSuggestion ? { fromSuggestion: true } : undefined);
+  const sendOpts =
+    c.fromSuggestion || c.inlinePastes
+      ? { ...(c.fromSuggestion ? { fromSuggestion: true } : {}), ...(c.inlinePastes ? { inlinePastes: c.inlinePastes } : {}) }
+      : undefined;
+  const ret = handleSend(c.text, c.images ?? undefined, sendOpts);
   const sync = rec.length;
+  let resolved = null;
+  if (ret !== undefined) ret.then((v) => (resolved = v));
   for (let i = 0; i < 30; i++) await new Promise((res) => setImmediate(res));
   return {
     name: c.name ?? c.text,
     text: c.text,
     images: c.images ?? null,
     fromSuggestion: !!c.fromSuggestion,
+    inlinePastes: c.inlinePastes ?? null,
     facts: f,
     reply: c.reply ?? null,
     out: rec,
     sync,
     ret: ret === undefined ? "undefined" : "promise",
+    resolved,
   };
 }
 
@@ -525,6 +535,29 @@ const cases = [
   { text: "/goal Ship the release", reply: { call: { ok: true } }, name: "goal set" },
   { text: "/objective Ship it", reply: { call: { ok: false, error: "no active session" } }, name: "goal set, failed" },
   { text: "/goal x", facts: noSession, name: "goal, no session" },
+  // /goal with an image attached (CC 2.1.354): the goal is set and Claude
+  // starts WITH the image; the attachment tokens stay in the sent text only
+  { text: "/goal match the mockup", images: IMG, reply: { call: { ok: true } }, name: "goal + image" },
+  { text: "/goal match the mockup [Image #1]", images: IMG, reply: { call: { ok: true } }, name: "goal + image token" },
+  { text: "[Image #1] /goal match it", images: IMG, reply: { call: { ok: true } }, name: "image pasted first" },
+  { text: "[Image #1]  [Image #2]\t/objective  a\n  b [Image #2]", images: IMG, reply: { call: { ok: true } }, name: "alias, tokens, indent" },
+  { text: "/goal match it", images: IMG, reply: { call: { ok: false, error: "http 500" } }, name: "goal + image, failed" },
+  { text: "/goal match it", images: IMG, facts: noSession, name: "goal + image, no session" },
+  { text: "/goal match it", images: IMG, facts: { pending: true }, reply: { call: { ok: true } }, name: "goal + image mid-turn" },
+  { text: "/goal match it", images: IMG, facts: { pendingAsk: "ask-3" }, reply: { call: { ok: true } }, name: "goal + image declines the ask" },
+  { text: "/goal match it", images: IMG, inlinePastes: ["a long paste"], reply: { call: { ok: true } }, name: "goal + image + paste" },
+  { text: "/goal clear", images: IMG, name: "goal clear + image is a send" },
+  { text: "/goal --help", images: IMG, name: "goal help + image is a send" },
+  { text: "/goal [Image #1]", images: IMG, name: "goal, only a token, is a send" },
+  { text: "/goal", images: IMG, name: "bare goal + image is a send" },
+  // (`goal` is no built-in dialog and no alias: a user `/goal` doesn't take it)
+  { text: "/goal x", images: IMG, facts: { sdkCommands: [{ name: "goal" }] }, reply: { call: { ok: true } }, name: "user goal + image" },
+  { text: "/objective x", images: IMG, facts: { sdkCommands: [{ name: "objective" }] }, name: "user objective + image" },
+  { text: "/goals x", images: IMG, name: "not the goal command" },
+  { text: "x /goal y", images: IMG, name: "goal not at the start" },
+  { text: "[Image #1]x /goal y", images: IMG, name: "a token glued to text" },
+  { text: "/ goal x", images: IMG, name: "a space after the slash" },
+  { text: "/goal [Image #12]x y", images: IMG, reply: { call: { ok: true } }, name: "a token glued to the goal" },
   // /advisor
   { text: "/advisor" },
   { text: "/advisor OFF" },

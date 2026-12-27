@@ -25495,8 +25495,12 @@
      },
      "pins": [
       [
-       "w/new.txt",
+       "w",
        "1606220728000000000"
+      ],
+      [
+       "w/new.txt",
+       "1606307127500000000"
       ]
      ],
      "tree": {
@@ -25520,8 +25524,12 @@
      },
      "pins": [
       [
+       "w",
+       "1606393526123456716"
+      ],
+      [
        "w/a.txt",
-       "1606307127500000000"
+       "1606479926000000000"
       ]
      ],
      "tree": {
@@ -25546,11 +25554,11 @@
      "pins": [
       [
        "w",
-       "1606393526123456716"
+       "1606566324000000953"
       ],
       [
        "w/abs.txt",
-       "1606479926000000000"
+       "1606652723250000000"
       ]
      ],
      "tree": {
@@ -25575,19 +25583,19 @@
      "pins": [
       [
        "w",
-       "1606566324000000953"
-      ],
-      [
-       "w/deep",
-       "1606652723250000000"
-      ],
-      [
-       "w/deep/er",
        "1606739122099999904"
       ],
       [
-       "w/deep/er/new.txt",
+       "w/deep",
        "1606825521000000000"
+      ],
+      [
+       "w/deep/er",
+       "1606911920000000000"
+      ],
+      [
+       "w/deep/er/new.txt",
+       "1606998319500000000"
       ]
      ],
      "tree": {
@@ -25620,11 +25628,11 @@
      "pins": [
       [
        "w/deep/er",
-       "1606911920000000000"
+       "1607084718123456716"
       ],
       [
        "w/deep/er/y.txt",
-       "1606998319500000000"
+       "1607171118000000000"
       ]
      ],
      "tree": {
@@ -25649,11 +25657,11 @@
      "pins": [
       [
        "w",
-       "1607084718123456716"
+       "1607257516000000953"
       ],
       [
        "w/bom-new.txt",
-       "1607171118000000000"
+       "1607343915250000000"
       ]
      ],
      "tree": {
@@ -25672,7 +25680,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"rootId\":\"primary\",\"rootPath\":\"$ROOT/w\",\"relPath\":\"bom-new.txt\",\"kind\":\"file\",\"content\":\"x\",\"sizeBytes\":4,\"modifiedMs\":1607171118000,\"encoding\":\"utf-8-bom\",\"encodingLabel\":\"UTF-8 with BOM\",\"editable\":true}"
+      "body": "{\"rootId\":\"primary\",\"rootPath\":\"$ROOT/w\",\"relPath\":\"bom-new.txt\",\"kind\":\"file\",\"content\":\"x\",\"sizeBytes\":4,\"modifiedMs\":1607343915250,\"encoding\":\"utf-8-bom\",\"encodingLabel\":\"UTF-8 with BOM\",\"editable\":true}"
      }
     },
     {
@@ -25687,8 +25695,12 @@
      },
      "pins": [
       [
+       "w",
+       "1607430314099999904"
+      ],
+      [
        "w/bom.txt",
-       "1607257516000000953"
+       "1607516713000000000"
       ]
      ],
      "tree": {
@@ -25712,8 +25724,12 @@
      },
      "pins": [
       [
+       "w",
+       "1607603112000000000"
+      ],
+      [
        "w/bom.txt",
-       "1607343915250000000"
+       "1607689511500000000"
       ]
      ],
      "tree": {
@@ -25732,7 +25748,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"rootId\":\"primary\",\"rootPath\":\"$ROOT/w\",\"relPath\":\"bom.txt\",\"kind\":\"file\",\"content\":\"﻿lead\",\"sizeBytes\":10,\"modifiedMs\":1607343915250,\"encoding\":\"utf-8-bom\",\"encodingLabel\":\"UTF-8 with BOM\",\"editable\":true}"
+      "body": "{\"rootId\":\"primary\",\"rootPath\":\"$ROOT/w\",\"relPath\":\"bom.txt\",\"kind\":\"file\",\"content\":\"﻿lead\",\"sizeBytes\":10,\"modifiedMs\":1607689511500,\"encoding\":\"utf-8-bom\",\"encodingLabel\":\"UTF-8 with BOM\",\"editable\":true}"
      }
     },
     {
@@ -25747,8 +25763,12 @@
      },
      "pins": [
       [
+       "w",
+       "1607775910123456716"
+      ],
+      [
        "w/u16le.txt",
-       "1607430314099999904"
+       "1607862310000000000"
       ]
      ],
      "tree": {
@@ -25767,7 +25787,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"rootId\":\"primary\",\"rootPath\":\"$ROOT/w\",\"relPath\":\"u16le.txt\",\"kind\":\"file\",\"content\":\"h😀é\",\"sizeBytes\":10,\"modifiedMs\":1607430314100,\"encoding\":\"utf-16le\",\"encodingLabel\":\"UTF-16LE\",\"editable\":true}"
+      "body": "{\"rootId\":\"primary\",\"rootPath\":\"$ROOT/w\",\"relPath\":\"u16le.txt\",\"kind\":\"file\",\"content\":\"h😀é\",\"sizeBytes\":10,\"modifiedMs\":1607862310000,\"encoding\":\"utf-16le\",\"encodingLabel\":\"UTF-16LE\",\"editable\":true}"
      }
     },
     {
@@ -25826,8 +25846,12 @@
      },
      "pins": [
       [
+       "w",
+       "1607948708000000953"
+      ],
+      [
        "w/empty.txt",
-       "1607516713000000000"
+       "1608035107250000000"
       ]
      ],
      "tree": {
@@ -25852,11 +25876,11 @@
      "pins": [
       [
        "w",
-       "1607603112000000000"
+       "1608121506099999904"
       ],
       [
        "w/crlf.txt",
-       "1607689511500000000"
+       "1608207905000000000"
       ]
      ],
      "tree": {
@@ -25880,8 +25904,12 @@
      },
      "pins": [
       [
+       "w",
+       "1608294304000000000"
+      ],
+      [
        "w/a.txt",
-       "1607775910123456716"
+       "1608380703500000000"
       ]
      ],
      "tree": {
@@ -25905,8 +25933,12 @@
      },
      "pins": [
       [
+       "outside",
+       "1608467102123456716"
+      ],
+      [
        "outside/o.txt",
-       "1607862310000000000"
+       "1608553502000000000"
       ]
      ],
      "tree": {
@@ -25931,11 +25963,11 @@
      "pins": [
       [
        "outside",
-       "1607948708000000953"
+       "1608639900000000953"
       ],
       [
        "outside/new.txt",
-       "1608035107250000000"
+       "1608726299250000000"
       ]
      ],
      "tree": {
@@ -25960,11 +25992,11 @@
      "pins": [
       [
        "w",
-       "1608121506099999904"
+       "1608812698099999904"
       ],
       [
        "w/made-by-link.txt",
-       "1608207905000000000"
+       "1608899097000000000"
       ]
      ],
      "tree": {
@@ -26028,7 +26060,7 @@
      "got": {
       "status": 500,
       "type": "application/json",
-      "body": "{\"error\":\"The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received '$ROOT/w/nul\\\\x00.txt'\"}"
+      "body": "{\"error\":\"The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received '$ROOT/w/.nul\\\\x00.txt.claudius-sa...\"}"
      }
     },
     {
@@ -26050,7 +26082,7 @@
      "got": {
       "status": 500,
       "type": "application/json",
-      "body": "{\"error\":\"ENAMETOOLONG: name too long, open '$ROOT/w/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'\"}"
+      "body": "{\"error\":\"ENAMETOOLONG: name too long, open '$ROOT/w/.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.claudius-save-$SAVE'\"}"
      }
     },
     {
@@ -26077,15 +26109,15 @@
      "pins": [
       [
        "w",
-       "1608294304000000000"
+       "1608985496000000000"
       ],
       [
        "w/café",
-       "1608380703500000000"
+       "1609071895500000000"
       ],
       [
        "w/café/😀.txt",
-       "1608467102123456716"
+       "1609158294123456716"
       ]
      ],
      "tree": {
@@ -26114,15 +26146,15 @@
      "pins": [
       [
        "w",
-       "1608553502000000000"
+       "1609244694000000000"
       ],
       [
        "w/sp ace",
-       "1608639900000000953"
+       "1609331092000000953"
       ],
       [
        "w/sp ace/q'uote\".txt",
-       "1608726299250000000"
+       "1609417491250000000"
       ]
      ],
      "tree": {
@@ -26151,11 +26183,11 @@
      "pins": [
       [
        "w",
-       "1608812698099999904"
+       "1609503890099999904"
       ],
       [
        "w/r.txt",
-       "1608899097000000000"
+       "1609590289000000000"
       ]
      ],
      "tree": {
@@ -26179,8 +26211,12 @@
      },
      "pins": [
       [
+       "repo",
+       "1609676688000000000"
+      ],
+      [
        "repo/r.txt",
-       "1608985496000000000"
+       "1609763087500000000"
       ]
      ],
      "tree": {
@@ -26205,11 +26241,11 @@
      "pins": [
       [
        "repo/sub",
-       "1609071895500000000"
+       "1609849486123456716"
       ],
       [
        "repo/sub/s.txt",
-       "1609158294123456716"
+       "1609935886000000000"
       ]
      ],
      "tree": {
@@ -26234,11 +26270,11 @@
      "pins": [
       [
        "repo/sub",
-       "1609244694000000000"
+       "1610022284000000953"
       ],
       [
        "repo/sub/s2.txt",
-       "1609331092000000953"
+       "1610108683250000000"
       ]
      ],
      "tree": {
@@ -26307,15 +26343,15 @@
      "pins": [
       [
        "",
-       "1609417491250000000"
+       "1610195082099999904"
       ],
       [
        "missing",
-       "1609503890099999904"
+       "1610281481000000000"
       ],
       [
        "missing/m.txt",
-       "1609590289000000000"
+       "1610367880000000000"
       ]
      ],
      "tree": {
@@ -26344,11 +26380,11 @@
      "pins": [
       [
        "home/.claude/.claudius/customizations/cust_w/src",
-       "1609676688000000000"
+       "1610454279500000000"
       ],
       [
        "home/.claude/.claudius/customizations/cust_w/src/c.txt",
-       "1609763087500000000"
+       "1610540678123456716"
       ]
      ],
      "tree": {
@@ -26384,11 +26420,11 @@
      "pins": [
       [
        "extra",
-       "1609849486123456716"
+       "1610627078000000000"
       ],
       [
        "extra/e.txt",
-       "1609935886000000000"
+       "1610713476000000953"
       ]
      ],
      "tree": {
@@ -26424,11 +26460,11 @@
      "pins": [
       [
        "w",
-       "1610022284000000953"
+       "1610799875250000000"
       ],
       [
        "w/q.txt",
-       "1610108683250000000"
+       "1610886274099999904"
       ]
      ],
      "tree": {
@@ -26542,11 +26578,11 @@
      "pins": [
       [
        "w",
-       "1610195082099999904"
+       "1610972673000000000"
       ],
       [
        "w/made.txt",
-       "1610281481000000000"
+       "1611059072000000000"
       ]
      ],
      "tree": {
@@ -26590,11 +26626,11 @@
      "pins": [
       [
        "w",
-       "1610367880000000000"
+       "1611145471500000000"
       ],
       [
        "w/made-dir",
-       "1610454279500000000"
+       "1611231870123456716"
       ]
      ],
      "tree": {
@@ -26646,19 +26682,19 @@
      "pins": [
       [
        "w",
-       "1610540678123456716"
+       "1611318270000000000"
       ],
       [
        "w/p",
-       "1610627078000000000"
+       "1611404668000000953"
       ],
       [
        "w/p/q",
-       "1610713476000000953"
+       "1611491067250000000"
       ],
       [
        "w/p/q/r.txt",
-       "1610799875250000000"
+       "1611577466099999904"
       ]
      ],
      "tree": {
@@ -26810,11 +26846,11 @@
      "pins": [
       [
        "outside",
-       "1610886274099999904"
+       "1611663865000000000"
       ],
       [
        "outside/made-out.txt",
-       "1610972673000000000"
+       "1611750264000000000"
       ]
      ],
      "tree": {
@@ -26838,11 +26874,11 @@
      "pins": [
       [
        "w",
-       "1611059072000000000"
+       "1611836663500000000"
       ],
       [
        "w/base-ignored",
-       "1611145471500000000"
+       "1611923062123456716"
       ]
      ],
      "tree": {
@@ -26864,11 +26900,11 @@
      "pins": [
       [
        "repo/sub",
-       "1611231870123456716"
+       "1612009462000000000"
       ],
       [
        "repo/sub/posted.txt",
-       "1611318270000000000"
+       "1612095860000000953"
       ]
      ],
      "tree": {
@@ -26892,11 +26928,11 @@
      "pins": [
       [
        "w",
-       "1611404668000000953"
+       "1612182259250000000"
       ],
       [
        "w/slash-post.txt",
-       "1611491067250000000"
+       "1612268658099999904"
       ]
      ],
      "tree": {
@@ -26920,11 +26956,11 @@
      "pins": [
       [
        "w",
-       "1611577466099999904"
+       "1612355057000000000"
       ],
       [
        "w/slash-dir",
-       "1611663865000000000"
+       "1612441456000000000"
       ]
      ],
      "tree": {
@@ -26946,11 +26982,11 @@
      "pins": [
       [
        "home/.claude/.claudius/customizations/cust_w/src",
-       "1611750264000000000"
+       "1612527855500000000"
       ],
       [
        "home/.claude/.claudius/customizations/cust_w/src/cd",
-       "1611836663500000000"
+       "1612614254123456716"
       ]
      ],
      "tree": {
@@ -26972,11 +27008,11 @@
      "pins": [
       [
        "extra",
-       "1611923062123456716"
+       "1612700654000000000"
       ],
       [
        "extra/x.txt",
-       "1612009462000000000"
+       "1612787052000000953"
       ]
      ],
      "tree": {
@@ -27080,11 +27116,11 @@
      "pins": [
       [
        "w",
-       "1612095860000000953"
+       "1612873451250000000"
       ],
       [
        "w/renamed.txt",
-       "1612182259250000000"
+       "1612959850099999904"
       ]
      ],
      "tree": {
@@ -27109,19 +27145,19 @@
      "pins": [
       [
        "w",
-       "1612268658099999904"
+       "1613046249000000000"
       ],
       [
        "w/moved",
-       "1612355057000000000"
+       "1613132648000000000"
       ],
       [
        "w/moved/deep",
-       "1612441456000000000"
+       "1613219047500000000"
       ],
       [
        "w/moved/deep/renamed.txt",
-       "1612527855500000000"
+       "1613305446123456716"
       ]
      ],
      "tree": {
@@ -27154,11 +27190,11 @@
      "pins": [
       [
        "w",
-       "1612614254123456716"
+       "1613391846000000000"
       ],
       [
        "w/new-parent",
-       "1612700654000000000"
+       "1613478244000000953"
       ]
      ],
      "tree": {
@@ -27180,11 +27216,11 @@
      "pins": [
       [
        "w/made-dir",
-       "1612787052000000953"
+       "1613564643250000000"
       ],
       [
        "w/made-dir/sub",
-       "1612873451250000000"
+       "1613651042099999904"
       ]
      ],
      "tree": {
@@ -27206,15 +27242,15 @@
      "pins": [
       [
        "w",
-       "1612959850099999904"
+       "1613737441000000000"
       ],
       [
        "w/dir2",
-       "1613046249000000000"
+       "1613823840000000000"
       ],
       [
        "w/dir2/sub",
-       "1613132648000000000"
+       "1613910239500000000"
       ]
      ],
      "tree": {
@@ -27242,7 +27278,7 @@
      "pins": [
       [
        "w",
-       "1613219047500000000"
+       "1613996638123456716"
       ]
      ],
      "tree": {
@@ -27285,7 +27321,7 @@
      "pins": [
       [
        "w",
-       "1613305446123456716"
+       "1614083038000000000"
       ]
      ],
      "tree": {
@@ -27348,15 +27384,15 @@
      "pins": [
       [
        "outside",
-       "1613391846000000000"
+       "1614169436000000953"
       ],
       [
        "outside/moved-out.txt",
-       "1613478244000000953"
+       "1614255835250000000"
       ],
       [
        "w",
-       "1613564643250000000"
+       "1614342234099999904"
       ]
      ],
      "tree": {
@@ -27381,11 +27417,11 @@
      "pins": [
       [
        "w",
-       "1613651042099999904"
+       "1614428633000000000"
       ],
       [
        "w/abs2.txt",
-       "1613737441000000000"
+       "1614515032000000000"
       ]
      ],
      "tree": {
@@ -27410,11 +27446,11 @@
      "pins": [
       [
        "extra",
-       "1613823840000000000"
+       "1614601431500000000"
       ],
       [
        "extra/e2.txt",
-       "1613910239500000000"
+       "1614687830123456716"
       ]
      ],
      "tree": {
@@ -27449,11 +27485,11 @@
      "pins": [
       [
        "w",
-       "1613996638123456716"
+       "1614774230000000000"
       ],
       [
        "w/abs3.txt",
-       "1614083038000000000"
+       "1614860628000000953"
       ]
      ],
      "tree": {
@@ -27478,11 +27514,11 @@
      "pins": [
       [
        "home/.claude/.claudius/customizations/cust_w/src",
-       "1614169436000000953"
+       "1614947027250000000"
       ],
       [
        "home/.claude/.claudius/customizations/cust_w/src/c2.txt",
-       "1614255835250000000"
+       "1615033426099999904"
       ]
      ],
      "tree": {
@@ -27597,7 +27633,7 @@
      "pins": [
       [
        "w",
-       "1614342234099999904"
+       "1615119825000000000"
       ]
      ],
      "tree": {
@@ -27626,7 +27662,7 @@
      "pins": [
       [
        "w",
-       "1614428633000000000"
+       "1615206224000000000"
       ]
      ],
      "tree": {
@@ -27645,7 +27681,7 @@
      "pins": [
       [
        "w",
-       "1614515032000000000"
+       "1615292623500000000"
       ]
      ],
      "tree": {
@@ -27664,7 +27700,7 @@
      "pins": [
       [
        "w",
-       "1614601431500000000"
+       "1615379022123456716"
       ]
      ],
      "tree": {
@@ -27683,7 +27719,7 @@
      "pins": [
       [
        "w",
-       "1614687830123456716"
+       "1615465422000000000"
       ]
      ],
      "tree": {
@@ -27702,7 +27738,7 @@
      "pins": [
       [
        "w",
-       "1614774230000000000"
+       "1615551820000000953"
       ]
      ],
      "tree": {
@@ -27724,7 +27760,7 @@
      "pins": [
       [
        "outside",
-       "1614860628000000953"
+       "1615638219250000000"
       ]
      ],
      "tree": {
@@ -27743,7 +27779,7 @@
      "pins": [
       [
        "w",
-       "1614947027250000000"
+       "1615724618099999904"
       ]
      ],
      "tree": {
@@ -27773,7 +27809,7 @@
      "pins": [
       [
        "extra",
-       "1615033426099999904"
+       "1615811017000000000"
       ]
      ],
      "tree": {
@@ -27792,7 +27828,7 @@
      "pins": [
       [
        "w",
-       "1615119825000000000"
+       "1615897416000000000"
       ]
      ],
      "tree": {
@@ -27811,7 +27847,7 @@
      "pins": [
       [
        "home/.claude/.claudius/customizations/cust_w/src",
-       "1615206224000000000"
+       "1615983815500000000"
       ]
      ],
      "tree": {
@@ -27830,7 +27866,7 @@
      "pins": [
       [
        "repo/sub",
-       "1615292623500000000"
+       "1616070214123456716"
       ]
      ],
      "tree": {
@@ -27849,7 +27885,7 @@
      "pins": [
       [
        "w",
-       "1615379022123456716"
+       "1616156614000000000"
       ]
      ],
      "tree": {
@@ -27865,7 +27901,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"rootId\":\"primary\",\"rootPath\":\"$ROOT/w\",\"relPath\":\"\",\"entries\":[{\"name\":\"base-ignored\",\"relPath\":\"base-ignored/\",\"kind\":\"dir\",\"modifiedMs\":1611145471500},{\"name\":\"café\",\"relPath\":\"café/\",\"kind\":\"dir\",\"modifiedMs\":1608380703500},{\"name\":\"dir2\",\"relPath\":\"dir2/\",\"kind\":\"dir\",\"modifiedMs\":1613046249000},{\"name\":\"link-dir-out\",\"relPath\":\"link-dir-out/\",\"kind\":\"dir\",\"modifiedMs\":1614860628000.001},{\"name\":\"new-parent\",\"relPath\":\"new-parent/\",\"kind\":\"dir\",\"modifiedMs\":1612700654000},{\"name\":\"out\",\"relPath\":\"out/\",\"kind\":\"dir\",\"modifiedMs\":1602419172000.001},{\"name\":\"p\",\"relPath\":\"p/\",\"kind\":\"dir\",\"modifiedMs\":1610627078000},{\"name\":\"sp ace\",\"relPath\":\"sp ace/\",\"kind\":\"dir\",\"modifiedMs\":1608639900000.001},{\"name\":\"a.txt\",\"relPath\":\"a.txt\",\"kind\":\"file\",\"sizeBytes\":12,\"modifiedMs\":1607775910123.4568},{\"name\":\"binary.bin\",\"relPath\":\"binary.bin\",\"kind\":\"file\",\"sizeBytes\":3,\"modifiedMs\":1601468783500},{\"name\":\"bom-new.txt\",\"relPath\":\"bom-new.txt\",\"kind\":\"file\",\"sizeBytes\":4,\"modifiedMs\":1607171118000},{\"name\":\"bom.txt\",\"relPath\":\"bom.txt\",\"kind\":\"file\",\"sizeBytes\":10,\"modifiedMs\":1607343915250},{\"name\":\"crlf.txt\",\"relPath\":\"crlf.txt\",\"kind\":\"file\",\"sizeBytes\":6,\"modifiedMs\":1607689511500},{\"name\":\"dangling\",\"relPath\":\"dangling\",\"kind\":\"file\",\"sizeBytes\":15,\"modifiedMs\":1608207905000},{\"name\":\"empty.txt\",\"relPath\":\"empty.txt\",\"kind\":\"file\",\"sizeBytes\":8,\"modifiedMs\":1607516713000},{\"name\":\"legacy.txt\",\"relPath\":\"legacy.txt\",\"kind\":\"file\",\"sizeBytes\":1,\"modifiedMs\":1601295985000},{\"name\":\"made-by-link.txt\",\"relPath\":\"made-by-link.txt\",\"kind\":\"file\",\"sizeBytes\":15,\"modifiedMs\":1608207905000},{\"name\":\"q.txt\",\"relPath\":\"q.txt\",\"kind\":\"file\",\"sizeBytes\":9,\"modifiedMs\":1610108683250},{\"name\":\"r.txt\",\"relPath\":\"r.txt\",\"kind\":\"file\",\"sizeBytes\":12,\"modifiedMs\":1608899097000},{\"name\":\"slash-post.txt\",\"relPath\":\"slash-post.txt\",\"kind\":\"file\",\"sizeBytes\":0,\"modifiedMs\":1611491067250},{\"name\":\"u16be.txt\",\"relPath\":\"u16be.txt\",\"kind\":\"file\",\"sizeBytes\":6,\"modifiedMs\":1601123187250},{\"name\":\"u16le.txt\",\"relPath\":\"u16le.txt\",\"kind\":\"file\",\"sizeBytes\":10,\"modifiedMs\":1607430314100},{\"name\":\"u32.txt\",\"relPath\":\"u32.txt\",\"kind\":\"file\",\"sizeBytes\":4,\"modifiedMs\":1601641582000},{\"name\":\"x\",\"relPath\":\"x\",\"kind\":\"file\",\"sizeBytes\":1,\"modifiedMs\":1605961531250}],\"hiddenCount\":1}"
+      "body": "{\"rootId\":\"primary\",\"rootPath\":\"$ROOT/w\",\"relPath\":\"\",\"entries\":[{\"name\":\"base-ignored\",\"relPath\":\"base-ignored/\",\"kind\":\"dir\",\"modifiedMs\":1611923062123.4568},{\"name\":\"café\",\"relPath\":\"café/\",\"kind\":\"dir\",\"modifiedMs\":1609071895500},{\"name\":\"dir2\",\"relPath\":\"dir2/\",\"kind\":\"dir\",\"modifiedMs\":1613823840000},{\"name\":\"link-dir-out\",\"relPath\":\"link-dir-out/\",\"kind\":\"dir\",\"modifiedMs\":1615638219250},{\"name\":\"new-parent\",\"relPath\":\"new-parent/\",\"kind\":\"dir\",\"modifiedMs\":1613478244000.001},{\"name\":\"out\",\"relPath\":\"out/\",\"kind\":\"dir\",\"modifiedMs\":1602419172000.001},{\"name\":\"p\",\"relPath\":\"p/\",\"kind\":\"dir\",\"modifiedMs\":1611404668000.001},{\"name\":\"sp ace\",\"relPath\":\"sp ace/\",\"kind\":\"dir\",\"modifiedMs\":1609331092000.001},{\"name\":\"a.txt\",\"relPath\":\"a.txt\",\"kind\":\"file\",\"sizeBytes\":12,\"modifiedMs\":1608380703500},{\"name\":\"binary.bin\",\"relPath\":\"binary.bin\",\"kind\":\"file\",\"sizeBytes\":3,\"modifiedMs\":1601468783500},{\"name\":\"bom-new.txt\",\"relPath\":\"bom-new.txt\",\"kind\":\"file\",\"sizeBytes\":4,\"modifiedMs\":1607343915250},{\"name\":\"bom.txt\",\"relPath\":\"bom.txt\",\"kind\":\"file\",\"sizeBytes\":10,\"modifiedMs\":1607689511500},{\"name\":\"crlf.txt\",\"relPath\":\"crlf.txt\",\"kind\":\"file\",\"sizeBytes\":6,\"modifiedMs\":1608207905000},{\"name\":\"dangling\",\"relPath\":\"dangling\",\"kind\":\"file\",\"sizeBytes\":15,\"modifiedMs\":1608899097000},{\"name\":\"empty.txt\",\"relPath\":\"empty.txt\",\"kind\":\"file\",\"sizeBytes\":8,\"modifiedMs\":1608035107250},{\"name\":\"legacy.txt\",\"relPath\":\"legacy.txt\",\"kind\":\"file\",\"sizeBytes\":1,\"modifiedMs\":1601295985000},{\"name\":\"made-by-link.txt\",\"relPath\":\"made-by-link.txt\",\"kind\":\"file\",\"sizeBytes\":15,\"modifiedMs\":1608899097000},{\"name\":\"q.txt\",\"relPath\":\"q.txt\",\"kind\":\"file\",\"sizeBytes\":9,\"modifiedMs\":1610886274100},{\"name\":\"r.txt\",\"relPath\":\"r.txt\",\"kind\":\"file\",\"sizeBytes\":12,\"modifiedMs\":1609590289000},{\"name\":\"slash-post.txt\",\"relPath\":\"slash-post.txt\",\"kind\":\"file\",\"sizeBytes\":0,\"modifiedMs\":1612268658100},{\"name\":\"u16be.txt\",\"relPath\":\"u16be.txt\",\"kind\":\"file\",\"sizeBytes\":6,\"modifiedMs\":1601123187250},{\"name\":\"u16le.txt\",\"relPath\":\"u16le.txt\",\"kind\":\"file\",\"sizeBytes\":10,\"modifiedMs\":1607862310000},{\"name\":\"u32.txt\",\"relPath\":\"u32.txt\",\"kind\":\"file\",\"sizeBytes\":4,\"modifiedMs\":1601641582000},{\"name\":\"x\",\"relPath\":\"x\",\"kind\":\"file\",\"sizeBytes\":1,\"modifiedMs\":1605961531250}],\"hiddenCount\":1}"
      }
     }
    ]
@@ -28515,7 +28551,7 @@
      "got": {
       "status": 500,
       "type": "application/json",
-      "body": "{\"error\":\"EACCES: permission denied, open '$ROOT/w/ro-file.txt'\"}"
+      "body": "{\"error\":\"EACCES: permission denied, access '$ROOT/w/ro-file.txt'\"}"
      }
     },
     {

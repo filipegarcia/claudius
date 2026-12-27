@@ -9,7 +9,7 @@
 // Re-runs itself under `--experimental-transform-types` with the repo as its
 // cwd, HOME and CLAUDE_CONFIG_DIR at a temp dir (CLAUDIUS_ACCOUNTS_DIR unset,
 // so the profiles live under $HOME/.claude/.claudius/profiles) and a resolve
-// hook for the `@/` imports. Three parts:
+// hook for the `@/` imports. Four parts:
 // * `lines`: byte strings written to a file and read back through the real
 //   `jsonlLines(createReadStream(file, { encoding: "utf8" }))`: the lines it
 //   yields (`parts`: UTF-8 text, `{hex}` or `{rep, n}`). Invalid UTF-8,
@@ -33,6 +33,9 @@
 //   `sessionManager.get` is stubbed to know one session (`hosted`); the Rust
 //   replay starts that session on the fake CLI instead. `needsPerms` marks
 //   steps whose answer relies on a mode-000 file or folder being refused.
+//
+// * `elsewhere` (CC 2.1.354): `findSessionOpenElsewhere(sessionId, roots)`
+//   on one world (`find` steps among disk ops; `got` as in `core`).
 //
 // `@LIVE@` in a path, a text part or a query stands for a running process's
 // pid (the recorder's own here). Every other pid is one no process can have
@@ -520,6 +523,83 @@ for (const [gi, g] of coreGroups.entries()) {
     step.nowCalls = nowCalls;
   }
   core.push(g);
+}
+
+// ---- elsewhere --------------------------------------------------------------------
+//
+// CC 2.1.354: `findSessionOpenElsewhere(sessionId, roots)` on one world: the
+// registry record of a running process other than this one that has the
+// session open (`got`: `JSON.stringify(result)` or null). Records are found
+// by session id across every `^\d+\.json$` file (strcmp order, main dir
+// first, then each profile's real `sessions` dir); a record's `pid` must be
+// a safe positive integer, not this process (`@LIVE@`) and alive (1 always
+// is; 99999xxx never).
+const elsewhere = { steps: [] };
+{
+  const E = (name, o) => file(`claude/sessions/${name}`, [typeof o === "string" ? o : JSON.stringify(o)]);
+  const find = (sessionId) => elsewhere.steps.push({ op: "find", sessionId });
+  elsewhere.steps.push(
+    E("1.json", { pid: 1, sessionId: "open-a", cwd: "/w", name: "Billing fix", entrypoint: "cli" }),
+    E("@LIVE@.json", '{"pid":@LIVE@,"sessionId":"own-process"}'),
+    E("99999110.json", { pid: 99999110, sessionId: "crashed" }),
+    E("abc.json", { pid: 1, sessionId: "bad-file-name" }),
+    E("12.JSON", { pid: 1, sessionId: "bad-file-name" }),
+    E("0.json", { pid: 0, sessionId: "pid-zero" }),
+    E("13.json", { pid: -1, sessionId: "pid-negative" }),
+    E("14.json", { pid: 1.5, sessionId: "pid-fraction" }),
+    E("15.json", { pid: "1", sessionId: "pid-string" }),
+    E("16.json", { pid: 2 ** 53, sessionId: "pid-unsafe" }),
+    E("17.json", "{"),
+    E("18.json", "null"),
+    E("19.json", '"open-a"'),
+    E("20.json", { pid: 1, sessionId: "nameless", name: "", entrypoint: 7 }),
+    E("21.json", { pid: 1, sessionId: "surrogate", name: "a\ud800b", entrypoint: "claude-desktop" }),
+    E("22.json", { pid: 1, sessionId: 5 }),
+    // Same session twice: strcmp order puts "30.json" before "4.json".
+    E("4.json", { pid: 1, sessionId: "twice", name: "second" }),
+    E("30.json", { pid: 1, sessionId: "twice", name: "first" }),
+    E("31.json", { pid: 99999111, sessionId: "dead-then-live", name: "dead" }),
+    E("32.json", { pid: 1, sessionId: "dead-then-live", name: "live" }),
+    // A profile's own registry dir counts; a symlinked one doesn't.
+    file("profiles/acc_a/sessions/1.json", [JSON.stringify({ pid: 1, sessionId: "in-profile", entrypoint: "sdk-ts" })]),
+    file("elsewhere-registry/1.json", [JSON.stringify({ pid: 1, sessionId: "via-linked" })]),
+    { op: "link", path: "profiles/acc_b/sessions", target: "../../elsewhere-registry" },
+  );
+  for (const id of [
+    "open-a",
+    "own-process",
+    "crashed",
+    "bad-file-name",
+    "pid-zero",
+    "pid-negative",
+    "pid-fraction",
+    "pid-string",
+    "pid-unsafe",
+    "nameless",
+    "surrogate",
+    "twice",
+    "dead-then-live",
+    "in-profile",
+    "via-linked",
+    "nobody",
+    "",
+    "bad id",
+    "x".repeat(129),
+  ]) {
+    find(id);
+  }
+  const mod = await variant({});
+  const base = join(ROOT, "elsewhere");
+  mkdirSync(base);
+  const roots = { claudeDir: join(base, "claude"), profilesRoot: join(base, "profiles") };
+  for (const step of elsewhere.steps) {
+    if (step.op !== "find") {
+      apply(base, step);
+      continue;
+    }
+    const r = await mod.findSessionOpenElsewhere(step.sessionId, roots);
+    step.got = r === null ? null : JSON.stringify(r);
+  }
 }
 
 // ---- route -----------------------------------------------------------------------
@@ -1022,6 +1102,7 @@ const fixture = {
   defaults,
   lines,
   core,
+  elsewhere,
   route: { hosted: HOSTED, steps: routeSteps },
 };
 writeFileSync(process.env.PS_GOLDEN_OUT, `${JSON.stringify(fixture, null, 1)}\n`);

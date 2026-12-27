@@ -290,6 +290,10 @@ const ROUTE_BODIES = [
   '{"command":"export FOO=bar","uuid":"u-20"}',
   '{"command":"echo $FOO","uuid":"u-21"}',
   '{"command":"(exit 7)","uuid":"u-22"}',
+  // CC 2.1.337: escape codes are stripped from the echo, the model's copy
+  // and the reply; CC 2.1.354: NUL bytes (`find -print0`) become newlines.
+  '{"command":"printf \'\\\\033[1;31mred\\\\033[0m plain\'","uuid":"u-23"}',
+  '{"command":"printf \'./a\\\\0./b\\\\0\'; printf \'e\\\\0\' >&2","uuid":"u-24"}',
 ];
 
 async function route(root) {

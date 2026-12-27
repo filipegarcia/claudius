@@ -9,8 +9,9 @@
 //! agent picker, the notification menu, the verbosity selector); the
 //! model picker's advisor section and "More models" expanded (U09d); the
 //! line with Compact and Clear, idle and mid-turn (U09h), and at 1440 and
-//! 1024 px (U09l). A second argument keeps the scenes whose name starts
-//! with it. macOS only.
+//! 1024 px (U09l); a Bedrock Opus 4.1 session's retirement chip (CC
+//! 2.1.353). A second argument keeps the scenes whose name starts with it.
+//! macOS only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -87,6 +88,8 @@ mod shots {
         Advisor,
         /// "More models" expanded over a probe reply.
         More,
+        /// CC 2.1.353: a Bedrock Opus 4.1 session's retirement chip.
+        Retirement,
     }
 
     fn scenes() -> Vec<Scene> {
@@ -203,6 +206,17 @@ mod shots {
                 at_sec: 0.,
                 open: None,
                 extra: Extra::None,
+            },
+            // CC 2.1.353 (docs/cc-parity/2.1.353/opus-41-retirement.png).
+            Scene {
+                name: "opus-41-retirement",
+                seams: true,
+                width: 1200.,
+                height: 72.,
+                running: false,
+                at_sec: 0.,
+                open: None,
+                extra: Extra::Retirement,
             },
             Scene {
                 name: "workspace-open",
@@ -432,6 +446,9 @@ mod shots {
         match scene.extra {
             Extra::Advisor => advisor_chat(&chat),
             Extra::More => probe_reply(&chat),
+            Extra::Retirement => chat.update(|s| {
+                s.model = json!("us.anthropic.claude-opus-4-1-20250805-v1:0");
+            }),
             Extra::None | Extra::Buttons => {}
         }
         let target: Arc<dyn StatusTarget> = chat.clone();

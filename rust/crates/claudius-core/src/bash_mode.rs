@@ -176,11 +176,24 @@ pub fn drop_bash_session(session_id: &str) {
     }
 }
 
-/// `formatBashIOBlock`: what the model reads as committed history.
+/// `formatBashIOBlock`: what the model reads as committed history, the
+/// output cleaned once ([`clean_bash_output`]) so the chat echo and the
+/// model-facing copy stay byte-identical.
 pub fn format_bash_io_block(command: &str, stdout: &str, stderr: &str) -> String {
     format!(
-        "<bash-input>{command}</bash-input>\n<bash-stdout>{stdout}</bash-stdout><bash-stderr>{stderr}</bash-stderr>"
+        "<bash-input>{command}</bash-input>\n<bash-stdout>{}</bash-stdout><bash-stderr>{}</bash-stderr>",
+        clean_bash_output(stdout),
+        clean_bash_output(stderr)
     )
+}
+
+/// `cleanBashOutput`: command output as the chat and the model see it, ANSI
+/// escapes stripped (CC 2.1.337) and NUL bytes turned into newlines (CC
+/// 2.1.354: a `find -print0` NUL rode along on every later request, since
+/// the block is prepended to the next prompt and stays in the transcript).
+/// A newline, not deletion, keeps `-print0` paths apart.
+pub fn clean_bash_output(text: &str) -> String {
+    crate::hook_ask::strip_ansi(text).replace('\0', "\n")
 }
 
 pub const COMPOUND_SUDO_ERROR: &str = "claudius: compound sudo commands aren't supported in `!`-mode. Wrap them in a single `sudo bash -c \"…\"` so one password unlocks the whole run.";
@@ -819,6 +832,22 @@ fn errno_name(_n: i32) -> Option<&'static str> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// `tests/unit/cc-parity-2.1.354-bash-nul.test.ts`.
+    #[test]
+    fn nul_bytes_become_newlines_and_ansi_is_stripped() {
+        assert_eq!(clean_bash_output("./a.ts\0./b.ts\0"), "./a.ts\n./b.ts\n");
+        assert_eq!(clean_bash_output("\u{1b}[31mred\u{1b}[0m\0"), "red\n");
+        let block = format_bash_io_block("find . -print0", "./a\0./b\0", "x\0");
+        assert!(!block.contains('\0'));
+        assert!(block.contains("<bash-stdout>./a\n./b\n</bash-stdout>"));
+        assert!(block.contains("<bash-stderr>x\n</bash-stderr>"));
+        // CC 2.1.337: the block the model reads carries no escape codes.
+        assert_eq!(
+            format_bash_io_block("ls", "\u{1b}[1mb\u{1b}[0m", ""),
+            "<bash-input>ls</bash-input>\n<bash-stdout>b</bash-stdout><bash-stderr></bash-stderr>"
+        );
+    }
 
     /// The sentinel can arrive split across reads: the search after an
     /// append must look back far enough to find it, and only find it once.

@@ -65,11 +65,14 @@ pub fn parse_options() -> ParseOptions {
 /// `markdown-rs` only fails on MDX, which is off, but 1.0.0 panics on some
 /// texts (I45; with PR #267, vendored for I45a, rare link-definition ones,
 /// `[a]: b\n- \na\n=`): `None` then, as gpui-base shows such a text as it
-/// is.
+/// is. An autolink with CJK text glued to its port ends at the port
+/// (CC 2.1.353, `remarkCjkUrlBoundary`), as gpui-base's parse ends it.
 pub fn parse(text: &str) -> Option<Md> {
-    std::panic::catch_unwind(|| markdown::to_mdast(text, &parse_options()))
+    let mut root = std::panic::catch_unwind(|| markdown::to_mdast(text, &parse_options()))
         .ok()?
-        .ok()
+        .ok()?;
+    gpui_kit::base::text::split_cjk_port_autolinks(&mut root);
+    Some(root)
 }
 
 /// A markdown block's nodes: [`parse`] then [`markdown_a11y`]. A text that

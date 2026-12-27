@@ -11,8 +11,9 @@
 // imports, twice (two temp roots); both recordings must agree byte for byte.
 // The hook also maps session.ts's SDK import to a shim that calls the real
 // `query()` with `pathToClaudeCodeExecutable` set to the fake CLI. Paths are
-// written with placeholders: `$HOME`, `$PROJECT` (the trusted root) and
-// `$CWD` (the module cases' project dir). `Date.now()` is pinned while the
+// written with placeholders: `$HOME`, `$PROJECT` (the trusted root),
+// `$CWD` (the module cases' project dir) and `$SAVE` (the pid and count
+// in a save's temp file name). `Date.now()` is pinned while the
 // DB code runs and its value written `"$NOW"`. Records:
 //
 // - `yaml`: the `yaml` package (what `parseFrontmatter` parses with) on a
@@ -240,7 +241,11 @@ const PLACES = [
   ["$CWD", CWD],
   ["$HOME", HOME],
 ];
-const place = (s) => PLACES.reduce((t, [k, v]) => t.split(v).join(k), s);
+// `writeFileReplacing`'s temp file (main's CC 2.1.354 safe saves) names the
+// process and its save count: `.<file>.claudius-save-<pid>-<n>`, written as
+// `.claudius-save-$SAVE` (as memory-golden.mjs does): neither is the Rust's.
+const place = (s) =>
+  PLACES.reduce((t, [k, v]) => t.split(v).join(k), s).replace(/\.claudius-save-\d+-\d+/g, () => ".claudius-save-$SAVE");
 const unplace = (s) => PLACES.reduce((t, [k, v]) => t.split(k).join(v), s);
 const cp = (n) => String.fromCodePoint(n);
 const J = (v) => JSON.stringify(v);

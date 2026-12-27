@@ -73,7 +73,7 @@ fn parts(scope: Scope, project_cwd: &str) -> (String, &'static str) {
 /// for `"/" + sep`, so every child of the root "escapes"), and
 /// `path.resolve`s the rest (against the process cwd if relative, with
 /// `.`, `..` and repeated or trailing slashes folded).
-fn settings_path(scope: Scope, project_cwd: &str) -> Result<PathBuf, SettingsError> {
+pub fn settings_path(scope: Scope, project_cwd: &str) -> Result<PathBuf, SettingsError> {
     let (base, child) = parts(scope, project_cwd);
     safe_path::assert_within(&base, child)
         .map(PathBuf::from)

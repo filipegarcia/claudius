@@ -322,6 +322,44 @@ fn bun_crash_reporting_off(env: &mut HashMap<String, String>, windows: bool) {
     env.insert(NAMES[0].into(), "0".into());
 }
 
+/// `ProcessTransport` (SDK 0.3.358, `sG`): on Linux, a non-empty
+/// `LD_LIBRARY_PATH` loses its leading and trailing separators (`:`, `;`,
+/// `\n`), and each run of two or more of them becomes one: the run's
+/// character when it repeats one, else `:`. A value that changes is set to
+/// the result, or to `/dev/null/none` when nothing is left. The SDK gates it
+/// on a protection flag whose reader the bundle never installs, so it always
+/// applies. `linux` is `process.platform === "linux"`.
+pub fn tidy_ld_library_path(env: &mut HashMap<String, String>, linux: bool) {
+    const KEY: &str = "LD_LIBRARY_PATH";
+    if !linux {
+        return;
+    }
+    let Some(value) = env.get(KEY).filter(|v| !v.is_empty()) else {
+        return;
+    };
+    let sep = |c: char| matches!(c, ':' | ';' | '\n');
+    let mut tidy = String::with_capacity(value.len());
+    let mut chars = value.trim_matches(sep).chars().peekable();
+    while let Some(c) = chars.next() {
+        if !sep(c) {
+            tidy.push(c);
+            continue;
+        }
+        let mut mixed = false;
+        while let Some(&next) = chars.peek().filter(|&&n| sep(n)) {
+            mixed |= next != c;
+            chars.next();
+        }
+        tidy.push(if mixed { ':' } else { c });
+    }
+    if tidy != *value {
+        if tidy.is_empty() {
+            tidy = "/dev/null/none".into();
+        }
+        env.insert(KEY.into(), tidy);
+    }
+}
+
 impl Options {
     /// SDK-hosted MCP servers (split out of `mcp_servers`).
     pub fn sdk_mcp_servers(&self) -> IndexMap<String, Arc<dyn SdkMcpServer>> {
@@ -602,8 +640,9 @@ impl Options {
 
     /// Child environment. Mirrors the TS transport: inherit (or use the
     /// provided env verbatim), tag the entrypoint, drop `NODE_OPTIONS`, only
-    /// pass `DEBUG` through when `DEBUG_CLAUDE_AGENT_SDK` is set, and keep
-    /// Bun's crash reporter off unless the env chose otherwise.
+    /// pass `DEBUG` through when `DEBUG_CLAUDE_AGENT_SDK` is set, tidy a
+    /// Linux `LD_LIBRARY_PATH` ([`tidy_ld_library_path`]), and keep Bun's
+    /// crash reporter off unless the env chose otherwise.
     pub fn to_env(&self) -> HashMap<String, String> {
         self.env_over(|| std::env::vars().collect())
     }
@@ -687,6 +726,7 @@ impl Options {
         } else {
             env.remove("DEBUG");
         }
+        tidy_ld_library_path(&mut env, cfg!(target_os = "linux"));
         bun_crash_reporting_off(&mut env, cfg!(windows));
         env
     }

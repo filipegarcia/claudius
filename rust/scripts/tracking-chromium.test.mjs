@@ -16,7 +16,8 @@
 //   label wrapping.
 // - T07b2a1b: the goal banner's "Goal achieved" badge (GoalBanner.tsx):
 //   `tracking-wide`, and the 13.33 px line `text-[10px]` gets from `text-xs`'s
-//   unitless `calc(1 / 0.75)`.
+//   unitless `calc(1 / 0.75)`. CC 2.1.354's "Goal ended \u2014 limit reached"
+//   label (a goal its stop condition ended) is the same caps, muted.
 import assert from "node:assert/strict";
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
@@ -55,6 +56,7 @@ const CLASSES = {
   goalRow: pick(goal, /"(mx-auto flex w-full max-w-\[var\(--chat-col\)\] items-start gap-2 px-4 text-xs)"/),
   goalBadge: pick(goal, /<span className="([^"]+)">\s*<Sparkles/),
   goalBadgeIcon: pick(goal, /<Sparkles className="([^"]+)" aria-hidden \/>/),
+  goalLimit: pick(goal, /data-testid="goal-banner-limit"\s+className="([^"]+)"/),
 };
 
 const { compile: compileGlobals } = await import(import.meta.resolve("@tailwindcss/node"));
@@ -195,6 +197,14 @@ async function measureAll(page, version) {
       `<span class="min-w-0 truncate">Ship the release</span>` +
       `<span id="t" class="${C.goalBadge}">${svg(C.goalBadgeIcon)}\n                Goal achieved\n              </span></div></div></div>`,
   );
+  // CC 2.1.354: the limit-reached label in the same row.
+  out.goalLimit = await lay(
+    page,
+    1280,
+    `<div class="${C.goalRow}"><div class="flex min-w-0 flex-1 flex-col gap-0.5"><div class="flex min-w-0 items-center gap-2">` +
+      `<span class="min-w-0 truncate">Ship the release</span>` +
+      `<span id="t" class="${C.goalLimit}">\n                Goal ended \u2014 limit reached\n              </span></div></div></div>`,
+  );
   return out;
 }
 
@@ -240,6 +250,10 @@ const WANT = {
     },
   },
   goal: { box: [368.984375, 1.328125, 98.796875, 13.328125], lines: [line("Goal achieved", 16, 82.796875)] },
+  goalLimit: {
+    box: [368.984375, 1.328125, 158.671875, 13.328125],
+    lines: [line("Goal ended \u2014 limit reached", 0, 158.671875)],
+  },
 };
 
 test("letter-spacing in Chromium", async (t) => {

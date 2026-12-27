@@ -465,6 +465,33 @@ thread, past 4 KB, and streamed; the transcript; generated texts), and
 claudius-prompts' plan overlay puts the note under its preview too (I45b).
 Since I45a the app's markdown-rs carries PR #267 (`markdown-1.0.0/` below),
 so only the rarer link-definition texts still reach this fallback.
+For I45c the background parser reparses the entire message on Markdown
+appends containing a possible definition marker (`]:` anywhere in the
+combined source). Even a definition in an earlier block can change the
+parse result. This preserves selection compatibility while invalidating
+all measured block heights. Other appends retain the last-block fast path.
+
+CC 2.1.353: a link such as `http://localhost:3000` ends at its port when
+Chinese, Japanese or Korean text follows it (`http://localhost:3000で動いています`:
+CJK prose has no spaces, so GFM's autolink literal took the whole sentence
+into the URL). The TS app splits such an autolink after remark-gfm
+(`lib/shared/cjk-url-boundary.ts`'s `remarkCjkUrlBoundary`, in
+`components/chat/Markdown.tsx`, the one Markdown renderer). The patch's new
+`src/text/cjk_url_boundary.rs` ports it (`url_end_before_cjk_after_port`,
+`split_cjk_port_autolinks`: a link whose one text child is its URL, cut at
+the port into the link and a text node, each keeping its part of the source
+position) and `format::markdown::parse` runs it on every parsed tree, after
+the math flattening, so every markdown `TextView` ends such links as the TS
+does; `src/text/mod.rs` exports the two (and `is_cjk_url_stop`; reached
+as `gpui_kit::base::text`) for `claudius-chat`'s accessibility parse
+(`markdown_a11y::parse`) and the community chat's `linkify_urls`.
+`crates/claudius-chat/tests/markdown_panic.rs`'s `cc_2_1_353_*` tests check
+the URL's end (the TS unit test's cases) and replay the TS pipeline's trees
+(`markdown_structure_golden.json`'s `cjkUrls`), and `markdown_a11y_view.rs`'s
+`cc_2_1_353_a_link_ends_at_the_port_cjk_text_follows` clicks the drawn link.
+This part can go once gpui-kit lets an app transform the parsed tree (then
+`claudius-chat` registers `split_cjk_port_autolinks` itself and keeps the
+file); those `cc_2_1_353` tests must still pass.
 
 U21p11c1: inline Markdown plugins can read range highlights over their own
 text via `MarkdownNode::range_backgrounds`. The paint pass includes inline

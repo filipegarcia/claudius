@@ -72,6 +72,7 @@ fn status_overlay_renders_all_eight_rows_updates_facts_and_closes_on_escape() {
     let facts = StatusFacts {
         session_id: Some("sess-42".into()),
         cwd: Some("/demo".into()),
+        workspace_id: None,
         model: Some("claude-opus-4-5".into()),
         permission_mode: "acceptEdits".into(),
         ready: true,

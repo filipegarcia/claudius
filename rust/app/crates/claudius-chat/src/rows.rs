@@ -423,6 +423,11 @@ pub struct UserRow {
     pub footer: bool,
     /// Pure `!cmd` echo: no badges, no actions.
     pub pure_bash: bool,
+    /// `isBashIOOnlyText` of its text (CC 2.1.354): only bash-IO blocks,
+    /// whitespace between them allowed. A finished `!` command as the
+    /// latest prompt doesn't jump a scrolled-up reader to the bottom
+    /// ([`crate::scroll_gate`]).
+    pub bash_io_only: bool,
     /// "Copy"'s text (`text && !isPureBashEcho`): the text blocks joined.
     pub copy: Option<Arc<str>>,
     /// Restore files (with a session) and Rewind here show: not a pure
@@ -2085,6 +2090,7 @@ fn user_row(
     let segments = text::bash_segments(&text);
     let has_bash = segments.iter().any(|s| matches!(s, Segment::Bash { .. }));
     let pure_bash = has_bash && segments.iter().all(|s| matches!(s, Segment::Bash { .. }));
+    let bash_io_only = crate::scroll_gate::is_bash_io_only(&segments);
     let peer = m.peer.as_ref().filter(|_| !pure_bash).map(|p| {
         let label = p.name.clone().unwrap_or_else(|| p.from.clone());
         let open = toggled(opts, Toggle::Peer(m.uuid.clone()));
@@ -2168,6 +2174,7 @@ fn user_row(
         // is always there.
         footer: show_body,
         pure_bash,
+        bash_io_only,
         copy: (!text.is_empty() && !pure_bash).then(|| b.text(format!("uc:{}", m.uuid), &text)),
         actions: !pure_bash && m.pending != Some(true),
         link_cwd: None,

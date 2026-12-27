@@ -5,18 +5,20 @@
 //! | Method | Request | Answer |
 //! |---|---|---|
 //! | [`PermissionsData::rules`] | `GET /api/settings/permissions?cwd=` (usePermissions.ts:71) | the normalized rules, or `HTTP <status>` / the `res.json()`, TypeError or fetch error's message |
-//! | [`PermissionsData::save`] | `POST /api/settings/permissions {scope, cwd, ruleDelta}` or `{scope, cwd, patch}` (usePermissions.ts:163, :190, :205, :222) | [`SaveReply`] |
+//! | [`PermissionsData::save`] | `POST /api/settings/permissions {scope, cwd?, ruleDelta}` or `{scope, cwd?, patch}` (usePermissions.ts:182, :214, :231, :250) | [`SaveReply`] |
 //! | [`PermissionsData::auto_mode`] | `GET /api/settings/auto-mode` (useAutoMode.ts:26) | `autoMode ?? {}`, or the error's message |
 //! | [`PermissionsData::update_auto_mode`] | `POST /api/settings/auto-mode {patch}` (useAutoMode.ts:57) | [`Reply`] |
 //! | [`PermissionsData::reset_auto_mode`] | `DELETE /api/settings/auto-mode` (useAutoMode.ts:74) | [`Reply`] |
 //! | [`PermissionsData::session_id`] | `GET /api/sessions` (page.tsx:69) | the workspace's live session ([`types::pick_session`]) |
 //! | [`PermissionsData::denials`] | `GET /api/sessions/<id>/denials` (useRecentDenials.ts:40) | the denials (`[]` for a 404), or the error's message |
 //!
-//! The rules read and every save name the workspace's root (`useActiveCwd()`,
-//! U13g2), so the project and local files are that workspace's: `?cwd=` on
-//! the read, left off for `""` (no workspace: the server's own directory),
-//! and `cwd` in each body, right after `scope`, `""` included. Auto mode
-//! (the user file only) and the denials (by session id) take none.
+//! The rules read and every Project / Local save name the workspace's root
+//! (`useActiveCwd()`, U13g2, CC 2.1.354), so the project and local files are
+//! that workspace's: `?cwd=` on the read and `cwd` in the body, right after
+//! `scope`, each left off for `""` (no workspace: the server's own
+//! directory). A user-scope save sends no `cwd` (`~/.claude/settings.json`
+//! whatever the workspace; `permissionsBody`, usePermissions.ts:44). Auto
+//! mode (the user file only) and the denials (by session id) take none.
 //!
 //! [`TransportPermissionsData`] sends them through a [`Transport`];
 //! [`crate::fixture::FixturePermissionsData`] answers from memory.
@@ -38,7 +40,9 @@ pub enum Delta {
 }
 
 /// A save the page sends to `POST /api/settings/permissions`, with the
-/// workspace root it names (`cwd`, U13g2).
+/// workspace root it was made under (`cwd`, U13g2): the body names it for
+/// a Project or Local save, and its answer is dropped once the page has
+/// moved to another root (`settle`'s `forCwd`, CC 2.1.354).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Save {
     /// `{scope, cwd, ruleDelta: {kind, add: [v]}}` or `{…, remove: [v]}`
@@ -60,19 +64,31 @@ pub enum Save {
 }
 
 impl Save {
-    /// The body, in the TS's key order (`permissionsBody`: scope, cwd,
-    /// then the change).
+    pub fn scope(&self) -> Scope {
+        match self {
+            Save::Rule { scope, .. } | Save::Flag { scope, .. } => *scope,
+        }
+    }
+
+    /// The workspace root the save was made under.
+    pub fn cwd(&self) -> &str {
+        match self {
+            Save::Rule { cwd, .. } | Save::Flag { cwd, .. } => cwd,
+        }
+    }
+
+    /// The body, in the TS's key order (`permissionsBody`,
+    /// usePermissions.ts:44: scope, cwd, then the change); `cwd` only for a
+    /// Project or Local save under a root (`cwd: scope === "user" || !cwd ?
+    /// undefined : cwd`, which `JSON.stringify` leaves out).
     pub fn body(&self) -> Value {
         let mut body = Map::new();
+        body.insert("scope".into(), self.scope().as_str().into());
+        if self.scope() != Scope::User && !self.cwd().is_empty() {
+            body.insert("cwd".into(), self.cwd().into());
+        }
         match self {
-            Save::Rule {
-                scope,
-                cwd,
-                kind,
-                delta,
-            } => {
-                body.insert("scope".into(), scope.as_str().into());
-                body.insert("cwd".into(), cwd.as_str().into());
+            Save::Rule { kind, delta, .. } => {
                 let mut d = Map::new();
                 d.insert("kind".into(), kind.as_str().into());
                 let (key, v) = match delta {
@@ -82,14 +98,7 @@ impl Save {
                 d.insert(key.into(), Value::Array(vec![v.clone().into()]));
                 body.insert("ruleDelta".into(), Value::Object(d));
             }
-            Save::Flag {
-                scope,
-                cwd,
-                flag,
-                on,
-            } => {
-                body.insert("scope".into(), scope.as_str().into());
-                body.insert("cwd".into(), cwd.as_str().into());
+            Save::Flag { flag, on, .. } => {
                 let mut p = Map::new();
                 p.insert(flag.key().into(), (*on).into());
                 body.insert("patch".into(), Value::Object(p));

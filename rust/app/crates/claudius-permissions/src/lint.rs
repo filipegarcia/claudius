@@ -201,9 +201,55 @@ pub fn lint_windows_path_paren(rule: &str) -> Option<WindowsPathParenWarning> {
         .map(|sequence| WindowsPathParenWarning { sequence })
 }
 
-/// The lints a rule of `kind` gets, in the page's order (page.tsx:544-566,
-/// :577-581): the env-wildcard lint and the subcommand-wildcard lint only
-/// for `allow`, the env one winning over the other.
+/// `McpDrivePathWarning` (CC 2.1.354, permission-rule-lint.ts:209).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpDrivePathWarning {
+    /// The rule, trimmed.
+    pub rule: String,
+    /// The drive letter the engine reads as the parameter name.
+    pub drive: String,
+    /// The rule rewritten with a `path:` parameter, as an example.
+    pub suggestion: String,
+}
+
+/// `lintMcpDrivePathRule(rule)` (permission-rule-lint.ts:217, CC 2.1.354):
+/// an MCP rule's parentheses take `param:value`, so
+/// `mcp__fs__read_file(C:/repo/**)` loads with `C` as the parameter name.
+/// Only a call-shaped rule on one named MCP tool (no `*`) whose content
+/// starts with one ASCII letter, `:` and `/` or `\`.
+pub fn lint_mcp_drive_path_rule(rule: &str) -> Option<McpDrivePathWarning> {
+    let trimmed = js::trim(rule);
+    let RuleShape::Call {
+        tool_name,
+        raw_content,
+    } = parse_rule_shape(trimmed)
+    else {
+        return None;
+    };
+    let mcp = parse_mcp_tool_name(tool_name)?;
+    // `!mcp.toolName`: an empty tool name is falsy.
+    let tool = mcp.tool_name.filter(|t| !t.is_empty())?;
+    if tool.contains('*') {
+        return None;
+    }
+    // `/^[A-Za-z]:[\\/]/`.
+    let b = raw_content.as_bytes();
+    if !(b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'/' | b'\\'))
+    {
+        return None;
+    }
+    Some(McpDrivePathWarning {
+        rule: trimmed.to_owned(),
+        drive: raw_content[..1].to_owned(),
+        suggestion: format!("{tool_name}(path:{raw_content})"),
+    })
+}
+
+/// The lints a rule of `kind` gets, in the page's order (page.tsx:590-603,
+/// :612-619): the env-wildcard lint and the subcommand-wildcard lint only
+/// for `allow`, the env one winning over the other; the MCP drive-path lint
+/// (CC 2.1.354) only for `ask` and `deny` (an allow rule with parentheses on
+/// an MCP tool is refused outright).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RuleLints {
     pub scoped: Option<UnsupportedScopedRule>,
@@ -211,6 +257,7 @@ pub struct RuleLints {
     pub env: Option<BashEnvWildcardWarning>,
     pub trailing: Option<TrailingGarbageWarning>,
     pub windows: Option<WindowsPathParenWarning>,
+    pub mcp_drive: Option<McpDrivePathWarning>,
 }
 
 impl RuleLints {
@@ -231,6 +278,11 @@ impl RuleLints {
             env,
             trailing: lint_trailing_garbage_rule(rule),
             windows: lint_windows_path_paren(rule),
+            mcp_drive: if allow {
+                None
+            } else {
+                lint_mcp_drive_path_rule(rule)
+            },
         }
     }
 
@@ -240,7 +292,7 @@ impl RuleLints {
     }
 
     /// The saved row's icons: `(selector, title)` in the page's order
-    /// (page.tsx:587-626).
+    /// (page.tsx:628-683).
     pub fn icons(&self) -> Vec<(&'static str, String)> {
         let mut out = Vec::new();
         if let Some(l) = &self.scoped {
@@ -288,11 +340,20 @@ impl RuleLints {
                 ),
             ));
         }
+        if let Some(l) = &self.mcp_drive {
+            out.push((
+                "permission-rule-mcp-drive-path-warning-icon",
+                format!(
+                    "This looks like a Windows path, not a parameter name \u{2014} an MCP rule's parentheses take param:value, e.g. {}",
+                    l.suggestion
+                ),
+            ));
+        }
         out
     }
 
     /// The draft's warnings under the form: `(selector, pieces)` in the
-    /// page's order (page.tsx:723-787), each piece `(text, is_code)`.
+    /// page's order (page.tsx:738-817), each piece `(text, is_code)`.
     /// `would_be_skipped` switches the trailing note (CC 2.1.332,
     /// page.tsx:566-569): a refused draft won't save as typed.
     pub fn warnings(&self, would_be_skipped: bool) -> Vec<(&'static str, Vec<(String, bool)>)> {
@@ -359,6 +420,20 @@ impl RuleLints {
                     t(" is ambiguous against the rule's scope parenthesis \u{2014} in a Windows path use forward slashes ("),
                     code("C:/dir/(name)/**"),
                     t(&format!(").{still_saves}")),
+                ],
+            ));
+        }
+        if let Some(l) = &self.mcp_drive {
+            out.push((
+                "permission-rule-mcp-drive-path-warning",
+                vec![
+                    t("This looks like a Windows path, not a parameter name \u{2014} an MCP rule's parentheses take "),
+                    code("param:value"),
+                    t(", e.g. "),
+                    code(&l.suggestion),
+                    t(". As typed, the parameter name is "),
+                    code(&l.drive),
+                    t(&format!(".{still_saves}")),
                 ],
             ));
         }

@@ -291,3 +291,35 @@ fn errno_names_match_node() {
         assert_eq!(json!(got), *want, "errno {errno}");
     }
 }
+
+/// SDK 0.3.358: the launch env's `LD_LIBRARY_PATH` tidy (`sG`), recorded
+/// for Linux and (unchanged) macOS.
+#[test]
+fn ld_library_path_tidy_matches_the_sdk() {
+    let fx = fixture();
+    let cases = fx["ldLibraryPath"].as_array().unwrap();
+    assert!(cases.len() >= 30, "fixture has only {} cases", cases.len());
+    let mut failures = Vec::new();
+    for c in cases {
+        let mut env = std::collections::HashMap::from([("PATH".to_owned(), "/bin".to_owned())]);
+        if let Some(v) = c["value"].as_str() {
+            env.insert("LD_LIBRARY_PATH".into(), v.to_owned());
+        }
+        claudius_agent::options::tidy_ld_library_path(&mut env, c["platform"] == "linux");
+        let mut keys: Vec<&String> = env.keys().collect();
+        keys.sort();
+        let mut want_keys: Vec<&str> = c["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| k.as_str().unwrap())
+            .collect();
+        want_keys.sort();
+        let got = json!({"after": env.get("LD_LIBRARY_PATH"), "keys": keys});
+        let want = json!({"after": c["after"], "keys": want_keys});
+        if got != want {
+            failures.push(format!("{c}\n  rust: {got}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

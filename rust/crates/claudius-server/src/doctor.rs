@@ -23,7 +23,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use claudius_core::api_connectivity::{self, API_CONNECTIVITY_TIMEOUT_MS, probe_with_https_client};
 use claudius_core::config_file_problems::{
-    self, ConfigFileWorkspace, config_file_checks, list_config_file_problems,
+    self, ConfigFileWorkspace, ProblemSet, config_file_checks, list_config_file_problems,
 };
 use claudius_core::doctor::{self, FixAnswer, Host};
 use claudius_core::{engine_env, js_string, log, managed_settings, paths, workspaces};
@@ -84,6 +84,12 @@ async fn connectivity(State(state): State<AppState>) -> Response {
 
 async fn files(RawQuery(query): RawQuery) -> Response {
     let workspace_id = search_param(query.as_deref(), "workspaceId").filter(|s| !s.is_empty());
+    // CC 2.1.354 — `?kind=memory`: only the over-limit MEMORY.md problems.
+    let only = if search_param(query.as_deref(), "kind").as_deref() == Some("memory") {
+        ProblemSet::MemoryOnly
+    } else {
+        ProblemSet::All
+    };
     let home = paths::home_dir().to_string_lossy().into_owned();
     let body = tokio::task::spawn_blocking(move || {
         // Best-effort workspace lookup — still report user scope and keybindings.json on error.
@@ -91,26 +97,16 @@ async fn files(RawQuery(query): RawQuery) -> Response {
             Some(id) => workspaces::get(id)
                 .ok()
                 .flatten()
-                .map(|ws| {
-                    vec![ConfigFileWorkspace {
-                        id: ws.id,
-                        name: ws.name,
-                        root_path: ws.root_path,
-                    }]
-                })
+                .map(|ws| vec![ConfigFileWorkspace::of(&ws)])
                 .unwrap_or_default(),
             None => workspaces::list()
                 .unwrap_or_default()
-                .into_iter()
-                .map(|ws| ConfigFileWorkspace {
-                    id: ws.id,
-                    name: ws.name,
-                    root_path: ws.root_path,
-                })
+                .iter()
+                .map(ConfigFileWorkspace::of)
                 .collect(),
         };
         let env = engine_env::engine_env();
-        let problems = list_config_file_problems(&home, &ws_list, Some(&env));
+        let problems = list_config_file_problems(&home, &ws_list, Some(&env), only);
         let checks = config_file_checks(&problems);
         let problems_json: Vec<Value> = problems
             .iter()

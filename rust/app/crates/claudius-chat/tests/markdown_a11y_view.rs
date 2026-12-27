@@ -455,3 +455,46 @@ fn a_link_nodes_click_opens_what_a_click_on_the_link_opens() {
     vcx.update(|window, cx| link_click(&url, window, cx));
     assert_eq!(vcx.opened_url(), by_mouse);
 }
+
+/// CC 2.1.353: an autolink with Japanese text glued to its port ends at
+/// the port, in the drawn text (gpui-base's parse) and in the node the
+/// accessibility tree gives it (`markdown_a11y::parse`).
+#[test]
+fn cc_2_1_353_a_link_ends_at_the_port_cjk_text_follows() {
+    let mut cx = test_app();
+    let src = Arc::new(FixtureTranscripts::new());
+    src.insert(
+        "s",
+        &script::turn(
+            "s",
+            DEMO_START_MS,
+            "Where is it running?",
+            "http://localhost:3000\u{3067}\u{52d5}\u{3044}\u{3066}\u{3044}\u{307e}\u{3059}",
+        ),
+    );
+    let (view, vcx) = open(&mut cx, &src, "s");
+    view.update(vcx, |v, cx| v.set_a11y_always(true, cx));
+    draw(vcx);
+
+    let state = view
+        .read_with(vcx, |v, _| {
+            v.transcript().rows.iter().find_map(|r| match r {
+                Row::Assistant(m) => v.markdown_state(&m.uuid, 0),
+                _ => None,
+            })
+        })
+        .expect("the reply's markdown");
+    let b = state.read_with(vcx, |s, _| s.bounds());
+    let at = gpui::point(b.origin.x + px(12.), b.origin.y + b.size.height / 2.);
+    vcx.simulate_mouse_move(at, None, Modifiers::default());
+    vcx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    vcx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    draw(vcx);
+    assert_eq!(vcx.opened_url().as_deref(), Some("http://localhost:3000"));
+
+    let key = view.read_with(vcx, |v, _| text_blocks(v)[1].0.clone());
+    let plan = view.read_with(vcx, |v, _| v.a11y_plan(&key)).unwrap();
+    let (node, url) = plan.links()[0].clone();
+    assert_eq!(url.as_ref(), "http://localhost:3000");
+    assert_eq!(plan.nodes()[node].label(), Some("http://localhost:3000"));
+}

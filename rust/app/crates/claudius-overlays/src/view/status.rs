@@ -2,7 +2,9 @@
 //! [`Overlay`] frame (520 wide): one row per fact, the label upper-cased
 //! in the 140 px column, rules between the rows. The host hands it the
 //! session's facts on every render ([`StatusOverlayView::set_facts`]), as
-//! ChatSurface re-renders it with `useSession()`'s state.
+//! ChatSurface re-renders it with `useSession()`'s state; the facts carry
+//! the chat's workspace id, which picks the session's own MEMORY.md line
+//! out of the fetched problems (CC 2.1.354).
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -241,7 +243,11 @@ impl StatusOverlayView {
                         .child(SharedString::from(format!(" \u{b7} {plan_note}"))),
                 )
                 .into_any_element(),
-            Value::Problems { count, notices } => {
+            Value::Problems {
+                count,
+                notices,
+                memory,
+            } => {
                 if count == 0 {
                     div()
                         .debug_selector(|| "status-problems".into())
@@ -289,6 +295,24 @@ impl StatusOverlayView {
                                 .mt(px(4.))
                                 .text_color(h(c.muted))
                                 .child(SharedString::from(notice)),
+                        );
+                    }
+                    // CC 2.1.354: this project's MEMORY.md over its load
+                    // limit, `mt-1 block text-[var(--muted)]` after the
+                    // telemetry notices (StatusOverlay.tsx:236-240).
+                    for (mi, reason) in memory.into_iter().enumerate() {
+                        col = col.child(
+                            div()
+                                .debug_selector(move || {
+                                    if mi == 0 {
+                                        "status-memory-limit".into()
+                                    } else {
+                                        format!("status-memory-limit-{mi}")
+                                    }
+                                })
+                                .mt(px(4.))
+                                .text_color(h(c.muted))
+                                .child(SharedString::from(reason)),
                         );
                     }
                     col.into_any_element()

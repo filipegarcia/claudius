@@ -152,14 +152,24 @@ const extracted = [
     .replace(/^/, "ctxLevel")}) : null;`,
   `  return { status, statusLabel, labelTitle: labelTitle ?? null, ctx, ctxLevel, ctxTitle, costText, tokensText };`,
   `}`,
+  // CC 2.1.353: the deprecation chip's attributes (`now` pinned, where the
+  // component reads Date.now()).
+  `import { modelRetirementNotice } from ${JSON.stringify(join(repo, "lib/shared/model-deprecations.ts"))};`,
+  `import { prettyModelName } from ${JSON.stringify(join(repo, "lib/shared/advisor.ts"))};`,
+  `export function deprecatedChip(model, now) {`,
+  `  const notice = modelRetirementNotice(model, now);`,
+  `  if (!notice) return null;`,
+  `  const ariaLabel = notice.provider${inner(SL, "aria-label={notice.provider", "}\n")};`,
+  `  return { retired: notice.retired ? "true" : "false", provider: notice.provider ?? null, title: notice.message, ariaLabel };`,
+  `}`,
 ].join("\n");
 const extractedPath = join(ROOT_DIR, "extracted.ts");
 writeFileSync(extractedPath, extracted);
-const { PERMISSION_MODE_META, visibleOrder, statusParts } = await import(pathToFileURL(extractedPath).href);
+const { PERMISSION_MODE_META, visibleOrder, statusParts, deprecatedChip } = await import(pathToFileURL(extractedPath).href);
 const { workingStatusLabel } = await import(join(repo, "lib/shared/turn-status-label.ts"));
 const { formatElapsed } = await import(join(repo, "lib/client/use-elapsed.ts"));
 const { worktreeBadge, worktreeBadgeLabel } = await import(join(repo, "lib/client/worktree.ts"));
-const { modelDeprecationDate } = await import(join(repo, "lib/shared/model-deprecations.ts"));
+const { modelDeprecationDate, modelRetirementNotice } = await import(join(repo, "lib/shared/model-deprecations.ts"));
 const { prettyModelName } = await import(join(repo, "lib/shared/advisor.ts"));
 const { fastModeDisabledReasonLabel, fastModeLabel } = await import(join(repo, "lib/shared/fast-mode.ts"));
 const { PERMISSION_MODE_ORDER, nextPermissionMode } = await import(join(repo, "lib/shared/permission-modes.ts"));
@@ -221,8 +231,58 @@ const MODELS = [
   "claude-haiku-4-5-20251001",
   "fake-model",
   "claude-opus-4-80",
+  // CC 2.1.353: Opus 4.1 retires on Bedrock and Vertex, not first party.
+  "us.anthropic.claude-opus-4-1-20250805-v1:0",
+  "anthropic.claude-opus-4-1-20250805-v1:0",
+  "global.anthropic.claude-opus-4-1-20250805-v1:0",
+  "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-4-1-20250805-v1:0",
+  "bedrock/anthropic.claude-opus-4-1",
+  "US.ANTHROPIC.CLAUDE-OPUS-4-1-20250805-V1:0",
+  "xanthropic.claude-opus-4-1",
+  "anthropic.claude-opus-4-10-v1:0",
+  "anthropic.claude-opus-4-1x",
+  "claude-opus-4-1@20250805",
+  "publishers/anthropic/models/claude-opus-4-1@20250805",
+  "Claude-Opus-4-1@",
+  "x/claude-opus-4-1@1",
+  "xclaude-opus-4-1@20250805",
+  "claude-opus-4-10@20250805",
+  "claude-opus-4-1",
+  "claude-opus-4-1-20250805",
+  "us.anthropic.claude-opus-4-5-20251101-v1:0",
+  "claude-opus-4-5@20251101",
+  "us.anthropic.claude-opus-4-10-v1:0",
+  "claude-opus-5-5",
+  "claude-1.3",
+  "claude-2.0",
+  "claude-3-7-sonnet-latest",
 ];
 record("modelDeprecationDate", (m) => modelDeprecationDate(m ?? undefined), one(MODELS));
+// Around each date: the day before, its UTC midnight (retired from then on)
+// and a millisecond before it.
+const NOWS = [
+  Date.parse("2024-11-05T23:59:59.999Z"),
+  Date.parse("2024-11-06T00:00:00Z"),
+  Date.parse("2026-01-01T00:00:00Z"),
+  Date.parse("2026-06-14T23:59:59.999Z"),
+  Date.parse("2026-06-15T00:00:00Z"),
+  Date.parse("2026-09-13T23:59:59.999Z"),
+  Date.parse("2026-09-14T00:00:00Z"),
+  Date.parse("2026-12-18T12:00:00Z"),
+  Date.parse("2027-01-07T23:59:59.999Z"),
+  Date.parse("2027-01-08T00:00:00Z"),
+  Date.parse("2027-02-01T00:00:00Z"),
+];
+record(
+  "modelRetirementNotice",
+  (m, now) => modelRetirementNotice(m ?? undefined, now),
+  MODELS.flatMap((m) => NOWS.map((n) => [m, n])),
+);
+record(
+  "deprecatedChip",
+  (m, now) => deprecatedChip(m, now),
+  MODELS.filter((m) => m).flatMap((m) => NOWS.map((n) => [m, n])),
+);
 record("prettyModelName", (m) => prettyModelName(m ?? undefined), one(MODELS));
 record("fastModeLabel", (m) => fastModeLabel(m ?? undefined), one(MODELS));
 record(

@@ -11,7 +11,9 @@
 //! the tail while the user is at the bottom; a scroll up stops it, and it
 //! resumes once they are back at the bottom (GPUI's `FollowMode::Tail`).
 //! A new prompt (`lastUserUuid` changing after the replay) jumps to the
-//! bottom, as the React list's activation anchor does. "Jump to latest"
+//! bottom, as the React list's activation anchor does, except a finished
+//! `!` command's output for a reader who scrolled up (CC 2.1.354,
+//! [`crate::scroll_gate`]). "Jump to latest"
 //! shows while the list isn't following.
 //!
 //! The tool cards ([`card_view`]): a running call's timer reads the view's
@@ -99,6 +101,7 @@ use crate::rows::{
     AssistantBlock, AssistantRow, Fold, InlinePart, Pill, Placeholder, Row, RowBuilder, SystemRow,
     ThinkingBody, Thumb, Toggle, Tone, Transcript, Updated, UserRow, UserSegment, ViewOptions,
 };
+use crate::scroll_gate::{AnchorInput, should_anchor_to_latest_user};
 use crate::source::{Revision, TranscriptSource};
 use crate::text_a11y::{self, TextShape};
 use crate::verbose::{self, Verbose};
@@ -2426,7 +2429,19 @@ impl TranscriptView {
         }
         let t = &self.transcript;
         if !t.replaying && Some(&t.last_user_uuid) != self.anchored_user.as_ref() {
-            if self.anchored_user.is_some() {
+            // CC 2.1.354 (`shouldAnchorToLatestUser`): a finished `!`
+            // command's output, as the newest prompt, leaves a reader who
+            // scrolled up where they are (the uuid still counts as seen).
+            let bash_io_only = t
+                .rows
+                .iter()
+                .any(|r| matches!(r, Row::User(u) if u.uuid == t.last_user_uuid && u.bash_io_only));
+            let anchor = should_anchor_to_latest_user(AnchorInput {
+                bash_io_only,
+                near_bottom: self.list.is_following_tail(),
+                previously_anchored: self.anchored_user.as_ref().is_some_and(|u| !u.is_empty()),
+            });
+            if self.anchored_user.is_some() && anchor {
                 self.pending_center = None;
                 self.list.set_follow_mode(FollowMode::Tail);
             }
@@ -4794,6 +4809,7 @@ mod tests {
             body: Vec::new(),
             footer: false,
             pure_bash: false,
+            bash_io_only: false,
             copy: None,
             actions: false,
             link_cwd: None,

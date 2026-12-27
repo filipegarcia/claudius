@@ -170,7 +170,7 @@ pub fn write_rule(
                 return Ok(Err(Refusal::new(409, guess.reason())));
             }
         };
-        if let Err(e) = auto_memory::write_encoded(&target, body, encoding) {
+        if let Err(e) = auto_memory::write_encoded(&target, body, encoding, &base) {
             return Ok(Err(Refusal::new(500, e.message)));
         }
         return Ok(Ok(written()));

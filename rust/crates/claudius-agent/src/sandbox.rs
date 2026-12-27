@@ -1,14 +1,26 @@
 //! The SDK's sandbox merge (0.3.299 `CZ()` + `bZ()`, 0.3.312 `i6()` + `s6()`,
-//! 0.3.352 `eR()` + `ese()`).
+//! 0.3.352 `eR()` + `ese()`, 0.3.358 `AO()` + `que()`).
 //!
 //! `query({sandbox})` doesn't send the sandbox as a flag. It folds it into
 //! the `--settings` JSON: the existing `settings.sandbox` is deep-merged with
 //! the option, a few keys are pruned so the option's intent survives the
 //! merge, and an enabled sandbox defaults to `failIfUnavailable: true`.
-//! Since 0.3.352 settings that don't parse are an error, an option that
-//! turns the filesystem sandbox on also drops an inherited `default:
-//! "allow"`, and the option's `denyRead` prunes the inherited `allowRead`
-//! entries it covers (with Node's `path.posix` and `os.homedir()`).
+//! Since 0.3.352 settings that don't parse are an error, and the option's
+//! denied paths prune the inherited `allowRead` entries they cover (with
+//! Node's `path.posix` and `os.homedir()`).
+//!
+//! 0.3.358 (the CC 2.1.353 sandbox schema: `network.allow` / `ask` / `deny`,
+//! `filesystem.allow` / `ask` / `deny` rules and `limits` in place of the
+//! `*Read` / `*Write` network lists and `default`): an option section that
+//! sets `allow` or the old list it replaces (`network.allowedDomains`,
+//! `filesystem.allowWrite`) drops both from the inherited section before the
+//! merge; `filesystem.ask` / `deny` and `network.ask` / `deny` arrays are
+//! unioned; `limits: "all"` (not `default: "deny"`) re-enables the
+//! filesystem sandbox, which then drops an inherited `limits: "network"`
+//! unless the option sets `limits`; the `filesystem.deny` / `ask` rules'
+//! paths (a string, or a rule's `path` unless it names an `access`) prune
+//! `allowRead` beside `denyRead`; and a truthy `network.allow` / `ask` /
+//! `deny` restricts domains.
 //!
 //! **Not ported:** for a `network.deniedDomains` that is neither an array, a
 //! string nor an object with a numeric `length`, JS would coerce its
@@ -24,17 +36,26 @@ use crate::error::AgentError;
 use crate::js;
 use crate::node_path;
 
-/// Paths whose arrays are unioned (deduped) instead of replaced (`idt`).
+/// Paths whose arrays are unioned (deduped) instead of replaced (`ZSt`).
 const UNION_PATHS: [&str; 9] = [
+    "filesystem.ask",
+    "filesystem.deny",
     "filesystem.denyRead",
     "filesystem.denyWrite",
     "network.deniedDomains",
-    "network.askRead",
-    "network.askWrite",
-    "network.denyRead",
-    "network.denyWrite",
+    "network.ask",
+    "network.deny",
     "credentials.files",
     "credentials.envVars",
+];
+
+/// `[section, ...keys]` (`eyt`, 0.3.358): when the option's section sets any
+/// of the keys, all of them are dropped from the inherited section before
+/// the merge, so a new-style `allow` list doesn't stack on the old one it
+/// replaces (or the other way round).
+const REPLACED_TOGETHER: [(&str, [&str; 2]); 2] = [
+    ("network", ["allow", "allowedDomains"]),
+    ("filesystem", ["allow", "allowWrite"]),
 ];
 
 /// Paths whose objects are replaced wholesale instead of merged (`adt`).
@@ -158,16 +179,28 @@ pub fn merge_into_args_with(
     }
 
     let opt = Some(sandbox);
+    if let Some(Value::Object(inherited)) = base.get_mut("sandbox") {
+        for (section, keys) in REPLACED_TOGETHER {
+            let set = js::prop(opt, section);
+            if keys.iter().any(|k| js::prop(set, k).is_some())
+                && let Some(Value::Object(s)) = inherited.get_mut(section)
+            {
+                for k in keys {
+                    s.shift_remove(k);
+                }
+            }
+        }
+    }
     let mut merged = deep_merge(base.get("sandbox"), sandbox, "");
 
     // An option that configures the filesystem sandbox (or credentials, or
-    // denies by default) re-enables it unless it says otherwise, and drops
-    // an inherited `default: "allow"` unless it allows by default itself.
+    // limits everything) re-enables it unless it says otherwise, and drops
+    // an inherited `limits: "network"` unless it sets `limits` itself.
     let fs_option = js::prop(opt, "filesystem");
     let credentials = js::prop(opt, "credentials");
     let configures_fs = fs_option.is_some()
         || js::prop(credentials, "preset").and_then(Value::as_str) == Some("standard")
-        || js::prop(opt, "default").and_then(Value::as_str) == Some("deny")
+        || js::prop(opt, "limits").and_then(Value::as_str) == Some("all")
         || matches!(js::prop(credentials, "files"), Some(Value::Array(f)) if !f.is_empty());
     if configures_fs
         && js::prop(fs_option, "disabled").is_none()
@@ -176,35 +209,22 @@ pub fn merge_into_args_with(
     {
         fs.shift_remove("disabled");
     }
-    // `t.filesystem?.default ?? t.default`
-    let fs_default = js::prop(fs_option, "default")
-        .filter(|v| !v.is_null())
-        .or_else(|| js::prop(opt, "default"));
-    if configures_fs && fs_default.and_then(Value::as_str) != Some("allow") {
-        if merged.get("default").and_then(Value::as_str) == Some("allow")
-            && js::prop(opt, "default").is_none()
-        {
-            merged.shift_remove("default");
-        }
-        if let Some(Value::Object(fs)) = merged.get_mut("filesystem")
-            && fs.get("default").and_then(Value::as_str) == Some("allow")
-        {
-            fs.shift_remove("default");
-        }
+    if configures_fs
+        && js::prop(opt, "limits").is_none()
+        && merged.get("limits").and_then(Value::as_str) == Some("network")
+    {
+        merged.shift_remove("limits");
     }
 
-    // The option's `denyRead` prunes the inherited `allowRead` entries it
-    // covers, unless the option sets `allowRead` itself.
-    if let Some(Value::Array(deny)) = js::prop(fs_option, "denyRead")
+    // The option's denied paths prune the inherited `allowRead` entries they
+    // cover, unless the option sets `allowRead` itself.
+    let deny = denied_paths(fs_option)?;
+    if !deny.is_empty()
         && js::prop(fs_option, "allowRead").is_none()
         && let Some(Value::Object(fs)) = merged.get_mut("filesystem")
         && let Some(Value::Array(allow)) = fs.get_mut("allowRead")
     {
-        let denied: Vec<String> = deny
-            .iter()
-            .filter_map(Value::as_str)
-            .flat_map(|d| path_forms(d, home))
-            .collect();
+        let denied: Vec<String> = deny.iter().flat_map(|d| path_forms(d, home)).collect();
         allow.retain(|entry| {
             let Value::String(entry) = entry else {
                 return true;
@@ -225,8 +245,9 @@ pub fn merge_into_args_with(
     let net_option = js::prop(opt, "network");
     let restricts = js::prop(net_option, "allowedDomains").is_some()
         || has_positive_length(js::prop(net_option, "deniedDomains"))
-        || matches!(net_option, Some(Value::Object(m))
-            if m.keys().any(|k| k.ends_with("Read") || k.ends_with("Write")))
+        || ["allow", "ask", "deny"]
+            .iter()
+            .any(|k| js::prop(net_option, k).is_some_and(js::truthy))
         || js::prop(net_option, "strictAllowlist") == Some(&Value::Bool(true));
     if restricts && let Some(Value::Object(net)) = merged.get_mut("network") {
         for key in NETWORK_PRUNED {
@@ -245,6 +266,62 @@ pub fn merge_into_args_with(
     base.insert("sandbox".into(), Value::Object(merged));
     args.insert("settings".into(), Some(js::stringify(&Value::Object(base))));
     Ok(())
+}
+
+/// The string paths the option's filesystem section denies (0.3.358 `d`):
+/// `[fs.denyRead ?? []].flat()` (its elements, or a lone non-array value),
+/// then `[fs.deny ?? [], fs.ask ?? []].flat(2)` mapped to the string itself,
+/// nothing for a rule with a truthy `access`, else the rule's `path` (a
+/// string, or an array spread one level). Only strings are kept, as the SDK's
+/// `filter` does before comparing. A `null` among the `deny` / `ask` items
+/// throws in the SDK (`g.access` on `null`), and so errors here, with V8's
+/// text.
+fn denied_paths(fs: Option<&Value>) -> Result<Vec<String>, AgentError> {
+    let mut out = Vec::new();
+    let mut push = |v: &Value| {
+        if let Value::String(s) = v {
+            out.push(s.clone());
+        }
+    };
+    match js::prop(fs, "denyRead") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(items)) => items.iter().for_each(&mut push),
+        Some(v) => push(v),
+    }
+    let mut items: Vec<&Value> = Vec::new();
+    for key in ["deny", "ask"] {
+        match js::prop(fs, key) {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(level1)) => {
+                for v in level1 {
+                    match v {
+                        Value::Array(level2) => items.extend(level2),
+                        v => items.push(v),
+                    }
+                }
+            }
+            Some(v) => items.push(v),
+        }
+    }
+    for g in items {
+        match g {
+            Value::String(_) => push(g),
+            Value::Null => {
+                return Err(AgentError::InvalidOptions(
+                    "Cannot read properties of null (reading 'access')".into(),
+                ));
+            }
+            Value::Object(rule) if !rule.get("access").is_some_and(js::truthy) => {
+                match rule.get("path") {
+                    Some(Value::Array(paths)) => paths.iter().for_each(&mut push),
+                    Some(p) => push(p),
+                    None => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
 }
 
 /// `Xoe(p)`: the two forms of a `denyRead` / `allowRead` entry the pruning

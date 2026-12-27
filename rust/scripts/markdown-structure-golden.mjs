@@ -35,6 +35,12 @@
 // native view draws and the accessibility nodes name; `cases` are the first
 // `count` texts of TABLE_PIECES drawn by the same xorshift from `seed`
 // (the Rust tests read them from here, not drawing them again).
+// `cjkUrls` (CC 2.1.353): handwritten texts with CJK text glued to an
+// autolink's port, through the pipeline with Markdown.tsx's
+// `remarkCjkUrlBoundary` (lib/shared/cjk-url-boundary.ts) run after
+// remark-gfm, as react-markdown runs it (`run` after `parse`); each case
+// also with `links`, its links' `[url, text]`. Replayed through
+// claudius_chat::markdown_a11y::parse, which splits them as gpui-base does.
 // The file is ASCII, every other code unit written as a `\u` escape.
 //
 // Written to rust/app/crates/claudius-chat/tests/fixtures/markdown_structure_golden.json
@@ -54,7 +60,7 @@ if (!process.env.MARKDOWN_STRUCTURE_GOLDEN_CHILD) {
   const runs = [0, 1].map(() => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "markdown-structure-golden-")));
     try {
-      const r = spawnSync(process.execPath, ["--no-warnings", fileURLToPath(import.meta.url)], {
+      const r = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", fileURLToPath(import.meta.url)], {
         cwd: repo,
         encoding: "utf8",
         maxBuffer: 1 << 26,
@@ -75,7 +81,7 @@ if (!process.env.MARKDOWN_STRUCTURE_GOLDEN_CHILD) {
   console.log(
     `wrote ${out.slice(repo.length + 1)}: ${fixture.texts.length} texts, ` +
       `${fixture.generated.cases.length} generated, ${fixture.tables.texts.length} table texts, ` +
-      `${fixture.tables.cases.length} generated table texts (stable)`,
+      `${fixture.tables.cases.length} generated table texts, ${fixture.cjkUrls.length} CJK URL texts (stable)`,
   );
   process.exit(0);
 }
@@ -86,6 +92,7 @@ const { unified } = await import("unified");
 const { default: remarkParse } = await import("remark-parse");
 const { default: remarkGfm } = await import("remark-gfm");
 const { default: remarkMath } = await import("remark-math");
+const { remarkCjkUrlBoundary } = await import(join(repo, "lib/shared/cjk-url-boundary.ts"));
 
 /** The native parse's `html_flow = false` / `html_text = false`. */
 function noRawHtml() {
@@ -96,6 +103,13 @@ function noRawHtml() {
 }
 
 const processor = unified().use(remarkParse).use(remarkGfm, { singleTilde: false }).use(remarkMath).use(noRawHtml);
+/** With Markdown.tsx's CC 2.1.353 transformer after remark-gfm. */
+const cjkProcessor = unified()
+  .use(remarkParse)
+  .use(remarkGfm, { singleTilde: false })
+  .use(remarkCjkUrlBoundary)
+  .use(remarkMath)
+  .use(noRawHtml);
 
 const str = (v) => JSON.stringify(v);
 const opt = (v) => (v == null ? "null" : str(v));
@@ -240,6 +254,37 @@ for (let i = 0; i < TABLE_COUNT; i++) {
   tableCorpus.push(s);
 }
 
+// CC 2.1.353: CJK text glued to an autolink's port.
+const CJK_TEXTS = [
+  "\u30b5\u30fc\u30d0\u30fc\u306f http://localhost:3000\u3067\u52d5\u3044\u3066\u3044\u307e\u3059",
+  "open http://localhost:5173\uc744 \ud655\uc778\ud558\uc138\uc694",
+  "https://example.com:443\u3002",
+  "\u6253\u5f00 http://localhost:5173\uff0c\u7136\u540e\u5237\u65b0",
+  "see http://localhost:3000/\u4e2d\u6587 now",
+  "http://localhost:3000?q=\u4e2d\u6587",
+  "[docs](http://localhost:3000)\u3067\u78ba\u8a8d",
+  "[x](http://localhost:3000\u3067)",
+  "\u898b\u3066 www.example.com:3000\u3067",
+  "<http://localhost:3000\u3067>",
+  "`http://localhost:3000\u3067` \u306f\u30b3\u30fc\u30c9",
+  "http://localhost:3000\u3068 http://localhost:4000\u3067",
+  "x http://user:pass@host:3000\u3067",
+  "- \u9805\u76ee http://localhost:3000\u3067\u78ba\u8a8d\n- **\u592a\u5b57 http://localhost:8000\u3067\u3059**",
+  "> \u5f15\u7528 http://127.0.0.1:8080\uc5d0\uc11c",
+  "| a |\n|---|\n| http://localhost:3000\u3067 |",
+  "http://localhost:\uff13\u3067",
+  "http://localhost:3000",
+];
+
+function toText(n) {
+  return n.type === "text" || n.type === "inlineCode" ? n.value : (n.children ?? []).map(toText).join("");
+}
+function links(n, out = []) {
+  if (n.type === "link") out.push([n.url, toText(n)]);
+  for (const c of n.children ?? []) links(c, out);
+  return out;
+}
+
 const fixture = {
   texts: texts.map(parse),
   generated: { seed: `0x${SEED.toString(16)}`, cases: corpus.map(parse) },
@@ -248,6 +293,10 @@ const fixture = {
     seed: `0x${TABLE_SEED.toString(16)}`,
     cases: tableCorpus.map(parse),
   },
+  cjkUrls: CJK_TEXTS.map((text) => {
+    const root = cjkProcessor.runSync(cjkProcessor.parse(text));
+    return { in: text, tree: tree(root), links: links(root) };
+  }),
 };
 
 // ASCII only: every other code unit (all inside strings) as a \u escape.

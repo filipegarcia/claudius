@@ -841,6 +841,7 @@ fn layout_bootstrap_matches_the_ts() {
                 (client::THEME_STORAGE_KEY, &r["theme"]),
                 (chat::COL_KEY, &r["col"]),
                 (chat::TEXT_KEY, &r["text"]),
+                (client::SIDEBAR_HIDDEN_KEY, &r["sidebar"]),
             ],
             &r["throws"],
         );
@@ -854,6 +855,11 @@ fn layout_bootstrap_matches_the_ts() {
         assert_eq!(
             h.dataset.get("electron").map(String::as_str),
             opt_str(&r["electron"]),
+            "{what}"
+        );
+        assert_eq!(
+            h.dataset.get("sidebarHidden").map(String::as_str),
+            opt_str(&r["sidebarHidden"]),
             "{what}"
         );
         assert_eq!(&Value::Array(h.log), &r["log"], "{what}");

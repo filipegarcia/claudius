@@ -29,6 +29,13 @@
 #
 # ─── Required commands on PATH ───────────────────────────────────────
 #   bun, git, gh, curl. macOS-friendly — no flock needed.
+#
+# ─── Base branch ─────────────────────────────────────────────────────
+#   Both pipelines work against `main` unless PIPELINE_BASE_BRANCH names
+#   another branch (set it in .claudius/sdk-updater/env). This script reads
+#   it from that env file too, before the self-sync below, and keeps the
+#   checkout on that branch instead of main. See scripts/lib/base-branch.mjs
+#   and "Running the pipeline on another branch" in scripts/sdk-update/README.md.
 
 # NOT `set -e`: a non-zero exit from the first pipeline must not stop us
 # from running the second. We capture and report each rc explicitly.
@@ -154,27 +161,91 @@ EOF
 
 reap_stalled_pipeline
 
-# ── Self-update: run main's current pipeline code ────────────────────
-# Every script below runs from THIS checkout, and nothing else moves local
-# `main` forward: the orchestrators branch off origin/main and only switch
-# back to local `main` when they finish. So the hourly job kept running
+# ── Base branch (PIPELINE_BASE_BRANCH) ───────────────────────────────
+# The children load their env files themselves, after this point, so read
+# the one setting the self-sync needs here: what sdk-update/run.sh will see
+# after it sources .claudius/sdk-updater/env (the file wins over an inherited
+# value, as it does there). Only this variable is taken, in a subshell, so
+# nothing else from the file leaks into this script's environment. Unset
+# means `main`; a set but empty or unsafe value stops the firing, the same
+# rules as scripts/lib/base-branch.mjs.
+SDK_ENV_FILE="$ROOT/.claudius/sdk-updater/env"
+CC_ENV_FILE="$ROOT/.claudius/cc-parity/env"
+
+# $1 = env file. Prints PIPELINE_BASE_BRANCH as seen after sourcing the file
+# (when present) over the current env: its value (possibly empty, which the
+# check below rejects), or `main` when it is unset.
+_base_branch_after() {
+  (
+    set +eu
+    if [ -f "$1" ]; then
+      set -a
+      # shellcheck disable=SC1090
+      . "$1" >/dev/null 2>&1
+      set +a
+    fi
+    if [ -n "${PIPELINE_BASE_BRANCH+x}" ]; then
+      printf '%s' "$PIPELINE_BASE_BRANCH"
+    else
+      printf 'main'
+    fi
+  )
+}
+
+# $1 = branch name. Same rules as isValidBranchName() in base-branch.mjs.
+_valid_base_branch() {
+  (
+    LC_ALL=C
+    case "$1" in
+      ''|-*|/*|*/|*.|*..*|*//*|.*|*/.*|*.lock|*.lock/*|HEAD) exit 1 ;;
+      *[!A-Za-z0-9._/-]*) exit 1 ;;
+    esac
+    exit 0
+  )
+}
+
+PIPELINE_BASE_BRANCH="$(_base_branch_after "$SDK_ENV_FILE")"
+if ! _valid_base_branch "$PIPELINE_BASE_BRANCH"; then
+  log "ERROR PIPELINE_BASE_BRANCH='$PIPELINE_BASE_BRANCH' is not a branch name the pipeline accepts (letters, digits and . _ / - only; no leading '-' or '/', no '..', '//', trailing '/' or '.', component starting with '.' or ending in '.lock'). Fix or unset it in $SDK_ENV_FILE. Not running."
+  exit 1
+fi
+# Exported so the cc-parity half inherits it when .claudius/cc-parity/env
+# exists (its run.sh then sources only that file, not the SDK one).
+export PIPELINE_BASE_BRANCH
+if [ -f "$CC_ENV_FILE" ]; then
+  _cc_base="$(_base_branch_after "$CC_ENV_FILE")"
+  if [ "$_cc_base" != "$PIPELINE_BASE_BRANCH" ]; then
+    log "WARN $CC_ENV_FILE sets PIPELINE_BASE_BRANCH='$_cc_base' but $SDK_ENV_FILE gives '$PIPELINE_BASE_BRANCH': the cc-parity half will work against '$_cc_base'. Set the same value in both files (or drop it from the cc-parity one)."
+  fi
+fi
+if [ "$PIPELINE_BASE_BRANCH" != "main" ]; then
+  log "base branch: $PIPELINE_BASE_BRANCH (PIPELINE_BASE_BRANCH) — branches are cut from and PRs opened into origin/$PIPELINE_BASE_BRANCH"
+fi
+
+# ── Self-update: run the base branch's current pipeline code ─────────
+# Every script below runs from THIS checkout, and nothing else moves the
+# local base branch (`main` unless PIPELINE_BASE_BRANCH says otherwise)
+# forward: the orchestrators branch off origin/<base> and only switch back
+# to the local base branch when they finish. So the hourly job kept running
 # whatever was last pulled by hand. On 2026-11-13 local main sat 18 commits
 # behind, and merged pipeline fixes (#365's version rules) would never have
-# run. Fast-forward local main to origin/main first, then re-exec, so the
-# rest of this firing runs the new copy. bash reads a script lazily from
-# disk, so carrying on after the file changed underneath it is unsafe.
+# run. Fast-forward the local base branch to origin/<base> first, then
+# re-exec, so the rest of this firing runs the new copy. bash reads a script
+# lazily from disk, so carrying on after the file changed underneath it is
+# unsafe.
 #
 # Best-effort and conservative:
-#   - only when HEAD is `main` and no live run holds the shared lock;
+#   - only when HEAD is the base branch and no live run holds the shared lock;
 #   - `--ff-only`, so it never resets, stashes, or creates a merge commit;
-#   - any failure (offline, local commits on main, dirty files the update
-#     touches) logs a WARN and the firing carries on with the current code.
+#   - any failure (offline, local commits on the base branch, dirty files the
+#     update touches) logs a WARN and the firing carries on with the current code.
 # The decision itself doesn't depend on this: check.ts / orchestrate.ts read
-# the SDK range from origin/main either way (readMainInstalledRange).
-self_sync_main() {
+# the SDK range from origin/<base> either way (readMainInstalledRange).
+self_sync_base() {
   [ -n "${UPDATE_PIPELINE_SYNCED:-}" ] && return 0
-  if [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" != "main" ]; then
-    log "self-sync: HEAD is not main — skipping (running this checkout's code as-is)"
+  base="$PIPELINE_BASE_BRANCH"
+  if [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" != "$base" ]; then
+    log "self-sync: HEAD is not $base — skipping (running this checkout's code as-is)"
     return 0
   fi
   holder="$(cat "$ROOT/.claudius/run.lock.d/holder.pid" 2>/dev/null || true)"
@@ -182,23 +253,23 @@ self_sync_main() {
     log "self-sync: a run is live (pid $holder) — skipping"
     return 0
   fi
-  if ! git fetch --quiet origin main 2>/dev/null; then
-    log "WARN self-sync: git fetch origin main failed — running the current checkout's code"
+  if ! git fetch --quiet origin "$base" 2>/dev/null; then
+    log "WARN self-sync: git fetch origin $base failed — running the current checkout's code"
     return 0
   fi
   before="$(git rev-parse HEAD)"
-  if ! out="$(git merge --ff-only --quiet origin/main 2>&1)"; then
-    log "WARN self-sync: could not fast-forward main to origin/main — running STALE pipeline code: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
+  if ! out="$(git merge --ff-only --quiet "origin/$base" 2>&1)"; then
+    log "WARN self-sync: could not fast-forward $base to origin/$base — running STALE pipeline code: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
     return 0
   fi
   after="$(git rev-parse HEAD)"
   [ "$before" = "$after" ] && return 0
-  log "self-sync: fast-forwarded main ${before:0:8} → ${after:0:8}; re-executing on the new code"
+  log "self-sync: fast-forwarded $base ${before:0:8} → ${after:0:8}; re-executing on the new code"
   export UPDATE_PIPELINE_SYNCED=1
   exec "$ROOT/scripts/update-pipeline.sh" "$@"
 }
 
-self_sync_main "$@"
+self_sync_base "$@"
 
 # ── e2e web-server forensics (issue #128) ────────────────────────────
 # The gate's Playwright `next dev` server has now died mid-run twice,

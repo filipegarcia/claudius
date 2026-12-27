@@ -350,6 +350,19 @@ fn the_checkboxes_are_named_by_their_labels_and_say_whether_they_are_checked() {
         ui.toggled("ws-page-notify-enabled"),
         Some(Toggled::from(!was))
     );
+    // :827-844 (CC 2.1.353).
+    let previews = ui.find("notify-show-previews");
+    assert_eq!(previews.role(), Some(Role::CheckBox));
+    assert_eq!(
+        previews.name(),
+        Some(
+            "Show previews in notifications \u{201c}Long task finished\u{201d} notifications show the session name and the start of Claude's reply. Turn off to show only the session name \u{2014} in OS notifications and the inbox."
+        )
+    );
+    assert!(previews.focusable() && previews.clickable());
+    assert_eq!(previews.toggled(), Some(Toggled::True));
+    ui.click("notify-show-previews");
+    assert_eq!(ui.toggled("notify-show-previews"), Some(Toggled::False));
     // :975-1003: one per kind, named by its label.
     let kinds: Vec<&str> = default_kinds()
         .iter()
@@ -403,6 +416,7 @@ enum Did {
     Mode(&'static str),
     Prefix(bool),
     Notify(bool),
+    Previews(bool),
     Click(&'static str),
     KindOff(&'static str),
 }
@@ -429,6 +443,7 @@ fn state(ui: &mut Ui) -> Vec<Did> {
             Did::Mode(sel(&p.mode)),
             Did::Prefix(p.prefix_enabled),
             Did::Notify(p.notify_enabled),
+            Did::Previews(p.notify_show_previews),
             Did::Click(sel(&p.notify_on_click)),
         ];
         if events.contains(&PageEvent::Navigate("/".into())) {
@@ -454,8 +469,9 @@ fn state(ui: &mut Ui) -> Vec<Did> {
 /// 5 Browse…, 6 Letter, 7 Image, 8 the letter, 9-16 the eight colors,
 /// 17 Delete workspace, 18 Model, 19-25 the seven mode radios, 26 the
 /// prefix checkbox, 27-29 its three fields, 30 the notifications checkbox,
-/// 31-32 the click radios, 33-38 the six kinds; Save is disabled, so the
-/// 39th is the Chat link again. Enter or Space on a stop presses it.
+/// 31 the previews checkbox (CC 2.1.353), 32-33 the click radios, 34-39 the
+/// six kinds; Save is disabled, so the 40th is the Chat link again. Enter
+/// or Space on a stop presses it.
 #[test]
 fn tab_reaches_the_controls_in_the_dom_order_and_enter_or_space_presses_them() {
     let mut app = app();
@@ -478,10 +494,11 @@ fn tab_reaches_the_controls_in_the_dom_order_and_enter_or_space_presses_them() {
         (25, "space", Did::Mode("bypassPermissions")),
         (26, "space", Did::Prefix(false)),
         (30, "enter", Did::Notify(false)),
-        (32, "space", Did::Click("dismiss")),
-        (33, "space", Did::KindOff(kinds[0])),
-        (38, "enter", Did::KindOff(kinds[5])),
-        (39, "enter", Did::Navigated),
+        (31, "space", Did::Previews(false)),
+        (33, "space", Did::Click("dismiss")),
+        (34, "space", Did::KindOff(kinds[0])),
+        (39, "enter", Did::KindOff(kinds[5])),
+        (40, "enter", Did::Navigated),
     ];
     for (n, key, want) in stops {
         let (_, did) = tabbed(app, n, key);
@@ -489,7 +506,7 @@ fn tab_reaches_the_controls_in_the_dom_order_and_enter_or_space_presses_them() {
     }
     // The stops that change nothing here: the fields (a key types), and the
     // controls already in the pressed state (Letter, the demo's mode, Jump).
-    for n in [2, 3, 4, 6, 8, 18, 21, 27, 28, 29, 31] {
+    for n in [2, 3, 4, 6, 8, 18, 21, 27, 28, 29, 32] {
         let (_, did) = tabbed(app, n, "enter");
         assert_eq!(did, [], "tab stop {n}");
     }
@@ -514,9 +531,9 @@ fn a_key_on_a_radio_or_checkbox_moves_the_checked_state_its_node_reads() {
     assert_eq!(ui.toggled("ws-page-prefix-enabled"), Some(Toggled::False));
     ui.press("space");
     assert_eq!(ui.toggled("ws-page-prefix-enabled"), Some(Toggled::True));
-    // Enter on the first kind (the 33rd).
+    // Enter on the first kind (the 34th).
     let kind = format!("ws-page-kind-{}", default_kinds()[0]);
-    let (mut ui, _) = tabbed(app, 33, "enter");
+    let (mut ui, _) = tabbed(app, 34, "enter");
     assert_eq!(ui.toggled(&kind), Some(Toggled::False));
     ui.press("enter");
     assert_eq!(ui.toggled(&kind), Some(Toggled::True));
@@ -537,10 +554,10 @@ fn an_enabled_save_is_the_last_tab_stop_and_enter_saves() {
             .filter(|l| l.request == patch)
             .count()
     };
-    // The 38 stops of the page, then Save.
-    ui.tab(38);
+    // The 39 stops of the page, then Save.
+    ui.tab(39);
     ui.press("enter");
-    assert_eq!(patches(&ui), 0, "the 38th stop is the last kind, not Save");
+    assert_eq!(patches(&ui), 0, "the 39th stop is the last kind, not Save");
     ui.tab(1);
     ui.press("enter");
     assert_eq!(patches(&ui), 1);
@@ -735,7 +752,7 @@ impl Ui {
 }
 
 /// page.tsx:423's `overflow-y-auto` body: the last notification kind's
-/// checkbox (the 38th stop), below the fold, comes into view by its end
+/// checkbox (the 39th stop), below the fold, comes into view by its end
 /// when Tab reaches it, and is the control Space then presses.
 #[test]
 fn tab_scrolls_the_focused_control_into_the_body() {
@@ -744,7 +761,7 @@ fn tab_scrolls_the_focused_control_into_the_body() {
     let last = *opt_in_kinds().last().expect("an opt-in kind");
     let id = format!("ws-page-kind-{last}");
     ui.cut_above(&id);
-    ui.tab_to(38, &id);
+    ui.tab_to(39, &id);
     let area = ui.bounds("ws-page-scroll");
     assert_eq!(ui.bounds(&id).bottom(), area.bottom());
     ui.press("space");

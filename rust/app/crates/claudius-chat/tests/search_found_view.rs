@@ -232,6 +232,54 @@ fn spec_lines() -> Vec<EventLine> {
     s.lines()
 }
 
+/// `sdk-update-0.3.354-search-stopped.spec.ts`: "a search stopped by a new
+/// message says so, a plain timeout does not". Both counts are floors; only
+/// the Grep that a new message stopped (`stoppedByMessage`) carries the
+/// "stopped by new message" note, after its count on the same row.
+#[test]
+fn sdk_update_0_3_354_search_stopped() {
+    const STOPPED: &str = "toolu_3354_grep";
+    const TIMED_OUT: &str = "toolu_3354_glob";
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Find every caller of nextFireAfter.");
+    search(
+        &mut s,
+        STOPPED,
+        "Grep",
+        json!({"pattern": "nextFireAfter"}),
+        "Found 2 files\nlib/shared/cron.ts\nlib/server/scheduler.ts",
+        json!({"mode": "files_with_matches", "numFiles": 2,
+               "filenames": ["lib/shared/cron.ts", "lib/server/scheduler.ts"],
+               "timedOut": true, "stoppedByMessage": true}),
+    );
+    search(
+        &mut s,
+        TIMED_OUT,
+        "Glob",
+        json!({"pattern": "**/*cron*"}),
+        "lib/shared/cron.ts",
+        json!({"durationMs": 9, "numFiles": 1, "filenames": ["lib/shared/cron.ts"],
+               "truncated": false, "timedOut": true}),
+    );
+    let mut app = app();
+    let (view, cx) = open(&mut app, &s.lines(), 1000., 900.);
+
+    assert!(drawn(cx, "tool-call-found-count:2+ files".into()));
+    assert!(drawn(cx, format!("tool-call-found-stopped:{STOPPED}")));
+    let found = card(&view, cx, STOPPED).found.expect("the Grep's count");
+    assert_eq!(found.stopped, Some("stopped by new message"));
+    // Timed out on the clock: still a floor, but no "stopped by" note.
+    assert!(drawn(cx, "tool-call-found-count:1+ files".into()));
+    assert!(!drawn(cx, format!("tool-call-found-stopped:{TIMED_OUT}")));
+    assert_eq!(card(&view, cx, TIMED_OUT).found.unwrap().stopped, None);
+    // After the count, on its row, and described by its title.
+    let count = bounds(cx, "tool-call-found-count:2+ files".into()).unwrap();
+    let note = bounds(cx, format!("tool-call-found-stopped:{STOPPED}")).unwrap();
+    assert!(note.left() >= count.right(), "{note:?} after {count:?}");
+    assert!((note.center().y - count.center().y).abs() < px(2.));
+}
+
 /// `cc-parity-2.1.336-search-found-files.spec.ts`: "Grep and Glob rows
 /// count what they found and link the files".
 #[test]

@@ -18,9 +18,11 @@
 //!   HTTP error with the route's `{ error, name }`, a reply that isn't
 //!   JSON) goes to `errors` and `createError`. `createNewSession` (the
 //!   promise's id), `createSessionAt` and `createNewSessionWithDraft` call it.
-//! - **switchSession**: the same cut, then `POST /api/sessions { resume }`
-//!   (its outcome ignored), bind and refresh, unless a newer transition
-//!   started meanwhile.
+//! - **switchSession**: the same cut, then `POST /api/sessions { resume }`,
+//!   bind and refresh, unless a newer transition started meanwhile. A
+//!   failed POST still binds; a 409 rests on the session read-only (U23a);
+//!   an OK reply's `openElsewhere` is kept for the session (CC 2.1.354, as
+//!   `createSession`'s is): [`ChatState::open_elsewhere_notice`].
 //! - **Commit effects**: what the hook's `useEffect`s do after a render
 //!   that changed their inputs. A new bound session seeds the suggested /
 //!   goal badge sets (`/suggested-messages`, `/goal-messages`, dropped if
@@ -41,6 +43,7 @@
 //! what the pre-server-queue web client stashed, which a native client
 //! never wrote.
 
+use claudius_core::peer_source::OpenElsewhereInfo;
 use serde_json::{Map, Value, json};
 
 use crate::apply::Cx;
@@ -574,6 +577,11 @@ impl ChatState {
         self.skipped_boot = None;
     }
 
+    /// `dismissOpenElsewhere()` (CC 2.1.354): the notice's ×.
+    pub fn dismiss_open_elsewhere(&mut self) {
+        self.open_elsewhere = None;
+    }
+
     /// The `refreshSessions()` action: its promise's merged list is an
     /// [`Action::RefreshSessions`].
     pub fn refresh_session_list(&mut self, env: &mut dyn ClientEnv) -> Vec<Effect> {
@@ -815,17 +823,33 @@ impl ChatState {
                 self.transcript_settled(seq, &id, after, &outcome, cx);
             }
             LifeThen::Switch { seq, id } => {
-                // The wake POST's outcome is ignored: the stream route
-                // resumes the session itself. U23a: but a 409 means another
-                // Claudius process owns it, so rest on it read-only.
+                // The id is already known (the stream route resumes the
+                // session itself); the reply is read for two things. U23a: a
+                // 409 means another Claudius process owns it, so rest on it
+                // read-only. CC 2.1.354: an OK reply's `openElsewhere` (the
+                // conversation is still open in another process), applied
+                // once this switch is known to still be current.
                 let owner = owner_of_409(&outcome);
+                let elsewhere = if owner.is_none() && outcome.ok() {
+                    // `res.json().catch(() => null)`.
+                    OpenElsewhereInfo::parse(
+                        outcome
+                            .json()
+                            .as_ref()
+                            .and_then(|r| prop(Some(r), "openElsewhere")),
+                    )
+                } else {
+                    None
+                };
                 if seq != self.switch_gen {
                     return;
                 }
                 if let Some(owner) = owner {
+                    self.open_elsewhere = None;
                     self.rest_on(&id, owner, None, cx);
                     return;
                 }
+                self.open_elsewhere = elsewhere.map(|info| (id.clone(), info));
                 self.bind(&id, false, cx);
                 self.refresh_sessions(AfterRefresh::Nothing, cx);
             }
@@ -913,6 +937,7 @@ impl ChatState {
                 Some(v) => Ok((
                     prop(Some(&v), "id").cloned(),
                     prop(Some(&v), "cwd").cloned(),
+                    OpenElsewhereInfo::parse(prop(Some(&v), "openElsewhere")),
                 )),
             },
         };
@@ -922,13 +947,16 @@ impl ChatState {
             return;
         }
         match reply {
-            Ok((id, cwd)) => {
+            Ok((id, cwd, elsewhere)) => {
                 // Deliberate: an id that isn't a string binds its JS string.
                 let id = match id {
                     Some(Value::String(s)) => s,
                     Some(v) => to_js_string(&v).unwrap_or_default(),
                     None => "undefined".to_owned(),
                 };
+                // CC 2.1.354: the resumed conversation is still open in
+                // another process (a fresh session never is).
+                self.open_elsewhere = elsewhere.map(|info| (id.clone(), info));
                 self.bind(&id, false, cx);
                 if let Some(Value::String(c)) = cwd
                     && !c.is_empty()

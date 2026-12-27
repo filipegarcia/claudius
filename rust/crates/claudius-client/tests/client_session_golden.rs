@@ -756,6 +756,7 @@ fn dismiss(state: &mut ChatState, action: &str) {
         "dismissModeChangeRefusedNotice" => state.dismiss_mode_change_refused_notice(),
         "dismissTodosAutoCleared" => state.dismiss_todos_auto_cleared(),
         "dismissSkippedBootSession" => state.dismiss_skipped_boot_session(),
+        "dismissOpenElsewhere" => state.dismiss_open_elsewhere(),
         other => panic!("no port of the action {other}"),
     }
 }
@@ -837,6 +838,10 @@ fn queue_action(h: &mut Harness<'_>, action: &str, args: &[Value]) -> Vec<Effect
                     .map(|p| p.iter().map(|x| x.as_str().unwrap().to_owned()).collect())
                     .unwrap_or_default(),
                 reports_failure_inline: flag("reportsFailureInline"),
+                expect_session_id: o
+                    .get("expectSessionId")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
             };
             state.send(s(0), images.as_deref(), &opts, env)
         }

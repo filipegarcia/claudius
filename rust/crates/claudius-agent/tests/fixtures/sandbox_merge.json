@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.352",
+  "sdkVersion": "0.3.358",
   "cwd": "/work/project",
   "home": "/Users/Golden",
   "cases": [
@@ -818,7 +818,7 @@
       },
       "result": {
         "args": {
-          "settings": "{\"sandbox\":{\"filesystem\":{},\"default\":\"deny\"}}"
+          "settings": "{\"sandbox\":{\"filesystem\":{\"disabled\":true},\"default\":\"deny\"}}"
         }
       }
     },
@@ -836,7 +836,7 @@
       },
       "result": {
         "args": {
-          "settings": "{\"sandbox\":{\"x\":1,\"filesystem\":{\"denyRead\":[\"/a\"],\"denyWrite\":[\"/w\"]}}}"
+          "settings": "{\"sandbox\":{\"default\":\"allow\",\"x\":1,\"filesystem\":{\"default\":\"allow\",\"denyRead\":[\"/a\"],\"denyWrite\":[\"/w\"]}}}"
         }
       }
     },
@@ -945,7 +945,7 @@
       },
       "result": {
         "args": {
-          "settings": "{\"sandbox\":{\"filesystem\":\"allow\",\"credentials\":{\"preset\":\"standard\"}}}"
+          "settings": "{\"sandbox\":{\"default\":\"allow\",\"filesystem\":\"allow\",\"credentials\":{\"preset\":\"standard\"}}}"
         }
       }
     },
@@ -1055,7 +1055,7 @@
       },
       "result": {
         "args": {
-          "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"rel\"],\"denyRead\":\"/etc\"}}}"
+          "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[],\"denyRead\":\"/etc\"}}}"
         }
       }
     },
@@ -1147,7 +1147,7 @@
       },
       "result": {
         "args": {
-          "settings": "{\"sandbox\":{\"network\":{\"x\":3,\"askRead\":[\"a.com\"]}}}"
+          "settings": "{\"sandbox\":{\"network\":{\"httpProxyPort\":1,\"socksProxyPort\":2,\"trustGitOverSsh\":true,\"x\":3,\"askRead\":[\"a.com\"]}}}"
         }
       }
     },
@@ -1163,7 +1163,7 @@
       },
       "result": {
         "args": {
-          "settings": "{\"sandbox\":{\"network\":{\"denyWrite\":null}}}"
+          "settings": "{\"sandbox\":{\"network\":{\"httpProxyPort\":1,\"trustGitOverSsh\":false,\"denyWrite\":null}}}"
         }
       }
     },
@@ -1246,7 +1246,713 @@
       },
       "result": {
         "args": {
-          "settings": "{\"sandbox\":{\"network\":{\"askRead\":[\"a\",\"b\",\"c\"],\"askWrite\":[\"w\",\"w2\"],\"denyRead\":[\"r\",\"r2\"],\"denyWrite\":[\"x\"],\"allowRead\":[\"k2\"]}}}"
+          "settings": "{\"sandbox\":{\"network\":{\"askRead\":[\"b\",\"c\"],\"askWrite\":[\"w2\"],\"denyRead\":[\"r\",\"r2\"],\"denyWrite\":[\"x\"],\"allowRead\":[\"k2\"]}}}"
+        }
+      }
+    },
+    {
+      "name": "replaced_together_network_allow",
+      "args": {
+        "settings": "{\"sandbox\":{\"network\":{\"allow\":[\"a.com\"],\"allowedDomains\":[\"b.com\"],\"deniedDomains\":[\"d.com\"],\"x\":1}}}"
+      },
+      "sandbox": {
+        "network": {
+          "allow": [
+            "c.com"
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"network\":{\"deniedDomains\":[\"d.com\"],\"x\":1,\"allow\":[\"c.com\"]}}}"
+        }
+      }
+    },
+    {
+      "name": "replaced_together_network_allowed_domains",
+      "args": {
+        "settings": "{\"sandbox\":{\"network\":{\"allow\":[\"a.com\"],\"allowedDomains\":[\"b.com\"]}}}"
+      },
+      "sandbox": {
+        "network": {
+          "allowedDomains": [
+            "c.com"
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"network\":{\"allowedDomains\":[\"c.com\"]}}}"
+        }
+      }
+    },
+    {
+      "name": "replaced_together_null_counts",
+      "args": {
+        "settings": "{\"sandbox\":{\"network\":{\"allow\":[\"a.com\"],\"allowedDomains\":[\"b.com\"],\"httpProxyPort\":1}}}"
+      },
+      "sandbox": {
+        "network": {
+          "allow": null
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"network\":{\"httpProxyPort\":1,\"allow\":null}}}"
+        }
+      }
+    },
+    {
+      "name": "replaced_together_neither_key",
+      "args": {
+        "settings": "{\"sandbox\":{\"network\":{\"allow\":[\"a.com\"],\"allowedDomains\":[\"b.com\"]},\"filesystem\":{\"allow\":[\"/a\"],\"allowWrite\":[\"/w\"]}}}"
+      },
+      "sandbox": {
+        "network": {
+          "ask": [
+            "q.com"
+          ]
+        },
+        "filesystem": {
+          "denyWrite": [
+            "/x"
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"network\":{\"allow\":[\"a.com\"],\"allowedDomains\":[\"b.com\"],\"ask\":[\"q.com\"]},\"filesystem\":{\"allow\":[\"/a\"],\"allowWrite\":[\"/w\"],\"denyWrite\":[\"/x\"]}}}"
+        }
+      }
+    },
+    {
+      "name": "replaced_together_filesystem",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"allow\":[\"/a\"],\"allowWrite\":[\"/w\"],\"denyWrite\":[\"/d\"]}}}"
+      },
+      "sandbox": {
+        "filesystem": {
+          "allowWrite": [
+            "/z"
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"denyWrite\":[\"/d\"],\"allowWrite\":[\"/z\"]}}}"
+        }
+      }
+    },
+    {
+      "name": "replaced_together_filesystem_allow",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"allow\":[\"/a\"],\"allowWrite\":[\"/w\"]}}}"
+      },
+      "sandbox": {
+        "filesystem": {
+          "allow": [
+            {
+              "path": "/p",
+              "access": "read"
+            }
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"allow\":[{\"path\":\"/p\",\"access\":\"read\"}]}}}"
+        }
+      }
+    },
+    {
+      "name": "replaced_together_inherited_not_object",
+      "args": {
+        "settings": "{\"sandbox\":{\"network\":[\"allow\"],\"filesystem\":\"x\"}}"
+      },
+      "sandbox": {
+        "network": {
+          "allow": [
+            "c.com"
+          ]
+        },
+        "filesystem": {
+          "allow": [
+            "/z"
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"network\":{\"allow\":[\"c.com\"]},\"filesystem\":{\"allow\":[\"/z\"]}}}"
+        }
+      }
+    },
+    {
+      "name": "replaced_together_option_section_string",
+      "args": {
+        "settings": "{\"sandbox\":{\"network\":{\"allow\":[\"a.com\"],\"allowedDomains\":[\"b.com\"]}}}"
+      },
+      "sandbox": {
+        "network": "allow"
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"network\":\"allow\"}}"
+        }
+      }
+    },
+    {
+      "name": "replaced_together_option_section_array",
+      "args": {
+        "settings": "{\"sandbox\":{\"network\":{\"0\":\"z\",\"allow\":[\"a.com\"]}}}"
+      },
+      "sandbox": {
+        "network": [
+          "allow"
+        ]
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"network\":[\"allow\"]}}"
+        }
+      }
+    },
+    {
+      "name": "union_ask_deny_rules",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"ask\":[\"/a\"],\"deny\":[\"/d\"]},\"network\":{\"ask\":[\"a.com\"],\"deny\":[\"d.com\"],\"allow\":[\"k.com\"]}}}"
+      },
+      "sandbox": {
+        "filesystem": {
+          "ask": [
+            "/a",
+            "/b"
+          ],
+          "deny": [
+            {
+              "path": "/e"
+            }
+          ]
+        },
+        "network": {
+          "ask": [
+            "b.com"
+          ],
+          "deny": [
+            "d.com",
+            "e.com"
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"ask\":[\"/a\",\"/b\"],\"deny\":[\"/d\",{\"path\":\"/e\"}]},\"network\":{\"ask\":[\"a.com\",\"b.com\"],\"deny\":[\"d.com\",\"e.com\"],\"allow\":[\"k.com\"]}}}"
+        }
+      }
+    },
+    {
+      "name": "fs_disabled_dropped_by_limits_all",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"disabled\":true}}}"
+      },
+      "sandbox": {
+        "limits": "all"
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{},\"limits\":\"all\"}}"
+        }
+      }
+    },
+    {
+      "name": "fs_disabled_kept_for_limits_network",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"disabled\":true}}}"
+      },
+      "sandbox": {
+        "limits": "network"
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"disabled\":true},\"limits\":\"network\"}}"
+        }
+      }
+    },
+    {
+      "name": "fs_disabled_kept_for_default_deny",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"disabled\":true}}}"
+      },
+      "sandbox": {
+        "default": "deny"
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"disabled\":true},\"default\":\"deny\"}}"
+        }
+      }
+    },
+    {
+      "name": "limits_network_dropped",
+      "args": {
+        "settings": "{\"sandbox\":{\"limits\":\"network\",\"x\":1}}"
+      },
+      "sandbox": {
+        "filesystem": {}
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"x\":1,\"filesystem\":{}}}"
+        }
+      }
+    },
+    {
+      "name": "limits_network_dropped_by_limits_all",
+      "args": {
+        "settings": "{\"sandbox\":{\"limits\":\"network\"}}"
+      },
+      "sandbox": {
+        "limits": "all"
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"limits\":\"all\"}}"
+        }
+      }
+    },
+    {
+      "name": "limits_network_kept_for_option_limits_null",
+      "args": {
+        "settings": "{\"sandbox\":{\"limits\":\"network\"}}"
+      },
+      "sandbox": {
+        "filesystem": {},
+        "limits": null
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"limits\":null,\"filesystem\":{}}}"
+        }
+      }
+    },
+    {
+      "name": "limits_network_kept_without_fs_option",
+      "args": {
+        "settings": "{\"sandbox\":{\"limits\":\"network\"}}"
+      },
+      "sandbox": {
+        "network": {}
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"limits\":\"network\",\"network\":{}}}"
+        }
+      }
+    },
+    {
+      "name": "limits_all_kept",
+      "args": {
+        "settings": "{\"sandbox\":{\"limits\":\"all\"}}"
+      },
+      "sandbox": {
+        "filesystem": {}
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"limits\":\"all\",\"filesystem\":{}}}"
+        }
+      }
+    },
+    {
+      "name": "limits_network_dropped_by_credential_file",
+      "args": {
+        "settings": "{\"sandbox\":{\"limits\":\"network\"}}"
+      },
+      "sandbox": {
+        "credentials": {
+          "files": [
+            "~/.aws"
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"credentials\":{\"files\":[\"~/.aws\"]}}}"
+        }
+      }
+    },
+    {
+      "name": "default_allow_no_longer_dropped",
+      "args": {
+        "settings": "{\"sandbox\":{\"default\":\"allow\",\"filesystem\":{\"default\":\"allow\"}}}"
+      },
+      "sandbox": {
+        "filesystem": {
+          "denyWrite": [
+            "/w"
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"default\":\"allow\",\"filesystem\":{\"default\":\"allow\",\"denyWrite\":[\"/w\"]}}}"
+        }
+      }
+    },
+    {
+      "name": "allow_read_pruned_by_deny_and_ask_rules",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/etc/passwd\",\"/srv/a\",\"/srv/b/x\",\"/opt/q\",\"/opt/r\",\"/keep\",\"/var/one\",\"/var/two\",\"/nested/x\",\"/deeper/x\",\"rel\"]}}}"
+      },
+      "sandbox": {
+        "filesystem": {
+          "deny": [
+            "/etc",
+            {
+              "path": "/srv/a"
+            },
+            {
+              "path": [
+                "/srv/b",
+                5
+              ]
+            },
+            {
+              "path": "/keep",
+              "access": "read"
+            },
+            [
+              [
+                "/nested"
+              ],
+              "/var/one"
+            ]
+          ],
+          "ask": [
+            {
+              "path": "/opt/q",
+              "access": ""
+            },
+            {
+              "path": "/opt/r",
+              "access": 0
+            },
+            [
+              [
+                [
+                  "/deeper"
+                ]
+              ]
+            ],
+            7,
+            true
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/keep\",\"/var/two\",\"/nested/x\",\"/deeper/x\"],\"deny\":[\"/etc\",{\"path\":\"/srv/a\"},{\"path\":[\"/srv/b\",5]},{\"path\":\"/keep\",\"access\":\"read\"},[[\"/nested\"],\"/var/one\"]],\"ask\":[{\"path\":\"/opt/q\",\"access\":\"\"},{\"path\":\"/opt/r\",\"access\":0},[[[\"/deeper\"]]],7,true]}}}"
+        }
+      }
+    },
+    {
+      "name": "allow_read_pruned_by_deny_string",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/etc/x\",\"/k\"]}}}"
+      },
+      "sandbox": {
+        "filesystem": {
+          "deny": "/etc"
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/k\"],\"deny\":\"/etc\"}}}"
+        }
+      }
+    },
+    {
+      "name": "allow_read_pruned_by_ask_object",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/etc/x\",\"/k\"]}}}"
+      },
+      "sandbox": {
+        "filesystem": {
+          "ask": {
+            "path": "/etc"
+          }
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/k\"],\"ask\":{\"path\":\"/etc\"}}}}"
+        }
+      }
+    },
+    {
+      "name": "allow_read_kept_for_deny_access_rules",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/etc/x\",\"rel\"]}}}"
+      },
+      "sandbox": {
+        "filesystem": {
+          "deny": [
+            {
+              "path": "/etc",
+              "access": "write"
+            }
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/etc/x\",\"rel\"],\"deny\":[{\"path\":\"/etc\",\"access\":\"write\"}]}}}"
+        }
+      }
+    },
+    {
+      "name": "allow_read_kept_for_deny_numbers",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/etc/x\",\"rel\"]}}}"
+      },
+      "sandbox": {
+        "filesystem": {
+          "deny": [
+            5,
+            false,
+            {
+              "path": 3
+            }
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/etc/x\",\"rel\"],\"deny\":[5,false,{\"path\":3}]}}}"
+        }
+      }
+    },
+    {
+      "name": "allow_read_deny_null_section",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/etc/x\",\"rel\"]}}}"
+      },
+      "sandbox": {
+        "filesystem": {
+          "deny": null,
+          "ask": null,
+          "denyRead": null
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/etc/x\",\"rel\"],\"deny\":null,\"ask\":null,\"denyRead\":null}}}"
+        }
+      }
+    },
+    {
+      "name": "allow_read_deny_and_deny_read",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/a/x\",\"/b/x\",\"/c\"]}}}"
+      },
+      "sandbox": {
+        "filesystem": {
+          "denyRead": "/a",
+          "deny": [
+            "/b"
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/c\"],\"denyRead\":\"/a\",\"deny\":[\"/b\"]}}}"
+        }
+      }
+    },
+    {
+      "name": "deny_read_string_now_prunes",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/etc/x\",\"rel\",\"/k\"]}}}"
+      },
+      "sandbox": {
+        "filesystem": {
+          "denyRead": "/etc"
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/k\"],\"denyRead\":\"/etc\"}}}"
+        }
+      }
+    },
+    {
+      "name": "deny_null_rule_throws",
+      "args": {},
+      "sandbox": {
+        "filesystem": {
+          "deny": [
+            null
+          ]
+        }
+      },
+      "result": {
+        "error": "Cannot read properties of null (reading 'access')"
+      }
+    },
+    {
+      "name": "ask_nested_null_rule_throws",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"/x\"]}}}"
+      },
+      "sandbox": {
+        "filesystem": {
+          "ask": [
+            [
+              null
+            ]
+          ]
+        }
+      },
+      "result": {
+        "error": "Cannot read properties of null (reading 'access')"
+      }
+    },
+    {
+      "name": "deny_deep_null_rule_ignored",
+      "args": {},
+      "sandbox": {
+        "filesystem": {
+          "deny": [
+            [
+              [
+                null
+              ]
+            ]
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":{\"deny\":[[[null]]]}}}"
+        }
+      }
+    },
+    {
+      "name": "deny_null_rule_with_settings_path_conflict",
+      "args": {
+        "settings": "/etc/s.json"
+      },
+      "sandbox": {
+        "filesystem": {
+          "deny": [
+            null
+          ]
+        }
+      },
+      "result": {
+        "error": "Cannot use both a settings file path and the sandbox option. Include the sandbox configuration in your settings file instead."
+      }
+    },
+    {
+      "name": "filesystem_option_string_no_rules",
+      "args": {
+        "settings": "{\"sandbox\":{\"filesystem\":{\"allowRead\":[\"rel\"],\"disabled\":true}}}"
+      },
+      "sandbox": {
+        "filesystem": "deny"
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"filesystem\":\"deny\"}}"
+        }
+      }
+    },
+    {
+      "name": "proxy_ports_dropped_by_network_allow",
+      "args": {
+        "settings": "{\"sandbox\":{\"network\":{\"httpProxyPort\":1,\"socksProxyPort\":2,\"trustGitOverSsh\":true}}}"
+      },
+      "sandbox": {
+        "network": {
+          "allow": [
+            "a.com"
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"network\":{\"allow\":[\"a.com\"]}}}"
+        }
+      }
+    },
+    {
+      "name": "proxy_ports_dropped_by_network_ask",
+      "args": {
+        "settings": "{\"sandbox\":{\"network\":{\"httpProxyPort\":1}}}"
+      },
+      "sandbox": {
+        "network": {
+          "ask": "a.com"
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"network\":{\"ask\":\"a.com\"}}}"
+        }
+      }
+    },
+    {
+      "name": "proxy_ports_dropped_by_network_deny_empty_array",
+      "args": {
+        "settings": "{\"sandbox\":{\"network\":{\"httpProxyPort\":1}}}"
+      },
+      "sandbox": {
+        "network": {
+          "deny": []
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"network\":{\"deny\":[]}}}"
+        }
+      }
+    },
+    {
+      "name": "proxy_ports_kept_for_falsy_allow",
+      "args": {
+        "settings": "{\"sandbox\":{\"network\":{\"httpProxyPort\":1,\"trustGitOverSsh\":true}}}"
+      },
+      "sandbox": {
+        "network": {
+          "allow": null,
+          "ask": 0,
+          "deny": ""
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"network\":{\"httpProxyPort\":1,\"trustGitOverSsh\":true,\"allow\":null,\"ask\":0,\"deny\":\"\"}}}"
+        }
+      }
+    },
+    {
+      "name": "proxy_ports_kept_for_read_key_now",
+      "args": {
+        "settings": "{\"sandbox\":{\"network\":{\"httpProxyPort\":1}}}"
+      },
+      "sandbox": {
+        "network": {
+          "askRead": [
+            "a.com"
+          ],
+          "denyWrite": [
+            "b"
+          ]
+        }
+      },
+      "result": {
+        "args": {
+          "settings": "{\"sandbox\":{\"network\":{\"httpProxyPort\":1,\"askRead\":[\"a.com\"],\"denyWrite\":[\"b\"]}}}"
         }
       }
     }

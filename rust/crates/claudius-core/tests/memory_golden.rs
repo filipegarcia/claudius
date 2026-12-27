@@ -61,8 +61,10 @@ impl Ph {
     }
 
     fn rel(&self, s: &str) -> String {
-        s.replace(&self.eroot, "$EROOT")
-            .replace(&self.root, "$ROOT")
+        save_names(
+            s.replace(&self.eroot, "$EROOT")
+                .replace(&self.root, "$ROOT"),
+        )
     }
 
     fn deep(v: &Value, f: &dyn Fn(&str) -> String) -> Value {
@@ -678,4 +680,27 @@ fn module_scenarios_match_the_ts() {
     let skipped_perm = if perm { 0 } else { 2 };
     assert_eq!(ran, 14 - skipped_os - skipped_perm, "scenarios run");
     assert!(calls >= 200, "{calls} calls");
+}
+
+/// The recorder's `.claudius-save-$SAVE`: a safe save's temp name holds the
+/// pid and a save count (`.claudius-save-<pid>-<n>`).
+fn save_names(s: String) -> String {
+    const TAG: &str = ".claudius-save-";
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s.as_str();
+    while let Some(at) = rest.find(TAG) {
+        out.push_str(&rest[..at + TAG.len()]);
+        rest = &rest[at + TAG.len()..];
+        let digits = |t: &str| t.bytes().take_while(u8::is_ascii_digit).count();
+        let pid = digits(rest);
+        if pid > 0 && rest[pid..].starts_with('-') {
+            let n = digits(&rest[pid + 1..]);
+            if n > 0 {
+                out.push_str("$SAVE");
+                rest = &rest[pid + 1 + n..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }

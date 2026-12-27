@@ -16,6 +16,7 @@ use claudius_client::prompt_cache::PromptCacheTtl;
 use claudius_client::shared::{
     canonical_model_id, opus48_fast_deprecation_text, pretty_model_name,
 };
+use claudius_core::model_id::is_repick_of_current_model;
 use serde_json::Value;
 
 /// A `ModelInfo` row (ModelPicker.tsx:39), as the picker reads it.
@@ -210,6 +211,12 @@ pub struct ModelRow {
     pub label: String,
     pub description: String,
     pub current: bool,
+    /// What a click calls: `Pick::Model(value)`, or `None` on the checked
+    /// row when it is the current setting itself (CC 2.1.354,
+    /// `isRepickOfCurrentModel`): re-saving it would overwrite a saved
+    /// `opus[1m]` with `opus`. The session rail has no `onRepick`, so that
+    /// click does nothing and the picker stays open.
+    pub pick: Option<Pick>,
     pub effort_tag: bool,
     pub fast_tag: bool,
     /// "Draws from usage credits" while fast mode is on.
@@ -371,15 +378,21 @@ pub fn picker(models: &[ModelInfo], i: &PickerInputs) -> PickerModel {
     };
     let rows = visible
         .into_iter()
-        .map(|m| ModelRow {
-            value: m.value.clone(),
-            label: m.label().to_owned(),
-            description: m.description.clone(),
+        .map(|m| {
             // Identity, so one row is checked even when two would match.
-            current: active.is_some_and(|a| std::ptr::eq(a, m)),
-            effort_tag: m.supports_effort,
-            fast_tag: m.supports_fast_mode,
-            credits: (i.fast_mode || i.fast_mode_active) && m.supports_fast_mode,
+            let current = active.is_some_and(|a| std::ptr::eq(a, m));
+            let repick =
+                current && is_repick_of_current_model(&m.value, i.current_model.as_deref());
+            ModelRow {
+                value: m.value.clone(),
+                label: m.label().to_owned(),
+                description: m.description.clone(),
+                current,
+                pick: (!repick).then(|| Pick::Model(m.value.clone())),
+                effort_tag: m.supports_effort,
+                fast_tag: m.supports_fast_mode,
+                credits: (i.fast_mode || i.fast_mode_active) && m.supports_fast_mode,
+            }
         })
         .collect();
     let levels = active

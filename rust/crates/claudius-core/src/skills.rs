@@ -25,6 +25,7 @@ use serde_json::{Map, Value, json};
 
 use crate::js_string::{self, NoPrimitive};
 use crate::node_fs::{self, NodeError};
+use crate::write_file_replacing::{self, SaveError};
 use crate::{agents, collate, db_agents, fs_list, node_path, safe_path, skill_names, yaml};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +86,15 @@ impl Thrown {
 impl From<NodeError> for Thrown {
     fn from(e: NodeError) -> Thrown {
         Thrown::error(e.message)
+    }
+}
+
+impl From<SaveError> for Thrown {
+    fn from(e: SaveError) -> Thrown {
+        Thrown {
+            name: e.name(),
+            message: e.message().to_owned(),
+        }
     }
 }
 
@@ -346,7 +356,7 @@ pub fn write_skill(
     if !inside(&base, &p) {
         return Err(Thrown::path_injection("path escapes base directory"));
     }
-    node_fs::sys::write_file(Path::new(&p), raw.as_bytes())?;
+    write_file_replacing::write(&p, raw.as_bytes(), &skills_dir(home, scope, project_cwd))?;
     Ok(())
 }
 

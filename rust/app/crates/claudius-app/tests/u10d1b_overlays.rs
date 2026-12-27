@@ -24,9 +24,11 @@ use claudius_composer::fixture::FixtureComposer;
 use claudius_composer::{ComposerTarget, SessionCall};
 use claudius_git::fixture::FixtureGitData;
 use claudius_gpui_theme::ThemeName;
-use claudius_overlays::data::OverlayRequest;
+use claudius_overlays::data::{OverlayRequest, Reply};
 use claudius_overlays::output_style::Body as OutputStyleBody;
-use claudius_overlays::status::{Account, Value as StatusValue, rows as status_rows};
+use claudius_overlays::status::{
+    Account, Value as StatusValue, memory_notices, rows as status_rows,
+};
 use claudius_overlays::{FixtureOverlayData, OverlaySources};
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::channel::oneshot;
@@ -362,6 +364,68 @@ fn status_overlay_shows_session_model_and_account_rows() {
     cx.simulate_click(point(px(20.), px(880.)), Modifiers::none());
     settle(cx);
     assert_eq!(kind(&h.shell, cx), None);
+}
+
+/// `cc-parity-2.1.355-memory-limit`: the card's facts carry the chat's
+/// workspace (`workspaceId={activeWorkspaceId}`, the route's), which picks
+/// this project's MEMORY.md line out of every project's; the count stays
+/// global.
+#[test]
+fn cc_parity_2_1_355_status_memory_limit_is_this_workspace_s() {
+    let mut app = app();
+    let (h, cx) = open(&mut app);
+    let ws = cx
+        .read(|cx| {
+            h.shell
+                .read(cx)
+                .state()
+                .route()
+                .workspace()
+                .map(str::to_owned)
+        })
+        .expect("the fixture opens on a workspace's chat");
+    let own = "MEMORY.md is 240 lines \u{2014} only the first 200 load. Move detail into topic files and keep MEMORY.md a short index.";
+    let other = "MEMORY.md is 31.2KB \u{2014} only the first 25KB load. Move detail into topic files and keep MEMORY.md a short index.";
+    h.overlay_data.set_doctor_files(Ok(Reply::json_ok(&json!({
+        "problems": [
+            // Another workspace's, listed first, at a root no chat has.
+            {
+                "kind": "memory",
+                "reason": other,
+                "workspace": { "id": "ws-other", "name": "other-project" },
+                "projectRoot": "/Users/me/other-project"
+            },
+            {
+                "kind": "memory",
+                "reason": own,
+                "workspace": { "id": ws, "name": "this" },
+                // Not the session's cwd: the workspace id decides.
+                "projectRoot": "/Users/me/elsewhere"
+            }
+        ]
+    }))));
+
+    send(&h.shell, cx, "/status");
+    assert_eq!(kind(&h.shell, cx), Some(OverlayKind::Status));
+    let (facts, problems) = cx.read(|cx| {
+        let v = h.shell.read(cx).status_overlay().expect("status overlay");
+        let v = v.read(cx);
+        (v.facts().clone(), v.problems().cloned())
+    });
+    assert_eq!(facts.workspace_id.as_deref(), Some(ws.as_str()));
+    let problems = problems.expect("the doctor files answer");
+    assert_eq!(problems.count, 2);
+    assert_eq!(
+        memory_notices(
+            &problems.memory,
+            facts.workspace_id.as_deref(),
+            facts.cwd.as_deref()
+        ),
+        [own]
+    );
+    assert!(cx.debug_bounds("status-problems").is_some());
+    assert!(cx.debug_bounds("status-memory-limit").is_some());
+    assert!(cx.debug_bounds("status-memory-limit-1").is_none());
 }
 
 /// `cc-parity-2.1.319-rename-warning`: bare `/rename` opens the rename form,

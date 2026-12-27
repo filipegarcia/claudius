@@ -1497,6 +1497,49 @@ add(
   );
 }
 
+// 23. SDK 0.3.358's last summary: "Voice call" when the head or the tail
+// holds a voice-call talk line (`/"subtype": ?"voice_call_talk"/`) and
+// nothing before it names the session.
+{
+  const cwd = C("w/v");
+  const talk = (s, n, extra = {}) => ({
+    parentUuid: n > 1 ? mid(s, n - 1) : null,
+    isSidechain: false,
+    cwd,
+    sessionId: s,
+    type: "system",
+    subtype: "voice_call_talk",
+    content: "said hello",
+    origin: { kind: "voice-call", callId: "c1" },
+    uuid: mid(s, n),
+    timestamp: iso(n),
+    ...extra,
+  });
+  const at = (n, parts) => ({ op: "write", path: proj("w/v", `${sid(n)}.jsonl`), parts, mtime: ns(T + n) });
+  add(
+    "voice_call_summary",
+    [
+      session("w/v", sid(1), [talk(sid(1), 1)], ns(T + 1)),
+      session("w/v", sid(2), [`{"type":"system","subtype": "voice_call_talk","sessionId":"${sid(2)}","cwd":"${cwd}","uuid":"${mid(sid(2), 1)}"}`], ns(T + 2)),
+      session("w/v", sid(3), [userLine(sid(3), 1, cwd, "a prompt first"), talk(sid(3), 2)], ns(T + 3)),
+      session("w/v", sid(4), [`{"type":"system","subtype":  "voice_call_talk","sessionId":"${sid(4)}","cwd":"${cwd}"}`], ns(T + 4)),
+      session("w/v", sid(5), [`{"type":"system","subtype":"voice_call_talker","sessionId":"${sid(5)}","cwd":"${cwd}"}`], ns(T + 5)),
+      session("w/v", sid(6), [{ type: "system", note: '"subtype":"voice_call_talk"', sessionId: sid(6), cwd }], ns(T + 6)),
+      session("w/v", sid(7), [talk(sid(7), 1), { type: "custom-title", customTitle: "Named call", sessionId: sid(7) }], ns(T + 7)),
+      session("w/v", sid(8), [talk(sid(8), 1, { isSidechain: true })], ns(T + 8)),
+      session("w/v", sid(9), [{ type: "summary", summary: "", leafUuid: "x" }, talk(sid(9), 1), { type: "last-prompt", lastPrompt: "", sessionId: sid(9) }], ns(T + 9)),
+      // Only in the tail, past the head's 64 KiB.
+      at(10, [{ text: `{"type":"system","subtype":"init","sessionId":"${sid(10)}","cwd":"${cwd}"}\n` }, big(80), { text: `${JSON.stringify(talk(sid(10), 3))}\n` }]),
+      // Only in the head, before the tail's 64 KiB.
+      at(11, [{ text: `${JSON.stringify(talk(sid(11), 1))}\n` }, big(80)]),
+      // In neither: between the two.
+      at(12, [{ text: `{"type":"system","subtype":"init","sessionId":"${sid(12)}","cwd":"${cwd}"}\n` }, big(70), { text: `${JSON.stringify(talk(sid(12), 3))}\n` }, big(70)]),
+      session("w/v", sid(13), [talk(sid(13), 1, { content: "" }), userLine(sid(13), 2, cwd, [{ type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }])], ns(T + 13)),
+    ],
+    [sdk({ dir: cwd }), { fn: "info", sessionId: sid(1), opts: { dir: cwd } }, { fn: "info", sessionId: sid(10), opts: { dir: cwd } }, { fn: "info", sessionId: sid(12), opts: { dir: cwd } }],
+  );
+}
+
 // ---- record -------------------------------------------------------------------
 
 const results = [];

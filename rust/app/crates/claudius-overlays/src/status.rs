@@ -1,8 +1,9 @@
 //! The session status card's rules (`StatusOverlay.tsx`, `/status`): the
-//! rows it lists off the session (ChatSurface.tsx:3055-3071 passes them
+//! rows it lists off the session (ChatSurface.tsx:3161-3178 passes them
 //! from `useSession()`), the `/api/doctor/files` problem count & telemetry
-//! notices (CC 2.1.327–2.1.328), and the plan-mode model note for `opusplan`
-//! / `haiku` (CC 2.1.329). [`crate::view::status::StatusOverlayView`] draws it.
+//! notices (CC 2.1.327–2.1.328) and this project's MEMORY.md load-limit
+//! line (CC 2.1.354), and the plan-mode model note for `opusplan` / `haiku`
+//! (CC 2.1.329). [`crate::view::status::StatusOverlayView`] draws it.
 
 use serde_json::Value as JsonValue;
 
@@ -22,16 +23,32 @@ pub const DOCTOR_CONFIG_FILES_HREF: &str = "/doctor?section=config-files";
 /// Link label for the Problems row (StatusOverlay.tsx:190).
 pub const DOCTOR_LINK_LABEL: &str = "Open /doctor";
 
-/// Parsed summary of `GET /api/doctor/files` (CC 2.1.327–2.1.328).
+/// A `kind === "memory"` problem (CC 2.1.354, `StatusOverlay.tsx:74-84`):
+/// a project's MEMORY.md over its 200-line or 25KB load limit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemoryProblem {
+    /// `projectRoot`: the project the MEMORY.md belongs to.
+    pub project_root: String,
+    pub reason: String,
+    /// `workspace.id`, when a string.
+    pub workspace_id: Option<String>,
+}
+
+/// Parsed summary of `GET /api/doctor/files` (CC 2.1.327–2.1.328, 2.1.354).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConfigFileProblems {
-    /// Total count of problems (broken agent/skill/keybinding files + telemetry).
+    /// Total count of problems (broken agent/skill/keybinding files,
+    /// telemetry, every project's MEMORY.md).
     pub count: usize,
     /// `reason` texts of `kind === "telemetry"` problems (e.g. OTEL exporter with no endpoint).
     pub notices: Vec<String>,
+    /// The `kind === "memory"` problems with a string `reason` and
+    /// `projectRoot`, every project's: [`memory_notices`] picks the
+    /// session's own.
+    pub memory: Vec<MemoryProblem>,
 }
 
-/// Parses `GET /api/doctor/files` (`StatusOverlay.tsx:50-59`). Returns `None`
+/// Parses `GET /api/doctor/files` (`StatusOverlay.tsx:63-86`). Returns `None`
 /// on non-OK HTTP status or invalid JSON so the Problems row is omitted.
 pub fn parse_doctor_files(reply: &Reply) -> Option<ConfigFileProblems> {
     if !reply.ok() {
@@ -56,10 +73,68 @@ pub fn parse_doctor_files(reply: &Reply) -> Option<ConfigFileProblems> {
             }
         })
         .collect();
+    let memory = problems
+        .iter()
+        .filter_map(|p| {
+            let obj = p.as_object()?;
+            if obj.get("kind").and_then(JsonValue::as_str) != Some("memory") {
+                return None;
+            }
+            Some(MemoryProblem {
+                reason: obj.get("reason")?.as_str()?.to_owned(),
+                project_root: obj.get("projectRoot")?.as_str()?.to_owned(),
+                // `typeof p.workspace?.id === "string"`.
+                workspace_id: obj
+                    .get("workspace")
+                    .and_then(|w| w.get("id"))
+                    .and_then(JsonValue::as_str)
+                    .map(str::to_owned),
+            })
+        })
+        .collect();
     Some(ConfigFileProblems {
         count: problems.len(),
         notices,
+        memory,
     })
+}
+
+/// `sameDir(a, b)` (`StatusOverlay.tsx:126`): the same directory, ignoring
+/// trailing separators (a lone `/` stays).
+pub fn same_dir(a: &str, b: &str) -> bool {
+    let norm = |p: &str| -> String {
+        // `p.length > 1`: a one-char path (`/`) is kept as is. (A string
+        // of more bytes than UTF-16 units has a non-ASCII char, which no
+        // trim takes off, so bytes count the same here.)
+        if p.len() > 1 {
+            p.trim_end_matches(['/', '\\']).to_owned()
+        } else {
+            p.to_owned()
+        }
+    };
+    norm(a) == norm(b)
+}
+
+/// The MEMORY.md lines this session's card shows (`memoryNotices`,
+/// `StatusOverlay.tsx:165-169`, CC 2.1.354): the session's own project's
+/// only, by workspace id when the chat has one (right for a `/fork`
+/// worktree too, whose cwd isn't the workspace root), else by directory.
+/// The fetch covers every workspace; the count stays global.
+pub fn memory_notices(
+    memory: &[MemoryProblem],
+    workspace_id: Option<&str>,
+    cwd: Option<&str>,
+) -> Vec<String> {
+    let workspace_id = workspace_id.filter(|w| !w.is_empty());
+    let cwd = cwd.filter(|c| !c.is_empty());
+    memory
+        .iter()
+        .filter(|m| match workspace_id {
+            Some(id) => m.workspace_id.as_deref() == Some(id),
+            None => cwd.is_some_and(|c| same_dir(&m.project_root, c)),
+        })
+        .map(|m| m.reason.clone())
+        .collect()
 }
 
 /// One row from `GET /api/sessions/<id>/model` (`StatusOverlay.tsx:87`).
@@ -230,11 +305,15 @@ pub struct Account {
     pub drift_to: Option<String>,
 }
 
-/// What ChatSurface hands the overlay (ChatSurface.tsx:3056-3070).
+/// What ChatSurface hands the overlay (ChatSurface.tsx:3161-3178).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusFacts {
     pub session_id: Option<String>,
     pub cwd: Option<String>,
+    /// `workspaceId={activeWorkspaceId}` (CC 2.1.354): the chat's
+    /// workspace, `None` for a customization's chat. Picks the session's
+    /// own MEMORY.md problem ([`memory_notices`]).
+    pub workspace_id: Option<String>,
     pub model: Option<String>,
     pub permission_mode: String,
     pub ready: bool,
@@ -259,6 +338,7 @@ impl Default for StatusFacts {
         StatusFacts {
             session_id: None,
             cwd: None,
+            workspace_id: None,
             model: None,
             permission_mode: "default".into(),
             ready: false,
@@ -327,8 +407,14 @@ pub enum Value {
         /// True when `permission_mode == "plan"` (draws the note in accent).
         plan_active: bool,
     },
-    /// Problems row (`GET /api/doctor/files`; CC 2.1.327–2.1.328).
-    Problems { count: usize, notices: Vec<String> },
+    /// Problems row (`GET /api/doctor/files`; CC 2.1.327–2.1.328): the
+    /// count, the telemetry notices, then this project's MEMORY.md lines
+    /// (CC 2.1.354).
+    Problems {
+        count: usize,
+        notices: Vec<String>,
+        memory: Vec<String>,
+    },
 }
 
 /// One `<Row>`: the label (drawn upper-cased) and its value.
@@ -411,6 +497,7 @@ pub fn rows_with_extras(
             value: Value::Problems {
                 count: p.count,
                 notices: p.notices.clone(),
+                memory: memory_notices(&p.memory, f.workspace_id.as_deref(), f.cwd.as_deref()),
             },
         });
     }
@@ -448,6 +535,7 @@ mod tests {
         let f = StatusFacts {
             session_id: Some("3f9c".into()),
             cwd: Some("/demo".into()),
+            workspace_id: Some("ws1".into()),
             model: Some("claude-opus-4-5".into()),
             permission_mode: "acceptEdits".into(),
             ready: true,

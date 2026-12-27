@@ -8,7 +8,9 @@
 //! * `core`: `resolvePeerSource(q, roots)` on module copies with replaced
 //!   bounds, each over its own world and cache, at the recorded virtual
 //!   clock: every answer (as `JSON.stringify` prints it) and how many times
-//!   it read the clock.
+//!   it read the clock;
+//! * `elsewhere` (CC 2.1.354): `findSessionOpenElsewhere(sessionId, roots)`
+//!   over one world, every answer as `JSON.stringify` prints it.
 //!
 //! The route's steps replay on the real binary in claudius-server's
 //! `tests/peer_source.rs`.
@@ -22,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use claudius_core::jsonl_lines::JsonlLines;
 use claudius_core::peer_source::{
     Limits, MIN_SNIPPET, PEER_SNIPPET_MAX, PeerSourceQuery, PeerSourceRoots, Resolver,
+    find_session_open_elsewhere,
 };
 use common_peer::{apply, bytes, fixture, live};
 use serde_json::Value;
@@ -170,4 +173,33 @@ fn resolve_replays_the_ts_module() {
         common_peer::open_up(base.path());
     }
     assert_eq!(calls, 48);
+}
+
+#[test]
+fn open_elsewhere_replays_the_ts_module() {
+    let fx = fixture();
+    let base = tempfile::tempdir().unwrap();
+    let roots = PeerSourceRoots {
+        claude_dir: base.path().join("claude").display().to_string(),
+        profiles_root: base.path().join("profiles").display().to_string(),
+    };
+    let mut finds = 0;
+    for (i, s) in fx["elsewhere"]["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        if s["op"] != "find" {
+            apply(base.path(), s);
+            continue;
+        }
+        finds += 1;
+        let id = s["sessionId"].as_str().unwrap();
+        let got = find_session_open_elsewhere(id, &roots)
+            .map(|r| claudius_core::js_string::stringify(&r.to_value()));
+        assert_eq!(got.as_deref(), s["got"].as_str(), "#{i}: {id:?}");
+    }
+    common_peer::open_up(base.path());
+    assert_eq!(finds, 19);
 }

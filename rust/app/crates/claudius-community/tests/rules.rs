@@ -119,6 +119,38 @@ fn u(s: &str) -> Segment {
     Segment::Url(s.into())
 }
 
+/// cc-parity-2.1.353-cjk-url-boundary.test.ts: CJK text glued to the port
+/// ends the URL there.
+#[test]
+fn linkify_splits_cjk_text_off_the_port() {
+    assert_eq!(
+        linkify_urls("\u{898b}\u{3066} http://localhost:3000\u{3067}\u{52d5}\u{304f}"),
+        [
+            t("\u{898b}\u{3066} "),
+            u("http://localhost:3000"),
+            t("\u{3067}\u{52d5}\u{304f}")
+        ]
+    );
+    // The scan finds a later URL after a split one.
+    let urls: Vec<Segment> = linkify_urls("http://localhost:3000\u{3068} http://localhost:4000")
+        .into_iter()
+        .filter(|s| matches!(s, Segment::Url(_)))
+        .collect();
+    assert_eq!(
+        urls,
+        [u("http://localhost:3000"), u("http://localhost:4000")]
+    );
+    // A full-width comma glued to the port, and CJK in a path (kept).
+    assert_eq!(
+        linkify_urls("http://localhost:5173\u{ff0c}ok"),
+        [u("http://localhost:5173"), t("\u{ff0c}ok")]
+    );
+    assert_eq!(
+        linkify_urls("http://localhost:3000/\u{4e2d}\u{6587}"),
+        [u("http://localhost:3000/\u{4e2d}\u{6587}")]
+    );
+}
+
 #[test]
 fn linkify_plain_text_is_one_segment() {
     assert_eq!(linkify_urls("hello world"), [t("hello world")]);

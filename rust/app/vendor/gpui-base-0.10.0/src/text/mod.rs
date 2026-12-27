@@ -2,6 +2,8 @@
 mod a11y_geometry;
 #[cfg(test)]
 mod block_surface_tests;
+// Claudius CC 2.1.353: autolinks end at a port CJK text follows.
+mod cjk_url_boundary;
 mod document;
 pub mod editor_host;
 mod editor_seam;
@@ -24,6 +26,9 @@ mod text_view;
 mod utils;
 
 pub use a11y_geometry::{BlockGeometry, TextGeometry, collect_text_geometry};
+pub use cjk_url_boundary::{
+    is_cjk_url_stop, split_cjk_port_autolinks, url_end_before_cjk_after_port,
+};
 use gpui::{App, ElementId, IntoElement, RenderOnce, SharedString, Window};
 pub use inline_element::*;
 pub use markdown_ext::*;

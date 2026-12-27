@@ -634,21 +634,163 @@ fn run_native_plan_sets_the_mode_and_sends_the_rest() {
     assert_eq!(sent(&a), [("do it", SendOpts::default(), false)]);
 }
 
+fn goal_start(delivered: bool, send_if_goal_fails: bool) -> GoalStart {
+    GoalStart {
+        send_text: "ship [Image #1]".into(),
+        images: true,
+        announce: true,
+        send_if_goal_fails,
+        reports_failure_inline: delivered,
+        inline_pastes: Vec::new(),
+        started_on: "s-1".into(),
+        delivered,
+    }
+}
+
 #[test]
-fn settle_goal_set_starts_claude() {
-    let then = Then::GoalSet {
-        text: "ship".into(),
-    };
+fn settle_goal_start_announces_then_starts_claude() {
+    let then = Then::GoalStart(goal_start(false, false));
     let a = settle(&then, Settled::Call(Some(&json!({"ok": true}))));
-    assert!(
-        matches!(&a[0], Action::Send { text, opts: Some(o), delivered: false, .. } if text == "ship" && o.from_goal)
+    // CC 2.1.354: the toast first, then the send, for the session it began on.
+    assert_eq!(toasts(&a), ["Goal set \u{2014} starting Claude"]);
+    assert!(matches!(
+        &a[1],
+        Action::Send { text, images: true, opts: Some(o), expect_session: Some(s), delivered: false }
+            if text == "ship [Image #1]" && o.from_goal && s == "s-1"
+    ));
+    let failed = settle(
+        &then,
+        Settled::Call(Some(&json!({"ok": false, "error": "x"}))),
+    );
+    assert_eq!(toasts(&failed), ["Goal failed: x"]);
+    assert_eq!(failed.len(), 1);
+}
+
+#[test]
+fn a_failed_goal_start_is_undelivered_unless_it_sends_anyway() {
+    let fail = json!({"ok": false, "error": "x"});
+    let a = settle(
+        &Then::GoalStart(goal_start(true, false)),
+        Settled::Call(Some(&fail)),
+    );
+    assert_eq!(a.last(), Some(&Action::Undelivered { error: "unknown" }));
+    // The banner's editor (`sendIfGoalFails`) sends with no announce.
+    let a = settle(
+        &Then::GoalStart(goal_start(false, true)),
+        Settled::Call(Some(&fail)),
+    );
+    assert_eq!(toasts(&a), ["Goal failed: x"]);
+    assert!(matches!(a.last(), Some(Action::Send { .. })));
+    // A rejected `setGoal` throws out of `startGoal`: no toast.
+    let a = settle(
+        &Then::GoalStart(goal_start(true, true)),
+        Settled::Call(None),
+    );
+    assert_eq!(a, [Action::Undelivered { error: "unknown" }]);
+}
+
+#[test]
+fn goal_text_of_drops_tokens_and_their_space() {
+    assert_eq!(goal_text_of("fix it [Image #1]"), "fix it");
+    assert_eq!(goal_text_of("[Image #1] fix [Image #22] it"), "fix it");
+    assert_eq!(goal_text_of("a  [Image #3]b"), "a b");
+    assert_eq!(
+        goal_text_of("[Image #] [Image #x] [image #1]"),
+        "[Image #] [Image #x] [image #1]"
+    );
+    assert_eq!(goal_text_of("  a\n    b [Image #1]"), "a\n    b");
+    assert_eq!(goal_text_of("caf\u{e9}[Image #4]\u{e9}"), "caf\u{e9}\u{e9}");
+}
+
+#[test]
+fn goal_command_with_images_needs_images_and_an_objective() {
+    let none = |_: &str| false;
+    let g = goal_command_with_images("  /goal match [Image #1] ", 1, none).unwrap();
+    assert_eq!(
+        (g.goal_text.as_str(), g.send_text.as_str()),
+        ("match", "match [Image #1]")
+    );
+    let g = goal_command_with_images("[Image #1]\t/objective it", 1, none).unwrap();
+    assert_eq!(
+        (g.goal_text.as_str(), g.send_text.as_str()),
+        ("it", "[Image #1]\tit")
+    );
+    // No image: the ordinary `/goal` dispatch.
+    assert_eq!(goal_command_with_images("/goal x", 0, none), None);
+    for no in [
+        "/goal",
+        "/goal clear",
+        "/goal -H",
+        "/goal [Image #1]",
+        "/goals x",
+        "x /goal y",
+        "/ goal x",
+    ] {
+        assert_eq!(goal_command_with_images(no, 2, none), None, "{no}");
+    }
+    assert_eq!(
+        goal_command_with_images("/goal x", 1, |h| h == "goal"),
+        None
+    );
+}
+
+/// `planGoalSubmit` (cc-parity-2.1.354-goal-image.test.ts, "planGoalSubmit
+/// (goal-banner composer)").
+#[test]
+fn plan_goal_submit_never_clears_the_goal_for_an_image() {
+    let set = |t: &str| GoalSubmitPlan::SetGoal {
+        goal_text: t.into(),
+    };
+    assert_eq!(
+        plan_goal_submit("fix the header [Image #1]", 1),
+        set("fix the header")
+    );
+    assert_eq!(plan_goal_submit("  fix it  ", 0), set("fix it"));
+    assert_eq!(plan_goal_submit("", 1), GoalSubmitPlan::SendOnly);
+    assert_eq!(plan_goal_submit("[Image #1] ", 1), GoalSubmitPlan::SendOnly);
+    assert_eq!(plan_goal_submit("   ", 0), GoalSubmitPlan::None);
+    assert_eq!(
+        plan_goal_submit("  step one\n    indented  detail  ", 0),
+        set("step one\n    indented  detail")
     );
     assert_eq!(
-        toasts(&settle(
-            &then,
-            Settled::Call(Some(&json!({"ok": false, "error": "x"})))
-        )),
-        ["Goal failed: x"]
+        plan_goal_submit("literal [Image #1] text", 0),
+        set("literal [Image #1] text")
+    );
+}
+
+#[test]
+fn goal_with_an_image_sets_the_goal_before_the_send() {
+    let a = handle_send("/goal match it [Image #1]", true, false, &facts());
+    assert_eq!(
+        a,
+        [Action::Call {
+            call: SessionCall::SetGoal {
+                text: "match it".into()
+            },
+            then: Some(Then::GoalStart(GoalStart {
+                send_text: "match it [Image #1]".into(),
+                images: true,
+                announce: true,
+                send_if_goal_fails: false,
+                reports_failure_inline: true,
+                inline_pastes: Vec::new(),
+                started_on: facts().session_id.unwrap(),
+                delivered: true,
+            })),
+        }]
+    );
+    let no = SendFacts {
+        session_id: None,
+        ..facts()
+    };
+    let a = handle_send("/goal match it", true, false, &no);
+    assert_eq!(toasts(&a), ["No active session"]);
+    assert_eq!(
+        a.last(),
+        Some(&Action::Undelivered {
+            error: "no session"
+        })
     );
 }
 

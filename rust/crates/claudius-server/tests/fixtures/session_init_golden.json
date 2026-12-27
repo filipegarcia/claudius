@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.352",
+ "sdkVersion": "0.3.358",
  "cases": [
   {
    "name": "notices and effort",
@@ -1180,14 +1180,22 @@
         "tools": [
          {
           "name": "report_goal_achieved",
-          "description": "Report that the user's stated session goal has been fully accomplished. Only call this when the goal is genuinely complete — never for partial progress or intermediate steps. Calling it marks the goal as done in the UI.",
+          "description": "Report that the user's stated session goal has ended. Call it with outcome \"achieved\" when the goal is genuinely complete — never for partial progress or intermediate steps. If the user wrote a limit into the goal itself (e.g. \"… or stop after 20 turns\") and only that limit ended it without the objective being met — and you can tell from the conversation that it has passed — call it with outcome \"limit_reached\" instead. Don't use limit_reached for being blocked or giving up — only for a limit the user wrote. Calling it closes the goal in the UI.",
           "inputSchema": {
            "$schema": "http://json-schema.org/draft-07/schema#",
            "type": "object",
            "properties": {
             "summary": {
              "type": "string",
-             "description": "One sentence summarizing what was accomplished."
+             "description": "One sentence: what was accomplished, or (limit_reached) where things stand when the limit hit."
+            },
+            "outcome": {
+             "description": "How the goal ended. \"achieved\" (default): the objective was met. \"limit_reached\": only a limit the user wrote into the goal ended it.",
+             "type": "string",
+             "enum": [
+              "achieved",
+              "limit_reached"
+             ]
             }
            },
            "required": [

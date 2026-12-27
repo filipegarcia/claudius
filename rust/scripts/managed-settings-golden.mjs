@@ -510,7 +510,13 @@ const rootCall = one(
   "the SYSTEMROOT check",
 );
 const rootFn = topFn(idName(rootCall.expression));
-const rootCond = one(within(rootFn).filter((n) => ts.isConditionalExpression(n) && isStr(n.whenFalse, "C:\\Windows")), "the SYSTEMROOT fallback");
+// 0.3.358 names the fallback: `mM(e) ? e : Git`, `var Git = "C:\\Windows"`.
+const rootVarOf = (n) => topVars.find((d) => ts.isIdentifier(d.name) && d.name.text === idName(n) && isStr(d.initializer, "C:\\Windows"));
+const rootCond = one(
+  within(rootFn).filter((n) => ts.isConditionalExpression(n) && (isStr(n.whenFalse, "C:\\Windows") || rootVarOf(n.whenFalse))),
+  "the SYSTEMROOT fallback",
+);
+const rootFallbackSrc = rootVarOf(rootCond.whenFalse) ? `var ${src(rootVarOf(rootCond.whenFalse))};` : "";
 if (!ts.isCallExpression(rootCond.condition)) throw new Error(`the SYSTEMROOT check changed shape in sdk.mjs ${sdkVersion}`);
 const rootValidFn = topFn(idName(rootCond.condition.expression));
 
@@ -612,7 +618,7 @@ writeFileSync(sdkEligibleFile, applyEdits(bundle, [...edits, splice(eligibilityG
 
 // The SDK's SYSTEMROOT check on win32 (`process.platform` is all it reads
 // besides its argument), over a table of values.
-const systemRootOf = new Function("process", `${src(rootValidFn)}\n${src(rootFn)}\nreturn ${rootFn.name.text};`)({ platform: "win32" });
+const systemRootOf = new Function("process", `${rootFallbackSrc}\n${src(rootValidFn)}\n${src(rootFn)}\nreturn ${rootFn.name.text};`)({ platform: "win32" });
 const SYSTEM_ROOTS = [
   null, "", "C:\\Windows", "c:\\windows", "D:/Win", "z:\\", "C:", "C:Windows", "C:\\\\server", "C://server", "C:\\/x", "C:/\\x",
   "\\\\server\\share", "//server/share", "/usr/lib", "1:\\x", " C:\\x", "CC:\\x", "\u00e9:\\x", ":\\x", "C:\\Windows\\..\\x", "C:\\Program Files",

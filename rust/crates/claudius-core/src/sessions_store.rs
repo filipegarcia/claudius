@@ -514,6 +514,18 @@ fn media_fallback(head: &str) -> String {
     String::new()
 }
 
+/// `uu`'s last summary (SDK 0.3.358): "Voice call" for a session whose head
+/// or tail holds a voice-call talk line (`/"subtype": ?"voice_call_talk"/`).
+fn voice_call_fallback(head: &str, tail: &str) -> Option<String> {
+    [head, tail]
+        .iter()
+        .any(|t| {
+            t.contains("\"subtype\":\"voice_call_talk\"")
+                || t.contains("\"subtype\": \"voice_call_talk\"")
+        })
+        .then(|| "Voice call".to_owned())
+}
+
 /// `hU` — sanitize a sidecar custom title: JS-trimmed, each run of control
 /// / format characters (`\p{Cc}`, `\p{Cf}`, U+2028, U+2029) one space,
 /// the first 200 code points, trimmed again.
@@ -538,6 +550,8 @@ pub(crate) fn sidecar_title(file: &Path, session_id: &str) -> Option<String> {
 /// head), then the last `ai-title` entry (tail, head), each read with
 /// [`last_typed_field`]; `lastPrompt` and `summary` are the last line's
 /// top-level field ([`last_json_field`]); the tag is the last `tag` entry.
+/// The summary falls back to the first prompt, a media-only prompt, and
+/// (0.3.358) "Voice call".
 /// 0.3.312 took the last `"<key>":"…"` text of any line for all five.
 /// `archived` is left unset ([`listed_info`] reads it).
 pub fn info_from_head_tail(
@@ -567,7 +581,8 @@ pub fn info_from_head_tail(
         .or_else(|| some(last_json_field(t, "lastPrompt", None)))
         .or_else(|| some(last_json_field(t, "summary", None)))
         .or_else(|| first_prompt.clone())
-        .or_else(|| some(Some(media_fallback(h))))?;
+        .or_else(|| some(Some(media_fallback(h))))
+        .or_else(|| voice_call_fallback(h, t))?;
     let git_branch = some(last_string_field(t, "gitBranch"))
         .or_else(|| some(first_string_field(h, "gitBranch")));
     let cwd = some(last_json_field(t, "relocatedCwd", Some("relocated")))

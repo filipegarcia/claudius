@@ -440,7 +440,7 @@
       "id-a\ud800b",
       "ga\ud800b"
      ],
-     "result": "{\"goal\":\"ga\\ud800b\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"ga\\ud800b\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setGoalAchieved",
@@ -449,7 +449,7 @@
       "id-a\ud800b",
       "suma\ud800b"
      ],
-     "result": "{\"goal\":\"ga���b\",\"achieved\":true,\"summary\":\"suma���b\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"ga���b\",\"achieved\":true,\"summary\":\"suma���b\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
     },
     {
      "op": "mergeSessionState",
@@ -472,6 +472,25 @@
       }
      ],
      "result": "null"
+    },
+    {
+     "op": "setSessionGoal",
+     "args": [
+      "/p0/a\ud800b/w",
+      "other-a\ud800b",
+      "lima\ud800b"
+     ],
+     "result": "{\"goal\":\"lima\\ud800b\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
+    },
+    {
+     "op": "setGoalAchieved",
+     "args": [
+      "/p0/a\ud800b/w",
+      "other-a\ud800b",
+      "La\ud800b",
+      "limit"
+     ],
+     "result": "{\"goal\":\"lima���b\",\"achieved\":true,\"summary\":\"La���b\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "setPromptDraft",
@@ -522,7 +541,7 @@
       "c-a\ud800b",
       "g"
      ],
-     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "clearSessionGoal",
@@ -530,7 +549,7 @@
       "/p0/a\ud800b/w",
       "c-a\ud800b"
      ],
-     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null}"
+     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setPromptDraft",
@@ -626,7 +645,15 @@
       "/p0/a\ud800b/w",
       "id-a\ud800b"
      ],
-     "result": "{\"goal\":\"ga���b\",\"achieved\":true,\"summary\":\"suma���b\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"ga���b\",\"achieved\":true,\"summary\":\"suma���b\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
+    },
+    {
+     "op": "getSessionGoal",
+     "args": [
+      "/p0/a\ud800b/w",
+      "other-a\ud800b"
+     ],
+     "result": "{\"goal\":\"lima���b\",\"achieved\":true,\"summary\":\"La���b\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "getSessionState",
@@ -718,7 +745,8 @@
       "goal_summary",
       "goal_set_at",
       "goal_achieved_at",
-      "state"
+      "state",
+      "goal_ended_by"
      ],
      "rows": [
       [
@@ -773,6 +801,10 @@
        [
         "text",
         "7B226B223A2276615C756438303062227D"
+       ],
+       [
+        "text",
+        "6163686965766564"
        ]
       ],
       [
@@ -805,28 +837,32 @@
         "32"
        ],
        [
-        "null",
-        ""
+        "text",
+        "6C696D61EDA08062"
        ],
        [
         "integer",
-        "30"
+        "31"
        ],
        [
-        "null",
-        ""
+        "text",
+        "4C61EDA08062"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
         "text",
         "7B7D"
+       ],
+       [
+        "text",
+        "6C696D6974"
        ]
       ],
       [
@@ -881,6 +917,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -935,6 +975,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ]
      ]
@@ -1034,7 +1078,7 @@
       "id-\udc00",
       "g\udc00"
      ],
-     "result": "{\"goal\":\"g\\udc00\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g\\udc00\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setGoalAchieved",
@@ -1043,7 +1087,7 @@
       "id-\udc00",
       "sum\udc00"
      ],
-     "result": "{\"goal\":\"g���\",\"achieved\":true,\"summary\":\"sum���\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"g���\",\"achieved\":true,\"summary\":\"sum���\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
     },
     {
      "op": "mergeSessionState",
@@ -1066,6 +1110,25 @@
       }
      ],
      "result": "null"
+    },
+    {
+     "op": "setSessionGoal",
+     "args": [
+      "/p1/\udc00/w",
+      "other-\udc00",
+      "lim\udc00"
+     ],
+     "result": "{\"goal\":\"lim\\udc00\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
+    },
+    {
+     "op": "setGoalAchieved",
+     "args": [
+      "/p1/\udc00/w",
+      "other-\udc00",
+      "L\udc00",
+      "limit"
+     ],
+     "result": "{\"goal\":\"lim���\",\"achieved\":true,\"summary\":\"L���\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "setPromptDraft",
@@ -1116,7 +1179,7 @@
       "c-\udc00",
       "g"
      ],
-     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "clearSessionGoal",
@@ -1124,7 +1187,7 @@
       "/p1/\udc00/w",
       "c-\udc00"
      ],
-     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null}"
+     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setPromptDraft",
@@ -1220,7 +1283,15 @@
       "/p1/\udc00/w",
       "id-\udc00"
      ],
-     "result": "{\"goal\":\"g���\",\"achieved\":true,\"summary\":\"sum���\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"g���\",\"achieved\":true,\"summary\":\"sum���\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
+    },
+    {
+     "op": "getSessionGoal",
+     "args": [
+      "/p1/\udc00/w",
+      "other-\udc00"
+     ],
+     "result": "{\"goal\":\"lim���\",\"achieved\":true,\"summary\":\"L���\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "getSessionState",
@@ -1312,7 +1383,8 @@
       "goal_summary",
       "goal_set_at",
       "goal_achieved_at",
-      "state"
+      "state",
+      "goal_ended_by"
      ],
      "rows": [
       [
@@ -1367,6 +1439,10 @@
        [
         "text",
         "7B226B223A22765C7564633030227D"
+       ],
+       [
+        "text",
+        "6163686965766564"
        ]
       ],
       [
@@ -1399,28 +1475,32 @@
         "32"
        ],
        [
-        "null",
-        ""
+        "text",
+        "6C696DEDB080"
        ],
        [
         "integer",
-        "30"
+        "31"
        ],
        [
-        "null",
-        ""
+        "text",
+        "4CEDB080"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
         "text",
         "7B7D"
+       ],
+       [
+        "text",
+        "6C696D6974"
        ]
       ],
       [
@@ -1475,6 +1555,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -1529,6 +1613,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ]
      ]
@@ -1628,7 +1716,7 @@
       "id-\udfff\ud800",
       "g\udfff\ud800"
      ],
-     "result": "{\"goal\":\"g\\udfff\\ud800\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g\\udfff\\ud800\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setGoalAchieved",
@@ -1637,7 +1725,7 @@
       "id-\udfff\ud800",
       "sum\udfff\ud800"
      ],
-     "result": "{\"goal\":\"g������\",\"achieved\":true,\"summary\":\"sum������\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"g������\",\"achieved\":true,\"summary\":\"sum������\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
     },
     {
      "op": "mergeSessionState",
@@ -1660,6 +1748,25 @@
       }
      ],
      "result": "null"
+    },
+    {
+     "op": "setSessionGoal",
+     "args": [
+      "/p2/\udfff\ud800/w",
+      "other-\udfff\ud800",
+      "lim\udfff\ud800"
+     ],
+     "result": "{\"goal\":\"lim\\udfff\\ud800\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
+    },
+    {
+     "op": "setGoalAchieved",
+     "args": [
+      "/p2/\udfff\ud800/w",
+      "other-\udfff\ud800",
+      "L\udfff\ud800",
+      "limit"
+     ],
+     "result": "{\"goal\":\"lim������\",\"achieved\":true,\"summary\":\"L������\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "setPromptDraft",
@@ -1710,7 +1817,7 @@
       "c-\udfff\ud800",
       "g"
      ],
-     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "clearSessionGoal",
@@ -1718,7 +1825,7 @@
       "/p2/\udfff\ud800/w",
       "c-\udfff\ud800"
      ],
-     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null}"
+     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setPromptDraft",
@@ -1814,7 +1921,15 @@
       "/p2/\udfff\ud800/w",
       "id-\udfff\ud800"
      ],
-     "result": "{\"goal\":\"g������\",\"achieved\":true,\"summary\":\"sum������\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"g������\",\"achieved\":true,\"summary\":\"sum������\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
+    },
+    {
+     "op": "getSessionGoal",
+     "args": [
+      "/p2/\udfff\ud800/w",
+      "other-\udfff\ud800"
+     ],
+     "result": "{\"goal\":\"lim������\",\"achieved\":true,\"summary\":\"L������\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "getSessionState",
@@ -1906,7 +2021,8 @@
       "goal_summary",
       "goal_set_at",
       "goal_achieved_at",
-      "state"
+      "state",
+      "goal_ended_by"
      ],
      "rows": [
       [
@@ -1961,6 +2077,10 @@
        [
         "text",
         "7B226B223A22765C75646666665C7564383030227D"
+       ],
+       [
+        "text",
+        "6163686965766564"
        ]
       ],
       [
@@ -1993,28 +2113,32 @@
         "32"
        ],
        [
-        "null",
-        ""
+        "text",
+        "6C696DEDBFBFEDA080"
        ],
        [
         "integer",
-        "30"
+        "31"
        ],
        [
-        "null",
-        ""
+        "text",
+        "4CEDBFBFEDA080"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
         "text",
         "7B7D"
+       ],
+       [
+        "text",
+        "6C696D6974"
        ]
       ],
       [
@@ -2069,6 +2193,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -2123,6 +2251,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ]
      ]
@@ -2222,7 +2354,7 @@
       "id-z\udbff",
       "gz\udbff"
      ],
-     "result": "{\"goal\":\"gz\\udbff\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"gz\\udbff\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setGoalAchieved",
@@ -2231,7 +2363,7 @@
       "id-z\udbff",
       "sumz\udbff"
      ],
-     "result": "{\"goal\":\"gz���\",\"achieved\":true,\"summary\":\"sumz���\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"gz���\",\"achieved\":true,\"summary\":\"sumz���\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
     },
     {
      "op": "mergeSessionState",
@@ -2254,6 +2386,25 @@
       }
      ],
      "result": "null"
+    },
+    {
+     "op": "setSessionGoal",
+     "args": [
+      "/p3/z\udbff/w",
+      "other-z\udbff",
+      "limz\udbff"
+     ],
+     "result": "{\"goal\":\"limz\\udbff\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
+    },
+    {
+     "op": "setGoalAchieved",
+     "args": [
+      "/p3/z\udbff/w",
+      "other-z\udbff",
+      "Lz\udbff",
+      "limit"
+     ],
+     "result": "{\"goal\":\"limz���\",\"achieved\":true,\"summary\":\"Lz���\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "setPromptDraft",
@@ -2304,7 +2455,7 @@
       "c-z\udbff",
       "g"
      ],
-     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "clearSessionGoal",
@@ -2312,7 +2463,7 @@
       "/p3/z\udbff/w",
       "c-z\udbff"
      ],
-     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null}"
+     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setPromptDraft",
@@ -2408,7 +2559,15 @@
       "/p3/z\udbff/w",
       "id-z\udbff"
      ],
-     "result": "{\"goal\":\"gz���\",\"achieved\":true,\"summary\":\"sumz���\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"gz���\",\"achieved\":true,\"summary\":\"sumz���\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
+    },
+    {
+     "op": "getSessionGoal",
+     "args": [
+      "/p3/z\udbff/w",
+      "other-z\udbff"
+     ],
+     "result": "{\"goal\":\"limz���\",\"achieved\":true,\"summary\":\"Lz���\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "getSessionState",
@@ -2500,7 +2659,8 @@
       "goal_summary",
       "goal_set_at",
       "goal_achieved_at",
-      "state"
+      "state",
+      "goal_ended_by"
      ],
      "rows": [
       [
@@ -2555,6 +2715,10 @@
        [
         "text",
         "7B226B223A22767A5C7564626666227D"
+       ],
+       [
+        "text",
+        "6163686965766564"
        ]
       ],
       [
@@ -2587,28 +2751,32 @@
         "32"
        ],
        [
-        "null",
-        ""
+        "text",
+        "6C696D7AEDAFBF"
        ],
        [
         "integer",
-        "30"
+        "31"
        ],
        [
-        "null",
-        ""
+        "text",
+        "4C7AEDAFBF"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
         "text",
         "7B7D"
+       ],
+       [
+        "text",
+        "6C696D6974"
        ]
       ],
       [
@@ -2663,6 +2831,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -2717,6 +2889,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ]
      ]
@@ -2816,7 +2992,7 @@
       "id-x😀y",
       "gx😀y"
      ],
-     "result": "{\"goal\":\"gx😀y\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"gx😀y\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setGoalAchieved",
@@ -2825,7 +3001,7 @@
       "id-x😀y",
       "sumx😀y"
      ],
-     "result": "{\"goal\":\"gx😀y\",\"achieved\":true,\"summary\":\"sumx😀y\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"gx😀y\",\"achieved\":true,\"summary\":\"sumx😀y\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
     },
     {
      "op": "mergeSessionState",
@@ -2848,6 +3024,25 @@
       }
      ],
      "result": "null"
+    },
+    {
+     "op": "setSessionGoal",
+     "args": [
+      "/p4/x😀y/w",
+      "other-x😀y",
+      "limx😀y"
+     ],
+     "result": "{\"goal\":\"limx😀y\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
+    },
+    {
+     "op": "setGoalAchieved",
+     "args": [
+      "/p4/x😀y/w",
+      "other-x😀y",
+      "Lx😀y",
+      "limit"
+     ],
+     "result": "{\"goal\":\"limx😀y\",\"achieved\":true,\"summary\":\"Lx😀y\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "setPromptDraft",
@@ -2898,7 +3093,7 @@
       "c-x😀y",
       "g"
      ],
-     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "clearSessionGoal",
@@ -2906,7 +3101,7 @@
       "/p4/x😀y/w",
       "c-x😀y"
      ],
-     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null}"
+     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setPromptDraft",
@@ -3002,7 +3197,15 @@
       "/p4/x😀y/w",
       "id-x😀y"
      ],
-     "result": "{\"goal\":\"gx😀y\",\"achieved\":true,\"summary\":\"sumx😀y\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"gx😀y\",\"achieved\":true,\"summary\":\"sumx😀y\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
+    },
+    {
+     "op": "getSessionGoal",
+     "args": [
+      "/p4/x😀y/w",
+      "other-x😀y"
+     ],
+     "result": "{\"goal\":\"limx😀y\",\"achieved\":true,\"summary\":\"Lx😀y\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "getSessionState",
@@ -3094,7 +3297,8 @@
       "goal_summary",
       "goal_set_at",
       "goal_achieved_at",
-      "state"
+      "state",
+      "goal_ended_by"
      ],
      "rows": [
       [
@@ -3149,6 +3353,10 @@
        [
         "text",
         "7B226B223A227678F09F988079227D"
+       ],
+       [
+        "text",
+        "6163686965766564"
        ]
       ],
       [
@@ -3181,28 +3389,32 @@
         "32"
        ],
        [
-        "null",
-        ""
+        "text",
+        "6C696D78F09F988079"
        ],
        [
         "integer",
-        "30"
+        "31"
        ],
        [
-        "null",
-        ""
+        "text",
+        "4C78F09F988079"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
         "text",
         "7B7D"
+       ],
+       [
+        "text",
+        "6C696D6974"
        ]
       ],
       [
@@ -3257,6 +3469,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -3311,6 +3527,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ]
      ]
@@ -3410,7 +3630,7 @@
       "id-n\u0000l",
       "gn\u0000l"
      ],
-     "result": "{\"goal\":\"gn\\u0000l\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"gn\\u0000l\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setGoalAchieved",
@@ -3419,7 +3639,7 @@
       "id-n\u0000l",
       "sumn\u0000l"
      ],
-     "result": "{\"goal\":\"gn\\u0000l\",\"achieved\":true,\"summary\":\"sumn\\u0000l\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"gn\\u0000l\",\"achieved\":true,\"summary\":\"sumn\\u0000l\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
     },
     {
      "op": "mergeSessionState",
@@ -3442,6 +3662,25 @@
       }
      ],
      "result": "null"
+    },
+    {
+     "op": "setSessionGoal",
+     "args": [
+      "/p5/n\u0000l/w",
+      "other-n\u0000l",
+      "limn\u0000l"
+     ],
+     "result": "{\"goal\":\"limn\\u0000l\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
+    },
+    {
+     "op": "setGoalAchieved",
+     "args": [
+      "/p5/n\u0000l/w",
+      "other-n\u0000l",
+      "Ln\u0000l",
+      "limit"
+     ],
+     "result": "{\"goal\":\"limn\\u0000l\",\"achieved\":true,\"summary\":\"Ln\\u0000l\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "setPromptDraft",
@@ -3492,7 +3731,7 @@
       "c-n\u0000l",
       "g"
      ],
-     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "clearSessionGoal",
@@ -3500,7 +3739,7 @@
       "/p5/n\u0000l/w",
       "c-n\u0000l"
      ],
-     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null}"
+     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setPromptDraft",
@@ -3596,7 +3835,15 @@
       "/p5/n\u0000l/w",
       "id-n\u0000l"
      ],
-     "result": "{\"goal\":\"gn\\u0000l\",\"achieved\":true,\"summary\":\"sumn\\u0000l\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"gn\\u0000l\",\"achieved\":true,\"summary\":\"sumn\\u0000l\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
+    },
+    {
+     "op": "getSessionGoal",
+     "args": [
+      "/p5/n\u0000l/w",
+      "other-n\u0000l"
+     ],
+     "result": "{\"goal\":\"limn\\u0000l\",\"achieved\":true,\"summary\":\"Ln\\u0000l\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "getSessionState",
@@ -3688,7 +3935,8 @@
       "goal_summary",
       "goal_set_at",
       "goal_achieved_at",
-      "state"
+      "state",
+      "goal_ended_by"
      ],
      "rows": [
       [
@@ -3743,6 +3991,10 @@
        [
         "text",
         "7B226B223A22766E5C75303030306C227D"
+       ],
+       [
+        "text",
+        "6163686965766564"
        ]
       ],
       [
@@ -3775,28 +4027,32 @@
         "32"
        ],
        [
-        "null",
-        ""
+        "text",
+        "6C696D6E006C"
        ],
        [
         "integer",
-        "30"
+        "31"
        ],
        [
-        "null",
-        ""
+        "text",
+        "4C6E006C"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
         "text",
         "7B7D"
+       ],
+       [
+        "text",
+        "6C696D6974"
        ]
       ],
       [
@@ -3851,6 +4107,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -3905,6 +4165,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ]
      ]
@@ -4004,7 +4268,7 @@
       "id-�",
       "g�"
      ],
-     "result": "{\"goal\":\"g�\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g�\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setGoalAchieved",
@@ -4013,7 +4277,7 @@
       "id-�",
       "sum�"
      ],
-     "result": "{\"goal\":\"g�\",\"achieved\":true,\"summary\":\"sum�\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"g�\",\"achieved\":true,\"summary\":\"sum�\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
     },
     {
      "op": "mergeSessionState",
@@ -4036,6 +4300,25 @@
       }
      ],
      "result": "null"
+    },
+    {
+     "op": "setSessionGoal",
+     "args": [
+      "/p6/�/w",
+      "other-�",
+      "lim�"
+     ],
+     "result": "{\"goal\":\"lim�\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
+    },
+    {
+     "op": "setGoalAchieved",
+     "args": [
+      "/p6/�/w",
+      "other-�",
+      "L�",
+      "limit"
+     ],
+     "result": "{\"goal\":\"lim�\",\"achieved\":true,\"summary\":\"L�\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "setPromptDraft",
@@ -4086,7 +4369,7 @@
       "c-�",
       "g"
      ],
-     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "clearSessionGoal",
@@ -4094,7 +4377,7 @@
       "/p6/�/w",
       "c-�"
      ],
-     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null}"
+     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setPromptDraft",
@@ -4190,7 +4473,15 @@
       "/p6/�/w",
       "id-�"
      ],
-     "result": "{\"goal\":\"g�\",\"achieved\":true,\"summary\":\"sum�\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"g�\",\"achieved\":true,\"summary\":\"sum�\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
+    },
+    {
+     "op": "getSessionGoal",
+     "args": [
+      "/p6/�/w",
+      "other-�"
+     ],
+     "result": "{\"goal\":\"lim�\",\"achieved\":true,\"summary\":\"L�\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "getSessionState",
@@ -4282,7 +4573,8 @@
       "goal_summary",
       "goal_set_at",
       "goal_achieved_at",
-      "state"
+      "state",
+      "goal_ended_by"
      ],
      "rows": [
       [
@@ -4337,6 +4629,10 @@
        [
         "text",
         "7B226B223A2276EFBFBD227D"
+       ],
+       [
+        "text",
+        "6163686965766564"
        ]
       ],
       [
@@ -4369,28 +4665,32 @@
         "32"
        ],
        [
-        "null",
-        ""
+        "text",
+        "6C696DEFBFBD"
        ],
        [
         "integer",
-        "30"
+        "31"
        ],
        [
-        "null",
-        ""
+        "text",
+        "4CEFBFBD"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
         "text",
         "7B7D"
+       ],
+       [
+        "text",
+        "6C696D6974"
        ]
       ],
       [
@@ -4445,6 +4745,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -4499,6 +4803,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ]
      ]
@@ -4598,7 +4906,7 @@
       "id-plain",
       "gplain"
      ],
-     "result": "{\"goal\":\"gplain\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"gplain\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setGoalAchieved",
@@ -4607,7 +4915,7 @@
       "id-plain",
       "sumplain"
      ],
-     "result": "{\"goal\":\"gplain\",\"achieved\":true,\"summary\":\"sumplain\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"gplain\",\"achieved\":true,\"summary\":\"sumplain\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
     },
     {
      "op": "mergeSessionState",
@@ -4630,6 +4938,25 @@
       }
      ],
      "result": "null"
+    },
+    {
+     "op": "setSessionGoal",
+     "args": [
+      "/p7/plain/w",
+      "other-plain",
+      "limplain"
+     ],
+     "result": "{\"goal\":\"limplain\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
+    },
+    {
+     "op": "setGoalAchieved",
+     "args": [
+      "/p7/plain/w",
+      "other-plain",
+      "Lplain",
+      "limit"
+     ],
+     "result": "{\"goal\":\"limplain\",\"achieved\":true,\"summary\":\"Lplain\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "setPromptDraft",
@@ -4680,7 +5007,7 @@
       "c-plain",
       "g"
      ],
-     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "clearSessionGoal",
@@ -4688,7 +5015,7 @@
       "/p7/plain/w",
       "c-plain"
      ],
-     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null}"
+     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setPromptDraft",
@@ -4784,7 +5111,15 @@
       "/p7/plain/w",
       "id-plain"
      ],
-     "result": "{\"goal\":\"gplain\",\"achieved\":true,\"summary\":\"sumplain\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"gplain\",\"achieved\":true,\"summary\":\"sumplain\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
+    },
+    {
+     "op": "getSessionGoal",
+     "args": [
+      "/p7/plain/w",
+      "other-plain"
+     ],
+     "result": "{\"goal\":\"limplain\",\"achieved\":true,\"summary\":\"Lplain\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "getSessionState",
@@ -4876,7 +5211,8 @@
       "goal_summary",
       "goal_set_at",
       "goal_achieved_at",
-      "state"
+      "state",
+      "goal_ended_by"
      ],
      "rows": [
       [
@@ -4931,6 +5267,10 @@
        [
         "text",
         "7B226B223A2276706C61696E227D"
+       ],
+       [
+        "text",
+        "6163686965766564"
        ]
       ],
       [
@@ -4963,28 +5303,32 @@
         "32"
        ],
        [
-        "null",
-        ""
+        "text",
+        "6C696D706C61696E"
        ],
        [
         "integer",
-        "30"
+        "31"
        ],
        [
-        "null",
-        ""
+        "text",
+        "4C706C61696E"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
         "text",
         "7B7D"
+       ],
+       [
+        "text",
+        "6C696D6974"
        ]
       ],
       [
@@ -5039,6 +5383,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -5093,6 +5441,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ]
      ]
@@ -5192,7 +5544,7 @@
       "id-",
       "g"
      ],
-     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setGoalAchieved",
@@ -5201,7 +5553,7 @@
       "id-",
       "sum"
      ],
-     "result": "{\"goal\":\"g\",\"achieved\":true,\"summary\":\"sum\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"g\",\"achieved\":true,\"summary\":\"sum\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
     },
     {
      "op": "mergeSessionState",
@@ -5224,6 +5576,25 @@
       }
      ],
      "result": "null"
+    },
+    {
+     "op": "setSessionGoal",
+     "args": [
+      "/p8//w",
+      "other-",
+      "lim"
+     ],
+     "result": "{\"goal\":\"lim\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
+    },
+    {
+     "op": "setGoalAchieved",
+     "args": [
+      "/p8//w",
+      "other-",
+      "L",
+      "limit"
+     ],
+     "result": "{\"goal\":\"lim\",\"achieved\":true,\"summary\":\"L\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "setPromptDraft",
@@ -5274,7 +5645,7 @@
       "c-",
       "g"
      ],
-     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g\",\"achieved\":false,\"summary\":null,\"setAt\":1700000000000,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "clearSessionGoal",
@@ -5282,7 +5653,7 @@
       "/p8//w",
       "c-"
      ],
-     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null}"
+     "result": "{\"goal\":null,\"achieved\":false,\"summary\":null,\"setAt\":null,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "setPromptDraft",
@@ -5378,7 +5749,15 @@
       "/p8//w",
       "id-"
      ],
-     "result": "{\"goal\":\"g\",\"achieved\":true,\"summary\":\"sum\",\"setAt\":1700000000000,\"achievedAt\":1700000000000}"
+     "result": "{\"goal\":\"g\",\"achieved\":true,\"summary\":\"sum\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"achieved\"}"
+    },
+    {
+     "op": "getSessionGoal",
+     "args": [
+      "/p8//w",
+      "other-"
+     ],
+     "result": "{\"goal\":\"lim\",\"achieved\":true,\"summary\":\"L\",\"setAt\":1700000000000,\"achievedAt\":1700000000000,\"endedBy\":\"limit\"}"
     },
     {
      "op": "getSessionState",
@@ -5470,7 +5849,8 @@
       "goal_summary",
       "goal_set_at",
       "goal_achieved_at",
-      "state"
+      "state",
+      "goal_ended_by"
      ],
      "rows": [
       [
@@ -5525,6 +5905,10 @@
        [
         "text",
         "7B226B223A2276227D"
+       ],
+       [
+        "text",
+        "6163686965766564"
        ]
       ],
       [
@@ -5557,28 +5941,32 @@
         "32"
        ],
        [
-        "null",
-        ""
+        "text",
+        "6C696D"
        ],
        [
         "integer",
-        "30"
+        "31"
        ],
        [
-        "null",
-        ""
+        "text",
+        "4C"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
-        "null",
-        ""
+        "integer",
+        "31373030303030303030303030"
        ],
        [
         "text",
         "7B7D"
+       ],
+       [
+        "text",
+        "6C696D6974"
        ]
       ],
       [
@@ -5633,6 +6021,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -5687,6 +6079,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ]
      ]
@@ -12142,7 +12538,8 @@
       "goal_summary",
       "goal_set_at",
       "goal_achieved_at",
-      "state"
+      "state",
+      "goal_ended_by"
      ],
      "rows": [
       [
@@ -12197,6 +12594,10 @@
        [
         "text",
         "7B226163636F756E7450726F66696C654964223A22616363615C756438303062227D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -12251,6 +12652,10 @@
        [
         "text",
         "7B226163636F756E7450726F66696C654964223A226163635C7564633030227D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -12305,6 +12710,10 @@
        [
         "text",
         "7B226163636F756E7450726F66696C654964223A226163635C75646666665C7564383030227D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -12359,6 +12768,10 @@
        [
         "text",
         "7B226163636F756E7450726F66696C654964223A226163637A5C7564626666227D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -12413,6 +12826,10 @@
        [
         "text",
         "7B226163636F756E7450726F66696C654964223A2261636378F09F988079227D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -12467,6 +12884,10 @@
        [
         "text",
         "7B226163636F756E7450726F66696C654964223A226163636E5C75303030306C227D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -12521,6 +12942,10 @@
        [
         "text",
         "7B226163636F756E7450726F66696C654964223A22616363EFBFBD227D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -12575,6 +13000,10 @@
        [
         "text",
         "7B226163636F756E7450726F66696C654964223A22616363706C61696E227D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -12629,6 +13058,10 @@
        [
         "text",
         "7B226163636F756E7450726F66696C654964223A22616363227D"
+       ],
+       [
+        "null",
+        ""
        ]
       ]
      ]
@@ -12670,7 +13103,7 @@
       "/f/w",
       "f1"
      ],
-     "result": "{\"goal\":\"g���\",\"achieved\":false,\"summary\":\"�\",\"setAt\":null,\"achievedAt\":null}"
+     "result": "{\"goal\":\"g���\",\"achieved\":false,\"summary\":\"�\",\"setAt\":null,\"achievedAt\":null,\"endedBy\":null}"
     },
     {
      "op": "getSessionState",
@@ -12755,7 +13188,8 @@
       "goal_summary",
       "goal_set_at",
       "goal_achieved_at",
-      "state"
+      "state",
+      "goal_ended_by"
      ],
      "rows": [
       [
@@ -12810,6 +13244,10 @@
        [
         "text",
         "7B226B223A2261ED227D"
+       ],
+       [
+        "null",
+        ""
        ]
       ],
       [
@@ -12864,6 +13302,10 @@
        [
         "text",
         "7B7D"
+       ],
+       [
+        "null",
+        ""
        ]
       ]
      ]

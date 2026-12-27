@@ -652,6 +652,7 @@ fn the_goal_row_shows_unless_only_a_hidden_prompt_is_left() {
         summary: Value::Null,
         set_at: Value::Null,
         achieved_at: Value::Null,
+        ended_by: None,
     };
     assert!(!goal::row_shows(None, false, true));
     assert!(goal::row_shows(None, false, false));

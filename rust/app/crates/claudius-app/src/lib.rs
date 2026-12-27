@@ -12,6 +12,7 @@ mod assets;
 mod card_host;
 pub mod chat;
 pub mod chat_banners;
+pub mod chat_notices;
 pub mod chat_surface_banners;
 pub mod chat_window;
 mod chrome;

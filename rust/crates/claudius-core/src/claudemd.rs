@@ -31,6 +31,7 @@ use crate::node_path;
 use crate::safe_path;
 use crate::skills::Thrown;
 use crate::text_encoding::{self, Detected, Editable, Guess};
+use crate::write_file_replacing::{self, SaveError};
 
 /// `MAX_IMPORT_HOPS`.
 pub const MAX_IMPORT_HOPS: usize = 5;
@@ -407,7 +408,23 @@ fn resolve_project_write_path(project_cwd: &str) -> Result<String, Thrown> {
 pub enum WriteError {
     Refused(Thrown),
     Fs(NodeError),
-    UnsupportedEncoding { path: String, reason: String },
+    UnsupportedEncoding {
+        path: String,
+        reason: String,
+    },
+    /// An error `writeFileReplacing` throws itself (CC 2.1.354): its path
+    /// guards (no `code`), a short store (`ESHORTWRITE`) or Node's argument
+    /// check on the temp path.
+    Save(SaveError),
+}
+
+impl From<SaveError> for WriteError {
+    fn from(e: SaveError) -> WriteError {
+        match e {
+            SaveError::Fs(e) => WriteError::Fs(e),
+            e => WriteError::Save(e),
+        }
+    }
 }
 
 impl From<Thrown> for WriteError {
@@ -431,6 +448,10 @@ impl From<WriteError> for Thrown {
                 name: "ClaudeMdEncodingError",
                 message: reason,
             },
+            WriteError::Save(e) => Thrown {
+                name: e.name(),
+                message: e.message().to_owned(),
+            },
         }
     }
 }
@@ -444,6 +465,9 @@ impl WriteError {
                 format_claude_md_write_error(Some(&e.code), e.path.as_deref(), &e.message, None)
             }
             WriteError::UnsupportedEncoding { reason, .. } => reason.clone(),
+            WriteError::Save(e) => {
+                format_claude_md_write_error(e.code(), e.path(), e.message(), None)
+            }
         }
     }
 }
@@ -477,7 +501,9 @@ pub fn write_scope(
     node_fs::sys::mkdir_recursive(Path::new(&node_path::dirname(&path)))?;
     let units: Vec<u16> = content.encode_utf16().collect();
     let encoded = text_encoding::encode_text(&units, encoding);
-    node_fs::sys::write_file(Path::new(&path), &encoded)?;
+    // Temp file + rename (CC 2.1.354): a write the disk can't complete
+    // fails the save and keeps the old file.
+    write_file_replacing::write(&path, &encoded, &node_path::dirname(&path))?;
     Ok(path)
 }
 

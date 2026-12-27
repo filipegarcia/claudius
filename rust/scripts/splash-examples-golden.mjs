@@ -192,7 +192,13 @@ const kind = (p) => {
   }
 };
 
+// "Another writer": the TS's cached handles for the cwd are closed first, so
+// the next read opens a fresh one, as the Rust port does on every call. A
+// readonly handle kept open across a second outside writer stops seeing its
+// rows under SQLite 3.53 (the writer's close drops the WAL it had mapped),
+// which would make the fixture depend on the SQLite build, not on the code.
 function raw(cwd, sql, wal) {
+  closeDb(cwd);
   mkdirSync(projectDir(cwd), { recursive: true });
   const db = new Database(dbPath(cwd));
   try {

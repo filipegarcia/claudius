@@ -83,6 +83,9 @@ pub enum RailEvent {
     /// The cost triggers (`onOpenDetails` on the plan usage card,
     /// `onOpenCost` on the session card's metrics row).
     OpenCost,
+    /// ChatSurface's `showToast(text)`: the goal banner's "No active
+    /// session" and "Goal failed: …" (`startGoal`, CC 2.1.354).
+    Toast(String),
 }
 
 /// The add-todos form and its inputs (one per row).

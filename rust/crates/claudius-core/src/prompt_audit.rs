@@ -2,8 +2,11 @@
 //! pure heuristics (`findStalePromptPatterns`, `extractReferencedPaths`,
 //! `extractReferencedCommands`, `findInstructionContradictions`) and
 //! `lib/server/prompt-audit.ts`'s `auditWorkspacePrompts`, which gathers a
-//! workspace's CLAUDE.md scopes, project skills, DB agents and
-//! `.claude/commands/*.md` and checks what they reference on disk.
+//! workspace's CLAUDE.md scopes, project skills, DB agents,
+//! `.claude/commands/*.md` and (CC 2.1.354) its saved memories, when auto
+//! memory is on for it, and checks what they reference on disk. CC 2.1.354
+//! also adds the `writing-style` pattern ("sacrifice grammar" and kin, not
+//! when negated).
 //!
 //! The TS regexes are fixed patterns, matched here by hand with JS
 //! semantics: positions and slices in UTF-16 units, `\s` as JS whitespace,
@@ -22,7 +25,10 @@ use serde_json::{Map, Value, json};
 use crate::claudemd::{self, ClaudeMdScope};
 use crate::fs_list::{self, DirentKind};
 use crate::skills::{self, SkillScope, Thrown};
-use crate::{db_agents, js_string, node_fs, node_path, slash_commands};
+use crate::{
+    auto_memory, auto_memory_enabled, collate, db_agents, engine_env, js_string, node_fs,
+    node_path, slash_commands,
+};
 use claudius_agent::js;
 
 // ─────────────────────────────── regex pieces ───────────────────────────────
@@ -181,6 +187,53 @@ fn model_ref_at(t: &[u16], at: usize) -> Option<usize> {
     .find(|&end| boundary(t, end))
 }
 
+/// The `writing-style` pattern's negative lookbehind, ending at `at`:
+/// `(?<!\b(?:not|never|without|no|avoid|\w+n['\u2019]t)\s+)`. A lookbehind
+/// matches when some start lets the whole group end at `at`; the words all
+/// end in a letter, so `\s+` has to take the whole whitespace run before
+/// `at`, and the word has to end where that run starts.
+fn negated_before(t: &[u16], at: usize) -> bool {
+    let run = t[..at].iter().rev().take_while(|&&u| is_ws(u)).count();
+    if run == 0 {
+        return false;
+    }
+    let e = at - run;
+    let word = ["not", "never", "without", "no", "avoid"]
+        .iter()
+        .any(|w| e >= w.len() && boundary(t, e - w.len()) && lit_i(t, e - w.len(), w) == Some(e));
+    // `\b\w+n['’]t`: `\w+` runs back to its word's start, where `\b` holds.
+    let contraction = e >= 4
+        && matches!(t[e - 1], 0x74 | 0x54)
+        && matches!(t[e - 2], 0x27 | 0x2019)
+        && matches!(t[e - 3], 0x6e | 0x4e)
+        && is_word(t[e - 4]);
+    word || contraction
+}
+
+/// The `writing-style` pattern at `at` (CC 2.1.354):
+/// `\b(?<!…)sacrific(?:e|es|ing)\s+(?:(?:proper|correct|good)\s+)?grammar\b`,
+/// the lookbehind being [`negated_before`].
+fn writing_style_at(t: &[u16], at: usize) -> Option<usize> {
+    if !boundary(t, at) || negated_before(t, at) {
+        return None;
+    }
+    let p = lit_i(t, at, "sacrific")?;
+    // The first ending, in order, for which the rest matches: after `e` the
+    // next unit is whitespace or `s`, so at most one of `e` / `es` gets on.
+    ["e", "es", "ing"]
+        .iter()
+        .filter_map(|ending| lit_i(t, p, ending).and_then(|q| ws1(t, q)))
+        .find_map(|q| {
+            let adjective = ["proper", "correct", "good"]
+                .iter()
+                .find_map(|w| lit_i(t, q, w))
+                .and_then(|r| ws1(t, r))
+                .and_then(|r| lit_i(t, r, "grammar"))
+                .filter(|&end| boundary(t, end));
+            adjective.or_else(|| lit_i(t, q, "grammar").filter(|&end| boundary(t, end)))
+        })
+}
+
 // ─────────────────────────────── the patterns ───────────────────────────────
 
 /// `PromptAuditPattern`.
@@ -189,6 +242,9 @@ pub enum Pattern {
     CotScaffolding,
     LegacyPersona,
     DeprecatedModelRef,
+    /// CC 2.1.354: "find writing-style rules, such as 'sacrifice grammar',
+    /// that make Claude's writing worse" (not when negated).
+    WritingStyle,
 }
 
 impl Pattern {
@@ -197,6 +253,7 @@ impl Pattern {
             Pattern::CotScaffolding => "cot-scaffolding",
             Pattern::LegacyPersona => "legacy-persona",
             Pattern::DeprecatedModelRef => "deprecated-model-ref",
+            Pattern::WritingStyle => "writing-style",
         }
     }
 
@@ -207,6 +264,7 @@ impl Pattern {
             }
             Pattern::LegacyPersona => "pre-Claude assistant-persona boilerplate",
             Pattern::DeprecatedModelRef => "reference to a retired Claude generation",
+            Pattern::WritingStyle => "writing-style rule that makes Claude's writing worse",
         }
     }
 
@@ -215,13 +273,15 @@ impl Pattern {
             Pattern::CotScaffolding => cot_at(t, at),
             Pattern::LegacyPersona => persona_at(t, at),
             Pattern::DeprecatedModelRef => model_ref_at(t, at),
+            Pattern::WritingStyle => writing_style_at(t, at),
         }
     }
 
-    const ALL: [Pattern; 3] = [
+    const ALL: [Pattern; 4] = [
         Pattern::CotScaffolding,
         Pattern::LegacyPersona,
         Pattern::DeprecatedModelRef,
+        Pattern::WritingStyle,
     ];
 }
 
@@ -465,6 +525,8 @@ pub enum SourceKind {
     Skill,
     Agent,
     Command,
+    /// CC 2.1.354: a saved auto memory (`MEMORY.md` or a topic file).
+    Memory,
 }
 
 impl SourceKind {
@@ -474,6 +536,7 @@ impl SourceKind {
             SourceKind::Skill => "skill",
             SourceKind::Agent => "agent",
             SourceKind::Command => "command",
+            SourceKind::Memory => "memory",
         }
     }
 }
@@ -613,6 +676,29 @@ fn command_basenames(dir: &str) -> Vec<String> {
         .collect()
 }
 
+/// `listMemorySources(cwd)` (CC 2.1.354): the project's saved memories
+/// that have text, sorted by name (`localeCompare`); none when auto memory
+/// is off for it (nothing is loaded) or anything on the way throws. One
+/// unreadable memory doesn't drop the rest.
+fn list_memory_sources(home: &str, cwd: &str) -> Vec<(String, String)> {
+    let env = engine_env::engine_env();
+    if !auto_memory_enabled::auto_memory_checks_apply(cwd, &env).unwrap_or(false) {
+        return Vec::new();
+    }
+    let Ok(files) = auto_memory::list_auto_memory(home, cwd) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, String)> = files
+        .into_iter()
+        .filter_map(|f| {
+            let body = auto_memory::read_memory_file(home, cwd, &f.name).ok()??;
+            (!js::trim(&body).is_empty()).then_some((f.name, body))
+        })
+        .collect();
+    out.sort_by(|a, b| collate::locale_compare(&a.0, &b.0));
+    out
+}
+
 /// `auditWorkspacePrompts(cwd)`, with `homedir()` as `home`. It throws
 /// where a CLAUDE.md scope read throws (the doctor then skips the
 /// workspace); skills and agents that fail to list are left out.
@@ -669,6 +755,15 @@ pub fn audit_workspace_prompts(home: &str, cwd: &str) -> Result<Report, Thrown> 
         sources.push((
             Source {
                 kind: SourceKind::Command,
+                name,
+            },
+            body,
+        ));
+    }
+    for (name, body) in list_memory_sources(home, cwd) {
+        sources.push((
+            Source {
+                kind: SourceKind::Memory,
                 name,
             },
             body,
@@ -757,6 +852,59 @@ mod tests {
             .into_iter()
             .map(|m| (m.pattern.as_str(), m.snippet))
             .collect()
+    }
+
+    /// tests/unit/cc-parity-2.1.354-prompt-audit-memory.test.ts, "writing-style
+    /// pattern".
+    #[test]
+    fn writing_style() {
+        let styles = |t: &str| {
+            find_stale_prompt_patterns(t)
+                .into_iter()
+                .filter(|m| m.pattern == Pattern::WritingStyle)
+                .collect::<Vec<_>>()
+        };
+        for t in [
+            "Be extremely concise. Sacrifice grammar for the sake of concision.",
+            "In reports, sacrifice grammar for brevity.",
+            "Prefer sacrificing grammar over length.",
+            "It's fine to sacrifice proper grammar in commit messages.",
+            "Always sacrifices correct grammar.",
+            "cannot sacrifice grammar",
+            "knot sacrifice grammar",
+        ] {
+            let m = styles(t);
+            assert_eq!(m.len(), 1, "{t}");
+            assert_eq!(
+                m[0].pattern.note(),
+                "writing-style rule that makes Claude's writing worse"
+            );
+        }
+        for t in [
+            "Don't sacrifice grammar for brevity.",
+            "Don\u{2019}t sacrifice grammar for brevity.",
+            "Never sacrifice grammar.",
+            "Do not sacrifice grammar.",
+            "You must not sacrifice grammar.",
+            "Shouldn't sacrifice grammar.",
+            "Be concise without sacrificing grammar.",
+            "Avoid sacrificing grammar.",
+            "Check the grammar and spelling.",
+            "We sacrificed some speed for correctness.",
+            "NOT \t sacrifice grammar",
+            "x_n't sacrifice grammar",
+            "sacrifice proper correct grammar",
+            "sacrifice grammars",
+        ] {
+            assert!(styles(t).is_empty(), "{t}");
+        }
+        // The negated one is skipped, the next one found.
+        let m = styles("not sacrifice grammar, but sacrifice grammar");
+        assert_eq!(m.len(), 1);
+        assert_eq!(
+            m[0].snippet,
+            "\u{2026}rifice grammar, but sacrifice grammar"
+        );
     }
 
     #[test]

@@ -31,6 +31,8 @@
 //   its boundary (`Bp`); the 0.3.322 / 0.3.327 interrupt texts (`AF`);
 //   queued copies compared as `JSON.stringify` prints them; and `Bp`'s
 //   relinks with no `anchorUuid` / `tailUuid` (`undefined`, not `null`).
+// - `cases` after 1c (R15a, 0.3.358): every field `fE` writes, as listed
+//   at section 1d below.
 // - `gitStub`: the SDK's private macOS check that `git` is only the
 //   developer-tools stub (0.3.312 `PD`, guarding `git worktree list`), lifted
 //   out of sdk.mjs by shape and run with a fake `process.platform`, env and
@@ -548,6 +550,363 @@ const CASES_327 = [
 
 for (const [name, entries] of CASES_327) {
   const id = vsid();
+  const transcript = `${entries.map((e) => (typeof e === "string" ? e : JSON.stringify({ ...e, sessionId: id }))).join("\n")}\n`;
+  writeFileSync(join(projects, `${id}.jsonl`), transcript);
+  const results = {};
+  for (const includeSystemMessages of [false, true]) {
+    results[includeSystemMessages ? "withSystem" : "withoutSystem"] = JSON.stringify(
+      await getSessionMessages(id, { includeSystemMessages }),
+    );
+  }
+  cases.push({ name, sessionId: id, transcript, ...results });
+}
+
+// ---- 1d. getSessionMessages on 0.3.358 (R15a) ----
+//
+// Appended after 1c, with session ids of their own. `fE` (0.3.358; 0.3.352
+// `lE`): every `tool_result_meta` field (`call_ended`, `remedy`,
+// `file_refusal`, `write_kind`, `input_invalid`, `for_claude`,
+// `denial_words`, `parts`, `rewritten_by_plugin`, `input_changed`, and
+// 0.3.358's `hook_framing` on a hook's refusal) and the top-level ones
+// (`artifact_link`, `names_plan_file`, 0.3.358's `api_error_params`,
+// `resultEndsInWaitingNote`, `reportPointer`, `queueTranscriptOnly`,
+// `spoken_line_uuids`, `noCommandRan`); `fk`'s task-notification origin
+// fields; `R9e`'s queued-command fields and `bY`'s plugin note; `vY`'s
+// quiet-turn closer; and `MG`'s unsettled auto-mode text.
+
+let w = 0;
+const wsid = () => `00000000-0000-4000-b000-${String(++w).padStart(12, "0")}`;
+const hookReject = (extra) => ({ decision: "reject", reasonType: "hook", ...extra });
+const one = (extra) => [(t) => [denial(t)], extra];
+const two = (extra) => [(t) => [denial(t), denial(`${t}b`)], extra];
+const resultWith = (t, content) => [{ type: "tool_result", tool_use_id: t, content }];
+const LONG = "x".repeat(2000);
+const UNSETTLED =
+  "Permission for this action was not settled: auto mode flagged it, and a new message ended the turn. The action did not run, and the user did not decline it. In auto mode, a re-run is judged again.";
+const assistantWith = (id, parent, content, extra) =>
+  entry(id, parent, "assistant", { message: { id: `msg_${id}`, role: "assistant", content }, ...extra });
+
+const CASES_358 = [
+  [
+    "meta_call_ended",
+    denials([
+      ...["not_started", "refused", "stopped_before_run", "stopped_during_run", "task_stopped", "target_unavailable", "end_unknown"].map((v) =>
+        one({ toolCallEnded: v }),
+      ),
+      one({ toolCallEnded: "ended" }),
+      one({ toolCallEnded: ["refused"] }),
+      two({ toolCallEnded: "refused" }),
+    ]),
+  ],
+  [
+    "meta_hook_framing",
+    denials([
+      one({ permissionDecision: hookReject({ hookFraming: { lead: "A hook said no." } }) }),
+      one({ permissionDecision: { decision: "reject", source: "hook", hookFraming: { lead: "" } } }),
+      one({ permissionDecision: hookReject({ hookFraming: { lead: 7 } }) }),
+      one({ permissionDecision: hookReject({ hookFraming: "A hook said no." }) }),
+      one({ permissionDecision: hookReject({ hookFraming: null }) }),
+      one({ permissionDecision: hookReject() }),
+      one({ permissionDecision: { decision: "reject", reasonType: "rule", hookFraming: { lead: "not a hook" } } }),
+      one({ permissionDecision: { decision: "allow", reasonType: "hook", hookFraming: { lead: "allowed" } } }),
+      one({ toolDenialFromHost: true, permissionDecision: hookReject({ hookFraming: { lead: "host" } }) }),
+      one({ toolDenialKind: "automode-blocked", permissionDecision: hookReject({ hookFraming: { lead: "auto" } }) }),
+      two({ permissionDecision: hookReject({ hookFraming: { lead: "two results" } }) }),
+      one({ toolDenialKind: "user-rejected", permissionDecision: hookReject({ hookFraming: { lead: "with kind" } }) }),
+    ]),
+  ],
+  [
+    "meta_remedy",
+    denials([
+      one({ toolResultRemedy: { kind: "allow_rule", tool: "Bash" } }),
+      one({ toolResultRemedy: { kind: "allow_rule", tool: "mcp__srv__do-thing_2" } }),
+      one({ toolResultRemedy: { kind: "allow_rule", tool: "x".repeat(128) } }),
+      one({ toolResultRemedy: { kind: "allow_rule", tool: "x".repeat(129) } }),
+      one({ toolResultRemedy: { kind: "allow_rule", tool: "Bash(ls)" } }),
+      one({ toolResultRemedy: { kind: "allow_rule", tool: "" } }),
+      one({ toolResultRemedy: { kind: "allow_rule", tool: "Bash\n" } }),
+      one({ toolResultRemedy: { kind: "allow_rule" } }),
+      ...["timed_out", "rate_limited", "overloaded", "server_error", "connection_failed", "response_ended", "other"].map((f) =>
+        one({ toolResultRemedy: { kind: "check_failed", check_failure: f, extra: 1 } }),
+      ),
+      one({ toolResultRemedy: { kind: "check_failed", check_failure: "nope" } }),
+      one({ toolResultRemedy: { kind: "advice_to_claude" } }),
+      one({ toolResultRemedy: { kind: "advice_to_claude", long_sleep: true } }),
+      one({ toolResultRemedy: { kind: "advice_to_claude", long_sleep: "true" } }),
+      ...["top_folder", "working_folder", "variable_target", "command_output", "unknown_target", "unread_command"].map((r) =>
+        one({ toolResultRemedy: { kind: "removal_refused", removal_risk: r } }),
+      ),
+      one({ toolResultRemedy: { kind: "removal_refused", removal_risk: "home" } }),
+      one({ toolResultRemedy: { kind: "other" } }),
+      one({ toolResultRemedy: "allow_rule" }),
+      one({ toolResultRemedy: null }),
+      one({ toolResultRemedy: [{ kind: "advice_to_claude" }] }),
+      two({ toolResultRemedy: { kind: "advice_to_claude" } }),
+      one({ toolResultRemedy: { kind: "advice_to_claude" }, toolResultRewritten: true }),
+    ]),
+  ],
+  [
+    "meta_file_refusal",
+    denials([
+      ...["changed_since_read", "not_read", "text_not_found", "no_change", "part_too_large", "is_folder", "not_text", "no_worktree"].map((r) =>
+        one({ toolResultFileRefusal: { reason: r, matches: 3, bytes: 4, suggestion: "s" } }),
+      ),
+      one({ toolResultFileRefusal: { reason: "text_repeated", matches: 2 } }),
+      one({ toolResultFileRefusal: { reason: "text_repeated", matches: 1 } }),
+      one({ toolResultFileRefusal: { reason: "text_repeated", matches: 2.5 } }),
+      one({ toolResultFileRefusal: { reason: "text_repeated", matches: "2" } }),
+      one({ toolResultFileRefusal: { reason: "text_repeated", matches: 9007199254740991 } }),
+      one({ toolResultFileRefusal: { reason: "text_repeated", matches: 9007199254740992 } }),
+      one({ toolResultFileRefusal: { reason: "text_repeated" } }),
+      one({ toolResultFileRefusal: { reason: "too_large", bytes: 0 } }),
+      one({ toolResultFileRefusal: { reason: "too_large", bytes: 123456 } }),
+      one({ toolResultFileRefusal: { reason: "too_large", bytes: -1 } }),
+      one({ toolResultFileRefusal: { reason: "too_large", bytes: 1.5 } }),
+      one({ toolResultFileRefusal: { reason: "too_large", bytes: null } }),
+      one({ toolResultFileRefusal: { reason: "file_not_found", suggestion: "a.txt" } }),
+      one({ toolResultFileRefusal: { reason: "folder_not_found" } }),
+      one({ toolResultFileRefusal: { reason: "path_not_found", suggestion: 5 } }),
+      one({ toolResultFileRefusal: { reason: "gone" } }),
+      one({ toolResultFileRefusal: "not_read" }),
+      one({ toolResultFileRefusal: { reason: "not_read" }, toolResultRewritten: 1 }),
+    ]),
+  ],
+  // Numbers as written, past what `JSON.stringify` writes.
+  [
+    "meta_file_refusal_number_spellings",
+    [
+      user("u1", null, "go"),
+      toolUse("u2", "u1"),
+      '{"parentUuid":"u2","isSidechain":false,"uuid":"u3","timestamp":"2026-01-01T00:00:03.000Z","type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u2","content":"no","is_error":true}]},"toolResultFileRefusal":{"reason":"text_repeated","matches":2.0}}',
+      toolUse("u4", "u3"),
+      '{"parentUuid":"u4","isSidechain":false,"uuid":"u5","timestamp":"2026-01-01T00:00:05.000Z","type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u4","content":"no","is_error":true}]},"toolResultFileRefusal":{"reason":"too_large","bytes":1e3},"toolResultParts":[{"kind":"note","length":4.0}]}',
+      toolUse("u6", "u5"),
+      '{"parentUuid":"u6","isSidechain":false,"uuid":"u7","timestamp":"2026-01-01T00:00:07.000Z","type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u6","content":"no","is_error":true}]},"toolResultFileRefusal":{"reason":"too_large","bytes":-0}}',
+      assistant("u8", "u7", "done"),
+    ],
+  ],
+  [
+    "meta_write_kind_input_invalid",
+    denials([
+      one({ toolResultWriteKind: "create" }),
+      one({ toolResultWriteKind: "update" }),
+      one({ toolResultWriteKind: "delete" }),
+      one({ toolResultWriteKind: "create", toolResultRewritten: true }),
+      one({ toolInputInvalid: true }),
+      one({ toolInputInvalid: "true" }),
+      one({ toolInputInvalid: true, toolResultRewritten: true }),
+      two({ toolInputInvalid: true, toolResultWriteKind: "create" }),
+    ]),
+  ],
+  [
+    "meta_for_claude",
+    denials([
+      one({ toolResultForClaude: ["Do this instead."] }),
+      one({ toolResultForClaude: Array.from({ length: 16 }, (_, i) => `line ${i}`) }),
+      one({ toolResultForClaude: Array.from({ length: 17 }, (_, i) => `line ${i}`) }),
+      one({ toolResultForClaude: [] }),
+      one({ toolResultForClaude: ["ok", ""] }),
+      one({ toolResultForClaude: ["ok", 3] }),
+      one({ toolResultForClaude: [LONG] }),
+      one({ toolResultForClaude: [`${LONG}y`] }),
+      one({ toolResultForClaude: [`${"x".repeat(1999)}\u00e9`] }),
+      one({ toolResultForClaude: [`${"x".repeat(1999)}\ud83d\ude00`] }),
+      one({ toolResultForClaude: "Do this." }),
+      one({ toolResultForClaude: ["Do this."], toolResultRewritten: true }),
+    ]),
+  ],
+  [
+    "meta_denial_words",
+    denials([
+      one({ toolRefusal: { lead: "No.", advice: "Ask first.", only_names_call: true } }),
+      one({ toolRefusal: { advice: "Ask first." } }),
+      one({ toolRefusal: { only_names_call: true } }),
+      one({ toolRefusal: { only_names_call: "true", lead: "" } }),
+      one({ toolRefusal: { lead: "", advice: "" } }),
+      one({ toolRefusal: { lead: 1, advice: ["x"] } }),
+      one({ toolRefusal: "No." }),
+      one({ toolRefusal: ["No."] }),
+      one({ toolRefusal: { lead: "No." }, toolResultRewritten: true }),
+    ]),
+  ],
+  [
+    "meta_parts",
+    denials([
+      one({ toolResultParts: [{ kind: "wording", length: 5, extra: 1 }, { kind: "total_files", length: 0 }] }),
+      ...["empty", "question", "answer", "response", "note", "report", "files", "hits", "counts", "past_end", "limit", "total_matches", "other"].map((k) =>
+        one({ toolResultParts: [{ kind: k, length: 1 }] }),
+      ),
+      one({ toolResultParts: [{ kind: "nope", length: 1 }] }),
+      one({ toolResultParts: [{ kind: "note", length: -1 }] }),
+      one({ toolResultParts: [{ kind: "note", length: 1.5 }] }),
+      one({ toolResultParts: [{ kind: "note", length: "1" }] }),
+      one({ toolResultParts: [{ kind: "note" }] }),
+      one({ toolResultParts: [{ kind: "note", length: 1e21 }] }),
+      one({ toolResultParts: [{ kind: "note", length: 1 }, null] }),
+      one({ toolResultParts: [{ kind: "note", length: 1 }, "note"] }),
+      one({ toolResultParts: [] }),
+      one({ toolResultParts: { kind: "note", length: 1 } }),
+      one({ toolResultParts: [{ kind: "note", length: 1 }], remoteSourced: true }),
+      one({ toolResultParts: [{ kind: "note", length: 1 }], remoteSourced: "true" }),
+      one({ toolResultParts: [{ kind: "note", length: 1 }], toolResultRewritten: true }),
+    ]),
+  ],
+  [
+    "meta_rewritten_and_input_changed",
+    denials([
+      one({ toolResultRewritten: true }),
+      one({ toolResultRewritten: "yes" }),
+      one({ toolResultRewritten: 0 }),
+      two({ toolResultRewritten: true }),
+      [(t) => [denial(t), { type: "tool_result", tool_use_id: 5 }, denial(`${t}c`)], { toolResultRewritten: true }],
+      [() => [{ type: "text", text: "no results" }], { toolResultRewritten: true }],
+      one({ executedInput: { sources: ["mod"] } }),
+      one({ executedInput: { sources: ["settings-hook", "permission-answer", "mod"] } }),
+      one({ executedInput: { sources: ["mod", "user"] } }),
+      one({ executedInput: { sources: [] } }),
+      one({ executedInput: { sources: "mod" } }),
+      one({ executedInput: ["mod"] }),
+      one({ executedInput: null }),
+      two({ executedInput: { sources: ["mod"] } }),
+      one({ executedInput: { sources: ["mod"] }, toolResultRewritten: true, toolDenialKind: "cancelled", toolCallEnded: "refused" }),
+    ]),
+  ],
+  [
+    "meta_every_field",
+    denials([
+      one({
+        toolDenialKind: "user-rejected",
+        toolCallEnded: "refused",
+        permissionDecision: hookReject({ hookFraming: { lead: "Hook lead." } }),
+        toolResultRemedy: { kind: "allow_rule", tool: "Edit" },
+        toolResultFileRefusal: { reason: "file_not_found", suggestion: "b.txt" },
+        toolResultWriteKind: "update",
+        toolInputInvalid: true,
+        toolResultForClaude: ["Try b.txt."],
+        toolRefusal: { lead: "No.", only_names_call: true },
+        toolResultParts: [{ kind: "note", length: 3 }],
+        executedInput: { sources: ["permission-answer"] },
+      }),
+    ]),
+  ],
+  [
+    "artifact_link",
+    denials([
+      [(t) => resultWith(t, "Opened https://a.example/x for you"), { teleportedArtifactLink: { url: "https://a.example/x", opened: true } }],
+      [(t) => resultWith(t, "See https://a.example/x"), { teleportedArtifactLink: { url: "https://a.example/x", opened: "yes" } }],
+      [(t) => resultWith(t, "See elsewhere"), { teleportedArtifactLink: { url: "https://a.example/x" } }],
+      [(t) => resultWith(t, "See https://a.example/x"), { teleportedArtifactLink: { url: 5 } }],
+      [(t) => resultWith(t, "anything"), { teleportedArtifactLink: { url: "" } }],
+      [(t) => resultWith(t, [{ type: "text", text: "https://a.example/x" }]), { teleportedArtifactLink: { url: "https://a.example/x" } }],
+      [(t) => resultWith(t, "https://a.example/x"), { teleportedArtifactLink: { url: "https://a.example/x" }, toolResultRewritten: true }],
+      [(t) => [...resultWith(t, "https://a.example/x"), ...resultWith(`${t}b`, "https://a.example/x")], { teleportedArtifactLink: { url: "https://a.example/x" } }],
+      [(t) => resultWith(t, "made https://b.example/y"), { toolResultScreened: false, toolUseResult: { url: "https://b.example/y", opened: true } }],
+      [(t) => resultWith(t, "made https://b.example/y"), { toolResultScreened: true, toolUseResult: { url: "https://b.example/y", created_from_type: true } }],
+      [(t) => resultWith(t, "made https://b.example/y"), { toolResultScreened: true, toolUseResult: { url: "https://b.example/y", updated: false } }],
+      [(t) => resultWith(t, "made https://b.example/y"), { toolResultScreened: true, toolUseResult: { url: "https://b.example/y", updated: true, type: "doc" } }],
+      [(t) => resultWith(t, "made https://b.example/y"), { toolResultScreened: true, toolUseResult: { url: "https://b.example/y", updated: true, type: null } }],
+      [(t) => resultWith(t, "made https://b.example/y"), { toolResultScreened: true, toolUseResult: { url: "https://b.example/y" } }],
+      [(t) => resultWith(t, "made https://b.example/y"), { toolResultScreened: "true", toolUseResult: { url: "https://b.example/y", opened: true }, teleportedArtifactLink: { url: "https://b.example/y" } }],
+      [(t) => resultWith(t, "made https://b.example/y"), { toolResultScreened: true, toolUseResult: "https://b.example/y", teleportedArtifactLink: { url: "https://b.example/y" } }],
+    ]).concat([
+      user("u90", "u34", "https://c.example/z", { teleportedArtifactLink: { url: "https://c.example/z" } }),
+      assistant("u91", "u90", "ok"),
+    ]),
+  ],
+  [
+    "top_level_fields",
+    [
+      user("u1", null, "go", { resultEndsInWaitingNote: true, reportPointer: { path: "/r.md" }, queueTranscriptOnly: true, spokenOnCall: { lineUuids: ["a", "", 3, "b"] } }),
+      assistantWith("u2", "u1", [{ type: "text", text: "plan" }], { namesPlanFile: "in_project" }),
+      assistantWith("u3", "u2", [{ type: "text", text: "plan" }], { namesPlanFile: "in_default_directory", apiErrorParams: { context_full: "fully_compacted" } }),
+      assistantWith("u4", "u3", [{ type: "text", text: "a" }, { type: "text", text: "b" }], { namesPlanFile: "in_project", apiErrorParams: { context_full: "partly" } }),
+      assistantWith("u5", "u4", [{ type: "text", text: "plan" }], { namesPlanFile: "elsewhere", apiErrorParams: "fully_compacted" }),
+      user("u6", "u5", "plan", { namesPlanFile: "in_project", apiErrorParams: { context_full: "fully_compacted" }, resultEndsInWaitingNote: "true", reportPointer: null }),
+      assistantWith("u7", "u6", "a string reply", { namesPlanFile: "in_project", apiErrorParams: [{ context_full: "fully_compacted" }] }),
+      user("u8", "u7", "said", { spokenOnCall: { lineUuids: [] }, queueTranscriptOnly: 1 }),
+      user("u9", "u8", "said", { spokenOnCall: ["a"], isCompletedLocalCommand: true, noCommandRan: true }),
+      user("u10", "u9", "said", { spokenOnCall: { lineUuids: "a" }, noCommandRan: true }),
+      assistantWith("u11", "u10", [{ type: "text", text: "done" }], { apiErrorParams: { context_full: "fully_compacted", extra: 1 } }),
+    ],
+  ],
+  [
+    "origin_task_notification_fields",
+    [
+      user("u1", null, "go"),
+      user("u2", "u1", "note 1", {
+        origin: tn({ subkind: "s", fireReason: null, sentBySession: true, producer: "p", runId: "r1", failure: { message: "m", details: "d" }, taskKind: "mcp-task", mcpTask: { description: "desc", reason: "why" }, turnLimit: { turns: 3, note: "n" }, noReportNote: "nr", extra: 1 }),
+      }),
+      user("u3", "u2", "note 2", { origin: tn({ sentBySession: "true", failure: { message: "m" }, mcpTask: { description: 1, reason: "why" }, turnLimit: { turns: 1.5, note: "n" }, noReportNote: 4 }) }),
+      user("u4", "u3", "note 3", { origin: tn({ failure: { message: "m", details: 2 }, mcpTask: { description: "d", reason: 2 }, turnLimit: { turns: 2, note: 5 } }) }),
+      user("u5", "u4", "note 4", { origin: tn({ failure: "m", mcpTask: "d", turnLimit: { turns: "2", note: "n" } }) }),
+      user("u6", "u5", "note 5", { origin: tn({ mcpTask: ["d"], turnLimit: { note: "n" }, failure: null, mcpTask2: { description: "x" } }) }),
+      user("u7", "u6", "note 6", { origin: tn({ turnLimit: { turns: -4, note: "" }, sentBySession: false }) }),
+      user("u8", "u7", "note 7", { origin: { kind: "human", sentBySession: true, failure: { message: "m", details: "d" } } }),
+      assistant("u9", "u8", "ok"),
+    ],
+  ],
+  [
+    "queued_plugin_and_waiting_note",
+    (() => {
+      // Each queued command is answered, so each is delivered.
+      const attachments = [
+        { prompt: "from a plugin", origin: { kind: "plugin", name: "my-plugin@market" } },
+        { prompt: "as the user", origin: { kind: "plugin", name: "p", asUser: true } },
+        { prompt: "odd name", origin: { kind: "plugin", name: "has space" } },
+        { prompt: "long name", origin: { kind: "plugin", name: "x".repeat(41) } },
+        { prompt: "no name", origin: { kind: "plugin" } },
+        { prompt: [{ type: "text", text: "blocks" }], origin: { kind: "plugin", name: "p" } },
+        { prompt: "asUser string", origin: { kind: "plugin", name: "p", asUser: "true" } },
+        { prompt: "waiting", resultEndsInWaitingNote: true, reportPointer: "r.md" },
+        { prompt: "pointer null", resultEndsInWaitingNote: 1, reportPointer: null },
+        { prompt: "kind not a string", origin: { kind: 5, name: "p" } },
+        { prompt: "40 chars", origin: { kind: "plugin", name: `${"a".repeat(36)}.@:-` } },
+        { prompt: "", origin: { kind: "plugin", name: "p" } },
+        { prompt: "pointer object", reportPointer: { path: "/r.md", line: 2 }, origin: tn({ runId: "r9" }) },
+      ];
+      const out = [user("u1", null, "go"), assistant("u2", "u1", "on it")];
+      let prev = "u2";
+      let k = 3;
+      for (const a of attachments) {
+        const q = `u${k++}`;
+        const r = `u${k++}`;
+        out.push(queued(q, prev, a), assistant(r, q, `answered ${q}`));
+        prev = r;
+      }
+      return out;
+    })(),
+  ],
+  [
+    "quiet_turn_closer",
+    [
+      user("u1", null, "go"),
+      assistantWith("u2", "u1", [{ type: "text", text: "No response requested." }], { closesQuietTurn: true }),
+      user("u3", "u2", "again"),
+      assistantWith("u4", "u3", [{ type: "text", text: "" }], { closesQuietTurn: true }),
+      user("u5", "u4", "again"),
+      assistantWith("u6", "u5", [{ type: "text", text: "No response requested. " }], { closesQuietTurn: true }),
+      user("u7", "u6", "again"),
+      assistantWith("u8", "u7", [{ type: "text", text: "No response requested." }], { closesQuietTurn: "true" }),
+      user("u9", "u8", "again"),
+      assistantWith("u10", "u9", "No response requested.", { closesQuietTurn: true }),
+      user("u11", "u10", "again"),
+      assistantWith("u12", "u11", [{ type: "text", text: "" }, { type: "text", text: "" }], { closesQuietTurn: true }),
+      user("u13", "u12", "again"),
+      assistantWith("u14", "u13", [{ type: "thinking", thinking: "" }], { closesQuietTurn: true }),
+      user("u15", "u14", "again"),
+      assistantWith("u16", "u15", [{ type: "text", text: 0 }], { closesQuietTurn: true }),
+      user("u17", "u16", "again"),
+      user("u18", "u17", [{ type: "text", text: "No response requested." }], { closesQuietTurn: true }),
+      assistantWith("u19", "u18", [{ type: "text", text: "done" }]),
+    ],
+  ],
+  // `MG`: the unsettled auto-mode text is a reply.
+  ["unsettled_auto_mode_is_a_reply", queuedThen(user("u4", "u3", UNSETTLED))],
+  ["unsettled_auto_mode_tool_result_is_a_reply", queuedThen(user("u4", "u3", [{ type: "tool_result", tool_use_id: "toolu_x", content: `${UNSETTLED} More.`, is_error: true }]))],
+];
+
+for (const [name, entries] of CASES_358) {
+  const id = wsid();
   const transcript = `${entries.map((e) => (typeof e === "string" ? e : JSON.stringify({ ...e, sessionId: id }))).join("\n")}\n`;
   writeFileSync(join(projects, `${id}.jsonl`), transcript);
   const results = {};

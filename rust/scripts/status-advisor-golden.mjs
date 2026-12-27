@@ -201,6 +201,8 @@ const RAWS = [
   "sonnet", "SONNET", "claude-sonnet-4-6", "sonnet-5-5", "sonnet.5", "sonnetx", "claude-sonnet",
   "fable", "fable-5-2", "claude-fable-5-2", "fable.5", "fablex",
   "haiku", "claude-haiku-5-5", "mythos", "claude-mythos-5", "my-plugin/advisor", "default",
+  // CC 2.1.354.
+  "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-6[1m]",
 ];
 record("advisorFamily", advisorFamily, one(RAWS));
 record("isCustomAdvisor", isCustomAdvisor, one(RAWS));
@@ -229,6 +231,8 @@ const IDS = [
   "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5", "claude-fable-5", "claude-mythos-5", "claude-fable-5-1",
   "claude-mythos-5-1", "claude-fable-5-2", "claude-mythos-5-2", "claude-sonnet-5-5",
   "claude-opus-4-20250514", "claude-sonnet-5-5[1m]", "us.anthropic.claude-sonnet-5-5-v1:0", "claude-haiku-4", "claude-opus-6",
+  // CC 2.1.354: the 5.6 advisors are listed; a 5.6 executor flags nothing.
+  "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-6[1m]", "claude-opus-4-5-20251101",
 ];
 record(
   "advisorPairingRejected",
@@ -248,11 +252,18 @@ const LISTS = [
   ],
   [m("sonnet", { resolvedModel: "claude-sonnet-5-5" }), m("fable", { resolvedModel: "claude-fable-5-2" })],
   [m("opus[1m]", { resolvedModel: "" })],
+  [
+    m("default", { resolvedModel: "claude-opus-5-6" }),
+    m("opus", { resolvedModel: "claude-opus-5-6" }),
+    m("sonnet", { resolvedModel: "claude-sonnet-5-6" }),
+    m("claude-opus-5-5", { resolvedModel: "claude-opus-5-5" }),
+  ],
 ];
-const CURRENT = [null, "opus", "sonnet", "claude-sonnet-5-5", "claude-opus-4-8", "opus[1m]", "fable"];
+const CURRENT = [null, "opus", "sonnet", "claude-sonnet-5-5", "claude-opus-4-8", "opus[1m]", "fable", "claude-opus-5-5"];
 const ADVISORS = [
   null, "", ADVISOR_ACTIVE_SENTINEL, "claude-opus-5-5", "claude-opus-4-8", "claude-sonnet-5", "claude-fable-5",
   "opus", "sonnet", "claude-opus-4-7", "claude-haiku-5-5", "my-plugin/advisor", "claude-fable-5-2",
+  "claude-opus-5-6", "claude-sonnet-5-6",
 ];
 // The lists themselves once; the sections' cases name them by index.
 record("advisorLists", (i) => LISTS[i], LISTS.map((_, i) => [i]));

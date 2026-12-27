@@ -10,7 +10,7 @@ use claudius_agent::js::trim;
 use claudius_client::shared::{
     ADVISOR_FABLE_VALUE, ADVISOR_OPUS_55_VALUE, ADVISOR_OPUS_VALUE, ADVISOR_SONNET_VALUE,
 };
-use claudius_core::model_id::find_model_entry;
+use claudius_core::model_id::{find_model_entry, is_repick_of_current_model};
 use claudius_theme::prompt::{PromptColor, RESET_WORDS};
 use serde_json::{Value, json};
 
@@ -390,8 +390,17 @@ fn model_options(ctx: &SlashArgContext) -> Vec<SlashArgOption> {
         .filter(|m| !m.value.is_empty())
         .map(|m| {
             let current = active.is_some_and(|a| std::ptr::eq(a, m));
+            // CC 2.1.354: an `opus[1m]` session checks the `opus` row, and
+            // Enter on it re-submits the saved spelling instead of the plain
+            // alias (the ModelPicker's re-pick rule).
+            let value = match ctx.current_model.as_deref() {
+                Some(cur) if current && is_repick_of_current_model(&m.value, Some(cur)) => {
+                    cur.to_owned()
+                }
+                _ => m.value.clone(),
+            };
             SlashArgOption {
-                value: m.value.clone(),
+                value,
                 label: m
                     .display_name
                     .as_deref()

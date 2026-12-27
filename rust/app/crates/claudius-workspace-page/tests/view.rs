@@ -457,6 +457,38 @@ fn browse_picks_the_root() {
     assert!(!ui.read(|v| v.page().show_picker));
 }
 
+/// `cc-parity-2.1.353-notification-previews`: "Show previews in
+/// notifications" is a checkbox, on by default (:38-40), named by its
+/// label's text (:41-43); turning it off enables Save (:46-51) and the save
+/// carries `showPreviews: false` (:59-64). The hydrate is in `rules.rs`.
+#[test]
+fn cc_parity_2_1_353_notification_previews() {
+    probe::enable();
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = demo(app);
+    let node = ui
+        .cx
+        .update(|window, _| probe::find(window, "notify-show-previews"))
+        .expect("the previews toggle is drawn");
+    assert_eq!(node.role(), Some(Role::CheckBox));
+    assert_eq!(node.toggled(), Some(Toggled::True));
+    assert!(node.name().is_some_and(|n| {
+        n.starts_with("Show previews in notifications ")
+            && n.contains("the session name and the start of Claude's reply")
+    }));
+    assert!(ui.drawn("notify-show-previews"));
+    assert!(!ui.read(|v| v.page().dirty()));
+    ui.click("notify-show-previews");
+    assert!(!ui.read(|v| v.page().notify_show_previews));
+    assert!(ui.read(|v| v.page().dirty()));
+    ui.click("workspace-save");
+    assert_eq!(
+        ui.last_patch()["defaults"]["notifications"]["showPreviews"],
+        false
+    );
+}
+
 #[test]
 fn kinds_turned_off_are_marked_read() {
     let mut app = app();

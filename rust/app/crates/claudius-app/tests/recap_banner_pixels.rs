@@ -419,6 +419,7 @@ fn the_goal_row_draws_on_the_header_s_one_panel_struck_through_in_emerald() {
         summary: json!("One panel, one border."),
         set_at: json!(1.0),
         achieved_at: json!(2.0),
+        ended_by: Some(claudius_core::sessions_db::GoalEndedBy::Achieved),
     }));
     s.away();
     let title = s.bounds("recap-banner-button");

@@ -31,6 +31,11 @@ pub struct ToolPermissionContext {
     /// (an action auto mode blocked, offered after the turn ended), else
     /// `None`.
     pub non_blocking: Option<bool>,
+    /// SDK 0.3.358 — `promptQuestion`, `prompt_question` when a string: the
+    /// question the CLI would ask in its own prompt.
+    pub prompt_question: Option<String>,
+    /// SDK 0.3.358 — `promptDetail`, `prompt_detail` when a string.
+    pub prompt_detail: Option<String>,
     /// SDK 0.3.352 — `planFloorAskOnly`, `plan_floor_ask_only` when a
     /// boolean. Cleared when the SDK replays a parked request.
     pub plan_floor_ask_only: Option<bool>,
@@ -133,6 +138,8 @@ impl ToolPermissionContext {
             suppress_always_allow_rule: b("suppress_always_allow_rule"),
             auto_mode_unchecked: only_true("auto_mode_unchecked"),
             non_blocking: only_true("non_blocking"),
+            prompt_question: s("prompt_question"),
+            prompt_detail: s("prompt_detail"),
             plan_floor_ask_only: b("plan_floor_ask_only"),
             checked_call_ask_only: b("checked_call_ask_only"),
             ask_only_false_cause: s("ask_only_false_cause"),

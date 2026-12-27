@@ -38,12 +38,14 @@ use crate::accounts::AccountsStore;
 use crate::claude_config_dir;
 use crate::claudemd;
 use crate::config_file_problems::{
-    ConfigFileWorkspace, config_file_checks, list_config_file_problems,
+    ConfigFileWorkspace, ProblemSet, config_file_checks, list_config_file_problems,
 };
 use crate::doctor_macos::{self, MacosDoctorCheck};
+use crate::doctor_sandbox;
 use crate::engine_env;
 use crate::exec_file::{self, ExecFileOptions};
 use crate::prompt_audit::{self, Report, SourceKind};
+use crate::prompt_caching_env;
 use crate::rules::{self, RuleScope};
 use crate::settings::{self, Scope};
 use crate::telemetry_env;
@@ -66,12 +68,17 @@ pub struct Host {
 }
 
 /// The env vars the report reads.
-pub const ENV_KEYS: [&str; 7] = [
+pub const ENV_KEYS: [&str; 12] = [
     "ANTHROPIC_API_KEY",
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
     "DISABLE_PROMPT_CACHING",
+    "DISABLE_PROMPT_CACHING_OPUS",
+    "DISABLE_PROMPT_CACHING_SONNET",
+    "DISABLE_PROMPT_CACHING_HAIKU",
+    "DISABLE_PROMPT_CACHING_FABLE",
+    "DISABLE_PROMPT_CACHING_MYTHOS",
     "CLAUDE_CONFIG_DIR",
     "SHELL",
 ];
@@ -398,7 +405,8 @@ fn pick_prompt_audit_link(id: &str, r: &Report) -> Option<Value> {
         )
         .collect();
     let has = |k| kinds.contains(&k);
-    if has(SourceKind::ClaudeMd) {
+    // CC 2.1.354 — saved memories live on the same Memory page.
+    if has(SourceKind::ClaudeMd) || has(SourceKind::Memory) {
         Some(link(format!("/{id}/memory"), "Review in Memory"))
     } else if has(SourceKind::Skill) {
         Some(link(format!("/{id}/skills"), "Review in Skills"))
@@ -470,9 +478,27 @@ fn prompt_audit_checks(home: &str) -> Result<Vec<Map<String, Value>>, Thrown> {
                 "contradicting instructions",
             ));
         }
-        if !r.findings.is_empty() {
+        // CC 2.1.354 — writing-style rules aren't "stale" (they hurt any
+        // model), so they're counted under their own name.
+        let writing_style = r
+            .findings
+            .iter()
+            .filter(|f| f.found.pattern == prompt_audit::Pattern::WritingStyle)
+            .count();
+        let stale = r.findings.len() - writing_style;
+        if writing_style > 0 {
+            parts.push(format!(
+                "{writing_style} {}",
+                if writing_style == 1 {
+                    "writing-style rule that makes Claude's writing worse"
+                } else {
+                    "writing-style rules that make Claude's writing worse"
+                }
+            ));
+        }
+        if stale > 0 {
             parts.push(plural(
-                r.findings.len(),
+                stale,
                 "stale prompting pattern",
                 "stale prompting patterns",
             ));
@@ -588,19 +614,28 @@ fn ignored_project_env_checks() -> Result<Vec<Map<String, Value>>, Thrown> {
 fn config_files_checks(home: &str) -> Vec<Map<String, Value>> {
     let ws_list: Vec<ConfigFileWorkspace> = workspaces::list()
         .unwrap_or_default()
-        .into_iter()
-        .map(|ws| ConfigFileWorkspace {
-            id: ws.id,
-            name: ws.name,
-            root_path: ws.root_path,
-        })
+        .iter()
+        .map(ConfigFileWorkspace::of)
         .collect();
     let env = engine_env::engine_env();
-    let problems = list_config_file_problems(home, &ws_list, Some(&env));
+    let problems = list_config_file_problems(home, &ws_list, Some(&env), ProblemSet::All);
     config_file_checks(&problems)
         .into_iter()
         .filter_map(|c| c.to_json().as_object().cloned())
         .collect()
+}
+
+/// `engineEnv()`'s user half: the user settings' `env` when it is an object
+/// (an array spreads its indices), else nothing (a file that doesn't read
+/// or parse, a `null` file, a non-object `env`).
+fn engine_user_env() -> Map<String, Value> {
+    match settings::read_settings_value(Scope::User, "") {
+        Ok(Value::Object(root)) => match root.get("env") {
+            Some(env @ (Value::Object(_) | Value::Array(_))) => settings::spread(env),
+            _ => Map::new(),
+        },
+        _ => Map::new(),
+    }
 }
 
 // ─────────────────────────────── GET ───────────────────────────────
@@ -705,13 +740,25 @@ fn report_with(
         json!(git.unwrap_or_else(|| "git not on PATH — worktrees won't work".into())),
     ));
 
-    if host.env_set("DISABLE_PROMPT_CACHING") {
-        checks.push(check(
+    // Prompt caching disabled. CC 2.1.354 — also the per-model variables
+    // (DISABLE_PROMPT_CACHING_OPUS, …), read from the env the engine sees
+    // (process env + user settings.env, whose values `engineEnv()` passes
+    // on unchecked: a number there throws).
+    let user_env = engine_user_env();
+    if let Some(off) =
+        prompt_caching_env::prompt_caching_off_engine(&host.env, &user_env).map_err(Thrown)?
+    {
+        let mut c = check(
             "prompt-caching".into(),
             "Prompt caching",
             "warn",
-            json!("DISABLE_PROMPT_CACHING is set — caching off increases token cost and latency"),
-        ));
+            json!(prompt_caching_env::prompt_caching_off_detail(&off)),
+        );
+        c.insert(
+            "link".into(),
+            link("/settings".into(), "Open Settings → Environment"),
+        );
+        checks.push(c);
     }
 
     // CC 2.1.352 parity — warn when CLAUDE_CONFIG_DIR starts with ~, unless
@@ -744,6 +791,15 @@ fn report_with(
 
     // CC 2.1.352 parity — fseventsd memory + shell start time (darwin only).
     checks.extend(macos.into_iter().map(|c| c.to_map()));
+
+    // CC 2.1.353 parity — Windows-style sandbox paths in your own settings
+    // and a managed `sandbox.enabled: false` overriding your own `true`
+    // (macOS and Linux).
+    checks.extend(
+        doctor_sandbox::sandbox_doctor_checks(&host.platform)
+            .iter()
+            .map(doctor_sandbox::SandboxDoctorCheck::to_map),
+    );
 
     checks.extend(claude_md_size_checks(&host.home)?);
     checks.extend(prompt_audit_checks(&host.home)?);

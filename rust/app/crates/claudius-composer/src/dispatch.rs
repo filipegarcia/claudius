@@ -9,6 +9,8 @@
 //!   plugin commands; the unknown-command toast), the "Message queued."
 //!   announce and the plain send.
 //! - [`run_native`]: every `case` of `runNative`.
+//! - [`start_goal`]: `startGoal` (CC 2.1.354), `/goal <text>`'s and
+//!   `/goal <text>` sent with images ([`goal_command_with_images`]).
 //! - [`settle`]: what a native command does once its promise settles
 //!   (`/clear`'s new session, `/rename`, `/goal`, `/fork`,
 //!   `/reload-plugins`, `/output-style`, `/add-dir`,
@@ -199,8 +201,9 @@ pub enum Then {
     Renamed,
     /// `/goal clear`'s `clearGoal().then(r => …)`.
     GoalCleared,
-    /// `/goal <text>`'s `setGoal(text).then(r => …)`.
-    GoalSet { text: String },
+    /// `startGoal`'s `await session.setGoal(goalText)` (`/goal <text>`, and
+    /// `/goal <text>` sent with images, CC 2.1.354): then the send.
+    GoalStart(GoalStart),
     /// `/fork`'s POST (`title`: the fork's).
     Forked { title: Option<String> },
     /// `/reload-plugins`' POST.
@@ -217,6 +220,30 @@ pub enum Then {
     Ignore,
 }
 
+/// What `startGoal(goalText, sendText, images, opts)` (ChatSurface.tsx:1705,
+/// CC 2.1.354) does once the goal is set: the send, and its options.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GoalStart {
+    /// `sendText`: what goes to Claude (attachment tokens kept).
+    pub send_text: String,
+    /// The composer's images go with the send.
+    pub images: bool,
+    /// `opts.announce`: the "Goal set \u{2014} starting Claude" toast.
+    pub announce: bool,
+    /// `opts.sendIfGoalFails`: a failed `setGoal` still sends (the goal
+    /// banner's editor, already closed).
+    pub send_if_goal_fails: bool,
+    /// `opts.reportsFailureInline`.
+    pub reports_failure_inline: bool,
+    /// `opts.inlinePastes` (sent only when not empty).
+    pub inline_pastes: Vec<String>,
+    /// `startedOn`: the session `setGoal` posted to. The send is refused
+    /// (`"no session"`) once another session is bound.
+    pub started_on: String,
+    /// `handleSend` returns the outcome (`delivered(startGoal(...))`).
+    pub delivered: bool,
+}
+
 /// What the TS does, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -227,11 +254,20 @@ pub enum Action {
     /// `session.send(text, images, opts)`. `images`: the composer's go
     /// with it (a plain send). `delivered`: `handleSend` returns its
     /// promise, so an undelivered one goes back in the box.
+    /// `expect_session`: `opts.expectSessionId` (CC 2.1.354), delivered
+    /// only while that session is still the bound one, else undelivered
+    /// as `"no session"`.
     Send {
         text: String,
         images: bool,
         opts: Option<SendOpts>,
+        expect_session: Option<String>,
         delivered: bool,
+    },
+    /// The promise `handleSend` returned settles undelivered without a
+    /// send (`startGoal`'s `{ ok: false, error }`, CC 2.1.354).
+    Undelivered {
+        error: &'static str,
     },
     /// `announce(message)`: the polite live region.
     Announce(String),
@@ -314,6 +350,7 @@ fn slash_send(text: &str) -> Action {
             reports_failure_inline: true,
             ..SendOpts::default()
         }),
+        expect_session: None,
         delivered: true,
     }
 }
@@ -346,6 +383,34 @@ pub fn handle_send_with_pastes(
         });
     }
     let trimmed = trim(text);
+    // :2554 (CC 2.1.354), `/goal <objective>` with images attached sets the
+    // goal and starts Claude with them; a user command owning the head
+    // still wins.
+    let goal = goal_command_with_images(trimmed, usize::from(has_images), |head| {
+        user_command_shadows_builtin(head, f.sdk_commands.as_deref())
+            || user_command_owns_alias(head, f.sdk_commands.as_deref())
+    });
+    if let Some(g) = goal {
+        if f.pending {
+            out.push(Action::Announce("Message queued.".into()));
+        }
+        start_goal(
+            &mut out,
+            f,
+            &g.goal_text,
+            GoalStart {
+                send_text: g.send_text,
+                images: true,
+                announce: true,
+                send_if_goal_fails: false,
+                reports_failure_inline: true,
+                inline_pastes,
+                started_on: String::new(),
+                delivered: true,
+            },
+        );
+        return out;
+    }
     // :1971, only a command-shaped head dispatches (CC 2.1.246).
     let slash_head = trimmed.strip_prefix('/').map_or("", first_token);
     if trimmed.starts_with('/') && !has_images && is_slash_command_head(slash_head) {
@@ -435,9 +500,34 @@ pub fn handle_send_with_pastes(
             inline_pastes,
             ..SendOpts::default()
         }),
+        expect_session: None,
         delivered: true,
     });
     out
+}
+
+/// `startGoal(goalText, sendText, images, opts)` (ChatSurface.tsx:1705, CC
+/// 2.1.354): with no session, the toast (and an undelivered outcome);
+/// else `setGoal(goalText)`, the send waiting on it ([`Then::GoalStart`]).
+/// `start.started_on` is filled in from the session.
+pub fn start_goal(out: &mut Vec<Action>, f: &SendFacts, goal_text: &str, mut start: GoalStart) {
+    let Some(sid) = f.session_id.as_deref().filter(|s| !s.is_empty()) else {
+        no_session(out);
+        if start.delivered {
+            out.push(Action::Undelivered {
+                error: "no session",
+            });
+        }
+        return;
+    };
+    start.started_on = sid.to_owned();
+    call(
+        out,
+        SessionCall::SetGoal {
+            text: goal_text.into(),
+        },
+        Some(Then::GoalStart(start)),
+    );
 }
 
 fn no_session(out: &mut Vec<Action>) {
@@ -580,10 +670,22 @@ pub fn run_native(id: &str, args: &str, f: &SendFacts, out: &mut Vec<Action>) ->
                 return true;
             }
             if !targs.is_empty() {
-                call(
+                // :1886, `void startGoal(text, text, undefined, { announce:
+                // true })`.
+                start_goal(
                     out,
-                    SessionCall::SetGoal { text: targs.into() },
-                    Some(Then::GoalSet { text: targs.into() }),
+                    f,
+                    targs,
+                    GoalStart {
+                        send_text: targs.into(),
+                        images: false,
+                        announce: true,
+                        send_if_goal_fails: false,
+                        reports_failure_inline: false,
+                        inline_pastes: Vec::new(),
+                        started_on: String::new(),
+                        delivered: false,
+                    },
                 );
             } else {
                 host(out, Host::EditGoal);
@@ -733,6 +835,7 @@ pub fn run_native(id: &str, args: &str, f: &SendFacts, out: &mut Vec<Action>) ->
                     text: targs.into(),
                     images: false,
                     opts: None,
+                    expect_session: None,
                     delivered: false,
                 });
             }
@@ -1071,22 +1174,38 @@ pub fn settle(then: &Then, settled: Settled<'_>) -> Vec<Action> {
                 );
             }
         }
-        // :1352.
-        (Then::GoalSet { text }, Settled::Call(v)) => {
+        // :1722, `startGoal` once `setGoal` settles. A rejected one throws
+        // out of it: no toast, and the outcome (if any) is undelivered.
+        (Then::GoalStart(g), Settled::Call(v)) => {
+            if v.is_none() {
+                if g.delivered {
+                    out.push(Action::Undelivered { error: "unknown" });
+                }
+                return out;
+            }
             if !result_ok(v) {
                 toast(&mut out, format!("Goal failed: {}", result_error(v)));
-            } else {
-                out.push(Action::Send {
-                    text: text.clone(),
-                    images: false,
-                    opts: Some(SendOpts {
-                        from_goal: true,
-                        ..SendOpts::default()
-                    }),
-                    delivered: false,
-                });
+                if !g.send_if_goal_fails {
+                    if g.delivered {
+                        out.push(Action::Undelivered { error: "unknown" });
+                    }
+                    return out;
+                }
+            } else if g.announce {
                 toast(&mut out, "Goal set \u{2014} starting Claude");
             }
+            out.push(Action::Send {
+                text: g.send_text.clone(),
+                images: g.images,
+                opts: Some(SendOpts {
+                    from_goal: true,
+                    reports_failure_inline: g.reports_failure_inline,
+                    inline_pastes: g.inline_pastes.clone(),
+                    ..SendOpts::default()
+                }),
+                expect_session: Some(g.started_on.clone()),
+                delivered: g.delivered,
+            });
         }
         // :1287, `r.json()` with no `r.ok` check; a throw is "Fork failed".
         (Then::Forked { title }, Settled::Fetch(o)) => {

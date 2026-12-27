@@ -58,6 +58,8 @@ pub mod create_options;
 mod input;
 /// The live-`system/init` hooks behind [`Session::broadcast`] (S28a).
 mod live_init;
+/// The transcript-folder check at session start (CC 2.1.354).
+pub mod transcript_dir;
 
 pub const BUFFER_CAP: usize = 1000;
 /// `recentDenials` keeps the last 20 permission denials (`/permissions` → Recent Denials).
@@ -375,6 +377,9 @@ struct State {
 
     goal: SessionGoal,
     goal_announced: bool,
+    /// `transcriptDirChecked`: [`Session::warn_if_transcript_dir_broken`]
+    /// runs once per Session.
+    transcript_dir_checked: bool,
     /// The session's all-time usage totals (`usageTotals`).
     usage_totals: UsageTotals,
     /// The SDK's cumulative counters as last seen for this CLI process,
@@ -1278,7 +1283,10 @@ impl State {
             "<session-goal>\nThe user has set this goal for the session: {goal}\n\n\
              Work toward it. When you are confident it is fully accomplished, call the \
              mcp__claudius_goal__report_goal_achieved tool with a one-sentence summary. \
-             Do not call it for partial progress.\n</session-goal>\n\n"
+             If the goal sets its own limit (for example \"or stop after 20 turns\") and \
+             only that limit ends it before the objective is met, call the tool with \
+             outcome \"limit_reached\" instead. Otherwise, do not call it for partial progress.\n\
+             </session-goal>\n\n"
         );
         self.goal_announced = true;
         out
@@ -2242,6 +2250,7 @@ impl Session {
                 // head into a CLI that never reads it. (The auto-mode
                 // `supportedModels` check rejects there: nothing to run.)
                 self.start_jsonl_watcher();
+                self.warn_if_transcript_dir_broken();
                 self.flush_queue_if_idle(true);
                 self.spawn_failed(message);
                 return;
@@ -2281,6 +2290,7 @@ impl Session {
         // External writers (`claude --resume <id>` in a terminal) reach every
         // open tab without a manual refresh.
         self.start_jsonl_watcher();
+        self.warn_if_transcript_dir_broken();
         // `drainQueueOnStart` (CC 2.1.316): a head the user stopped behind
         // stays queued, as the replaced Session would have left it.
         self.spawn_drain_queue_on_start();
@@ -2318,6 +2328,48 @@ impl Session {
     /// Best effort, like TS: if the directory doesn't exist yet the session
     /// runs without a watcher (subscribing still resyncs), and a watcher
     /// error stops it.
+    /// `warnIfTranscriptDirBroken` (CC 2.1.354): a broken link or a file
+    /// where this project's transcript folder should be (under
+    /// `~/.claude/projects`) stops every save silently; the SDK only reports
+    /// full-disk failures, at exit, without a path. Checked once per Session,
+    /// off the caller (TS awaits a chain of `lstat`s), with a warning naming
+    /// the entry.
+    fn warn_if_transcript_dir_broken(&self) {
+        if self.with(|st| std::mem::replace(&mut st.transcript_dir_checked, true)) {
+            return;
+        }
+        let project_dir = paths::project_root(&self.cwd)
+            .to_string_lossy()
+            .into_owned();
+        let stop_at = paths::claude_home().to_string_lossy().into_owned();
+        let weak = self.weak.clone();
+        let check = move || {
+            let Some(problem) = transcript_dir::find_transcript_dir_problem(&project_dir, &stop_at)
+            else {
+                return;
+            };
+            let Some(s) = weak.upgrade() else { return };
+            let ev = json!({
+                "type": "sdk",
+                "message": {
+                    "type": "system",
+                    "subtype": "informational",
+                    "level": "warning",
+                    "content": transcript_dir::transcript_dir_problem_notice(&problem),
+                    "uuid": format!("transcript-dir-{}", s.id),
+                    "session_id": s.id,
+                },
+            });
+            s.broadcast(ev);
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(rt) => {
+                rt.spawn_blocking(check);
+            }
+            Err(_) => check(),
+        }
+    }
+
     fn start_jsonl_watcher(&self) {
         {
             let mut slot = self.jsonl_watcher.lock().unwrap();
@@ -2696,28 +2748,38 @@ impl Session {
             "1.0.0",
             vec![ToolDef::new(
                 "report_goal_achieved",
-                "Report that the user's stated session goal has been fully accomplished. Only call this when the goal is genuinely complete — never for partial progress or intermediate steps. Calling it marks the goal as done in the UI.",
-                // Exactly what zod emits for `{summary: z.string().describe(…)}`
-                // (key order included): it goes out byte-for-byte in the
-                // initialize manifest.
+                GOAL_TOOL_DESCRIPTION,
+                // Exactly what zod emits for `{summary: z.string().describe(…),
+                // outcome: z.enum([…]).optional().describe(…)}` (key order
+                // included): it goes out byte-for-byte in the initialize
+                // manifest.
                 json!({
                     "$schema": "http://json-schema.org/draft-07/schema#",
                     "type": "object",
-                    "properties": {"summary": {"type": "string", "description": "One sentence summarizing what was accomplished."}},
+                    "properties": {
+                        "summary": {"type": "string", "description": GOAL_TOOL_SUMMARY_DESCRIPTION},
+                        "outcome": {
+                            "description": GOAL_TOOL_OUTCOME_DESCRIPTION,
+                            "type": "string",
+                            "enum": ["achieved", "limit_reached"]
+                        }
+                    },
                     "required": ["summary"]
                 }),
                 move |args: Value| {
                     let weak = weak.clone();
                     async move {
-                        if let Some(s) = weak.upgrade() {
-                            let summary = args
-                                .get("summary")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_owned();
-                            s.mark_goal_achieved(&summary);
-                        }
-                        ToolOutput::text("Recorded: the session goal is marked achieved.")
+                        // The McpServer checks the arguments against the zod
+                        // shape before the handler runs.
+                        let (summary, ended_by) = match goal_tool_args(&args) {
+                            Ok(parsed) => parsed,
+                            Err(message) => return ToolOutput::error(message),
+                        };
+                        let changed = match weak.upgrade() {
+                            Some(s) => s.mark_goal_achieved(&summary, ended_by),
+                            None => false,
+                        };
+                        ToolOutput::text(goal_tool_reply(changed, ended_by))
                     }
                 },
             )],
@@ -5157,17 +5219,35 @@ impl Session {
         Ok(g)
     }
 
-    pub fn mark_goal_achieved(&self, summary: &str) {
-        if self.with(|st| st.goal.goal.is_none() || st.goal.achieved) {
-            return;
+    /// `markGoalAchieved(summary, endedBy)`: end the current goal, invoked by
+    /// the in-process `report_goal_achieved` tool. `Limit` (CC 2.1.354) when
+    /// only the user-written limit in the goal ended it, so the banner
+    /// doesn't celebrate. A goal that ended at its limit can still be
+    /// upgraded to achieved; otherwise a no-op when there's no goal or it
+    /// already ended (the model occasionally double-calls). Returns whether
+    /// the goal changed, so the tool's reply to the model is truthful.
+    pub fn mark_goal_achieved(&self, summary: &str, ended_by: sessions_db::GoalEndedBy) -> bool {
+        let (has_goal, achieved, prev) =
+            self.with(|st| (st.goal.goal.is_some(), st.goal.achieved, st.goal.ended_by));
+        if !has_goal {
+            return false;
         }
-        if let Ok(g) = sessions_db::set_goal_achieved(&self.cwd, &self.id, summary) {
-            self.with(|st| {
-                st.goal = g;
-                let ev = sessions_db::goal_event(&st.goal);
-                st.broadcast(ev);
-            });
+        let upgrade = prev == Some(sessions_db::GoalEndedBy::Limit)
+            && ended_by == sessions_db::GoalEndedBy::Achieved;
+        if achieved && !upgrade {
+            return false;
         }
+        // TS awaits the write uncaught: a throw rejects the tool call, which
+        // the McpServer turns into an error result. The goal stays as it was.
+        let Ok(g) = sessions_db::set_goal_achieved(&self.cwd, &self.id, summary, ended_by) else {
+            return false;
+        };
+        self.with(|st| {
+            st.goal = g;
+            let ev = sessions_db::goal_event(&st.goal);
+            st.broadcast(ev);
+            st.goal.achieved
+        })
     }
 
     pub fn clear_goal(&self) -> anyhow::Result<SessionGoal> {
@@ -5684,11 +5764,12 @@ impl Session {
                 "uuid": uuid,
             }}));
         });
-        // CC 2.1.337 — strip ANSI from the returned stdout/stderr so inline
-        // Run-button output matches the chat echo and the model's copy.
+        // CC 2.1.337 / 2.1.354 — the returned stdout/stderr are the chat
+        // echo's and the model's text (ANSI stripped, NULs as newlines), so
+        // inline Run-button output matches them.
         let result = crate::bash_mode::BashExecResult {
-            stdout: crate::hook_ask::strip_ansi(&result.stdout),
-            stderr: crate::hook_ask::strip_ansi(&result.stderr),
+            stdout: crate::bash_mode::clean_bash_output(&result.stdout),
+            stderr: crate::bash_mode::clean_bash_output(&result.stderr),
             ..result
         };
         Ok(BashRun { uuid, result })
@@ -5802,8 +5883,11 @@ fn errno_name(code: i32) -> &'static str {
     }
 }
 
+/// `goalSystemPromptAppend`: the system-prompt section for the goal that
+/// exists at session start. An ended goal (achieved, or stopped by its own
+/// limit) isn't put back in front of the model on restart / resume.
 fn goal_system_prompt_append(goal: &SessionGoal) -> String {
-    let Some(g) = &goal.goal else {
+    let Some(g) = goal.goal.as_ref().filter(|_| !goal.achieved) else {
         return String::new();
     };
     [
@@ -5813,9 +5897,94 @@ fn goal_system_prompt_append(goal: &SessionGoal) -> String {
         "",
         &format!("> {g}"),
         "",
-        "Keep this objective in mind across turns. When — and only when — you are confident it has been fully accomplished, call the `mcp__claudius_goal__report_goal_achieved` tool with a one-sentence summary. Do not call it for partial progress, and don't bring the goal up unprompted.",
+        "Keep this objective in mind across turns. When you are confident it has been fully accomplished, call the `mcp__claudius_goal__report_goal_achieved` tool with a one-sentence summary. If the goal itself sets a limit (for example \"or stop after 20 turns\") and only that limit ends it before the objective is met, call the tool with `outcome: \"limit_reached\"` instead. Otherwise, do not call it for partial progress, and don't bring the goal up unprompted.",
     ]
     .join("\n")
+}
+
+/// The goal tool's description (CC 2.1.354: it also closes a goal that only
+/// its user-written limit ended).
+const GOAL_TOOL_DESCRIPTION: &str = "Report that the user's stated session goal has ended. Call it with outcome \"achieved\" when the goal is genuinely complete — never for partial progress or intermediate steps. If the user wrote a limit into the goal itself (e.g. \"… or stop after 20 turns\") and only that limit ended it without the objective being met — and you can tell from the conversation that it has passed — call it with outcome \"limit_reached\" instead. Don't use limit_reached for being blocked or giving up — only for a limit the user wrote. Calling it closes the goal in the UI.";
+const GOAL_TOOL_SUMMARY_DESCRIPTION: &str = "One sentence: what was accomplished, or (limit_reached) where things stand when the limit hit.";
+const GOAL_TOOL_OUTCOME_DESCRIPTION: &str = "How the goal ended. \"achieved\" (default): the objective was met. \"limit_reached\": only a limit the user wrote into the goal ended it.";
+const GOAL_OUTCOMES: [&str; 2] = ["achieved", "limit_reached"];
+
+/// zod's name for a value's type in an `invalid_type` issue.
+fn zod_received(v: Option<&Value>) -> &'static str {
+    match v {
+        None => "undefined",
+        Some(Value::Null) => "null",
+        Some(Value::Bool(_)) => "boolean",
+        Some(Value::Number(_)) => "number",
+        Some(Value::String(_)) => "string",
+        Some(Value::Array(_)) => "array",
+        Some(Value::Object(_)) => "object",
+    }
+}
+
+/// The goal tool's arguments as the McpServer's zod check reads them: the
+/// summary and how the goal ended (`outcome: "limit_reached"` is `Limit`,
+/// absent or `"achieved"` is `Achieved`), or the error result's text for
+/// arguments that don't fit the shape (`JSON.stringify(issues, null, 2)`,
+/// issues in shape order).
+fn goal_tool_args(args: &Value) -> Result<(String, sessions_db::GoalEndedBy), String> {
+    let invalid = |issues: Vec<Value>| {
+        format!(
+            "MCP error -32602: Input validation error: Invalid arguments for tool report_goal_achieved: {}",
+            claudius_agent::js::stringify_pretty(&Value::Array(issues))
+        )
+    };
+    let Some(obj) = args.as_object() else {
+        let received = zod_received(Some(args));
+        return Err(invalid(vec![json!({
+            "expected": "object",
+            "code": "invalid_type",
+            "path": [],
+            "message": format!("Invalid input: expected object, received {received}"),
+        })]));
+    };
+    let mut issues = Vec::new();
+    let summary = obj.get("summary");
+    if !summary.is_some_and(Value::is_string) {
+        issues.push(json!({
+            "expected": "string",
+            "code": "invalid_type",
+            "path": ["summary"],
+            "message": format!("Invalid input: expected string, received {}", zod_received(summary)),
+        }));
+    }
+    let outcome = obj.get("outcome");
+    if outcome.is_some_and(|o| !o.as_str().is_some_and(|o| GOAL_OUTCOMES.contains(&o))) {
+        issues.push(json!({
+            "code": "invalid_value",
+            "values": GOAL_OUTCOMES,
+            "path": ["outcome"],
+            "message": "Invalid option: expected one of \"achieved\"|\"limit_reached\"",
+        }));
+    }
+    if !issues.is_empty() {
+        return Err(invalid(issues));
+    }
+    let ended_by = if outcome.and_then(Value::as_str) == Some("limit_reached") {
+        sessions_db::GoalEndedBy::Limit
+    } else {
+        sessions_db::GoalEndedBy::Achieved
+    };
+    Ok((
+        summary.and_then(Value::as_str).unwrap_or("").to_owned(),
+        ended_by,
+    ))
+}
+
+/// The goal tool's reply to the model: what changed, truthfully.
+fn goal_tool_reply(changed: bool, ended_by: sessions_db::GoalEndedBy) -> &'static str {
+    if !changed {
+        "Nothing changed: there is no active session goal, or it has already ended."
+    } else if ended_by == sessions_db::GoalEndedBy::Limit {
+        "Recorded: the session goal ended because its limit was reached."
+    } else {
+        "Recorded: the session goal is marked achieved."
+    }
 }
 
 /// `joinSystemPromptAppends` — trimmed, non-empty parts joined by a blank line.
@@ -5898,6 +6067,97 @@ mod tests {
             json!({"type": "user", "message": {"role": "user", "content": blocks}}),
             at,
         )
+    }
+
+    /// CC 2.1.354 goal limit: the tool's `outcome`, checked as the
+    /// McpServer's zod schema checks it (text recorded from the real SDK),
+    /// and its reply saying truthfully what changed.
+    #[test]
+    fn goal_tool_reads_its_outcome_and_replies_truthfully() {
+        use sessions_db::GoalEndedBy::{Achieved, Limit};
+        let ok = |v: Value| goal_tool_args(&v).unwrap();
+        assert_eq!(ok(json!({"summary": "s"})), ("s".to_owned(), Achieved));
+        assert_eq!(
+            ok(json!({"summary": "s", "outcome": "achieved"})),
+            ("s".to_owned(), Achieved)
+        );
+        assert_eq!(
+            ok(json!({"summary": "s", "outcome": "limit_reached"})),
+            ("s".to_owned(), Limit)
+        );
+        // Unknown keys pass, as zod's default object does.
+        assert_eq!(
+            ok(json!({"summary": "s", "extra": 1})),
+            ("s".to_owned(), Achieved)
+        );
+        assert_eq!(
+            goal_tool_args(&json!({"outcome": "gave_up"})).unwrap_err(),
+            "MCP error -32602: Input validation error: Invalid arguments for tool report_goal_achieved: [\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"summary\"\n    ],\n    \"message\": \"Invalid input: expected string, received undefined\"\n  },\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      \"achieved\",\n      \"limit_reached\"\n    ],\n    \"path\": [\n      \"outcome\"\n    ],\n    \"message\": \"Invalid option: expected one of \\\"achieved\\\"|\\\"limit_reached\\\"\"\n  }\n]"
+        );
+        assert!(goal_tool_args(&json!({"summary": "s", "outcome": null})).is_err());
+        assert_eq!(
+            goal_tool_reply(false, Limit),
+            "Nothing changed: there is no active session goal, or it has already ended."
+        );
+        assert_eq!(
+            goal_tool_reply(true, Limit),
+            "Recorded: the session goal ended because its limit was reached."
+        );
+        assert_eq!(
+            goal_tool_reply(true, Achieved),
+            "Recorded: the session goal is marked achieved."
+        );
+    }
+
+    /// CC 2.1.354: an ended goal leaves the system prompt; an active one
+    /// tells the model about `outcome: "limit_reached"`.
+    #[test]
+    fn goal_prompt_names_the_limit_outcome_and_drops_an_ended_goal() {
+        let mut g = SessionGoal {
+            goal: Some("Fix it or stop after 20 turns".into()),
+            ..Default::default()
+        };
+        let text = goal_system_prompt_append(&g);
+        assert!(text.contains("> Fix it or stop after 20 turns"));
+        assert!(text.contains("call the tool with `outcome: \"limit_reached\"` instead."));
+        g.achieved = true;
+        g.ended_by = Some(sessions_db::GoalEndedBy::Limit);
+        assert_eq!(goal_system_prompt_append(&g), "");
+    }
+
+    /// CC 2.1.354: a goal ended by its limit can still be upgraded to
+    /// achieved; any other second call changes nothing.
+    #[test]
+    fn a_limit_ended_goal_upgrades_to_achieved_once() {
+        use sessions_db::GoalEndedBy::{Achieved, Limit};
+        test_home();
+        test_config_dir();
+        let cwd = tempfile::tempdir().unwrap();
+        let s = Session::new(SessionOptions {
+            cwd: Some(cwd.path().display().to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(!s.mark_goal_achieved("no goal yet", Achieved));
+        let g =
+            sessions_db::set_session_goal(&s.cwd, &s.id, "Fix it or stop after 20 turns").unwrap();
+        s.with(|st| st.goal = g);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        s.with(|st| st.subs.push(Sub { id: 1, tx }));
+
+        assert!(s.mark_goal_achieved("Stopped at 20 turns.", Limit));
+        let ev = rx.try_recv().unwrap();
+        assert_eq!(ev["type"], "goal_changed");
+        assert_eq!(ev["endedBy"], "limit");
+        assert!(!s.mark_goal_achieved("Stopped again.", Limit));
+        assert!(s.mark_goal_achieved("Fixed the retry path.", Achieved));
+        assert_eq!(rx.try_recv().unwrap()["endedBy"], "achieved");
+        assert!(!s.mark_goal_achieved("Twice.", Achieved));
+        assert!(!s.mark_goal_achieved("Back to limit?", Limit));
+        assert!(rx.try_recv().is_err());
+        let read = sessions_db::get_session_goal(&s.cwd, &s.id);
+        assert_eq!(read.ended_by, Some(Achieved));
+        assert_eq!(read.summary.as_deref(), Some("Fixed the retry path."));
     }
 
     /// The token-expiry check rides the first live init, from inside its

@@ -27,19 +27,23 @@ use crate::transcript::{Obj, resolve_chain};
 /// Entry types kept as transcript messages (`eTe`).
 const TRANSCRIPT_TYPES: [&str; 5] = ["user", "assistant", "attachment", "system", "progress"];
 
-/// `Hj`, minus `isSidechain: false`: keys a fork sets to `undefined`, which
-/// `JSON.stringify` drops. `turnAttributionKey` joined them in SDK 0.3.312,
-/// `sentAsUuid` in 0.3.327.
-const RESET_KEYS: [&str; 9] = [
+/// `nP` (with `U4`), minus `isSidechain: false`: keys a fork sets to
+/// `undefined`, which `JSON.stringify` drops. `turnAttributionKey` joined
+/// them in SDK 0.3.312, `sentAsUuid` in 0.3.327; `entrypointInherited`,
+/// `nestedSession` and `askedToGoOn` are in 0.3.352's and 0.3.358's.
+const RESET_KEYS: [&str; 12] = [
+    "sessionKind",
+    "entrypointInherited",
+    "nestedSession",
     "teamName",
     "agentName",
-    "sessionKind",
     "slug",
     "sourceToolAssistantUUID",
     "summarizedTurnPromptUuids",
     "droppedPromptUuids",
     "sentAsUuid",
     "turnAttributionKey",
+    "askedToGoOn",
 ];
 
 /// `wc` (0.3.352) — known `api-request-route` providers.
@@ -224,10 +228,18 @@ fn source_uuid(e: &Obj) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-/// `Ij(e)`: an assistant entry's request session, the first string of its
+/// `L4(e)`: an assistant entry's request session, the first string of its
 /// own `requestSessionId`, its `forkedFrom.sessionId` and its `sessionId`.
+/// SDK 0.3.358: a `session_cron_carry` attachment `forCalls` has one too.
 fn request_session_id(e: &Obj) -> Option<&str> {
-    if ty(e) != Some("assistant") {
+    let cron_carry = e
+        .get("attachment")
+        .and_then(Value::as_object)
+        .is_some_and(|a| {
+            a.get("type").and_then(Value::as_str) == Some("session_cron_carry")
+                && a.get("forCalls") == Some(&Value::Bool(true))
+        });
+    if ty(e) != Some("assistant") && !cron_carry {
         return None;
     }
     let forked = e
@@ -701,9 +713,31 @@ pub fn build(
             ),
         };
 
+        // SDK 0.3.358 `qJe` then `F4`'s spread: `{...S, ...U4, sessionId,
+        // requestSessionId, forkedFrom, ...nP, remaps…, uuid, parentUuid,
+        // logicalParentUuid, timestamp}`. A key the entry lacks lands where
+        // its spread first writes it: an undated last entry's `timestamp`
+        // comes last (it came before `isSidechain` up to 0.3.352).
         let mut de = (*e).clone();
         if is_system(e, "model_refusal_fallback") {
             de.insert("neutralizedByFork".into(), Value::Bool(true));
+        }
+        de.insert("isSidechain".into(), Value::Bool(false));
+        de.insert("sessionId".into(), json!(fork_id));
+        match request_session_id(e) {
+            Some(s) => {
+                de.insert("requestSessionId".into(), json!(s));
+            }
+            None => {
+                de.shift_remove("requestSessionId");
+            }
+        }
+        de.insert(
+            "forkedFrom".into(),
+            json!({"sessionId": sid, "messageUuid": uuid(e)}),
+        );
+        for k in RESET_KEYS {
+            de.shift_remove(k);
         }
         if let Some(att) = remap_deferred_tools(e, &ids) {
             de.insert("attachment".into(), att);
@@ -743,26 +777,9 @@ pub fn build(
                 de.shift_remove("logicalParentUuid");
             }
         }
-        de.insert("sessionId".into(), json!(fork_id));
         if n == kept.len() - 1 {
             de.insert("timestamp".into(), json!(now));
         }
-        de.insert("isSidechain".into(), Value::Bool(false));
-        for k in RESET_KEYS {
-            de.shift_remove(k);
-        }
-        match request_session_id(e) {
-            Some(s) => {
-                de.insert("requestSessionId".into(), json!(s));
-            }
-            None => {
-                de.shift_remove("requestSessionId");
-            }
-        }
-        de.insert(
-            "forkedFrom".into(),
-            json!({"sessionId": sid, "messageUuid": uuid(e)}),
-        );
         out.push(Value::Object(de));
     }
     if !loaded.content_replacements.is_empty() {

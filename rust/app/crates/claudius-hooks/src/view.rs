@@ -8,7 +8,7 @@
 //! [`HooksPage`]'s, and this carries out its [`Out`]s and draws its state.
 //!
 //! Where GPUI draws differently from the browser:
-//! - the form's three `<select>`s are `claudius-select`'s drop-down (U37:
+//! - the form's four `<select>`s are `claudius-select`'s drop-down (U37:
 //!   Chromium's macOS keys; the list opens under the trigger, not over it as
 //!   macOS's native menu does); the model's `open_select` says which list
 //!   is open;
@@ -125,11 +125,13 @@ struct FormInputs {
     /// ([`area_kind`]): a handler type that draws another one mounts a new
     /// `<textarea>`, which starts over.
     area: (Option<HandlerType>, Heights),
-    /// The Event, Handler type and Method selects (the Method one only
-    /// while the handler is `http`).
+    /// The Event, Handler type, Method and On failure selects (the Method
+    /// one only while the handler is `http`, On failure only for
+    /// `mcp_tool`).
     event: Option<PageSelect>,
     handler: Option<PageSelect>,
     method: Option<PageSelect>,
+    mcp_on_failure: Option<PageSelect>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -139,6 +141,7 @@ impl FormInputs {
             Select::Event => self.event.as_ref(),
             Select::Type => self.handler.as_ref(),
             Select::Method => self.method.as_ref(),
+            Select::McpOnFailure => self.mcp_on_failure.as_ref(),
         }
     }
 }
@@ -514,6 +517,11 @@ impl HooksScreen {
                             f.set_method(*m);
                         }
                     }
+                    Select::McpOnFailure => {
+                        if let Some((_, v, _)) = form::MCP_ON_FAILURE_OPTIONS.get(i) {
+                            f.set_mcp_on_failure(*v);
+                        }
+                    }
                 },
                 cx,
             ),
@@ -623,16 +631,18 @@ impl HooksScreen {
                 event: None,
                 handler: None,
                 method: None,
+                mcp_on_failure: None,
                 _subscriptions: subscriptions,
             });
         }
         let Some(f) = inputs.form.as_mut() else {
             return;
         };
-        let [event, handler, method] = select_specs(&form);
+        let [event, handler, method, mcp_on_failure] = select_specs(&form);
         select::sync(&mut f.event, event, cx);
         select::sync(&mut f.handler, handler, cx);
         select::sync(&mut f.method, method, cx);
+        select::sync(&mut f.mcp_on_failure, mcp_on_failure, cx);
         if f.placeholders != placeholders {
             let (m, p, md, t) = placeholders;
             f.matcher
@@ -649,34 +659,31 @@ impl HooksScreen {
 }
 
 /// The form's selects' classes: `px-2 py-1.5 text-xs` (page.tsx:598,
-/// :619, :673), as the fields beside them.
+/// :619, :673, :862), as the fields beside them.
 const SELECT_BOX: TextBox = TextBox::XS.pad(8., 6.);
 
-/// The form's three selects as the model has them: the Event select
+/// The form's four selects as the model has them: the Event select
 /// (page.tsx:542, every `HOOK_EVENTS` name), the Handler type (page.tsx:569,
-/// `agent` only where it can run) and, for an `http` handler, the Method
-/// (page.tsx:615); each open when `open_select` says so.
-fn select_specs(f: &AddForm) -> [Option<select::Spec>; 3] {
+/// `agent` only where it can run), for an `http` handler the Method
+/// (page.tsx:615) and for an `mcp_tool` one "On failure" (page.tsx:857, CC
+/// 2.1.353); each open when `open_select` says so.
+fn select_specs(f: &AddForm) -> [Option<select::Spec>; 4] {
     let spec = |s: Select, options: Vec<&'static str>, at: Option<usize>| {
-        select::Spec::new(
-            select::Ids::new(format!("hook-form-{}", s.id())),
-            options,
-            at,
-        )
-        .open(f.open_select == Some(s))
-        // The `Field`'s `<label>` (page.tsx:797-803) names its select.
-        .label(select_label(f, s))
-        // Chromium draws them 32 px tall beside the 30 px Matcher and URL,
-        // their 16 px line centred, their text 13 px in against the
-        // fields' 9 (U21p13n1). The Method has no `w-full`: its `auto`
-        // column (`sm:grid-cols-[1fr_auto]`) is as wide as its options.
-        .look(select::Look {
-            height: Some(SELECT_BOX.select_height()),
-            fit: s == Select::Method,
-            ..select::Look::default()
-        })
-        .line_height(SELECT_BOX.select_line())
-        .text_inset(text_box::SELECT_INNER_X)
+        select::Spec::new(select::Ids::new(s.trigger()), options, at)
+            .open(f.open_select == Some(s))
+            // The `Field`'s `<label>` (page.tsx:797-803) names its select.
+            .label(select_label(f, s))
+            // Chromium draws them 32 px tall beside the 30 px Matcher and URL,
+            // their 16 px line centred, their text 13 px in against the
+            // fields' 9 (U21p13n1). The Method has no `w-full`: its `auto`
+            // column (`sm:grid-cols-[1fr_auto]`) is as wide as its options.
+            .look(select::Look {
+                height: Some(SELECT_BOX.select_height()),
+                fit: s == Select::Method,
+                ..select::Look::default()
+            })
+            .line_height(SELECT_BOX.select_line())
+            .text_inset(text_box::SELECT_INNER_X)
     };
     let events: Vec<&'static str> = HOOK_EVENTS.iter().map(|e| e.name).collect();
     let at = events.iter().position(|e| *e == f.event);
@@ -696,7 +703,23 @@ fn select_specs(f: &AddForm) -> [Option<select::Spec>; 3] {
             at,
         )
     });
-    [Some(event), Some(handler), method]
+    // Its options are named by their `value` (`default` for the empty one):
+    // `hook-mcp-onfailure-select-option-block`.
+    let mcp_on_failure = (f.handler == HandlerType::McpTool).then(|| {
+        let at = form::MCP_ON_FAILURE_OPTIONS
+            .iter()
+            .position(|(_, v, _)| *v == f.mcp_on_failure);
+        spec(
+            Select::McpOnFailure,
+            form::MCP_ON_FAILURE_OPTIONS
+                .iter()
+                .map(|(_, _, text)| *text)
+                .collect(),
+            at,
+        )
+        .keys(form::MCP_ON_FAILURE_OPTIONS.iter().map(|(key, _, _)| *key))
+    });
+    [Some(event), Some(handler), method, mcp_on_failure]
 }
 
 /// A select's accessible name: its `Field` label's whole text
@@ -719,6 +742,7 @@ fn select_label(f: &AddForm, s: Select) -> String {
             f.event
         ),
         Select::Method => "Method".into(),
+        Select::McpOnFailure => "On failure".into(),
     }
 }
 
@@ -1659,12 +1683,7 @@ impl HooksScreen {
             .child(checkbox(on, c))
             .child(div().min_w_0().truncate().child(t.label()))
             .when(t == Toggle::BlockOnFailure, |d| {
-                let title = if f.handler == HandlerType::McpTool {
-                    form::BLOCK_ON_FAILURE_MCP_TOOL_TITLE
-                } else {
-                    form::BLOCK_ON_FAILURE_TITLE
-                };
-                d.tooltip(tooltip(title.into()))
+                d.tooltip(tooltip(form::BLOCK_ON_FAILURE_TITLE.into()))
             })
             // page.tsx:819-832: a checkbox in a `<label>`, named by the
             // label's text; the label is the click target here. (The
@@ -1945,14 +1964,51 @@ impl HooksScreen {
                 HandlerType::Prompt => {
                     row.child(self.toggle_field(f, Toggle::ContinueOnBlock, c, cx))
                 }
-                HandlerType::McpTool => {
-                    row.child(self.toggle_field(f, Toggle::BlockOnFailure, c, cx))
-                }
+                // CC 2.1.353: "On failure" (unset / continue / block) in
+                // place of the `onFailure: block` toggle (page.tsx:856-867).
+                // Its `title` is the select's: the tooltip is over the
+                // select, not its label.
+                HandlerType::McpTool => row.child(field(
+                    "On failure",
+                    hit("hook-mcp-onfailure-select-title")
+                        .tooltip(tooltip(form::MCP_ON_FAILURE_TITLE.into()))
+                        .child(self.select(Select::McpOnFailure, cx)),
+                    c,
+                )),
                 // The grid's empty third column (agent).
                 _ => row.child(div().flex_1()),
             };
             let mut d = div().mt(px(12.)).flex().flex_col().gap(px(8.)).child(row);
-            if f.handler == HandlerType::McpTool && f.block_on_failure {
+            // CC 2.1.354: what unset does (page.tsx:870-878).
+            if f.shows_mcp_default_note() {
+                // A piece's edge spaces are no-break ones: a flex item drops
+                // its edge whitespace, the browser's inline flow keeps it.
+                let edge = |t: &str| {
+                    let nb = |on: bool| if on { "\u{a0}" } else { "" };
+                    format!(
+                        "{}{}{}",
+                        nb(t.starts_with(' ')),
+                        t.trim(),
+                        nb(t.ends_with(' '))
+                    )
+                };
+                let mut note = div()
+                    .debug_selector(|| "hook-mcp-onfailure-default-note".into())
+                    .flex()
+                    .flex_wrap()
+                    .text_size(px(11.))
+                    .text_color(muted);
+                for (text, is_code) in form::MCP_DEFAULT_NOTE {
+                    note = note.child(if is_code {
+                        code(text)
+                    } else {
+                        div().child(edge(text))
+                    });
+                }
+                let text: String = form::MCP_DEFAULT_NOTE.iter().map(|p| p.0).collect();
+                d = d.child(note.test_text(text));
+            }
+            if f.shows_mcp_block_note() {
                 if f.on_failure_ignored() == Some(OnFailureIgnored::Event) {
                     d = d.child(
                         div()

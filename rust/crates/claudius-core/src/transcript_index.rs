@@ -202,6 +202,8 @@ enum LocalKind {
 struct TextInfo {
     local: Option<LocalKind>,
     interrupt: bool,
+    /// Empty, or `DB` (`vY`'s quiet-turn closing texts).
+    quiet: bool,
 }
 
 fn text_info(text: &str) -> TextInfo {
@@ -216,6 +218,7 @@ fn text_info(text: &str) -> TextInfo {
     TextInfo {
         local,
         interrupt: tr::INTERRUPT_PREFIXES.iter().any(|p| text.starts_with(p)),
+        quiet: text.is_empty() || text == tr::NO_RESPONSE_REQUESTED,
     }
 }
 
@@ -341,6 +344,8 @@ struct ContentInfo {
     local: Option<LocalKind>,
     /// `vD`'s test on the content.
     interrupt: bool,
+    /// `oqe` is a quiet-turn closing text: one `text` block, empty or `DB`.
+    quiet: bool,
 }
 
 struct ContentV;
@@ -376,6 +381,7 @@ impl<'de> Visitor<'de> for ContentV {
                     BlockType::ToolResult if b.is_error => b.content.is_some_and(|t| t.interrupt),
                     _ => false,
                 }),
+            quiet: matches!(blocks.as_slice(), [b] if b.ty == BlockType::Text && b.text.is_some_and(|t| t.quiet)),
             ..ContentInfo::default()
         };
         for b in blocks {
@@ -492,6 +498,8 @@ struct LineInfo {
     timestamp: Option<Box<str>>,
     prompt_source: bool,
     origin_keeps_meta: bool,
+    /// `closesQuietTurn === true` (`vY`).
+    closes_quiet_turn: bool,
 }
 
 /// A line: an object's fields, or `None` for any other JSON value.
@@ -520,6 +528,7 @@ impl<'de> Visitor<'de> for LineV {
             Timestamp,
             PromptSource,
             Origin,
+            ClosesQuietTurn,
             Other,
         }
         let mut l = LineInfo::default();
@@ -540,6 +549,7 @@ impl<'de> Visitor<'de> for LineV {
             "timestamp" => K::Timestamp,
             "promptSource" => K::PromptSource,
             "origin" => K::Origin,
+            "closesQuietTurn" => K::ClosesQuietTurn,
             _ => K::Other,
         }))? {
             match k {
@@ -578,6 +588,7 @@ impl<'de> Visitor<'de> for LineV {
                         .as_deref()
                         .is_some_and(|k| tr::META_ORIGIN_KINDS.contains(&k))
                 }
+                K::ClosesQuietTurn => l.closes_quiet_turn = a.next_value::<IsTrue>()?.0,
                 K::Other => {
                     a.next_value::<Skip>()?;
                 }
@@ -626,6 +637,9 @@ struct Rec {
     timestamp: Option<Box<str>>,
     prompt_source: bool,
     origin_keeps_meta: bool,
+    /// `vY` (0.3.352): an assistant entry that only closes a quiet turn,
+    /// which `getSessionMessages` drops.
+    quiet_close: bool,
     /// The whole entry, for a `queued_command` attachment (`AN`, `Dve`) and
     /// a `voice_call_talk` system entry `ep` left as it is (`zz`).
     full: Option<Box<Obj>>,
@@ -800,6 +814,7 @@ fn parse_lines(src: &[u8], from: usize, to: usize) -> Vec<Event> {
             }
             None => None,
         };
+        let quiet_close = ty == Ty::Assistant && l.closes_quiet_turn && l.message.content.quiet;
         out.push(Event::Entry(Rec {
             start,
             len: end - start,
@@ -821,6 +836,7 @@ fn parse_lines(src: &[u8], from: usize, to: usize) -> Vec<Event> {
             timestamp: l.timestamp,
             prompt_source: l.prompt_source,
             origin_keeps_meta: l.origin_keeps_meta,
+            quiet_close,
             full,
         }));
     }
@@ -1508,7 +1524,12 @@ pub(crate) fn plan(src: &[u8]) -> Plan {
         };
         if kind != Kind::Queued {
             let kind_ok = r.is_turn() || r.ty == Ty::System;
-            if !kind_ok || (r.is_meta && !r.origin_keeps_meta) || r.sidechain || r.team_name {
+            if !kind_ok
+                || r.quiet_close
+                || (r.is_meta && !r.origin_keeps_meta)
+                || r.sidechain
+                || r.team_name
+            {
                 continue;
             }
         }

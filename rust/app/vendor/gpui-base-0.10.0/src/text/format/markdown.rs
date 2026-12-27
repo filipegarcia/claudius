@@ -38,6 +38,9 @@ pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument
     prose.constructs.math_text = false;
     prose.constructs.math_flow = false;
     flatten_unclaimed_math(&mut root, source, &prose, cx);
+    // Claudius CC 2.1.353: an autolink ends at a port CJK text follows, as
+    // the TS's `remarkCjkUrlBoundary` (after remark-gfm) ends it.
+    crate::text::split_cjk_port_autolinks(&mut root);
     Ok(ast_to_document(source, root, cx))
 }
 

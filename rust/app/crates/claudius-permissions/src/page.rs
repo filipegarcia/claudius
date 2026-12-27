@@ -8,9 +8,13 @@
 //!   U13g2: `?cwd=`; "loading…", the toggles disabled until it lands) and
 //!   the live sessions, to find the workspace's one and read its recent
 //!   denials (page.tsx:53-93). A later read replaces an earlier one still
-//!   in flight (the effect's abort). Every save names the root too
-//!   (`{scope, cwd, …}`), so the Workspace side's Project and Local files
-//!   are that workspace's, not the server's own directory's;
+//!   in flight (the effect's abort). Every Project / Local save names the
+//!   root too (`{scope, cwd, …}`), so the Workspace side's Project and
+//!   Local files are that workspace's, not the server's own directory's.
+//!   The page mounts with its root known (the host mounts it once the
+//!   workspace list holds the route's workspace), so `usePermissions(null)`
+//!   dropping saves while the workspace loads (CC 2.1.354) has nothing to
+//!   drop here;
 //! - a new root under the page (the workspace's `rootPath` moved, U21p6i2)
 //!   reads the rules again for it (`usePermissions`' `[cwd]`,
 //!   usePermissions.ts:66-125; "loading…" isn't shown again, the rules
@@ -28,7 +32,8 @@
 //! - a rule is added trimmed, unless empty or already listed, and removed
 //!   by value; either shows at once and sends only that change
 //!   (`ruleDelta`, CC 2.1.323); a 200 shows the server's merged list
-//!   (usePermissions.ts:141-151);
+//!   (usePermissions.ts:186-198). A save's answer that lands after the
+//!   root moved belongs to the old root and isn't shown (CC 2.1.354);
 //! - the toggles patch one flag; "Deny instead of prompting" is the user
 //!   file's;
 //! - a refused save shows the server's `{error}` (or `save failed:
@@ -233,8 +238,9 @@ impl PermissionsPage {
     /// root (`usePermissions(cwd)`, U13g2; `loading` as it was, the rules
     /// shown until it lands) and the session lookup (page.tsx:78-91), each
     /// dropping its earlier one still in flight. The scope, the tab, the
-    /// drafts, the denials shown and the saves in flight stay. The same
-    /// root does nothing.
+    /// drafts and the denials shown stay; the saves in flight go on, and
+    /// land as [`PermissionsPage::save_settled`] says. The same root does
+    /// nothing.
     pub fn set_cwd(&mut self, cwd: &str) -> Vec<Out> {
         if self.cwd == cwd {
             return Vec::new();
@@ -524,13 +530,25 @@ impl PermissionsPage {
         })]
     }
 
-    /// A save answered: `settle` (usePermissions.ts:110), then for a rule
-    /// the server's merged list (usePermissions.ts:141-151).
+    /// A save answered: `settle` (usePermissions.ts:147-160), then for a
+    /// rule the server's merged list (usePermissions.ts:186-198).
+    ///
+    /// CC 2.1.354: a save made under another root than the page's now (the
+    /// workspace's root moved, [`Self::set_cwd`]) belongs to that root.
+    /// For a Project or Local save nothing of its answer shows (`settle`'s
+    /// `forCwd`: no banner, no rollback read, the banner not cleared); a
+    /// user-scope one still settles, but its merged list isn't shown
+    /// (`if (cwdRef.current !== cwd) return`).
     pub fn save_settled(&mut self, save: &Save, reply: SaveReply) -> Vec<Out> {
+        let moved = save.cwd() != self.cwd;
+        if moved && save.scope() != Scope::User {
+            return Vec::new();
+        }
         match reply {
             SaveReply::Ok(body) => {
                 self.save_error = None;
                 if let Save::Rule { scope, kind, .. } = save
+                    && !moved
                     && let Some(merged) = merged_list(body.as_ref(), *kind)
                 {
                     *self.rules.get_mut(*scope).list_mut(*kind) = merged;
@@ -744,7 +762,7 @@ fn auto_mode_failure_message(reply: &Reply) -> Option<String> {
 }
 
 /// `body?.settings?.permissions?.[kind]` when it is an array of strings
-/// (usePermissions.ts:145-150).
+/// (usePermissions.ts:190-197).
 pub fn merged_list(body: Option<&Value>, kind: RuleKind) -> Option<Vec<String>> {
     let merged = body?
         .get("settings")?

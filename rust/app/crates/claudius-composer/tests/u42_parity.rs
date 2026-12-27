@@ -309,6 +309,54 @@ fn shift_up_down_and_selection_do_not_recall_history_and_held_enter_does_not_sen
 
 // ------------------------------------------------------------------ 3. Pickers
 
+/// CC 2.1.354 (`tests/unit/cc-parity-2.1.354-model-repick.test.ts`): Enter
+/// on the `/model` menu's checked row of an `opus[1m]` session re-submits
+/// `opus[1m]`, not the plain alias; a pinned id that only resolves to the
+/// alias row still picks the alias.
+#[test]
+fn cc_2_1_354_the_model_menu_keeps_a_tagged_current_model() {
+    let models = |current: &str| SlashArgContext {
+        models: Some(vec![
+            SlashArgModel {
+                value: "opus".into(),
+                display_name: Some("Opus".into()),
+                resolved_model: Some("claude-opus-5-6".into()),
+                ..SlashArgModel::default()
+            },
+            SlashArgModel {
+                value: "sonnet".into(),
+                display_name: Some("Sonnet".into()),
+                resolved_model: Some("claude-sonnet-5-6".into()),
+                ..SlashArgModel::default()
+            },
+        ]),
+        current_model: Some(current.into()),
+        ..SlashArgContext::default()
+    };
+    let rows = |current: &str| {
+        slash_arg_options(SlashArgCommand::Model, "", &models(current))
+            .into_iter()
+            .map(|o| (o.value, o.label, o.current))
+            .collect::<Vec<_>>()
+    };
+    let row = |v: &str, l: &str, c: bool| (v.to_owned(), l.to_owned(), c);
+    assert_eq!(
+        rows("opus[1m]"),
+        [
+            row("opus[1m]", "Opus", true),
+            row("sonnet", "Sonnet", false)
+        ]
+    );
+    assert_eq!(
+        rows("opus"),
+        [row("opus", "Opus", true), row("sonnet", "Sonnet", false)]
+    );
+    assert_eq!(
+        rows("claude-opus-5-6[1m]"),
+        [row("opus", "Opus", true), row("sonnet", "Sonnet", false)]
+    );
+}
+
 #[test]
 fn slash_arg_menu_options_and_enter_vs_tab_behavior() {
     let ctx = SlashArgContext {

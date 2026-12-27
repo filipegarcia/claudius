@@ -18,6 +18,31 @@ use crate::db::{Mode, open_db};
 use crate::sql_text::{self, JsText};
 use crate::{js_num, js_params, js_string, now_ms, paths};
 
+/// `GoalEndedBy` (CC 2.1.354): how a goal ended. `Achieved`: the objective
+/// was met; `Limit`: only a stop condition the user wrote into the goal
+/// ("… or stop after 20 turns") ended it, without success.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GoalEndedBy {
+    Achieved,
+    Limit,
+}
+
+impl GoalEndedBy {
+    /// The `goal_ended_by` column's text (and the JSON string).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            GoalEndedBy::Achieved => "achieved",
+            GoalEndedBy::Limit => "limit",
+        }
+    }
+}
+
+/// Resolved per-session goal state. `goal == None` means no goal is set;
+/// `achieved` means the goal has ENDED (sticky until it is cleared or
+/// replaced), and `ended_by` says how: a goal ended by its user-written
+/// limit is `achieved: true, ended_by: Some(Limit)`. `achieved_at` is the
+/// end time either way. Serializes in the TS key order.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionGoal {
@@ -26,6 +51,7 @@ pub struct SessionGoal {
     pub summary: Option<String>,
     pub set_at: Option<i64>,
     pub achieved_at: Option<i64>,
+    pub ended_by: Option<GoalEndedBy>,
 }
 
 /// A `sessions` row as `listIndexedSessions` hands it to JS: each column as
@@ -613,10 +639,28 @@ pub fn set_session_title(cwd: &str, id: &str, title: &str) -> anyhow::Result<()>
     Ok(())
 }
 
+/// `GOAL_COLUMNS`.
+const GOAL_COLUMNS: &str =
+    "goal, goal_achieved, goal_summary, goal_set_at, goal_achieved_at, goal_ended_by";
+
+/// `endedByFor`: only an ended goal has a reason; a legacy ended row
+/// (written before migration 027, NULL column) reads as `achieved`, the
+/// only way a goal could end back then.
+fn ended_by_for(achieved: bool, raw: Option<&str>) -> Option<GoalEndedBy> {
+    if !achieved {
+        return None;
+    }
+    Some(if raw == Some("limit") {
+        GoalEndedBy::Limit
+    } else {
+        GoalEndedBy::Achieved
+    })
+}
+
 fn goal_from_row(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<SessionGoal> {
     let row = c
         .query_row(
-            "SELECT goal, goal_achieved, goal_summary, goal_set_at, goal_achieved_at FROM sessions WHERE id = ?",
+            &format!("SELECT {GOAL_COLUMNS} FROM sessions WHERE id = ?"),
             js_params![id],
             |r| {
                 Ok((
@@ -625,18 +669,23 @@ fn goal_from_row(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Session
                     sql_text::get::<Option<String>, _>(r, 2)?,
                     r.get::<_, Option<i64>>(3)?,
                     r.get::<_, Option<i64>>(4)?,
+                    sql_text::get::<Option<String>, _>(r, 5)?,
                 ))
             },
         )
         .optional()?;
     Ok(match row {
-        Some((Some(goal), achieved, summary, set_at, achieved_at)) if !goal.is_empty() => {
+        Some((Some(goal), achieved, summary, set_at, achieved_at, ended_by))
+            if !goal.is_empty() =>
+        {
+            let achieved = achieved == Some(1);
             SessionGoal {
                 goal: Some(goal),
-                achieved: achieved == Some(1),
+                achieved,
                 summary,
                 set_at,
                 achieved_at,
+                ended_by: ended_by_for(achieved, ended_by.as_deref()),
             }
         }
         _ => SessionGoal::default(),
@@ -667,6 +716,7 @@ pub fn set_session_goal(cwd: &str, id: &str, goal: &str) -> anyhow::Result<Sessi
                goal_summary     = NULL,
                goal_set_at      = excluded.goal_set_at,
                goal_achieved_at = NULL,
+               goal_ended_by    = NULL,
                updated_at       = excluded.updated_at",
             js_params![id, cwd, trimmed, now, now, now, now],
         )
@@ -677,6 +727,7 @@ pub fn set_session_goal(cwd: &str, id: &str, goal: &str) -> anyhow::Result<Sessi
         summary: None,
         set_at: Some(now),
         achieved_at: None,
+        ended_by: None,
     })
 }
 
@@ -686,7 +737,8 @@ pub fn clear_session_goal(cwd: &str, id: &str) -> anyhow::Result<SessionGoal> {
         c.execute(
             "UPDATE sessions
                 SET goal = NULL, goal_achieved = 0, goal_summary = NULL,
-                    goal_set_at = NULL, goal_achieved_at = NULL, updated_at = ?
+                    goal_set_at = NULL, goal_achieved_at = NULL, goal_ended_by = NULL,
+                    updated_at = ?
               WHERE id = ?",
             js_params![now_ms(), id],
         )
@@ -694,16 +746,25 @@ pub fn clear_session_goal(cwd: &str, id: &str) -> anyhow::Result<SessionGoal> {
     Ok(SessionGoal::default())
 }
 
-pub fn set_goal_achieved(cwd: &str, id: &str, summary: &str) -> anyhow::Result<SessionGoal> {
+/// `setGoalAchieved`: mark the current goal ended with a short summary:
+/// achieved, or (CC 2.1.354) ended by the user-written limit only
+/// (`GoalEndedBy::Limit`). A no-op when there's no goal to end; returns the
+/// row as read back.
+pub fn set_goal_achieved(
+    cwd: &str,
+    id: &str,
+    summary: &str,
+    ended_by: GoalEndedBy,
+) -> anyhow::Result<SessionGoal> {
     let db = open_db(cwd, Mode::ReadWrite)?;
     let now = now_ms();
-    let clean = Some(summary.trim()).filter(|s| !s.is_empty());
+    let clean = Some(js::trim(summary)).filter(|s| !s.is_empty());
     Ok(db.with(|c| {
         c.execute(
             "UPDATE sessions
-                SET goal_achieved = 1, goal_summary = ?, goal_achieved_at = ?, updated_at = ?
+                SET goal_achieved = 1, goal_summary = ?, goal_achieved_at = ?, goal_ended_by = ?, updated_at = ?
               WHERE id = ? AND goal IS NOT NULL",
-            js_params![clean, now, now, id],
+            js_params![clean, now, ended_by.as_str(), now, id],
         )?;
         goal_from_row(c, id)
     })?)
@@ -1276,6 +1337,7 @@ pub fn goal_event(goal: &SessionGoal) -> Value {
         "summary": goal.summary,
         "setAt": goal.set_at,
         "achievedAt": goal.achieved_at,
+        "endedBy": goal.ended_by,
     })
 }
 

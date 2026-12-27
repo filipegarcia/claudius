@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.352",
+  "sdkVersion": "0.3.358",
   "case": "mcp_argv_bun_choice",
   "spec": {
     "mcpServers": {
@@ -40,7 +40,7 @@
   "env": {
     "BUN_CRASH_REPORT_URL": "https://crash.example/report",
     "BUN_ENABLE_CRASH_REPORTING": "",
-    "CLAUDE_AGENT_SDK_VERSION": "0.3.352",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.358",
     "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES": "1",
     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
     "CLAUDE_CODE_QUESTION_EXTENDED": "1",

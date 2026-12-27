@@ -6,7 +6,7 @@
 use claudius_agent::js;
 use serde_json::{Map, Value};
 
-use crate::types::{self, HandlerType, OnFailureIgnored};
+use crate::types::{self, HandlerType, HookOnFailure, OnFailureIgnored};
 
 /// `useState<"POST" | "GET">("POST")`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -28,12 +28,14 @@ impl Method {
     }
 }
 
-/// The form's three `<select>`s.
+/// The form's four `<select>`s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Select {
     Event,
     Type,
     Method,
+    /// `mcp_tool`'s "On failure" (page.tsx:857-866, CC 2.1.353).
+    McpOnFailure,
 }
 
 impl Select {
@@ -42,9 +44,50 @@ impl Select {
             Select::Event => "event",
             Select::Type => "type",
             Select::Method => "method",
+            Select::McpOnFailure => "mcp-onfailure",
+        }
+    }
+
+    /// The trigger's test selector: `hook-form-<id>`, or the TS's own
+    /// `data-testid` where it has one (`hook-mcp-onfailure-select`).
+    pub fn trigger(self) -> String {
+        match self {
+            Select::McpOnFailure => "hook-mcp-onfailure-select".into(),
+            s => format!("hook-form-{}", s.id()),
         }
     }
 }
+
+/// The "On failure" select's options (page.tsx:863-865): `value` (the
+/// option's selector key, `default` for the empty one), what it sets, and
+/// its text.
+pub const MCP_ON_FAILURE_OPTIONS: [(&str, Option<HookOnFailure>, &str); 3] = [
+    ("default", None, "default (unset)"),
+    (
+        "continue",
+        Some(HookOnFailure::Continue),
+        "continue \u{2014} let the action go ahead",
+    ),
+    (
+        "block",
+        Some(HookOnFailure::Block),
+        "block \u{2014} stop the action",
+    ),
+];
+
+/// `hook-mcp-onfailure-default-note` (page.tsx:873-877, CC 2.1.354): its
+/// text and code pieces, `(text, is_code)`.
+pub const MCP_DEFAULT_NOTE: [(&str, bool); 3] = [
+    (
+        "Left unset, Claude Code retries the call when this server restarts or its connection drops, so the hook may run twice, then lets the action go ahead. Choose ",
+        false,
+    ),
+    ("block", true),
+    (" to stop the action if the retry fails.", false),
+];
+
+/// The "On failure" select's tooltip (page.tsx:861).
+pub const MCP_ON_FAILURE_TITLE: &str = "What happens when the call fails: the server isn't connected or signed in, or the call times out, errors or answers with invalid JSON.";
 
 /// The form's toggles (`ToggleField`s).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -79,10 +122,9 @@ impl Toggle {
     }
 }
 
-/// The `onFailure: block` toggle's tooltip for command/http (page.tsx:787).
+/// The `onFailure: block` toggle's tooltip (command/http only since CC
+/// 2.1.353, page.tsx:810).
 pub const BLOCK_ON_FAILURE_TITLE: &str = "If the hook can't start, times out, or exits with an unexpected code, block the action instead of letting it through. Needs Claude Code 2.1.295 or later; older engines ignore it.";
-/// The `onFailure: block` toggle's tooltip for `mcp_tool` (page.tsx:838).
-pub const BLOCK_ON_FAILURE_MCP_TOOL_TITLE: &str = "If the server isn't connected or signed in, or the call times out, errors or answers with invalid JSON, block the action. Needs Claude Code 2.1.328 or later; older engines ignore it.";
 
 /// The form's text fields, as typed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -109,7 +151,11 @@ pub struct AddForm {
     pub async_: bool,
     pub async_rewake: bool,
     pub once: bool,
+    /// The command / http `onFailure: block` toggle (`blockOnFailure`).
     pub block_on_failure: bool,
+    /// The `mcp_tool` "On failure" select (`mcpOnFailure`, CC 2.1.353):
+    /// `None` is `""`, unset. Its own state: the toggle above isn't it.
+    pub mcp_on_failure: Option<HookOnFailure>,
     pub continue_on_block: bool,
     pub error: Option<String>,
     pub submitting: bool,
@@ -133,6 +179,7 @@ impl AddForm {
             async_rewake: false,
             once: false,
             block_on_failure: false,
+            mcp_on_failure: None,
             continue_on_block: false,
             error: None,
             submitting: false,
@@ -160,6 +207,34 @@ impl AddForm {
     pub fn set_method(&mut self, m: Method) {
         self.method = m;
         self.open_select = None;
+    }
+
+    /// The "On failure" select's `onChange` (page.tsx:859).
+    pub fn set_mcp_on_failure(&mut self, v: Option<HookOnFailure>) {
+        self.mcp_on_failure = v;
+        self.open_select = None;
+    }
+
+    /// `effectiveOnFailure` (page.tsx:462): the select's value for
+    /// `mcp_tool`, else `block` while the toggle is on.
+    pub fn effective_on_failure(&self) -> Option<HookOnFailure> {
+        if self.handler == HandlerType::McpTool {
+            self.mcp_on_failure
+        } else {
+            self.block_on_failure.then_some(HookOnFailure::Block)
+        }
+    }
+
+    /// `hook-mcp-onfailure-default-note` shows (page.tsx:872): an
+    /// `mcp_tool` hook with "On failure" unset.
+    pub fn shows_mcp_default_note(&self) -> bool {
+        self.handler == HandlerType::McpTool && self.mcp_on_failure.is_none()
+    }
+
+    /// The `block` note (or the ignored-event hint) under the `mcp_tool`
+    /// row shows (page.tsx:879): "On failure" is `block`.
+    pub fn shows_mcp_block_note(&self) -> bool {
+        self.handler == HandlerType::McpTool && self.mcp_on_failure == Some(HookOnFailure::Block)
     }
 
     /// Opens a select's list, or closes it when it is the open one.
@@ -192,12 +267,13 @@ impl AddForm {
         }
     }
 
-    /// `onFailureIgnored` (page.tsx:407): the hint under the toggles.
+    /// `onFailureIgnored` (page.tsx:464): the hint under the toggles, off
+    /// [`AddForm::effective_on_failure`].
     pub fn on_failure_ignored(&self) -> Option<OnFailureIgnored> {
         types::on_failure_block_ignored_reason(
             self.handler.as_str(),
             Some(self.event),
-            self.block_on_failure,
+            self.effective_on_failure() == Some(HookOnFailure::Block),
             self.async_,
             self.async_rewake,
         )
@@ -329,8 +405,9 @@ impl AddForm {
                 if self.once {
                     put(&mut h, "once", true.into());
                 }
-                if self.block_on_failure {
-                    put(&mut h, "onFailure", "block".into());
+                // `...(mcpOnFailure ? { onFailure: mcpOnFailure } : {})`.
+                if let Some(o) = self.mcp_on_failure {
+                    put(&mut h, "onFailure", o.as_str().into());
                 }
             }
         }

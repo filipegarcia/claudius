@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.352",
+ "sdkVersion": "0.3.358",
  "tz": "America/New_York",
  "workspaces": {
   "version": 1,
@@ -9652,7 +9652,8 @@
         "achieved": false,
         "summary": null,
         "setAt": "$NOW",
-        "achievedAt": null
+        "achievedAt": null,
+        "endedBy": null
        }
       ],
       "queue": []
@@ -9666,7 +9667,7 @@
        "body": "{\"ok\":true,\"queued\":false,\"uuid\":\"u-goal-r\"}"
       },
       "wrote": [
-       "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"<session-goal>\\nThe user has set this goal for the session: Ship the release notes\\n\\nWork toward it. When you are confident it is fully accomplished, call the mcp__claudius_goal__report_goal_achieved tool with a one-sentence summary. Do not call it for partial progress.\\n</session-goal>\\n\\nwith a goal\"},\"parent_tool_use_id\":null,\"session_id\":\"s29-6\",\"uuid\":\"u-goal-r\"}"
+       "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"<session-goal>\\nThe user has set this goal for the session: Ship the release notes\\n\\nWork toward it. When you are confident it is fully accomplished, call the mcp__claudius_goal__report_goal_achieved tool with a one-sentence summary. If the goal sets its own limit (for example \\\"or stop after 20 turns\\\") and only that limit ends it before the objective is met, call the tool with outcome \\\"limit_reached\\\" instead. Otherwise, do not call it for partial progress.\\n</session-goal>\\n\\nwith a goal\"},\"parent_tool_use_id\":null,\"session_id\":\"s29-6\",\"uuid\":\"u-goal-r\"}"
       ],
       "events": [
        {
@@ -10306,7 +10307,8 @@
          "achieved": false,
          "summary": null,
          "setAt": "$NOW",
-         "achievedAt": null
+         "achievedAt": null,
+         "endedBy": null
         },
         {
          "type": "turn_status",
@@ -10338,7 +10340,7 @@
            "content": [
             {
              "type": "text",
-             "text": "echo:<session-goal>\nThe user has set this goal for the session: Ship the release notes\n\nWork toward it. When you are confident it is fully accomplished, call the mcp__claudius_goal__report_goal_achieved tool with a one-sentence summary. Do not call it for partial progress.\n</session-goal>\n\nwith a goal"
+             "text": "echo:<session-goal>\nThe user has set this goal for the session: Ship the release notes\n\nWork toward it. When you are confident it is fully accomplished, call the mcp__claudius_goal__report_goal_achieved tool with a one-sentence summary. If the goal sets its own limit (for example \"or stop after 20 turns\") and only that limit ends it before the objective is met, call the tool with outcome \"limit_reached\" instead. Otherwise, do not call it for partial progress.\n</session-goal>\n\nwith a goal"
             }
            ],
            "stop_reason": "end_turn",
@@ -10359,7 +10361,7 @@
           "type": "result",
           "subtype": "success",
           "is_error": false,
-          "result": "echo:<session-goal>\nThe user has set this goal for the session: Ship the release notes\n\nWork toward it. When you are confident it is fully accomplished, call the mcp__claudius_goal__report_goal_achieved tool with a one-sentence summary. Do not call it for partial progress.\n</session-goal>\n\nwith a goal",
+          "result": "echo:<session-goal>\nThe user has set this goal for the session: Ship the release notes\n\nWork toward it. When you are confident it is fully accomplished, call the mcp__claudius_goal__report_goal_achieved tool with a one-sentence summary. If the goal sets its own limit (for example \"or stop after 20 turns\") and only that limit ends it before the objective is met, call the tool with outcome \"limit_reached\" instead. Otherwise, do not call it for partial progress.\n</session-goal>\n\nwith a goal",
           "duration_ms": 1,
           "duration_api_ms": 1,
           "num_turns": 1,
@@ -10952,7 +10954,8 @@
          "achieved": false,
          "summary": null,
          "setAt": "$NOW",
-         "achievedAt": null
+         "achievedAt": null,
+         "endedBy": null
         }
        ],
        "async": []
@@ -11821,7 +11824,8 @@
          "achieved": false,
          "summary": null,
          "setAt": "$NOW",
-         "achievedAt": null
+         "achievedAt": null,
+         "endedBy": null
         },
         {
          "type": "turn_status",
@@ -11853,7 +11857,7 @@
            "content": [
             {
              "type": "text",
-             "text": "echo:<session-goal>\nThe user has set this goal for the session: Ship the release notes\n\nWork toward it. When you are confident it is fully accomplished, call the mcp__claudius_goal__report_goal_achieved tool with a one-sentence summary. Do not call it for partial progress.\n</session-goal>\n\nwith a goal"
+             "text": "echo:<session-goal>\nThe user has set this goal for the session: Ship the release notes\n\nWork toward it. When you are confident it is fully accomplished, call the mcp__claudius_goal__report_goal_achieved tool with a one-sentence summary. If the goal sets its own limit (for example \"or stop after 20 turns\") and only that limit ends it before the objective is met, call the tool with outcome \"limit_reached\" instead. Otherwise, do not call it for partial progress.\n</session-goal>\n\nwith a goal"
             }
            ],
            "stop_reason": "end_turn",
@@ -11874,7 +11878,7 @@
           "type": "result",
           "subtype": "success",
           "is_error": false,
-          "result": "echo:<session-goal>\nThe user has set this goal for the session: Ship the release notes\n\nWork toward it. When you are confident it is fully accomplished, call the mcp__claudius_goal__report_goal_achieved tool with a one-sentence summary. Do not call it for partial progress.\n</session-goal>\n\nwith a goal",
+          "result": "echo:<session-goal>\nThe user has set this goal for the session: Ship the release notes\n\nWork toward it. When you are confident it is fully accomplished, call the mcp__claudius_goal__report_goal_achieved tool with a one-sentence summary. If the goal sets its own limit (for example \"or stop after 20 turns\") and only that limit ends it before the objective is met, call the tool with outcome \"limit_reached\" instead. Otherwise, do not call it for partial progress.\n</session-goal>\n\nwith a goal",
           "duration_ms": 1,
           "duration_api_ms": 1,
           "num_turns": 1,
@@ -13532,7 +13536,8 @@
          "achieved": false,
          "summary": null,
          "setAt": "$NOW",
-         "achievedAt": null
+         "achievedAt": null,
+         "endedBy": null
         }
        ],
        "async": []

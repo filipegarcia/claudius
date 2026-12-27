@@ -54,7 +54,7 @@ fn state(block: DisplayBlock) -> ChatState {
 /// The golden's `{ count, list }` of a card's found data.
 fn drawn(found: Option<&FoundCard>) -> Value {
     let Some(f) = found else {
-        return json!({ "count": null, "list": null });
+        return json!({ "count": null, "stopped": null, "list": null });
     };
     let list = f.files.as_ref().map(|l| {
         json!({
@@ -70,7 +70,10 @@ fn drawn(found: Option<&FoundCard>) -> Value {
             "more": l.more.map(|m| m.label()),
         })
     });
-    json!({ "count": { "text": f.label, "title": f.title }, "list": list })
+    let stopped = f
+        .stopped
+        .map(|text| json!({ "text": text, "title": FoundCard::STOPPED_TITLE }));
+    json!({ "count": { "text": f.label, "title": f.title }, "stopped": stopped, "list": list })
 }
 
 fn only_call(s: &ChatState, o: &ViewOptions) -> CallCard {
@@ -93,7 +96,7 @@ fn only_call(s: &ChatState, o: &ViewOptions) -> CallCard {
 #[test]
 fn the_call_card_lists_what_the_ts_lists() {
     let cases = section("toolCall");
-    assert_eq!(cases.len(), 27);
+    assert_eq!(cases.len(), 32);
     for case in &cases {
         let a = &case["args"];
         let (name, input, res, cwd, agent_cwd, show_all) =
@@ -226,6 +229,8 @@ fn the_rows_classes_are_the_ones_the_view_mirrors() {
             "span",
             "tabular-nums text-[10px] text-[var(--muted)]",
         ),
+        // SDK 0.3.354: the stopped note, 10px amber-400 after the count.
+        ("stopped", "span", "text-[10px] text-amber-400"),
         // A 1px top border, 12px / 6px padding, 2px between items.
         (
             "list",

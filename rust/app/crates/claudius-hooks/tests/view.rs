@@ -21,7 +21,7 @@ use claudius_hooks::fixture::{
 };
 use claudius_hooks::form::Select;
 use claudius_hooks::page::HooksPage;
-use claudius_hooks::types::{HOOK_EVENTS, HandlerType, ScopedHooks, SettingsScope};
+use claudius_hooks::types::{HOOK_EVENTS, HandlerType, HookOnFailure, ScopedHooks, SettingsScope};
 use claudius_hooks::view::{Field, HooksEvent, HooksScreen, RouteInfo};
 use gpui::{
     AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
@@ -527,7 +527,11 @@ fn mcp_tool_and_prompt_fields() {
     assert!(ui.drawn("hook-form-input"));
     assert!(ui.drawn("hook-form-timeout"));
     assert!(ui.drawn("hook-form-toggle-once"));
-    assert!(ui.drawn("hook-form-toggle-onfailure-block"));
+    // CC 2.1.353: "On failure" (a select) in place of the toggle, and its
+    // note while unset.
+    assert!(ui.drawn("hook-mcp-onfailure-select"));
+    assert!(ui.drawn("hook-mcp-onfailure-default-note"));
+    assert!(!ui.drawn("hook-form-toggle-onfailure-block"));
     assert!(!ui.drawn("hook-form-toggle-async"));
     ui.click("hook-form-save");
     assert_eq!(
@@ -625,15 +629,18 @@ fn mcp_tool_form_saves_sdk_shape_and_on_failure_hints() {
     // Legacy mcp_tool in demo() is flagged on Notification.
     ui.click("hook-event-Notification");
     assert!(ui.drawn("hook-mcp-tool-legacy-Notification-0-0"));
-    // Add form: mcp_tool on PostToolUse with onFailure: block shows the note.
+    // Add form: mcp_tool on PostToolUse with onFailure: block shows the note
+    // (cc-parity-2.1.328-mcp-tool-hook: `selectOption("block")`).
     ui.click("hooks-add");
     ui.click("hook-form-type");
     ui.click("hook-form-type-option-mcp_tool");
     assert!(!ui.drawn("hook-mcp-onfailure-note"));
     assert!(!ui.drawn("hook-onfailure-event-hint"));
-    ui.click("hook-form-toggle-onfailure-block");
+    ui.click("hook-mcp-onfailure-select");
+    ui.click("hook-mcp-onfailure-select-option-block");
     assert!(ui.drawn("hook-mcp-onfailure-note"));
     assert!(!ui.drawn("hook-onfailure-event-hint"));
+    assert!(!ui.drawn("hook-mcp-onfailure-default-note"));
     // On SessionStart, mcp_tool onFailure: block switches to the ignored-event hint.
     ui.click("hook-form-event");
     ui.click("hook-form-event-option-SessionStart");
@@ -665,6 +672,125 @@ fn mcp_tool_form_saves_sdk_shape_and_on_failure_hints() {
             cwd: DEMO_CWD.into(),
             event: "PreToolUse".into(),
             group: json!({"hooks": [{"type": "mcp_tool", "server": "slack", "tool": "notify", "input": {"channel": "alerts"}, "timeout": 20, "onFailure": "block"}]}),
+        }
+    );
+}
+
+/// The project scope of the 2.1.353 / 2.1.355 specs: one unset `mcp_tool`
+/// hook on PreToolUse.
+fn unset_mcp_tool_hook() -> FixtureHooksData {
+    let data = FixtureHooksData::empty();
+    data.set_scopes(vec![
+        scoped(SettingsScope::User, false, json!({})),
+        scoped(
+            SettingsScope::Project,
+            false,
+            json!({"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "mcp_tool", "server": "audit", "tool": "log_command"}]}]}),
+        ),
+        scoped(SettingsScope::Local, false, json!({})),
+    ]);
+    data
+}
+
+/// The spec's fill: PreToolUse, `mcp_tool`, `Edit|Write`, `audit` / `log_edit`.
+fn fill_mcp_tool_form(ui: &mut Ui) {
+    ui.click("hooks-add");
+    ui.click("hook-form-event");
+    ui.click("hook-form-event-option-PreToolUse");
+    ui.click("hook-form-type");
+    ui.click("hook-form-type-option-mcp_tool");
+    ui.fill(Field::Matcher, "Edit|Write");
+    ui.fill(Field::Server, "audit");
+    ui.fill(Field::Tool, "log_edit");
+}
+
+/// cc-parity-2.1.353-mcp-hook-onfailure-continue: unset by default, with its
+/// note and no toggle; `continue` drops the note and saves `onFailure:
+/// "continue"`; the new hook's line has the `onFailure=continue` chip, the
+/// unset one's none.
+#[test]
+fn cc_parity_2_1_353_mcp_tool_hooks_save_with_on_failure_continue() {
+    let mut app = app();
+    let mut ui = open(&mut app, unset_mcp_tool_hook());
+    assert_eq!(ui.page(|p| p.total_configured()), 1);
+    fill_mcp_tool_form(&mut ui);
+    assert_eq!(ui.page(|p| p.form.as_ref().unwrap().mcp_on_failure), None);
+    assert!(
+        ui.drawn_text("hook-mcp-onfailure-default-note")
+            .contains("retries the call when this server restarts or its connection drops")
+    );
+    assert!(!ui.drawn("hook-form-toggle-onfailure-block"));
+    ui.click("hook-mcp-onfailure-select");
+    assert!(ui.drawn("hook-mcp-onfailure-select-list"));
+    for key in ["default", "continue", "block"] {
+        assert!(
+            ui.drawn(&format!("hook-mcp-onfailure-select-option-{key}")),
+            "{key}"
+        );
+    }
+    ui.click("hook-mcp-onfailure-select-option-continue");
+    assert!(!ui.drawn("hook-mcp-onfailure-select-list"));
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().mcp_on_failure),
+        Some(HookOnFailure::Continue)
+    );
+    assert!(!ui.drawn("hook-mcp-onfailure-default-note"));
+    assert!(!ui.drawn("hook-mcp-onfailure-note"));
+    ui.click("hook-form-save");
+    assert!(!ui.drawn("hook-form"));
+    assert_eq!(
+        ui.data.calls()[1],
+        Call::Add {
+            scope: SettingsScope::Project,
+            cwd: DEMO_CWD.into(),
+            event: "PreToolUse".into(),
+            group: json!({"matcher": "Edit|Write", "hooks": [{"type": "mcp_tool", "server": "audit", "tool": "log_edit", "onFailure": "continue"}]}),
+        }
+    );
+    assert_eq!(ui.page(|p| p.total_configured()), 2);
+    if !ui.page(|p| p.is_open("PreToolUse")) {
+        ui.click("hook-event-PreToolUse");
+    }
+    // Only the new hook carries the chip.
+    assert!(!ui.drawn("hook-onfailure-continue-badge-PreToolUse-0-0"));
+    assert!(ui.drawn("hook-onfailure-continue-badge-PreToolUse-1-0"));
+    assert!(!ui.drawn("hook-onfailure-badge-PreToolUse-1-0"));
+}
+
+/// cc-parity-2.1.355-mcp-hook-retry-note: unset retries (may run twice) and
+/// then goes ahead; `block` replaces the note and saves `onFailure:
+/// "block"`. Keys work the select as the browser's (Space opens, End, Enter).
+#[test]
+fn cc_parity_2_1_355_the_mcp_tool_on_failure_note_says_unset_retries() {
+    let mut app = app();
+    let mut ui = open(&mut app, unset_mcp_tool_hook());
+    fill_mcp_tool_form(&mut ui);
+    let note = ui
+        .drawn_text("hook-mcp-onfailure-default-note")
+        .replace('\n', " ");
+    assert_eq!(
+        note.split_whitespace().collect::<Vec<_>>().join(" "),
+        "Left unset, Claude Code retries the call when this server restarts or its connection drops, so the hook may run twice, then lets the action go ahead. Choose block to stop the action if the retry fails."
+    );
+    assert!(!note.contains("blocks the action in some cases"));
+    ui.screen(|s, w, cx| s.focus_select(Select::McpOnFailure, w, cx));
+    ui.keys("space");
+    assert!(ui.drawn("hook-mcp-onfailure-select-list"));
+    ui.keys("end enter");
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().mcp_on_failure),
+        Some(HookOnFailure::Block)
+    );
+    assert!(!ui.drawn("hook-mcp-onfailure-default-note"));
+    assert!(ui.drawn("hook-mcp-onfailure-note"));
+    ui.click("hook-form-save");
+    assert_eq!(
+        ui.data.calls()[1],
+        Call::Add {
+            scope: SettingsScope::Project,
+            cwd: DEMO_CWD.into(),
+            event: "PreToolUse".into(),
+            group: json!({"matcher": "Edit|Write", "hooks": [{"type": "mcp_tool", "server": "audit", "tool": "log_edit", "onFailure": "block"}]}),
         }
     );
 }

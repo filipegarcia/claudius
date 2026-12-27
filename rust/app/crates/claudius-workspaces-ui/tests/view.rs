@@ -782,6 +782,58 @@ fn an_edit_patches_and_reports_saved() {
     assert_eq!(data.workspaces()[0]["name"], json!("Claudius 2"));
 }
 
+/// CC 2.1.354 (`tests/unit/cc-parity-2.1.354-model-repick.test.ts`): a
+/// saved `opus[1m]` checks the `opus` row, and clicking that row closes the
+/// picker without overwriting the saved spelling (WorkspaceForm's
+/// `onRepick`). A row checked only through its `resolvedModel` still picks
+/// the alias.
+#[test]
+fn cc_2_1_354_re_picking_the_current_row_keeps_a_saved_one_m_alias() {
+    let mut app = app();
+    let app = &mut app;
+    let data = FixtureWorkspacesData::demo();
+    let mut w = sample_workspace(
+        "wks_000000000001",
+        "Claudius",
+        "/Users/demo/projects/claudius",
+        "#5588dd",
+    );
+    w["defaults"] = json!({"model": "opus[1m]"});
+    data.add_workspace(w.clone());
+    let mut ui = form(app, data.clone(), Some(w));
+    ui.click("ws-form-model");
+    // `opus[1m]` checks row 1, `opus`.
+    ui.click("ws-form-model-1");
+    assert!(!ui.drawn("ws-form-model-list"), "a re-pick closes");
+    assert_eq!(
+        ui.read(|f| f.model().default_model.clone()),
+        "opus[1m]",
+        "and keeps the saved spelling"
+    );
+    ui.click("ws-form-save");
+    assert_eq!(
+        ui.body_of("PATCH /api/workspaces/wks_000000000001")["defaults"],
+        json!({"model": "opus[1m]"})
+    );
+
+    // A pinned id checks the alias row it resolves to; clicking it picks
+    // the alias.
+    let mut w = sample_workspace(
+        "wks_000000000002",
+        "Pinned",
+        "/Users/demo/projects/pinned",
+        "#5588dd",
+    );
+    w["defaults"] = json!({"model": "claude-opus-4-6[1m]"});
+    data.add_workspace(w.clone());
+    let mut ui = form(app, data.clone(), Some(w));
+    ui.click("ws-form-model");
+    // `claude-opus-4-6[1m]` checks row 1 through its `resolvedModel`.
+    ui.click("ws-form-model-1");
+    assert!(!ui.drawn("ws-form-model-list"));
+    assert_eq!(ui.read(|f| f.model().default_model.clone()), "opus");
+}
+
 #[test]
 fn escape_closes_the_form() {
     let mut app = app();

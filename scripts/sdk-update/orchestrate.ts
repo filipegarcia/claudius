@@ -15,8 +15,9 @@
  *                    newer release shipped before the human merged the
  *                    prior one), CONTINUE on that PR's existing branch so
  *                    the bump stacks into one reviewable PR; otherwise
- *                    create `sdk-update/<version>` off main. See
- *                    findOpenSdkUpdatePr.
+ *                    create `sdk-update/<version>` off the base branch
+ *                    (main, or PIPELINE_BASE_BRANCH; see
+ *                    scripts/lib/base-branch.mjs). See findOpenSdkUpdatePr.
  *   3. Announce    — "🆕 starting upgrade on branch X" — fires within
  *                    seconds of cron so the channel hears immediately,
  *                    not minutes later when the PR opens.
@@ -79,6 +80,11 @@
  *   UPDATE_MERGE_REVIEW_MODEL  optional — merge reviewer model, default claude-opus-5-5
  *   UPDATE_MERGE_REVIEW_EFFORT optional — merge reviewer effort, default high
  *   UPDATE_MERGE_REVIEW_MAX_MIN optional — merge review wall-clock budget, default 30
+ *   PIPELINE_BASE_BRANCH       optional — branch to cut from, diff against and open PRs into,
+ *                              default main (scripts/lib/base-branch.mjs)
+ *   PIPELINE_CI_ALLOWED_FAILURES optional — comma-separated PR check names whose failure
+ *                              doesn't make CI red, default the two continue-on-error
+ *                              rust-app jobs (ciAllowedFailures); empty = none
  */
 
 import { spawn, spawnSync, type SpawnOptions } from "node:child_process";
@@ -143,6 +149,7 @@ import {
   runtimeStateInRange,
   trackedRuntimeStatePaths,
 } from "../lib/runtime-state.mjs";
+import { baseBranch, baseRef, DEFAULT_BASE_BRANCH, pipelineBranchName } from "../lib/base-branch.mjs";
 
 // ── Config ────────────────────────────────────────────────────────────
 
@@ -300,6 +307,16 @@ export function fillTemplate(tpl: string, vars: Record<string, string>): string 
 }
 
 /**
+ * The base-branch placeholders every agent prompt can use: `{{BASE_BRANCH}}`
+ * (`main`, or PIPELINE_BASE_BRANCH) and `{{BASE_REF}}` (`origin/main`, or
+ * `origin/<that branch>`). On main the rendered prompts read exactly as they
+ * did before the base was configurable. Exported for tests.
+ */
+export function baseBranchTemplateVars(): { BASE_BRANCH: string; BASE_REF: string } {
+  return { BASE_BRANCH: baseBranch(), BASE_REF: baseRef() };
+}
+
+/**
  * Drop a PR template's leading `<!-- … -->` maintainer doc-comment before
  * filling it. The comment lists every placeholder by name, so filling it
  * in place pasted each full changelog into an invisible comment — dead
@@ -317,11 +334,13 @@ export function stripTemplateDocComment(tpl: string): string {
  * prompts. Runs used to be told "a fresh branch `<pipeline>/<version>` from
  * origin/main" even when stacked onto an open update PR's branch; on 2.1.293
  * the agent noticed the mismatch and left its finished work uncommitted
- * rather than commit to what it took for the wrong branch. Exported for tests.
+ * rather than commit to what it took for the wrong branch. Names the base
+ * branch's origin ref (`origin/main` by default). Exported for tests.
  */
 export function branchContextNote(branch: string, ownBranch: string): string {
   if (branch === ownBranch) {
-    return ", created from `origin/main` (or, when earlier work on it exists, resumed with `origin/main` merged in)";
+    const ref = baseRef();
+    return `, created from \`${ref}\` (or, when earlier work on it exists, resumed with \`${ref}\` merged in)`;
   }
   return (
     " — the branch of an open update PR this run is stacked onto, so it already carries " +
@@ -521,11 +540,13 @@ export function untrackRuntimeState(cwd: string = ROOT): string[] {
 }
 
 /**
- * Runtime state a branch would carry relative to `base`: paths in `tip`'s
- * tree, plus any a commit in `base..tip` added or changed. Non-empty means the
- * branch must not be resumed or pushed. Exported for tests.
+ * Runtime state a branch would carry relative to `base` (default: the base
+ * branch's origin ref, `origin/main` unless PIPELINE_BASE_BRANCH says
+ * otherwise): paths in `tip`'s tree, plus any a commit in `base..tip` added
+ * or changed. Non-empty means the branch must not be resumed or pushed.
+ * Exported for tests.
  */
-export function runtimeStateOnBranch(tip: string, base = "origin/main", cwd: string = ROOT): string[] {
+export function runtimeStateOnBranch(tip: string, base: string = baseRef(), cwd: string = ROOT): string[] {
   return runtimeStateInRange(base, tip, cwd);
 }
 
@@ -546,24 +567,25 @@ export function retirePoisonedBranch(branch: string, paths: string[], cwd: strin
     `WARN ${branch} carries ${paths.length} pipeline runtime file(s) (${paths.slice(0, 5).join(", ")}` +
       `${paths.length > 5 ? ", …" : ""}); not resuming it. ` +
       (localExists ? `Kept the local branch as ${backup}; cherry-pick any real work from it. ` : "") +
-      `Starting fresh off origin/main.`,
+      `Starting fresh off ${baseRef()}.`,
   );
   return localExists ? backup : null;
 }
 
 /**
  * Checking out a commit that tracks runtime state overwrites the live,
- * gitignored copies on disk without asking. If origin/main ever carries
- * them, stop before the first checkout instead of clobbering the
- * credentials and state on every firing.
+ * gitignored copies on disk without asking. If the base branch's origin ref
+ * (origin/main by default) ever carries them, stop before the first checkout
+ * instead of clobbering the credentials and state on every firing.
  */
 export function assertMainCarriesNoRuntimeState(cwd: string = ROOT): void {
-  const onMain = trackedRuntimeStatePaths(cwd, "origin/main");
+  const ref = baseRef();
+  const onMain = trackedRuntimeStatePaths(cwd, ref);
   if (onMain.length === 0) return;
   throw new Error(
-    `origin/main tracks ${onMain.length} pipeline runtime file(s) under .claudius/ ` +
+    `${ref} tracks ${onMain.length} pipeline runtime file(s) under .claudius/ ` +
       `(${onMain.slice(0, 5).join(", ")}${onMain.length > 5 ? ", …" : ""}). Checking it out would ` +
-      `overwrite the live copies on this host. Untrack them on main first: ` +
+      `overwrite the live copies on this host. Untrack them on ${baseBranch()} first: ` +
       `\`git rm -r --cached -- <paths>\` in a PR, then rotate any credentials ` +
       `.claudius/sdk-updater/env exposed.`,
   );
@@ -576,13 +598,14 @@ export function assertMainCarriesNoRuntimeState(cwd: string = ROOT): void {
  * pushed history. Exported for tests.
  */
 export function assertNoRuntimeStateToPush(branch: string, cwd: string = ROOT): void {
-  const poisoned = runtimeStateOnBranch("HEAD", "origin/main", cwd);
+  const ref = baseRef();
+  const poisoned = runtimeStateOnBranch("HEAD", ref, cwd);
   if (poisoned.length === 0) return;
   throw new Error(
     `pushBranch: refusing to push ${branch}: its commits add ${poisoned.length} pipeline runtime ` +
       `file(s) (${poisoned.slice(0, 8).join(", ")}${poisoned.length > 8 ? ", …" : ""}). These can include ` +
       `the credentials in .claudius/sdk-updater/env. Rewrite the branch so no commit adds them ` +
-      `(\`git rebase -i origin/main\`, drop or edit those commits) and re-run; the next firing ` +
+      `(\`git rebase -i ${ref}\`, drop or edit those commits) and re-run; the next firing ` +
       `otherwise retires the branch and starts fresh (issue #383).`,
   );
 }
@@ -1018,7 +1041,7 @@ export function preflight(): void {
     );
   }
   // Dirty tree: we're about to bump deps and let Claude reshape the
-  // world on a fresh branch cut from origin/main, so a pre-existing
+  // world on a fresh branch cut from the base branch, so a pre-existing
   // diff would silently ride along into the PR. Rather than hard-refuse
   // (which bricked interactive `make sdk-update-run` on the smallest
   // stray edit — typically a leftover SDK bump from a prior run), stash
@@ -1046,8 +1069,9 @@ export function preflight(): void {
 
 // ── Branch management ─────────────────────────────────────────────────
 
+/** `sdk-update/<version>`; on a base other than main it gains `-on-<base>` (pipelineBranchName). */
 function branchName(version: string): string {
-  return `sdk-update/${version}`;
+  return pipelineBranchName(`sdk-update/${version}`);
 }
 
 /**
@@ -1081,7 +1105,12 @@ export function isUpdateBranch(branch: string): boolean {
  * and `cc-parity/` — see UPDATE_BRANCH_PREFIXES): an SDK run will continue
  * an open cc-parity PR and vice-versa, so the two pipelines converge on one
  * rolling PR. Returns null when nothing is open — the caller then falls back
- * to the usual fresh branch off main.
+ * to the usual fresh branch off the base branch.
+ *
+ * Only PRs INTO the base branch (main, or PIPELINE_BASE_BRANCH) are
+ * candidates. Continuing a PR into another branch would merge this base into
+ * that PR's branch and push the result, dragging this base's history into a
+ * PR aimed somewhere else.
  *
  * If more than one open update PR exists (e.g. the pre-existing multi-PR
  * state this feature prevents going forward), we pick the one with the
@@ -1097,6 +1126,8 @@ export function isUpdateBranch(branch: string): boolean {
 export type OpenPrSummary = {
   number: number;
   headRefName: string;
+  /** The PR's target branch. Absent in older fixtures, which then match any base. */
+  baseRefName?: string;
   url: string;
   title: string;
 };
@@ -1116,10 +1147,13 @@ export type ContinuationPr = {
  * duplicates. Extracted so the prefix filter + tie-break can be unit-tested
  * without stubbing `gh` (the file's convention: side-effectful halves stay
  * untested, the decision logic is pinned down). Returns null when no open PR
- * matches an update-pipeline branch prefix (see UPDATE_BRANCH_PREFIXES).
+ * matches an update-pipeline branch prefix (see UPDATE_BRANCH_PREFIXES) and
+ * targets `base` (the base branch, see findOpenSdkUpdatePr).
  */
-export function pickContinuationPr(prs: OpenPrSummary[]): ContinuationPr | null {
-  const candidates = prs.filter((p) => isUpdateBranch(p.headRefName));
+export function pickContinuationPr(prs: OpenPrSummary[], base: string = baseBranch()): ContinuationPr | null {
+  const candidates = prs.filter(
+    (p) => isUpdateBranch(p.headRefName) && (p.baseRefName === undefined || p.baseRefName === base),
+  );
   if (candidates.length === 0) return null;
 
   // Highest PR number wins — the most recent prior attempt, and the one
@@ -1148,7 +1182,7 @@ export function findOpenSdkUpdatePr(): ContinuationPr | null {
       "--state",
       "open",
       "--json",
-      "number,headRefName,url,title",
+      "number,headRefName,baseRefName,url,title",
       "--limit",
       "100",
     ],
@@ -1185,6 +1219,9 @@ export function findOpenSdkUpdatePr(): ContinuationPr | null {
  *
  * Three cases, in priority order:
  *
+ * `origin/main` below stands for the base branch's origin ref: main unless
+ * PIPELINE_BASE_BRANCH names another branch (scripts/lib/base-branch.mjs).
+ *
  *  1. **No prior work** (no local branch, no `origin/<branch>`) →
  *     create the branch fresh off `origin/main`. Today's default.
  *
@@ -1213,10 +1250,12 @@ export function findOpenSdkUpdatePr(): ContinuationPr | null {
  * next firing throws away whatever signal that PR carried. Case 2 fixes
  * that — Claude resumes on a branch that's already up-to-date with main
  * AND carries his previous attempt.
+ *
+ * `opts.cwd` (default: the repo root) exists for tests. Exported for tests.
  */
-function checkoutFreshBranch(
+export function checkoutFreshBranch(
   version: string,
-  opts: { branchOverride?: string } = {},
+  opts: { branchOverride?: string; cwd?: string } = {},
 ): { branch: string; resumed: boolean } {
   // `branchOverride` is set when we're CONTINUING an already-open SDK-update
   // PR (see findOpenSdkUpdatePr): the working branch is that PR's existing
@@ -1225,8 +1264,12 @@ function checkoutFreshBranch(
   // origin/<branch> + merge main in) is what actually runs — exactly the
   // resume behavior we want, the new bump stacking on the prior work.
   const branch = opts.branchOverride ?? branchName(version);
-  log(`syncing origin/main`);
-  sh("git", ["fetch", "origin", "main", "--prune"]);
+  const cwd = opts.cwd ?? ROOT;
+  const git = (args: string[]): string => sh("git", args, { cwd });
+  const base = baseBranch();
+  const ref = baseRef();
+  log(`syncing ${ref}`);
+  git(["fetch", "origin", base, "--prune"]);
 
   // Also fetch origin's copy of the version branch if any. This handles
   // the case where the cron host has no local branch but origin does
@@ -1235,27 +1278,27 @@ function checkoutFreshBranch(
   // exactly the not-prior-work case.
   let remoteExists = false;
   try {
-    sh("git", ["fetch", "origin", branch]);
-    const rb = sh("git", ["branch", "-r", "--list", `origin/${branch}`]).trim();
+    git(["fetch", "origin", branch]);
+    const rb = git(["branch", "-r", "--list", `origin/${branch}`]).trim();
     remoteExists = rb !== "";
   } catch {
     remoteExists = false;
   }
   let localExists =
-    sh("git", ["branch", "--list", branch]).trim() !== "";
+    git(["branch", "--list", branch]).trim() !== "";
 
-  assertMainCarriesNoRuntimeState();
+  assertMainCarriesNoRuntimeState(cwd);
 
   // Detach so we can manipulate any branch (including the one HEAD is
   // currently on) without confusing git.
-  sh("git", ["checkout", "--detach", "origin/main"]);
+  git(["checkout", "--detach", ref]);
 
   // Never resume a branch that carries pipeline runtime state (issue #383).
   if (localExists || remoteExists) {
     // The same ref the resume below would start from.
-    const poisoned = runtimeStateOnBranch(remoteExists ? `origin/${branch}` : branch);
+    const poisoned = runtimeStateOnBranch(remoteExists ? `origin/${branch}` : branch, ref, cwd);
     if (poisoned.length > 0) {
-      retirePoisonedBranch(branch, poisoned);
+      retirePoisonedBranch(branch, poisoned, cwd);
       localExists = false;
       remoteExists = false;
     }
@@ -1263,14 +1306,14 @@ function checkoutFreshBranch(
 
   // Case 1: nothing to resume.
   if (!localExists && !remoteExists) {
-    log(`creating ${branch} off origin/main (no prior work to resume)`);
-    sh("git", ["checkout", "-b", branch, "origin/main"]);
+    log(`creating ${branch} off ${ref} (no prior work to resume)`);
+    git(["checkout", "-b", branch, ref]);
     return { branch, resumed: false };
   }
 
   // Case 2/3 setup: reset local to origin/<branch> if it exists (origin
   // is the source of truth — that's what reviewers see on the PR), then
-  // try to merge origin/main into it.
+  // try to merge the base ref into it.
   //
   // Pin the resume point to a commit before deleting anything. When only
   // a local branch exists (no remote), `git branch -D` below removes the
@@ -1279,43 +1322,43 @@ function checkoutFreshBranch(
   // checkout start-point stable across the delete.
   const source = remoteExists
     ? `origin/${branch}`
-    : sh("git", ["rev-parse", branch]).trim();
+    : git(["rev-parse", branch]).trim();
   log(
     `prior work found on ${branch} (local=${localExists}, remote=${remoteExists}); ` +
-      `resuming from ${source} and merging origin/main in`,
+      `resuming from ${source} and merging ${ref} in`,
   );
   if (localExists) {
-    sh("git", ["branch", "-D", branch]);
+    git(["branch", "-D", branch]);
   }
-  sh("git", ["checkout", "-b", branch, source]);
+  git(["checkout", "-b", branch, source]);
 
   // The merge: `--no-edit` keeps git's default merge-commit message,
   // `--no-ff` forces a merge commit even when fast-forward is possible
   // so the branch's history clearly shows the resume point.
   const mergeRes = spawnSync(
     "git",
-    ["merge", "origin/main", "--no-edit", "--no-ff", "-m", `Merge origin/main into ${branch} (resume)`],
-    { cwd: ROOT, encoding: "utf8" },
+    ["merge", ref, "--no-edit", "--no-ff", "-m", `Merge ${ref} into ${branch} (resume)`],
+    { cwd, encoding: "utf8" },
   );
   if (mergeRes.status === 0) {
-    log(`resumed ${branch}: origin/main merged in cleanly`);
+    log(`resumed ${branch}: ${ref} merged in cleanly`);
     return { branch, resumed: true };
   }
 
   // Case 3: merge conflict → fall back to fresh start.
   const stderr = (mergeRes.stderr ?? "").trim();
   log(
-    `merge of origin/main into ${branch} hit conflicts (status=${mergeRes.status}):\n${stderr || "(no stderr)"}\n` +
+    `merge of ${ref} into ${branch} hit conflicts (status=${mergeRes.status}):\n${stderr || "(no stderr)"}\n` +
       `→ falling back to fresh-start behavior; abandoning prior work on ${branch}`,
   );
   try {
-    sh("git", ["merge", "--abort"]);
+    git(["merge", "--abort"]);
   } catch {
     // best-effort — if --abort fails (e.g. nothing to abort), keep going
   }
-  sh("git", ["checkout", "--detach", "origin/main"]);
-  sh("git", ["branch", "-D", branch]);
-  sh("git", ["checkout", "-b", branch, "origin/main"]);
+  git(["checkout", "--detach", ref]);
+  git(["branch", "-D", branch]);
+  git(["checkout", "-b", branch, ref]);
   return { branch, resumed: false };
 }
 
@@ -1940,7 +1983,7 @@ export function validateNoPhantomShipped(
   const more = phantom.length > 12 ? `, +${phantom.length - 12} more` : "";
   return (
     `run-notes tag ${phantom.length} identifier(s) [shipped] with no matching ` +
-    `code in \`git diff origin/main...HEAD\`: ${shown}${more} — a [shipped] ` +
+    `code in \`git diff ${baseRef()}...HEAD\`: ${shown}${more} — a [shipped] ` +
     `claim must map to a real hunk, not just the notes. If the field is ` +
     `consumed generically with code of its own, tag it [type-only]; if it ` +
     `was not actually built, tag it [skipped — reason]. (phantom-implementation gate)`
@@ -2073,6 +2116,7 @@ export function renderPrompt(
     TYPE_SURFACE_BLOCK: typeSurface,
     BRANCH: branch,
     BRANCH_NOTE: branchContextNote(branch, branchName(newVersion)),
+    ...baseBranchTemplateVars(),
   });
 }
 
@@ -2563,7 +2607,7 @@ async function runClaudeOnce(
         "Your previous turn was cut off by an API/transport error, not by anything you did wrong.",
         "",
         "Pick up exactly where you left off. Before writing anything new:",
-        "  1. Re-check `git status` and `git diff main...HEAD` — some of your work may already be committed.",
+        `  1. Re-check \`git status\` and \`git diff ${baseBranch()}...HEAD\` — some of your work may already be committed.`,
         "  2. Re-read the run-notes file you were told to maintain; treat what's there as done.",
         "",
         "Then continue the task through to completion, including the run-notes sections that are still placeholders.",
@@ -2996,14 +3040,21 @@ export const ALL_GATE_STEPS: readonly GateStep[] = ["lint", "unit", "build", "e2
 export const RUST_GATE_SCRIPT = "rust/scripts/update-gate.sh";
 
 /**
- * What the `rust` step passes the script. `--changed-since origin/main`
+ * What the `rust` step passes the script. `--changed-since origin/<base>`
  * adds, to the SDK-stamped recorders, the other golden recorders that read
  * a file the branch changed (its lib/, app/ or components/ sources, a
  * recorder, a fixture; rerecord-goldens.mjs maps them through the TS import
  * graph, TODO T05c), so a parity change re-records exactly the fixtures it
- * can reach. Every pipeline branch is cut from origin/main, and the fix-pr
- * re-gates diff a PR against it too. Exported for tests.
+ * can reach. Every pipeline branch is cut from the base branch's origin ref
+ * (origin/main unless PIPELINE_BASE_BRANCH names another branch), and the
+ * fix-pr re-gates diff a PR against it too. Read at call time. Exported for
+ * tests.
  */
+export function rustGateArgs(): string[] {
+  return ["--changed-since", baseRef()];
+}
+
+/** `rustGateArgs()` on the default base, `origin/main`. The gate itself calls `rustGateArgs()`. */
 export const RUST_GATE_ARGS: readonly string[] = ["--changed-since", "origin/main"];
 
 /**
@@ -3155,7 +3206,7 @@ export async function runGate(
     // shows up as Rust drift in the same PR, not weeks later. The script
     // fails loudly when cargo / node 22 / bun are missing — SKIP=rust is
     // the way to opt a host out.
-    { step: "rust", cmd: "bash", args: [RUST_GATE_SCRIPT, ...RUST_GATE_ARGS] },
+    { step: "rust", cmd: "bash", args: [RUST_GATE_SCRIPT, ...rustGateArgs()] },
   ];
   const out: GateResult[] = [];
   for (const s of steps) {
@@ -3279,7 +3330,7 @@ export function buildGateFailureBanner(gate: GateResult[]): string {
       case "e2e":
         return "bun run test:e2e";
       case "rust":
-        return [RUST_GATE_SCRIPT, ...RUST_GATE_ARGS].join(" ");
+        return [RUST_GATE_SCRIPT, ...rustGateArgs()].join(" ");
     }
   };
 
@@ -3357,7 +3408,7 @@ function runNotesStub(prevVersion: string, newVersion: string): string {
     `  The DELIVERABLE is the implemented code change; this file only`,
     `  DOCUMENTS it. Writing polished notes is not the job — shipping the`,
     `  code the notes describe is. Every claim in "## Code changes" must`,
-    `  map to a real hunk in \`git diff main...HEAD\`; notes describing work`,
+    `  map to a real hunk in \`git diff ${baseBranch()}...HEAD\`; notes describing work`,
     `  that isn't in the diff is the worst possible outcome (see prompt.md).`,
     `  The orchestrator parses each \`## \` section into the PR body.`,
     `  Replace EVERY \`_(TODO …)_\` placeholder with real content before`,
@@ -3573,22 +3624,22 @@ export function parseAddedProductLines(diff: string): string {
 }
 
 /**
- * Concatenate the ADDED product lines of `git diff origin/main...HEAD` —
- * the committed code + tests a `[shipped]` claim must show up in, with the
- * notes/docs that carry the claim stripped out (see `isClaimCarryingPath`).
- * Never throws — returns "" on any git failure so `validateNoPhantomShipped`
- * fails open.
+ * Concatenate the ADDED product lines of `git diff origin/<base>...HEAD`
+ * (origin/main by default) — the committed code + tests a `[shipped]` claim
+ * must show up in, with the notes/docs that carry the claim stripped out
+ * (see `isClaimCarryingPath`). Never throws — returns "" on any git failure
+ * so `validateNoPhantomShipped` fails open.
  */
 function collectProductDiffAdded(): string {
-  // Best-effort refresh so a stale origin/main can't manufacture or mask a
+  // Best-effort refresh so a stale base ref can't manufacture or mask a
   // phantom; ignore failures (offline/transient) and use the ref we have.
   // spawnSync (not `sh`) so a non-zero fetch never throws here.
-  spawnSync("git", ["fetch", "origin", "main", "--quiet"], {
+  spawnSync("git", ["fetch", "origin", baseBranch(), "--quiet"], {
     cwd: ROOT,
     encoding: "utf8",
   });
   try {
-    return parseAddedProductLines(sh("git", ["diff", "origin/main...HEAD"]));
+    return parseAddedProductLines(sh("git", ["diff", `${baseRef()}...HEAD`]));
   } catch {
     return "";
   }
@@ -4538,7 +4589,11 @@ export type GitRunner = {
   log(fromSha: string): string[];
   /** `git reset --hard <sha>`. */
   resetHard(sha: string): void;
-  /** `git checkout -b <branch> origin/main`. */
+  /**
+   * `git checkout -b <branch> origin/<base>`: the base branch's origin ref,
+   * `origin/main` unless PIPELINE_BASE_BRANCH names another branch. (The
+   * name predates the configurable base.)
+   */
   checkoutNewBranchFromOriginMain(branch: string): void;
   /** `git cherry-pick <sha>` — throws on conflict / non-zero exit. */
   cherryPick(sha: string): void;
@@ -4685,7 +4740,7 @@ export function realGitRunner(): GitRunner {
       sh("git", ["reset", "--hard", sha]);
     },
     checkoutNewBranchFromOriginMain(branch: string): void {
-      sh("git", ["checkout", "-b", branch, "origin/main"]);
+      sh("git", ["checkout", "-b", branch, baseRef()]);
     },
     cherryPick(sha: string): void {
       const code = shStream("git", ["cherry-pick", sha]);
@@ -4722,20 +4777,21 @@ export function realGitRunner(): GitRunner {
  * peels CC commits off the SDK branch.
  *
  * The naming records both context pieces a reviewer needs at a glance:
- * which CC version this draft covers AND which SDK firing produced it.
+ * which CC version this draft covers AND which SDK firing produced it. On a
+ * base other than main it gains `-on-<base>` (pipelineBranchName).
  */
 export function detachedCcBranchName(args: {
   newCcVersion: string;
   newSdkVersion: string;
 }): string {
-  return `cc-parity/${args.newCcVersion}-detached-from-sdk-${args.newSdkVersion}`;
+  return pipelineBranchName(`cc-parity/${args.newCcVersion}-detached-from-sdk-${args.newSdkVersion}`);
 }
 
 /**
  * Peel CC commits off the SDK branch and cherry-pick them onto a
  * fresh `cc-parity/<v>-detached-from-sdk-<sdk-v>` branch off
- * `origin/main`. Returns the outcome the caller uses to decide whether
- * to push + open a draft PR.
+ * `origin/main` (the base branch's origin ref). Returns the outcome the
+ * caller uses to decide whether to push + open a draft PR.
  *
  * Semantics (per spec + the failure-mode test):
  *   - Capture the CC commit SHAs FIRST (`git log <shaBeforeCcWork>..HEAD`
@@ -4794,7 +4850,7 @@ export function peelCcCommitsToDraftBranch(args: {
     };
   }
 
-  // 3. Create the detached cc-parity branch off origin/main.
+  // 3. Create the detached cc-parity branch off the base branch's origin ref.
   const detachedBranch = detachedCcBranchName({
     newCcVersion: args.newCcVersion,
     newSdkVersion: args.newSdkVersion,
@@ -5018,6 +5074,8 @@ export function buildCcDroppedAnnouncement(args: {
  *   #2 no real delta   — the branch introduces no file changes vs
  *      origin/main (optionally ignoring release-only paths such as a
  *      package.json version bump), so any PR would be empty/content-free.
+ * (`main` here is the base branch: main unless PIPELINE_BASE_BRANCH says
+ * otherwise.)
  *
  * Callers should skip push + PR (logging the reason), NOT treat a
  * non-null result as an error — "already shipped" is a normal outcome.
@@ -5026,7 +5084,9 @@ export function branchShipBlocker(
   branch: string,
   opts: { ignorePaths?: string[] } = {},
 ): string | null {
-  // #1 — a PR for this head already merged into main.
+  const base = baseBranch();
+  const ref = baseRef();
+  // #1 — a PR for this head already merged into the base branch.
   const mergedJson = spawnSync(
     "gh",
     [
@@ -5034,6 +5094,8 @@ export function branchShipBlocker(
       "list",
       "--head",
       branch,
+      "--base",
+      base,
       "--state",
       "merged",
       "--json",
@@ -5049,23 +5111,23 @@ export function branchShipBlocker(
       url: string;
     }>;
     if (merged.length > 0) {
-      return `already shipped — PR #${merged[0]!.number} for '${branch}' already merged into main (${merged[0]!.url})`;
+      return `already shipped — PR #${merged[0]!.number} for '${branch}' already merged into ${base} (${merged[0]!.url})`;
     }
   }
 
-  // #2 — no real file delta vs origin/main. Three-dot diff is "what this
-  // branch introduces since it forked from main", i.e. exactly the PR's
-  // content; two-dot would also flag main's own newer commits. HEAD must
+  // #2 — no real file delta vs the base ref. Three-dot diff is "what this
+  // branch introduces since it forked from the base", i.e. exactly the PR's
+  // content; two-dot would also flag the base's own newer commits. HEAD must
   // be on `branch` here (callers guarantee it via checkoutFreshBranch).
-  // Best-effort refresh so a stale origin/main ref can't manufacture a
+  // Best-effort refresh so a stale base ref can't manufacture a
   // phantom diff; ignore fetch failures (offline/transient) and fall back
   // to the ref we have.
-  spawnSync("git", ["fetch", "origin", "main", "--quiet"], {
+  spawnSync("git", ["fetch", "origin", base, "--quiet"], {
     cwd: ROOT,
     encoding: "utf8",
   });
   const ignore = new Set(opts.ignorePaths ?? []);
-  const changed = sh("git", ["diff", "--name-only", "origin/main...HEAD"])
+  const changed = sh("git", ["diff", "--name-only", `${ref}...HEAD`])
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean)
@@ -5073,14 +5135,15 @@ export function branchShipBlocker(
   if (changed.length === 0) {
     const suffix =
       ignore.size > 0 ? ` (ignoring ${[...ignore].join(", ")})` : "";
-    return `no real delta vs origin/main${suffix} — nothing to ship`;
+    return `no real delta vs ${ref}${suffix} — nothing to ship`;
   }
 
   return null;
 }
 
 /**
- * Best-effort "return the working tree to `main`" for the end of a
+ * Best-effort "return the working tree to `main`" (the base branch: main
+ * unless PIPELINE_BASE_BRANCH says otherwise) for the end of a
  * SUCCESSFUL run. The pipeline leaves HEAD on its feature branch when it
  * finishes; switching back to main means the local checkout — and any
  * running Claudius dev server reading these files — reflects main again
@@ -5093,16 +5156,17 @@ export function branchShipBlocker(
  * — on failure the run should stay on the branch so a human can debug it.
  */
 export function returnToMainBestEffort(): void {
-  const res = spawnSync("git", ["checkout", "main"], {
+  const base = baseBranch();
+  const res = spawnSync("git", ["checkout", base], {
     cwd: ROOT,
     encoding: "utf8",
   });
   if (res.status === 0) {
-    log("switched working tree back to main");
+    log(`switched working tree back to ${base}`);
   } else {
     log(
-      `WARN could not switch back to main (staying on current branch): ` +
-        `${(res.stderr ?? "").trim() || `git checkout main exited ${res.status}`}`,
+      `WARN could not switch back to ${base} (staying on current branch): ` +
+        `${(res.stderr ?? "").trim() || `git checkout ${base} exited ${res.status}`}`,
     );
   }
 }
@@ -5125,7 +5189,7 @@ export function pushBranch(branch: string): void {
     );
   }
   // Guard (added after PR #101): never fabricate an empty commit just to
-  // open a PR. If nothing is committed ahead of origin/main there is
+  // open a PR. If nothing is committed ahead of the base ref there is
   // genuinely nothing to ship — the old `--allow-empty` "so a PR can be
   // opened" fallback produced a 0-file PR (exactly how #101 happened),
   // NOT the "draft PR pointing at the dependency bump" it claimed (a real
@@ -5133,10 +5197,11 @@ export function pushBranch(branch: string): void {
   // absent). Refuse loudly so a no-op re-fire surfaces to a human instead
   // of silently opening junk. Callers that can foresee this should gate on
   // `branchShipBlocker(branch)` and skip cleanly before reaching here.
-  const commitsAhead = sh("git", ["log", "origin/main..HEAD", "--oneline"]);
+  const ref = baseRef();
+  const commitsAhead = sh("git", ["log", `${ref}..HEAD`, "--oneline"]);
   if (commitsAhead.trim() === "") {
     throw new Error(
-      `pushBranch: '${branch}' has no commits ahead of origin/main — ` +
+      `pushBranch: '${branch}' has no commits ahead of ${ref} — ` +
         `nothing to ship. Refusing to fabricate an empty commit to open a ` +
         `PR (this is how PR #101 shipped an empty "so a PR can be opened" ` +
         `commit). If the work already merged, this re-fire is a no-op — see ` +
@@ -5146,7 +5211,7 @@ export function pushBranch(branch: string): void {
   assertNoRuntimeStateToPush(branch);
   // Idempotency on re-run: a previous firing may have left the branch on
   // origin. We already nuked the local copy in checkoutFreshBranch and built
-  // fresh on top of origin/main, so our local tree IS the canonical state and
+  // fresh on top of the base ref, so our local tree IS the canonical state and
   // we overwrite whatever is on origin for this branch — UNLESS origin already
   // carries our exact tree, in which case the force-push is skipped so two
   // machines can't ping-pong equal-content commits (PR #182). The fetch +
@@ -5169,6 +5234,36 @@ export function pushBranch(branch: string): void {
         `git output:\n${pushOutput || "(no output captured)"}`,
     );
   }
+}
+
+/**
+ * `gh pr create` argv for a pipeline PR: into the base branch (main unless
+ * PIPELINE_BASE_BRANCH names another), body on stdin. Exported for tests.
+ */
+export function prCreateArgs(args: { branch: string; title: string; draft: boolean }): string[] {
+  const ghArgs = [
+    "pr",
+    "create",
+    "--base",
+    baseBranch(),
+    "--head",
+    args.branch,
+    "--title",
+    args.title,
+    "--body-file",
+    "-",
+  ];
+  if (args.draft) ghArgs.push("--draft");
+  return ghArgs;
+}
+
+/**
+ * `gh pr list` argv for the open PR from `branch` into the base branch, if
+ * any: the PR a re-run updates in place instead of opening another.
+ * Exported for tests.
+ */
+export function openPrForBranchArgs(branch: string): string[] {
+  return ["pr", "list", "--head", branch, "--base", baseBranch(), "--state", "open", "--json", "url,isDraft"];
 }
 
 export function openPr(args: {
@@ -5202,7 +5297,7 @@ export function openPr(args: {
   // still re-write title/body so the latest run's notes win.
   const existingJson = spawnSync(
     "gh",
-    ["pr", "list", "--head", args.branch, "--state", "open", "--json", "url,isDraft"],
+    openPrForBranchArgs(args.branch),
     { cwd: ROOT, encoding: "utf8" },
   );
   const existing = existingJson.status === 0
@@ -5234,19 +5329,7 @@ export function openPr(args: {
     }
   } else {
     // Pass the body via stdin to avoid argv length limits and escaping headaches.
-    const ghArgs = [
-      "pr",
-      "create",
-      "--base",
-      "main",
-      "--head",
-      args.branch,
-      "--title",
-      title,
-      "--body-file",
-      "-",
-    ];
-    if (mustDraft) ghArgs.push("--draft");
+    const ghArgs = prCreateArgs({ branch: args.branch, title, draft: mustDraft });
 
     const child = spawnSync("gh", ghArgs, {
       cwd: ROOT,
@@ -5304,7 +5387,7 @@ export function openPrWithTitle(args: {
 
   const existingJson = spawnSync(
     "gh",
-    ["pr", "list", "--head", args.branch, "--state", "open", "--json", "url,isDraft"],
+    openPrForBranchArgs(args.branch),
     { cwd: ROOT, encoding: "utf8" },
   );
   const existing = existingJson.status === 0
@@ -5329,19 +5412,7 @@ export function openPrWithTitle(args: {
       convertPrToDraft(url);
     }
   } else {
-    const ghArgs = [
-      "pr",
-      "create",
-      "--base",
-      "main",
-      "--head",
-      args.branch,
-      "--title",
-      args.title,
-      "--body-file",
-      "-",
-    ];
-    if (mustDraft) ghArgs.push("--draft");
+    const ghArgs = prCreateArgs({ branch: args.branch, title: args.title, draft: mustDraft });
 
     const child = spawnSync("gh", ghArgs, {
       cwd: ROOT,
@@ -5366,17 +5437,71 @@ export function openPrWithTitle(args: {
 
 // ── CI watch ──────────────────────────────────────────────────────────
 
-/** One PR's CI, judged from `gh pr checks --json bucket`. */
+/** One PR's CI, judged from `gh pr checks --json name,bucket`. */
 export type CiVerdict = "none" | "pending" | "pass" | "fail";
+
+/** One row of `gh pr checks --json name,bucket`. */
+export type CiCheckRow = { name?: string; bucket?: string };
+
+/**
+ * PR checks that may fail without making CI red: the rust-app jobs that
+ * rust-app.yml runs with `continue-on-error: true` (the Windows one fails
+ * today). Any PR touching rust/ would otherwise be judged red, and its
+ * pipeline run would burn a fix session on a job nobody requires.
+ */
+export const DEFAULT_CI_ALLOWED_FAILURES: readonly string[] = [
+  "rust-app (ubuntu-latest)",
+  "rust-app (windows-latest)",
+];
+
+/**
+ * The allowed-failure list: `PIPELINE_CI_ALLOWED_FAILURES` (comma-separated
+ * check names, matched exactly; empty means none), or
+ * DEFAULT_CI_ALLOWED_FAILURES when it is unset. Read at call time.
+ * Exported for tests.
+ */
+export function ciAllowedFailures(env: Record<string, string | undefined> = process.env): string[] {
+  const raw = env.PIPELINE_CI_ALLOWED_FAILURES;
+  if (raw === undefined) return [...DEFAULT_CI_ALLOWED_FAILURES];
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function isFailedBucket(bucket: string | undefined): boolean {
+  return bucket === "fail" || bucket === "cancel";
+}
+
+/**
+ * Names of the checks in `rows` that failed (or were cancelled) but are on
+ * the `allowed` list. Exported for tests.
+ */
+export function failingAllowedChecks(
+  rows: ReadonlyArray<CiCheckRow>,
+  allowed: readonly string[] = ciAllowedFailures(),
+): string[] {
+  const allow = new Set(allowed);
+  return rows
+    .filter((r) => isFailedBucket(r.bucket) && r.name !== undefined && allow.has(r.name))
+    .map((r) => r.name!);
+}
 
 /**
  * Verdict over the checks' `bucket`s (pass / fail / pending / skipping /
  * cancel). No checks at all is "none" — CI hasn't registered yet, which is
- * NOT a failure. Exported for tests.
+ * NOT a failure. A failed check on the `allowed` list (default:
+ * `ciAllowedFailures()`) doesn't count as red; while it is still pending it
+ * counts as pending like any other, so "pass" means every check finished.
+ * Exported for tests.
  */
-export function ciVerdict(rows: ReadonlyArray<{ bucket?: string }>): CiVerdict {
+export function ciVerdict(
+  rows: ReadonlyArray<CiCheckRow>,
+  allowed: readonly string[] = ciAllowedFailures(),
+): CiVerdict {
   if (rows.length === 0) return "none";
-  if (rows.some((r) => r.bucket === "fail" || r.bucket === "cancel")) return "fail";
+  const allow = new Set(allowed);
+  if (rows.some((r) => isFailedBucket(r.bucket) && !(r.name !== undefined && allow.has(r.name)))) return "fail";
   if (rows.some((r) => r.bucket === "pending")) return "pending";
   return "pass";
 }
@@ -5392,11 +5517,11 @@ export function parseCiChecks(
   stdout: string,
   stderr: string,
   status: number | null,
-): { rows: Array<{ bucket?: string }> } | { error: string } {
+): { rows: CiCheckRow[] } | { error: string } {
   const out = stdout.trim();
   if (out.startsWith("[")) {
     try {
-      return { rows: JSON.parse(out) as Array<{ bucket?: string }> };
+      return { rows: JSON.parse(out) as CiCheckRow[] };
     } catch {
       // fall through — treat as an unreadable answer
     }
@@ -5417,6 +5542,8 @@ export type CiWatchDeps = {
   sleep: (ms: number) => void;
   now: () => number;
   log: (line: string) => void;
+  /** Checks allowed to fail; default `ciAllowedFailures()`. */
+  allowedFailures?: readonly string[];
 };
 
 /**
@@ -5426,9 +5553,16 @@ export type CiWatchDeps = {
  * them red. Before this, `gh pr checks --watch` ran two seconds after the
  * PR opened, printed "no checks reported" and exited non-zero, and the
  * orchestrator spent a 70-minute "fix" session on a healthy PR (#295).
+ *
+ * A failed check on the allowed list (PIPELINE_CI_ALLOWED_FAILURES) is
+ * logged once and otherwise ignored. While one is failing, gh's
+ * `--watch --fail-fast` would return at once on it, so the loop polls on
+ * CI_POLL_MS instead until the rest settle.
  */
 export function watchCiWith(deps: CiWatchDeps): { passed: boolean; verdict: CiVerdict | "unknown" } {
   const start = deps.now();
+  const allowed = deps.allowedFailures ?? ciAllowedFailures();
+  const reported = new Set<string>();
   let last: CiVerdict | "unknown" = "unknown";
   while (deps.now() - start < CI_WATCH_MAX_MS) {
     const res = deps.readChecks();
@@ -5438,7 +5572,13 @@ export function watchCiWith(deps: CiWatchDeps): { passed: boolean; verdict: CiVe
       deps.sleep(2 * CI_POLL_MS);
       continue;
     }
-    last = ciVerdict(res.rows);
+    const allowedFailing = failingAllowedChecks(res.rows, allowed);
+    for (const name of allowedFailing) {
+      if (reported.has(name)) continue;
+      reported.add(name);
+      deps.log(`CI check "${name}" failed, but it is allowed to fail (PIPELINE_CI_ALLOWED_FAILURES) — not counting it`);
+    }
+    last = ciVerdict(res.rows, allowed);
     if (last === "pass") return { passed: true, verdict: last };
     if (last === "fail") return { passed: false, verdict: last };
     if (last === "none") {
@@ -5446,6 +5586,12 @@ export function watchCiWith(deps: CiWatchDeps): { passed: boolean; verdict: CiVe
         deps.log(`no CI checks registered within ${Math.round(CI_REGISTER_TIMEOUT_MS / 60_000)} min — cannot verify`);
         return { passed: false, verdict: last };
       }
+      deps.sleep(CI_POLL_MS);
+      continue;
+    }
+    // Pending, with an allowed check already failed: `--fail-fast` would
+    // return at once on it every time, so poll instead.
+    if (allowedFailing.length > 0) {
       deps.sleep(CI_POLL_MS);
       continue;
     }
@@ -6037,6 +6183,8 @@ export async function announceSafe(body: string, opts: { pin?: boolean } = {}): 
 export type PrMeta = {
   number: number;
   headRefName: string;
+  /** The PR's target branch. */
+  baseRefName?: string;
   url: string;
   title: string;
   isDraft: boolean;
@@ -6050,16 +6198,33 @@ export function readPrMeta(prNumber: string): PrMeta {
     "view",
     prNumber,
     "--json",
-    "number,headRefName,url,title,isDraft,state",
+    "number,headRefName,baseRefName,url,title,isDraft,state",
   ]);
   return JSON.parse(raw) as PrMeta;
+}
+
+/**
+ * A fix run diffs, gates and pushes against the configured base branch. On a
+ * PR into a different branch that still works, but its diffs (and the Rust
+ * gate's `--changed-since`) then span the gap between the two bases, so say
+ * so. Returns the warning, or null when the bases agree. Exported for tests.
+ */
+export function prBaseMismatchWarning(meta: Pick<PrMeta, "number" | "baseRefName">): string | null {
+  const base = baseBranch();
+  if (!meta.baseRefName || meta.baseRefName === base) return null;
+  return (
+    `WARN PR #${meta.number} targets ${meta.baseRefName}, but the pipeline's base branch is ${base} ` +
+    `(PIPELINE_BASE_BRANCH). Diffs and the rust gate run against origin/${base}; ` +
+    `re-run with PIPELINE_BASE_BRANCH=${meta.baseRefName} to fix it against its own base.`
+  );
 }
 
 /**
  * The current CI check table for the PR, as plain text. We use
  * `spawnSync` directly (not `sh`) because `gh pr checks` exits non-zero
  * whenever checks are failing or pending — exactly the case we care
- * about — and we still want the table either way.
+ * about — and we still want the table either way. Checks that are allowed
+ * to fail are named under the table (annotateAllowedCiFailures).
  */
 export function collectChecks(prNumber: string): string {
   const res = spawnSync("gh", ["pr", "checks", prNumber], {
@@ -6067,7 +6232,25 @@ export function collectChecks(prNumber: string): string {
     encoding: "utf8",
   });
   const out = `${res.stdout ?? ""}${res.stderr ?? ""}`.trim();
-  return out || "_(gh reported no CI checks for this PR)_";
+  return out ? annotateAllowedCiFailures(out) : "_(gh reported no CI checks for this PR)_";
+}
+
+/**
+ * Append a note naming the allowed-to-fail checks (PIPELINE_CI_ALLOWED_FAILURES)
+ * that appear in a `gh pr checks` table, so a fix run doesn't spend itself on
+ * a job the pipeline doesn't judge the PR by. The table itself is unchanged.
+ * Exported for tests.
+ */
+export function annotateAllowedCiFailures(
+  table: string,
+  allowed: readonly string[] = ciAllowedFailures(),
+): string {
+  const present = allowed.filter((name) => table.includes(name));
+  if (present.length === 0) return table;
+  return (
+    `${table}\n\n_Allowed to fail (PIPELINE_CI_ALLOWED_FAILURES): ${present.map((n) => `\`${n}\``).join(", ")}. ` +
+    "The pipeline doesn't count a failure of these against the PR, so don't spend this run on them._"
+  );
 }
 
 /**
@@ -6123,7 +6306,7 @@ function fixPromptArchivePath(prNumber: string): string {
   );
 }
 
-function renderFixPrompt(args: {
+export function renderFixPrompt(args: {
   prNumber: string;
   meta: PrMeta;
   instruction: string;
@@ -6142,6 +6325,7 @@ function renderFixPrompt(args: {
     INSTRUCTION_BLOCK: instructionBlock,
     CI_CHECKS: args.checks,
     REVIEW_COMMENTS: args.reviews,
+    ...baseBranchTemplateVars(),
   });
 }
 
@@ -6277,6 +6461,8 @@ async function fixPr(
   }
   const branch = meta.headRefName;
   log(`fix-pr #${prNumber} "${meta.title}" on branch ${branch} (draft=${meta.isDraft})`);
+  const baseWarning = prBaseMismatchWarning(meta);
+  if (baseWarning) log(baseWarning);
 
   // Announce that we've started — this is the PR "interaction" the user
   // asked to be visible on the community channel.
@@ -6301,8 +6487,8 @@ async function fixPr(
   const { allGreen, failedSteps } = await runFixPass(prNumber, meta, instruction, skipGates);
 
   // Push whatever Claude committed back to the PR's branch. pushBranch
-  // makes an empty marker commit only when HEAD == origin/main, which a
-  // PR branch never is, so a no-op fix run pushes nothing.
+  // refuses when nothing is ahead of the base ref, which a PR branch never
+  // is, so a no-op fix run pushes nothing new.
   pushBranch(branch);
 
   let markedReady = false;
@@ -6367,6 +6553,29 @@ function mergeReviewArtifactPath(prNumber: string, ext: "prompt.md" | "transcrip
   return resolve(ROOT, ".claudius", "sdk-updater", "run-notes", `merge-review-pr-${prNumber}.${ext}`);
 }
 
+/**
+ * What a merge into the base branch sets off, for the merge-review prompt's
+ * `{{MERGE_CONSEQUENCE}}`. On main, the release paragraph as it always read.
+ * Exported for tests.
+ */
+export function mergeConsequenceNote(): string {
+  const base = baseBranch();
+  if (base === DEFAULT_BASE_BRANCH) {
+    return [
+      "**Merging is a release.** Every push to `main` runs `auto-tag.yml` →",
+      "`release.yml`, which builds and publishes the desktop app. Installs",
+      "auto-update to it. A wrong merge ships to users. A wrong escalation",
+      "costs a human one click. **When in doubt, answer `needs_human`.**",
+    ].join("\n");
+  }
+  return [
+    `**Merging lands on \`${base}\`, not \`main\`.** No release is cut from it, but`,
+    `\`${base}\` is a long-lived branch that later merges into \`main\` and ships`,
+    "from there, so a wrong merge reaches users later instead of now. A wrong",
+    "escalation costs a human one click. **When in doubt, answer `needs_human`.**",
+  ].join("\n");
+}
+
 export function renderMergeReviewPrompt(args: {
   facts: PrMergeFacts;
   blockers: readonly string[];
@@ -6375,6 +6584,8 @@ export function renderMergeReviewPrompt(args: {
 }): string {
   const tpl = readFileSync(resolve(SCRIPT_DIR, "merge-review-prompt.md"), "utf8");
   return fillTemplate(tpl, {
+    ...baseBranchTemplateVars(),
+    MERGE_CONSEQUENCE: mergeConsequenceNote(),
     PR_NUMBER: String(args.facts.number),
     PR_TITLE: args.facts.title,
     PR_URL: args.facts.url,
@@ -6406,8 +6617,8 @@ async function runMergeReview(facts: PrMergeFacts, blockers: readonly string[]):
   const prompt = renderMergeReviewPrompt({
     facts,
     blockers,
-    diffStat: gitLarge(["diff", "--stat", "origin/main...HEAD"]),
-    diff: gitLarge(["diff", "origin/main...HEAD", "--", ".", ...MERGE_REVIEW_DIFF_EXCLUDES]),
+    diffStat: gitLarge(["diff", "--stat", `${baseRef()}...HEAD`]),
+    diff: gitLarge(["diff", `${baseRef()}...HEAD`, "--", ".", ...MERGE_REVIEW_DIFF_EXCLUDES]),
   });
   const txPath = mergeReviewArtifactPath(prNumber, "transcript.jsonl");
   mkdirSync(dirname(txPath), { recursive: true });
@@ -6475,13 +6686,19 @@ function prHeadMatchesLocalTree(facts: PrMergeFacts): boolean {
   return remote !== null && remote === tree("HEAD");
 }
 
-function prCiVerdict(prNumber: string): string {
+/**
+ * The PR head's CI verdict for the merge gate, plus the allowed-to-fail
+ * checks that are failing (which make GitHub report UNSTABLE).
+ */
+function prCiState(prNumber: string): { verdict: string; allowedFailing: string[] } {
   const res = spawnSync("gh", ["pr", "checks", prNumber, "--json", "name,bucket"], {
     cwd: ROOT,
     encoding: "utf8",
   });
   const parsed = parseCiChecks(res.stdout ?? "", res.stderr ?? "", res.status);
-  return "error" in parsed ? "unknown" : ciVerdict(parsed.rows);
+  if ("error" in parsed) return { verdict: "unknown", allowedFailing: [] };
+  const allowed = ciAllowedFailures();
+  return { verdict: ciVerdict(parsed.rows, allowed), allowedFailing: failingAllowedChecks(parsed.rows, allowed) };
 }
 
 function writePrBody(prNumber: string, body: string): void {
@@ -6509,21 +6726,29 @@ export async function autoMergeOrEscalate(prNumber: string): Promise<AutoMergeOu
     return null;
   }
   try {
+    // autoMergeWith calls allowedCiFailures() right after ciVerdict(), so it
+    // answers from that same `gh pr checks` read.
+    let allowedFailing: string[] = [];
     const outcome = await autoMergeWith({
       mode: AUTO_MERGE_MODE,
       readFacts: () => readPrMergeFacts(prNumber),
       headMatchesLocal: prHeadMatchesLocalTree,
-      ciVerdict: () => prCiVerdict(prNumber),
+      ciVerdict: () => {
+        const ci = prCiState(prNumber);
+        allowedFailing = ci.allowedFailing;
+        return ci.verdict;
+      },
+      allowedCiFailures: () => allowedFailing,
       changedFiles: () => {
-        // Best-effort refresh so a stale origin/main can't add or hide files.
-        spawnSync("git", ["fetch", "origin", "main", "--quiet"], { cwd: ROOT, encoding: "utf8" });
-        return gitLarge(["diff", "--name-only", "origin/main...HEAD"])
+        // Best-effort refresh so a stale base ref can't add or hide files.
+        spawnSync("git", ["fetch", "origin", baseBranch(), "--quiet"], { cwd: ROOT, encoding: "utf8" });
+        return gitLarge(["diff", "--name-only", `${baseRef()}...HEAD`])
           .split("\n")
           .map((l) => l.trim())
           .filter(Boolean);
       },
       packageJsonBlockers: () => {
-        const mergeBase = sh("git", ["merge-base", "origin/main", "HEAD"]);
+        const mergeBase = sh("git", ["merge-base", baseRef(), "HEAD"]);
         return packageJsonBlockers(
           gitShowOrNull(`${mergeBase}:package.json`),
           gitShowOrNull("HEAD:package.json"),
@@ -6661,8 +6886,8 @@ async function main(): Promise<void> {
   }
   const newVersion = newVersionArg!;
 
-  // Already shipped? Ask origin/main, not the working tree (see
-  // readMainInstalledRange). PR #364 came from a stale tree: the run
+  // Already shipped? Ask the base branch's origin ref (origin/main by
+  // default), not the working tree (see readMainInstalledRange). PR #364 came from a stale tree: the run
   // "upgraded" 0.3.322 → 0.3.323 an hour after #362 merged 0.3.323, resumed
   // that merged branch, and its only diff was lowering the version. This
   // runs before preflight so a no-op firing doesn't autostash the
@@ -6671,7 +6896,7 @@ async function main(): Promise<void> {
   const mainRange = readMainInstalledRange(ROOT, (msg) => log(msg));
   if (!dryRun && !isNewer(newVersion, mainRange)) {
     log(
-      `origin/main already depends on ${SDK_PKG_NAME} ${mainRange} — ` +
+      `${baseRef()} already depends on ${SDK_PKG_NAME} ${mainRange} — ` +
         `${newVersion} has shipped, nothing to upgrade`,
     );
     const state = readState(ROOT);
@@ -6747,7 +6972,7 @@ async function main(): Promise<void> {
     | "sdk-only-success"
     | "failure" = "failure";
   // Set true only when the run reaches its normal end without throwing.
-  // Gates the "switch the working tree back to main" step in `finally` so
+  // Gates the "switch the working tree back to the base branch" step in `finally` so
   // it fires on a successful finish but NOT on a crash, a local-gate
   // failure, or a dry-run (all of which leave HEAD on the branch for
   // inspection). Hoisted for the same finally-scope reason as above.
@@ -6998,12 +7223,12 @@ async function main(): Promise<void> {
       if (existsSync(tx)) {
         log(`  transcript: ${relative(ROOT, tx)} (${readFileSync(tx, "utf8").length} bytes, JSONL)`);
       }
-      log(`Inspect commits:  git log origin/main..HEAD --oneline`);
-      log(`Inspect diff:     git diff origin/main..HEAD`);
+      log(`Inspect commits:  git log ${baseRef()}..HEAD --oneline`);
+      log(`Inspect diff:     git diff ${baseRef()}..HEAD`);
       log(`Inspect notes:    cat ${relative(ROOT, notesPath)}`);
       log(`Inspect prompt:   cat ${relative(ROOT, archived)}`);
       log(`Inspect Claude:   jq -c '.type' ${relative(ROOT, tx)} | sort | uniq -c`);
-      log(`Clean up:         git checkout main && git branch -D ${branch}`);
+      log(`Clean up:         git checkout ${baseBranch()} && git branch -D ${branch}`);
       log(`Push manually:    git push -u origin ${branch}`);
       log("──────────────────────────────────────────────────────────");
       return;
@@ -7457,7 +7682,7 @@ async function main(): Promise<void> {
     }
 
     // Reached the normal end of the run without throwing — mark success so
-    // `finally` returns the working tree to main. (A dry-run or local-gate
+    // `finally` returns the working tree to the base branch. (A dry-run or local-gate
     // failure returns earlier and never gets here; a crash jumps to catch.)
     completedOk = true;
   } catch (err) {
@@ -7497,7 +7722,7 @@ async function main(): Promise<void> {
       );
     }
     // On a successful finish, return the working tree (and any running dev
-    // server) to main. Skipped on crash / gate-fail / dry-run so those
+    // server) to the base branch. Skipped on crash / gate-fail / dry-run so those
     // stay on the branch for debugging.
     if (completedOk) {
       returnToMainBestEffort();

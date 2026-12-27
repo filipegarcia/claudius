@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
+use claudius_core::model_id::is_repick_of_current_model;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::{ThemeName, fonts};
@@ -1316,6 +1317,10 @@ impl WorkspaceForm {
             // ModelPicker.tsx:433-511: model rows.
             for (i, mo) in self.models.list.iter().enumerate() {
                 let is_current = active_idx == Some(i);
+                // CC 2.1.354: the row the default already is (`opus` for a
+                // saved `opus[1m]`) keeps the saved spelling; `onRepick`
+                // just closes.
+                let repick = is_current && is_repick_of_current_model(&mo.value, Some(current));
                 let title = mo.label().to_owned();
                 let name = if mo.description.is_empty() {
                     title.clone()
@@ -1412,7 +1417,13 @@ impl WorkspaceForm {
                         )
                         .pressable(Role::ListBoxOption, name, c.accent)
                         .aria_selected(is_current)
-                        .on_click(cx.listener(move |this, _, _, cx| this.pick_model(&value, cx)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if repick {
+                                this.close_model_picker(cx);
+                            } else {
+                                this.pick_model(&value, cx);
+                            }
+                        }))
                         .a11y(),
                 );
             }

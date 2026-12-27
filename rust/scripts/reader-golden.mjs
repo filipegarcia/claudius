@@ -8,7 +8,8 @@
 //   exit error itself (code, signal name, stderr tail);
 // - decorates the error the stream ends with (`errorProps`: `apiError`,
 //   `apiErrorCode`, `startupFailureReason`, `startupFailureLabelLength` on
-//   the swapped one, `resumeFailed` on any, SDK 0.3.352);
+//   the swapped one, `resumeFailed` on any, SDK 0.3.352; `sessionStopped`
+//   on any, 0.3.358);
 // - throws on a line that isn't an object (`"parent_tool_use_id" in 5`,
 //   0.3.352);
 // - remembers `system/commands_changed` for `supportedCommands()`;
@@ -132,6 +133,13 @@ const CASES = [
   ["resume_failed_needs_true", [{ ...err("x"), resume_failed: "true" }, exit(1)]],
   ["resume_failed_next_result_clears", [{ ...err("x"), resume_failed: true }, err("y"), exit(1)]],
   ["resume_failed_on_type_error", [{ ...ok, resume_failed: true }, out("7\n"), ok]],
+  // 0.3.358: `session_stopped: true` on the latest result, as `resume_failed`.
+  ["session_stopped_swapped", [{ ...err("The session was stopped"), session_stopped: true }, exit(1)]],
+  ["session_stopped_exit_error", [{ ...ok, session_stopped: true }, assistant, exit(1)]],
+  ["session_stopped_needs_true", [{ ...err("x"), session_stopped: 1 }, exit(1)]],
+  ["session_stopped_next_result_clears", [{ ...err("x"), session_stopped: true }, err("y"), exit(1)]],
+  ["session_stopped_with_resume_failed", [{ ...err("x"), resume_failed: true, session_stopped: true }, exit(1)]],
+  ["session_stopped_kept_after_status", [{ ...err("x"), session_stopped: true }, sys("status", { status: null }), exit(1)]],
   // What the model-less reset skips: `ui_*` notices with an `op`, rate
   // limit events and sub-agent messages.
   ["ui_op_keeps", [err("boom"), sys("ui_toast", { op: "show" }), exit(1)]],
@@ -167,7 +175,7 @@ function buildFake() {
 }
 
 // What the SDK sets on the error the stream ends with, in this order.
-const ERROR_PROPS = ["apiError", "apiErrorCode", "startupFailureReason", "startupFailureLabelLength", "resumeFailed"];
+const ERROR_PROPS = ["apiError", "apiErrorCode", "startupFailureReason", "startupFailureLabelLength", "resumeFailed", "sessionStopped"];
 
 const describe = (m) => {
   if (typeof m !== "object" || m === null || Array.isArray(m)) return `value:${JSON.stringify(m)}`;

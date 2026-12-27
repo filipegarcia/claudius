@@ -32,7 +32,7 @@ right below it. **Read both** — the changelog omits most new fields.
 Your deliverable is **every gate green on the migrated tree** —
 `bun run lint`, `bun run test`, `bun run build`, `bun run test:e2e`
 and, when the repo has a `rust/` directory,
-`rust/scripts/update-gate.sh --changed-since origin/main` (the Rust
+`rust/scripts/update-gate.sh --changed-since {{BASE_REF}}` (the Rust
 port, Step 5b), each emitting zero failures, with every SDK
 change that affects Claudius wired through to working code. The
 migration is the *means*; the green gate is *the thing*. A migration
@@ -54,7 +54,7 @@ the diff is just a version bump. This has already shipped once (the
 never in the diff). **Your job is to IMPLEMENT, not to plan.** The
 "## Code changes" section is a *description of the committed diff* —
 never a description of intent. Every sentence in it must correspond to a
-hunk you can point to in `git diff main...HEAD`. If it doesn't, you are
+hunk you can point to in `git diff {{BASE_BRANCH}}...HEAD`. If it doesn't, you are
 not done: go write the code, or delete the claim. There is no acceptable
 end-state where the notes describe work the diff doesn't contain.
 
@@ -475,7 +475,7 @@ Claudius app you're migrating.
 
 If a gate failure points INTO that harness (a TypeScript error in
 `scripts/sdk-update/orchestrate.ts`, a failing `scripts/`-related unit
-test, etc.) it is almost always a bug on `main` that has nothing to do
+test, etc.) it is almost always a bug on `{{BASE_BRANCH}}` that has nothing to do
 with the SDK bump — do **not** try to fix it. Editing the harness
 mid-run is how you get a half-fixed harness committed onto an SDK PR
 where it doesn't belong (this has happened). Instead:
@@ -483,7 +483,7 @@ where it doesn't belong (this has happened). Instead:
 - Note it under "## Risks / follow-ups" in the run-notes with the exact
   error, and
 - Continue with the migration. A harness build error you didn't cause
-  is the operator's to fix on `main`, not yours to bury in this PR.
+  is the operator's to fix on `{{BASE_BRANCH}}`, not yours to bury in this PR.
 
 The ONE case where touching `scripts/sdk-update/` is legitimate: the
 SDK changelog itself changed the `query()` signature / option shape
@@ -520,11 +520,11 @@ That is the drift net doing its job: close it in this PR.
    the first JSON paths that differ. It takes tens of minutes: run it
    in the background and read its summary. Commit the re-recorded
    fixtures.
-3. **Gate.** `rust/scripts/update-gate.sh --changed-since origin/main`
+3. **Gate.** `rust/scripts/update-gate.sh --changed-since {{BASE_REF}}`
    runs exactly what the orchestrator runs: `sdk-diff.sh` (no drift
    left), the re-record again in `--check` mode, joined by every other
    recorder that reads a file this branch changed (it must now report
-   no change; `rerecord-goldens.mjs --changed-since origin/main --list`
+   no change; `rerecord-goldens.mjs --changed-since {{BASE_REF}} --list`
    shows the set), `cargo fmt --all --check`,
    `cargo clippy --workspace --all-targets -- -D warnings` and
    `cargo test --workspace`. Run it in the background too; the first
@@ -533,8 +533,8 @@ That is the drift net doing its job: close it in this PR.
    side answers what the re-recorded TypeScript answers (the parity
    rules are in `rust/PORT_PLAN.md`; `cargo fmt --all` formats). When a
    fixture's change is real porting work beyond this run, defer it the
-   documented way instead: restore that fixture from main
-   (`git checkout origin/main -- <fixture>`), add a task to
+   documented way instead: restore that fixture from {{BASE_BRANCH}}
+   (`git checkout {{BASE_REF}} -- <fixture>`), add a task to
    `rust/TODO.md` saying what changed, list the fixture with the new
    task id in `sdk_snapshot.rs`, and name the task under
    "## Risks / follow-ups". The list depends on what the restored
@@ -608,7 +608,7 @@ what you planned. Specifically:
   should look at, anything you skipped you're not 100% sure about.
 
 **Notes-vs-diff fidelity check (mandatory — this is the guard against
-the 0.3.201 failure).** Run `git diff main...HEAD --stat` and read it.
+the 0.3.201 failure).** Run `git diff {{BASE_BRANCH}}...HEAD --stat` and read it.
 Then, as an adversarial verify pass (a skeptic `agent()` per the Step 0
 phase-3 pattern, or inline if the diff is small), reconcile the notes
 against the actual committed diff **in both directions**:
@@ -619,7 +619,7 @@ against the actual committed diff **in both directions**:
   (preferred — that is the whole job), or, only if it genuinely turned
   out not to apply, rewrite the bullet as `[skipped — reason]`. You may
   **not** leave a claim the diff doesn't back.
-- If `git diff main...HEAD --stat` shows **only** `package.json`,
+- If `git diff {{BASE_BRANCH}}...HEAD --stat` shows **only** `package.json`,
   `bun.lock`, and files under `.claudius/sdk-updater/` (i.e. a
   version-bump-plus-notes PR with zero product code) while any changelog
   item is marked `[shipped]`, that is a contradiction: either the
@@ -628,13 +628,13 @@ against the actual committed diff **in both directions**:
   claim shipped code is a hard failure — resolve it before finishing.
 
 **Leftover-TODO sweep of the diff (mandatory).** Run
-`git diff main...HEAD` and scan the *added* lines for any deferral
+`git diff {{BASE_BRANCH}}...HEAD` and scan the *added* lines for any deferral
 marker you (or a sub-agent) left behind — `TODO`, `FIXME`, `XXX`,
 `_(TODO`, a stubbed `throw new Error("not implemented")`, an empty
 handler body with a "wire this up later" comment, etc.:
 
 ```
-git diff main...HEAD -- . ':(exclude)rust/TODO.md' | grep -nE '^\+.*(TODO|FIXME|XXX|not implemented)'
+git diff {{BASE_BRANCH}}...HEAD -- . ':(exclude)rust/TODO.md' | grep -nE '^\+.*(TODO|FIXME|XXX|not implemented)'
 ```
 
 (`rust/TODO.md` is the Rust port's task list, where Step 5b's deferred
@@ -678,7 +678,7 @@ not that you believe it would pass. Silence is not success.
    isn't, run `make test` once which installs it. **This is the
    one most often skipped — do not skip it.**
 4b. When the repo has `rust/`:
-   `rust/scripts/update-gate.sh --changed-since origin/main` ends with
+   `rust/scripts/update-gate.sh --changed-since {{BASE_REF}}` ends with
    `update-gate: ok` (Step 5b) — no fixture drift, and the root cargo
    workspace's fmt, clippy and tests green.
 5. `.claudius/sdk-updater/run-notes/{{NEW_VERSION}}.md` exists and
@@ -706,11 +706,11 @@ not that you believe it would pass. Silence is not success.
    `git add -f .claudius` (or any other path under it): that directory
    also holds the pipeline's credentials, state and multi-GB logs, and
    the pre-commit hook rejects the commit.
-9. `git diff main...HEAD -- . ':(exclude)rust/TODO.md' | grep -nE
+9. `git diff {{BASE_BRANCH}}...HEAD -- . ':(exclude)rust/TODO.md' | grep -nE
    '^\+.*(TODO|FIXME|XXX|not implemented)'` returns **nothing** — no new unresolved deferral
    markers in the diff, in either code or run-notes (see the
    leftover-TODO sweep in Step 7). Every claim in "## Code changes"
-   maps to a real hunk in `git diff main...HEAD`.
+   maps to a real hunk in `git diff {{BASE_BRANCH}}...HEAD`.
 
 Handing off to a human is the **last resort, not a checkpoint** — the
 point of this run is to converge autonomously. The escape hatch is
@@ -744,7 +744,7 @@ it produces exactly the empty PR this whole prompt exists to prevent.
 - **Never** `--no-verify` on commits or `--force` on pushes.
 - **Never** stage anything under `.claudius/` except your own run-notes
   file (see the clean-tree check above for the exact command).
-- **Never** rewrite history on `main` or on any branch other than
+- **Never** rewrite history on `{{BASE_BRANCH}}` or on any branch other than
   `{{BRANCH}}`.
 
 ### Work autonomously — there is no human to ask

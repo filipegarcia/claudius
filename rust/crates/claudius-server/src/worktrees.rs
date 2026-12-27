@@ -14,7 +14,10 @@
 //!   truthy and `cwd` a string, a trusted `cwd` gets a worktree off its
 //!   repo's `HEAD`: `{sessionId, worktree}`, `worktree` being `null` (with
 //!   `worktreeError` when the repo couldn't take one) whenever that didn't
-//!   happen. The fork itself never fails on the worktree.
+//!   happen. The fork itself never fails on the worktree. The fork's state
+//!   bag gets the source's agent, its mode when a resume would carry it (plan,
+//!   or a user-picked Manual; a rewind to a plan-stamped prompt is plan) and
+//!   its still-active goal (CC 2.1.334 / 2.1.354).
 //!
 //! The body is read as `JSON.parse` reads it, lone surrogates kept as their
 //! [`js_string`] stand-ins (and written back as escapes). A number literal
@@ -139,6 +142,16 @@ async fn fork(State(app): State<AppState>, body: Bytes) -> Response {
                 claudius_core::session_manager::fork_agent_record(Some(&agent)),
             );
         }
+    }
+    // CC 2.1.354 — a rewind or `/fork` keeps the source's current permission
+    // mode (plan, or a Manual the user picked); a plan-stamped chosen prompt
+    // still turns plan on. And a still-active `/goal` comes along. After the
+    // worktree is inherited, so both land under the worktree cwd the resume
+    // reads. Best-effort.
+    if let Some(source_id) = session_id.as_str() {
+        app.mgr
+            .carry_rewind_permission_mode(source_id, &id, js_truthy(field("upToMessageId")));
+        app.mgr.carry_fork_goal(source_id, &id);
     }
     let mut out = Map::new();
     out.insert("sessionId".into(), Value::String(id));

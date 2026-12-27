@@ -1,8 +1,13 @@
 //! `components/chat/GoalBanner.tsx` (embedded in the session header, as
 //! `ChatSurface` mounts it) and `lib/client/useGoalBannerHidden.ts`.
+//!
+//! CC 2.1.354: a goal ends either achieved or by the stop condition the
+//! user wrote into it (`GoalState.endedBy`, [`GoalState::ended_by`]); the
+//! second is a neutral "limit reached" strip, not celebrated.
 
 use claudius_agent::js;
 use claudius_client::state::GoalState;
+use claudius_core::sessions_db::GoalEndedBy;
 
 /// `useGoalBannerHidden`'s `localStorage` key: `"1"` hides the empty
 /// prompt.
@@ -19,6 +24,8 @@ pub const EDITOR_PLACEHOLDER: &str =
 pub const SET_LABEL: &str = "Set a session goal";
 pub const SET_TITLE: &str = "Set a goal for this session";
 pub const HIDE_TITLE: &str = "Hide this \u{2014} restore by hovering the title or from Settings";
+/// The limit-reached label (GoalBanner.tsx:259), drawn `uppercase`.
+pub const LIMIT_LABEL: &str = "Goal ended \u{2014} limit reached";
 
 /// What the banner shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,10 +38,15 @@ pub enum Banner {
     Empty,
     Goal {
         text: String,
+        /// Ended and achieved: the emerald check, the struck text and the
+        /// "Goal achieved" badge.
         achieved: bool,
-        /// The agent's summary, once achieved.
+        /// Ended by its limit (CC 2.1.354): the hourglass and "Goal ended
+        /// \u{2014} limit reached", in the muted colour.
+        limit_reached: bool,
+        /// The agent's summary, once ended.
         summary: Option<String>,
-        /// The pencil's label: `Set a new goal` once achieved.
+        /// The pencil's label: `Set a new goal` once ended.
         edit_label: &'static str,
     },
 }
@@ -53,18 +65,18 @@ pub fn banner(goal: Option<&GoalState>, editing: bool, hidden: bool) -> Banner {
             Banner::Empty
         };
     };
+    // :203, `achieved` means ended; `endedBy` says how.
+    let ended = g.achieved;
+    let limit_reached = ended && g.ended_by == Some(GoalEndedBy::Limit);
     let summary = Some(&g.summary)
-        .filter(|s| g.achieved && js::truthy(s))
+        .filter(|s| ended && js::truthy(s))
         .map(text_of);
     Banner::Goal {
         text: text_of(&g.text),
-        achieved: g.achieved,
+        achieved: ended && !limit_reached,
+        limit_reached,
         summary,
-        edit_label: if g.achieved {
-            "Set a new goal"
-        } else {
-            "Edit goal"
-        },
+        edit_label: if ended { "Set a new goal" } else { "Edit goal" },
     }
 }
 
@@ -100,6 +112,7 @@ mod tests {
             summary,
             set_at: Value::Null,
             achieved_at: Value::Null,
+            ended_by: achieved.then_some(claudius_core::sessions_db::GoalEndedBy::Achieved),
         }
     }
 
@@ -119,6 +132,7 @@ mod tests {
             Banner::Goal {
                 text: "Ship the rail".into(),
                 achieved: false,
+                limit_reached: false,
                 summary: None,
                 edit_label: "Edit goal",
             }
@@ -140,6 +154,55 @@ mod tests {
                 prefill: "Ship the rail".into()
             }
         );
+    }
+
+    #[test]
+    fn a_goal_ended_by_its_limit_is_not_achieved() {
+        let ended = |by: Option<GoalEndedBy>, summary: Value| GoalState {
+            ended_by: by,
+            ..goal(true, summary)
+        };
+        let g = ended(
+            Some(GoalEndedBy::Limit),
+            json!("Stopped at the 20-turn limit"),
+        );
+        assert_eq!(
+            banner(Some(&g), false, false),
+            Banner::Goal {
+                text: "Ship the rail".into(),
+                achieved: false,
+                limit_reached: true,
+                summary: Some("Stopped at the 20-turn limit".into()),
+                edit_label: "Set a new goal",
+            }
+        );
+        // An active goal can't have reached its limit.
+        let g = GoalState {
+            ended_by: Some(GoalEndedBy::Limit),
+            ..goal(false, json!("x"))
+        };
+        assert!(matches!(
+            banner(Some(&g), false, false),
+            Banner::Goal {
+                achieved: false,
+                limit_reached: false,
+                summary: None,
+                edit_label: "Edit goal",
+                ..
+            }
+        ));
+        // `endedBy: "achieved"`, or none (an older server), celebrates.
+        for by in [None, Some(GoalEndedBy::Achieved)] {
+            assert!(matches!(
+                banner(Some(&ended(by, Value::Null)), false, false),
+                Banner::Goal {
+                    achieved: true,
+                    limit_reached: false,
+                    summary: None,
+                    ..
+                }
+            ));
+        }
     }
 
     #[test]

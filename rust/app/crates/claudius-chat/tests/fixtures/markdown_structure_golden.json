@@ -16196,5 +16196,190 @@
     "tree": "root[paragraph[text(\"a || a | b |a | b\")],paragraph[text(\"| a |\\n|-||---|---|-|-\")]]"
    }
   ]
- }
+ },
+ "cjkUrls": [
+  {
+   "in": "\u30b5\u30fc\u30d0\u30fc\u306f http://localhost:3000\u3067\u52d5\u3044\u3066\u3044\u307e\u3059",
+   "tree": "root[paragraph[text(\"\u30b5\u30fc\u30d0\u30fc\u306f \"),link[text(\"http://localhost:3000\")],text(\"\u3067\u52d5\u3044\u3066\u3044\u307e\u3059\")]]",
+   "links": [
+    [
+     "http://localhost:3000",
+     "http://localhost:3000"
+    ]
+   ]
+  },
+  {
+   "in": "open http://localhost:5173\uc744 \ud655\uc778\ud558\uc138\uc694",
+   "tree": "root[paragraph[text(\"open \"),link[text(\"http://localhost:5173\")],text(\"\uc744\"),text(\" \ud655\uc778\ud558\uc138\uc694\")]]",
+   "links": [
+    [
+     "http://localhost:5173",
+     "http://localhost:5173"
+    ]
+   ]
+  },
+  {
+   "in": "https://example.com:443\u3002",
+   "tree": "root[paragraph[link[text(\"https://example.com:443\")],text(\"\u3002\")]]",
+   "links": [
+    [
+     "https://example.com:443",
+     "https://example.com:443"
+    ]
+   ]
+  },
+  {
+   "in": "\u6253\u5f00 http://localhost:5173\uff0c\u7136\u540e\u5237\u65b0",
+   "tree": "root[paragraph[text(\"\u6253\u5f00 \"),link[text(\"http://localhost:5173\")],text(\"\uff0c\u7136\u540e\u5237\u65b0\")]]",
+   "links": [
+    [
+     "http://localhost:5173",
+     "http://localhost:5173"
+    ]
+   ]
+  },
+  {
+   "in": "see http://localhost:3000/\u4e2d\u6587 now",
+   "tree": "root[paragraph[text(\"see \"),link[text(\"http://localhost:3000/\u4e2d\u6587\")],text(\" now\")]]",
+   "links": [
+    [
+     "http://localhost:3000/\u4e2d\u6587",
+     "http://localhost:3000/\u4e2d\u6587"
+    ]
+   ]
+  },
+  {
+   "in": "http://localhost:3000?q=\u4e2d\u6587",
+   "tree": "root[paragraph[link[text(\"http://localhost:3000?q=\u4e2d\u6587\")]]]",
+   "links": [
+    [
+     "http://localhost:3000?q=\u4e2d\u6587",
+     "http://localhost:3000?q=\u4e2d\u6587"
+    ]
+   ]
+  },
+  {
+   "in": "[docs](http://localhost:3000)\u3067\u78ba\u8a8d",
+   "tree": "root[paragraph[link[text(\"docs\")],text(\"\u3067\u78ba\u8a8d\")]]",
+   "links": [
+    [
+     "http://localhost:3000",
+     "docs"
+    ]
+   ]
+  },
+  {
+   "in": "[x](http://localhost:3000\u3067)",
+   "tree": "root[paragraph[link[text(\"x\")]]]",
+   "links": [
+    [
+     "http://localhost:3000\u3067",
+     "x"
+    ]
+   ]
+  },
+  {
+   "in": "\u898b\u3066 www.example.com:3000\u3067",
+   "tree": "root[paragraph[text(\"\u898b\u3066 \"),link[text(\"www.example.com:3000\u3067\")]]]",
+   "links": [
+    [
+     "http://www.example.com:3000\u3067",
+     "www.example.com:3000\u3067"
+    ]
+   ]
+  },
+  {
+   "in": "<http://localhost:3000\u3067>",
+   "tree": "root[paragraph[link[text(\"http://localhost:3000\")],text(\"\u3067\")]]",
+   "links": [
+    [
+     "http://localhost:3000",
+     "http://localhost:3000"
+    ]
+   ]
+  },
+  {
+   "in": "`http://localhost:3000\u3067` \u306f\u30b3\u30fc\u30c9",
+   "tree": "root[paragraph[inlineCode(\"http://localhost:3000\u3067\"),text(\" \u306f\u30b3\u30fc\u30c9\")]]",
+   "links": []
+  },
+  {
+   "in": "http://localhost:3000\u3068 http://localhost:4000\u3067",
+   "tree": "root[paragraph[link[text(\"http://localhost:3000\")],text(\"\u3068\"),text(\" \"),link[text(\"http://localhost:4000\")],text(\"\u3067\")]]",
+   "links": [
+    [
+     "http://localhost:3000",
+     "http://localhost:3000"
+    ],
+    [
+     "http://localhost:4000",
+     "http://localhost:4000"
+    ]
+   ]
+  },
+  {
+   "in": "x http://user:pass@host:3000\u3067",
+   "tree": "root[paragraph[text(\"x \"),link[text(\"http://user:pass@host:3000\")],text(\"\u3067\")]]",
+   "links": [
+    [
+     "http://user:pass@host:3000",
+     "http://user:pass@host:3000"
+    ]
+   ]
+  },
+  {
+   "in": "- \u9805\u76ee http://localhost:3000\u3067\u78ba\u8a8d\n- **\u592a\u5b57 http://localhost:8000\u3067\u3059**",
+   "tree": "root[list(ordered=false,start=null,spread=false)[listItem(spread=false,checked=null)[paragraph[text(\"\u9805\u76ee \"),link[text(\"http://localhost:3000\")],text(\"\u3067\u78ba\u8a8d\")]],listItem(spread=false,checked=null)[paragraph[strong[text(\"\u592a\u5b57 \"),link[text(\"http://localhost:8000\")],text(\"\u3067\u3059\")]]]]]",
+   "links": [
+    [
+     "http://localhost:3000",
+     "http://localhost:3000"
+    ],
+    [
+     "http://localhost:8000",
+     "http://localhost:8000"
+    ]
+   ]
+  },
+  {
+   "in": "> \u5f15\u7528 http://127.0.0.1:8080\uc5d0\uc11c",
+   "tree": "root[blockquote[paragraph[text(\"\u5f15\u7528 \"),link[text(\"http://127.0.0.1:8080\")],text(\"\uc5d0\uc11c\")]]]",
+   "links": [
+    [
+     "http://127.0.0.1:8080",
+     "http://127.0.0.1:8080"
+    ]
+   ]
+  },
+  {
+   "in": "| a |\n|---|\n| http://localhost:3000\u3067 |",
+   "tree": "root[table[tableRow[tableCell[text(\"a\")]],tableRow[tableCell[link[text(\"http://localhost:3000\")],text(\"\u3067\")]]]]",
+   "links": [
+    [
+     "http://localhost:3000",
+     "http://localhost:3000"
+    ]
+   ]
+  },
+  {
+   "in": "http://localhost:\uff13\u3067",
+   "tree": "root[paragraph[link[text(\"http://localhost:\uff13\u3067\")]]]",
+   "links": [
+    [
+     "http://localhost:\uff13\u3067",
+     "http://localhost:\uff13\u3067"
+    ]
+   ]
+  },
+  {
+   "in": "http://localhost:3000",
+   "tree": "root[paragraph[link[text(\"http://localhost:3000\")]]]",
+   "links": [
+    [
+     "http://localhost:3000",
+     "http://localhost:3000"
+    ]
+   ]
+  }
+ ]
 }

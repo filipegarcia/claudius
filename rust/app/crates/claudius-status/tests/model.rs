@@ -180,6 +180,51 @@ fn the_worktree_badge_names_the_agents_cwd_under_the_root() {
     assert_eq!(same.worktree, None);
 }
 
+/// CC 2.1.353 (`tests/unit/cc-parity-2.1.353-opus-41-retirement.test.ts`,
+/// e2e `cc-parity-2.1.353-opus-41-retirement.spec.ts`): a Bedrock Opus 4.1
+/// id turns the label into the amber chip naming the provider and the date
+/// (`NOW` is 2026-11-26, before Bedrock's January 8th and after Vertex's
+/// September 14th); a first-party id stays the plain label.
+#[test]
+fn cc_2_1_353_opus_4_1_on_bedrock_or_vertex_shows_the_retirement_chip() {
+    let chip = |id: &str| line_of(&props(|s| s.model = json!(id))).model.unwrap();
+    let bedrock = chip("us.anthropic.claude-opus-4-1-20250805-v1:0");
+    assert!(bedrock.deprecated);
+    assert_eq!(bedrock.text, "Opus 4.1");
+    assert_eq!(bedrock.model, "us.anthropic.claude-opus-4-1-20250805-v1:0");
+    assert_eq!(bedrock.provider, Some(line::RetirementProvider::Bedrock));
+    assert!(!bedrock.retired);
+    let message = "Claude Opus 4.1 retires on Bedrock on January 8th, 2027. Use /model to switch to a current model.";
+    assert_eq!(bedrock.title, message);
+    assert_eq!(
+        bedrock.aria_label.as_deref(),
+        Some(message),
+        "a provider notice is its own label"
+    );
+
+    let vertex = chip("claude-opus-4-1@20250805");
+    assert_eq!(vertex.provider, Some(line::RetirementProvider::Vertex));
+    assert!(vertex.retired);
+    assert_eq!(
+        vertex.title,
+        "Claude Opus 4.1 was retired on Vertex on September 14th, 2026. Use /model to switch to a current model."
+    );
+
+    let first_party = chip("claude-opus-4-1-20250805");
+    assert!(!first_party.deprecated);
+    assert_eq!(first_party.text, "Opus 4.1");
+    assert_eq!(first_party.title, "claude-opus-4-1-20250805");
+    assert_eq!(first_party.aria_label, None);
+
+    // The verbatim list: past tense once due, the pretty name in the label.
+    let listed = chip("claude-3-opus-20240229");
+    assert!(listed.retired && listed.provider.is_none());
+    assert_eq!(
+        listed.aria_label.unwrap(),
+        format!("{} \u{2014} {}", listed.text, listed.title)
+    );
+}
+
 #[test]
 fn the_model_chip_prints_the_pretty_name_and_warns_on_a_deprecated_model() {
     assert_eq!(line_of(&props(|_| {})).model, None, "no model, no chip");
@@ -188,9 +233,10 @@ fn the_model_chip_prints_the_pretty_name_and_warns_on_a_deprecated_model() {
         .model
         .unwrap();
     assert!(m.deprecated);
+    // CC 2.1.353: past tense once the date has gone by (`NOW` is 2026-11).
     assert_eq!(
         m.title,
-        "Model claude-3-opus-20240229 reaches end-of-life on January 5th, 2026. Switch to a current model to avoid an automatic fallback."
+        "Model claude-3-opus-20240229 reached end-of-life on January 5th, 2026. Switch to a current model to avoid an automatic fallback."
     );
     let cur = line_of(&props(|s| s.model = json!("claude-opus-4-5")))
         .model
@@ -503,6 +549,39 @@ fn the_current_row_is_checked_and_tags_effort_and_fast() {
         },
     );
     assert!(fast.rows[0].credits && !fast.rows[1].credits);
+}
+
+/// CC 2.1.354 (`tests/unit/cc-parity-2.1.354-model-repick.test.ts`): the
+/// checked row saves nothing when it IS the current setting (`opus`, or
+/// `opus[1m]` on the `opus` row), so a saved `opus[1m]` isn't overwritten
+/// with `opus`. A row checked only through its `resolvedModel` (a pinned
+/// `claude-opus-4-5[1m]`) still picks the alias, and other rows pick.
+#[test]
+fn cc_2_1_354_re_picking_the_current_setting_saves_nothing() {
+    let l = listed(json!([opus(), { "value": "sonnet" }]));
+    let pick = |current: &str| -> Vec<Option<Pick>> {
+        picker::picker(&l, &inputs(current))
+            .rows
+            .into_iter()
+            .map(|r| r.pick)
+            .collect()
+    };
+    let sonnet = Some(Pick::Model("sonnet".into()));
+    assert_eq!(pick("opus"), [None, sonnet.clone()]);
+    assert_eq!(pick("opus[1m]"), [None, sonnet.clone()]);
+    assert_eq!(
+        pick("claude-opus-4-5[1m]"),
+        [Some(Pick::Model("opus".into())), sonnet.clone()],
+        "checked through the resolved id: a different setting"
+    );
+    assert_eq!(
+        pick("sonnet"),
+        [Some(Pick::Model("opus".into())), None],
+        "the plain current row"
+    );
+    // No current model: every row picks.
+    let none = picker::picker(&l, &PickerInputs::default());
+    assert!(none.rows.iter().all(|r| r.pick.is_some()));
 }
 
 #[test]

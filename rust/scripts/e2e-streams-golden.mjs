@@ -866,7 +866,7 @@ function snapshot(hookValue) {
 // --------------------------------- driver ---------------------------------
 
 let latest = null;
-/** A workspace chat: ChatSurface.tsx:317 with `kind: "workspace"`. */
+/** A workspace chat: ChatSurface.tsx:320 with `kind: "workspace"`. */
 function Probe({ id }) {
   latest = useSession({
     defaultCwd: null,
@@ -879,7 +879,7 @@ function Probe({ id }) {
 
 /** The customization chat page's load: what its ChatSurface got, where its router went. */
 let surface = null;
-/** ChatSurface on the customization chat page (STUBS): its `useSession` call, ChatSurface.tsx:317. */
+/** ChatSurface on the customization chat page (STUBS): its `useSession` call, ChatSurface.tsx:320. */
 function ChatSurfaceStub({ kind, id, cwd, variant = "main", split }) {
   surface.onMount({ kind, id, cwd });
   latest = useSession({

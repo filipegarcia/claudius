@@ -26146,7 +26146,7 @@
      "args": "[\"user\",\"$ROOT/project\",\"a\",\"x\"]",
      "threw": {
       "name": "Error",
-      "message": "EACCES: permission denied, open '$ROOT/home/.claude/skills/a/SKILL.md'"
+      "message": "EACCES: permission denied, access '$ROOT/home/.claude/skills/a/SKILL.md'"
      },
      "changes": []
     },

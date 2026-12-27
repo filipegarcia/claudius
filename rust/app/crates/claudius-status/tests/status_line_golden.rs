@@ -48,9 +48,69 @@ fn tone_class(t: Tone) -> &'static str {
 
 /// `statusParts(p)` through the model: the props a chat would pass.
 fn status_parts(p: &Value) -> Value {
+    let m = line::status_line(&props_of(p), NOW, &chrono::Utc);
+    let (ctx, level, title) = match &m.context {
+        Some(c) => (
+            claudius_core::js_num(c.percent),
+            c.level.as_str(),
+            json!(c.level.title()),
+        ),
+        None => (Value::Null, "ok", Value::Null),
+    };
+    json!({
+        "status": m.status.as_str(),
+        "statusLabel": m.label,
+        "labelTitle": opt(m.label_title),
+        "ctx": ctx,
+        "ctxLevel": level,
+        "ctxTitle": title,
+        "costText": opt(m.cost.as_ref().map(|c| c.cost.clone())),
+        "tokensText": opt(m.cost.as_ref().and_then(|c| c.tokens.clone())),
+    })
+}
+
+/// `modelRetirementNotice(model, now)` as the recorder wrote it
+/// (`provider` left out when unset).
+fn retirement_notice(model: Option<&str>, now: f64) -> Value {
+    let Some(n) = line::model_retirement_notice(model, now) else {
+        return Value::Null;
+    };
+    let mut o = serde_json::Map::new();
+    o.insert("date".into(), json!(n.date));
+    if let Some(p) = n.provider {
+        o.insert("provider".into(), json!(p.as_str()));
+    }
+    o.insert("retired".into(), json!(n.retired));
+    o.insert("message".into(), json!(n.message));
+    Value::Object(o)
+}
+
+/// The deprecation chip's attributes, through the status line's model
+/// segment for a chat on `model` at `now`.
+fn deprecated_chip(model: &str, now: f64) -> Value {
+    let mut props = props_of(&json!({"ready": true}));
+    props.model = Some(model.to_owned());
+    let chip = line::status_line(&props, now, &chrono::Utc).model.unwrap();
+    if !chip.deprecated {
+        assert_eq!(chip.title, model);
+        assert_eq!(
+            (chip.retired, chip.provider, chip.aria_label),
+            (false, None, None)
+        );
+        return Value::Null;
+    }
+    json!({
+        "retired": if chip.retired { "true" } else { "false" },
+        "provider": opt(chip.provider.map(|p| p.as_str())),
+        "title": chip.title,
+        "ariaLabel": chip.aria_label.unwrap(),
+    })
+}
+
+fn props_of(p: &Value) -> StatusProps {
     let b = |k: &str| p.get(k).and_then(Value::as_bool).unwrap_or(false);
     let n = |k: &str| p.get(k).and_then(Value::as_f64);
-    let props = StatusProps {
+    StatusProps {
         session_id: Some("s1".into()),
         ready: b("ready"),
         pending: b("pending"),
@@ -79,26 +139,7 @@ fn status_parts(p: &Value) -> Value {
         disabled_modes: Vec::new(),
         zen: false,
         clock: Default::default(),
-    };
-    let m = line::status_line(&props, NOW, &chrono::Utc);
-    let (ctx, level, title) = match &m.context {
-        Some(c) => (
-            claudius_core::js_num(c.percent),
-            c.level.as_str(),
-            json!(c.level.title()),
-        ),
-        None => (Value::Null, "ok", Value::Null),
-    };
-    json!({
-        "status": m.status.as_str(),
-        "statusLabel": m.label,
-        "labelTitle": opt(m.label_title),
-        "ctx": ctx,
-        "ctxLevel": level,
-        "ctxTitle": title,
-        "costText": opt(m.cost.as_ref().map(|c| c.cost.clone())),
-        "tokensText": opt(m.cost.as_ref().and_then(|c| c.tokens.clone())),
-    })
+    }
 }
 
 fn models(v: &Value) -> Vec<ModelInfo> {
@@ -129,6 +170,8 @@ fn call(name: &str, args: &[Value]) -> Value {
             opt_s(a(1)).unwrap()
         )),
         "modelDeprecationDate" => opt(line::model_deprecation_date(opt_s(a(0)))),
+        "modelRetirementNotice" => retirement_notice(opt_s(a(0)), a(1).as_f64().unwrap()),
+        "deprecatedChip" => deprecated_chip(opt_s(a(0)).unwrap(), a(1).as_f64().unwrap()),
         "prettyModelName" => json!(claudius_client::shared::pretty_model_name(opt_s(a(0)))),
         "fastModeLabel" => json!(picker::fast_mode_label(opt_s(a(0)))),
         "fastModeDisabledReasonLabel" => json!(line::fast_mode_disabled_reason_label(opt_s(a(0)))),
@@ -187,5 +230,5 @@ fn the_helpers_replay_the_ts() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(checked, 398, "the fixture's case count");
+    assert_eq!(checked, 1416, "the fixture's case count");
 }

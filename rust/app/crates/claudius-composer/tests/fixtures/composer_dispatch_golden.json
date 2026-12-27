@@ -5,6 +5,7 @@
    "text": "hello",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -45,13 +46,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "untrimmed",
    "text": "  hello  ",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -92,13 +97,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "mid-turn: Message queued.",
    "text": "hello",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": true,
@@ -143,13 +152,17 @@
     ]
    ],
    "sync": 2,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "a pending ask is declined",
    "text": "hello",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -195,13 +208,17 @@
     ]
    ],
    "sync": 2,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "declined and queued",
    "text": "hello",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": true,
@@ -251,7 +268,10 @@
     ]
    ],
    "sync": 3,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "with an image",
@@ -265,6 +285,7 @@
     }
    ],
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -312,13 +333,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "a suggestion",
    "text": "Run the tests",
    "images": null,
    "fromSuggestion": true,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -360,7 +385,10 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "a slash with an image is text",
@@ -374,6 +402,7 @@
     }
    ],
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -421,13 +450,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "a slash suggestion",
    "text": "/compact",
    "images": null,
    "fromSuggestion": true,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -469,13 +502,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/usr/bin/x ls",
    "text": "/usr/bin/x ls",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -516,13 +553,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/ leading space",
    "text": "/ leading space",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -563,13 +604,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "//double",
    "text": "//double",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -610,13 +655,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/--flag",
    "text": "/--flag",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -657,13 +706,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/",
    "text": "/",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -704,13 +757,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/-x",
    "text": "/-x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -751,13 +808,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/.hidden",
    "text": "/.hidden",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -798,13 +859,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/caf\u00e9",
    "text": "/caf\u00e9",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -842,13 +907,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/a/b",
    "text": "/a/b",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -889,13 +956,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/\u043e\u0431\u0437\u043e\u0440",
    "text": "/\u043e\u0431\u0437\u043e\u0440",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -933,13 +1004,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "a listed Japanese command",
    "text": "/\u30ec\u30d3\u30e5\u30fc x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -978,13 +1051,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "typed NFD, listed NFC",
    "text": "/cafe\u0301 now",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1023,13 +1100,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "typed NFC, listed NFD",
    "text": "/caf\u00e9  now ",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1068,13 +1149,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "listed in another form and case",
    "text": "/Caf\u00e9",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1109,13 +1194,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "listed as typed",
    "text": "/caf\u00e9",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1154,13 +1241,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/\u0301x",
    "text": "/\u0301x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1201,13 +1292,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/x\u0301y:z_1-2",
    "text": "/x\u0301y:z_1-2",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1245,13 +1340,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/\u0663\u0664",
    "text": "/\u0663\u0664",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1289,13 +1386,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/\u00b2x",
    "text": "/\u00b2x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1333,13 +1432,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/\ud835\udc00b",
    "text": "/\ud835\udc00b",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1377,13 +1478,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/a\u200bb",
    "text": "/a\u200bb",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1424,13 +1527,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/mcp__srv__prompt some args",
    "text": "/mcp__srv__prompt some args",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1472,13 +1579,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/mcp__srv__",
    "text": "/mcp__srv__",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1516,13 +1627,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/mcp____p",
    "text": "/mcp____p",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1560,13 +1673,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/mcp__srv",
    "text": "/mcp__srv",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1604,13 +1719,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/mcp__a__b",
    "text": "/mcp__a__b",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1652,13 +1769,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/mcp__a__b__c",
    "text": "/mcp__a__b__c",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1700,13 +1821,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/MCP__a__b",
    "text": "/MCP__a__b",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1744,13 +1869,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "a listed MCP prompt",
    "text": "/mcp__a__b",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1789,13 +1916,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/foo",
    "text": "/foo",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1833,13 +1964,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/foo bar baz",
    "text": "/foo bar baz",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1877,13 +2010,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/Compact",
    "text": "/Compact",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1921,13 +2056,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/deploy staging",
    "text": "/deploy staging",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -1969,13 +2106,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/lint:fix now",
    "text": "/lint:fix now",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2017,13 +2158,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/reload-plugins",
    "text": "/reload-plugins",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2068,13 +2213,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "unknown while asked",
    "text": "/foo",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": true,
@@ -2117,13 +2264,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/compact",
    "text": "/compact",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2165,13 +2314,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/compact focus on the tests",
    "text": "/compact focus on the tests",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2213,13 +2366,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/compact --help",
    "text": "/compact --help",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2261,13 +2418,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "compact mid-turn",
    "text": "/compact",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": true,
@@ -2309,13 +2470,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/init",
    "text": "/init",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2357,13 +2522,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/loop 5m /foo",
    "text": "/loop 5m /foo",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2405,13 +2574,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/code-review",
    "text": "/code-review",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2453,13 +2626,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/heapdump",
    "text": "/heapdump",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2501,13 +2678,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/compact\tnow",
    "text": "/compact\tnow",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2549,13 +2730,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/help",
    "text": "/help",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2596,13 +2781,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/help compact",
    "text": "/help compact",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2643,13 +2830,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/help /Clear",
    "text": "/help /Clear",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2690,13 +2879,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/help  CLEAR extra words",
    "text": "/help  CLEAR extra words",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2737,13 +2928,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/help //",
    "text": "/help //",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2784,13 +2977,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/clear --help",
    "text": "/clear --help",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2831,13 +3026,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/rename -h",
    "text": "/rename -h",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2878,13 +3075,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/color --HELP",
    "text": "/color --HELP",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2925,13 +3124,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/tui --help",
    "text": "/tui --help",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -2972,13 +3173,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/fast --help",
    "text": "/fast --help",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3020,13 +3223,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/reset --help",
    "text": "/reset --help",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3067,13 +3274,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/fast",
    "text": "/fast",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3115,13 +3324,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "fast: the picker claims it",
    "text": "/fast",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3160,13 +3373,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "fast: only the plain picker",
    "text": "/fast",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3208,13 +3423,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/fast on",
    "text": "/fast on",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3256,13 +3475,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "usage shadowed",
    "text": "/usage",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3308,13 +3531,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "usage both",
    "text": "/usage",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3359,13 +3586,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "usage builtin",
    "text": "/usage",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3407,13 +3636,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "context shadowed",
    "text": "/context",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3460,13 +3691,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "stats shadowed",
    "text": "/stats",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3512,13 +3747,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "schedule isn't a dialog",
    "text": "/schedule",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3559,13 +3798,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "cost, no rows",
    "text": "/cost",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3602,13 +3843,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "new owned",
    "text": "/new",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3654,13 +3897,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "new, both rows",
    "text": "/new",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3720,13 +3967,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "new, builtin row",
    "text": "/new",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3783,13 +4032,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "new, builtin false",
    "text": "/new",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3836,13 +4087,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "new, a clear row",
    "text": "/new",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3898,13 +4153,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "bug owned",
    "text": "/bug it broke",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -3950,13 +4207,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "reset owned",
    "text": "/reset",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4002,13 +4263,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "checkup owned",
    "text": "/checkup",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4054,13 +4319,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "routines owned",
    "text": "/routines",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4106,13 +4375,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "release-notes owned",
    "text": "/release-notes",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4158,13 +4431,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "code-review owned",
    "text": "/code-review",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4210,13 +4487,17 @@
     ]
    ],
    "sync": 1,
-   "ret": "promise"
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "a primary name isn't owned",
    "text": "/clear",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4272,13 +4553,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "an alias, other case",
    "text": "/New",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4320,13 +4603,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "clear",
    "text": "/clear",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4378,13 +4663,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "clear, no new session",
    "text": "/clear",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4427,13 +4714,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "clear with no session",
    "text": "/new",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": null,
     "pending": false,
@@ -4476,13 +4765,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/reset",
    "text": "/reset",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4523,13 +4814,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/focus",
    "text": "/focus",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4565,13 +4858,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/focus zen",
    "text": "/focus zen",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4613,13 +4908,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/focus OFF",
    "text": "/focus OFF",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4661,13 +4958,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/focus focus",
    "text": "/focus focus",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4709,13 +5008,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/focus other",
    "text": "/focus other",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4751,13 +5052,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/zen",
    "text": "/zen",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4799,13 +5102,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "zen from zen",
    "text": "/zen",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4847,13 +5152,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/resume",
    "text": "/resume",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4890,13 +5197,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/resume abc 123",
    "text": "/resume abc 123",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4933,13 +5242,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/resume a/b?c#d&e=f%",
    "text": "/resume a/b?c#d&e=f%",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -4976,13 +5287,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/resume caf\u00e9",
    "text": "/resume caf\u00e9",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5019,13 +5332,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/continue",
    "text": "/continue",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5062,13 +5377,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/exit",
    "text": "/exit",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5105,13 +5422,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/quit",
    "text": "/quit",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5148,13 +5467,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/permissions",
    "text": "/permissions",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5191,13 +5512,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/allowed-tools",
    "text": "/allowed-tools",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5234,13 +5557,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/mcp",
    "text": "/mcp",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5277,13 +5602,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/hooks",
    "text": "/hooks",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5320,13 +5647,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/agents",
    "text": "/agents",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5363,13 +5692,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/plugin",
    "text": "/plugin",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5406,13 +5737,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/settings",
    "text": "/settings",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5449,13 +5782,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/config",
    "text": "/config",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5492,13 +5827,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/keybindings",
    "text": "/keybindings",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5535,13 +5872,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/statusline",
    "text": "/statusline",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5583,13 +5922,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/files",
    "text": "/files",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5626,13 +5967,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/memory",
    "text": "/memory",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5669,13 +6012,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/usage",
    "text": "/usage",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5712,13 +6057,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/stats",
    "text": "/stats",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5755,13 +6102,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/release-notes",
    "text": "/release-notes",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5798,13 +6147,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/doctor",
    "text": "/doctor",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5841,13 +6192,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/doctor Prompt-Audit",
    "text": "/doctor Prompt-Audit",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5884,13 +6237,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/checkup prompt-audit",
    "text": "/checkup prompt-audit",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5927,13 +6282,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/schedule",
    "text": "/schedule",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -5970,13 +6327,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/routines",
    "text": "/routines",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6013,13 +6372,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/ide",
    "text": "/ide",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6061,13 +6422,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/powerup",
    "text": "/powerup",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6109,13 +6472,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/rate-limit-options",
    "text": "/rate-limit-options",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6157,13 +6522,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/login",
    "text": "/login",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6205,13 +6572,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/logout",
    "text": "/logout",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6253,13 +6622,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/setup-bedrock",
    "text": "/setup-bedrock",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6301,13 +6672,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/setup-vertex",
    "text": "/setup-vertex",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6349,13 +6722,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/worktrees",
    "text": "/worktrees",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6392,13 +6767,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/worktree",
    "text": "/worktree",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6435,13 +6812,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/skills",
    "text": "/skills",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6478,13 +6857,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/context",
    "text": "/context",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6521,13 +6902,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/skill-doctor",
    "text": "/skill-doctor",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6564,13 +6947,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/cost",
    "text": "/cost",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6607,13 +6992,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/diff",
    "text": "/diff",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6650,13 +7037,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/status",
    "text": "/status",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6693,13 +7082,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/mobile",
    "text": "/mobile",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6736,13 +7127,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/android",
    "text": "/android",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6779,13 +7172,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/tasks",
    "text": "/tasks",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6823,13 +7218,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/bashes",
    "text": "/bashes",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6867,13 +7264,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/chrome",
    "text": "/chrome",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6911,13 +7310,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/passes",
    "text": "/passes",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6955,13 +7356,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/teleport",
    "text": "/teleport",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -6999,13 +7402,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/tp",
    "text": "/tp",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7043,13 +7448,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/remote-control",
    "text": "/remote-control",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7087,13 +7494,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/rc",
    "text": "/rc",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7131,13 +7540,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/remote-env",
    "text": "/remote-env",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7175,13 +7586,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/install-slack-app",
    "text": "/install-slack-app",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7225,13 +7638,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/web-setup",
    "text": "/web-setup",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7275,13 +7690,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/stickers",
    "text": "/stickers",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7325,13 +7742,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/upgrade",
    "text": "/upgrade",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7375,13 +7794,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/feedback",
    "text": "/feedback",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7425,13 +7846,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/bug",
    "text": "/bug",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7475,13 +7898,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/desktop",
    "text": "/desktop",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7519,13 +7944,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "desktop in a browser",
    "text": "/app",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7569,13 +7996,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/tui",
    "text": "/tui",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7613,13 +8042,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/voice",
    "text": "/voice",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7657,13 +8088,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "fork",
    "text": "/fork",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7717,13 +8150,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "fork, dirty",
    "text": "/fork My title",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7777,13 +8212,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "fork, unknown dirty",
    "text": "/branch",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7837,13 +8274,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "fork, no worktree",
    "text": "/fork",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7897,13 +8336,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "fork, blank error",
    "text": "/fork",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -7957,13 +8398,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "fork, no id",
    "text": "/fork",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8017,13 +8460,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "fork, not JSON",
    "text": "/fork",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8077,13 +8522,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "fork, network",
    "text": "/fork",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8134,13 +8581,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "fork, no session",
    "text": "/fork x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": null,
     "pending": false,
@@ -8172,13 +8621,15 @@
    "reply": null,
    "out": [],
    "sync": 0,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/rename",
    "text": "/rename",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8215,13 +8666,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "rename",
    "text": "/rename New name",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8267,13 +8720,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "rename, warning",
    "text": "/rename New name",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8320,13 +8775,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "rename, failed",
    "text": "/rename x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8373,13 +8830,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "rename, no session",
    "text": "/rename x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": null,
     "pending": false,
@@ -8411,13 +8870,15 @@
    "reply": null,
    "out": [],
    "sync": 0,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/export",
    "text": "/export",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8456,13 +8917,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "export, no session",
    "text": "/export",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": null,
     "pending": false,
@@ -8494,13 +8957,15 @@
    "reply": null,
    "out": [],
    "sync": 0,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/goal",
    "text": "/goal",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8536,13 +9001,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "goal clear, none",
    "text": "/goal clear",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8580,13 +9047,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "goal clear",
    "text": "/goal Clear",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8631,13 +9100,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "goal clear, failed",
    "text": "/goal clear",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8683,13 +9154,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "goal set",
    "text": "/goal Ship the release",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8729,27 +9202,30 @@
      "Ship the release"
     ],
     [
+     "toast",
+     "Goal set \u2014 starting Claude",
+     null
+    ],
+    [
      "send",
      "Ship the release",
      null,
      {
-      "fromGoal": true
+      "fromGoal": true,
+      "expectSessionId": "s-1"
      }
-    ],
-    [
-     "toast",
-     "Goal set \u2014 starting Claude",
-     null
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "goal set, failed",
    "text": "/objective Ship it",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8796,13 +9272,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "goal, no session",
    "text": "/goal x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": null,
     "pending": false,
@@ -8840,13 +9318,1463 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
+  },
+  {
+   "name": "goal + image",
+   "text": "/goal match the mockup",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": {
+     "ok": true
+    }
+   },
+   "out": [
+    [
+     "setGoal",
+     "match the mockup"
+    ],
+    [
+     "toast",
+     "Goal set \u2014 starting Claude",
+     null
+    ],
+    [
+     "send",
+     "match the mockup",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "fromGoal": true,
+      "expectSessionId": "s-1",
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "goal + image token",
+   "text": "/goal match the mockup [Image #1]",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": {
+     "ok": true
+    }
+   },
+   "out": [
+    [
+     "setGoal",
+     "match the mockup"
+    ],
+    [
+     "toast",
+     "Goal set \u2014 starting Claude",
+     null
+    ],
+    [
+     "send",
+     "match the mockup [Image #1]",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "fromGoal": true,
+      "expectSessionId": "s-1",
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "image pasted first",
+   "text": "[Image #1] /goal match it",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": {
+     "ok": true
+    }
+   },
+   "out": [
+    [
+     "setGoal",
+     "match it"
+    ],
+    [
+     "toast",
+     "Goal set \u2014 starting Claude",
+     null
+    ],
+    [
+     "send",
+     "[Image #1] match it",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "fromGoal": true,
+      "expectSessionId": "s-1",
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "alias, tokens, indent",
+   "text": "[Image #1]  [Image #2]\t/objective  a\n  b [Image #2]",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": {
+     "ok": true
+    }
+   },
+   "out": [
+    [
+     "setGoal",
+     "a\n  b"
+    ],
+    [
+     "toast",
+     "Goal set \u2014 starting Claude",
+     null
+    ],
+    [
+     "send",
+     "[Image #1]  [Image #2]\ta\n  b [Image #2]",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "fromGoal": true,
+      "expectSessionId": "s-1",
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "goal + image, failed",
+   "text": "/goal match it",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": {
+     "ok": false,
+     "error": "http 500"
+    }
+   },
+   "out": [
+    [
+     "setGoal",
+     "match it"
+    ],
+    [
+     "toast",
+     "Goal failed: http 500",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": false,
+    "error": "unknown"
+   }
+  },
+  {
+   "name": "goal + image, no session",
+   "text": "/goal match it",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": null,
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "toast",
+     "No active session",
+     null
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": false,
+    "error": "no session"
+   }
+  },
+  {
+   "name": "goal + image mid-turn",
+   "text": "/goal match it",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": true,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": {
+     "ok": true
+    }
+   },
+   "out": [
+    [
+     "announce",
+     "Message queued."
+    ],
+    [
+     "setGoal",
+     "match it"
+    ],
+    [
+     "toast",
+     "Goal set \u2014 starting Claude",
+     null
+    ],
+    [
+     "send",
+     "match it",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "fromGoal": true,
+      "expectSessionId": "s-1",
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 2,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "goal + image declines the ask",
+   "text": "/goal match it",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": "ask-3",
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": {
+     "ok": true
+    }
+   },
+   "out": [
+    [
+     "submitAskAnswer",
+     "ask-3",
+     []
+    ],
+    [
+     "setGoal",
+     "match it"
+    ],
+    [
+     "toast",
+     "Goal set \u2014 starting Claude",
+     null
+    ],
+    [
+     "send",
+     "match it",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "fromGoal": true,
+      "expectSessionId": "s-1",
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 2,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "goal + image + paste",
+   "text": "/goal match it",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": [
+    "a long paste"
+   ],
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": {
+     "ok": true
+    }
+   },
+   "out": [
+    [
+     "setGoal",
+     "match it"
+    ],
+    [
+     "toast",
+     "Goal set \u2014 starting Claude",
+     null
+    ],
+    [
+     "send",
+     "match it",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "fromGoal": true,
+      "expectSessionId": "s-1",
+      "reportsFailureInline": true,
+      "inlinePastes": [
+       "a long paste"
+      ]
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "goal clear + image is a send",
+   "text": "/goal clear",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/goal clear",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "goal help + image is a send",
+   "text": "/goal --help",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/goal --help",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "goal, only a token, is a send",
+   "text": "/goal [Image #1]",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/goal [Image #1]",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "bare goal + image is a send",
+   "text": "/goal",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/goal",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "user goal + image",
+   "text": "/goal x",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "goal"
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": {
+     "ok": true
+    }
+   },
+   "out": [
+    [
+     "setGoal",
+     "x"
+    ],
+    [
+     "toast",
+     "Goal set \u2014 starting Claude",
+     null
+    ],
+    [
+     "send",
+     "x",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "fromGoal": true,
+      "expectSessionId": "s-1",
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "user objective + image",
+   "text": "/objective x",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": [
+     {
+      "name": "objective"
+     }
+    ],
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/objective x",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "not the goal command",
+   "text": "/goals x",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/goals x",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "goal not at the start",
+   "text": "x /goal y",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "x /goal y",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "a token glued to text",
+   "text": "[Image #1]x /goal y",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "[Image #1]x /goal y",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "a space after the slash",
+   "text": "/ goal x",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": null,
+   "out": [
+    [
+     "send",
+     "/ goal x",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
+  },
+  {
+   "name": "a token glued to the goal",
+   "text": "/goal [Image #12]x y",
+   "images": [
+    {
+     "id": "i1",
+     "ordinal": 1,
+     "data": "AAAA",
+     "mediaType": "image/png"
+    }
+   ],
+   "fromSuggestion": false,
+   "inlinePastes": null,
+   "facts": {
+    "sessionId": "s-1",
+    "pending": false,
+    "pendingAsk": null,
+    "slashCommands": [
+     "compact",
+     "clear",
+     "deploy",
+     "lint:fix"
+    ],
+    "sdkCommands": null,
+    "cwd": "/w/proj",
+    "hasGoal": false,
+    "hasUserMessages": false,
+    "assistantTexts": null,
+    "effort": "auto",
+    "appliedEffort": null,
+    "ultracode": false,
+    "effortWaits": [],
+    "promptColor": null,
+    "clearedFrom": null,
+    "claimOpen": false,
+    "claimFast": false,
+    "isZen": false,
+    "isElectron": true,
+    "workspaceId": "ws-1",
+    "random": 0
+   },
+   "reply": {
+    "call": {
+     "ok": true
+    }
+   },
+   "out": [
+    [
+     "setGoal",
+     "x y"
+    ],
+    [
+     "toast",
+     "Goal set \u2014 starting Claude",
+     null
+    ],
+    [
+     "send",
+     "[Image #12]x y",
+     [
+      {
+       "id": "i1",
+       "ordinal": 1,
+       "data": "AAAA",
+       "mediaType": "image/png"
+      }
+     ],
+     {
+      "fromGoal": true,
+      "expectSessionId": "s-1",
+      "reportsFailureInline": true
+     }
+    ]
+   ],
+   "sync": 1,
+   "ret": "promise",
+   "resolved": {
+    "ok": true
+   }
   },
   {
    "name": "/advisor",
    "text": "/advisor",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8883,13 +10811,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/advisor OFF",
    "text": "/advisor OFF",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8931,13 +10861,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/advisor opus",
    "text": "/advisor opus",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -8979,13 +10911,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/advisor claude-opus-4-7",
    "text": "/advisor claude-opus-4-7",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9027,13 +10961,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/advisor opus-x",
    "text": "/advisor opus-x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9075,13 +11011,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/advisor claude-opus-5-5",
    "text": "/advisor claude-opus-5-5",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9123,13 +11061,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/advisor sonnet",
    "text": "/advisor sonnet",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9171,13 +11111,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/advisor Claude-Sonnet-5",
    "text": "/advisor Claude-Sonnet-5",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9219,13 +11161,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/advisor fable-5",
    "text": "/advisor fable-5",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9267,13 +11211,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/advisor haiku",
    "text": "/advisor haiku",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9311,13 +11257,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/advisor (active)",
    "text": "/advisor (active)",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9355,13 +11303,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/recap",
    "text": "/recap",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9398,13 +11348,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "recap, no session",
    "text": "/recap",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": null,
     "pending": false,
@@ -9442,13 +11394,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/theme",
    "text": "/theme",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9485,13 +11439,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/theme Light",
    "text": "/theme Light",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9539,13 +11495,15 @@
     ]
    ],
    "sync": 3,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/theme synthwave",
    "text": "/theme synthwave",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9582,13 +11540,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "color: random, none set",
    "text": "/color",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9644,13 +11604,15 @@
     ]
    ],
    "sync": 3,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "color: random, red set",
    "text": "/color",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9706,13 +11668,15 @@
     ]
    ],
    "sync": 3,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "color: random, high",
    "text": "/color",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9768,13 +11732,15 @@
     ]
    ],
    "sync": 3,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/color red",
    "text": "/color red",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9830,13 +11796,15 @@
     ]
    ],
    "sync": 3,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/color RED",
    "text": "/color RED",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9892,13 +11860,15 @@
     ]
    ],
    "sync": 3,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/color nope",
    "text": "/color nope",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9936,13 +11906,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/color default",
    "text": "/color default",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -9998,13 +11970,15 @@
     ]
    ],
    "sync": 3,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/color reset",
    "text": "/color reset",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10060,13 +12034,15 @@
     ]
    ],
    "sync": 3,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "color, no session",
    "text": "/color red",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": null,
     "pending": false,
@@ -10104,13 +12080,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/output-style",
    "text": "/output-style",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10147,13 +12125,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "output style",
    "text": "/output-style Explanatory",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10207,13 +12187,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "output style, 400",
    "text": "/output-style Nope",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10267,13 +12249,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "output style, not JSON",
    "text": "/output-style Nope",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10327,13 +12311,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "output style, null error",
    "text": "/output-style Nope",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10387,13 +12373,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "output style, network",
    "text": "/output-style Nope",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10444,13 +12432,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "output style, no session",
    "text": "/output-style x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": null,
     "pending": false,
@@ -10488,13 +12478,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/plan",
    "text": "/plan",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10536,13 +12528,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/plan write the tests first",
    "text": "/plan write the tests first",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10590,13 +12584,15 @@
     ]
    ],
    "sync": 3,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/add-dir",
    "text": "/add-dir",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10634,13 +12630,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir",
    "text": "/add-dir /tmp/extra",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10694,13 +12692,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir, 400",
    "text": "/add-dir //host/share",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10754,13 +12754,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir, not JSON",
    "text": "/add-dir /x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10814,13 +12816,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir, network",
    "text": "/add-dir /x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10871,13 +12875,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir, no cwd",
    "text": "/add-dir /x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10931,13 +12937,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir \"/tmp/My Dir\"",
    "text": "/add-dir \"/tmp/My Dir\"",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -10991,13 +12999,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir '/tmp/My Dir'",
    "text": "/add-dir '/tmp/My Dir'",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11051,13 +13061,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir /tmp/My\\ Dir",
    "text": "/add-dir /tmp/My\\ Dir",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11111,13 +13123,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir '/tmp/a\\ b'",
    "text": "/add-dir '/tmp/a\\ b'",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11171,13 +13185,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir \"/tmp/a\\ b\"",
    "text": "/add-dir \"/tmp/a\\ b\"",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11231,13 +13247,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir @/tmp/dropped",
    "text": "/add-dir @/tmp/dropped",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11291,13 +13309,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir @\"/tmp/a b\"",
    "text": "/add-dir @\"/tmp/a b\"",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11351,13 +13371,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir @'/tmp/c d'",
    "text": "/add-dir @'/tmp/c d'",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11411,13 +13433,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir @",
    "text": "/add-dir @",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11471,13 +13495,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir \"\"",
    "text": "/add-dir \"\"",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11520,13 +13546,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir ''",
    "text": "/add-dir ''",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11569,13 +13597,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir \"",
    "text": "/add-dir \"",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11629,13 +13659,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir file:///tmp/a%20b",
    "text": "/add-dir file:///tmp/a%20b",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11689,13 +13721,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir FILE:///tmp/x",
    "text": "/add-dir FILE:///tmp/x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11749,13 +13783,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir file:///C:/Users/x",
    "text": "/add-dir file:///C:/Users/x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11809,13 +13845,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir file://host/share/x",
    "text": "/add-dir file://host/share/x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11869,13 +13907,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir file:///tmp/%E0%A4%A",
    "text": "/add-dir file:///tmp/%E0%A4%A",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11929,13 +13969,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir file:///tmp/%ZZ",
    "text": "/add-dir file:///tmp/%ZZ",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -11989,13 +14031,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir file://exa mple/x",
    "text": "/add-dir file://exa mple/x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12049,13 +14093,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir file:///tmp/caf%C3%A9/../y",
    "text": "/add-dir file:///tmp/caf%C3%A9/../y",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12109,13 +14155,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir file:",
    "text": "/add-dir file:",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12169,13 +14217,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir file://",
    "text": "/add-dir file://",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12229,13 +14279,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir C:\\Users\\x",
    "text": "/add-dir C:\\Users\\x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12289,13 +14341,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir c:/Users/x",
    "text": "/add-dir c:/Users/x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12349,13 +14403,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir \\\\server\\share",
    "text": "/add-dir \\\\server\\share",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12409,13 +14465,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir /a\\\\b",
    "text": "/add-dir /a\\\\b",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12469,13 +14527,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir /a\\",
    "text": "/add-dir /a\\",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12529,13 +14589,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir \\(x\\)",
    "text": "/add-dir \\(x\\)",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12589,13 +14651,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir \"/q\"x\"",
    "text": "/add-dir \"/q\"x\"",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12649,13 +14713,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "add-dir @@/x",
    "text": "/add-dir @@/x",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12709,13 +14775,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "effort: applied under auto",
    "text": "/effort",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12753,13 +14821,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "effort: the picker",
    "text": "/effort",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12796,13 +14866,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "effort: medium, ultracode",
    "text": "/effort",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12840,13 +14912,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "effort: none",
    "text": "/effort",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12884,13 +14958,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/effort high",
    "text": "/effort high",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12935,13 +15011,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/effort HIGH s",
    "text": "/effort HIGH s",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -12986,13 +15064,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "effort: waits",
    "text": "/effort max session",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": true,
@@ -13039,13 +15119,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/effort auto",
    "text": "/effort auto",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13090,13 +15172,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/effort ultracode on",
    "text": "/effort ultracode on",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13138,13 +15222,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/effort ultracode OFF",
    "text": "/effort ultracode OFF",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13186,13 +15272,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/effort ultracode",
    "text": "/effort ultracode",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13230,13 +15318,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/effort bogus",
    "text": "/effort bogus",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13274,13 +15364,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/effort high extra",
    "text": "/effort high extra",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13318,13 +15410,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/model",
    "text": "/model",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13362,13 +15456,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "model: the picker",
    "text": "/model",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13405,13 +15501,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/model claude-opus-4-8",
    "text": "/model claude-opus-4-8",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13454,13 +15552,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "github app, gitlab",
    "text": "/install-github-app",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13514,13 +15614,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "github app, github",
    "text": "/install-github-app",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13574,13 +15676,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "github app, 404",
    "text": "/install-github-app",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13634,13 +15738,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "github app, not JSON",
    "text": "/install-github-app",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13694,13 +15800,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "github app, network",
    "text": "/install-github-app",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13751,13 +15859,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "github app, encoded id",
    "text": "/install-github-app",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13811,13 +15921,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "github app, no workspace",
    "text": "/install-github-app",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13861,13 +15973,15 @@
     ]
    ],
    "sync": 2,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/copy",
    "text": "/copy",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13905,13 +16019,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "copy",
    "text": "/copy",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -13956,13 +16072,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "copy, tools only",
    "text": "/copy",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -14000,13 +16118,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "copy, blank",
    "text": "/copy",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -14047,13 +16167,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "rewind after clear",
    "text": "/rewind",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -14103,13 +16225,15 @@
     ]
    ],
    "sync": 4,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "rewind, no session",
    "text": "/undo",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": null,
     "pending": false,
@@ -14155,13 +16279,15 @@
     ]
    ],
    "sync": 3,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "rewind, typed since",
    "text": "/checkpoint",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -14199,13 +16325,15 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   },
   {
    "name": "/rewind",
    "text": "/rewind",
    "images": null,
    "fromSuggestion": false,
+   "inlinePastes": null,
    "facts": {
     "sessionId": "s-1",
     "pending": false,
@@ -14243,7 +16371,8 @@
     ]
    ],
    "sync": 1,
-   "ret": "undefined"
+   "ret": "undefined",
+   "resolved": null
   }
  ]
 }

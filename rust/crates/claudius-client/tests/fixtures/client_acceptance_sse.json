@@ -3929,13 +3929,13 @@
               "url": "/api/sessions/00000000-0000-4000-a000-000000000001/goal",
               "body": "{\"goal\":\"Ship the release\"}",
               "status": 200,
-              "response": "{\"ok\":true,\"goal\":{\"goal\":\"Ship the release\",\"achieved\":false,\"summary\":null,\"setAt\":1763300002300,\"achievedAt\":null}}"
+              "response": "{\"ok\":true,\"goal\":{\"goal\":\"Ship the release\",\"achieved\":false,\"summary\":null,\"setAt\":1763300002300,\"achievedAt\":null,\"endedBy\":null}}"
             }
           ]
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"goal_changed\",\"goal\":\"Ship the release\",\"achieved\":false,\"summary\":null,\"setAt\":1763300002400,\"achievedAt\":null}"
+          "data": "{\"type\":\"goal_changed\",\"goal\":\"Ship the release\",\"achieved\":false,\"summary\":null,\"setAt\":1763300002400,\"achievedAt\":null,\"endedBy\":null}"
         }
       ]
     },

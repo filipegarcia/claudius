@@ -477,6 +477,10 @@ pub struct FoundCard {
     pub label: String,
     /// The count's `title`.
     pub title: &'static str,
+    /// SDK 0.3.354 — `searchStoppedNote`: "stopped by new message" when a
+    /// new message cut the search short (`tool-call-found-stopped`, after
+    /// the count, titled [`FoundCard::STOPPED_TITLE`]).
+    pub stopped: Option<&'static str>,
     /// The list under the row (`tool-call-found-files`, :527-575): `None`
     /// with no filenames (Grep's count and content modes list none), and in
     /// a subagent's trail (`TaskBlock.tsx`:358 passes `showFoundFiles={false}`,
@@ -485,6 +489,10 @@ pub struct FoundCard {
 }
 
 impl FoundCard {
+    /// The stopped note's `title`.
+    pub const STOPPED_TITLE: &'static str =
+        "A new message stopped this search early, so more matches may exist";
+
     /// The count's `title`: what the number counts.
     pub fn title_for(tool: &str) -> &'static str {
         if tool == "Glob" {
@@ -1339,6 +1347,7 @@ fn found_card(ctx: &Ctx, key: &str, c: &Call, f: &SearchFound) -> Option<FoundCa
     Some(FoundCard {
         label,
         title: FoundCard::title_for(c.name),
+        stopped: claudius_client::shared::search_stopped_note(f),
         files,
     })
 }

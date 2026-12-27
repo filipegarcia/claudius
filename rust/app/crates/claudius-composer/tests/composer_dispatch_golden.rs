@@ -8,7 +8,7 @@ use claudius_client::effect::FetchOutcome;
 use claudius_client::queue::SendOpts;
 use claudius_composer::SessionCall;
 use claudius_composer::dispatch::{
-    Action, Host, PickerClaim, SendFacts, Settled, Then, handle_send, settle,
+    Action, Host, PickerClaim, SendFacts, Settled, Then, handle_send_with_pastes, settle,
 };
 use claudius_composer::slash::SdkCommand;
 use claudius_theme::prompt::PromptColor;
@@ -79,7 +79,7 @@ fn facts_of(f: &Value) -> SendFacts {
     }
 }
 
-fn opts_json(o: &Option<SendOpts>) -> Value {
+fn opts_json(o: &Option<SendOpts>, expect_session: &Option<String>) -> Value {
     let Some(o) = o else { return Value::Null };
     let mut m = Map::new();
     for (on, k) in [
@@ -92,6 +92,12 @@ fn opts_json(o: &Option<SendOpts>) -> Value {
             m.insert(k.into(), json!(true));
         }
     }
+    if let Some(id) = expect_session {
+        m.insert("expectSessionId".into(), json!(id));
+    }
+    if !o.inline_pastes.is_empty() {
+        m.insert("inlinePastes".into(), json!(o.inline_pastes));
+    }
     Value::Object(m)
 }
 
@@ -103,13 +109,15 @@ fn records(a: &Action, images: &Value) -> Vec<Value> {
             text,
             images: with,
             opts,
+            expect_session,
             ..
         } => vec![json!([
             "send",
             text,
             if *with { images.clone() } else { Value::Null },
-            opts_json(opts)
+            opts_json(opts, expect_session)
         ])],
+        Action::Undelivered { .. } => Vec::new(),
         Action::Announce(m) => vec![json!(["announce", m])],
         Action::Toast { text, ms } => vec![json!(["toast", text, ms.map(|m| m as u64)])],
         Action::Host(h) => match h {
@@ -221,15 +229,20 @@ fn the_dispatch_makes_the_calls_the_ts_makes() {
         let facts = facts_of(&c["facts"]);
         let images = &c["images"];
         let text = c["text"].as_str().unwrap();
-        let actions = handle_send(
+        let pastes = c["inlinePastes"].as_array().map_or_else(Vec::new, |a| {
+            a.iter().map(|p| p.as_str().unwrap().to_owned()).collect()
+        });
+        let actions = handle_send_with_pastes(
             text,
             images.as_array().is_some_and(|a| !a.is_empty()),
             c["fromSuggestion"] == true,
+            pastes,
             &facts,
         );
         let sync: Vec<Value> = actions.iter().flat_map(|a| records(a, images)).collect();
         // The one awaited reply, for the continuation the actions carry.
         let mut later = Vec::new();
+        let mut settled_actions = Vec::new();
         for a in &actions {
             let settled = match a {
                 Action::Call { then: Some(t), .. } => {
@@ -244,24 +257,37 @@ fn the_dispatch_makes_the_calls_the_ts_makes() {
                 _ => continue,
             };
             later.extend(settled.iter().flat_map(|a| records(a, images)));
+            settled_actions.extend(settled);
         }
         let out = c["out"].as_array().unwrap();
         let n = c["sync"].as_u64().unwrap() as usize;
-        let ret = actions.iter().any(|a| {
-            matches!(
-                a,
-                Action::Send {
-                    delivered: true,
-                    ..
-                }
-            )
-        });
+        // What the returned promise settles to: the (stubbed, `{ ok: true
+        // }`) send it carries, or an outcome with no send.
+        let returned = |a: &Action| match a {
+            Action::Send {
+                delivered: true, ..
+            } => Some(json!({"ok": true})),
+            Action::Undelivered { error } => Some(json!({"ok": false, "error": error})),
+            Action::Call {
+                then: Some(Then::GoalStart(g)),
+                ..
+            } if g.delivered => Some(Value::Null),
+            _ => None,
+        };
+        let ret = actions.iter().any(|a| returned(a).is_some());
+        let resolved = actions
+            .iter()
+            .chain(&settled_actions)
+            .filter_map(returned)
+            .rfind(|v| !v.is_null())
+            .unwrap_or(Value::Null);
         let want_ret = c["ret"] == "promise";
-        if sync != out[..n] || later != out[n..] || ret != want_ret {
+        if sync != out[..n] || later != out[n..] || ret != want_ret || resolved != c["resolved"] {
             failures.push(format!(
-                "{name}:\n  ts   {:?} | {:?} ret {want_ret}\n  rust {sync:?} | {later:?} ret {ret}",
+                "{name}:\n  ts   {:?} | {:?} ret {want_ret} -> {}\n  rust {sync:?} | {later:?} ret {ret} -> {resolved}",
                 &out[..n],
-                &out[n..]
+                &out[n..],
+                c["resolved"]
             ));
         }
     }

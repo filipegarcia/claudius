@@ -1497,6 +1497,264 @@
    ]
   }
  ],
+ "elsewhere": {
+  "steps": [
+   {
+    "op": "file",
+    "path": "claude/sessions/1.json",
+    "parts": [
+     "{\"pid\":1,\"sessionId\":\"open-a\",\"cwd\":\"/w\",\"name\":\"Billing fix\",\"entrypoint\":\"cli\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/@LIVE@.json",
+    "parts": [
+     "{\"pid\":@LIVE@,\"sessionId\":\"own-process\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/99999110.json",
+    "parts": [
+     "{\"pid\":99999110,\"sessionId\":\"crashed\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/abc.json",
+    "parts": [
+     "{\"pid\":1,\"sessionId\":\"bad-file-name\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/12.JSON",
+    "parts": [
+     "{\"pid\":1,\"sessionId\":\"bad-file-name\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/0.json",
+    "parts": [
+     "{\"pid\":0,\"sessionId\":\"pid-zero\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/13.json",
+    "parts": [
+     "{\"pid\":-1,\"sessionId\":\"pid-negative\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/14.json",
+    "parts": [
+     "{\"pid\":1.5,\"sessionId\":\"pid-fraction\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/15.json",
+    "parts": [
+     "{\"pid\":\"1\",\"sessionId\":\"pid-string\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/16.json",
+    "parts": [
+     "{\"pid\":9007199254740992,\"sessionId\":\"pid-unsafe\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/17.json",
+    "parts": [
+     "{"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/18.json",
+    "parts": [
+     "null"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/19.json",
+    "parts": [
+     "\"open-a\""
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/20.json",
+    "parts": [
+     "{\"pid\":1,\"sessionId\":\"nameless\",\"name\":\"\",\"entrypoint\":7}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/21.json",
+    "parts": [
+     "{\"pid\":1,\"sessionId\":\"surrogate\",\"name\":\"a\\ud800b\",\"entrypoint\":\"claude-desktop\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/22.json",
+    "parts": [
+     "{\"pid\":1,\"sessionId\":5}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/4.json",
+    "parts": [
+     "{\"pid\":1,\"sessionId\":\"twice\",\"name\":\"second\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/30.json",
+    "parts": [
+     "{\"pid\":1,\"sessionId\":\"twice\",\"name\":\"first\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/31.json",
+    "parts": [
+     "{\"pid\":99999111,\"sessionId\":\"dead-then-live\",\"name\":\"dead\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "claude/sessions/32.json",
+    "parts": [
+     "{\"pid\":1,\"sessionId\":\"dead-then-live\",\"name\":\"live\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "profiles/acc_a/sessions/1.json",
+    "parts": [
+     "{\"pid\":1,\"sessionId\":\"in-profile\",\"entrypoint\":\"sdk-ts\"}"
+    ]
+   },
+   {
+    "op": "file",
+    "path": "elsewhere-registry/1.json",
+    "parts": [
+     "{\"pid\":1,\"sessionId\":\"via-linked\"}"
+    ]
+   },
+   {
+    "op": "link",
+    "path": "profiles/acc_b/sessions",
+    "target": "../../elsewhere-registry"
+   },
+   {
+    "op": "find",
+    "sessionId": "open-a",
+    "got": "{\"pid\":1,\"name\":\"Billing fix\",\"entrypoint\":\"cli\"}"
+   },
+   {
+    "op": "find",
+    "sessionId": "own-process",
+    "got": null
+   },
+   {
+    "op": "find",
+    "sessionId": "crashed",
+    "got": null
+   },
+   {
+    "op": "find",
+    "sessionId": "bad-file-name",
+    "got": null
+   },
+   {
+    "op": "find",
+    "sessionId": "pid-zero",
+    "got": null
+   },
+   {
+    "op": "find",
+    "sessionId": "pid-negative",
+    "got": null
+   },
+   {
+    "op": "find",
+    "sessionId": "pid-fraction",
+    "got": null
+   },
+   {
+    "op": "find",
+    "sessionId": "pid-string",
+    "got": null
+   },
+   {
+    "op": "find",
+    "sessionId": "pid-unsafe",
+    "got": null
+   },
+   {
+    "op": "find",
+    "sessionId": "nameless",
+    "got": "{\"pid\":1,\"name\":null,\"entrypoint\":null}"
+   },
+   {
+    "op": "find",
+    "sessionId": "surrogate",
+    "got": "{\"pid\":1,\"name\":\"a\\ud800b\",\"entrypoint\":\"claude-desktop\"}"
+   },
+   {
+    "op": "find",
+    "sessionId": "twice",
+    "got": "{\"pid\":1,\"name\":\"first\",\"entrypoint\":null}"
+   },
+   {
+    "op": "find",
+    "sessionId": "dead-then-live",
+    "got": "{\"pid\":1,\"name\":\"live\",\"entrypoint\":null}"
+   },
+   {
+    "op": "find",
+    "sessionId": "in-profile",
+    "got": "{\"pid\":1,\"name\":null,\"entrypoint\":\"sdk-ts\"}"
+   },
+   {
+    "op": "find",
+    "sessionId": "via-linked",
+    "got": null
+   },
+   {
+    "op": "find",
+    "sessionId": "nobody",
+    "got": null
+   },
+   {
+    "op": "find",
+    "sessionId": "",
+    "got": null
+   },
+   {
+    "op": "find",
+    "sessionId": "bad id",
+    "got": null
+   },
+   {
+    "op": "find",
+    "sessionId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "got": null
+   }
+  ]
+ },
  "route": {
   "hosted": "00000000-0000-4000-8000-0000000000aa",
   "steps": [

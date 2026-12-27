@@ -1820,3 +1820,84 @@ fn append_preserves_images_and_does_not_stash_cleared_draft() {
     c.fetch_settled(reqs(&outs)[0].id, &ok(r#"{"text":""}"#));
     assert_eq!(c.value(), "early selection");
 }
+
+// ------------------------------------------- /goal with an image (CC 2.1.354)
+
+fn goal_image() -> AttachedImage {
+    AttachedImage {
+        id: "g".into(),
+        ordinal: 1.0,
+        data: "AAAA".into(),
+        media_type: "image/png".into(),
+    }
+}
+
+/// `/goal match it [Image #1]` submitted with its image: the `setGoal`
+/// call's token and the outs.
+fn submit_goal_with_image(c: &mut Composer) -> (u64, Vec<Out>) {
+    c.inject("/goal match it [Image #1]", vec![goal_image()], false);
+    let outs = c.submit(&view(false));
+    assert_eq!(
+        calls(&outs),
+        [&SessionCall::SetGoal {
+            text: "match it".into()
+        }]
+    );
+    assert_eq!(c.value(), "");
+    assert!(c.images().is_empty());
+    (token(&outs), outs)
+}
+
+#[test]
+fn a_goal_with_an_image_sends_the_image_once_the_goal_is_set() {
+    let mut c = seeded();
+    let (t, _) = submit_goal_with_image(&mut c);
+    let outs = c.call_resolved(t, Some(json!({"ok": true})), 0.0);
+    assert!(outs.contains(&Out::Notice("Goal set \u{2014} starting Claude".into())));
+    let send = outs
+        .iter()
+        .find_map(|o| match o {
+            Out::Call {
+                token: Some(t),
+                call: SessionCall::Send { text, images, opts },
+            } => Some((*t, text.clone(), images.clone(), opts.clone())),
+            _ => None,
+        })
+        .expect("the send, waited on");
+    assert_eq!(send.1, "match it [Image #1]");
+    assert_eq!(send.2, vec![goal_image()]);
+    assert!(send.3.from_goal && send.3.reports_failure_inline);
+    // Undelivered, the prompt and its image go back in the box.
+    c.call_resolved(send.0, Some(json!({"ok": false, "error": "network"})), 0.0);
+    assert_eq!(c.value(), "/goal match it [Image #1]");
+    assert_eq!(c.images(), [goal_image()]);
+}
+
+#[test]
+fn a_failed_goal_with_an_image_comes_back_to_the_box() {
+    let mut c = seeded();
+    let (t, _) = submit_goal_with_image(&mut c);
+    let outs = c.call_resolved(t, Some(json!({"ok": false, "error": "http 500"})), 0.0);
+    assert!(outs.contains(&Out::Notice("Goal failed: http 500".into())));
+    assert!(calls(&outs).is_empty(), "no send");
+    assert_eq!(c.value(), "/goal match it [Image #1]");
+    assert_eq!(c.images(), [goal_image()]);
+    assert_eq!(
+        c.send_failed_notice(),
+        Some("Message not sent \u{2014} it's back in the box.")
+    );
+}
+
+#[test]
+fn a_goal_set_after_a_session_switch_sends_nothing() {
+    let mut c = seeded_to("a", "");
+    let (t, _) = submit_goal_with_image(&mut c);
+    seed(&mut c, "b", "");
+    let outs = c.call_resolved(t, Some(json!({"ok": true})), 0.0);
+    assert!(
+        !calls(&outs)
+            .iter()
+            .any(|c| matches!(c, SessionCall::Send { .. })),
+        "the goal's send is refused once another session is bound"
+    );
+}

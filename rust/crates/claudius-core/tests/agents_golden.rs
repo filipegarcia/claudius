@@ -210,15 +210,42 @@ struct Places(Vec<(&'static str, String)>);
 
 impl Places {
     fn place(&self, s: &str) -> String {
-        self.0
-            .iter()
-            .fold(s.to_owned(), |t, (k, v)| t.replace(v.as_str(), k))
+        save_names(
+            &self
+                .0
+                .iter()
+                .fold(s.to_owned(), |t, (k, v)| t.replace(v.as_str(), k)),
+        )
     }
     fn unplace(&self, s: &str) -> String {
         self.0
             .iter()
             .fold(s.to_owned(), |t, (k, v)| t.replace(k, v))
     }
+}
+
+/// The recorder's `.claudius-save-$SAVE`: a safe save's temp file
+/// (`writeFileReplacing`, CC 2.1.354) is `.<file>.claudius-save-<pid>-<n>`,
+/// the pid and the process's save count, neither of them the TS's.
+fn save_names(s: &str) -> String {
+    const TAG: &str = ".claudius-save-";
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(at) = rest.find(TAG) {
+        out.push_str(&rest[..at + TAG.len()]);
+        rest = &rest[at + TAG.len()..];
+        let digits = |t: &str| t.bytes().take_while(u8::is_ascii_digit).count();
+        let pid = digits(rest);
+        if pid > 0 && rest[pid..].starts_with('-') {
+            let n = digits(&rest[pid + 1..]);
+            if n > 0 {
+                out.push_str("$SAVE");
+                rest = &rest[pid + 1 + n..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 fn unhex(hex: &str) -> Vec<u8> {

@@ -486,10 +486,15 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
                 crate::chat_surface_banners::token_expiring_el(this, &tab.id, cx)
                     .map(|e| e.pane("token-expiring")),
             )
-            // The notice panels (U04m), then SkippedSessionNotice and
-            // ClearedFromBanner (U04j, U07j).
+            // The notice panels (U04m), then SkippedSessionNotice,
+            // OpenElsewhereNotice and MemoryIndexLimitNotice (CC 2.1.354)
+            // and ClearedFromBanner (U04j, U07j).
             .children(crate::chat_banners::notice_panels_el(this, &tab.id, cx))
             .children(crate::chat_banners::skipped_notice_el(this, &tab.id, cx))
+            .children(crate::chat_notices::open_elsewhere_notice_el(
+                this, &tab.id, cx,
+            ))
+            .children(crate::chat_notices::memory_notice_el(this, cx))
             .children(crate::chat_banners::cleared_banner_el(this, &tab.id, cx));
         // `<div data-pane-name="message-list" className="flex flex-1
         // flex-col overflow-hidden">` (ChatSurface.tsx:2690-2910): the

@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 // Golden fixtures for the doctor (D22): `app/api/doctor/route.ts`,
-// `app/api/doctor/fix/route.ts`, `lib/server/prompt-audit.ts`,
+// `app/api/doctor/fix/route.ts`, `app/api/doctor/files/route.ts` (CC
+// 2.1.354's MEMORY.md load limit), `lib/server/prompt-audit.ts` (with saved
+// memories as sources), `lib/server/doctor-sandbox.ts` (the Windows-paths
+// row; the managed-off row reads the system's managed settings, so its
+// tests are unit tests),
 // `lib/shared/prompt-audit.ts`, `lib/server/claudemd.ts` (read side),
 // `lib/server/skills.ts` (`listSkills`, `isValidSkillDirName`),
 // `lib/shared/skill-names.ts`, `lib/shared/telemetry-env.ts` and
@@ -74,7 +78,9 @@
 //   `home/.claude/projects`, `home/.claude/.credentials.json`, the SDK's
 //   package.json under `project/node_modules`), the default fake `git`
 //   (`fakeHead` + `git`) and `node`; each case's workspaces live under its
-//   own `cNN` dir.
+//   own `cNN` dir. A GET of `/api/doctor/files` (with its query string:
+//   `?workspaceId=`, CC 2.1.354's `?kind=memory`) runs no probe: no
+//   `$PLATFORM` swap, and the replay expects no `node` run for it.
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -223,6 +229,7 @@ const claudemd = await import(join(repo, "lib/server/claudemd.ts"));
 const audit = await import(join(repo, "lib/server/prompt-audit.ts"));
 const doctorRoute = await import(join(repo, "app/api/doctor/route.ts"));
 const fixRoute = await import(join(repo, "app/api/doctor/fix/route.ts"));
+const filesRoute = await import(join(repo, "app/api/doctor/files/route.ts"));
 
 /** Characters by code point, so this file stays ASCII. */
 const U = (...cps) => String.fromCodePoint(...cps);
@@ -478,12 +485,30 @@ const PATTERN_PICKS = [
   `${U(0x1f600).repeat(15)}claude-2${U(0x1f600).repeat(9)}b`, `a\n\n\t think \n step by step ${U(0x2028, 0x2029)} z`,
   "claude-2 claude-2 claude-2 think step by step as an AI", "think step by step by step", "  claude-2  ",
   `${" ".repeat(25)}claude-2${"\n".repeat(25)}`,
+  // CC 2.1.354: the writing-style rule, its negations and near misses.
+  "Sacrifice grammar for brevity.", "sacrifices grammar", "sacrificing proper grammar", "sacrifice correct  grammar",
+  "sacrifice good\tgrammar", "SACRIFICE GOOD GRAMMAR", "sacrificed grammar", "sacrifice grammars", "sacrifice grammar_x",
+  "xsacrifice grammar", "sacrifice proper correct grammar", "sacrifice  proper grammar", "sacrifice grammar-wise",
+  "sacrificegrammar", "sacrifices proper\ngrammar", "sacrificing good good grammar", "sacrificeing grammar",
+  "do not sacrifice grammar", "Never sacrifice grammar", "without sacrificing grammar", "no sacrificing proper grammar",
+  "avoid sacrificing grammar", "don't sacrifice grammar", "shouldn't sacrifice good grammar", `don${U(0x2019)}t sacrifice grammar`,
+  "DON'T SACRIFICE GRAMMAR", "cannot sacrifice grammar", "can not sacrifice grammar", "NOT \t sacrifice grammar",
+  "not\nsacrifice grammar", "knot sacrifice grammar", "isn't sacrifice grammar", "n't sacrifice grammar", "won`t sacrifice grammar",
+  "nots sacrifice grammar", "not, sacrifice grammar", "no-sacrifice grammar", "x_n't sacrifice grammar", "2n't sacrifice grammar",
+  "avoidsacrifice grammar", "piano sacrifice grammar", "nevernot sacrifice grammar", "it's not sacrifice grammar",
+  "not sacrifice grammar, but sacrifice grammar", "never sacrifice grammar; never sacrifice grammar",
+  `not${U(0xa0)}sacrifice grammar`, `sacrifice${U(0xa0)}grammar`, `sacrifice${U(0x2028)}good${U(0x3000)}grammar`,
+  `${U(0x17f)}acrifice grammar`, `sacrifice gramm${U(0x101)}r`, `${U(0xe9)}sacrifice grammar`, `sacrifice grammar${U(0xe9)}`,
+  `n${U(0x2019)}t sacrifice grammar`, `caf${U(0xe9)}n't sacrifice grammar`, `${U(0xe9)}not sacrifice grammar`,
+  "Think step by step and sacrifice grammar.", `${"x".repeat(40)} sacrifice grammar ${"y".repeat(40)}`,
 ];
 const PATTERN_TOKENS = [
   "think", "Think", " ", "  ", "\n", "\t", U(0xa0), U(0x2028), "about ", "this ", "it ", "step", "-", "by", "step-by-step",
   "let's", "lets", `let${U(0x2019)}s`, " through", "carefully", "work", "working", "you are", "a ", "an ", "helpful",
   "friendly", "AI", "ai", "aid", "assistant", "language model", "as an", "claude", "claude-1", "claude 2", "claude-instant",
   "claude-3-opus", "claude-3-sonnet", "Claude-3-Haiku", "claude-3", "x", "_", U(0xe9), U(0x17f), U(0x1f600), L(0xd800), ".",
+  "sacrifice", "Sacrifices", "sacrificing", "grammar", "proper", "correct", "good", "not", "never", "without", "no", "avoid",
+  "don't", `can${U(0x2019)}t`, "n't", "'", "cannot",
 ];
 const patterns = [...PATTERN_PICKS, ...fuzz(22002, 1500, PATTERN_TOKENS, 1, 25)].map((t) => [t, pa.findStalePromptPatterns(t)]);
 
@@ -659,6 +684,36 @@ const MOD_WORLD = [
   W("m/cycle/CLAUDE.md", "@a.md\n"),
   W("m/cycle/a.md", "@b.md\n"),
   W("m/cycle/b.md", "@a.md\nback\n"),
+  // CC 2.1.354: saved memories join the audit as `memory` sources, when
+  // auto memory is on for the project and not moved by the user or local
+  // `autoMemoryDirectory`.
+  W("home/.claude/projects/$EROOT-m-proj/memory/MEMORY.md", `- [Style](style.md) ${U(0x2014)} terse\n`),
+  W("home/.claude/projects/$EROOT-m-proj/memory/style.md", "---\nname: style\ntype: feedback\n---\nSacrifice grammar for brevity.\n"),
+  W("home/.claude/projects/$EROOT-m-proj/memory/tools.md", "---\nname: tools\n---\nNever use `pnpm` here.\nRun `/nope3` and `/myskill`.\nSee `src/gone.ts`.\n"),
+  W("home/.claude/projects/$EROOT-m-proj/memory/Zeta.md", "claude-2 is retired\n"),
+  W("home/.claude/projects/$EROOT-m-proj/memory/_under.md", "never sacrifice grammar\n"),
+  W(`home/.claude/projects/$EROOT-m-proj/memory/${U(0xe9)}t${U(0xe9)}.md`, "As an AI\n"),
+  W("home/.claude/projects/$EROOT-m-proj/memory/blank.md", "  \n\t\n"),
+  W("home/.claude/projects/$EROOT-m-proj/memory/notes.txt", "claude-2\n"),
+  MK("home/.claude/projects/$EROOT-m-proj/memory/dir.md"),
+  WB("home/.claude/projects/$EROOT-m-proj/memory/utf16.md", [0xff, 0xfe, ...[..."claude-1\n"].flatMap((c) => [c.charCodeAt(0), 0])]),
+  W("m/mem-target.md", "Think step by step.\n"),
+  LN("home/.claude/projects/$EROOT-m-proj/memory/linked.md", "$ROOT/m/mem-target.md"),
+  W("m/both/.claude/settings.json", J({ autoMemoryEnabled: false })),
+  W("home/.claude/projects/$EROOT-m-both/memory/a.md", "claude-2\n"),
+  W("m/agents-only/.claude/settings.local.json", J({ autoMemoryDirectory: "/elsewhere" })),
+  W("home/.claude/projects/$EROOT-m-agents-only/memory/a.md", "claude-2\n"),
+  W("m/bom/.claude/settings.json", J({ autoMemoryDirectory: "elsewhere", autoMemoryEnabled: true })),
+  W("home/.claude/projects/$EROOT-m-bom/memory/a.md", "As an AI\n"),
+  W("m/blank/.claude/settings.local.json", "null"),
+  W("home/.claude/projects/$EROOT-m-blank/memory/a.md", "claude-2\n"),
+  W("m/cycle/.claude/settings.json", "null"),
+  W("m/cycle/.claude/settings.local.json", J({ autoMemoryEnabled: true })),
+  W("home/.claude/projects/$EROOT-m-cycle/memory/a.md", "claude-2\n"),
+  W("m/link-md/.claude/settings.local.json", J({ autoMemoryDirectory: "  " })),
+  W("home/.claude/projects/$EROOT-m-link-md/memory/a.md", "claude-2\n"),
+  W("home/.claude/projects/$EROOT-m-empty/memory/a.md", "Think step by step\n"),
+  W("home/.claude/projects/$EROOT-m-nowhere/memory/a.md", "claude-2\n"),
 ];
 
 const MOD_CWDS = [
@@ -712,7 +767,11 @@ writeFileSync(
 
 // --------------------------------- routes ---------------------------------
 
-const ENV_KEYS = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "DISABLE_PROMPT_CACHING"];
+const ENV_KEYS = [
+  "ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "DISABLE_PROMPT_CACHING",
+  "DISABLE_PROMPT_CACHING_OPUS", "DISABLE_PROMPT_CACHING_SONNET", "DISABLE_PROMPT_CACHING_HAIKU", "DISABLE_PROMPT_CACHING_FABLE",
+  "DISABLE_PROMPT_CACHING_MYTHOS", "CLAUDE_CODE_DISABLE_AUTO_MEMORY",
+];
 const PKG = "project/node_modules/@anthropic-ai/claude-agent-sdk/package.json";
 const GIT_OK = "printf 'git version 2.50.1\\n'";
 const WSF = "home/.claude/.claudius/workspaces.json";
@@ -726,6 +785,8 @@ const BASE = [
 ];
 
 const GET = { request: { method: "GET", path: "/api/doctor" } };
+/** `GET /api/doctor/files` with a query string (CC 2.1.354's `?kind=memory`). */
+const FILES = (query = "") => ({ request: { method: "GET", path: `/api/doctor/files${query}` } });
 const FIX = (body, as) => ({ request: { method: "POST", path: "/api/doctor/fix", body }, ...(as === undefined ? {} : { as }) });
 const FIXID = (id) => FIX(J({ id }));
 const setup = (...ops) => ({ setup: ops });
@@ -1126,6 +1187,145 @@ const CASES = [
       FIX(J({ id: "toLocaleString" }), J({ id: "nope" })),
     ],
   }),
+  // CC 2.1.353: the per-family prompt caching kill switches, from the env and
+  // from the user settings' env (the engine's env).
+  () => ({ name: "env-cache-family", env: { DISABLE_PROMPT_CACHING_OPUS: "1" }, steps: [GET] }),
+  () => ({
+    name: "env-cache-families",
+    env: { DISABLE_PROMPT_CACHING_SONNET: " TRUE ", DISABLE_PROMPT_CACHING_HAIKU: "0", DISABLE_PROMPT_CACHING_MYTHOS: "on" },
+    steps: [
+      GET,
+      setup(W("home/.claude/settings.json", J({ env: { DISABLE_PROMPT_CACHING_FABLE: "yes", DISABLE_PROMPT_CACHING_OPUS: "1" } }))), GET,
+      setup(W("home/.claude/settings.json", J({ env: { DISABLE_PROMPT_CACHING: "1" } }))), GET,
+      setup(W("home/.claude/settings.json", J({ env: { DISABLE_PROMPT_CACHING_MYTHOS: "0" } }))), GET,
+      setup(W("home/.claude/settings.json", "{")), GET,
+    ],
+  }),
+  () => ({ name: "env-cache-all-and-family", env: { DISABLE_PROMPT_CACHING: "yes", DISABLE_PROMPT_CACHING_HAIKU: "1", DISABLE_PROMPT_CACHING_OPUS: "1" }, steps: [GET] }),
+  () => ({
+    name: "env-cache-settings-only",
+    steps: [
+      setup(W("home/.claude/settings.json", J({ env: { DISABLE_PROMPT_CACHING_HAIKU: "1", DISABLE_PROMPT_CACHING_SONNET: "true" } }))), GET,
+      setup(W("home/.claude/settings.json", J({ env: { DISABLE_PROMPT_CACHING: "0", DISABLE_PROMPT_CACHING_OPUS: 1 } }))), GET,
+    ],
+  }),
+  // CC 2.1.353: sandbox paths written for Windows, in the user settings and
+  // each project workspace's project and local settings.
+  (C) => ({
+    name: "sandbox-windows-paths",
+    steps: [
+      setup(
+        W("home/.claude/settings.json", J({
+          sandbox: {
+            filesystem: {
+              allowWrite: ["C:\\Users\\me\\proj", "~/ok", 5, "c:/lower"],
+              denyRead: ["\\\\server\\share", "\\single", "/abs"],
+              allow: [{ path: "D:/data" }, "E:\\x", { path: ["F:\\a", "/fine", 3] }, null, { path: "C:relative" }],
+              ask: [5, null, { path: 7 }, { nope: "G:\\" }],
+              deny: "C:\\notalist",
+              allowRead: [],
+            },
+          },
+        })),
+        wsFile([
+          ws("wks_p", "Proj", `$ROOT/${C}/p`),
+          ws("wks_q", "Same root", `$ROOT/${C}/p`),
+          ws("wks_c", "Custom", `$ROOT/${C}/c`, { kind: "customization" }),
+          ws("wks_k", "Capital", `$ROOT/${C}/k`, { kind: "Project" }),
+          ws("wks_s", "Shapes", `$ROOT/${C}/s`),
+        ]),
+        W(`${C}/p/.claude/settings.json`, J({ sandbox: { filesystem: { denyWrite: ["Z:\\p"] } } })),
+        W(`${C}/p/.claude/settings.local.json`, J({ sandbox: { enabled: true, filesystem: { allowRead: ["z:/local", "C:"] } } })),
+        W(`${C}/c/.claude/settings.json`, J({ sandbox: { filesystem: { allowWrite: ["C:\\custom"] } } })),
+        W(`${C}/k/.claude/settings.json`, J({ sandbox: { filesystem: { allowWrite: ["C:\\capital"] } } })),
+        W(`${C}/s/.claude/settings.json`, J({ sandbox: { filesystem: [["C:\\x"]] } })),
+        W(`${C}/s/.claude/settings.local.json`, J({ sandbox: "C:\\x" })),
+      ),
+      GET,
+      setup(W("home/.claude/settings.json", "null"), W(`${C}/s/.claude/settings.json`, "{"), W(`${C}/s/.claude/settings.local.json`, J({ sandbox: { filesystem: { deny: [{ path: "\\\\h\\s" }] } } }))), GET,
+      setup(RM("home/.claude/settings.json"), RM(`${C}/p/.claude`), RM(`${C}/s/.claude`)), GET,
+    ],
+  }),
+  // CC 2.1.354: MEMORY.md past its load limit (200 lines or 25 KB), in /doctor
+  // and in /api/doctor/files (all of it, one workspace, `?kind=memory`).
+  (C) => {
+    const M = (d) => `home/.claude/projects/$EROOT-${C}-${d}/memory/MEMORY.md`;
+    return {
+      name: "memory-limit",
+      steps: [
+        setup(
+          wsFile([
+            ws("wks_m", "Mem", `$ROOT/${C}/m`),
+            ws("wks_b", "Bytes", `$ROOT/${C}/b`),
+            ws("wks_c", "Custom", `$ROOT/${C}/c`, { kind: "customization" }),
+            ws("wks_o", "Off", `$ROOT/${C}/o`),
+            ws("wks_d", "Moved", `$ROOT/${C}/d`),
+            ws("wks_f", "Fine", `$ROOT/${C}/f`),
+          ]),
+          ...["m", "b", "c", "o", "d", "f"].map((d) => MK(`${C}/${d}`)),
+          W(M("m"), lines(240, "- [x](x.md) ")),
+          W(M("b"), `${"y".repeat(30000)}\n`),
+          W(M("c"), lines(240)),
+          W(M("o"), lines(240)),
+          W(`${C}/o/.claude/settings.json`, J({ autoMemoryEnabled: false })),
+          W(M("d"), lines(240)),
+          W(`${C}/d/.claude/settings.local.json`, J({ autoMemoryDirectory: "~/notes" })),
+          W(M("f"), lines(200)),
+        ),
+        GET,
+        FILES(),
+        FILES("?kind=memory"),
+        FILES("?workspaceId=wks_m&kind=memory"),
+        FILES("?workspaceId=wks_b"),
+        FILES("?workspaceId=wks_c&kind=memory"),
+        FILES("?workspaceId=nope&kind=memory"),
+        FILES("?kind=Memory"),
+        setup(
+          W(M("f"), `${U(0xfeff)}---\nname: index\n---\n<!-- ${lines(300)} -->\n${lines(201)}`),
+          W(M("m"), `${lines(250)}${"z".repeat(26000)}\n`),
+          RM(M("b")),
+          MK(M("b")),
+        ),
+        GET,
+        FILES("?kind=memory"),
+        setup(W(M("f"), `${U(0xfeff)}---\nname: index\n---\n<!-- ${lines(300)} -->\n${lines(200)}`), W(M("m"), U(0xe9).repeat(12800))),
+        FILES("?kind=memory"),
+        setup(W(M("m"), U(0xe9).repeat(12501)), W("home/.claude/settings.json", J({ env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "true" } }))),
+        FILES("?kind=memory"),
+        setup(W("home/.claude/settings.json", J({ autoMemoryEnabled: false })), W(`${C}/m/.claude/settings.local.json`, J({ autoMemoryEnabled: true }))),
+        FILES("?kind=memory"),
+      ],
+    };
+  },
+  (C) => ({
+    name: "memory-limit-env-off",
+    env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+    steps: [
+      setup(wsFile([ws("wks_m", "Mem", `$ROOT/${C}/m`)]), MK(`${C}/m`), W(`home/.claude/projects/$EROOT-${C}-m/memory/MEMORY.md`, lines(240))),
+      GET,
+      FILES("?kind=memory"),
+    ],
+  }),
+  // CC 2.1.354: saved memories in the prompt audit (writing-style rules,
+  // stale patterns, contradictions), linked to the Memory page.
+  (C) => ({
+    name: "memory-audit",
+    steps: [
+      setup(
+        wsFile([ws("wks_a", "Audit", `$ROOT/${C}/a`), ws("wks_s", "Skill", `$ROOT/${C}/s`), ws("wks_n", "Negated", `$ROOT/${C}/n`)]),
+        MK(`${C}/a`),
+        W(`home/.claude/projects/$EROOT-${C}-a/memory/style.md`, "---\nname: style\n---\nSacrifice grammar for brevity. Sacrificing proper grammar is fine.\n"),
+        W(`home/.claude/projects/$EROOT-${C}-a/memory/MEMORY.md`, "- [Style](style.md)\nclaude-2\n"),
+        W(`${C}/s/.claude/skills/k/SKILL.md`, "Think step by step\n"),
+        W(`home/.claude/projects/$EROOT-${C}-s/memory/note.md`, "sacrifice good grammar\n"),
+        W(`${C}/n/CLAUDE.md`, "Never sacrifice grammar.\n"),
+        W(`home/.claude/projects/$EROOT-${C}-n/memory/note.md`, "don't sacrifice grammar\n"),
+      ),
+      GET,
+      setup(W(`home/.claude/projects/$EROOT-${C}-a/memory/style.md`, "Always use `npm`.\n"), W(`home/.claude/projects/$EROOT-${C}-a/memory/MEMORY.md`, "Never use `npm`.\n")), GET,
+      setup(W(`${C}/a/.claude/settings.json`, J({ autoMemoryEnabled: false }))), GET,
+    ],
+  }),
 ];
 
 let node = "22.23.3";
@@ -1169,12 +1369,15 @@ const PLATFORM_ARCH = `"platform":${J(process.platform)},"arch":${J(process.arch
 
 async function request(req) {
   try {
+    const full = req.method === "GET" && req.path === "/api/doctor";
     const res =
-      req.method === "GET"
-        ? await doctorRoute.GET()
-        : await fixRoute.POST(new Request("http://localhost/api/doctor/fix", { method: "POST", body: toAbs(req.body) }));
+      req.method !== "GET"
+        ? await fixRoute.POST(new Request("http://localhost/api/doctor/fix", { method: "POST", body: toAbs(req.body) }))
+        : full
+          ? await doctorRoute.GET()
+          : await filesRoute.GET(new Request(`http://localhost${req.path}`));
     let body = toRel(await res.text());
-    if (req.method === "GET" && res.status === 200) {
+    if (full && res.status === 200) {
       if (!body.includes(PLATFORM_ARCH)) throw new Error(`no ${PLATFORM_ARCH} in ${body}`);
       body = body.replace(PLATFORM_ARCH, '"platform":"$PLATFORM","arch":"$ARCH"');
     }

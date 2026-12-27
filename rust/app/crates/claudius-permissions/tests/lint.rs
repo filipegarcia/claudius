@@ -39,6 +39,65 @@ fn windows_path_paren() {
     );
 }
 
+/// `tests/unit/cc-parity-2.1.354-mcp-drive-path.test.ts`, case for case.
+#[test]
+fn mcp_drive_path_rule() {
+    for (rule, drive, suggestion) in [
+        (
+            "mcp__fs__read_file(C:/repo/**)",
+            "C",
+            "mcp__fs__read_file(path:C:/repo/**)",
+        ),
+        (
+            "mcp__fs__read_file(c:\\repo\\**)",
+            "c",
+            "mcp__fs__read_file(path:c:\\repo\\**)",
+        ),
+        (
+            "  mcp__fs__write_file(D:/data/*)  ",
+            "D",
+            "mcp__fs__write_file(path:D:/data/*)",
+        ),
+    ] {
+        assert_eq!(
+            lint_mcp_drive_path_rule(rule),
+            Some(McpDrivePathWarning {
+                rule: rule.trim().into(),
+                drive: drive.into(),
+                suggestion: suggestion.into(),
+            }),
+            "{rule:?}"
+        );
+    }
+    // A warning, not a refusal: the engine loads such a deny / ask rule.
+    for kind in [RuleKind::Deny, RuleKind::Ask] {
+        assert_eq!(
+            validate_permission_rule("mcp__fs__read_file(C:/repo/**)", kind),
+            PermissionRuleCheck::Valid
+        );
+    }
+    for rule in [
+        "mcp__fs__read_file(path:C:/repo/**)",
+        "mcp__github__create_pull_request(repo:acme*)",
+        "mcp__fs__read_file(C:repo)",
+        "mcp__fs__read_file(CD:/x)",
+        "mcp__fs__read_file",
+        "mcp__fs(C:/repo/**)",
+        "mcp__fs__*(C:/repo/**)",
+        "Read(C:/repo/**)",
+        "Edit(//c/repo/**)",
+        "mcp__fs__read_file(C:/repo/**) trailing",
+        // Edges of the hand-spelled pattern: an empty tool name, a
+        // non-ASCII letter, `:` then neither slash, a too-short content.
+        "mcp__fs__(C:/x)",
+        "mcp__fs__t(\u{e9}:/x)",
+        "mcp__fs__t(C:|x)",
+        "mcp__fs__t(C:)",
+    ] {
+        assert_eq!(lint_mcp_drive_path_rule(rule), None, "{rule:?}");
+    }
+}
+
 #[test]
 fn permission_rule() {
     assert_eq!(
@@ -232,6 +291,17 @@ fn rule_lints_are_allow_only_for_the_bash_wildcards() {
     assert!(all.trailing.is_some());
     assert!(all.windows.is_some());
     assert!(RuleLints::of("Write(./x)", false).scoped.is_some());
+    // CC 2.1.354: the MCP drive-path lint for ask and deny only (page.tsx:603,
+    // :619); an allow rule with parentheses is refused outright.
+    let rule = "mcp__fs__read_file(C:/repo/**)";
+    assert_eq!(RuleLints::of(rule, true).mcp_drive, None);
+    assert!(RuleLints::of(rule, true).is_empty());
+    let deny = RuleLints::of(rule, false);
+    assert_eq!(
+        deny.mcp_drive.as_ref().map(|l| l.suggestion.as_str()),
+        Some("mcp__fs__read_file(path:C:/repo/**)")
+    );
+    assert!(!deny.is_empty());
 }
 
 #[test]
@@ -312,6 +382,56 @@ fn icon_titles_and_warning_texts() {
     assert_eq!(
         text,
         "\\) is ambiguous against the rule's scope parenthesis \u{2014} in a Windows path use forward slashes (C:/dir/(name)/**). The rule will still save as typed."
+    );
+    // CC 2.1.354 (page.tsx:676-683, :804-817).
+    let drive = RuleLints::of("mcp__fs__write_file(D:/data/**)", false);
+    assert_eq!(
+        drive.icons(),
+        [(
+            "permission-rule-mcp-drive-path-warning-icon",
+            "This looks like a Windows path, not a parameter name \u{2014} an MCP rule's parentheses take param:value, e.g. mcp__fs__write_file(path:D:/data/**)".into()
+        )]
+    );
+    let w = drive.warnings(false);
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].0, "permission-rule-mcp-drive-path-warning");
+    assert_eq!(
+        w[0].1,
+        [
+            ("This looks like a Windows path, not a parameter name \u{2014} an MCP rule's parentheses take ".into(), false),
+            ("param:value".into(), true),
+            (", e.g. ".into(), false),
+            ("mcp__fs__write_file(path:D:/data/**)".into(), true),
+            (". As typed, the parameter name is ".into(), false),
+            ("D".into(), true),
+            (". The rule will still save as typed.".into(), false),
+        ]
+    );
+    let text: String = drive.warnings(true)[0]
+        .1
+        .iter()
+        .map(|p| p.0.as_str())
+        .collect();
+    assert!(text.ends_with(
+        "the parameter name is D. Claude Code would skip it at the next start, so it can't be added."
+    ));
+    // Last in the page's order, after the Windows-path lint.
+    let both = RuleLints::of("mcp__fs__t(C:\\a\\(b))", false);
+    let ids: Vec<_> = both.icons().iter().map(|i| i.0).collect();
+    assert_eq!(
+        ids,
+        [
+            "permission-rule-windows-paren-warning-icon",
+            "permission-rule-mcp-drive-path-warning-icon"
+        ]
+    );
+    let ids: Vec<_> = both.warnings(false).iter().map(|w| w.0).collect();
+    assert_eq!(
+        ids,
+        [
+            "permission-rule-windows-paren-warning",
+            "permission-rule-mcp-drive-path-warning"
+        ]
     );
     let trailing = RuleLints::of("Bash(ls) x", false);
     let text: String = trailing.warnings(true)[0]

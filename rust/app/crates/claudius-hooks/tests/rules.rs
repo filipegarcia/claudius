@@ -6,17 +6,17 @@
 
 use claudius_hooks::data::{self, Reply, read_list, read_reply, request};
 use claudius_hooks::form::{
-    AddForm, Method, Select, Stop, Texts, Toggle, is_valid_float, parse_args, parse_record,
-    timeout_value,
+    AddForm, MCP_ON_FAILURE_OPTIONS, Method, Select, Stop, Texts, Toggle, is_valid_float,
+    parse_args, parse_record, timeout_value,
 };
 use claudius_hooks::page::{Confirm, HooksPage, Out};
 use claudius_hooks::types::{
-    self, HOOK_EVENT_NAMES, HOOK_EVENTS, HandlerType, HookCategory, IaScope,
+    self, HOOK_EVENT_NAMES, HOOK_EVENTS, HandlerType, HookCategory, HookOnFailure, IaScope,
     MCP_TOOL_ON_FAILURE_IGNORED_EVENTS, ON_FAILURE_IGNORED_EVENTS, OnFailureIgnored, PieceKind,
-    ScopedHooks, SettingsScope, entry_len, handler_blocks_on_failure, handler_pieces,
-    handler_supports_on_failure, handler_type_allowed, is_legacy_mcp_tool_hook, matcher_text,
-    on_failure_block_ignored_reason, on_failure_ignored_events, prompt_handler_allowed, react_text,
-    scopes_from_json, slice16,
+    ScopedHooks, SettingsScope, entry_len, handler_blocks_on_failure, handler_continues_on_failure,
+    handler_pieces, handler_supports_on_failure, handler_type_allowed, is_legacy_mcp_tool_hook,
+    matcher_text, on_failure_block_ignored_reason, on_failure_ignored_events,
+    prompt_handler_allowed, react_text, scopes_from_json, slice16,
 };
 use claudius_transport::Response;
 use serde_json::{Value, json};
@@ -264,6 +264,35 @@ fn handler_blocks_on_failure_reads_the_flag_on_supported_types() {
     ));
 }
 
+/// CC 2.1.353 (`handlerContinuesOnFailure`, hook-events.ts:301): only an
+/// explicit `"continue"` on a type that takes `onFailure`.
+#[test]
+fn handler_continues_on_failure_reads_an_explicit_continue() {
+    for h in [
+        json!({"type": "mcp_tool", "server": "s", "tool": "t", "onFailure": "continue"}),
+        json!({"type": "command", "command": "x", "onFailure": "continue"}),
+        json!({"type": "http", "url": "u", "onFailure": "continue"}),
+    ] {
+        assert!(handler_continues_on_failure(&h), "{h}");
+        assert!(!handler_blocks_on_failure(&h), "{h}");
+    }
+    for h in [
+        // Unset: the engine's default, no chip.
+        json!({"type": "mcp_tool", "server": "s", "tool": "t"}),
+        json!({"type": "mcp_tool", "server": "s", "tool": "t", "onFailure": "block"}),
+        json!({"type": "command", "command": "x", "onFailure": "Continue"}),
+        // Not a type that takes it.
+        json!({"type": "prompt", "prompt": "p", "onFailure": "continue"}),
+        json!({"type": "agent", "prompt": "p", "onFailure": "continue"}),
+        json!("continue"),
+        Value::Null,
+    ] {
+        assert!(!handler_continues_on_failure(&h), "{h}");
+    }
+    assert_eq!(HookOnFailure::Continue.as_str(), "continue");
+    assert_eq!(HookOnFailure::Block.as_str(), "block");
+}
+
 #[test]
 fn the_ignored_reason_follows_the_engine() {
     let r = on_failure_block_ignored_reason;
@@ -412,6 +441,71 @@ fn on_failure_reads_as_a_flag_or_an_ignored_badge() {
         handler_pieces("PreToolUse", &h).last().unwrap().text,
         "onFailure=block"
     );
+}
+
+/// CC 2.1.353: the `onFailure=continue` chip (page.tsx:396-410), muted,
+/// after where the block chip goes and before `continueOnBlock` / `if`,
+/// its tooltip by type (5d62fa1d's command/http wording).
+#[test]
+fn on_failure_continue_reads_as_its_own_chip() {
+    let h = json!({"type": "mcp_tool", "server": "audit", "tool": "log_edit", "once": true,
+        "onFailure": "continue", "if": "Edit(*)"});
+    let p = handler_pieces("PreToolUse", &h);
+    assert_eq!(
+        texts(&p),
+        [
+            (PieceKind::Type, "[mcp_tool]"),
+            (PieceKind::Text, "audit \u{b7} log_edit"),
+            (PieceKind::Muted, "once"),
+            (PieceKind::Muted, "onFailure=continue"),
+            (PieceKind::Muted, "if=Edit(*)"),
+        ]
+    );
+    assert_eq!(p[3].test_id, Some("hook-onfailure-continue-badge"));
+    assert_eq!(
+        p[3].title.as_deref(),
+        Some(
+            "If the call fails \u{2014} including when the server's connection or session is lost \u{2014} the failure is reported and the action goes ahead"
+        )
+    );
+    // On an event that ignores `block`, `continue` is still just the chip.
+    let p = handler_pieces("SessionStart", &h);
+    assert_eq!(p[3].test_id, Some("hook-onfailure-continue-badge"));
+    for h in [
+        json!({"type": "command", "command": "x", "onFailure": "continue"}),
+        json!({"type": "http", "url": "u", "async": true, "onFailure": "continue"}),
+    ] {
+        let p = handler_pieces("Stop", &h);
+        let last = p.last().unwrap();
+        assert_eq!(
+            (last.kind, last.text.as_str(), last.test_id),
+            (
+                PieceKind::Muted,
+                "onFailure=continue",
+                Some("hook-onfailure-continue-badge")
+            ),
+            "{h}"
+        );
+        assert_eq!(
+            last.title.as_deref(),
+            Some(
+                "Set explicitly to fail-open: if this hook fails, the failure is reported and the action goes ahead (also what happens when it's unset)"
+            )
+        );
+    }
+    // Unset, `block`, or on a prompt hook: no chip.
+    for h in [
+        json!({"type": "mcp_tool", "server": "s", "tool": "t"}),
+        json!({"type": "mcp_tool", "server": "s", "tool": "t", "onFailure": "block"}),
+        json!({"type": "prompt", "prompt": "p", "onFailure": "continue"}),
+    ] {
+        assert!(
+            handler_pieces("PreToolUse", &h)
+                .iter()
+                .all(|p| p.test_id != Some("hook-onfailure-continue-badge")),
+            "{h}"
+        );
+    }
 }
 
 #[test]
@@ -746,6 +840,8 @@ fn the_form_starts_as_the_ts_does() {
     assert_eq!(f.handler, HandlerType::Command);
     assert_eq!(f.method, Method::Post);
     assert!(!f.async_ && !f.async_rewake && !f.once && !f.block_on_failure);
+    assert_eq!(f.mcp_on_failure, None);
+    assert_eq!(f.effective_on_failure(), None);
     assert!(!f.continue_on_block && !f.submitting);
     assert_eq!(f.matcher_placeholder(), "tool name or regex");
     assert_eq!(f.timeout_placeholder(), "(default)");
@@ -923,7 +1019,7 @@ fn prompt_and_agent_hooks_keep_the_prompt_as_typed() {
 }
 
 #[test]
-fn an_mcp_tool_hook_saves_in_the_sdk_shape_with_block_on_failure() {
+fn an_mcp_tool_hook_saves_in_the_sdk_shape_with_its_on_failure() {
     let mut f = AddForm::new(1);
     f.set_handler(HandlerType::McpTool);
     assert!(f.shows_timeout());
@@ -965,7 +1061,21 @@ fn an_mcp_tool_hook_saves_in_the_sdk_shape_with_block_on_failure() {
     );
     f.toggle(Toggle::Once);
     f.toggle(Toggle::Async);
+    // CC 2.1.353: the command / http toggle isn't the mcp_tool choice.
     f.toggle(Toggle::BlockOnFailure);
+    assert_eq!(
+        ok(
+            &f,
+            &t(|t| {
+                t.server = "slack".into();
+                t.tool = "notify".into();
+            })
+        )
+        .1,
+        r#"{"hooks":[{"type":"mcp_tool","server":"slack","tool":"notify","once":true}]}"#
+    );
+    f.toggle(Toggle::BlockOnFailure);
+    f.set_mcp_on_failure(Some(HookOnFailure::Block));
     assert_eq!(
         ok(
             &f,
@@ -980,7 +1090,23 @@ fn an_mcp_tool_hook_saves_in_the_sdk_shape_with_block_on_failure() {
         .1,
         r#"{"hooks":[{"type":"mcp_tool","server":"slack","tool":"notify","input":{"b":{"1":2,"z":1},"__proto__":1},"timeout":15,"once":true,"onFailure":"block","if":"Bash(*)"}]}"#
     );
-    f.toggle(Toggle::BlockOnFailure);
+    // `continue` saves as is (the 2.1.353 spec's body), between `once` and `if`.
+    f.set_mcp_on_failure(Some(HookOnFailure::Continue));
+    assert_eq!(
+        ok(
+            &f,
+            &t(|t| {
+                t.server = "audit".into();
+                t.tool = "log_edit".into();
+                t.if_rule = "Edit(*)".into();
+                t.matcher = "Edit|Write".into();
+            })
+        )
+        .1,
+        r#"{"matcher":"Edit|Write","hooks":[{"type":"mcp_tool","server":"audit","tool":"log_edit","once":true,"onFailure":"continue","if":"Edit(*)"}]}"#
+    );
+    // Unset: no key.
+    f.set_mcp_on_failure(None);
     assert_eq!(
         ok(
             &f,
@@ -993,6 +1119,75 @@ fn an_mcp_tool_hook_saves_in_the_sdk_shape_with_block_on_failure() {
         .1,
         r#"{"hooks":[{"type":"mcp_tool","server":"slack","tool":"notify","once":true}]}"#
     );
+}
+
+/// CC 2.1.353-2.1.354: the `mcp_tool` "On failure" select (page.tsx:458-470,
+/// :856-901): its options, its own state beside the command / http toggle,
+/// `effectiveOnFailure` feeding the ignored-event hint, and which note shows.
+#[test]
+fn the_mcp_tool_on_failure_select_is_its_own_choice() {
+    assert_eq!(
+        MCP_ON_FAILURE_OPTIONS,
+        [
+            ("default", None, "default (unset)"),
+            (
+                "continue",
+                Some(HookOnFailure::Continue),
+                "continue \u{2014} let the action go ahead"
+            ),
+            (
+                "block",
+                Some(HookOnFailure::Block),
+                "block \u{2014} stop the action"
+            ),
+        ]
+    );
+    assert_eq!(Select::McpOnFailure.trigger(), "hook-mcp-onfailure-select");
+    assert_eq!(Select::Event.trigger(), "hook-form-event");
+    let mut f = AddForm::new(1);
+    // The command form has the toggle, not the select's notes.
+    assert!(!f.shows_mcp_default_note() && !f.shows_mcp_block_note());
+    f.set_handler(HandlerType::McpTool);
+    assert!(f.shows_mcp_default_note());
+    assert!(!f.shows_mcp_block_note());
+    assert_eq!(f.effective_on_failure(), None);
+    // `continue`: neither note.
+    f.toggle_select(Select::McpOnFailure);
+    assert_eq!(f.open_select, Some(Select::McpOnFailure));
+    f.set_mcp_on_failure(Some(HookOnFailure::Continue));
+    assert_eq!(f.open_select, None);
+    assert!(!f.shows_mcp_default_note() && !f.shows_mcp_block_note());
+    assert_eq!(f.effective_on_failure(), Some(HookOnFailure::Continue));
+    f.set_event("SessionStart");
+    assert_eq!(f.on_failure_ignored(), None);
+    // `block` on SessionStart: the engine ignores it (the event hint).
+    f.set_mcp_on_failure(Some(HookOnFailure::Block));
+    assert!(f.shows_mcp_block_note() && !f.shows_mcp_default_note());
+    assert_eq!(f.on_failure_ignored(), Some(OnFailureIgnored::Event));
+    f.set_event("PreToolUse");
+    assert_eq!(f.on_failure_ignored(), None);
+    // The toggle doesn't stand in for the select on mcp_tool ...
+    f.set_mcp_on_failure(None);
+    f.toggle(Toggle::BlockOnFailure);
+    f.set_event("SessionStart");
+    assert_eq!(f.effective_on_failure(), None);
+    assert_eq!(f.on_failure_ignored(), None);
+    // ... and the select's `block` doesn't carry over to command (the
+    // 2.1.328 spec: switching to command drops the event hint).
+    f.toggle(Toggle::BlockOnFailure);
+    f.set_mcp_on_failure(Some(HookOnFailure::Block));
+    assert_eq!(f.on_failure_ignored(), Some(OnFailureIgnored::Event));
+    f.set_handler(HandlerType::Command);
+    assert_eq!(f.effective_on_failure(), None);
+    assert_eq!(f.on_failure_ignored(), None);
+    assert!(!f.shows_mcp_block_note());
+    assert_eq!(
+        ok(&f, &t(|t| t.command = "x".into())).1,
+        r#"{"hooks":[{"type":"command","command":"x"}]}"#
+    );
+    // Back on mcp_tool the select kept its value.
+    f.set_handler(HandlerType::McpTool);
+    assert_eq!(f.mcp_on_failure, Some(HookOnFailure::Block));
 }
 
 #[test]

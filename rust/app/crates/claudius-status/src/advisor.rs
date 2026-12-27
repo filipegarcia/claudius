@@ -101,19 +101,23 @@ pub fn is_custom_advisor(raw: Option<&str>) -> bool {
     }
 }
 
-/// `GEN5_ADVISORS` (advisor.ts:385).
-const GEN5_ADVISORS: [&str; 8] = [
+/// `GEN5_ADVISORS` (advisor.ts:394). CC 2.1.354: Opus 5.6 / Sonnet 5.6 are
+/// listed wherever Opus 5.5 / Sonnet 5.5 are (a newer model of the family
+/// advises every executor its predecessor does); 5.6 *executors* stay out
+/// of the table, so they flag nothing.
+const GEN5_ADVISORS: [&str; 9] = [
     "claude-mythos-5-2",
     "claude-fable-5-2",
     "claude-mythos-5-1",
     "claude-fable-5-1",
     "claude-mythos-5",
     "claude-fable-5",
+    "claude-opus-5-6",
     "claude-opus-5-5",
     "claude-opus-5",
 ];
 
-/// `ADVISOR_PAIRS[executor]` (advisor.ts:417): the advisors the API
+/// `ADVISOR_PAIRS[executor]` (advisor.ts:427): the advisors the API
 /// accepts for a main model, or `None` for one the table doesn't know.
 fn allowed_advisors(executor: &str) -> Option<Vec<&'static str>> {
     let with = |extra: &[&'static str]| {
@@ -126,6 +130,7 @@ fn allowed_advisors(executor: &str) -> Option<Vec<&'static str>> {
             "claude-opus-4-8",
             "claude-opus-4-7",
             "claude-opus-4-6",
+            "claude-sonnet-5-6",
             "claude-sonnet-5-5",
             "claude-sonnet-5",
             "claude-haiku-5-5",
@@ -136,12 +141,20 @@ fn allowed_advisors(executor: &str) -> Option<Vec<&'static str>> {
         with(&[
             "claude-opus-4-8",
             "claude-opus-4-7",
+            "claude-sonnet-5-6",
             "claude-sonnet-5-5",
             "claude-sonnet-5",
             "claude-haiku-5-5",
         ])
     };
-    let opus47 = || with(&["claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5-5"]);
+    let opus47 = || {
+        with(&[
+            "claude-opus-4-8",
+            "claude-opus-4-7",
+            "claude-sonnet-5-6",
+            "claude-sonnet-5-5",
+        ])
+    };
     let gen51 = || {
         vec![
             "claude-mythos-5-2",
@@ -158,6 +171,7 @@ fn allowed_advisors(executor: &str) -> Option<Vec<&'static str>> {
             "claude-opus-4-8",
             "claude-opus-4-7",
             "claude-opus-4-6",
+            "claude-sonnet-5-6",
             "claude-sonnet-5-5",
             "claude-sonnet-5",
             "claude-haiku-5-5",
@@ -168,7 +182,7 @@ fn allowed_advisors(executor: &str) -> Option<Vec<&'static str>> {
         }
         "claude-fable-5-1" | "claude-mythos-5-1" => gen51(),
         "claude-fable-5-2" | "claude-mythos-5-2" => gen52(),
-        "claude-sonnet-5-5" => with(&["claude-sonnet-5-5"]),
+        "claude-sonnet-5-5" => with(&["claude-sonnet-5-6", "claude-sonnet-5-5"]),
         _ => return None,
     })
 }

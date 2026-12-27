@@ -89,6 +89,8 @@ fn the_snapshot_has_the_hooks_keys_in_its_order() {
         "account",
         "transcriptPath",
         "skippedBootSession",
+        // CC 2.1.354 (R15b): the resumed conversation is open in another process.
+        "openElsewhereNotice",
         "accountsConfigured",
         "permissionMode",
         "model",

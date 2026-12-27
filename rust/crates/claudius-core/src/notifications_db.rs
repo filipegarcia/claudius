@@ -66,6 +66,74 @@ pub fn is_actionable_kind(kind: &str) -> bool {
     ACTIONABLE_KINDS.contains(&kind)
 }
 
+// ───────────────── reply previews (lib/shared/notifications.ts, CC 2.1.353) ─────────────────
+
+/// `REPLY_PREVIEW_MAX`: the longest reply preview a notification body
+/// carries, in characters (code points).
+pub const REPLY_PREVIEW_MAX: usize = 100;
+
+/// `replyPreview(text, max)` (CC 2.1.353): the start of Claude's reply for a
+/// "Claude finished a turn" notification: code fences dropped (each
+/// ```` ``` ```` to the end of its line, `/```[^\n]*/g`), whitespace (JS
+/// `\s`) collapsed to single spaces, trimmed, cut at `max` code points
+/// with an ellipsis (`chars.slice(0, max - 1).join("").trimEnd()` + `…`).
+/// `None` for a non-string or nothing worth showing.
+pub fn reply_preview(text: Option<&Value>, max: usize) -> Option<String> {
+    let text = text?.as_str()?;
+    let mut fenceless = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find("```") {
+        fenceless.push_str(&rest[..i]);
+        fenceless.push(' ');
+        let after = &rest[i + 3..];
+        rest = &after[after.find('\n').unwrap_or(after.len())..];
+    }
+    fenceless.push_str(rest);
+    let mut collapsed = String::with_capacity(fenceless.len());
+    let mut in_space = false;
+    for c in fenceless.chars() {
+        if js::is_whitespace(c) {
+            if !in_space {
+                collapsed.push(' ');
+            }
+            in_space = true;
+        } else {
+            collapsed.push(c);
+            in_space = false;
+        }
+    }
+    let flat = js::trim(&collapsed);
+    if flat.is_empty() {
+        return None;
+    }
+    // `Array.from(flat)`: code points, a lone surrogate's stand-in one each.
+    let n = flat.chars().count();
+    if n <= max {
+        return Some(flat.to_owned());
+    }
+    // `slice(0, max - 1)`: a negative end counts from the back.
+    let end = max.checked_sub(1).unwrap_or(n - 1);
+    let cut: String = flat.chars().take(end).collect();
+    Some(format!(
+        "{}\u{2026}",
+        cut.trim_end_matches(js::is_whitespace)
+    ))
+}
+
+/// `sessionIdleBody(label, reply, showPreviews)` (CC 2.1.353): a "Claude
+/// finished a turn" body, the session label, then (previews on, and the
+/// turn ended with text) ` — ` and the start of the reply. Applied when the
+/// row is written, so turning previews off leaves earlier rows as they are.
+pub fn session_idle_body(label: &str, reply: Option<&Value>, show_previews: bool) -> String {
+    match show_previews
+        .then(|| reply_preview(reply, REPLY_PREVIEW_MAX))
+        .flatten()
+    {
+        Some(preview) => format!("{label} \u{2014} {preview}"),
+        None => label.to_owned(),
+    }
+}
+
 // ───────────────────────── inbox rows ─────────────────────────
 
 /// A column value as better-sqlite3 hands it to JS.

@@ -108,6 +108,17 @@ const REQUESTS = [
     subtype: "can_use_tool", tool_name: "Bash", input: {},
     server_policy_ask_only: true, turn_in_own_words: 1, link_outside: ["/a", "/b"],
   }],
+  // SDK 0.3.358's `promptQuestion` / `promptDetail`: strings only.
+  ["can_use_tool_358_prompt", {
+    subtype: "can_use_tool", tool_name: "Bash", input: { command: "rm x" }, non_blocking: true,
+    prompt_question: "Delete x?", prompt_detail: "rm removes the file for good", auto_mode_unchecked: true,
+  }],
+  ["can_use_tool_358_prompt_odd", {
+    subtype: "can_use_tool", tool_name: "Bash", input: {}, prompt_question: "", prompt_detail: null,
+  }],
+  ["can_use_tool_358_prompt_odd_2", {
+    subtype: "can_use_tool", tool_name: "Bash", input: {}, prompt_question: ["q"], prompt_detail: 7,
+  }],
   ["can_use_tool_352_odd_5", { subtype: "can_use_tool", tool_name: "Bash", input: {}, link_outside: null, plan_floor_ask_only: null }],
   ["can_use_tool_minimal", { subtype: "can_use_tool", tool_name: "Read", input: { file_path: "/a" } }],
   ["can_use_tool_deny", { subtype: "can_use_tool", tool_name: "deny", input: {}, tool_use_id: "toolu_3" }],

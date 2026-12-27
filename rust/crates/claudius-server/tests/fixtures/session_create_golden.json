@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.352",
+ "sdkVersion": "0.3.358",
  "cases": [
   {
    "name": "typed options",
@@ -1387,6 +1387,170 @@
    "rejections": [],
    "settings": "{\n  \"advisorModel\": \"opus\"\n}\n",
    "settingsAfter": "{\n  \"advisorModel\": \"opus\"\n}\n"
+  },
+  {
+   "name": "resume open elsewhere",
+   "registry": [
+    [
+     "1.json",
+     {
+      "pid": 1,
+      "sessionId": "00000000-0000-4000-8000-0000000354a1",
+      "cwd": "/elsewhere",
+      "name": "Billing fix",
+      "entrypoint": "claude-desktop"
+     }
+    ]
+   ],
+   "body": {
+    "cwd": "$CASE",
+    "resume": "00000000-0000-4000-8000-0000000354a1"
+   },
+   "status": 200,
+   "response": {
+    "id": "$ID",
+    "cwd": "$ROOT/cases/36",
+    "openElsewhere": {
+     "pid": 1,
+     "name": "Billing fix",
+     "entrypoint": "claude-desktop"
+    }
+   },
+   "flags": [
+    "--resume=$ID",
+    "--permission-mode=default"
+   ],
+   "initConfig": {
+    "systemPrompt": [
+     ""
+    ],
+    "appendSystemPrompt": null,
+    "planModeInstructions": null
+   },
+   "restrictedEnv": null,
+   "listed": {},
+   "ready": [
+    {
+     "type": "ready",
+     "sessionId": "$ID"
+    },
+    {
+     "type": "ready",
+     "sessionId": "$ID"
+    }
+   ],
+   "rejections": [],
+   "settings": null,
+   "settingsAfter": null
+  },
+  {
+   "name": "resume open elsewhere without a name",
+   "registry": [
+    [
+     "2147483646.json",
+     {
+      "pid": 1,
+      "sessionId": "00000000-0000-4000-8000-0000000354b2",
+      "name": "",
+      "entrypoint": 7
+     }
+    ]
+   ],
+   "body": {
+    "cwd": "$CASE",
+    "resume": "00000000-0000-4000-8000-0000000354b2"
+   },
+   "status": 200,
+   "response": {
+    "id": "$ID",
+    "cwd": "$ROOT/cases/37",
+    "openElsewhere": {
+     "pid": 1,
+     "name": null,
+     "entrypoint": null
+    }
+   },
+   "flags": [
+    "--resume=$ID",
+    "--permission-mode=default"
+   ],
+   "initConfig": {
+    "systemPrompt": [
+     ""
+    ],
+    "appendSystemPrompt": null,
+    "planModeInstructions": null
+   },
+   "restrictedEnv": null,
+   "listed": {},
+   "ready": [
+    {
+     "type": "ready",
+     "sessionId": "$ID"
+    },
+    {
+     "type": "ready",
+     "sessionId": "$ID"
+    }
+   ],
+   "rejections": [],
+   "settings": null,
+   "settingsAfter": null
+  },
+  {
+   "name": "resume whose only record is a dead process",
+   "registry": [
+    [
+     "99999120.json",
+     {
+      "pid": 99999120,
+      "sessionId": "00000000-0000-4000-8000-0000000354c3",
+      "name": "crashed"
+     }
+    ],
+    [
+     "abc.json",
+     {
+      "pid": 1,
+      "sessionId": "00000000-0000-4000-8000-0000000354c3"
+     }
+    ]
+   ],
+   "body": {
+    "cwd": "$CASE",
+    "resume": "00000000-0000-4000-8000-0000000354c3"
+   },
+   "status": 200,
+   "response": {
+    "id": "$ID",
+    "cwd": "$ROOT/cases/38"
+   },
+   "flags": [
+    "--resume=$ID",
+    "--permission-mode=default"
+   ],
+   "initConfig": {
+    "systemPrompt": [
+     ""
+    ],
+    "appendSystemPrompt": null,
+    "planModeInstructions": null
+   },
+   "restrictedEnv": null,
+   "listed": {},
+   "ready": [
+    {
+     "type": "ready",
+     "sessionId": "$ID"
+    },
+    {
+     "type": "ready",
+     "sessionId": "$ID"
+    }
+   ],
+   "rejections": [],
+   "settings": null,
+   "settingsAfter": null
   }
  ]
 }
