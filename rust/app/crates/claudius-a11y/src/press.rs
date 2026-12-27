@@ -16,6 +16,19 @@
 //!   every focused element with click listeners (gpui-pre `div.rs`
 //!   ~3077-3135: the key's release fires a `ClickEvent::Keyboard` when focus
 //!   didn't move since its press). Don't add key handlers for it.
+//! - A mouse press focuses it, with any button, as Chromium focuses a
+//!   pressed `<button>` (also out of a text field): GPUI's own mouse-down
+//!   listener on a focusable element (gpui-pre `div.rs` ~2838, the
+//!   innermost one under the pointer). This is the one rule for every page
+//!   (U22j2), so a page doesn't stop it (no `prevent_default` on the
+//!   control's mouse down). A press on no control focuses the nearest
+//!   element that tracks the focus, the page's or the shell's root, as a
+//!   press on the body blurs to it. The exceptions are deliberate and
+//!   named where they are made: the composer's and the shell's controls
+//!   leave the focus in the box (U22g's `KeepsFocus`, U22d), and the items
+//!   of a composite whose owner holds the focus for them (Git's change
+//!   rows and row menu, whose ↑ / ↓ walk a selection or an active item)
+//!   give the press to the owner.
 //! - The ring only shows on a keyboard focus (`focus_visible`, CSS's
 //!   `:focus-visible`), never on a click. It is drawn inside the control
 //!   unless the [`Ring`] is [`Ring::outer`]: see [`Place`].

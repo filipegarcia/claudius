@@ -179,7 +179,9 @@ fn spawn(world: &World, base: &str, env: &Value, log: &Path) -> Server {
     let port = free_port();
     let out = std::fs::File::create(log).unwrap();
     let mut cmd = Command::new(common::server_bin());
-    cmd.args(["--port", &port.to_string(), "--no-next"])
+    // `--no-scheduler`: the TS recording booted no scheduler, and a boot
+    // takes its owner lock (U14c1), writing `scheduler.lock` into the home.
+    cmd.args(["--port", &port.to_string(), "--no-next", "--no-scheduler"])
         .current_dir(&world.project)
         .env("RUST_LOG", "debug")
         .env_remove("CLAUDIUS_DEBUG_SESSIONS")
@@ -214,19 +216,27 @@ fn fake() -> &'static Path {
 fn spawn_cli(world: &World, claude_bin: &Path, script: Option<&str>) -> Server {
     let port = free_port();
     let mut cmd = Command::new(common::server_bin());
-    cmd.args(["--port", &port.to_string(), "--no-next", "--claude-bin"])
-        .arg(claude_bin)
-        .current_dir(&world.project)
-        .env_remove("RUST_LOG")
-        .env_remove("CLAUDIUS_DEBUG_SESSIONS")
-        .env_remove("NODE_ENV")
-        .env_remove("CLAUDIUS_DEV")
-        .env_remove("CLAUDIUS_SCHEDULER")
-        .env_remove("FAKE_CLAUDE_SCRIPT")
-        .env("CLAUDIUS_STATE_HOME", &world.home)
-        .env("CLAUDE_CONFIG_DIR", &world.config)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    // `--no-scheduler`: the TS recording booted no scheduler, and a boot
+    // takes its owner lock (U14c1), writing `scheduler.lock` into the home.
+    cmd.args([
+        "--port",
+        &port.to_string(),
+        "--no-next",
+        "--no-scheduler",
+        "--claude-bin",
+    ])
+    .arg(claude_bin)
+    .current_dir(&world.project)
+    .env_remove("RUST_LOG")
+    .env_remove("CLAUDIUS_DEBUG_SESSIONS")
+    .env_remove("NODE_ENV")
+    .env_remove("CLAUDIUS_DEV")
+    .env_remove("CLAUDIUS_SCHEDULER")
+    .env_remove("FAKE_CLAUDE_SCRIPT")
+    .env("CLAUDIUS_STATE_HOME", &world.home)
+    .env("CLAUDE_CONFIG_DIR", &world.config)
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
     if let Some(s) = script {
         cmd.env("FAKE_CLAUDE_SCRIPT", s);
     }

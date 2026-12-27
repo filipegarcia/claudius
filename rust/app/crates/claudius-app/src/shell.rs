@@ -220,6 +220,10 @@ pub struct Shell {
     pub(crate) appearance: Appearance,
     pub(crate) theme: ThemeName,
     pub(crate) overflow_open: bool,
+    /// The chat's status line left out ([`Shell::set_chat_chrome_hidden`]).
+    pub(crate) status_line_hidden: bool,
+    /// The chat's session header left out ([`Shell::set_chat_chrome_hidden`]).
+    pub(crate) session_header_hidden: bool,
     pub(crate) confirm: Option<Confirm>,
     /// `confirm` on screen: `claudius-dialog`'s confirm (U35a).
     pub(crate) confirm_dialog: Option<claudius_dialog::PageDialog>,
@@ -538,6 +542,8 @@ impl Shell {
             appearance,
             theme,
             overflow_open: false,
+            status_line_hidden: false,
+            session_header_hidden: false,
             confirm: None,
             confirm_dialog: None,
             tab_widths: HashMap::new(),
@@ -699,6 +705,7 @@ impl Shell {
             v.set_split_ask(true);
         });
         prompts.set_chat_size(chat_size, cx);
+        crate::composer_host::watch_cards(&prompts, tab.clone(), cx);
         self.prompts.push((tab, prompts));
         if self.prompts.len() > KEPT_CHAT_VIEWS {
             self.prompts.remove(0);
@@ -1289,6 +1296,24 @@ impl Shell {
         self.overflow_open
     }
 
+    /// Leaves the chat's status line and/or session header out (the
+    /// screenshots, framed as React's: customize-drawer-closed, whose
+    /// overlay covered both, T07b3e; ask-user-question, whose preview has
+    /// no session header, T07b2b1). Nothing else changes: the views stay,
+    /// still read their session, and come back when shown again.
+    pub fn set_chat_chrome_hidden(
+        &mut self,
+        status_line: bool,
+        session_header: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if (self.status_line_hidden, self.session_header_hidden) != (status_line, session_header) {
+            self.status_line_hidden = status_line;
+            self.session_header_hidden = session_header;
+            cx.notify();
+        }
+    }
+
     /// The tabs the strip hides behind its overflow menu.
     pub fn hidden_tabs(&self) -> &[String] {
         &self.hidden
@@ -1715,6 +1740,21 @@ impl Shell {
         self.observe_settings_for_pills(&screen, cx);
         self.settings = Some(screen);
         self.sync_settings(cx);
+        cx.notify();
+    }
+
+    /// Whether Toggle Sidebar (⌘B, `nav.toggleSidebar`) has the left
+    /// navigation rail hidden (`useSidebarHidden.ts`), on every page.
+    pub fn sidebar_hidden(&self) -> bool {
+        self.store.sidebar_hidden()
+    }
+
+    /// ⌘B / View → Toggle Sidebar (`toggleSidebar()`): hides or shows the
+    /// left navigation rail, remembered in the store. The workspace rail,
+    /// the title bar and the rail's shortcuts stay.
+    pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        let hidden = !self.store.sidebar_hidden();
+        self.store.set_sidebar_hidden(hidden);
         cx.notify();
     }
 
@@ -2520,6 +2560,7 @@ impl Render for Shell {
         crate::memory::sync(self, cx);
         crate::agents::sync(self, cx);
         crate::overlays::sync(self, window, cx);
+        crate::composer_host::land_after_cards(self, window, cx, true);
         crate::rail_links::sync(self, cx);
         self.sync_chat_prompts(cx);
         self.sync_chat_tail(cx);

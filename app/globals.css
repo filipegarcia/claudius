@@ -217,6 +217,14 @@ html[data-electron] body {
   padding-top: var(--titlebar-height);
 }
 
+/* Toggle Sidebar (⌘B, `lib/client/useSidebarHidden.ts`): the bootstrap in
+ * `app/layout.tsx` marks <html> when the left nav rail is hidden, so the
+ * server-rendered rail doesn't flash in before hydration removes it. The
+ * title bar and the workspace rail are untouched. */
+html[data-sidebar-hidden] [data-pane-name="left-nav"] {
+  display: none;
+}
+
 /* The default border color. It must stay in `@layer base`: after Tailwind's
  * preflight (whose `border: 0 solid` resets it to currentcolor), below
  * `@layer utilities`. Unlayered, it beat every border color utility
@@ -261,6 +269,12 @@ html[data-electron] body {
 }
 .scroll-thin::-webkit-scrollbar-thumb:hover {
   background: color-mix(in oklab, var(--border) 60%, var(--foreground) 40%);
+}
+/* The square where the two bars meet. Unstyled, Chromium paints it white
+ * (no `color-scheme` is set), a bright block in the dark themes; let the
+ * box's own background show through instead. */
+.scroll-thin::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 /* Fully hide both scrollbars — used by the diff-aware file editor on /git,

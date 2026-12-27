@@ -8,13 +8,14 @@
 //!   first room, RoomList.tsx), goes on through the page and leaves it
 //!   after its last one; Shift-Tab from the first goes back to the side
 //!   nav. The page's stops are exactly the controls it draws.
-//! - A mouse press on a page control leaves the focus where it was: on the
-//!   shell after a click in the side nav (the rails give it the focus,
-//!   U22d), or in the page's text field. The page's crates test the same
-//!   over a stand-in for the shell; here it is the shell itself.
+//! - A mouse press on a page control gives it the focus, as Chromium's
+//!   on a `<button>` (U22j2, U22k5a): out of the shell after a click in
+//!   the side nav (the rails give it the shell's, U22d), or out of the
+//!   page's text field. The page's crates test the same over a stand-in
+//!   for the shell; here it is the shell itself.
 //! - Community arrives with the focus in its message box (U22k5b,
 //!   Composer.tsx:54-57), and the box takes it back when a room's stream
-//!   opens; Assets arrives with the shell's.
+//!   opens and after a send (U22k5a); Assets arrives with the shell's.
 //!
 //! The AccessKit nodes are read through `claudius-a11y`'s probe. macOS (the
 //! CoreText text system).
@@ -351,56 +352,47 @@ fn tab_walks_assets_in_the_dom_order_inside_the_shell() {
     assert_ne!(next, "page");
 }
 
-/// A press on a page control leaves the focus where it was (U22k): on the
-/// shell, which the click in the side nav gave it to, or in the search
-/// field. (Chromium focuses a clicked button; the shell, the composer and
-/// these pages don't: see the report of U22kx.)
+/// U22j2, U22k5a: a press on a page control gives it the focus, as
+/// Chromium's on a `<button>`: out of the shell (the side nav's click gave
+/// it the shell's) or out of the search field. Tab goes on from it.
 #[test]
-fn a_press_on_an_assets_control_leaves_the_focus_where_it_was() {
+fn a_press_on_an_assets_control_gives_it_the_focus() {
     let mut app = app();
     let mut ui = open(&mut app);
     let shell = ui.go_assets();
+    let mut seen = vec![shell];
     for id in [
         "assets-type-image",
         "assets-scope-account",
         "assets-reindex",
     ] {
         ui.click(id);
-        assert_eq!(ui.focused(), Some(shell.clone()), "after a press on {id}");
+        let at = ui.focused().unwrap_or_else(|| panic!("{id}: a focus"));
+        assert!(!seen.contains(&at), "a press on {id} focuses it");
+        assert_eq!(ui.region(), "page", "{id}");
+        seen.push(at);
     }
     assert_eq!(ui.assets(|p| p.type_filter), TypeFilter::Image);
     assert_eq!(ui.assets(|p| p.ia_scope()), IaScope::Account);
-    // So Tab still starts from the shell's first control.
+    // Tab goes on from Re-index (page.tsx:53) to the "all" filter, which
+    // Space presses.
     ui.keys("tab");
-    assert_eq!(ui.region(), "workspace-rail");
+    ui.press("space");
+    assert_eq!(ui.assets(|p| p.type_filter), TypeFilter::All);
 
-    // With the search field focused, it keeps the keys.
+    // Out of the search field too: what is typed after goes nowhere.
     ui.click("assets-search");
     let field = ui.focused().expect("the search field");
-    assert_ne!(field, shell);
     assert_eq!(ui.region(), "page");
-    for id in [
-        "assets-type-all",
-        "assets-scope-workspace",
-        "assets-reindex",
-    ] {
-        ui.click(id);
-        assert_eq!(ui.focused(), Some(field.clone()), "after a press on {id}");
-    }
-    assert_eq!(ui.assets(|p| p.type_filter), TypeFilter::All);
-    ui.type_text("ab");
-    assert_eq!(ui.assets(|p| p.query.clone()), "ab");
-
-    // A control Tab focused keeps the focus through a press on another.
-    ui.keys("shift-tab");
-    let stop = ui.focused().expect("the filter before the field");
-    assert_ne!(stop, field);
-    ui.click("assets-scope-account");
-    assert_eq!(ui.assets(|p| p.ia_scope()), IaScope::Account);
-    assert_eq!(ui.focused(), Some(stop));
-    // Space presses the control that has the focus: the "file" filter.
-    ui.press("space");
+    ui.click("assets-type-file");
     assert_eq!(ui.assets(|p| p.type_filter), TypeFilter::File);
+    let file = ui.focused().expect("the file filter");
+    assert_ne!(file, field);
+    ui.type_text("ab");
+    assert_eq!(ui.assets(|p| p.query.clone()), "");
+    // The field is the stop after "file".
+    ui.keys("tab");
+    assert_eq!(ui.focused(), Some(field));
 }
 
 // ---- Community --------------------------------------------------------------------
@@ -482,39 +474,40 @@ fn the_first_tab_into_community_is_its_first_room() {
     assert_ne!(next, "page");
 }
 
-/// A press on a page control leaves the focus where it was: in the
-/// message box, which has it on arrival (U22k5b) and so keeps the keys
-/// after a click on a room or on the bell, or on the control Tab focused.
+/// U22j2, U22k5a: a press on a page control gives it the focus, as
+/// Chromium's on a `<button>`, and the message box takes it back once a
+/// room's stream opens (`disabled` flips, Composer.tsx:54-57) and after a
+/// send (:76-79).
 #[test]
-fn a_press_on_a_community_control_leaves_the_focus_where_it_was() {
+fn a_press_on_a_community_control_gives_it_the_focus() {
     let mut app = app();
     let mut ui = open(&mut app);
     let field = ui.go_community();
     assert_eq!(ui.region(), "page");
+    ui.click("community-notifications-toggle");
+    let bell = ui.focused().expect("the bell");
+    assert_ne!(bell, field);
+    assert_eq!(ui.region(), "page");
+    // Another room: the press focuses it, then its stream opens and the
+    // box takes the focus back.
     ui.click("community-room-help");
     assert_eq!(ui.room(), "help");
     assert_eq!(ui.focused(), Some(field.clone()));
-    ui.click("community-composer");
-    assert_eq!(ui.focused(), Some(field.clone()));
-    ui.click("community-room-general");
+    // The room already shown keeps it: nothing flips.
+    ui.click("community-room-help");
+    let room = ui.focused().expect("the room");
+    assert_ne!(room, field);
+    assert_ne!(room, bell);
+    // Tab goes on from the room: Shift-Tab is the first room.
+    ui.keys("shift-tab");
+    ui.press("enter");
     assert_eq!(ui.room(), "general");
     assert_eq!(ui.focused(), Some(field.clone()));
-    ui.click("community-notifications-toggle");
-    assert_eq!(ui.focused(), Some(field.clone()));
+    // Send takes it, and the box has it back once the send settles.
     ui.type_text("hi");
     assert_eq!(ui.message_box().as_deref(), Some("hi"));
-
-    // A control Tab focused keeps the focus through a press on another.
-    ui.keys("shift-tab");
-    let stop = ui.focused().expect("the control before the box");
-    assert_ne!(stop, field);
-    ui.click("community-notifications-toggle");
-    assert_eq!(ui.focused(), Some(stop.clone()));
-    // A press on another room: its stream opens, and the box takes the
-    // focus back (`disabled` flips, Composer.tsx:54-57), from a control
-    // that left the page with its room.
-    ui.click("community-room-help");
-    assert_eq!(ui.room(), "help");
+    ui.click("community-send");
+    assert_eq!(ui.message_box().as_deref(), Some(""));
     assert_eq!(ui.focused(), Some(field));
     assert_eq!(ui.region(), "page");
 }

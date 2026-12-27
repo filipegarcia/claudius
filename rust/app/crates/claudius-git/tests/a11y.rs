@@ -3,10 +3,10 @@
 //! description and state the React page gives it; the changes are options
 //! the arrows walk from the moment the page shows (ChangesList.tsx:403);
 //! Tab reaches the controls in the DOM's order and Enter or Space presses
-//! them; a mouse press leaves the focus on the page. The arrows scroll the
-//! change they select into view (U22k2b), and a row's hidden actions show
-//! while the keyboard focuses them (U22k7). macOS (the CoreText text
-//! system).
+//! them; a mouse press focuses a control, and a change row's the page
+//! (U22j2). The arrows scroll the change they select into view (U22k2b),
+//! and a row's hidden actions show while the keyboard focuses them
+//! (U22k7). macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -979,8 +979,12 @@ fn tab_walks_the_changes_in_the_dom_order() {
 fn a_disabled_button_is_skipped_until_it_is_enabled() {
     let mut app = app();
     let mut ui = open(&mut app);
-    // With a file checked, Stage is the eighth stop (Refresh was).
+    let page = ui.focused().expect("the page's focus on arrival");
+    // With a file checked, Stage is the eighth stop (Refresh was), from
+    // the page (the checkbox's press focused the checkbox, U22j2).
     ui.click(&format!("change-check-worktree-{LIST}"));
+    ui.cx.update(|window, cx| window.focus(&page, cx));
+    ui.settle();
     ui.data.clear_calls();
     ui.tab(8);
     ui.press("enter");
@@ -993,32 +997,61 @@ fn a_disabled_button_is_skipped_until_it_is_enabled() {
     );
 }
 
+/// U22j2: a mouse press on a control gives it the focus, as Chromium's on
+/// a `<button>` or an `<input type=checkbox>` (claudius-a11y's rule for
+/// every page). A change row is the exception: the page walks the rows'
+/// selection with the arrows, so a row's press focuses the page.
 #[test]
-fn a_mouse_press_leaves_the_focus_on_the_page() {
+fn a_mouse_press_focuses_the_control_and_a_row_s_the_page() {
     let mut app = app();
     let mut ui = open(&mut app);
     let page = ui.focused().expect("the page's focus on arrival");
+    let mut seen = vec![page.clone()];
     for id in [
         "changes-view-options",
         "changes-group-staged",
         "git-refresh",
         "git-stage",
         "commit-button",
-        "git-console-toggle",
     ] {
         ui.click(id);
-        assert_eq!(ui.focused(), Some(page.clone()), "after a press on {id}");
+        let at = ui.focused().unwrap_or_else(|| panic!("{id}: a focus"));
+        assert!(!seen.contains(&at), "a press on {id} focuses it");
+        seen.push(at.clone());
+        if id == "changes-view-options" {
+            // Its menu covers the group's header: Escape closes it and
+            // leaves the focus on the button.
+            ui.keys("escape");
+            assert!(!ui.drawn("changes-group-by-directory"), "the menu closed");
+            assert_eq!(ui.focused(), Some(at));
+        }
     }
+    // The staged group's header has it after a press: the loop's click
+    // closed the group, this one opens it, and Space closes it again.
+    let staged = row("staged", "lib/server/git.ts");
+    assert!(!ui.drawn(&staged), "closed");
+    ui.click("changes-group-staged");
+    assert!(ui.drawn(&staged), "open");
+    ui.press("space");
+    assert!(!ui.drawn(&staged), "closed again");
+    // The console's strip goes with its click (the panel replaces it, as
+    // GitConsole.tsx's closed strip unmounts): the focus it took is gone,
+    // where Chromium's falls to the body.
+    ui.click("git-console-toggle");
+    assert!(ui.page(|p| p.console.open));
+    assert_eq!(ui.focused(), None);
+    // A row's checkbox (a control inside the row) takes it too, and the
+    // list's keys still work from there, as from the TS's checkbox in the
+    // list.
     ui.click(&format!("change-check-worktree-{LIST}"));
-    assert_eq!(ui.focused(), Some(page.clone()));
-    // So the list's keys still work after a click on a button.
+    let check = ui.focused().expect("the checkbox");
+    assert!(!seen.contains(&check));
     ui.keys("down");
     assert!(ui.selected().is_some());
-    // Tab does focus a control; a press gives the focus back to the page.
-    ui.tab(1);
-    assert_ne!(ui.focused(), Some(page.clone()));
-    ui.click("git-refresh");
+    // A row's press gives it to the page.
+    ui.click(&row("worktree", LIST));
     assert_eq!(ui.focused(), Some(page));
+    assert_eq!(ui.selected(), Some((LIST.into(), DiffMode::Worktree)));
 }
 
 #[test]

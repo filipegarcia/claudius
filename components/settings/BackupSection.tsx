@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Download, Info, Upload } from "lucide-react";
 
 import { ImportHealDialog } from "@/components/settings/ImportHealDialog";
+import { useReturnFocusToOpener } from "@/lib/client/focus-return";
 import { cn } from "@/lib/utils/cn";
 import type { ImportDecision, ImportProgress } from "@/lib/shared/settings-bundle";
 
@@ -30,6 +31,11 @@ export function BackupSection() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // U22j1a — closing the import dialog gives the focus back to the button
+  // that opened it ("Choose file…" or "Import pasted JSON"), once it is
+  // enabled again; the paste box's button is gone by then, so that one
+  // leaves the focus where it fell.
+  const markOpener = useReturnFocusToOpener(progress !== null, !busy);
 
   // ── Export ─────────────────────────────────────────────────────────────
 
@@ -175,7 +181,10 @@ export function BackupSection() {
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={(e) => {
+                markOpener(e.currentTarget);
+                fileInputRef.current?.click();
+              }}
               disabled={busy}
               data-testid="backup-import-pick"
               className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs text-white hover:opacity-90 disabled:opacity-40"
@@ -208,7 +217,10 @@ export function BackupSection() {
               />
               <button
                 type="button"
-                onClick={() => void handlePaste()}
+                onClick={(e) => {
+                  markOpener(e.currentTarget);
+                  void handlePaste();
+                }}
                 disabled={busy || !paste.text.trim()}
                 data-testid="backup-import-paste-submit"
                 className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs text-white hover:opacity-90 disabled:opacity-40"

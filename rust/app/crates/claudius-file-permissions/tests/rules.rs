@@ -94,6 +94,8 @@ fn off_macos_the_scan_is_empty_and_reads_nothing() {
     }
 }
 
+// Unix modes make a folder unlistable (U21c2w2c: off unix it isn't built).
+#[cfg(unix)]
 #[test]
 fn the_scan_reads_each_folder_once_and_independently() {
     let tmp = tempfile::tempdir().unwrap();

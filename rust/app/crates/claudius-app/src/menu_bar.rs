@@ -309,9 +309,12 @@ impl Accel {
     /// A shortcut binding's accelerator (`toElectronAccelerator`, with the
     /// keys it has no token for added: the native menu can show them).
     /// `None` for a modifier-only binding or a key the keymap can't bind.
+    /// The binding's own ⌃ (`ctrl`) is Control (off macOS, `mod`'s key).
     pub fn from_binding(b: Binding, mac: bool) -> Option<Accel> {
         let key = key_token(b.code?)?;
-        Some(Accel::cmd_or_ctrl(mac, b.alt, b.shift, key).with_cmd(b.cmd, mac))
+        let mut a = Accel::cmd_or_ctrl(mac, b.alt, b.shift, key).with_cmd(b.cmd, mac);
+        a.ctrl |= b.ctrl;
+        Some(a)
     }
 
     fn with_cmd(mut self, on: bool, mac: bool) -> Accel {
@@ -476,7 +479,7 @@ fn shortcut(label: &str, id: &'static str, mac: bool, overrides: &Overrides) -> 
     Entry::Item(Item {
         label: label.to_owned(),
         accel: overrides
-            .resolve(id)
+            .resolve_on(id, mac)
             .and_then(|b| Accel::from_binding(b, mac)),
         enabled: true,
         command: Command::Shortcut(id),
@@ -790,9 +793,13 @@ pub(crate) fn on_actions(el: Div, cx: &mut Context<Shell>) -> Div {
             this.open_new_workspace(cx)
         }),
     )
-    // `nav.toggleSidebar` has no handler in the TS (menu.ts sends it and
-    // nothing listens): the item and its chord do nothing, as there.
-    .on_action(cx.listener(|_: &mut Shell, _: &shortcuts::ToggleSidebar, _, _| {}))
+    // View → Toggle Sidebar and its chord (`nav.toggleSidebar`, U18a2):
+    // the left navigation rail hides or shows, remembered in the store.
+    .on_action(
+        cx.listener(|this: &mut Shell, _: &shortcuts::ToggleSidebar, _, cx| {
+            this.toggle_sidebar(cx)
+        }),
+    )
     .on_action(
         cx.listener(|this: &mut Shell, _: &WhatsNew, window, cx| this.open_whats_new(window, cx)),
     )

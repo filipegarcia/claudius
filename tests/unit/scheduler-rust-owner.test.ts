@@ -31,6 +31,12 @@ vi.mock("@/lib/server/scheduler-store", () => ({
   getJob: vi.fn(async (id: string) => store.get(id) ?? null),
   patchJob: (id: string, patch: Partial<Job>) => patchJob(id, patch),
 }));
+// U14c1: these schedulers own their (mocked) store; the owner lock stays
+// out of the real ~/.claude.
+vi.mock("@/lib/server/scheduler-lock", () => ({
+  LOCK_RETRY_MS: 30_000,
+  schedulerLock: () => ({ state: "held", acquire: () => "held", release: () => {} }),
+}));
 
 const job: Job = {
   id: "j1",

@@ -18,6 +18,16 @@
 //! The run's live stream follows the same switch ([`crate::schedule_live`],
 //! G07c).
 //!
+//! **The read-only schedule** (U14c1). The native app's engine has no Next
+//! to proxy to ([`AppState::schedule_local`]): while it doesn't run the
+//! jobs (its scheduler is off, or another Claudius process holds the
+//! scheduler's owner lock, [`claudius_core::scheduler_lock`]), the reads
+//! still answer here from the store and every mutation and run-now is 409
+//! `{error: "scheduler runs in another Claudius process"}`, marked with
+//! [`scheduler::READ_ONLY_HEADER`] ([`read_only`]). A server that runs the
+//! scheduler but doesn't hold the lock answers as before, arming nothing at
+//! boot (the holder runs the jobs).
+//!
 //! * `GET /api/schedule`: `{jobs}` as stored (a store that doesn't read is
 //!   Next's empty 500).
 //! * `POST /api/schedule {name, cron, prompt, model?, effort?, cwd?,
@@ -67,7 +77,7 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, RawQuery, Request, State};
 use axum::handler::Handler;
-use axum::http::{StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use claudius_agent::js;
@@ -96,8 +106,12 @@ pub fn router() -> Router<AppState> {
 
 type Answer = Pin<Box<dyn Future<Output = Response> + Send>>;
 
+/// U14c1: the 409 a read-only `/api/schedule/**` answers a mutation with.
+pub const READ_ONLY_ERROR: &str = "scheduler runs in another Claudius process";
+
 /// `h` when this process runs the scheduler; otherwise the request goes to
-/// Next unchanged (see the module doc).
+/// Next unchanged (see the module doc), or, on an engine that answers the
+/// schedule itself ([`AppState::schedule_local`]), [`read_only`].
 pub(crate) fn owned<H, T>(
     h: H,
 ) -> impl Fn(State<AppState>, Request) -> Answer + Clone + Send + Sync + 'static
@@ -108,12 +122,53 @@ where
     move |State(app): State<AppState>, req: Request| -> Answer {
         let h = h.clone();
         Box::pin(async move {
+            if app.schedule_local && !runs_jobs_here() {
+                return read_only(h, app, req).await;
+            }
             if !scheduler::enabled() {
                 return crate::proxy::handler(State(app), req).await;
             }
             h.call(req, app).await
         })
     }
+}
+
+/// Whether this process runs the scheduled jobs: its scheduler is on and
+/// holds the owner lock (or is forced to run them).
+pub fn runs_jobs_here() -> bool {
+    scheduler::enabled() && scheduler::scheduler().runs_jobs()
+}
+
+/// U14c1, the read-only schedule: an engine whose scheduler is off, or runs
+/// in another Claudius process, still answers the reads (`GET`: the jobs,
+/// a job, its runs, a run's stream) from the store, without arming
+/// anything; a mutation or a run-now is 409 [`READ_ONLY_ERROR`]. Each
+/// answer carries [`scheduler::READ_ONLY_HEADER`] (`off` when the scheduler
+/// is off here, `elsewhere` when another process holds the lock), so the
+/// page can say so and turn its controls off. A read that boots the
+/// scheduler and so wins the lock is answered as the owner, without it.
+async fn read_only<H, T>(h: H, app: AppState, req: Request) -> Response
+where
+    H: Handler<T, AppState>,
+    T: 'static,
+{
+    let marked = |mut res: Response| {
+        let why = if scheduler::enabled() {
+            "elsewhere"
+        } else {
+            "off"
+        };
+        res.headers_mut().insert(
+            scheduler::READ_ONLY_HEADER,
+            header::HeaderValue::from_static(why),
+        );
+        res
+    };
+    if !matches!(req.method(), &Method::GET | &Method::HEAD) {
+        return marked(error(StatusCode::CONFLICT, READ_ONLY_ERROR));
+    }
+    let res = h.call(req, app).await;
+    if runs_jobs_here() { res } else { marked(res) }
 }
 
 /// `NextResponse.json(body, {status})`.
@@ -159,6 +214,11 @@ fn failed_or_shape(route: &str, e: &StoreError) -> Response {
 /// for `JobsFileShapeError` (CC 2.1.328) and Next's empty 500 for other errors.
 fn boot_or_shape(route: &str) -> Result<&'static Arc<Scheduler>, Box<Response>> {
     let sched = scheduler::scheduler();
+    // U14c1: the engine's read-only schedule with the scheduler off reads
+    // the store without arming it.
+    if !scheduler::enabled() {
+        return Ok(sched);
+    }
     match sched.boot() {
         Ok(()) => Ok(sched),
         Err(e) => Err(Box::new(failed_or_shape(route, &e))),
@@ -168,6 +228,9 @@ fn boot_or_shape(route: &str) -> Result<&'static Arc<Scheduler>, Box<Response>> 
 /// `await scheduler.boot()`: `None` where it threw (logged; the empty 500).
 fn boot(route: &str) -> Option<&'static Arc<Scheduler>> {
     let sched = scheduler::scheduler();
+    if !scheduler::enabled() {
+        return Some(sched);
+    }
     match sched.boot() {
         Ok(()) => Some(sched),
         Err(e) => {

@@ -14,7 +14,10 @@
 //!
 //! The composer's focus (U07f) asks the shell whether the shown chat has a
 //! permission card up and whether a window overlay holds the keys
-//! ([`focus_probe`]). The prompt cards ask it what the focused text field
+//! ([`focus_probe`]). When the last prompt card in front of a pane's
+//! composer closes and leaves the focus nowhere, the composer takes it
+//! (U22l3, [`land_after_cards`]), as PromptInput's
+//! `useRefocusAfterPromptCards` does in both stacks. The prompt cards ask it what the focused text field
 //! holds (U08e, [`field_probe`]): the mid-draft guard on their own focus
 //! and the resurrected ask's in-field check.
 //!
@@ -60,8 +63,9 @@ use claudius_composer::view::{AudioSource, DEFAULT_LANGUAGE, VoiceLink, VoiceStr
 use claudius_composer::voice::{StreamEvent, posix_language};
 use claudius_composer::{ComposerEvent, ComposerView, FocusProbe, HostFacts};
 use claudius_gpui_theme::ThemeName;
+use claudius_prompts::ChatPrompts;
 use claudius_prompts::arm::UNREAD_FIELD;
-use claudius_prompts::view::FieldProbe;
+use claudius_prompts::view::{FieldProbe, PromptOverlays};
 use claudius_status::view::Popup;
 use claudius_transport::Request;
 use claudius_transport::event_source::{EventSource, EventSourceEvent, EventSourceOptions};
@@ -75,6 +79,7 @@ use crate::chat::LiveChat;
 use crate::nav::FocusLevel;
 use crate::route::{Route, WorkspacePage};
 use crate::shell::{Appearance, Shell};
+use crate::split_view::SplitPaneId;
 
 /// A host request a seam took.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +108,17 @@ pub(crate) struct SlashHost {
     /// The page went away since the composer's last sync (U07o,
     /// [`Shell::page_gone`]).
     page_gone: bool,
+    /// A pane's last prompt card closed (U22l3): its composer takes the
+    /// focus if the card left it nowhere ([`land_after_cards`]).
+    cards_closed: Option<CardsClosed>,
+}
+
+/// A pane whose last prompt card just closed (U22l3), and whether the
+/// shell has drawn a frame since.
+#[derive(Clone, Copy)]
+struct CardsClosed {
+    pane: SplitPaneId,
+    drawn: bool,
 }
 
 /// The voice routes over the mounted chat's transport, on its runtime, as
@@ -243,6 +259,96 @@ pub(crate) fn focus_probe_for_pane(
             }
         })
     })
+}
+
+/// Whether a prompt card that gates the chat is up: a permission (blocking
+/// or the docked auto-mode one), an ask (inline or resurrected), a plan or
+/// an elicitation (ChatSurface's `promptCardOpen`, U22l3).
+fn cards_up(o: &PromptOverlays) -> bool {
+    let s = o.state();
+    s.permission.is_some()
+        || s.non_blocking_permission.is_some()
+        || s.elicitation.is_some()
+        || s.ask.is_some()
+        || !s.plan.is_null()
+        || o.resurrected().is_some()
+}
+
+/// Watches `tab`'s prompt cards (U22l3): when the last one closes while
+/// the tab is shown in a pane, that pane's composer may take the focus
+/// ([`land_after_cards`]).
+pub(crate) fn watch_cards(prompts: &ChatPrompts, tab: String, cx: &mut Context<Shell>) {
+    let was = std::cell::Cell::new(cards_up(prompts.overlays.read(cx)));
+    cx.observe(&prompts.overlays, move |this: &mut Shell, overlays, cx| {
+        let up = cards_up(overlays.read(cx));
+        if !was.replace(up) || up {
+            return;
+        }
+        let pane = if this.chat_tab().as_deref() == Some(tab.as_str()) {
+            SplitPaneId::Primary
+        } else if this.split_chat_tab().as_deref() == Some(tab.as_str()) {
+            SplitPaneId::Split
+        } else {
+            return;
+        };
+        this.slash.cards_closed = Some(CardsClosed { pane, drawn: false });
+        cx.notify();
+    })
+    .detach();
+}
+
+/// U22l3: after a pane's last prompt card closed, its composer takes the
+/// focus if the card left it nowhere (on no element, or on the shell's
+/// root, the page's `body`), as PromptInput's `useRefocusAfterPromptCards`
+/// does one animation frame after the card unmounts: the pane active, no
+/// window overlay up, the box enabled. Never from another control.
+///
+/// Called by the shell's render (`at_render`) and by its focus-lost
+/// listener. The first render after the card closed lands it if the focus
+/// is already nowhere; if the card's own control still holds it, that
+/// control goes at the end of this frame and the focus-lost listener
+/// lands it then. The next render forgets it.
+pub(crate) fn land_after_cards(
+    shell: &mut Shell,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+    at_render: bool,
+) {
+    let Some(closed) = shell.slash.cards_closed else {
+        return;
+    };
+    let nowhere = window.focused(cx).is_none_or(|f| f == shell.focus);
+    if at_render && closed.drawn {
+        shell.slash.cards_closed = None;
+        return;
+    }
+    if !nowhere {
+        if at_render {
+            shell.slash.cards_closed = Some(CardsClosed {
+                drawn: true,
+                ..closed
+            });
+        }
+        return;
+    }
+    shell.slash.cards_closed = None;
+    if shell.overlay_kind().is_some() || !shell.is_pane_active(closed.pane) {
+        return;
+    }
+    let composer = match closed.pane {
+        SplitPaneId::Primary => shell.composer(),
+        SplitPaneId::Split => shell.split_composer(),
+    };
+    let Some(composer) = composer else {
+        return;
+    };
+    let (editor, disabled) = {
+        let v = composer.read(cx);
+        (v.focus_handle(cx), v.model().input_disabled(v.session()))
+    };
+    if !disabled {
+        window.focus(&editor, cx);
+    }
 }
 
 /// What the prompt cards ask the page (U08e) about a field that isn't

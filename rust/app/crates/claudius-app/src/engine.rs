@@ -12,10 +12,17 @@
 //! - **The updater.** `main` boots it only with `--boot-tasks` (with the
 //!   customization upgrade check and the workspace reconcile), which the
 //!   app never runs: an updater can stash the work tree it runs from.
-//! - **The scheduler**, unless `CLAUDIUS_APP_SCHEDULER` is truthy (`1`,
-//!   `true`, `yes`, `on`). The server runs it by default; two schedulers on
-//!   one `jobs.json` (the desktop app's and this one) would run every job
-//!   twice, so the app opts in.
+//! - **The scheduler, while another Claudius runs it** (U14c1). Two
+//!   schedulers on one `jobs.json` (the desktop app's and this one) would
+//!   run every job twice, so the engine runs the jobs only while it holds
+//!   the scheduler's owner lock (`scheduler.lock` next to `jobs.json`,
+//!   [`claudius_core::scheduler_lock`]): it tries at start and every 30 s
+//!   while another live process holds it. Meanwhile the Schedule routes
+//!   answer read-only ([`AppState::with_local_schedule`]: the reads from the
+//!   store, mutations 409). `CLAUDIUS_APP_SCHEDULER` (trimmed, any case)
+//!   overrides it: `0` / `false` / `no` / `off` never run it here (the
+//!   routes stay read-only), `1` / `true` / `yes` / `on` run it whoever
+//!   holds the lock ([`SchedulerMode`]).
 //! - **Dev routes**, unless [`EngineOptions::dev_routes`] is set (for tests).
 //! - The Next proxy (`/api/**` the server doesn't port answers 404 here),
 //!   the listener and `preview_server::reserve_port`.
@@ -35,6 +42,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_core::scheduler::{self, RunnerOptions};
+use claudius_core::scheduler_lock::LockState;
 use claudius_core::session::RuntimeOptions;
 use claudius_core::session_manager::session_manager;
 use claudius_server::AppState;
@@ -48,8 +56,11 @@ pub struct EngineOptions {
     pub claude_bin: Option<PathBuf>,
     /// The CLI's whole environment, in place of this process's (tests).
     pub env_override: Option<HashMap<String, String>>,
-    /// Run scheduled jobs here.
-    pub scheduler: bool,
+    /// Whether scheduled jobs run here ([`SchedulerMode`]; tests: `Off`).
+    pub scheduler: SchedulerMode,
+    /// How often [`SchedulerMode::Auto`] asks for the lock again while
+    /// another process holds it; `None`: every 30 s.
+    pub scheduler_retry: Option<Duration>,
     /// Enable the server's dev-only `dev-*` routes (`dev-broadcast`,
     /// `dev-reap`, `dev-inject-denial`, `notifications/dev-emit`). Off by
     /// default; tests opt in so flows can POST `dev-broadcast` through the
@@ -67,7 +78,8 @@ impl EngineOptions {
         EngineOptions {
             claude_bin: resolve_claude_bin(env_bin.as_deref(), exe.as_deref()),
             env_override: None,
-            scheduler: scheduler_opt_in(std::env::var("CLAUDIUS_APP_SCHEDULER").ok().as_deref()),
+            scheduler: scheduler_mode(std::env::var("CLAUDIUS_APP_SCHEDULER").ok().as_deref()),
+            scheduler_retry: None,
             dev_routes: false,
         }
     }
@@ -105,11 +117,35 @@ pub fn version_line(package_version: &str, baked_release: Option<&str>) -> Strin
     }
 }
 
-/// `CLAUDIUS_APP_SCHEDULER`: on only when `1` / `true` / `yes` / `on`
-/// (trimmed, any case).
-pub fn scheduler_opt_in(raw: Option<&str>) -> bool {
-    raw.map(|v| claudius_agent::js::trim(v).to_ascii_lowercase())
-        .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "yes" | "on"))
+/// Where scheduled jobs run (U14c1, see the module docs).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SchedulerMode {
+    /// Never here: the Schedule routes are read-only (`CLAUDIUS_APP_SCHEDULER=0`,
+    /// and the default for tests, which shouldn't take a real lock).
+    #[default]
+    Off,
+    /// Here while this process holds the owner lock, asking again every
+    /// 30 s while another one does (the app's default).
+    Auto,
+    /// Here whoever holds the lock (`CLAUDIUS_APP_SCHEDULER=1`).
+    On,
+}
+
+/// The default interval of [`SchedulerMode::Auto`]'s lock retry.
+pub const SCHEDULER_RETRY: Duration = Duration::from_secs(30);
+
+/// `CLAUDIUS_APP_SCHEDULER` (trimmed, any case): `1` / `true` / `yes` /
+/// `on` is [`SchedulerMode::On`], `0` / `false` / `no` / `off`
+/// [`SchedulerMode::Off`], anything else (unset) [`SchedulerMode::Auto`].
+pub fn scheduler_mode(raw: Option<&str>) -> SchedulerMode {
+    match raw
+        .map(|v| claudius_agent::js::trim(v).to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("1" | "true" | "yes" | "on") => SchedulerMode::On,
+        Some("0" | "false" | "no" | "off") => SchedulerMode::Off,
+        _ => SchedulerMode::Auto,
+    }
 }
 
 /// The server's state in this process. One per process: the session
@@ -130,21 +166,29 @@ impl Engine {
                 env_override: opts.env_override.clone(),
             };
         }
-        scheduler::set_enabled(opts.scheduler);
-        if opts.scheduler {
+        let on = opts.scheduler != SchedulerMode::Off;
+        scheduler::set_enabled(on);
+        if on {
             let sched = scheduler::scheduler();
             sched.set_runner(RunnerOptions {
                 claude_bin: opts.claude_bin.clone(),
                 env: opts.env_override.clone(),
             });
             sched.set_on_run_finished(Some(Arc::new(scheduler::record_on_bus)));
+            sched.set_forced(opts.scheduler == SchedulerMode::On);
             if let Err(e) = sched.boot() {
                 eprintln!("claudius-app: [scheduler] boot failed: {e}");
             }
+            if !sched.runs_jobs() && sched.lock().state() == LockState::Elsewhere {
+                eprintln!(
+                    "claudius-app: [scheduler] jobs run in another Claudius process; the Schedule page is read-only until this one takes over"
+                );
+                sched.retry_until_owner(opts.scheduler_retry.unwrap_or(SCHEDULER_RETRY));
+            }
         }
         Engine {
-            state: AppState::new(mgr, None, opts.dev_routes),
-            scheduler: opts.scheduler,
+            state: AppState::new(mgr, None, opts.dev_routes).with_local_schedule(),
+            scheduler: on,
         }
     }
 
@@ -319,22 +363,20 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use super::{bundled_claude_bin, resolve_claude_bin, scheduler_opt_in, version_line};
+    use super::{
+        SchedulerMode, bundled_claude_bin, resolve_claude_bin, scheduler_mode, version_line,
+    };
 
     #[test]
-    fn the_scheduler_is_opt_in() {
+    fn the_scheduler_follows_the_lock_unless_the_env_says() {
         for on in ["1", "true", "TRUE", " yes ", "On"] {
-            assert!(scheduler_opt_in(Some(on)), "{on:?}");
+            assert_eq!(scheduler_mode(Some(on)), SchedulerMode::On, "{on:?}");
         }
-        for off in [
-            None,
-            Some(""),
-            Some("0"),
-            Some("off"),
-            Some("2"),
-            Some("no"),
-        ] {
-            assert!(!scheduler_opt_in(off), "{off:?}");
+        for off in ["0", "off", " FALSE ", "No"] {
+            assert_eq!(scheduler_mode(Some(off)), SchedulerMode::Off, "{off:?}");
+        }
+        for auto in [None, Some(""), Some("2"), Some("auto")] {
+            assert_eq!(scheduler_mode(auto), SchedulerMode::Auto, "{auto:?}");
         }
     }
 

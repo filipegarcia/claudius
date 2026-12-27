@@ -9,10 +9,13 @@
 //! A scene is one row of [`scenes`]: the PNG's name, the URL the spec opens,
 //! the `localStorage` it seeds, the data it stubs and what it clicks before
 //! its snap. The shell under every scene is `main.rs`'s over the bundled
-//! fixture ([`fixtures`], [`install`]), with fixed clocks where the fixtures
-//! have them and no scrollbar shown ([`still_scrollbars`]). The Customize
-//! shots (T07b3) are rows too; a row the native app has no page for yet
-//! sets [`Scene::missing`].
+//! fixture ([`fixtures`], [`install`]), with no scrollbar shown
+//! ([`still_scrollbars`]) and every clock pinned (T07b2e1): the pages' at
+//! [`DEMO_NOW`] ([`open`]), the chats' on their logs (from [`STATUS_NOW`],
+//! which is [`DEMO_NOW`]), all read in [`SHOT_TZ`], which the example sets
+//! before anything reads the zone; so a run draws the same PNGs on any
+//! machine and any day. The Customize shots (T07b3) are rows too; a row the
+//! native app has no page for yet sets [`Scene::missing`].
 //!
 //! The chat shots (T07b2) are the spec's chat states, which
 //! `chat-screenshots.spec.ts` snaps from hand-built dev previews and the
@@ -24,6 +27,15 @@
 //! key), with the prompt it waits on and the peer lookup the spec stubs.
 //! The spec's hover is [`Scene::hover`]; goal-states.png, two snaps of the
 //! session header stacked under captions, is [`Scene::frames`].
+//!
+//! Their Activity rail (T07b2a2) is the real one over that chat, not the
+//! dev previews' `PreviewChrome` mock: the spec's fresh HOME has no
+//! notifications, so the chats start from an empty inbox (no unread count
+//! on the Notifications row or the workspace tiles); the session card
+//! names the model the session reports ([`SHOT_MODEL`]), where the mock
+//! drew an em dash; and its to-dos, turns and time come from the chat's
+//! own events (the mock's three to-dos beside peer-message's conversation
+//! and its "0 turns · -1s" are not copied).
 
 // Each includer reads a different part (the test never draws a PNG, the
 // example never resolves a route on its own).
@@ -116,6 +128,16 @@ pub struct Scene {
     pub frames: &'static [Frame],
     /// What a stacked shot's frames snap ([`Crop`]).
     pub crop: Option<Crop>,
+    /// Whether the chat's status line is drawn: `false` where the spec's
+    /// shot has none, so the framing matches it (customize-drawer-closed,
+    /// whose overlay covered it, T07b3e). `install` leaves it out
+    /// (`Shell::set_chat_chrome_hidden`).
+    pub status_line: bool,
+    /// Whether the chat's session header is drawn: `false` where the
+    /// spec's shot has none (customize-drawer-closed, T07b3e;
+    /// ask-user-question, whose dev preview draws none, and whose whole
+    /// card shows at 720 px only without it, T07b2b1).
+    pub session_header: bool,
 }
 
 /// One state of a stacked shot: its caption band, and how many of the
@@ -155,6 +177,8 @@ fn page(name: &'static str, route: &'static str, shows: &'static str) -> Scene {
         hover: None,
         frames: &[],
         crop: None,
+        status_line: true,
+        session_header: true,
     }
 }
 
@@ -170,12 +194,17 @@ fn chat_shot(name: &'static str, chat: fn() -> Chat, shows: &'static str) -> Sce
 
 /// A running turn's working row rolls its spinner tip (`Math.random`,
 /// cosmetic); the shot's rolls are a fixed 0, so it shows the rotation's
-/// first tip on every run. The status line's timers run on
-/// [`STATUS_NOW`], for the same reason (its times in local time, as the
-/// transcript's), and the Activity rail's (T07b2a) on [`SHOT_NOW`].
+/// first tip on every run. The chat's own clock (its stamps' "today", its
+/// running calls' timers and the splash's greeting, which rotates with the
+/// hour: `greeting.ts`) and the status line's timers run on
+/// [`STATUS_NOW`], not the wall clock (T07b2e1), and the Activity rail's
+/// (T07b2a) on [`SHOT_NOW`].
 fn steady_tips(shell: &mut Shell, cx: &mut Context<Shell>) {
     if let Some(view) = shell.chat_tab().and_then(|tab| shell.chat_view(&tab)) {
-        view.update(cx, |v, _| v.set_tip_rng(Box::new(|| 0.)));
+        view.update(cx, |v, cx| {
+            v.set_tip_rng(Box::new(|| 0.));
+            v.set_now(STATUS_NOW, cx);
+        });
     }
     if let Some(status) = shell.status_view() {
         status.update(cx, |v, cx| v.set_now_local(STATUS_NOW, cx));
@@ -185,25 +214,23 @@ fn steady_tips(shell: &mut Shell, cx: &mut Context<Shell>) {
     }
 }
 
-/// The chat shots' clock: 18 s after the logs start, so a turn running
-/// since the prompt (the ask's, the workflow's, started 4 s in) has run
-/// 14 s, as the dev previews' status line reads ("Working — 2 turns ·
-/// 14s").
-pub const STATUS_NOW: f64 = T0 + 18_000.;
-
-/// The splash's greeting rotates with the clock (`greeting.ts`, cosmetic);
-/// the shot's clock is the logs' start, so every run greets alike.
-fn steady_greeting(shell: &mut Shell, cx: &mut Context<Shell>) {
-    steady_tips(shell, cx);
-    if let Some(view) = shell.chat_tab().and_then(|tab| shell.chat_view(&tab)) {
-        view.update(cx, |v, cx| v.set_now(T0, cx));
-    }
-}
+/// The chat shots' clock: the demo's "now" ([`DEMO_NOW`], the sessions
+/// page's and the cost page's), 18 s after the logs start ([`T0`]), so a
+/// turn running since the prompt (the ask's, the workflow's, started 4 s
+/// in) has run 14 s, as the dev previews' status line reads ("Working — 2
+/// turns · 14s").
+pub const STATUS_NOW: f64 = DEMO_NOW;
 
 /// The Activity rail's clock (T07b2a): 3m 41s after the workflow's task
 /// started (its log's seventh event, a second apart), as its progress
 /// reads.
 pub const SHOT_NOW: f64 = T0 + 7_000. + 221_000.;
+
+/// The time zone every shot reads its clocks in (T07b2e1): the example
+/// sets `TZ` to it before anything reads the zone, so a run anywhere draws
+/// the same PNGs (React's Playwright config pins none, so its shots took
+/// the machine's).
+pub const SHOT_TZ: &str = "UTC";
 
 /// Every shot, in the spec's order ("site screenshots — static routes",
 /// then "— community").
@@ -263,9 +290,12 @@ pub fn scenes() -> Vec<Scene> {
             ..page("customize-list", "/customize", "customize-screen")
         },
         // The rail's wand tile, closed, beside a feature request in
-        // progress (the spec's overlay over the stale tab's transcript).
+        // progress (the spec's overlay over the stale tab's transcript,
+        // which covered the status line and the session header: T07b3e).
         Scene {
             act: pin_pipeline_clock,
+            status_line: false,
+            session_header: false,
             ..chat_shot(
                 "customize-drawer-closed",
                 chat_pipeline_request,
@@ -339,17 +369,21 @@ pub fn scenes() -> Vec<Scene> {
         // ---- the chat shots (T07b2), chat-screenshots.spec.ts's order,
         // then focus-mode.spec.ts's and goal-showcase.spec.ts's.
         // "chat — empty surface": a fresh session, nothing sent: the
-        // splash's mark, greeting (at the logs' clock) and chips.
-        Scene {
-            act: steady_greeting,
-            ..chat_shot("chat", chat_empty, "splash-examples")
-        },
+        // splash's mark, greeting (at the chats' clock) and chips.
+        chat_shot("chat", chat_empty, "splash-examples"),
         // "chat — todos banner": the follow-up turn done, the banner at
         // 1/3 over it.
         chat_shot("todos", chat_todos, "todos-banner-list"),
         // "chat — AskUserQuestion": the inline form under the model's
-        // message.
-        chat_shot("ask-user-question", chat_ask, "ask-user-question"),
+        // message, the transcript at its end as the live app's, the whole
+        // card showing under the status line, with no session header, as
+        // the preview has none (T07b2b1). (Without the status line too, the
+        // model's line would top the transcript and pin the prompt over the
+        // card.)
+        Scene {
+            session_header: false,
+            ..chat_shot("ask-user-question", chat_ask, "ask-user-question")
+        },
         // The sibling's reply collapsed, hovered: its explainer tooltip
         // with the resolved sender.
         Scene {
@@ -378,7 +412,8 @@ pub fn scenes() -> Vec<Scene> {
 /// window is open (`main.rs` with `CLAUDIUS_APP_FIXTURE=builtin`: the
 /// bundled shell, sessions and transcripts, the notifications center's demo
 /// inbox with the sessions' unread rows; the sessions on the demo inbox's
-/// clock).
+/// clock). A chat shot's inbox is empty, as the spec's fresh HOME's
+/// (T07b2a2).
 pub struct Fixtures {
     pub data: Arc<dyn ShellData>,
     pub transcripts: Arc<dyn TranscriptSource>,
@@ -412,6 +447,13 @@ pub fn fixtures(scene: &Scene) -> Fixtures {
         None => FixtureShellData::builtin(),
     };
     let sessions = FixtureSessionsData::builtin().rebased(DEMO_NOW);
+    // A chat shot's rail starts from the spec's empty inbox (T07b2a2): no
+    // unread count on the Notifications row or the workspace tiles. The
+    // page shots keep the demo inbox's tile badges.
+    let notifications = match &chat {
+        Some(_) => FixtureNotificationsData::new(Vec::new()),
+        None => sessions.demo_notifications(),
+    };
     let transcripts = FixtureTranscripts::builtin();
     // main.rs's prompt cards over the fixture: none until a chat waits.
     let prompts = FixturePromptSource::new();
@@ -441,7 +483,7 @@ pub fn fixtures(scene: &Scene) -> Fixtures {
             status: FixtureShellStatus::following(fixture.clone(), transcripts.clone()),
             composer: FixtureComposer::builtin(transcripts.clone(), None),
             prompts,
-            notifications: sessions.demo_notifications(),
+            notifications,
             workspaces: fixture.workspaces_data(),
         },
         data: Arc::new(fixture),
@@ -537,6 +579,7 @@ pub fn install(shell: &mut Shell, scene: &Scene, pages: Pages, cx: &mut Context<
     // The Activity rail and the session header's goal row over the chat
     // shots' replayed chats, as over a live chat (T07b2a).
     shell.set_fixture_rail(cx);
+    shell.set_chat_chrome_hidden(!scene.status_line, !scene.session_header, cx);
     still_scrollbars(cx);
     (scene.data)(shell, cx);
 }
@@ -577,9 +620,25 @@ pub fn still_scrollbars(cx: &mut App) {
     cx.observe_global::<BaseTheme>(pin).detach();
 }
 
-/// Opens `scene`'s URL as a link would.
+/// Opens `scene`'s URL as a link would, the pages' clocks first pinned at
+/// [`DEMO_NOW`] (T07b2e1; the sessions page's is, from [`install`]): the
+/// Cost page's relative times and the chart's last day (which it fixes on
+/// its first frame with data), the Community page's message times. Their
+/// screens are made on the shell's first frame, which [`install`]'s caller
+/// draws before this.
 pub fn open(shell: &mut Shell, scene: &Scene, cx: &mut Context<Shell>) {
+    if let Some(cost) = shell.cost_screen() {
+        cost.update(cx, |s, _| s.set_clock(demo_now));
+    }
+    if let Some(community) = shell.community_screen() {
+        community.update(cx, |s, _| s.set_clock(demo_now, None));
+    }
     shell.open_url(scene.route, cx);
+}
+
+/// [`DEMO_NOW`] as the pages' `Date.now()`.
+pub fn demo_now() -> f64 {
+    DEMO_NOW
 }
 
 // ---- the spec's clicks -----------------------------------------------------
@@ -622,20 +681,20 @@ fn open_readme(shell: &mut Shell, cx: &mut Context<Shell>) {
 
 // ---- the spec's stubs ------------------------------------------------------
 
-/// `/api/cost` answers [`site_cost_report`]; the rest of the Cost page's
-/// requests answer as for a fresh project (the spec's temp HOME).
+/// `/api/cost` answers [`site_cost_report`] ending on [`DEMO_NOW`]'s day
+/// (the spec's ends today; the page's clock is pinned there too, [`open`]);
+/// the rest of the Cost page's requests answer as for a fresh project (the
+/// spec's temp HOME).
 fn stub_cost(shell: &mut Shell, cx: &mut Context<Shell>) {
     let cost = FixtureCostData::empty();
-    cost.set_cost(Answer::Ready(Ok(site_cost_report(
-        claudius_cost::fixture::now_ms(),
-    ))));
+    cost.set_cost(Answer::Ready(Ok(site_cost_report(DEMO_NOW))));
     shell.set_cost_data(Arc::new(cost), cx);
 }
 
 /// The spec's chat server: three rooms, and its six messages in `#general`,
-/// minutes before now.
+/// minutes before now ([`DEMO_NOW`], the page's pinned clock).
 fn stub_community(shell: &mut Shell, cx: &mut Context<Shell>) {
-    let now = claudius_community::page::now_ms();
+    let now = DEMO_NOW;
     let min = 60_000.;
     let data = FixtureCommunityData::empty("https://chat.example.test");
     data.set_rooms(Ok(vec![
@@ -821,13 +880,26 @@ impl TranscriptSource for SiteTranscripts {
 /// The peer lookup's route (`page.route("**/api/sessions/peer-source*")`).
 pub const PEER_SOURCE_URL: &str = "/api/sessions/peer-source?";
 
-/// The clock the chats' logs start on (the transcripts fixture's).
-const T0: f64 = claudius_chat::fixture::DEMO_START_MS;
+/// The clock the chats' logs start on: 18 s before [`STATUS_NOW`].
+pub const T0: f64 = STATUS_NOW - 18_000.;
 
-/// A fresh session's `/stream`: bound, nothing older to replay.
+/// The model the chats' sessions run on: the fixture status line's default
+/// (`FixtureShellStatus`), which each log reports as a live stream does on
+/// attach (`model_changed` with `source: "sdk"`, session.ts's subscribe),
+/// so the Activity rail's session card names it as the status line does
+/// (T07b2a2), with no row in the transcript (an `init` would draw "Session
+/// ready").
+pub const SHOT_MODEL: &str = "claude-opus-4-5";
+
+/// A fresh session's `/stream`: bound, on [`SHOT_MODEL`] (re-reported with
+/// `ready`, at its time, so the later events keep theirs), nothing older to
+/// replay.
 fn fresh(session: &str) -> Script {
     let mut s = Script::new(session, T0);
-    s.ready().replay_done();
+    s.ready()
+        .wait(-1000.)
+        .event(json!({"type": "model_changed", "model": SHOT_MODEL, "source": "sdk"}))
+        .replay_done();
     s
 }
 

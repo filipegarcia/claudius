@@ -210,6 +210,7 @@ fn region(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> &'static str {
 fn chord(cmd: bool, alt: bool, shift: bool, code: &'static str) -> Binding {
     Binding {
         cmd,
+        ctrl: false,
         alt,
         shift,
         code: Some(code),

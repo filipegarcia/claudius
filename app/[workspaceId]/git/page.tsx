@@ -244,10 +244,16 @@ export default function GitPage() {
     );
     setPanelWidth(next);
   };
+  // The release, a cancel, or a lost capture: Chromium drops the capture on
+  // a chord's first button release while another is still down, and the
+  // final pointerup can then miss the handle (U12g3c), so the drag ends
+  // there too rather than staying armed for later moves.
   const onPanelDragEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!panelDragRef.current) return;
     panelDragRef.current = null;
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     if (typeof window !== "undefined") {
       window.localStorage.setItem(PANEL_WIDTH_KEY, String(panelWidth));
     }
@@ -1933,6 +1939,7 @@ export default function GitPage() {
             onPointerMove={onPanelDragMove}
             onPointerUp={onPanelDragEnd}
             onPointerCancel={onPanelDragEnd}
+            onLostPointerCapture={onPanelDragEnd}
             onDoubleClick={onPanelDragDoubleClick}
             className="group relative w-1 shrink-0 cursor-col-resize select-none bg-transparent hover:bg-[var(--accent)]/30"
           >

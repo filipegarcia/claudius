@@ -339,6 +339,7 @@ fn workspace_icons_read_like_workspaceicon_tsx() {
 fn bindings_become_gpui_keystrokes() {
     let b = |cmd, alt, shift, code| Binding {
         cmd,
+        ctrl: false,
         alt,
         shift,
         code: Some(code),

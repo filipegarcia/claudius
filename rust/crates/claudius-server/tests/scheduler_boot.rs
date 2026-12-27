@@ -52,7 +52,7 @@ fn the_scheduler_runs_by_default() {
     let file = seed(&world);
     let want = next_fire_after_in(CRON, None, now_ms(), None, Zone::Local).unwrap();
     // It boots before the listener: once healthy, it has.
-    let server = Server::spawn(&world, &[]);
+    let server = Server::spawn_with_scheduler(&world, &[]);
     assert_eq!(next_run_at(&file), Some(want));
     // Its timers don't hold up a shutdown.
     let (status, _, took) = server.stop(Duration::from_secs(10));
@@ -240,7 +240,7 @@ fn a_missing_folder_reaches_the_inbox_once() {
         "enabled": false, "createdAt": 1, "updatedAt": 1,
     }]});
     std::fs::write(dir.join("jobs.json"), js::stringify_pretty(&jobs) + "\n").unwrap();
-    let server = Server::spawn(&world, &[]);
+    let server = Server::spawn_with_scheduler(&world, &[]);
     let run_now = || {
         let (st, body) = http(server.port, "POST", "/api/schedule/m/run-now", "");
         assert_eq!(st, 202, "{body}");

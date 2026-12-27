@@ -15,7 +15,7 @@ use futures::future::{BoxFuture, FutureExt as _};
 use futures::stream::BoxStream;
 use serde_json::{Value, json};
 
-use crate::data::{Created, NewJob, ScheduleData};
+use crate::data::{Created, NewJob, ReadOnly, ScheduleData};
 use crate::types::{Job, LoopItem, Run};
 
 /// The demo's "now": 2026-12-06 14:30:00 UTC.
@@ -60,6 +60,7 @@ struct State {
     fail_create: Option<String>,
     streams: Vec<mpsc::UnboundedSender<String>>,
     next_id: u64,
+    read_only: Option<ReadOnly>,
 }
 
 /// See the module docs.
@@ -185,6 +186,11 @@ impl FixtureScheduleData {
         self.with(|s| s.fail_create = e.map(str::to_owned));
     }
 
+    /// U14c1: the schedule is read-only here from the next jobs answer on.
+    pub fn set_read_only(&self, r: Option<ReadOnly>) {
+        self.with(|s| s.read_only = r);
+    }
+
     /// Holds that kind of answer back until [`Self::release`].
     pub fn hold(&self, gate: Gate) {
         self.with(|s| s.holding.push(gate));
@@ -232,6 +238,10 @@ async fn wait(gate: Option<oneshot::Receiver<()>>) {
 }
 
 impl ScheduleData for FixtureScheduleData {
+    fn read_only(&self) -> Option<ReadOnly> {
+        self.with(|s| s.read_only)
+    }
+
     fn jobs(&self) -> BoxFuture<'static, Result<Vec<Job>, String>> {
         self.log(Call::Jobs);
         let gate = self.gate(Gate::Jobs);

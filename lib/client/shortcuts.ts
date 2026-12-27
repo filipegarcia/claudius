@@ -37,6 +37,13 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 export type ShortcutBinding = {
   /** Primary modifier — matches Cmd OR Ctrl, depending on platform. */
   mod?: boolean;
+  /**
+   * The Control key itself (⌃), apart from `mod`. Only a menu role's
+   * fixed chord needs it (`window.toggleFullscreen`'s ⌃⌘F on macOS); the
+   * recorder never sets it and overrides don't store it. Off macOS `mod`
+   * already is Ctrl, so there the two are one key.
+   */
+  ctrl?: boolean;
   /** ⌥ / Alt. */
   alt?: boolean;
   /** ⇧ / Shift. */
@@ -64,6 +71,12 @@ export type ShortcutAction = {
   category: ShortcutCategory;
   /** Default binding shipped with the app. `null` = no default (off). */
   default: ShortcutBinding | null;
+  /**
+   * The default off macOS, when it isn't `default`: a menu chord Electron
+   * spells per platform (full screen is ⌃⌘F on macOS and F11 elsewhere).
+   * Read both through `defaultBinding(action, platform)`.
+   */
+  defaultOther?: ShortcutBinding;
   /**
    * When true, the binding has `code: null` and the handler combines the
    * modifiers with a key range it owns (e.g. Digit1..9). Used by the tab
@@ -314,9 +327,12 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
     id: "window.toggleFullscreen",
     label: "Toggle fullscreen",
     category: "window",
-    // mac convention: Ctrl+Cmd+F. Win/Linux use F11 natively; menu
-    // accelerator handles that platform-side.
-    default: { mod: true, code: "KeyF" },
+    // The menu's `togglefullscreen` role chord: Ctrl+Cmd+F on macOS, F11
+    // on Windows / Linux. It used to say Cmd+F, which the role never
+    // fires, and the settings card reported a collision with Find session
+    // that couldn't happen.
+    default: { mod: true, ctrl: true, code: "KeyF" },
+    defaultOther: { code: "F11" },
     electronMenuOwned: true,
   },
 
@@ -325,7 +341,9 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
     id: "view.toggleDevTools",
     label: "Toggle developer tools",
     category: "view",
+    // menu.ts's accelerator: Alt+Cmd+I on macOS, Ctrl+Shift+I elsewhere.
     default: { mod: true, alt: true, code: "KeyI" },
+    defaultOther: { mod: true, shift: true, code: "KeyI" },
     electronMenuOwned: true,
   },
   {
@@ -521,17 +539,40 @@ function writeOverrides(next: Overrides): void {
 
 // ── Resolution & matching ────────────────────────────────────────────────
 
+/** The platform a binding is read for when the caller doesn't say. */
+function sniffPlatform(): "mac" | "other" {
+  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
+    ? "mac"
+    : "other";
+}
+
+/**
+ * An action's shipped default on `platform`: `defaultOther` off macOS when
+ * the action has one, else `default`.
+ */
+export function defaultBinding(
+  action: ShortcutAction | undefined,
+  platform: "mac" | "other",
+): ShortcutBinding | null {
+  if (!action) return null;
+  if (platform === "other" && action.defaultOther) return action.defaultOther;
+  return action.default;
+}
+
 /**
  * Resolve the effective binding for an action: override if present (and not
- * explicitly disabled via `null`), otherwise the registered default. Returns
- * `null` for "no binding — action is off".
+ * explicitly disabled via `null`), otherwise the registered default for the
+ * platform (sniffed from `navigator`, as `formatBinding` does, when not
+ * given; the hooks pass `useBindingPlatform()`). Returns `null` for "no
+ * binding — action is off".
  */
 export function resolveBinding(
   id: string,
   overrides: Overrides,
+  platform?: "mac" | "other",
 ): ShortcutBinding | null {
   if (id in overrides) return overrides[id] ?? null;
-  return SHORTCUT_BY_ID[id]?.default ?? null;
+  return defaultBinding(SHORTCUT_BY_ID[id], platform ?? sniffPlatform());
 }
 
 /**
@@ -547,7 +588,13 @@ export function matchBinding(
   e: KeyboardEvent,
 ): boolean {
   if (!binding) return false;
-  if (Boolean(binding.mod) !== (e.metaKey || e.ctrlKey)) return false;
+  if (binding.ctrl) {
+    // ⌃ is its own key here: Control must be down, and Cmd exactly when
+    // `mod` asks for it (⌃⌘F is not ⌘F, nor ⌃F).
+    if (!e.ctrlKey || Boolean(binding.mod) !== e.metaKey) return false;
+  } else if (Boolean(binding.mod) !== (e.metaKey || e.ctrlKey)) {
+    return false;
+  }
   if (Boolean(binding.alt) !== e.altKey) return false;
   if (Boolean(binding.shift) !== e.shiftKey) return false;
   if (binding.code != null && e.code !== binding.code) return false;
@@ -570,7 +617,8 @@ export function isTypingTarget(target: EventTarget | null): boolean {
  */
 export function useShortcut(id: string): ShortcutBinding | null {
   const overrides = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  return useMemo(() => resolveBinding(id, overrides), [id, overrides]);
+  const platform = useBindingPlatform();
+  return useMemo(() => resolveBinding(id, overrides, platform), [id, overrides, platform]);
 }
 
 /**
@@ -581,15 +629,17 @@ export function useShortcut(id: string): ShortcutBinding | null {
  */
 export function useShortcutRegistry() {
   const overrides = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  // The platform picks each action's default (`defaultBinding`).
+  const platform = useBindingPlatform();
 
   const items = useMemo(
     () =>
       SHORTCUT_ACTIONS.map((a) => ({
         action: a,
-        binding: resolveBinding(a.id, overrides),
+        binding: resolveBinding(a.id, overrides, platform),
         isCustom: a.id in overrides,
       })),
-    [overrides],
+    [overrides, platform],
   );
 
   const collisions = useMemo(() => {
@@ -612,14 +662,14 @@ export function useShortcutRegistry() {
     const next: Overrides = { ...cur };
     // Heuristic: if the new binding deep-equals the default, drop the
     // override so the storage doesn't accumulate dead entries.
-    const def = SHORTCUT_BY_ID[id]?.default ?? null;
+    const def = defaultBinding(SHORTCUT_BY_ID[id], platform);
     if (bindingsEqual(binding, def)) {
       delete next[id];
     } else {
       next[id] = binding;
     }
     writeOverrides(next);
-  }, []);
+  }, [platform]);
 
   const resetAll = useCallback(() => {
     writeOverrides({});
@@ -638,9 +688,10 @@ export function useShortcutRegistry() {
 
 // ── Formatting & comparison ──────────────────────────────────────────────
 
-/** A canonical string used as the collision-map key. Format: `mod+alt+shift+CODE`. */
+/** A canonical string used as the collision-map key. Format: `ctrl+mod+alt+shift+CODE`. */
 export function canonicalKey(b: ShortcutBinding): string {
   const parts: string[] = [];
+  if (b.ctrl) parts.push("ctrl");
   if (b.mod) parts.push("mod");
   if (b.alt) parts.push("alt");
   if (b.shift) parts.push("shift");
@@ -655,6 +706,7 @@ export function bindingsEqual(
   if (a === null || b === null) return a === b;
   return (
     Boolean(a.mod) === Boolean(b.mod) &&
+    Boolean(a.ctrl) === Boolean(b.ctrl) &&
     Boolean(a.alt) === Boolean(b.alt) &&
     Boolean(a.shift) === Boolean(b.shift) &&
     (a.code ?? null) === (b.code ?? null)
@@ -679,10 +731,7 @@ export function bindingsEqual(
  * so `subscribe` is a no-op.
  */
 const noopSubscribe = () => () => {};
-const getPlatformSnapshot = (): "mac" | "other" =>
-  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
-    ? "mac"
-    : "other";
+const getPlatformSnapshot = sniffPlatform;
 const getPlatformServerSnapshot = (): "mac" | "other" => "other";
 
 export function useBindingPlatform(): "mac" | "other" {
@@ -695,7 +744,9 @@ export function useBindingPlatform(): "mac" | "other" {
 
 /**
  * Pretty-print a binding for display. Uses platform-appropriate glyphs on
- * macOS (⌘ ⇧ ⌥ ↩︎) and spelled-out names elsewhere.
+ * macOS (⌃ ⌘ ⇧ ⌥ ↩︎) and spelled-out names elsewhere. `ctrl` leads (⌃⌘F,
+ * as the macOS menu draws it); off macOS it is the same key as `mod`, so
+ * "Ctrl" shows once.
  */
 export function formatBinding(b: ShortcutBinding | null, opts?: { platform?: "mac" | "other" }): string {
   if (!b) return "—";
@@ -705,7 +756,8 @@ export function formatBinding(b: ShortcutBinding | null, opts?: { platform?: "ma
       typeof navigator !== "undefined" &&
       /Mac|iPhone|iPad/.test(navigator.platform));
   const parts: string[] = [];
-  if (b.mod) parts.push(mac ? "⌘" : "Ctrl");
+  if (b.ctrl && mac) parts.push("⌃");
+  if (b.mod || (b.ctrl && !mac)) parts.push(mac ? "⌘" : "Ctrl");
   if (b.alt) parts.push(mac ? "⌥" : "Alt");
   if (b.shift) parts.push(mac ? "⇧" : "Shift");
   if (b.code) parts.push(formatCode(b.code, mac));
@@ -821,6 +873,7 @@ export function toElectronAccelerator(binding: ShortcutBinding | null): string |
   const token = codeToAcceleratorToken(binding.code);
   if (token == null) return null;
   const parts: string[] = [];
+  if (binding.ctrl) parts.push("Control");
   if (binding.mod) parts.push("CommandOrControl");
   if (binding.alt) parts.push("Alt");
   if (binding.shift) parts.push("Shift");

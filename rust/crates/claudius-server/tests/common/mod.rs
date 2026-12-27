@@ -405,8 +405,13 @@ impl World {
 /// Claude session's environment (`CLAUDE_*`, `CLAUDECODE`, `__NEXT_PRIVATE_*`,
 /// `CLAUDIUS_PACKAGED`, `CLAUDIUS_ELECTRON`, as `rust/scripts/clean-env.sh`
 /// strips it), so the CLI env a test sees doesn't depend on where it runs.
-/// The scheduler is on by default (G07d), so it boots on the world's store
-/// (no `jobs.json`: nothing armed, nothing written).
+///
+/// The scheduler stays off (`--no-scheduler`) unless `env` names
+/// `CLAUDIUS_SCHEDULER`, or the test asks for it
+/// ([`Server::spawn_with_scheduler`]). The route goldens are recorded from
+/// the TS handlers, where only Next's `instrumentation.ts` boots the
+/// scheduler, and a boot here takes the owner lock (U14c1), which writes
+/// `.claude/claudius/schedule/scheduler.lock` into the world's home.
 pub struct Server {
     pub child: Child,
     pub port: u16,
@@ -437,6 +442,23 @@ impl Server {
         args: &[&str],
         env: &[(&str, &str)],
     ) -> Server {
+        let scheduler = env.iter().any(|(k, _)| *k == "CLAUDIUS_SCHEDULER");
+        Server::spawn_full(world, claude_bin, args, env, scheduler)
+    }
+
+    /// [`Server::spawn`] with the scheduler as `main` runs it by default:
+    /// booted on the world's store (and holding its owner lock).
+    pub fn spawn_with_scheduler(world: &World, env: &[(&str, &str)]) -> Server {
+        Server::spawn_full(world, &fake_bin(), &[], env, true)
+    }
+
+    fn spawn_full(
+        world: &World,
+        claude_bin: &Path,
+        args: &[&str],
+        env: &[(&str, &str)],
+        scheduler: bool,
+    ) -> Server {
         let port = free_port();
         let mut cmd = Command::new(server_bin());
         for (k, _) in std::env::vars_os() {
@@ -452,6 +474,7 @@ impl Server {
         }
         cmd.args(["--port", &port.to_string(), "--no-next", "--claude-bin"])
             .arg(claude_bin)
+            .args((!scheduler).then_some("--no-scheduler"))
             .args(args)
             .current_dir(&world.project)
             .env_remove("RUST_LOG")

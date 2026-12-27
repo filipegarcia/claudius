@@ -3,10 +3,10 @@
 // (node@22).
 //
 // The markup is the real Markdown.tsx with `math` (remark-math and
-// rehype-katex, whose nested KaTeX 0.16.47 renders), drawn to static
-// markup by react-dom/server as tool-cards-layout.test.mjs does (this file
-// re-runs itself under `--experimental-transform-types` with the same
-// resolve and load hooks). The page styles it with a KaTeX stylesheet (its
+// rehype-katex, whose KaTeX 0.16.47 renders), drawn to static markup by
+// react-dom/server as tool-cards-layout.test.mjs does (this file re-runs
+// itself under `--experimental-transform-types` with the same resolve and
+// load hooks). The page styles it with that KaTeX's own stylesheet (its
 // fonts from its own `fonts/`), app/globals.css's `.katex` and
 // `.katex-display` rules, in the reply's column
 // (`text-[length:var(--chat-text)] leading-7`, 14px text) with
@@ -24,12 +24,14 @@
 // the half-leading to a whole px. The block is that line plus `padding:
 // 0.25em 0` of the 14px text, and `overflow-y: hidden` clips ink past it.
 //
-// Two stylesheets: rehype-katex's own KaTeX 0.16.47 one (`WANT`, KaTeX's
-// boxes as KaTeX styles them, which the native port follows, U05z7c) and
-// the root katex 0.19.0 one app/layout.tsx imports today (`WANT_APP`),
-// whose renamed classes leave `.strut` an inline span lowered by the
-// box's depth, so the line reaches that much below the root strut, and
-// leave `\Huge` and `\scriptstyle` unsized.
+// The stylesheet is the one app/layout.tsx imports: since U05z7c the root
+// `katex` (only there for that CSS) is pinned to rehype-katex's 0.16 line,
+// so the app's KaTeX stylesheet is the markup's own (the second test holds
+// that: the same version and the same katex.min.css). Before, the root
+// `katex` was 0.19.0, whose renamed classes (`katex-strut`, `katex-base`,
+// ...) left the 0.16.47 markup's `.strut` an inline span lowered by the
+// box's depth, so the line reached that much below the root strut, and
+// left `\Huge` and `\scriptstyle` unsized.
 // app/crates/claudius-chat/tests/math_display_line.rs holds the native
 // lines to `WANT` (bar `\smash{\rule{0.5em}{2em}}`: KaTeX 0.16's smash is a
 // `.vlist` table, which grows to a rule's CSS height).
@@ -172,12 +174,19 @@ for (const html of MARKUP) {
 const compiler = await compile(
   read("tailwindcss/theme.css") + "\n" + read("tailwindcss/preflight.css") + "\n@tailwind utilities;",
 );
-// A KaTeX stylesheet with its fonts by path: the root katex's (0.19.0, what
-// app/layout.tsx imports) or rehype-katex's own (0.16.47, the markup's).
-const katexCss = (from) => {
-  const file = createRequire(join(repo, from)).resolve("katex/dist/katex.min.css");
-  return readFileSync(file, "utf8").replaceAll("url(fonts/", `url(${pathToFileURL(join(dirname(file), "fonts")).href}/`);
+// The `katex` package as the root resolves it (app/layout.tsx's
+// `katex/dist/katex.min.css`) and as rehype-katex does (the one
+// Markdown.tsx renders with): the same one once the install dedupes them.
+const katexFrom = (from) => {
+  const require_ = createRequire(join(repo, from));
+  const pkg = JSON.parse(readFileSync(require_.resolve("katex/package.json"), "utf8"));
+  return { version: pkg.version, cssFile: require_.resolve("katex/dist/katex.min.css") };
 };
+const APP_KATEX = katexFrom("package.json");
+const MARKUP_KATEX = katexFrom("node_modules/rehype-katex/package.json");
+// A KaTeX stylesheet with its fonts by path.
+const katexCss = ({ cssFile }) =>
+  readFileSync(cssFile, "utf8").replaceAll("url(fonts/", `url(${pathToFileURL(join(dirname(cssFile), "fonts")).href}/`);
 // globals.css's two KaTeX rules, as written there.
 const globals = readFileSync(join(repo, "app/globals.css"), "utf8");
 const rule = (sel) => {
@@ -192,10 +201,8 @@ const css = (katex) =>
   rule(".katex-display") +
   `:root { --font-sans: "Geist"; --chat-text: 14px; --foreground: #000; --muted: #666; }
    html { font-family: var(--font-sans); }`;
-/** The page as the app styles it today (U05z7c). */
-const APP_CSS = css(katexCss("package.json"));
 /** The markup with its own KaTeX's stylesheet: KaTeX's boxes. */
-const KATEX_CSS = css(katexCss("node_modules/rehype-katex/package.json"));
+const KATEX_CSS = css(katexCss(MARKUP_KATEX));
 
 /** px per em of the math font: `.katex`'s 1.21em of the 14px text. */
 const EM = 14 * 1.21;
@@ -266,13 +273,10 @@ const measure = (content) =>
     return { version, strut: await strut(pg), formulas: await lay(pg) };
   });
 const MEASURED = await measure(KATEX_CSS);
-const MEASURED_APP = await measure(APP_CSS);
 
 if (process.env.DISPLAY_MATH_LAYOUT_DUMP === "1") {
-  for (const [name, m] of [["katex", MEASURED], ["app", MEASURED_APP]]) {
-    console.log(name, "chromium", m.version, "strut", JSON.stringify(m.strut));
-    m.formulas.forEach((f, i) => console.log(JSON.stringify(FORMULAS[i]), JSON.stringify(f)));
-  }
+  console.log("katex", MARKUP_KATEX.version, "chromium", MEASURED.version, "strut", JSON.stringify(MEASURED.strut));
+  MEASURED.formulas.forEach((f, i) => console.log(JSON.stringify(FORMULAS[i]), JSON.stringify(f)));
 }
 
 /** `.katex`'s root strut alone: the line and its baseline, px. */
@@ -321,49 +325,6 @@ const WANT = [
   ["\\begin{pmatrix} a \\\\ b \\end{pmatrix}", 24.5625, 40.640625],
 ];
 
-/** The same as the app styles it today (U05z7c). */
-const WANT_APP = [
-  ["1+1=2", 15, 21.71875],
-  ["x=1", 15, 21.3125],
-  ["a", 15, 21.3125],
-  ["x^2", 15, 21.3125],
-  ["y_1", 15, 23.59375],
-  ["\\frac{a}{b}", 18.75, 35.671875],
-  ["\\sqrt{x}", 15, 23.53125],
-  ["\\sum_{i=1}^n i", 27.96875, 54.921875],
-  ["\\int_0^1 f(x)\\,dx", 26.484375, 47.234375],
-  ["\\left( \\frac{a}{b} \\right)", 18.75, 35.671875],
-  ["\\smash{x^2}", 15, 21.3125],
-  ["\\frac{1}{2}", 22.375, 39.296875],
-  ["(1)", 15, 24.546875],
-  ["\\mathbb{R}", 15, 21.3125],
-  ["\\mathcal{A}", 15, 20.3125],
-  ["\\mathfrak{g}", 15, 23.515625],
-  ["\\mathtt{x}", 15, 21.3125],
-  ["\\mathsf{x}", 15, 21.3125],
-  ["\\mathscr{L}", 15, 22.3125],
-  ["\\boldsymbol{x}", 15, 21.3125],
-  ["\\textit{x}", 15, 21.3125],
-  ["\\sum", 15, 29.625],
-  ["\\big( x \\big)", 15, 26.234375],
-  ["\\left( x \\right)", 15, 24.546875],
-  ["{\\Huge x}", 15, 21.3125],
-  ["{\\scriptstyle x}", 15, 21.3125],
-  ["\\coloneqq", 15, 20.3125],
-  ["\\mathop{\\Huge x}", 15, 21.3125],
-  ["\\cancel{x}", 15, 20.3125],
-  ["\\smash{\\rule{0.5em}{2em}}", 15, 20.3125],
-  ["\\smash[b]{\\rule[-2em]{0.5em}{2em}}", 15, 20.3125],
-  ["\\int_0^1 x\\,dx = \\tfrac12", 26.484375, 47.234375],
-  ["\\smash{y}", 15, 21.3125],
-  ["\\smash y", 15, 21.3125],
-  ["\\raisebox{0.5em}{$y$}", 15.75, 21.0625],
-  ["\\overbrace{x}^{a}", 26.75, 32.0625],
-  ["\\raisebox{-0.25em}{$y$}", 15, 27.828125],
-  ["\\hat{x}", 15, 20.3125],
-  ["\\begin{pmatrix} a \\\\ b \\end{pmatrix}", 24.5625, 45.953125],
-];
-
 /** `want` against `measured`: the block is the line and 3.5 px padding. */
 function check(measured, want) {
   assert.deepEqual(measured.strut, STRUT);
@@ -384,6 +345,21 @@ test("a display formula's line is at least the struts on it", (t) => {
   check(MEASURED, WANT);
 });
 
-test("the app's stylesheet lowers the line by KaTeX's depth (U05z7c)", () => {
-  check(MEASURED_APP, WANT_APP);
+// The root package.json's `katex` range: `^0.M.P`, 0.M.P up to 0.(M+1).
+const rootRange = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).dependencies.katex;
+const inRange = (version) => {
+  const range = rootRange.match(/^\^0\.(\d+)\.(\d+)$/);
+  if (!range) throw new Error(`package.json's katex is ${rootRange}: update the script`);
+  const [major, minor, patch] = version.split(".").map(Number);
+  return major === 0 && minor === Number(range[1]) && patch >= Number(range[2]);
+};
+
+test("the app's KaTeX stylesheet is the markup's own (U05z7c)", (t) => {
+  t.diagnostic(`root katex ${APP_KATEX.version} (${rootRange}), rehype-katex's ${MARKUP_KATEX.version}`);
+  // The root range takes the KaTeX rehype-katex renders with.
+  assert.ok(inRange(MARKUP_KATEX.version), `${rootRange} doesn't take rehype-katex's ${MARKUP_KATEX.version}`);
+  // And the install resolves both to it: the stylesheet app/layout.tsx
+  // imports is the one the markup above was measured under.
+  assert.equal(APP_KATEX.version, MARKUP_KATEX.version);
+  assert.equal(readFileSync(APP_KATEX.cssFile, "utf8"), readFileSync(MARKUP_KATEX.cssFile, "utf8"));
 });

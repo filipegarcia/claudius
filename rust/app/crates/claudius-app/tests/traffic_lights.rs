@@ -3,15 +3,22 @@
 //! in Minimize, Maximize and Close (`w-11 h-full` each, lucide's `Minus` /
 //! `Square` / `X` at `strokeWidth={1.5}`, `text-[var(--muted)]`, hovered
 //! `bg-[var(--panel-2)] text-[var(--foreground)]`, Close `bg-red-600
-//! text-white`); on darwin it is `pl-[78px] pr-2` and draws none. GPUI's
-//! test platform is macOS here, so the tests force the other bar with the
-//! `TitleBarStyle` global: its layout, names, Tab order, window control
-//! areas (`Window::window_control_area`, what Windows' hit test reads) and
-//! the actions a press dispatches; the macOS bar stays as it was. The
-//! pixels from gpui's headless Metal renderer (skipped without Metal).
-//! macOS (the CoreText text system).
-
-#![cfg(target_os = "macos")]
+//! text-white`); on darwin it is `pl-[78px] pr-2` and draws none. On macOS
+//! the tests force the other bar with the `TitleBarStyle` global: its
+//! layout, names, Tab order, window control areas
+//! (`Window::window_control_area`, what Windows' hit test reads) and the
+//! actions a press dispatches; the macOS bar stays as it was. The pixels
+//! from gpui's headless Metal renderer (skipped without Metal).
+//!
+//! U21c2w2c: the file runs on every platform, so CI's Linux and Windows
+//! jobs draw the bar their own platform picks
+//! (`the_unforced_bar_is_the_platform_s`) and run the rest there too (GPUI's
+//! test platform; CoreText's glyph widths on macOS, no text system
+//! elsewhere, which none of these positions depend on). On Windows the OS
+//! takes a pointer's press on a button (`OS_PRESSES_CONTROL_AREAS`), which
+//! the test platform has no hit test for: there a click dispatches nothing,
+//! and the tests that close or zoom the window with one are skipped. The
+//! pixel test is macOS only (Metal).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -28,15 +35,18 @@ use claudius_app::traffic_lights::{BUTTON_WIDTH_PX, TitleBarStyle, WindowButton,
 use claudius_chat::TranscriptSource;
 use claudius_chat::fixture::FixtureTranscripts;
 use claudius_gpui_theme::{ThemeName, icons::IconAssets};
+#[cfg(target_os = "macos")]
 use claudius_theme::{Rgba, Theme as Tokens, tailwind};
 use claudius_ui_driver::Drive as _;
 use gpui::{
-    Action, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
-    InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    MouseMoveEvent, ParentElement as _, Pixels, PlatformInput, Point, Render, Styled as _,
-    TestAppContext, VisualTestContext, Window, WindowBounds, WindowControlArea, WindowOptions, div,
+    Action, App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Pixels, Point, Render,
+    Styled as _, TestAppContext, VisualTestContext, Window, WindowControlArea, WindowOptions, div,
     point, px, size,
 };
+#[cfg(target_os = "macos")]
+use gpui::{AnyWindowHandle, HeadlessAppContext, MouseMoveEvent, PlatformInput, WindowBounds};
+#[cfg(target_os = "macos")]
 use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
 /// The window's width.
@@ -167,19 +177,33 @@ fn in_workspace_rail(cx: &mut VisualTestContext) -> bool {
     })
 }
 
+/// Whether this platform's own hit test takes a pointer's press on a
+/// window button (Windows; `OS_PRESSES_CONTROL_AREAS`).
+const OS_PRESSES: bool = cfg!(target_os = "windows");
+
+/// The bar this platform draws, and the other one.
+fn native_and_other() -> (TitleBarStyle, TitleBarStyle) {
+    if cfg!(target_os = "macos") {
+        (
+            TitleBarStyle::MacTrafficLights,
+            TitleBarStyle::WindowButtons,
+        )
+    } else {
+        (
+            TitleBarStyle::WindowButtons,
+            TitleBarStyle::MacTrafficLights,
+        )
+    }
+}
+
 #[test]
-fn the_platform_picks_the_mac_bar_here_and_a_global_overrides_it() {
-    assert_eq!(TitleBarStyle::native(), TitleBarStyle::MacTrafficLights);
+fn the_platform_picks_its_bar_and_a_global_overrides_it() {
+    let (native, other) = native_and_other();
+    assert_eq!(TitleBarStyle::native(), native);
     let app = app(None);
-    assert_eq!(
-        app.update(|cx| TitleBarStyle::of(cx)),
-        TitleBarStyle::MacTrafficLights
-    );
-    app.update(|cx| cx.set_global(TitleBarStyle::WindowButtons));
-    assert_eq!(
-        app.update(|cx| TitleBarStyle::of(cx)),
-        TitleBarStyle::WindowButtons
-    );
+    assert_eq!(app.update(|cx| TitleBarStyle::of(cx)), native);
+    app.update(|cx| cx.set_global(other));
+    assert_eq!(app.update(|cx| TitleBarStyle::of(cx)), other);
     let mac = TitleBarStyle::MacTrafficLights;
     let buttons = TitleBarStyle::WindowButtons;
     assert_eq!((mac.padding_left(), mac.padding_right()), (78., 8.));
@@ -263,7 +287,7 @@ fn the_icons_are_lucide_s_at_a_one_and_a_half_stroke() {
 /// included: GPUI on macOS reads no area).
 #[test]
 fn the_mac_bar_draws_no_buttons_and_keeps_its_paddings() {
-    let mut app = app(None);
+    let mut app = app(Some(TitleBarStyle::MacTrafficLights));
     let (_, cx) = open(&mut app);
     let bar = cx.bounds("titlebar");
     assert_eq!(
@@ -292,6 +316,36 @@ fn the_mac_bar_draws_no_buttons_and_keeps_its_paddings() {
         );
     }
     assert_eq!(area_at(cx, point(px(720.), px(BAR + 20.))), None);
+}
+
+/// U21c2w2c: with nothing forced, the bar is the platform's: on macOS the
+/// OS's lights and no buttons; on Linux and Windows (CI's jobs) the three
+/// buttons at the right edge, each its window control area, the bar
+/// `pl-3`.
+#[test]
+fn the_unforced_bar_is_the_platform_s() {
+    let mut app = app(None);
+    let (_, cx) = open(&mut app);
+    let off_mac = !cfg!(target_os = "macos");
+    assert_eq!(cx.drawn("traffic-lights"), off_mac);
+    for (i, b) in WindowButton::ALL.into_iter().enumerate() {
+        assert_eq!(cx.drawn(b.selector()), off_mac, "{}", b.label());
+        if off_mac {
+            let r = cx.bounds(b.selector());
+            assert_eq!(
+                r,
+                Bounds::new(
+                    point(px(W - (3 - i) as f32 * BUTTON_WIDTH_PX), px(0.)),
+                    size(px(BUTTON_WIDTH_PX), px(BUTTON_H))
+                ),
+                "{}",
+                b.label()
+            );
+            assert_eq!(area_at(cx, r.center()), Some(b.control_area()));
+        }
+    }
+    let left = if off_mac { 12. } else { 78. };
+    assert_eq!(cx.bounds("history-back").left(), px(left));
 }
 
 /// Off macOS: `pl-3 pr-0`, the three buttons at the right edge in
@@ -387,7 +441,9 @@ fn off_macos_each_button_is_its_window_control_area() {
 }
 
 /// A click on each button dispatches the window menu's action:
-/// `Minimize`, `ZoomWindow` (maximize or restore), `CloseWindow`.
+/// `Minimize`, `ZoomWindow` (maximize or restore), `CloseWindow`. On
+/// Windows the OS takes the press (its hit test answers the button's area),
+/// so the click dispatches nothing.
 #[test]
 fn off_macos_a_click_dispatches_the_window_s_action() {
     let mut app = app(Some(TitleBarStyle::WindowButtons));
@@ -395,15 +451,24 @@ fn off_macos_a_click_dispatches_the_window_s_action() {
     for b in WindowButton::ALL {
         cx.click(b.selector());
     }
-    assert_eq!(*seen.borrow(), ["minimize", "zoom", "close"]);
+    let want: &[&str] = if OS_PRESSES {
+        &[]
+    } else {
+        &["minimize", "zoom", "close"]
+    };
+    assert_eq!(*seen.borrow(), want);
     // The bar's own controls keep their clicks.
     cx.click("appearance");
-    assert_eq!(seen.borrow().len(), 3);
+    assert_eq!(seen.borrow().len(), want.len());
 }
 
 /// U21c2w2a: both presses must reach the window so it can restore on
 /// the second one, as Electron does in its maximize handler.
 #[test]
+#[cfg_attr(
+    target_os = "windows",
+    ignore = "the OS takes a pointer's press on a window button"
+)]
 fn pressing_maximize_twice_dispatches_two_zoom_actions() {
     let mut app = app(Some(TitleBarStyle::WindowButtons));
     let (seen, mut cx) = open_spied(&mut app);
@@ -414,6 +479,10 @@ fn pressing_maximize_twice_dispatches_two_zoom_actions() {
 
 /// The real `CloseWindow` handler: Close closes the window.
 #[test]
+#[cfg_attr(
+    target_os = "windows",
+    ignore = "the OS takes a pointer's press on a window button"
+)]
 fn off_macos_close_closes_the_window() {
     let mut app = app(Some(TitleBarStyle::WindowButtons));
     let (_, cx) = open(&mut app);
@@ -502,6 +571,10 @@ fn off_macos_the_chat_window_s_bar_has_the_buttons() {
         area_at(&mut cx, point(px(300.), px(BAR / 2.))),
         Some(WindowControlArea::Drag)
     );
+    if OS_PRESSES {
+        // The OS would close it (the test platform has no hit test).
+        return;
+    }
     click_closing(&mut cx, WindowButton::Close.selector());
     main_cx.settle();
     assert!(
@@ -513,6 +586,7 @@ fn off_macos_the_chat_window_s_bar_has_the_buttons() {
 
 // ---- the pixels, from the headless Metal renderer --------------------------
 
+#[cfg(target_os = "macos")]
 fn metal() -> bool {
     match MetalHeadlessRenderer::new() {
         Ok(_) => true,
@@ -523,22 +597,26 @@ fn metal() -> bool {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn rgb(c: Rgba) -> [u8; 3] {
     let u = |v: f32| (v * 255.).round() as u8;
     [u(c.r), u(c.g), u(c.b)]
 }
 
 /// How far apart two colours are: the largest channel gap.
+#[cfg(target_os = "macos")]
 fn off(a: [u8; 3], b: [u8; 3]) -> u8 {
     a.iter().zip(b).map(|(x, y)| x.abs_diff(y)).max().unwrap()
 }
 
 /// The fixture shell, dark, `W` x 900, the bar off macOS, drawn by Metal.
+#[cfg(target_os = "macos")]
 struct Stage {
     cx: HeadlessAppContext,
     handle: AnyWindowHandle,
 }
 
+#[cfg(target_os = "macos")]
 impl Stage {
     fn new() -> Stage {
         let mut cx = HeadlessAppContext::with_platform(
@@ -633,6 +711,7 @@ impl Stage {
 /// `bg-[var(--panel-2)]`; hovered, Minimize's glyph turns
 /// `text-[var(--foreground)]` on the same `bg-[var(--panel-2)]`, Close's
 /// box `bg-red-600` and its glyph `text-white`.
+#[cfg(target_os = "macos")]
 #[test]
 fn the_buttons_hover_as_the_ts_s() {
     if !metal() {

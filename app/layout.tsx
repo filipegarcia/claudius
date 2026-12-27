@@ -67,6 +67,14 @@ const themeBootstrap = `(() => {
       document.documentElement.style.setProperty('--chat-text', clamp(f, 13, 48) + 'px');
     }
   } catch (_) {}
+  // Toggle Sidebar (⌘B): a hidden left nav rail stays out of the first
+  // paint (globals.css reads the attribute); SideNav leaves it out once
+  // hydrated. Key and attribute: lib/client/useSidebarHidden.ts.
+  try {
+    if (localStorage.getItem('claudius.sidebar.hidden') === '1') {
+      document.documentElement.setAttribute('data-sidebar-hidden', '1');
+    }
+  } catch (_) {}
   // Electron detection — used by globals.css to add a 32px top padding to
   // the body so the workspace rail and chat shell never sit under the
   // OS-drawn traffic lights / our custom title bar. UA-sniffing the

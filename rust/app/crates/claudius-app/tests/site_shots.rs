@@ -839,17 +839,13 @@ fn no_chat_shot_shows_a_scrollbar() {
         });
         assert!(shown.is_empty(), "{name}: a scrollbar shows: {shown:?}");
     }
-    for name in [
-        "todos",
-        "ask-user-question",
-        "workflow",
-        "customize-drawer-closed",
-    ] {
-        assert!(
-            overflowing.contains(&name),
-            "{name}: the transcript doesn't overflow ({overflowing:?})"
-        );
-    }
+    // customize-drawer-closed's fits since its status line and session
+    // header are out (T07b3e), as React's overlay did.
+    assert_eq!(
+        overflowing,
+        ["todos", "ask-user-question", "workflow"],
+        "the transcripts that overflow"
+    );
 }
 
 /// Every scene drawn headless at the spec's viewport, as the example draws
@@ -1048,7 +1044,77 @@ fn every_scene_draws_its_page() {
                     Some((Some(active.to_owned()), todos, "0s".into())),
                     "{name}"
                 );
+                // T07b2a2: the spec's fresh HOME has no notifications, so
+                // no unread count on the rail's Notifications row or on a
+                // workspace tile; the session card names the model the
+                // session reports, as the status line does (not an em
+                // dash).
+                assert!(
+                    cx.debug_bounds("notifications-drawer-trigger").is_some(),
+                    "{name}: no Notifications row"
+                );
+                assert!(
+                    cx.debug_bounds("notifications-drawer-badge").is_none(),
+                    "{name}: an unread count on the Notifications row"
+                );
+                let tiles: Vec<String> = cx.read(|cx| {
+                    shell
+                        .read(cx)
+                        .state()
+                        .workspaces()
+                        .iter()
+                        .map(|w| w.id.clone())
+                        .collect()
+                });
+                assert!(tiles.len() > 1, "{name}: {tiles:?}");
+                for ws in tiles {
+                    let sel: &'static str =
+                        Box::leak(format!("workspace-notification-badge-{ws}").into_boxed_str());
+                    assert!(
+                        cx.debug_bounds(sel).is_none(),
+                        "{name}: an unread badge on {ws}'s tile"
+                    );
+                }
+                let model = cx.read(|cx| {
+                    let rail = shell.read(cx).rail_view()?;
+                    Some(rail.read(cx).model()?.card.model.clone())
+                });
+                assert_eq!(model.as_deref(), Some("Opus 4.5"), "{name}: the card");
             }
+            // T07b2e1: the chat's clock (its stamps' "today", its timers,
+            // the splash's greeting) is pinned, not the wall clock's.
+            let clock = cx.read(|cx| {
+                let shell = shell.read(cx);
+                shell.chat_view(active).map(|v| v.read(cx).clock_ms())
+            });
+            let want = if name == "customize-drawer-closed" {
+                site_scenes::pipeline_write_at() + site_scenes::PIPELINE_WRITE_MS
+            } else {
+                site_scenes::STATUS_NOW
+            };
+            assert_eq!(clock, Some(want), "{name}: the chat's clock");
+        }
+        // T07b2e1: the pages' clocks are the demo's, whatever day it is:
+        // the Cost chart ends on its day, the Community times count back
+        // from it.
+        let demo = claudius_notifications::fixture::DEMO_NOW;
+        match name {
+            "cost" => {
+                let today = cx.read(|cx| {
+                    let screen = shell.read(cx).cost_screen()?;
+                    let page = screen.read(cx).page()?;
+                    page.spend.as_ref()?.chart_today
+                });
+                assert_eq!(today, Some(demo), "cost: the chart's today");
+            }
+            "community" => {
+                let now = cx.read(|cx| {
+                    let screen = shell.read(cx).community_screen()?;
+                    Some(screen.read(cx).page()?.now())
+                });
+                assert_eq!(now, Some(demo), "community: the page's clock");
+            }
+            _ => {}
         }
         let drawn = |cx: &mut VisualTestContext, sel: &'static str| cx.debug_bounds(sel).is_some();
         let probed = |cx: &mut VisualTestContext, id: &'static str| {
@@ -1116,6 +1182,11 @@ fn every_scene_draws_its_page() {
             // The ask is the transcript's last item, under the model's line
             // (MessageList's last row), not a card docked under a scroller
             // it squeezes (T07b2b); the waiting turn shows no working row.
+            // The transcript sits at the bottom, as the live app's, under
+            // the status line and no session header, as React's shot
+            // (T07b2b1): the whole card, its tool strip included, is inside
+            // it, and it follows its tail, so no jump pill ("Answer
+            // question") and no sticky prompt shows.
             "ask-user-question" => {
                 let transcript = cx.debug_bounds("transcript").expect("the transcript");
                 let ask = cx
@@ -1129,9 +1200,28 @@ fn every_scene_draws_its_page() {
                     ask.top() < transcript.bottom() && ask.bottom() <= transcript.bottom(),
                     "ask-user-question: the ask {ask:?} isn't in the transcript {transcript:?}"
                 );
+                // The card's first row is its tool strip
+                // ("AskUserQuestion · Waiting for your answer").
+                let card = cx.debug_bounds("ask-user-question").expect("the card");
+                assert!(
+                    card.top() >= transcript.top() && card.bottom() <= transcript.bottom(),
+                    "ask-user-question: the card {card:?} isn't all inside {transcript:?}"
+                );
+                for sel in ["jump-to-latest", "sticky-prompt", "session-header"] {
+                    assert!(!drawn(&mut cx, sel), "ask-user-question: `{sel}` is drawn");
+                }
+                assert!(
+                    drawn(&mut cx, "status-line"),
+                    "ask-user-question: no status line"
+                );
                 let view = cx
                     .read(|cx| shell.read(cx).chat_view(site_scenes::SESSION_98))
                     .expect("the transcript view");
+                let list = view.read_with(&cx, |v, _| v.list_state().clone());
+                assert!(
+                    list.is_following_tail() && list.is_scrolled_to_end() == Some(true),
+                    "ask-user-question: not at the bottom"
+                );
                 let (rows, items) = view.read_with(&cx, |v, _| {
                     (v.transcript().rows.clone(), v.list_state().item_count())
                 });
@@ -1190,6 +1280,37 @@ fn every_scene_draws_its_page() {
                 let at = site_scenes::pipeline_write_at();
                 let label = view.read_with(&cx, |v, _| v.elapsed_label(Some(at)));
                 assert_eq!(label.as_deref(), Some("3s"));
+                // T07b3e: no status line or session header (the spec's
+                // overlay covered them), so the plan's row (its header and
+                // first line) is inside the transcript, under no sticky
+                // copy of the request.
+                for sel in ["status-line", "session-header"] {
+                    assert!(!drawn(&mut cx, sel), "{name}: `{sel}` is drawn");
+                }
+                let transcript = bounds(&mut cx, "transcript");
+                let (plan_ix, list) = view.read_with(&cx, |v, _| {
+                    let ix = v
+                        .transcript()
+                        .rows
+                        .iter()
+                        .position(|r| matches!(r, Row::Assistant(_)))
+                        .expect("the plan's row");
+                    (ix, v.list_state().clone())
+                });
+                let plan = list
+                    .bounds_for_item(plan_ix)
+                    .unwrap_or_else(|| panic!("{name}: the plan's row is scrolled off"));
+                let first_line = plan.top() + px(60.);
+                assert!(
+                    plan.top() >= transcript.top() && first_line <= transcript.bottom(),
+                    "{name}: the plan {plan:?} isn't inside {transcript:?}"
+                );
+                if let Some(sticky) = cx.debug_bounds("sticky-prompt") {
+                    assert!(
+                        plan.top() >= sticky.bottom(),
+                        "{name}: the request {sticky:?} covers the plan {plan:?}"
+                    );
+                }
             }
             // Zen: only the tabs, the toggle (relabelled) and the chat.
             "focus-mode" => {

@@ -2432,6 +2432,18 @@ export default function ChatSurface({
   // session is waiting on: when you switch (back) to it, when you come back
   // to the browser tab or window, and when one arrives. Each prompt is read
   // once per visit.
+  // U22l3 — a gating prompt card is pending in front of the composer: the
+  // blocking permission modal or the docked non-blocking one, the live ask
+  // (inline) or the resurrected one, the plan, an elicitation. When the last
+  // one closes with the focus left on `body`, PromptInput takes it back.
+  const promptCardOpen = Boolean(
+    session.pendingBlockingPermission ||
+      session.pendingNonBlockingPermission ||
+      session.pendingAsk ||
+      resurrectedAsk ||
+      session.pendingPlan ||
+      session.pendingElicitation,
+  );
   const waiting = waitingPromptAnnouncement({
     // CC 2.1.347 — the modal's ask (the one stalling the turn) first; a
     // docked non-blocking ask is announced as such, after the others.
@@ -3815,6 +3827,7 @@ export default function ChatSurface({
               currentEffort={session.effort}
               currentAdvisor={session.advisorModel}
               currentColor={activePromptColor}
+              promptCardOpen={promptCardOpen}
               // Capture file drops across the whole chat-area pane (message
               // list, banners, tabs, gutters) — not just the composer row.
               // GoalBanner's PromptInput intentionally leaves this off so the

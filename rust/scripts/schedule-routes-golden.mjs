@@ -321,10 +321,16 @@ const esc = (hex) => `${BS}u${hex}`;
 const norm = (s) => s.split(FAKE).join("$FAKE").split(ROOT).join("$ROOT");
 const denorm = (s) => s.split("$ROOT").join(ROOT);
 
+// U14c1: the scheduler's owner lock (`scheduler.lock`, which names this
+// process, and its takeover directory) is left out; the directory it sits
+// in stays. The replay leaves it out too.
+const isLock = (name) => name.startsWith("scheduler.lock");
+
 function walk(dir, rel = "") {
   if (!existsSync(dir)) return [];
   const list = [];
   for (const name of readdirSync(dir).sort(cmp)) {
+    if (isLock(name)) continue;
     const p = join(dir, name);
     const r = rel ? `${rel}/${name}` : name;
     if (statSync(p).isDirectory()) {
@@ -1073,6 +1079,9 @@ function resetScheduler() {
   G.seq = 0;
   G.n = 0;
   scheduler.bootPromise = null;
+  // U14c1: each group's boot takes the owner lock afresh, as each group's
+  // Rust server (a new process) does.
+  globalThis.__claudiusSchedulerLocks?.clear();
   __resetTrustedCwdCache();
 }
 

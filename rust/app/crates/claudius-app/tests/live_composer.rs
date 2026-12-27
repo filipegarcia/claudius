@@ -214,16 +214,12 @@ fn the_composer_drives_the_live_chat() {
     assert!(cx.debug_bounds("permission-modal").is_none());
     // The press on Allow took the focus (Chromium focuses a clicked
     // `<button>`, PermissionPrompt.tsx:312-313; natively since U22l), and
-    // the card unmounted with it. Nothing gives the box the focus back
-    // (PromptInput.tsx:484-511 refocuses it when the session changes or
-    // becomes ready), so the next prompt starts with a click in the box, as
-    // in the React UI (I40).
-    assert!(
-        !box_focused(&shell, cx),
-        "the press on Allow took the focus"
-    );
-    click(cx, "composer-input");
-    assert!(box_focused(&shell, cx), "a click in the box focuses it");
+    // the card unmounted with it: the focus was left nowhere, so the box
+    // takes it back and the next prompt needs no click first, in both
+    // stacks (U22l3; I40 found it nowhere).
+    wait(cx, "the box focused after Allow", |cx| {
+        box_focused(&shell, cx).then_some(())
+    });
 
     // ── Stop interrupts a running turn: the CLI gets the `interrupt`
     // control request (the fake CLI answers it and lets its scripted turn

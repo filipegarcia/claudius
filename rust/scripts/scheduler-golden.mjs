@@ -319,10 +319,16 @@ const errRec = (e) => ({
   ...(e?.code ? { code: e.code } : {}),
 });
 
+// U14c1: the scheduler's owner lock (`scheduler.lock`, which names this
+// process, and its takeover directory) is left out; the directory it sits
+// in stays. The replay leaves it out too.
+const isLock = (name) => name.startsWith("scheduler.lock");
+
 function walk(dir, rel = "") {
   if (!existsSync(dir)) return [];
   const list = [];
   for (const name of readdirSync(dir).sort(cmp)) {
+    if (isLock(name)) continue;
     const p = join(dir, name);
     const r = rel ? `${rel}/${name}` : name;
     if (statSync(p).isDirectory()) {
@@ -1283,6 +1289,9 @@ async function doStep(step) {
     case "isRunAttached":
       return { ok: sched.isRunAttached(step.run) };
     case "newScheduler":
+      // U14c1: a fresh scheduler asks for the owner lock again, as each
+      // Rust `Scheduler` (its own `SchedulerLock`) does.
+      globalThis.__claudiusSchedulerLocks?.clear();
       sched = instrument(new Scheduler());
       return NONE;
     default:
@@ -1332,6 +1341,7 @@ for (const sc of SCENARIOS) {
   S.timers.clear();
   S.bus = [];
   S.ids = new Map();
+  globalThis.__claudiusSchedulerLocks?.clear();
   sched = instrument(new Scheduler());
   parked = new Map();
   gates = new Map();

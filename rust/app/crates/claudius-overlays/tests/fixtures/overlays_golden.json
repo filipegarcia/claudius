@@ -1392,7 +1392,11 @@
    "category": "window",
    "default": {
     "mod": true,
+    "ctrl": true,
     "code": "KeyF"
+   },
+   "defaultOther": {
+    "code": "F11"
    },
    "electronMenuOwned": true
   },
@@ -1403,6 +1407,11 @@
    "default": {
     "mod": true,
     "alt": true,
+    "code": "KeyI"
+   },
+   "defaultOther": {
+    "mod": true,
+    "shift": true,
     "code": "KeyI"
    },
    "electronMenuOwned": true
@@ -1869,17 +1878,17 @@
   },
   {
    "id": "window.toggleFullscreen",
-   "mac": "\u2318F",
-   "other": "Ctrl+F",
-   "detailMac": "\u2318F",
-   "detailOther": "Ctrl+F"
+   "mac": "\u2303\u2318F",
+   "other": "F11",
+   "detailMac": "\u2303\u2318F",
+   "detailOther": "F11"
   },
   {
    "id": "view.toggleDevTools",
    "mac": "\u2318\u2325I",
-   "other": "Ctrl+Alt+I",
+   "other": "Ctrl+Shift+I",
    "detailMac": "\u2318\u2325I",
-   "detailOther": "Ctrl+Alt+I"
+   "detailOther": "Ctrl+Shift+I"
   },
   {
    "id": "view.reload",
@@ -2539,6 +2548,45 @@
    "out": {
     "mac": "\u2014",
     "other": "\u2014"
+   }
+  },
+  {
+   "args": [
+    {
+     "mod": true,
+     "ctrl": true,
+     "code": "KeyF"
+    }
+   ],
+   "out": {
+    "mac": "\u2303\u2318F",
+    "other": "Ctrl+F"
+   }
+  },
+  {
+   "args": [
+    {
+     "ctrl": true,
+     "code": "KeyF"
+    }
+   ],
+   "out": {
+    "mac": "\u2303F",
+    "other": "Ctrl+F"
+   }
+  },
+  {
+   "args": [
+    {
+     "ctrl": true,
+     "alt": true,
+     "shift": true,
+     "code": "F11"
+    }
+   ],
+   "out": {
+    "mac": "\u2303\u2325\u21e7F11",
+    "other": "Ctrl+Alt+Shift+F11"
    }
   },
   {
@@ -3827,7 +3875,7 @@
      "id": "shortcut:window.toggleFullscreen",
      "kind": "shortcut",
      "label": "Toggle fullscreen",
-     "detail": "\u2318F"
+     "detail": "\u2303\u2318F"
     },
     {
      "id": "shortcut:view.toggleDevTools",
@@ -4885,13 +4933,13 @@
      "id": "shortcut:window.toggleFullscreen",
      "kind": "shortcut",
      "label": "Toggle fullscreen",
-     "detail": "Ctrl+F"
+     "detail": "F11"
     },
     {
      "id": "shortcut:view.toggleDevTools",
      "kind": "shortcut",
      "label": "Toggle developer tools",
-     "detail": "Ctrl+Alt+I"
+     "detail": "Ctrl+Shift+I"
     },
     {
      "id": "shortcut:view.reload",
@@ -5943,7 +5991,7 @@
      "id": "shortcut:window.toggleFullscreen",
      "kind": "shortcut",
      "label": "Toggle fullscreen",
-     "detail": "\u2318F"
+     "detail": "\u2303\u2318F"
     },
     {
      "id": "shortcut:view.toggleDevTools",
@@ -7001,13 +7049,13 @@
      "id": "shortcut:window.toggleFullscreen",
      "kind": "shortcut",
      "label": "Toggle fullscreen",
-     "detail": "Ctrl+F"
+     "detail": "F11"
     },
     {
      "id": "shortcut:view.toggleDevTools",
      "kind": "shortcut",
      "label": "Toggle developer tools",
-     "detail": "Ctrl+Alt+I"
+     "detail": "Ctrl+Shift+I"
     },
     {
      "id": "shortcut:view.reload",
@@ -7261,7 +7309,6 @@
     "shortcut:app.preferences",
     "shortcut:nav.toggleSidebar",
     "nav:wks_3f2a9c81d0e4/workspace",
-    "shortcut:window.toggleFullscreen",
     "shortcut:view.splitChat",
     "shortcut:workspace.go1",
     "shortcut:workspace.go2",
@@ -7272,6 +7319,7 @@
     "shortcut:workspace.go7",
     "shortcut:workspace.go8",
     "shortcut:workspace.go9",
+    "shortcut:window.toggleFullscreen",
     "slash:plugin",
     "nav:/release-notes",
     "slash:logout",
@@ -7416,7 +7464,6 @@
     "shortcut:session.focusTitle",
     "nav:wks_3f2a9c81d0e4/workspace",
     "shortcut:view.focusMode",
-    "shortcut:window.toggleFullscreen",
     "shortcut:view.splitChat",
     "shortcut:workspace.go1",
     "shortcut:workspace.go2",
@@ -7428,6 +7475,7 @@
     "shortcut:workspace.go8",
     "shortcut:workspace.go9",
     "shortcut:tab.reopen",
+    "shortcut:window.toggleFullscreen",
     "shortcut:workspace.prev",
     "slash:tui",
     "nav:/release-notes",
@@ -7951,7 +7999,6 @@
     "shortcut:session.focusTitle",
     "shortcut:view.focusMode",
     "shortcut:nav.permissions",
-    "shortcut:window.toggleFullscreen",
     "shortcut:view.splitChat",
     "shortcut:workspace.go1",
     "shortcut:workspace.go2",
@@ -7963,6 +8010,7 @@
     "shortcut:workspace.go8",
     "shortcut:workspace.go9",
     "shortcut:tab.reopen",
+    "shortcut:window.toggleFullscreen",
     "shortcut:workspace.prev",
     "shortcut:nav.commandPalette",
     "shortcut:tab.selectByNumber",
@@ -8141,7 +8189,6 @@
     "shortcut:app.openWorkspace",
     "shortcut:session.focusTitle",
     "nav:wks_3f2a9c81d0e4/workspace",
-    "shortcut:window.toggleFullscreen",
     "shortcut:workspace.go1",
     "shortcut:workspace.go2",
     "shortcut:workspace.go3",
@@ -8152,6 +8199,7 @@
     "shortcut:workspace.go8",
     "shortcut:workspace.go9",
     "shortcut:tab.reopen",
+    "shortcut:window.toggleFullscreen",
     "shortcut:workspace.prev",
     "slash:tui",
     "nav:/release-notes",
@@ -8308,7 +8356,6 @@
     "nav:wks_3f2a9c81d0e4/workspace",
     "shortcut:view.focusMode",
     "shortcut:nav.permissions",
-    "shortcut:window.toggleFullscreen",
     "shortcut:view.splitChat",
     "shortcut:workspace.go1",
     "shortcut:workspace.go2",
@@ -8319,7 +8366,8 @@
     "shortcut:workspace.go7",
     "shortcut:workspace.go8",
     "shortcut:workspace.go9",
-    "shortcut:tab.reopen"
+    "shortcut:tab.reopen",
+    "shortcut:window.toggleFullscreen"
    ]
   },
   {
@@ -8710,7 +8758,6 @@
     "shortcut:nav.database",
     "shortcut:nav.schedule",
     "shortcut:nav.sessions",
-    "shortcut:window.toggleFullscreen",
     "shortcut:view.splitChat",
     "shortcut:nav.notebooks",
     "shortcut:session.focusTitle",
@@ -8730,8 +8777,9 @@
     "shortcut:tab.reopen",
     "shortcut:workspace.prev",
     "shortcut:nav.cheatsheet",
-    "shortcut:view.toggleDevTools",
-    "shortcut:nav.workspace"
+    "shortcut:nav.workspace",
+    "shortcut:tab.selectByNumber",
+    "shortcut:view.toggleDevTools"
    ]
   },
   {
@@ -8770,7 +8818,6 @@
     "shortcut:workspace.go7",
     "shortcut:workspace.go8",
     "shortcut:workspace.go9",
-    "shortcut:view.toggleDevTools",
     "shortcut:nav.workspace"
    ]
   },

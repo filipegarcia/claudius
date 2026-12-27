@@ -174,7 +174,8 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
             d.when(focus.shows_workspace_rail() && !narrow, |d| {
                 d.child(workspace_rail(this, &c, false, cx).pane("workspace-switcher"))
             })
-            .when(focus.shows_nav_rail(), |d| {
+            // Toggle Sidebar (⌘B) hides it on every page (U18a2).
+            .when(focus.shows_nav_rail() && !this.sidebar_hidden(), |d| {
                 d.child(nav_rail(this, &c, narrow, cx).pane("left-nav"))
             })
         })

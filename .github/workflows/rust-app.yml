@@ -2,9 +2,20 @@
 #
 # rust/app is its own cargo workspace (GPUI + gpui-component, see
 # rust/docs/adr-ui-toolkit.md), so rust.yml's root `--workspace` gate never
-# builds gpui; this job builds the root crates the app depends on by path.
-# macOS only: gpui renders with Metal, and the theme tests run a headless
-# gpui app (`TestAppContext`). It triggers on:
+# builds gpui; these jobs build the root crates the app depends on by path.
+# The gate is the macOS job: gpui renders with Metal there, and the theme
+# tests run a headless gpui app (`TestAppContext`) with CoreText's glyphs.
+# The Linux and Windows jobs (U21c2w2c) compile and test the same workspace
+# on GPUI's other platforms (most view tests are macOS-only and build to
+# nothing there), run the title bar their platform draws
+# (claudius-app's tests/traffic_lights.rs, with tests/smoke.rs), and on
+# Linux start the app under Xvfb (`claudius-app --smoke`: exit 0 once its
+# first frame is drawn). They are `continue-on-error` until they have been
+# green once; then drop that line to make them required. Their steps after
+# the first run even when an earlier one failed (`!cancelled()`), so one run
+# shows every failure.
+#
+# It triggers on:
 #   - rust/app/**                    the workspace itself (and its Cargo.lock)
 #   - rust/crates/**                 the root crates the app builds by path:
 #                                    claudius-theme (the design tokens
@@ -24,8 +35,16 @@
 #                                    versions the lockfile pins
 #   - tests/e2e/**,                  native_ui_status.rs (U21c) checks one row per
 #     rust/parity/native-ui-status.md  Playwright spec in the status doc
+#   - rust/scripts/clean-env.sh      the Linux and Windows jobs run cargo and
+#                                    the app through it
 #
-# No system packages are needed; the macOS runner image has the Metal SDK.
+# System packages: none on macOS (the runner image has the Metal SDK) or
+# Windows (the Windows SDK). On Linux, what the crates link: libxcb (x11rb's
+# XCB connection; libx11-xcb-dev), libxkbcommon and libxkbcommon-x11
+# (xkbcommon's `x11` feature), fontconfig and freetype (font-kit); Wayland
+# and EGL load with dlopen, but libwayland-dev keeps the Wayland headers and
+# pkg-config files Zed's own list has. To run: the Vulkan loader and Mesa's
+# lavapipe (software Vulkan, for wgpu) and Xvfb.
 name: rust-app
 
 on:
@@ -44,6 +63,7 @@ on:
       - ".github/workflows/rust-app.yml"
       - "tests/e2e/**"
       - "rust/parity/native-ui-status.md"
+      - "rust/scripts/clean-env.sh"
   pull_request:
     paths:
       - "rust/app/**"
@@ -56,6 +76,7 @@ on:
       - ".github/workflows/rust-app.yml"
       - "tests/e2e/**"
       - "rust/parity/native-ui-status.md"
+      - "rust/scripts/clean-env.sh"
 
 # Cancel stale runs when a new commit lands on the same ref.
 concurrency:
@@ -92,3 +113,76 @@ jobs:
         # --no-fail-fast: report every failing test binary in one run, not
         # just the first.
         run: cargo test --workspace --no-fail-fast
+
+  # U21c2w2c: GPUI's X11 / Wayland platform. Not required until green once.
+  rust-app-linux:
+    name: rust-app (ubuntu-latest)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: rust/app
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v5
+      - name: system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-xcb-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev \
+            libvulkan1 mesa-vulkan-drivers xvfb
+      - uses: dtolnay/rust-toolchain@stable
+      # Its own cache: rust-cache keys on the job and the runner's OS too.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/app -> target
+      - name: check
+        run: ../scripts/clean-env.sh cargo check --workspace --all-targets
+      - name: title bar (non-mac) and the smoke watch
+        if: ${{ !cancelled() }}
+        run: ../scripts/clean-env.sh cargo test -p claudius-app --test traffic_lights --test smoke
+      - name: smoke (Xvfb)
+        if: ${{ !cancelled() }}
+        # The fixture's window under a virtual X server: exit 0 once its
+        # first frame is drawn, 1 if none within 60 s or the window doesn't
+        # open; `timeout` turns a hang into 124.
+        run: |
+          ../scripts/clean-env.sh cargo build -p claudius-app --bin claudius-app
+          set +e
+          timeout 180 xvfb-run -a -s "-screen 0 1920x1080x24" \
+            ../scripts/clean-env.sh target/debug/claudius-app --smoke 60
+          code=$?
+          echo "claudius-app --smoke exited $code"
+          test "$code" -eq 0
+      - name: test
+        if: ${{ !cancelled() }}
+        run: ../scripts/clean-env.sh cargo test --workspace --no-fail-fast
+
+  # U21c2w2c: GPUI's Windows platform (DirectX). Not required until green
+  # once. The smoke run is Linux's only (U21c2w2c's decision).
+  rust-app-windows:
+    name: rust-app (windows-latest)
+    runs-on: windows-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: rust/app
+        # Git Bash, for clean-env.sh.
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/app -> target
+      - name: check
+        run: ../scripts/clean-env.sh cargo check --workspace --all-targets
+      - name: title bar (non-mac) and the smoke watch
+        if: ${{ !cancelled() }}
+        run: ../scripts/clean-env.sh cargo test -p claudius-app --test traffic_lights --test smoke
+      - name: test
+        if: ${{ !cancelled() }}
+        run: ../scripts/clean-env.sh cargo test --workspace --no-fail-fast

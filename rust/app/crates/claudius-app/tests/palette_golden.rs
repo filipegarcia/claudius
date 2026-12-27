@@ -27,11 +27,12 @@ fn opt_str(v: &Value) -> Option<&str> {
     v.as_str()
 }
 
-/// A TS `KeyBinding` (`{ mod, alt, shift, code }`).
+/// A TS `ShortcutBinding` (`{ mod, ctrl, alt, shift, code }`).
 fn binding(v: &Value) -> Binding {
     let flag = |k: &str| v[k].as_bool().unwrap_or(false);
     Binding {
         cmd: flag("mod"),
+        ctrl: flag("ctrl"),
         alt: flag("alt"),
         shift: flag("shift"),
         code: v["code"]
@@ -52,6 +53,9 @@ fn the_registry_is_shortcut_actions() {
         assert_eq!(a.category.id(), t["category"], "{}", a.id);
         let default = (!t["default"].is_null()).then(|| binding(&t["default"]));
         assert_eq!(a.default, default, "{}", a.id);
+        // `defaultOther`: the default off macOS, where the action has one.
+        let other = (!t["defaultOther"].is_null()).then(|| binding(&t["defaultOther"]));
+        assert_eq!(a.default_other, other, "{}", a.id);
         assert_eq!(a.modifier_only, t["modifierOnly"] == true, "{}", a.id);
         assert_eq!(a.menu_owned, t["electronMenuOwned"] == true, "{}", a.id);
     }
@@ -63,6 +67,14 @@ fn format_binding_is_the_ts_on_each_default() {
     let rows = palette_rows(true, &Overrides::default());
     for ((a, t), row) in REGISTRY.iter().zip(cases(&f, "formatBinding")).zip(&rows) {
         assert_eq!(a.id, t["id"]);
+        // Each platform's own default (`defaultBinding`).
+        if let (Some(mac), Some(other)) = (a.default_for(true), a.default_for(false)) {
+            assert_eq!(format_binding(mac, true), t["mac"], "{}", a.id);
+            assert_eq!(format_binding(other, false), t["other"], "{}", a.id);
+            assert_eq!(format_binding(mac, true), t["detailMac"], "{}", a.id);
+            assert_eq!(format_binding(other, false), t["detailOther"], "{}", a.id);
+            continue;
+        }
         let Some(b) = a.default else {
             // No default: the cheatsheet's "—", the palette's "no default".
             assert_eq!(claudius_overlays::help::chord_text(row), t["mac"]);

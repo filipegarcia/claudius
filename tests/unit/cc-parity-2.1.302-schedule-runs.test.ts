@@ -51,6 +51,12 @@ vi.mock("@/lib/server/scheduler-store", () => ({
     return next;
   }),
 }));
+// U14c1: these schedulers own their (mocked) store; the owner lock stays
+// out of the real ~/.claude.
+vi.mock("@/lib/server/scheduler-lock", () => ({
+  LOCK_RETRY_MS: 30_000,
+  schedulerLock: () => ({ state: "held", acquire: () => "held", release: () => {} }),
+}));
 
 function job(over: Partial<Job> = {}): Job {
   return {

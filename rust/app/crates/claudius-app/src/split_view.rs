@@ -792,6 +792,7 @@ impl Shell {
             v.set_split_ask(true);
         });
         prompts.set_chat_size(chat_size, cx);
+        crate::composer_host::watch_cards(&prompts, tab.clone(), cx);
         self.split.prompts.push((tab, prompts));
         if self.split.prompts.len() > KEPT_SPLIT_VIEWS {
             self.split.prompts.remove(0);

@@ -1408,6 +1408,86 @@ fn escape_and_the_dimmed_layer_close_the_dialog_without_cancelling() {
     assert!(data.cancelled().is_empty());
 }
 
+/// U22j1a: closing the dialog gives the focus back to the control that
+/// opened it, the standard dialog pattern: "Choose file\u{2026}", which the
+/// press focused (U22j2) and which kept its place while the import ran
+/// (disabled, T07b2d6). Its Close, Escape, the dimmed layer and "Cancel
+/// import" alike, and the control works from there: Space presses it.
+#[test]
+fn closing_the_dialog_gives_the_focus_back_to_its_opener() {
+    let dir = tempfile::tempdir().unwrap();
+    let bundle = dir.path().join("claudius-backup.json");
+    std::fs::write(&bundle, "{\"version\":1}").unwrap();
+    for close in ["close", "escape", "layer", "cancel"] {
+        let mut app = app();
+        let data = Arc::new(
+            FixtureSettingsData::new(HashMap::from([(Scope::User, user_file())]))
+                .with_import(vec![paused_missing_root()]),
+        );
+        let mut ui = open(&mut app, data.clone());
+        ui.query("backup");
+        ui.click("backup-import-pick");
+        let pick = ui.focused().expect("the press focused Choose file\u{2026}");
+        let picked = bundle.clone();
+        ui.cx
+            .simulate_path_prompt_response(move |_| Some(vec![picked]));
+        ui.settle();
+        assert!(
+            ui.importing() && ui.in_dialog(),
+            "{close}: the dialog has it"
+        );
+        match close {
+            "close" => ui.click("import-dialog-close"),
+            "escape" => ui.keys("escape"),
+            "layer" => {
+                let layer = ui
+                    .cx
+                    .debug_bounds("import-dialog-backdrop")
+                    .expect("the dimmed layer");
+                ui.cx.simulate_click(
+                    layer.origin + gpui::point(px(8.), px(32. + 8.)),
+                    Modifiers::none(),
+                );
+                ui.settle();
+            }
+            _ => ui.click("import-cancel"),
+        }
+        assert!(!ui.importing(), "{close}");
+        assert_eq!(data.cancelled().is_empty(), close != "cancel", "{close}");
+        assert_eq!(ui.focused(), Some(pick.clone()), "{close}: back on it");
+        assert!(!ui.cx.did_prompt_for_paths());
+        ui.press("space");
+        assert!(ui.cx.did_prompt_for_paths(), "{close}: Space presses it");
+        ui.cx.simulate_path_prompt_response(|_| None);
+        ui.settle();
+    }
+}
+
+/// U22j1a: an opener that went away (the paste box's "Import pasted JSON",
+/// which closes with its box) gets nothing back, as the TS's
+/// `isConnected` check: the focus leaves the dialog for the page's place.
+#[test]
+fn a_dialog_whose_opener_went_away_leaves_the_focus_on_the_page() {
+    let mut app = app();
+    let data = Arc::new(
+        FixtureSettingsData::new(HashMap::from([(Scope::User, user_file())]))
+            .with_import(vec![paused_missing_root()]),
+    );
+    let mut ui = open(&mut app, data);
+    ui.query("backup");
+    ui.click("backup-import-paste-toggle");
+    ui.type_in("backup-import-paste-textarea", "{\"version\":1}");
+    ui.click("backup-import-paste-submit");
+    assert!(ui.maybe("backup-import-paste-submit").is_none());
+    assert!(ui.importing() && ui.in_dialog());
+    ui.keys("escape");
+    assert!(!ui.importing());
+    assert!(!ui.in_dialog());
+    assert!(ui.focused().is_some(), "the page's focus");
+    ui.keys("tab");
+    assert!(ui.focused().is_some(), "Tab goes on from there");
+}
+
 // ---- U21p: cc-parity-2.1.295-advisor-unavailable, over the spec's data ------
 
 /// The spec's beforeEach saves `advisorModel: "claude-fable-5"` in the user

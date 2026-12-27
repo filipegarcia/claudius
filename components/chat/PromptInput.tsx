@@ -91,6 +91,7 @@ import { describeOversizedImages } from "@/lib/client/image-intake";
 import { isLetterKey } from "@/lib/client/key-match";
 import { isHeldRepeat } from "@/lib/client/composer-keys";
 import { useChatPaneActiveRef } from "@/lib/client/chat-pane";
+import { useRefocusAfterPromptCards } from "@/lib/client/focus-return";
 
 type Props = {
   pending: boolean;
@@ -254,6 +255,14 @@ type Props = {
   currentEffort?: string | null;
   currentAdvisor?: string | null;
   currentColor?: string | null;
+  /**
+   * U22l3 — whether a prompt card (permission, ask, plan, elicitation) is
+   * pending in front of this composer. When the last one closes and the
+   * focus is left on `body`, the box takes it back (see
+   * `useRefocusAfterPromptCards`). Omitted (the goal banner's composer):
+   * never true, so it never moves the focus.
+   */
+  promptCardOpen?: boolean;
 };
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024; // 20MB
@@ -335,6 +344,7 @@ export function PromptInput({
   currentEffort,
   currentAdvisor,
   currentColor,
+  promptCardOpen = false,
 }: Props) {
   const [value, setValue] = useState("");
   // Keyword hints (see KEYWORD_HINTS) the user has dismissed for the current
@@ -624,6 +634,12 @@ export function PromptInput({
     });
     return () => cancelAnimationFrame(handle);
   }, [sessionId, ready, paneActiveRef]);
+
+  // ── U22l3: back to the box when the last prompt card closes ─────────────
+  // A card answered with the mouse leaves the focus on `body` (its pressed
+  // button unmounted with it), so the next prompt would need a click in the
+  // box. Only from nowhere: a focus that went to another control stays.
+  useRefocusAfterPromptCards(promptCardOpen, taRef, paneActiveRef);
 
   // ── Electron: re-focus the composer when the window regains focus ───────
   // After the user Cmd-Tabs back into Claudius we want the caret already

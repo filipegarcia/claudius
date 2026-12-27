@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 
 import {
+  defaultBinding,
   formatBinding,
   isTypingTarget,
   matchBinding,
@@ -126,7 +127,7 @@ function shortcutDetail(
   action: ShortcutAction,
   platform: "mac" | "other",
 ): string {
-  const binding: ShortcutBinding | null = action.default;
+  const binding: ShortcutBinding | null = defaultBinding(action, platform);
   return binding ? formatBinding(binding, { platform }) : "no default";
 }
 

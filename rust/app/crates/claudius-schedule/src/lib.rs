@@ -23,5 +23,5 @@ pub mod page;
 pub mod types;
 pub mod view;
 
-pub use data::{ScheduleData, TransportScheduleData};
+pub use data::{ReadOnly, ScheduleData, TransportScheduleData};
 pub use view::{ScheduleEvent, ScheduleScreen};

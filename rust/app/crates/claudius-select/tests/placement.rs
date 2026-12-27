@@ -263,6 +263,27 @@ fn a_long_list_is_capped_to_the_room_on_its_side_and_scrolls() {
     assert!(near(list.bottom(), px(300.)), "{list:?}");
 }
 
+/// The window's area (U37c2), through the drawn list: a client inset is
+/// frame only for a client-decorated window. The test window is
+/// server-decorated (gpui's default `window_decorations`, as macOS and
+/// Windows), so a stale inset (a window that switched to server-side
+/// decorations keeps the inset it set) takes nothing off the room: the
+/// capped list still runs to the window's top. gpui's own `anchored()`
+/// takes the inset off every side whatever the decorations; the rules
+/// tests cover a client-decorated window's frame.
+#[test]
+fn a_client_inset_takes_nothing_off_a_server_decorated_windows_room() {
+    let mut app = app();
+    let mut ui = open(&mut app, 400., 300., 240., 30);
+    ui.cx.update(|window, _| window.set_client_inset(px(30.)));
+    ui.settle();
+    ui.click("pick");
+    let (list, trigger) = ui.list();
+    assert!(near(list.bottom(), trigger.top() - px(LIST_GAP)));
+    assert!(near(list.top(), px(0.)), "{list:?}");
+    assert!(near(list.size.height, trigger.top() - px(LIST_GAP)));
+}
+
 #[test]
 fn a_list_running_off_the_right_lines_up_with_the_triggers_right_edge() {
     let mut app = app();

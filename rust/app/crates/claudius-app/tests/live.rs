@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use claudius_app::chat::LiveChat;
 use claudius_app::data::{LiveStatus, OpenTabs, OpenTabsPut, ShellChange, ShellData};
-use claudius_app::engine::{Backend, EngineOptions};
+use claudius_app::engine::{Backend, EngineOptions, SchedulerMode};
 use claudius_app::live::TransportShellData;
 use claudius_core::{paths, workspaces};
 use claudius_transport::Request;
@@ -108,7 +108,8 @@ fn the_shell_reads_and_writes_the_engine() {
         Backend::in_process(EngineOptions {
             claude_bin: Some(test_bins::fake_claude()),
             env_override: Some(env),
-            scheduler: false,
+            scheduler: SchedulerMode::Off,
+            scheduler_retry: None,
             dev_routes: false,
         })
         .unwrap(),

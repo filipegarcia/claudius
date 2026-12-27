@@ -103,7 +103,13 @@ gpui_kit::actions!(
 /// modifier-only binding whose handler owns the keys (1–9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Binding {
+    /// `mod`: ⌘ on macOS, Ctrl elsewhere.
     pub cmd: bool,
+    /// `ctrl`: the Control key itself (⌃), apart from `mod`. Only a menu
+    /// role's fixed chord has it (`window.toggleFullscreen`'s ⌃⌘F); the
+    /// recorder never sets it and the store doesn't keep it. Off macOS
+    /// `mod` already is Ctrl, so there the two are one key.
+    pub ctrl: bool,
     pub alt: bool,
     pub shift: bool,
     pub code: Option<&'static str>,
@@ -112,11 +118,17 @@ pub struct Binding {
 const fn b(cmd: bool, alt: bool, shift: bool, code: &'static str) -> Binding {
     Binding {
         cmd,
+        ctrl: false,
         alt,
         shift,
         code: Some(code),
     }
 }
+
+/// Whether the app is built for macOS: the platform each registry action's
+/// default is read for ([`RegistryAction::default_for`]) where no `mac` is
+/// passed.
+const MAC: bool = cfg!(target_os = "macos");
 
 /// A registry action the app handles.
 pub struct Shortcut {
@@ -390,8 +402,8 @@ pub fn shortcuts() -> Vec<Shortcut> {
             ToggleCheatsheet
         ),
         // The menu bar's (U18a): File → Open Workspace… opens
-        // the new-workspace form; View → Toggle Sidebar does nothing,
-        // as in the TS (`crate::menu_bar::on_actions`).
+        // the new-workspace form; View → Toggle Sidebar hides and shows
+        // the left navigation rail (U18a2, `crate::menu_bar::on_actions`).
         shortcut!(
             "app.openWorkspace",
             "Open Workspace\u{2026}",
@@ -481,10 +493,11 @@ pub fn rebindable(id: &str) -> bool {
 /// reads the overrides on each key.
 pub const KEY_LISTENED: [&str; 1] = ["session.focusTitle"];
 
-/// `matchBinding(resolveBinding(id, overrides), e)` (shortcuts.ts:536):
+/// `matchBinding(resolveBinding(id, overrides), e)` (shortcuts.ts):
 /// whether a key press is the action's effective chord, never while it's
-/// off. The modifiers must be the binding's (`mod` is ⌘ or Ctrl), and the
-/// key its code unless it has none. A bare modifier's press is no chord.
+/// off. The modifiers must be the binding's (`mod` is ⌘ or Ctrl; with
+/// `ctrl`, Control must be down and ⌘ exactly when `mod` asks), and the key
+/// its code unless it has none. A bare modifier's press is no chord.
 pub fn matches(id: &str, keystroke: &Keystroke, overrides: &Overrides) -> bool {
     let Some(b) = overrides.resolve(id) else {
         return false;
@@ -494,7 +507,13 @@ pub fn matches(id: &str, keystroke: &Keystroke, overrides: &Overrides) -> bool {
         Recorded::Unknown { mods, .. } => (mods, None),
         Recorded::Modifier => return false,
     };
-    Binding { code: None, ..b } == mods && (b.code.is_none() || b.code == code)
+    let held = if b.ctrl {
+        let m = keystroke.modifiers;
+        m.control && m.platform == b.cmd && mods.alt == b.alt && mods.shift == b.shift
+    } else {
+        Binding { code: None, ..b } == mods
+    };
+    held && (b.code.is_none() || b.code == code)
 }
 
 /// The registry entry of an id (`SHORTCUT_BY_ID`).
@@ -675,6 +694,7 @@ pub fn record(keystroke: &Keystroke) -> Recorded {
     let m = keystroke.modifiers;
     let mods = Binding {
         cmd: m.platform || m.control,
+        ctrl: false,
         alt: m.alt,
         shift: m.shift,
         code: None,
@@ -700,8 +720,13 @@ pub fn keystrokes(binding: Binding, mac: bool) -> Vec<String> {
         return Vec::new();
     };
     let mut mods = Vec::new();
+    if mac && binding.ctrl {
+        mods.push("ctrl");
+    }
     if binding.cmd {
         mods.push(if mac { "cmd" } else { "ctrl" });
+    } else if binding.ctrl && !mac {
+        mods.push("ctrl");
     }
     if binding.alt {
         mods.push("alt");
@@ -880,10 +905,14 @@ pub fn active(cx: &App) -> &Overrides {
 }
 
 /// `formatBinding`: `⌘⌥→` on macOS, `Ctrl+Alt+Right` elsewhere; a
-/// modifier-only binding ends in `1…9` / `1-9`.
+/// modifier-only binding ends in `1…9` / `1-9`. `ctrl` leads on macOS
+/// (`⌃⌘F`); elsewhere it is `mod`'s key, so "Ctrl" shows once.
 pub fn format_binding(binding: Binding, mac: bool) -> String {
     let mut parts: Vec<String> = Vec::new();
-    if binding.cmd {
+    if binding.ctrl && mac {
+        parts.push("⌃".into());
+    }
+    if binding.cmd || (binding.ctrl && !mac) {
         parts.push(if mac { "⌘" } else { "Ctrl" }.into());
     }
     if binding.alt {
@@ -973,10 +1002,33 @@ pub struct RegistryAction {
     pub category: Category,
     /// The default binding; `None` is "no default (off)".
     pub default: Option<Binding>,
+    /// `defaultOther`: the default off macOS when it isn't [`Self::default`]
+    /// (a menu chord Electron spells per platform: full screen is ⌃⌘F on
+    /// macOS and F11 elsewhere). Read both through [`Self::default_for`].
+    pub default_other: Option<Binding>,
     /// The handler owns the key range (`tab.selectByNumber`'s 1–9).
     pub modifier_only: bool,
     /// `electronMenuOwned`.
     pub menu_owned: bool,
+}
+
+impl RegistryAction {
+    /// `defaultBinding(action, platform)`: [`Self::default_other`] off macOS
+    /// when the action has one, else [`Self::default`].
+    pub fn default_for(&self, mac: bool) -> Option<Binding> {
+        match self.default_other {
+            Some(other) if !mac => Some(other),
+            _ => self.default,
+        }
+    }
+
+    /// The same action with a default of its own off macOS.
+    const fn or_off_mac(self, other: Binding) -> RegistryAction {
+        RegistryAction {
+            default_other: Some(other),
+            ..self
+        }
+    }
 }
 
 const fn reg(
@@ -994,6 +1046,7 @@ const fn reg(
         description,
         category,
         default,
+        default_other: None,
         modifier_only,
         menu_owned,
     }
@@ -1030,6 +1083,7 @@ pub const REGISTRY: [RegistryAction; 62] = [
         Category::Tabs,
         Some(Binding {
             cmd: true,
+            ctrl: false,
             alt: false,
             shift: true,
             code: None,
@@ -1512,15 +1566,22 @@ pub const REGISTRY: [RegistryAction; 62] = [
         false,
         true,
     ),
+    // The `togglefullscreen` role's chord: ⌃⌘F on macOS, F11 elsewhere
+    // (U18a5; it said ⌘F, which collided with Find session).
     reg(
         "window.toggleFullscreen",
         "Toggle fullscreen",
         None,
         Category::Window,
-        Some(b(true, false, false, "KeyF")),
+        Some(Binding {
+            ctrl: true,
+            ..b(true, false, false, "KeyF")
+        }),
         false,
         true,
-    ),
+    )
+    .or_off_mac(b(false, false, false, "F11")),
+    // menu.ts's accelerator: ⌥⌘I on macOS, Ctrl+Shift+I elsewhere.
     reg(
         "view.toggleDevTools",
         "Toggle developer tools",
@@ -1529,7 +1590,8 @@ pub const REGISTRY: [RegistryAction; 62] = [
         Some(b(true, true, false, "KeyI")),
         false,
         true,
-    ),
+    )
+    .or_off_mac(b(true, false, true, "KeyI")),
     reg(
         "view.reload",
         "Reload window",
@@ -1595,10 +1657,10 @@ pub const REGISTRY: [RegistryAction; 62] = [
     ),
 ];
 
-/// The registry as the command palette's shortcut rows and the cheatsheet
-/// list it: each action's chord is `formatBinding` of its effective binding
-/// for the platform (`mac`), `None` when it has none. (The TS palette
-/// prints the default; here the chord is the one that fires.)
+/// The registry as the command palette's shortcut rows list it: each
+/// action's chord is `formatBinding` of its effective binding for the
+/// platform (`mac`), `None` when it has none. (The TS palette prints the
+/// default; here the chord is the one that fires.)
 pub fn palette_rows(mac: bool, overrides: &Overrides) -> Vec<claudius_overlays::ShortcutRow> {
     REGISTRY
         .iter()
@@ -1607,8 +1669,31 @@ pub fn palette_rows(mac: bool, overrides: &Overrides) -> Vec<claudius_overlays::
             label: a.label.into(),
             description: a.description.map(Into::into),
             category: a.category.id().into(),
-            chord: overrides.resolve(a.id).map(|b| format_binding(b, mac)),
+            chord: overrides
+                .resolve_on(a.id, mac)
+                .map(|b| format_binding(b, mac)),
         })
+        .collect()
+}
+
+/// The registry actions the native app has no counterpart for at all:
+/// Electron's page reload and its web inspector, whose menu items U18a
+/// dropped. The Settings card and the keyboard cheatsheet leave their rows
+/// out (U18a6); the command palette keeps them, as the TS lists them.
+pub const NOT_IN_NATIVE_APP: [&str; 2] = ["view.toggleDevTools", "view.reload"];
+
+/// Whether the native app lists action `id` on the Settings card and the
+/// cheatsheet ([`NOT_IN_NATIVE_APP`]).
+pub fn in_native_app(id: &str) -> bool {
+    !NOT_IN_NATIVE_APP.contains(&id)
+}
+
+/// The cheatsheet's rows: [`palette_rows`] without the actions the native
+/// app doesn't have ([`in_native_app`]).
+pub fn cheatsheet_rows(mac: bool, overrides: &Overrides) -> Vec<claudius_overlays::ShortcutRow> {
+    palette_rows(mac, overrides)
+        .into_iter()
+        .filter(|r| in_native_app(&r.id))
         .collect()
 }
 
@@ -1672,6 +1757,7 @@ impl Overrides {
                 Value::Object(b) => {
                     let binding = Binding {
                         cmd: truthy(b.get("mod")),
+                        ctrl: false,
                         alt: truthy(b.get("alt")),
                         shift: truthy(b.get("shift")),
                         code: b.get("code").and_then(Value::as_str).map(intern),
@@ -1681,6 +1767,7 @@ impl Overrides {
                 Value::Array(_) => {
                     let none = Binding {
                         cmd: false,
+                        ctrl: false,
                         alt: false,
                         shift: false,
                         code: None,
@@ -1724,17 +1811,24 @@ impl Overrides {
     }
 
     /// `resolveBinding(id, overrides)`: the override when there is one
-    /// (`None` when disabled), else the registry's default.
+    /// (`None` when disabled), else the registry's default for the platform
+    /// the app is built for.
     pub fn resolve(&self, id: &str) -> Option<Binding> {
+        self.resolve_on(id, MAC)
+    }
+
+    /// [`Self::resolve`] with the default read for macOS (`mac`) or not
+    /// (`resolveBinding(id, overrides, platform)`).
+    pub fn resolve_on(&self, id: &str, mac: bool) -> Option<Binding> {
         match self.0.get(id) {
             Some(b) => *b,
-            None => action(id).and_then(|a| a.default),
+            None => action(id).and_then(|a| a.default_for(mac)),
         }
     }
 
     /// `setBinding`: a binding equal to the default drops the override.
     pub fn set(&mut self, id: &str, binding: Option<Binding>) {
-        if binding == action(id).and_then(|a| a.default) {
+        if binding == action(id).and_then(|a| a.default_for(MAC)) {
             self.0.shift_remove(id);
         } else {
             self.0.insert(id.to_owned(), binding);
@@ -1762,9 +1856,14 @@ impl Overrides {
     /// The `collisions` memo: each [`canonical_key`] two or more registry
     /// actions resolve to, with their ids in registry order.
     pub fn collisions(&self) -> Vec<(String, Vec<&'static str>)> {
+        self.collisions_on(MAC)
+    }
+
+    /// [`Self::collisions`] with the defaults read for macOS (`mac`) or not.
+    pub fn collisions_on(&self, mac: bool) -> Vec<(String, Vec<&'static str>)> {
         let mut by_key: IndexMap<String, Vec<&'static str>> = IndexMap::new();
         for a in &REGISTRY {
-            if let Some(b) = self.resolve(a.id) {
+            if let Some(b) = self.resolve_on(a.id, mac) {
                 by_key.entry(canonical_key(b)).or_default().push(a.id);
             }
         }
@@ -1787,9 +1886,12 @@ impl Overrides {
     }
 }
 
-/// `canonicalKey`: `mod+alt+shift+CODE`, the collision map's key.
+/// `canonicalKey`: `ctrl+mod+alt+shift+CODE`, the collision map's key.
 pub fn canonical_key(b: Binding) -> String {
     let mut parts = Vec::new();
+    if b.ctrl {
+        parts.push("ctrl");
+    }
     if b.cmd {
         parts.push("mod");
     }
@@ -1905,6 +2007,7 @@ mod tests {
     const fn mods(cmd: bool, alt: bool, shift: bool) -> Binding {
         Binding {
             cmd,
+            ctrl: false,
             alt,
             shift,
             code: None,
@@ -2064,20 +2167,19 @@ mod tests {
     #[test]
     fn collisions_are_the_registry_s() {
         let none = Overrides::default();
-        // The TS defaults already share two keys.
+        // On macOS the TS defaults share one key: Electron's menu fires ⌥⌘I
+        // for the developer tools, nav.assets' chord. Full screen is ⌃⌘F
+        // (U18a5), apart from Find session's ⌘F; off macOS it is F11, and
+        // the developer tools are Ctrl+Shift+I.
         assert_eq!(
-            none.collisions(),
-            [
-                (
-                    "mod+alt+KeyI".to_owned(),
-                    vec!["nav.assets", "view.toggleDevTools"]
-                ),
-                (
-                    "mod+KeyF".to_owned(),
-                    vec!["nav.findSession", "window.toggleFullscreen"]
-                ),
-            ]
+            none.collisions_on(true),
+            [(
+                "mod+alt+KeyI".to_owned(),
+                vec!["nav.assets", "view.toggleDevTools"]
+            )]
         );
+        assert!(none.collisions_on(false).is_empty());
+        assert_eq!(none.collisions(), none.collisions_on(MAC));
         let mut o = Overrides::default();
         o.set("nav.git", Some(b(true, true, false, "KeyC")));
         o.set("view.toggleDevTools", None);
@@ -2085,7 +2187,8 @@ mod tests {
         assert_eq!(o.collides_with("nav.chat"), ["nav.git"]);
         assert!(o.collides_with("nav.assets").is_empty());
         assert!(o.collides_with("view.toggleDevTools").is_empty());
-        assert_eq!(o.collisions().len(), 2);
+        assert!(o.collides_with("nav.findSession").is_empty());
+        assert_eq!(o.collisions_on(true).len(), 1);
         assert_eq!(
             canonical_key(mods(true, false, true)),
             "mod+shift+(modifier-only)"
@@ -2179,6 +2282,136 @@ mod tests {
                 for k in keystrokes(binding, true) {
                     assert_eq!(record(&keystroke(&k)), Recorded::Chord(binding), "{k}");
                 }
+            }
+        }
+    }
+
+    /// `defaultBinding`: full screen and the developer tools have a default
+    /// of their own off macOS; every other action has one default.
+    #[test]
+    fn the_defaults_are_the_platforms() {
+        let fs = action("window.toggleFullscreen").unwrap();
+        let ctrl_cmd_f = Binding {
+            ctrl: true,
+            ..b(true, false, false, "KeyF")
+        };
+        assert_eq!(fs.default_for(true), Some(ctrl_cmd_f));
+        assert_eq!(fs.default_for(false), Some(b(false, false, false, "F11")));
+        let dt = action("view.toggleDevTools").unwrap();
+        assert_eq!(dt.default_for(true), Some(b(true, true, false, "KeyI")));
+        assert_eq!(dt.default_for(false), Some(b(true, false, true, "KeyI")));
+        let split: Vec<&str> = REGISTRY
+            .iter()
+            .filter(|a| a.default_for(true) != a.default_for(false))
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(split, ["window.toggleFullscreen", "view.toggleDevTools"]);
+        // An override wins on either platform; the default is read for the
+        // platform asked.
+        let none = Overrides::default();
+        assert_eq!(none.resolve_on(fs.id, true), Some(ctrl_cmd_f));
+        assert_eq!(
+            none.resolve_on(fs.id, false),
+            Some(b(false, false, false, "F11"))
+        );
+        assert_eq!(none.resolve(fs.id), fs.default_for(MAC));
+        let mut o = Overrides::default();
+        o.set(fs.id, Some(b(true, false, false, "KeyY")));
+        assert_eq!(
+            o.resolve_on(fs.id, false),
+            Some(b(true, false, false, "KeyY"))
+        );
+        // Setting the platform's default drops the override.
+        o.set(fs.id, fs.default_for(MAC));
+        assert!(!o.is_custom(fs.id));
+        // The palette shows the platform's chord.
+        let chord = |mac: bool| {
+            palette_rows(mac, &none)
+                .into_iter()
+                .find(|r| r.id == fs.id)
+                .and_then(|r| r.chord)
+        };
+        assert_eq!(chord(true).as_deref(), Some("⌃⌘F"));
+        assert_eq!(chord(false).as_deref(), Some("F11"));
+    }
+
+    /// The Control key apart from `mod`: its own part of the chord, the
+    /// collision key, the keystrokes and the match.
+    #[test]
+    fn ctrl_is_the_control_key_apart_from_mod() {
+        let ctrl_cmd_f = Binding {
+            ctrl: true,
+            ..b(true, false, false, "KeyF")
+        };
+        assert_eq!(format_binding(ctrl_cmd_f, true), "⌃⌘F");
+        // Off macOS `mod` already is Ctrl: it shows once.
+        assert_eq!(format_binding(ctrl_cmd_f, false), "Ctrl+F");
+        assert_eq!(
+            format_binding(
+                Binding {
+                    cmd: false,
+                    ..ctrl_cmd_f
+                },
+                false
+            ),
+            "Ctrl+F"
+        );
+        assert_eq!(canonical_key(ctrl_cmd_f), "ctrl+mod+KeyF");
+        assert_ne!(
+            canonical_key(ctrl_cmd_f),
+            canonical_key(b(true, false, false, "KeyF"))
+        );
+        assert_eq!(keystrokes(ctrl_cmd_f, true), ["ctrl-cmd-f"]);
+        assert_eq!(keystrokes(ctrl_cmd_f, false), ["ctrl-f"]);
+        for k in keystrokes(ctrl_cmd_f, true) {
+            keystroke(&k);
+        }
+        // `matchBinding`: Control and ⌘ both down, nothing else.
+        let hit = |bound: Binding, k: &str| {
+            let mut o = Overrides::default();
+            o.0.insert("nav.git".into(), Some(bound));
+            matches("nav.git", &keystroke(k), &o)
+        };
+        assert!(hit(ctrl_cmd_f, "ctrl-cmd-f"));
+        assert!(!hit(ctrl_cmd_f, "cmd-f"));
+        assert!(!hit(ctrl_cmd_f, "ctrl-f"));
+        assert!(!hit(ctrl_cmd_f, "ctrl-cmd-shift-f"));
+        // A plain `mod` binding still takes ⌘ or Ctrl.
+        let cmd_f = b(true, false, false, "KeyF");
+        assert!(hit(cmd_f, "cmd-f"));
+        assert!(hit(cmd_f, "ctrl-f"));
+        // A bare key.
+        let f11 = b(false, false, false, "F11");
+        assert!(hit(f11, "f11"));
+        assert!(!hit(f11, "ctrl-f11"));
+    }
+
+    /// U18a6: the cheatsheet leaves out what the native app doesn't have;
+    /// the palette keeps every registry row, as the TS lists them.
+    #[test]
+    fn the_cheatsheet_leaves_out_the_electron_only_actions() {
+        let none = Overrides::default();
+        for mac in [true, false] {
+            let all = palette_rows(mac, &none);
+            let listed = cheatsheet_rows(mac, &none);
+            assert_eq!(all.len(), REGISTRY.len());
+            assert_eq!(listed.len(), REGISTRY.len() - 2);
+            let gone: Vec<&str> = all
+                .iter()
+                .filter(|r| !listed.iter().any(|l| l.id == r.id))
+                .map(|r| r.id.as_str())
+                .collect();
+            assert_eq!(gone, ["view.toggleDevTools", "view.reload"]);
+        }
+        assert!(!in_native_app("view.reload"));
+        assert!(in_native_app("view.zoomIn"));
+        assert!(in_native_app("window.toggleFullscreen"));
+        // Neither has a handler or a menu item in the native app.
+        for id in NOT_IN_NATIVE_APP {
+            assert!(action(id).is_some(), "{id}");
+            assert!(!rebindable(id), "{id}");
+            for mac in [true, false] {
+                assert!(crate::menu_bar::fixed_item(id, mac).is_none(), "{id}");
             }
         }
     }

@@ -10,6 +10,8 @@
 //! - `claudius.workspace.lastPath` (`workspace-route-memory.ts`): a JSON
 //!   object from workspace id to the last pathname under it, without the
 //!   `/<id>` prefix (`""` for the chat, `"/git"`).
+//! - `claudius.sidebar.hidden` (`useSidebarHidden.ts`): `1` while Toggle
+//!   Sidebar has the left navigation rail hidden; shown removes it.
 //!
 //! Like `localStorage`, a failed read or write is swallowed: a missing or
 //! unreadable file is an empty store, and a write that fails leaves the
@@ -27,6 +29,7 @@ use crate::route::{Route, WorkspacePage};
 pub const FOCUS_KEY: &str = "claudius.focusMode";
 pub const LAST_PATH_KEY: &str = "claudius.workspace.lastPath";
 pub const TAB_PLACEMENT_KEY: &str = "claudius.tabPlacement";
+pub const SIDEBAR_HIDDEN_KEY: &str = "claudius.sidebar.hidden";
 pub const SPLIT_SESSION_KEY_PREFIX: &str = crate::split_view::SPLIT_SESSION_KEY_PREFIX;
 pub const SPLIT_RATIO_KEY: &str = crate::split_view::SPLIT_RATIO_KEY;
 pub const ACTIVITY_PANEL_COLLAPSED_KEY: &str = claudius_panels::rail::ACTIVITY_PANEL_COLLAPSED_KEY;
@@ -150,6 +153,22 @@ impl LocalStore {
             self.remove(TAB_PLACEMENT_KEY);
         } else {
             self.set(TAB_PLACEMENT_KEY, placement.as_str());
+        }
+    }
+
+    // ---- toggle sidebar (U18a2) -------------------------------------------
+
+    /// `readSnapshot()` (`useSidebarHidden.ts`): only `1` is hidden.
+    pub fn sidebar_hidden(&self) -> bool {
+        self.get(SIDEBAR_HIDDEN_KEY) == Some("1")
+    }
+
+    /// `setSidebarHidden(hidden)`: shown removes the key.
+    pub fn set_sidebar_hidden(&mut self, hidden: bool) {
+        if hidden {
+            self.set(SIDEBAR_HIDDEN_KEY, "1");
+        } else {
+            self.remove(SIDEBAR_HIDDEN_KEY);
         }
     }
 

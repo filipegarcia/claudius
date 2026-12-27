@@ -1635,12 +1635,16 @@ impl MemoryScreen {
                 })
                 .into_any_element()
         };
+        // page.tsx:136: `flex min-w-0 flex-1 flex-col overflow-hidden`: at
+        // 800 px the column gets ~144 px and its tab row, wider, is cut at
+        // its border instead of running into the Auto-memory header (U36b).
         div()
             .debug_selector(|| "claudemd-section".into())
             .flex()
             .flex_col()
             .flex_1()
             .min_w_0()
+            .overflow_hidden()
             .border_r_1()
             .border_color(h(c.border))
             .child(tabs)

@@ -528,8 +528,13 @@ impl World {
     }
 
     /// Every file and directory under `~/.claude` (`[path, text | {hex} |
-    /// null]`), keyed by path.
+    /// null]`), keyed by path. U14c1's owner lock (`scheduler.lock`, which
+    /// names the process, and its takeover directory) is left out, as the
+    /// recorder leaves it out; the directory it sits in stays.
     fn files(&self) -> BTreeMap<String, String> {
+        fn lock(name: &str) -> bool {
+            name.starts_with(claudius_core::scheduler_lock::LOCK_FILE)
+        }
         fn walk(w: &World, dir: &Path, rel: &str, out: &mut BTreeMap<String, String>) {
             let Ok(rd) = std::fs::read_dir(dir) else {
                 return;
@@ -539,6 +544,9 @@ impl World {
                 .collect();
             names.sort_by(|a, b| utf16_cmp(a, b));
             for name in names {
+                if lock(&name) {
+                    continue;
+                }
                 let p = dir.join(&name);
                 let r = if rel.is_empty() {
                     name.clone()

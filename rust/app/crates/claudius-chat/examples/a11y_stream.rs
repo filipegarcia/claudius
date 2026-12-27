@@ -28,6 +28,7 @@ use claudius_chat::script;
 use serde_json::Value;
 
 /// This thread's CPU time, ms.
+#[cfg(unix)]
 fn cpu_ms() -> f64 {
     let mut ts = libc::timespec {
         tv_sec: 0,
@@ -36,6 +37,18 @@ fn cpu_ms() -> f64 {
     // SAFETY: `ts` is a valid, writable timespec.
     unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
     ts.tv_sec as f64 * 1000.0 + ts.tv_nsec as f64 / 1e6
+}
+
+/// Off unix (no thread CPU clock in `libc`; U21c2w2c), wall time since the
+/// first call, ms.
+#[cfg(not(unix))]
+fn cpu_ms() -> f64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f64()
+        * 1000.0
 }
 
 fn pct(sorted: &[f64], p: f64) -> f64 {

@@ -3,8 +3,9 @@
 //! `app/[workspaceId]/assets/page.tsx`, `components/nav/ScopeToggle.tsx`,
 //! `components/files/FileGrid.tsx` and `components/files/FileDetail.tsx`
 //! has the TS's role, name and state; Tab walks them in the DOM's order and
-//! Enter or Space presses the focused one; a mouse press focuses none of
-//! them. macOS (the CoreText text system).
+//! Enter or Space presses the focused one; a mouse press focuses the
+//! control it lands on, as Chromium's does (U22j2). macOS (the CoreText
+//! text system).
 
 #![cfg(target_os = "macos")]
 
@@ -488,83 +489,118 @@ fn tab_walks_the_detail_in_the_dom_order() {
     );
 }
 
-// ---- the mouse ------------------------------------------------------------------
+// ---- the mouse (U22j2) ------------------------------------------------------
 
+/// The focus each of the first `n` Tabs from the host's root reaches, in
+/// order (`[0]` is the Chat link); the root has the focus again after.
+fn stops(ui: &mut Ui, n: usize) -> Vec<FocusHandle> {
+    let host = ui.host.clone();
+    ui.cx.update(|window, cx| window.focus(&host, cx));
+    ui.settle();
+    let mut out = Vec::new();
+    for _ in 0..n {
+        ui.tab(1);
+        out.push(ui.focused().expect("a stop"));
+    }
+    ui.cx.update(|window, cx| window.focus(&host, cx));
+    ui.settle();
+    out
+}
+
+/// Chromium focuses a pressed `<button>` or `<a href>`, with the mouse's
+/// press, before its click (claudius-a11y's rule for every page, U22j2),
+/// and the next Tab goes on from it.
 #[test]
-fn a_press_on_a_page_control_leaves_the_focus_where_it_is() {
+fn a_press_on_a_page_control_gives_it_the_focus() {
     let mut app = app();
     let mut ui = demo(&mut app);
-    for id in [
-        "assets-chat-link",
-        "assets-scope-account",
-        "assets-reindex",
-        "assets-type-image",
+    let stops = stops(&mut ui, 9);
+    for (id, at) in [
+        ("assets-chat-link", 0),
+        ("assets-scope-account", 2),
+        ("assets-reindex", 3),
+        ("assets-type-image", 5),
     ] {
-        assert_eq!(ui.press_at(id), Some(ui.host.clone()), "{id}");
+        assert_eq!(ui.press_at(id), Some(stops[at].clone()), "{id}");
     }
-    // With the search field focused, it keeps the keys.
-    ui.tab(8);
-    let field = ui.focused().expect("the search field");
-    for id in [
-        "assets-scope-workspace",
-        "assets-reindex",
-        "assets-type-file",
-        "assets-type-all",
+    assert_eq!(ui.page(|p| p.ia_scope()), IaScope::Account);
+    assert_eq!(ui.page(|p| p.type_filter), TypeFilter::Image);
+    // From "image", the next Tabs are "file" and the search field.
+    ui.tab(2);
+    let field = stops[7].clone();
+    assert_eq!(ui.focused(), Some(field.clone()));
+    // A press takes the focus out of the field too, as Chromium takes it
+    // out of an `<input>`: what is typed after goes nowhere.
+    for (id, at) in [
+        ("assets-scope-workspace", 1),
+        ("assets-type-file", 6),
+        ("assets-type-all", 4),
     ] {
-        assert_eq!(ui.press_at(id), Some(field.clone()), "{id}");
+        assert_eq!(ui.press_at(id), Some(stops[at].clone()), "{id}");
     }
-    let prefix = demo_hash(1)[..4].to_owned();
-    ui.cx.simulate_input(&prefix);
+    ui.cx.simulate_input("ab");
     ui.settle();
-    assert_eq!(ui.page(|p| p.query.clone()), prefix);
-    // A tile's press focuses nothing either; its click opens the detail,
-    // which takes the focus (Escape closes it).
-    assert_eq!(ui.press_at("assets-tile-0"), Some(field.clone()));
+    assert_eq!(ui.page(|p| p.query.clone()), "");
+    // A tile's press focuses it; its click opens the detail, which takes
+    // the focus (Escape closes it).
+    assert_eq!(ui.press_at("assets-tile-0"), Some(stops[8].clone()));
     assert!(ui.detail_open());
     let panel = ui.focused().expect("the detail");
-    assert_ne!(panel, field);
+    assert!(!stops.contains(&panel));
     ui.cx.simulate_keystrokes("escape");
     ui.settle();
     assert!(!ui.detail_open());
 }
 
 #[test]
-fn a_press_on_load_more_leaves_the_focus_where_it_is() {
+fn a_press_on_load_more_gives_it_the_focus() {
     let mut app = app();
     let data = FixtureAssetsData::demo();
     data.set_page_size(4);
     let mut ui = open(&mut app, data);
+    // 8 header and filter stops, 4 tiles, then Load more.
+    let stops = stops(&mut ui, 13);
     ui.tab(8);
-    let field = ui.focused().expect("the search field");
-    assert_eq!(ui.press_at("assets-load-more"), Some(field));
+    assert_eq!(ui.focused(), Some(stops[7].clone()), "the search field");
+    assert_eq!(ui.press_at("assets-load-more"), Some(stops[12].clone()));
     assert_eq!(ui.page(|p| p.items.len()), 8);
 }
 
 #[test]
-fn a_press_in_the_detail_gives_the_focus_to_its_panel() {
+fn a_press_in_the_detail_gives_the_focus_to_the_control() {
     let mut app = app();
     let mut ui = demo(&mut app);
+    // A file's detail (FileDetail.tsx:72): the X, Open, its use, Delete.
     ui.click("assets-tile-2");
     let panel = ui.focused().expect("the detail");
-    // From the X (Tab), a press on Open or Delete goes back to the panel,
-    // as a press anywhere in it does.
-    ui.tab(1);
-    assert_ne!(ui.focused(), Some(panel.clone()));
-    assert_eq!(ui.press_at("asset-open"), Some(panel.clone()));
+    let mut stops = Vec::new();
+    for _ in 0..3 {
+        ui.tab(1);
+        stops.push(ui.focused().expect("a stop"));
+    }
+    assert!(!stops.contains(&panel));
+    let (open, delete) = (stops[1].clone(), stops.last().unwrap().clone());
+    // From the X, a press on Open focuses it; its click opens the file.
+    ui.cx.update(|window, cx| window.focus(&stops[0], cx));
+    ui.settle();
+    assert_eq!(ui.press_at("asset-open"), Some(open.clone()));
     assert_eq!(ui.events().len(), 1);
-    ui.tab(1);
-    assert_ne!(ui.focused(), Some(panel.clone()));
-    assert_eq!(ui.press_at("asset-delete"), Some(panel.clone()));
+    // Delete's press focuses it; its click asks.
+    assert_eq!(ui.press_at("asset-delete"), Some(delete));
     assert!(ui.drawn("assets-confirm"));
     ui.click("assets-confirm-cancel");
+    // A press on the panel's text gives the focus to the panel, as a press
+    // on a dialog's text in Chromium focuses the nearest focusable
+    // ancestor (the Overlay's `tabIndex={-1}` panel).
+    assert_eq!(ui.press_at("asset-hash"), Some(panel));
     ui.click("asset-detail-close");
 
-    // A use's link too.
+    // A use's link too: the press focuses it, the click goes to it.
     ui.click("assets-tile-0");
-    let panel = ui.focused().expect("the detail");
+    ui.tab(2);
+    let link = ui.focused().expect("the first use");
     ui.tab(1);
-    assert_ne!(ui.focused(), Some(panel.clone()));
-    assert_eq!(ui.press_at("asset-use-0"), Some(panel));
+    assert_eq!(ui.press_at("asset-use-0"), Some(link));
     assert!(!ui.detail_open());
 }
 

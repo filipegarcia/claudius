@@ -480,10 +480,25 @@ fn restore_customizations(list: Option<&Value>) -> Result<(), Thrown> {
                 // a directory, so the open is EISDIR, as in the TS. A
                 // missing `src/` the TS would create as a file; refused.
                 if std::fs::metadata(&src_dir).is_ok_and(|m| m.is_dir()) {
-                    let e = std::io::Error::from_raw_os_error(libc::EISDIR);
-                    return Err(
-                        node_fs::uv_exception(&e, "open", Some(Path::new(&sink)), None).into(),
+                    #[cfg(unix)]
+                    let err = node_fs::uv_exception(
+                        &std::io::Error::from_raw_os_error(libc::EISDIR),
+                        "open",
+                        Some(Path::new(&sink)),
+                        None,
                     );
+                    // No errno off unix (U21c2w2c: this didn't compile on
+                    // Windows); libuv's own EISDIR there, `UV__EISDIR`.
+                    #[cfg(not(unix))]
+                    let err = node_fs::NodeError {
+                        code: "EISDIR".to_owned(),
+                        errno: -4068,
+                        syscall: "open",
+                        path: Some(sink.clone()),
+                        dest: None,
+                        message: format!("EISDIR: illegal operation on a directory, open '{sink}'"),
+                    };
+                    return Err(err.into());
                 }
                 return Err(Thrown::path_injection("path escapes base directory"));
             }

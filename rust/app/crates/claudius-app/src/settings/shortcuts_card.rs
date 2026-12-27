@@ -16,8 +16,12 @@
 //!   from the menu bar's own model ([`menu_bar::fixed_item`], U18a3): Quit,
 //!   the window items and the zoom items are the menu's fixed chords (the
 //!   zoom items disabled until the app zooms, U18a1); a row the app
-//!   neither binds nor has in its menu (Reload, the developer tools) has
-//!   no handler at all.
+//!   neither binds nor has in its menu (off macOS, the Window menu's Zoom)
+//!   has no handler at all.
+//! - Reload and the developer tools have no row (U18a6): the native app
+//!   has no page to reload and no web inspector
+//!   ([`shortcuts::NOT_IN_NATIVE_APP`]), so their chords aren't counted
+//!   in the collisions either.
 //! - No "browser reserves this" warning: the window gets every chord (the
 //!   TS card drops the warning in Electron too).
 //! - The recorder takes the keys the keymap has codes for (letters,
@@ -50,6 +54,30 @@ use crate::menu_bar;
 use crate::shortcuts::{
     self, Binding, Edit, Overrides, REGISTRY, Recorded, RegistryAction, format_binding,
 };
+
+/// The registry rows the card lists, in its order: every action but the
+/// ones the native app doesn't have (U18a6).
+fn listed_rows() -> impl Iterator<Item = &'static RegistryAction> {
+    let all: &'static [RegistryAction] = &REGISTRY;
+    all.iter().filter(|a| shortcuts::in_native_app(a.id))
+}
+
+/// The card's collisions: the registry's (`collisions` memo) among the
+/// rows it lists, so an action the native app doesn't have collides with
+/// nothing.
+fn card_collisions(overrides: &Overrides, mac: bool) -> Vec<(String, Vec<&'static str>)> {
+    overrides
+        .collisions_on(mac)
+        .into_iter()
+        .filter_map(|(key, ids)| {
+            let ids: Vec<&'static str> = ids
+                .into_iter()
+                .filter(|id| shortcuts::in_native_app(id))
+                .collect();
+            (ids.len() > 1).then_some((key, ids))
+        })
+        .collect()
+}
 use crate::ui::{Colors, icon, tooltip};
 
 /// The card's subtitle, and the link in it.
@@ -275,7 +303,7 @@ impl SettingsScreen {
     /// The React `ShortcutsSection`.
     pub(super) fn shortcuts_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
         let overrides = &self.keymap.overrides;
-        let collisions = overrides.collisions();
+        let collisions = card_collisions(overrides, cfg!(target_os = "macos"));
         let any_custom = REGISTRY.iter().any(|a| overrides.is_custom(a.id));
 
         let link = link_range();
@@ -406,10 +434,9 @@ impl SettingsScreen {
 
         let mut groups = div().flex().flex_col().gap(px(16.));
         for (category, label) in claudius_overlays::help::SHORTCUT_CATEGORIES {
-            let rows: Vec<&'static RegistryAction> = {
-                let all: &'static [RegistryAction] = &REGISTRY;
-                all.iter().filter(|a| a.category.id() == category).collect()
-            };
+            let rows: Vec<&'static RegistryAction> = listed_rows()
+                .filter(|a| a.category.id() == category)
+                .collect();
             if rows.is_empty() {
                 continue;
             }
@@ -586,7 +613,7 @@ impl SettingsScreen {
                         .a11y(),
                 );
             }
-            if binding.is_none() && !recording && a.default.is_some() {
+            if binding.is_none() && !recording && a.default_for(mac).is_some() {
                 right = right.child(
                     // ShortcutsSection.tsx:355-364.
                     square(
@@ -635,6 +662,7 @@ impl SettingsScreen {
                         let held = m.platform || m.control || m.alt || m.shift;
                         this.keymap.preview = held.then_some(Binding {
                             cmd: m.platform || m.control,
+                            ctrl: false,
                             alt: m.alt,
                             shift: m.shift,
                             code: None,
@@ -774,10 +802,10 @@ mod tests {
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
 
-    /// The registry ids whose row has `lock`, in the registry's order.
+    /// The ids of the rows the card lists with `lock`, in the registry's
+    /// order.
     fn locked(lock: Lock, mac: bool) -> Vec<&'static str> {
-        REGISTRY
-            .iter()
+        listed_rows()
             .filter(|a| menu_marks(a, mac).lock == Some(lock))
             .map(|a| a.id)
             .collect()
@@ -819,8 +847,8 @@ mod tests {
             "app.openWorkspace",
             "app.quit",
             "window.minimize",
+            "window.toggleFullscreen",
             "view.zoomIn",
-            "view.reload",
         ] {
             assert!(badge(id), "{id}");
         }
@@ -850,19 +878,15 @@ mod tests {
             locked(Lock::MenuFixedOff, true),
             ["view.zoomIn", "view.zoomOut", "view.zoomReset"]
         );
-        assert_eq!(
-            locked(Lock::NoHandler, true),
-            ["view.toggleDevTools", "view.reload"]
-        );
+        // Reload and the developer tools have no row (U18a6), so on macOS no
+        // listed row is without a handler.
+        assert!(locked(Lock::NoHandler, true).is_empty());
         // Off macOS the Window menu has no Zoom item.
         assert_eq!(
             locked(Lock::MenuFixed, false),
             ["window.minimize", "window.toggleFullscreen", "app.quit"]
         );
-        assert_eq!(
-            locked(Lock::NoHandler, false),
-            ["window.zoom", "view.toggleDevTools", "view.reload"]
-        );
+        assert_eq!(locked(Lock::NoHandler, false), ["window.zoom"]);
         assert_eq!(
             Lock::MenuFixed.reason(),
             "Fixed menu chord \u{2014} the app menu owns this action, so its chord can\u{2019}t be changed here."
@@ -915,12 +939,58 @@ mod tests {
             }
         }
         assert_eq!(
-            REGISTRY
-                .iter()
+            listed_rows()
                 .filter(|a| menu_marks(a, true).lock.is_some())
                 .count(),
-            9
+            7
         );
+    }
+
+    /// U18a6: the card lists every registry row but Reload and the
+    /// developer tools, which the native app doesn't have.
+    #[test]
+    fn the_card_leaves_out_the_electron_only_actions() {
+        let listed: Vec<&str> = listed_rows().map(|a| a.id).collect();
+        assert_eq!(listed.len(), REGISTRY.len() - 2);
+        let gone: Vec<&str> = REGISTRY
+            .iter()
+            .map(|a| a.id)
+            .filter(|id| !listed.contains(id))
+            .collect();
+        assert_eq!(gone, ["view.toggleDevTools", "view.reload"]);
+        assert_eq!(gone, shortcuts::NOT_IN_NATIVE_APP);
+    }
+
+    /// U18a5 / U18a6: with the defaults the card reports no collision on
+    /// either platform. Full screen's ⌃⌘F (F11 off macOS) isn't Find
+    /// session's ⌘F, and the developer tools' ⌥⌘I, which the registry
+    /// still shares with Open Assets on macOS, has no row here.
+    #[test]
+    fn the_defaults_collide_nowhere_on_the_card() {
+        let none = Overrides::default();
+        for mac in [true, false] {
+            assert!(card_collisions(&none, mac).is_empty(), "mac {mac}");
+        }
+        // The registry's own (the TS card's) still has the developer tools'.
+        assert_eq!(none.collisions_on(true).len(), 1);
+        // A real one still shows: Open Git on Open Chat's chord.
+        let mut o = Overrides::default();
+        o.set(
+            "nav.git",
+            Some(shortcuts::action("nav.chat").unwrap().default.unwrap()),
+        );
+        assert_eq!(
+            card_collisions(&o, true),
+            [("mod+alt+KeyC".to_owned(), vec!["nav.chat", "nav.git"])]
+        );
+        // An override onto a missing action's chord collides with nothing.
+        let mut o = Overrides::default();
+        o.set(
+            "nav.git",
+            Some(shortcuts::action("view.reload").unwrap().default.unwrap()),
+        );
+        assert!(card_collisions(&o, true).is_empty());
+        assert_eq!(o.collisions_on(true).len(), 2);
     }
 
     /// From the menu's side, so the card can't drift from it: each item
@@ -982,30 +1052,39 @@ mod tests {
             unbadged,
             ["nav.commandPalette", "nav.toggleSidebar", "nav.cheatsheet"]
         );
-        // Flagged by the TS, with no native menu item: the badge shows.
+        // Flagged by the TS, with no native menu item: no row on the card
+        // (U18a6).
         let menuless: Vec<&str> = REGISTRY
             .iter()
             .filter(|a| a.menu_owned && !in_menu.contains(&a.id))
             .map(|a| a.id)
             .collect();
         assert_eq!(menuless, ["view.toggleDevTools", "view.reload"]);
-        // A fixed row's chip is the registry's chord, as in the TS, which
-        // isn't the menu's for full screen (Electron's role chord).
+        assert!(listed_rows().all(|a| !menuless.contains(&a.id)));
+        // A fixed row's chip is the registry's chord, as in the TS, and the
+        // registry's chord is the menu's own on both platforms (U18a5:
+        // full screen was ⌘F, Electron's role fires ⌃⌘F, F11 off macOS).
         let differs = |mac: bool| -> Vec<&'static str> {
             REGISTRY
                 .iter()
                 .filter(|a| {
                     menu_bar::fixed_item(a.id, mac).is_some_and(|i| {
                         i.accel
-                            != a.default
+                            != a.default_for(mac)
                                 .and_then(|b| menu_bar::Accel::from_binding(b, mac))
                     })
                 })
                 .map(|a| a.id)
                 .collect()
         };
-        assert_eq!(differs(true), ["window.toggleFullscreen"]);
-        assert_eq!(differs(false), ["window.toggleFullscreen"]);
+        assert!(differs(true).is_empty(), "{:?}", differs(true));
+        assert!(differs(false).is_empty(), "{:?}", differs(false));
+        let chip = |mac: bool| {
+            let fs = shortcuts::action("window.toggleFullscreen").unwrap();
+            format_binding(fs.default_for(mac).unwrap(), mac)
+        };
+        assert_eq!(chip(true), "⌃⌘F");
+        assert_eq!(chip(false), "F11");
     }
 
     #[test]
@@ -1018,8 +1097,11 @@ mod tests {
         assert_eq!(title("app.quit"), Some(BADGE_TITLE_FIXED));
         assert_eq!(title("window.minimize"), Some(BADGE_TITLE_FIXED));
         assert_eq!(title("view.zoomIn"), Some(BADGE_TITLE_FIXED));
-        // Not in the native menu: the badge alone.
-        assert_eq!(title("view.reload"), None);
+        // Not in the native menu (off macOS, the Window menu's Zoom): the
+        // badge alone.
+        let zoom = shortcuts::action("window.zoom").unwrap();
+        assert_eq!(menu_marks(zoom, false).lock, Some(Lock::NoHandler));
+        assert_eq!(menu_marks(zoom, false).badge_title, None);
         // No badge, no title.
         assert_eq!(title("nav.git"), None);
         assert_eq!(title("nav.commandPalette"), None);

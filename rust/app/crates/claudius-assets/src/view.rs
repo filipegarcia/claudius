@@ -47,7 +47,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
-    FontWeight, Hsla, Image, ImageFormat, InteractiveElement, IntoElement, MouseButton, ObjectFit,
+    FontWeight, Hsla, Image, ImageFormat, InteractiveElement, IntoElement, ObjectFit,
     ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
     StyledImage as _, Subscription, Window, deferred, div, img, linear_color_stop, linear_gradient,
     px,
@@ -496,28 +496,6 @@ fn upper(s: &str) -> SharedString {
     s.to_uppercase().into()
 }
 
-/// A mouse press on a control doesn't focus it (U22k): only Tab does, so
-/// the page's and the detail's focus rules hold as they did before the
-/// controls became focusable. Chromium would focus a clicked button.
-trait KeepsFocus: InteractiveElement + Sized {
-    /// A page control: the focus stays where it is.
-    fn keeps_focus(self) -> Self {
-        self.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-    }
-
-    /// A control in the detail: the focus goes to the detail's panel, as a
-    /// press anywhere in it does (Escape closes).
-    fn keeps_focus_in(self, panel: &FocusHandle) -> Self {
-        let panel = panel.clone();
-        self.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            window.focus(&panel, cx);
-            window.prevent_default();
-        })
-    }
-}
-
-impl<E: InteractiveElement> KeepsFocus for E {}
-
 /// A tile's accessible name: its `<button>`'s content (FileGrid.tsx:33-63),
 /// the `<img alt>` (the hash's first 8 characters) or the media type, then
 /// the strip's hash and size (in the DOM while it is transparent).
@@ -590,7 +568,6 @@ impl Render for AssetsScreen {
                         // page.tsx:100: `<button>Load more`.
                         .pressable(Role::Button, "Load more", c.accent)
                         .on_click(cx.listener(|this, _, _, cx| this.act(AssetsPage::load_more, cx)))
-                        .keeps_focus()
                         .rounded(px(6.))
                         .border_1()
                         .border_color(h(c.border))
@@ -667,7 +644,6 @@ impl AssetsScreen {
                 .pressable(Role::RadioButton, s.label(), c.accent)
                 .toggle(on)
                 .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_ia_scope(s), cx)))
-                .keeps_focus()
                 .rounded(px(4.))
                 .px(px(8.))
                 .py(px(2.))
@@ -721,7 +697,6 @@ impl AssetsScreen {
                     // page.tsx:40: `<Link href="/">… Chat`.
                     .pressable(Role::Link, "Chat", c.accent)
                     .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx)))
-                    .keeps_focus()
                     .flex()
                     .flex_none()
                     .items_center()
@@ -770,7 +745,6 @@ impl AssetsScreen {
                     .pressable(Role::Button, "Re-index", c.accent)
                     .aria_description(REINDEX_TITLE)
                     .on_click(cx.listener(|this, _, _, cx| this.act(AssetsPage::reindex, cx)))
-                    .keeps_focus()
                     .ml_auto()
                     .flex()
                     .flex_none()
@@ -815,7 +789,6 @@ impl AssetsScreen {
                     // page.tsx:64-75: `<button>{t}`, with no pressed state.
                     .pressable(Role::Button, t.as_str(), c.accent)
                     .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_type(t), cx)))
-                    .keeps_focus()
                     .rounded(px(6.))
                     .border_1()
                     .border_color(h(c.border))
@@ -978,7 +951,6 @@ impl AssetsScreen {
             // FileGrid.tsx:33-63: a `<button>` named by its content.
             .pressable(Role::Button, tile_name(asset), ring)
             .on_click(cx.listener(move |this, _, _, cx| this.select(index, cx)))
-            .keeps_focus()
             .relative()
             .flex()
             .flex_col()
@@ -1051,7 +1023,6 @@ impl AssetsScreen {
                         // FileDetail.tsx:72-79: `<a href target="_blank">Open`.
                         .pressable(Role::Link, "Open", c.accent)
                         .on_click(cx.listener(move |_, _, _, cx| cx.emit(open.clone())))
-                        .keeps_focus_in(&self.focus)
                         .flex()
                         .items_center()
                         .gap(px(4.))
@@ -1169,7 +1140,6 @@ impl AssetsScreen {
                         )
                     })
                     .when(d.deleting, |b| b.tab_stop(false))
-                    .keeps_focus_in(&self.focus)
                     .flex()
                     .flex_none()
                     .items_center()
@@ -1264,7 +1234,6 @@ impl AssetsScreen {
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.act(|p| p.open_use(i), cx)),
                             )
-                            .keeps_focus_in(&self.focus)
                             .flex()
                             .items_baseline()
                             .justify_between()

@@ -306,7 +306,9 @@ fn spawn_once(
     cmd.arg("-c")
         .arg("umask 022 && exec \"$0\" \"$@\"")
         .arg(common::server_bin())
-        .args(["--port", &port.to_string()]);
+        // `--no-scheduler`: the TS recording booted no scheduler, and a boot
+        // takes its owner lock (U14c1), writing `scheduler.lock` into the home.
+        .args(["--port", &port.to_string(), "--no-scheduler"]);
     match next {
         Some(up) => cmd.args(["--next", &format!("http://127.0.0.1:{up}")]),
         None => cmd.arg("--no-next"),

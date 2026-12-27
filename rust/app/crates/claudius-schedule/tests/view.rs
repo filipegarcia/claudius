@@ -13,10 +13,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use claudius_gpui_theme::ThemeName;
-use claudius_schedule::ScheduleData;
 use claudius_schedule::fixture::{Call, DEMO_NOW, DEMO_WORKSPACE, FixtureScheduleData, Gate};
 use claudius_schedule::page::{Confirm, SchedulePage};
 use claudius_schedule::view::{Field, ScheduleEvent, ScheduleScreen};
+use claudius_schedule::{ReadOnly, ScheduleData};
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
     WindowOptions, px, size,
@@ -408,6 +408,59 @@ fn discarding_a_dirty_form_confirms() {
     ui.click("schedule-confirm-ok");
     assert!(!ui.drawn("schedule-form"));
     assert!(ui.drawn("schedule-detail"));
+}
+
+/// U14c1: while the native engine answers the schedule read-only (another
+/// Claudius process runs the jobs), the page says so and New job, Create
+/// your first job, Enable / Disable, Run now and Delete send nothing; the
+/// jobs, a job's runs and the session loops still show.
+#[test]
+fn a_read_only_schedule_says_so_and_sends_no_change() {
+    let mut app = app();
+    let data = FixtureScheduleData::demo();
+    data.set_read_only(Some(ReadOnly::Elsewhere));
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("schedule-read-only"));
+    assert_eq!(
+        ui.drawn_text("schedule-read-only"),
+        ReadOnly::Elsewhere.note()
+    );
+    assert!(ui.drawn("schedule-detail"));
+    assert!(ui.drawn("schedule-runs"));
+    assert!(ui.drawn("schedule-loops"));
+    let calls = ui.data.calls().len();
+    for sel in [
+        "schedule-new",
+        "schedule-toggle",
+        "schedule-run-now",
+        "schedule-delete",
+    ] {
+        ui.click(sel);
+        assert!(!ui.drawn("schedule-form"), "{sel} opened the form");
+        assert!(!ui.drawn("schedule-confirm"), "{sel} asked to delete");
+    }
+    ui.advance(1_500);
+    assert_eq!(
+        &ui.data.calls()[calls..],
+        &[],
+        "a read-only page sent a change"
+    );
+    // The engine takes the jobs over: the next refresh turns them back on.
+    ui.data.set_read_only(None);
+    ui.click("schedule-refresh");
+    assert!(!ui.drawn("schedule-read-only"));
+    ui.click("schedule-new");
+    assert!(ui.drawn("schedule-form"));
+
+    // No jobs: "Create your first job" is off too.
+    let mut app = self::app();
+    let data = FixtureScheduleData::empty();
+    data.set_read_only(Some(ReadOnly::Off));
+    let mut ui = open(&mut app, data);
+    assert_eq!(ui.drawn_text("schedule-read-only"), ReadOnly::Off.note());
+    ui.click("schedule-create-first");
+    assert!(!ui.drawn("schedule-form"));
+    assert!(ui.drawn("schedule-jobs-empty"));
 }
 
 #[test]

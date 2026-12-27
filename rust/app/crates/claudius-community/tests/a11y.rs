@@ -3,8 +3,9 @@
 //! of the chat, the direct messages and the AdminPanel is a named Button
 //! (the purge box a CheckBox) with the name the React control has, Tab
 //! reaches them in the DOM's order and Enter or Space presses them, a
-//! disabled one is skipped, and a mouse press leaves the focus where it
-//! was. macOS (the CoreText text system).
+//! disabled one is skipped, and a mouse press focuses the control it lands
+//! on, the message box taking the focus back after a send and a room switch
+//! (U22j2, U22k5a). macOS (the CoreText text system).
 //!
 //! The names' sources: `app/community/page.tsx`,
 //! `components/community/{CommunityChat,RoomList,PinnedBanner,MessageList,
@@ -568,8 +569,12 @@ fn tab_walks_the_chat_in_the_dom_s_order() {
     assert_eq!(ui.page(|p| p.consent()), Some(Consent::No));
 }
 
+/// U22j2: a mouse press focuses the pressed control, as Chromium focuses a
+/// pressed `<button>`. U22k5a: the message box takes the focus back once a
+/// room's stream opens (`disabled` flips, Composer.tsx:54-57) and after
+/// every send (:76-79).
 #[test]
-fn a_mouse_press_leaves_the_focus_in_the_message_box() {
+fn a_mouse_press_focuses_the_control_and_the_box_takes_it_back() {
     let app = &mut app();
     let mut ui = linus(app, false);
     // The box has the focus on arrival (U22k5b); a click there keeps it.
@@ -577,19 +582,39 @@ fn a_mouse_press_leaves_the_focus_in_the_message_box() {
     assert!(field.is_some(), "the box took the focus");
     ui.click("community-composer");
     assert_eq!(ui.focused(), field);
-    // A room, the bell, a nickname's button: the box keeps the keys.
-    ui.click("community-room-help");
-    assert_eq!(ui.room(), "help");
-    assert_eq!(ui.focused(), field);
+    // The bell takes it, and Space presses it again.
     ui.click("community-notifications-toggle");
     assert_eq!(ui.toggles(), 1);
-    assert_eq!(ui.focused(), field);
-    // A disabled one too (the empty box's Send).
+    let bell = ui.focused();
+    assert!(bell.is_some() && bell != field, "the bell has it");
+    ui.press("space");
+    assert_eq!(ui.toggles(), 2);
+    // Another room takes it, and the box takes it back as the room's
+    // stream opens.
+    ui.click("community-room-help");
+    assert_eq!(ui.room(), "help");
+    assert_eq!(ui.focused(), field, "back in the box");
+    // The room already shown: nothing flips, so it keeps the focus.
+    ui.click("community-room-help");
+    let room = ui.focused();
+    assert!(room.is_some() && room != field, "the room has it");
+    // Send takes it, and the box takes it back once the send settles.
+    ui.type_message("hello");
     ui.click("community-send");
-    assert_eq!(ui.focused(), field);
-    // Tab does move it.
-    ui.tabs(1);
+    assert_eq!(composer_text(&mut ui), "", "sent");
+    assert_eq!(ui.focused(), field, "back in the box after a send");
+    // A refused send too, its text kept.
+    ui.data.set_send_error(Some("rate limited"));
+    ui.type_message("again");
+    ui.click("community-send");
+    assert_eq!(composer_text(&mut ui), "again");
+    assert_eq!(ui.focused(), field, "back in the box after a refused send");
+    // A disabled control (the empty box's Send) takes the press's focus as
+    // its place, and no click (T07b2d6).
+    ui.type_message("");
+    ui.click("community-send");
     assert_ne!(ui.focused(), field);
+    assert_eq!(composer_text(&mut ui), "");
 }
 
 /// Shift-Tab from the box walks the last message's moderation buttons
@@ -644,9 +669,12 @@ fn the_dm_thread_s_controls() {
     assert_eq!(ui.control("community-dm-send"), button("", None));
     // The thread's header has only the back arrow (DMThread.tsx:80-98),
     // so it is the 8th stop: 3 rooms, "+", 2 conversations, "Disconnect".
+    // From the top: the press focused the conversation (U22j2), so blur.
     let app = &mut self::app();
     let mut ui = linus(app, false);
     ui.click("community-dm-conv-grace");
+    ui.cx.update(|window, cx| window.blur(cx));
+    ui.settle();
     ui.tabs(8);
     ui.press("enter");
     assert_eq!(ui.peer(), None, "back to the channels");
@@ -1624,7 +1652,9 @@ fn the_message_box_has_the_focus_again_after_a_dm_thread() {
     assert!(composer_focused(&mut ui));
     ui.click("community-dm-conv-grace");
     assert_eq!(ui.peer().as_deref(), Some("grace"));
-    assert_eq!(ui.focused(), None, "the box left with its column");
+    // The press focused the conversation's button (U22j2), not the box.
+    assert!(ui.focused().is_some());
+    assert!(!composer_focused(&mut ui), "the box left with its column");
     ui.cx.simulate_input("x");
     ui.settle();
     assert_eq!(
@@ -1756,7 +1786,7 @@ fn the_focus_leaves_with_the_nickname_picker() {
 
 /// A URL inside a channel or DM message is a `Role::Link` control named by
 /// its URL, reachable by Tab in DOM order, and activated by Enter, Space, or
-/// a mouse click (leaving focus in the composer on click).
+/// a mouse click (which focuses it, U22j2).
 #[test]
 fn message_links_are_named_tab_stops_that_open_urls() {
     let app = &mut app();
@@ -1773,12 +1803,14 @@ fn message_links_are_named_tab_stops_that_open_urls() {
         ui.find("community-message-link-m2-0").url(),
         Some("https://claudius.network/notes")
     );
-    // Mouse click opens the URL and leaves focus in the message box.
+    // A mouse click opens the URL and focuses the link, as Chromium focuses
+    // a pressed `<a href>` (U22j2).
     let field = ui.focused();
     assert!(field.is_some());
     ui.click("community-message-link-m2-0");
     assert_eq!(ui.externals(), ["https://claudius.network/notes"]);
-    assert_eq!(ui.focused(), field);
+    let link = ui.focused();
+    assert!(link.is_some() && link != field, "the link has it");
 
     // Tab walks from the top past the rail (7), header (2), m1's nick (1),
     // m2's nick (1), then m2's link (12th stop); Enter and Space both open it.

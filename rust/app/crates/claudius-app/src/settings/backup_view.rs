@@ -17,8 +17,8 @@ use gpui_kit::component::input::{InputState, Textarea};
 use gpui_kit::{
     AnchoredPositionMode, AnyElement, AppContext as _, Context, Div, Entity, FocusHandle,
     FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, anchored,
-    deferred, div, point, px,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, WeakFocusHandle, Window,
+    anchored, deferred, div, point, px,
 };
 use serde_json::Value;
 
@@ -50,6 +50,13 @@ pub(crate) struct ImportState {
     pub rename: Option<Entity<InputState>>,
     /// The dialog's own focus (the frame's Tab trap and Escape).
     pub focus: Option<FocusHandle>,
+    /// The dialog was drawn: its next frame without progress is the one
+    /// after it closed.
+    pub shown: bool,
+    /// The focus when the dialog opened, given back when it closes
+    /// (U22j1a): the control that opened it ("Choose file…", which a press
+    /// or a key focused and which keeps its place while it is disabled).
+    pub opener: Option<WeakFocusHandle>,
 }
 
 /// The import dialog's id: the frame's selectors start with it
@@ -480,7 +487,10 @@ impl SettingsScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let progress = self.import.progress.clone()?;
+        let Some(progress) = self.import.progress.clone() else {
+            self.return_focus(window, cx);
+            return None;
+        };
         let (title, subtitle) = progress.title();
         let width = match progress {
             ImportProgress::Paused { .. } => 680.,
@@ -501,6 +511,12 @@ impl SettingsScreen {
             .focus
             .get_or_insert_with(|| cx.focus_handle())
             .clone();
+        if !std::mem::replace(&mut self.import.shown, true) {
+            self.import.opener = window
+                .focused(cx)
+                .filter(|f| *f != focus)
+                .map(|f| f.downgrade());
+        }
         if !focus.contains_focused(window, cx) {
             window.focus(&focus, cx);
         }
@@ -534,6 +550,30 @@ impl SettingsScreen {
             .with_priority(2)
             .into_any_element(),
         )
+    }
+
+    /// The first frame after the dialog closed (its Close, ×, Escape, the
+    /// dimmed layer or "Cancel import"): the focus goes back to the control
+    /// that opened it, the standard dialog pattern (U22j1a; the TS does the
+    /// same in BackupSection.tsx). Only while that control is still drawn
+    /// (its handle is alive: the DOM's `isConnected`), and only from inside
+    /// the dialog or from nowhere: never from a control the focus went to
+    /// meanwhile.
+    fn return_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.import.shown) {
+            return;
+        }
+        let Some(opener) = self.import.opener.take().and_then(|o| o.upgrade()) else {
+            return;
+        };
+        let in_dialog = self
+            .import
+            .focus
+            .as_ref()
+            .is_some_and(|f| f.contains_focused(window, cx));
+        if in_dialog || window.focused(cx).is_none() {
+            window.focus(&opener, cx);
+        }
     }
 
     /// `PausedView`: the pause's panel, the audit trail, "Cancel import".

@@ -297,7 +297,15 @@ fn spawn(world: &World) -> Server {
     cmd.arg("-c")
         .arg("umask 022 && exec \"$0\" \"$@\"")
         .arg(common::server_bin())
-        .args(["--port", &port.to_string(), "--no-next", "--claude-bin"])
+        // `--no-scheduler`: the TS recording booted no scheduler, and a boot
+        // takes its owner lock (U14c1), writing `scheduler.lock` into the home.
+        .args([
+            "--port",
+            &port.to_string(),
+            "--no-next",
+            "--no-scheduler",
+            "--claude-bin",
+        ])
         .arg(common::fake_bin())
         .current_dir(world.path("project"))
         .env_remove("RUST_LOG")

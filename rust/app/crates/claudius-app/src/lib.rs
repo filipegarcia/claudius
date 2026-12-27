@@ -59,6 +59,7 @@ pub mod shell;
 pub mod shortcuts;
 pub mod single_instance;
 mod skills;
+pub mod smoke;
 pub mod split_view;
 pub mod state;
 pub mod status;

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use claudius_app::engine::{Backend, EngineOptions};
+use claudius_app::engine::{Backend, EngineOptions, SchedulerMode};
 use claudius_app::live::TransportShellData;
 use claudius_core::{paths, workspaces};
 use serde_json::json;
@@ -78,7 +78,8 @@ pub fn world_env(
         Backend::in_process(EngineOptions {
             claude_bin: Some(claude_bin),
             env_override: Some(env),
-            scheduler: false,
+            scheduler: SchedulerMode::Off,
+            scheduler_retry: None,
             dev_routes: true,
         })
         .unwrap(),

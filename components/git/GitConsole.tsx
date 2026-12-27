@@ -119,10 +119,14 @@ export function GitConsole({
     const next = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, drag.startH + delta));
     onHeightChange(next);
   }
+  // The release, a cancel, or a lost capture (a chord's first release in
+  // Chromium, U12g3c): the drag ends. The height is stored on every change.
   function onDragEnd(e: React.PointerEvent<HTMLDivElement>) {
     if (!dragRef.current) return;
     dragRef.current = null;
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
   }
 
   const errorCount = entries.reduce(
@@ -273,6 +277,7 @@ export function GitConsole({
         onPointerMove={onDragMove}
         onPointerUp={onDragEnd}
         onPointerCancel={onDragEnd}
+        onLostPointerCapture={onDragEnd}
         className="group flex h-1.5 cursor-ns-resize items-center justify-center select-none hover:bg-[var(--accent)]/30"
       >
         <span className="h-px w-8 bg-[var(--border)] group-hover:bg-[var(--accent)]" />

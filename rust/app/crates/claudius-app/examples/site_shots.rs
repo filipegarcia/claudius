@@ -22,10 +22,17 @@
 //! scene or only those whose name starts with `scene`. It refuses an out
 //! dir under `site/screenshots` (the React app's shots, until T07c). A
 //! scene the native app has no page for yet is skipped with a message.
+//! Every clock is pinned and read in UTC (T07b2e1: the time zone is set
+//! here, first), so a run draws the same bytes on any machine and any day;
+//! `rust/scripts/site-shots-zones.sh` runs it under two zones and compares.
 //! macOS only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
+    // The shots' zone, whatever the machine's: chrono and jiff read `TZ`
+    // when they first need the local zone, which nothing has yet.
+    // SAFETY: main's first statement, so no other thread runs yet.
+    unsafe { std::env::set_var("TZ", site_scenes::SHOT_TZ) };
     shots::run()
 }
 

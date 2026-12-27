@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use claudius_app::data::Workspace;
-use claudius_app::engine::{Backend, EngineOptions};
+use claudius_app::engine::{Backend, EngineOptions, SchedulerMode};
 use claudius_app::live::TransportShellData;
 use claudius_core::{paths, workspaces};
 use claudius_transport::Request;
@@ -102,7 +102,8 @@ pub fn world_env(
         Backend::in_process(EngineOptions {
             claude_bin: Some(claude_bin),
             env_override: Some(env),
-            scheduler: false,
+            scheduler: SchedulerMode::Off,
+            scheduler_retry: None,
             dev_routes: true,
         })
         .unwrap(),

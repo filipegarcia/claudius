@@ -46,6 +46,15 @@
 //! `CLAUDIUS_RUST_SCHEDULER=1`, which makes `scheduler.ts` skip its own
 //! `boot()` and arm no timers.
 //!
+//! Any other pair of processes on one store (the desktop app's Next, this
+//! server, the native app's engine) is kept apart by the owner lock
+//! (U14c1, [`crate::scheduler_lock`]): [`Scheduler::boot`] takes
+//! `scheduler.lock` first and arms nothing while another live process holds
+//! it, [`Scheduler::retry_until_owner`] asks again every 30 s, and
+//! [`Scheduler::shutdown`] gives it up. A job a route creates or edits is
+//! still armed by the process that answered it, as before the lock (the
+//! slot claim keeps the two from both running a slot).
+//!
 //! Differences:
 //! - a job's `cwd` that isn't a string is no cwd (Node throws on spawn), and
 //!   a `prompt` that isn't a string is sent as its `String()` (the SDK
@@ -84,6 +93,7 @@ use crate::schedule_skip::{
     LastToolCalls, RUN_ENDED_WITHOUT_RESULT, RUN_INTERRUPTED, SKIP_FOLDER_MISSING,
     SKIP_PREVIOUS_RUN, question_run_note, result_run_note, run_note_text, track_last_tool_calls,
 };
+use crate::scheduler_lock::{Acquire, Holder, LockState, SchedulerLock};
 use crate::scheduler_store::{JobPatch, JsValue, SchedulerStore, StoreError, prop, strict_eq};
 
 /// `MAX_TIMEOUT_MS`: a timer is set at most a day out, then re-armed.
@@ -327,6 +337,13 @@ pub struct Scheduler {
     boot_state: Mutex<Option<Result<(), StoreError>>>,
     fires: Arc<Fires>,
     seq: AtomicU64,
+    /// `scheduler.lock` next to `jobs.json` (U14c1): boot runs the jobs only
+    /// while this process holds it.
+    lock: SchedulerLock,
+    /// Run the jobs whoever holds the lock (`CLAUDIUS_APP_SCHEDULER=1`).
+    forced: AtomicBool,
+    /// [`Scheduler::retry_until_owner`]'s task.
+    retry: Mutex<Option<AbortHandle>>,
 }
 
 /// The process-wide scheduler (`globalThis.__claudiusScheduler`), on
@@ -337,6 +354,11 @@ pub fn scheduler() -> &'static Arc<Scheduler> {
 }
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// U14c1: the header a read-only `/api/schedule/**` answer carries (the
+/// native app's engine while another process runs the jobs, or with its
+/// scheduler off): `elsewhere` or `off`.
+pub const READ_ONLY_HEADER: &str = "x-claudius-scheduler";
 
 /// Whether this process runs scheduled jobs: set by `main` from
 /// `--no-scheduler` / [`enabled_by_env`]. A route that boots the scheduler
@@ -494,8 +516,9 @@ impl Drop for RunUnsubscribe {
 
 impl Scheduler {
     pub fn new(config: SchedulerConfig) -> Arc<Scheduler> {
+        let root = config.root;
         Arc::new(Scheduler {
-            store: SchedulerStore::new(config.root, config.clock.clone()),
+            store: SchedulerStore::new(root.clone(), config.clock.clone()),
             clock: config.clock,
             zone: config.zone,
             run_id: config.run_id,
@@ -506,7 +529,39 @@ impl Scheduler {
             boot_state: Mutex::new(None),
             fires: Arc::default(),
             seq: AtomicU64::new(0),
+            lock: SchedulerLock::new(root),
+            forced: AtomicBool::new(false),
+            retry: Mutex::new(None),
         })
+    }
+
+    /// A scheduler whose lock is held for `holder` instead of this process
+    /// (tests: two "processes" on one store).
+    #[doc(hidden)]
+    pub fn with_lock_holder(config: SchedulerConfig, holder: Holder) -> Arc<Scheduler> {
+        let root = config.root.clone();
+        let mut s = Scheduler::new(config);
+        Arc::get_mut(&mut s).expect("just built").lock = SchedulerLock::with_holder(root, holder);
+        s
+    }
+
+    /// The owner lock ([`crate::scheduler_lock`]).
+    pub fn lock(&self) -> &SchedulerLock {
+        &self.lock
+    }
+
+    /// Run the jobs even while another process holds the lock
+    /// (`CLAUDIUS_APP_SCHEDULER=1`): the lock is still taken when it's free.
+    pub fn set_forced(&self, on: bool) {
+        self.forced.store(on, Ordering::SeqCst);
+    }
+
+    /// Whether this scheduler runs the jobs: forced, or it holds the lock
+    /// (or the lock couldn't be read or written, which runs them as before
+    /// the lock). `false` before the first [`Scheduler::boot`].
+    pub fn runs_jobs(&self) -> bool {
+        self.forced.load(Ordering::SeqCst)
+            || matches!(self.lock.state(), LockState::Held | LockState::Unlocked)
     }
 
     /// The job store (`listJobs`, `getJob`, `saveJob`, `listRuns` are
@@ -533,9 +588,20 @@ impl Scheduler {
     /// the arm loop (recovery skips it), after the jobs before it were
     /// armed. CC 2.1.328: a failed boot is NOT cached, so once `jobs.json`
     /// is fixed the next caller retries and arms jobs without a restart.
+    ///
+    /// U14c1: first the owner lock. While another live process holds it
+    /// (and this one isn't forced), boot arms nothing and recovers nothing,
+    /// and isn't cached: the next boot asks again. A preview server
+    /// (`CLAUDIUS_SCHEDULER_DISABLED=1`, which arms nothing) doesn't take it.
     pub fn boot(self: &Arc<Self>) -> Result<(), StoreError> {
         let mut settled = lock(&self.boot_state);
         if matches!(&*settled, Some(Ok(()))) {
+            return Ok(());
+        }
+        if std::env::var("CLAUDIUS_SCHEDULER_DISABLED").as_deref() != Ok("1")
+            && self.lock.try_acquire() == Acquire::Elsewhere
+            && !self.forced.load(Ordering::SeqCst)
+        {
             return Ok(());
         }
         let r = self.boot_once();
@@ -1129,6 +1195,9 @@ impl Scheduler {
     /// Stop: no more timers, and the in-flight runs' CLIs are ended (each
     /// run is recorded as an error); waits up to 5 s for them to finish.
     pub async fn shutdown(&self) {
+        if let Some(t) = lock(&self.retry).take() {
+            t.abort();
+        }
         let queries: Vec<QueryHandle> = {
             let mut st = self.state();
             st.stopped = true;
@@ -1157,6 +1226,44 @@ impl Scheduler {
             }
         };
         let _ = tokio::time::timeout(Duration::from_secs(5), idle).await;
+        // The runs have ended: the next Claudius may take the jobs over.
+        self.lock.release();
+    }
+
+    /// While another process holds the lock, [`Scheduler::boot`] again every
+    /// `every` (U14c1: 30 s) until this one runs the jobs, then stop. Needs
+    /// a tokio runtime; [`Scheduler::shutdown`] ends it. A second call
+    /// replaces the first.
+    pub fn retry_until_owner(self: &Arc<Self>, every: Duration) {
+        let me = Arc::downgrade(self);
+        let task = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(every).await;
+                let Some(sched) = me.upgrade() else {
+                    return;
+                };
+                if sched.state().stopped {
+                    return;
+                }
+                if sched.runs_jobs() {
+                    return;
+                }
+                if let Err(e) = sched.boot() {
+                    tracing::error!(target: LOG, "[scheduler] boot failed {e}");
+                }
+                if sched.runs_jobs() {
+                    tracing::info!(target: LOG, "[scheduler] took the scheduler lock over");
+                    return;
+                }
+                // Not asked (a preview server's `CLAUDIUS_SCHEDULER_DISABLED`).
+                if sched.lock.state() != LockState::Elsewhere {
+                    return;
+                }
+            }
+        });
+        if let Some(old) = lock(&self.retry).replace(task.abort_handle()) {
+            old.abort();
+        }
     }
 
     #[doc(hidden)]
@@ -1456,5 +1563,109 @@ mod tests {
         // Re-armed for the next slot (5 minutes later).
         let stored = sched.store().get_job(&Some(json!("j"))).unwrap().unwrap();
         assert_eq!(stored["nextRunAt"].as_f64(), Some(slot + 300_000.0));
+    }
+
+    /// U14c1: a live process that isn't this one, to hold the lock.
+    fn other_process() -> (std::process::Child, Holder) {
+        let child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let started_at = crate::scheduler_lock::process_start_ms(pid).unwrap_or(0.0);
+        let holder = Holder {
+            pid: f64::from(pid),
+            started_at,
+            host: "other".into(),
+        };
+        (child, holder)
+    }
+
+    fn locked_store() -> (tempfile::TempDir, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("schedule");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("jobs.json"),
+            r#"{"jobs":[{"id":"j","cron":"*/5 * * * *","prompt":"p","enabled":true}]}"#,
+        )
+        .unwrap();
+        (tmp, root)
+    }
+
+    fn locked_config(root: &std::path::Path) -> SchedulerConfig {
+        SchedulerConfig {
+            root: root.to_path_buf(),
+            clock: Arc::new(TokioClock::new(1_793_106_120_000.0)),
+            zone: Zone::Fixed(0),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_the_lock_holder_arms_and_a_dead_holder_is_taken_over() {
+        let (_tmp, root) = locked_store();
+        let (mut kid, holder) = other_process();
+        let theirs = Scheduler::with_lock_holder(locked_config(&root), holder.clone());
+        let ours = Scheduler::new(locked_config(&root));
+        assert!(!ours.runs_jobs(), "nothing is known before boot");
+
+        theirs.boot().unwrap();
+        assert!(theirs.runs_jobs());
+        assert_eq!(theirs.debug_state().timers.len(), 1);
+        ours.boot().unwrap();
+        assert_eq!(ours.lock().state(), LockState::Elsewhere);
+        assert!(!ours.runs_jobs());
+        assert!(
+            ours.debug_state().timers.is_empty(),
+            "the second armed the jobs"
+        );
+        // The store still reads and writes for it.
+        assert_eq!(ours.store().list_jobs().unwrap().len(), 1);
+
+        // It asks again every 30 s; while the holder lives, it stays out.
+        ours.retry_until_owner(Duration::from_secs(30));
+        tokio::time::sleep(Duration::from_secs(95)).await;
+        assert!(!ours.runs_jobs());
+        assert_eq!(ours.lock().read_holder(), Some(holder));
+
+        // The holder dies without releasing: the next try takes it over.
+        kid.kill().unwrap();
+        kid.wait().unwrap();
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        assert!(ours.runs_jobs());
+        assert_eq!(ours.lock().state(), LockState::Held);
+        assert_eq!(ours.debug_state().timers.len(), 1);
+        assert_eq!(
+            ours.lock().read_holder().as_ref(),
+            Some(ours.lock().holder())
+        );
+
+        // Shutdown gives it up.
+        ours.shutdown().await;
+        assert!(!root.join(crate::scheduler_lock::LOCK_FILE).exists());
+        assert!(!ours.runs_jobs());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_forced_scheduler_arms_whoever_holds_the_lock() {
+        let (_tmp, root) = locked_store();
+        let (mut kid, holder) = other_process();
+        std::fs::write(
+            root.join(crate::scheduler_lock::LOCK_FILE),
+            holder.to_text(),
+        )
+        .unwrap();
+        let ours = Scheduler::new(locked_config(&root));
+        ours.set_forced(true);
+        ours.boot().unwrap();
+        assert_eq!(ours.lock().state(), LockState::Elsewhere);
+        assert!(ours.runs_jobs());
+        assert_eq!(ours.debug_state().timers.len(), 1);
+        ours.shutdown().await;
+        // Not ours to release.
+        assert_eq!(ours.lock().read_holder(), Some(holder));
+        kid.kill().unwrap();
+        kid.wait().unwrap();
     }
 }

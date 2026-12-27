@@ -78,6 +78,7 @@ fn live() -> isize {
 }
 
 /// This thread's CPU time, ms.
+#[cfg(unix)]
 fn cpu_ms() -> f64 {
     let mut ts = libc::timespec {
         tv_sec: 0,
@@ -88,6 +89,19 @@ fn cpu_ms() -> f64 {
     ts.tv_sec as f64 * 1000.0 + ts.tv_nsec as f64 / 1e6
 }
 
+/// Off unix (no thread CPU clock in `libc`; U21c2w2c), wall time since the
+/// first call, ms.
+#[cfg(not(unix))]
+fn cpu_ms() -> f64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f64()
+        * 1000.0
+}
+
+#[cfg(unix)]
 fn load() -> String {
     let mut l = [0f64; 3];
     // SAFETY: `l` holds the 3 samples asked for.
@@ -96,6 +110,12 @@ fn load() -> String {
         return "?".into();
     }
     format!("{:.1}/{:.1}/{:.1}", l[0], l[1], l[2])
+}
+
+/// Off unix there is no load average (U21c2w2c).
+#[cfg(not(unix))]
+fn load() -> String {
+    "?".into()
 }
 
 fn stats(mut ms: Vec<f64>) -> String {

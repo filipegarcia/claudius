@@ -288,6 +288,10 @@ pub struct Composer {
     pub err: Option<String>,
     /// The send in flight: its ticket and the value it sent.
     pending: Option<(u64, String)>,
+    /// How many sends have settled, either way: after each, `send()` pulls
+    /// the focus back to the textarea (Composer.tsx:76-79), which the view
+    /// does when this moves.
+    pub settled: u64,
 }
 
 /// The nickname picker's state (NicknameModal.tsx:20).
@@ -1156,6 +1160,7 @@ impl CommunityPage {
                     }
                     Err(e) => c.composer.err = Some(e),
                 }
+                c.composer.settled += 1;
                 Vec::new()
             }
             Reply::Stream(id, msg) => {

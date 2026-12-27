@@ -124,6 +124,7 @@ pub mod safe_path;
 pub mod schedule_form;
 pub mod schedule_skip;
 pub mod scheduler;
+pub mod scheduler_lock;
 pub mod scheduler_store;
 pub mod sdk_cost_state;
 pub mod session;

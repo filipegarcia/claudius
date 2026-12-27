@@ -243,13 +243,22 @@ async fn log_tail(uri: Uri) -> Response {
 /// `fh.read(Buffer.alloc(len), 0, len, offset)` on a fresh `open(…, "r")`:
 /// the buffer whole, zeros past what the file still had.
 fn read_at(path: &str, offset: u64, len: usize) -> Result<Vec<u8>, String> {
+    #[cfg(unix)]
     use std::os::unix::fs::FileExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::FileExt;
     let f = std::fs::File::open(path)
         .map_err(|e| claudius_core::node_fs::FsError::new(&e, "open", Some(path), None).message)?;
     let mut buf = vec![0u8; len];
     let mut done = 0;
     while done < len {
-        match f.read_at(&mut buf[done..], offset + done as u64) {
+        // `pread`; Windows' positioned read (U21c2w2c) moves the file's
+        // cursor too, which this fresh handle doesn't use.
+        #[cfg(unix)]
+        let read = f.read_at(&mut buf[done..], offset + done as u64);
+        #[cfg(windows)]
+        let read = f.seek_read(&mut buf[done..], offset + done as u64);
+        match read {
             Ok(0) => break,
             Ok(n) => done += n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}

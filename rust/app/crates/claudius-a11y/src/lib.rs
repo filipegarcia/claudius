@@ -10,7 +10,8 @@
 //!   outside it for a control its content covers, [`Place`]). GPUI already
 //!   turns Enter and Space on a focused element into a click (gpui-pre
 //!   `elements/div.rs` ~3077-3135, on the key's release), so a pressable
-//!   needs no key handler. Also
+//!   needs no key handler, and focuses one on a mouse press, as Chromium
+//!   focuses a pressed button: one rule for every page (U22j2). Also
 //!   [`Pressable::toggle`] (a switch or checkbox's state) and
 //!   [`Pressable::disclosure`] (`aria-expanded`), and
 //!   [`Pressable::clickable_or_disabled`] /

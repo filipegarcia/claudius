@@ -6,10 +6,10 @@
 use std::time::{Duration, Instant};
 
 use claudius_select::keys::{Answer, Core, Key, Outcome, page};
-use claudius_select::place::{layout_cap, place, room};
+use claudius_select::place::{area, frame, layout_cap, place, room};
 use claudius_select::type_ahead::{TIMEOUT, TypeAhead};
 use claudius_select::{Ids, Spec};
-use gpui::{Bounds, Pixels, Size, point, px, size};
+use gpui::{Bounds, Decorations, Edges, Pixels, Tiling, point, px, size};
 
 const EVENTS: [&str; 7] = [
     "PreToolUse",
@@ -271,8 +271,9 @@ fn trigger(x: f32, y: f32, w: f32, hh: f32) -> Bounds<Pixels> {
     Bounds::new(point(px(x), px(y)), size(px(w), px(hh)))
 }
 
-fn win(w: f32, hh: f32) -> Size<Pixels> {
-    size(px(w), px(hh))
+/// A `w` x `hh` window with no frame: its area is its viewport.
+fn win(w: f32, hh: f32) -> Bounds<Pixels> {
+    area(size(px(w), px(hh)), Edges::default())
 }
 
 const GAP: f32 = 4.;
@@ -398,7 +399,7 @@ fn a_list_laid_out_at_the_cap_fits_on_the_side_place_picks() {
             assert_eq!(p.height, laid_out, "top {top}, natural {natural:?}");
             assert!(p.origin.y >= px(0.), "top {top}, natural {natural:?}");
             assert!(
-                p.origin.y + p.height <= w.height,
+                p.origin.y + p.height <= w.bottom(),
                 "top {top}, natural {natural:?}"
             );
         }
@@ -407,6 +408,161 @@ fn a_list_laid_out_at_the_cap_fits_on_the_side_place_picks() {
     let t = trigger(0., 200., 100., 20.);
     assert_eq!(layout_cap(t, w, px(GAP), px(280.)), px(196.));
     assert_eq!(layout_cap(t, w, px(GAP), px(150.)), px(150.));
+}
+
+// ---- client-side decorations (U37c2) ---------------------------------------
+
+/// The area of a 400 x 300 client-decorated window (Linux: Wayland, X11)
+/// with a 10 px client inset (its shadow), its edges tiled as `tiling`
+/// says.
+fn framed(tiling: Tiling) -> Bounds<Pixels> {
+    area(
+        size(px(400.), px(300.)),
+        frame(Decorations::Client { tiling }, Some(px(10.))),
+    )
+}
+
+/// gpui-base's `Positioner` (`frame_insets`) and gpui-component's
+/// `window_border`: the inset on each edge that isn't tiled, nothing for a
+/// server-decorated window.
+#[test]
+fn the_frame_is_the_client_inset_on_each_untiled_edge() {
+    let inset = Some(px(10.));
+    assert_eq!(
+        frame(
+            Decorations::Client {
+                tiling: Tiling::default()
+            },
+            inset
+        ),
+        Edges::all(px(10.))
+    );
+    let tiling = Tiling {
+        top: true,
+        left: false,
+        right: true,
+        bottom: false,
+    };
+    assert_eq!(
+        frame(Decorations::Client { tiling }, inset),
+        Edges {
+            top: px(0.),
+            right: px(0.),
+            bottom: px(10.),
+            left: px(10.),
+        }
+    );
+    assert_eq!(
+        frame(
+            Decorations::Client {
+                tiling: Tiling::tiled()
+            },
+            inset
+        ),
+        Edges::default()
+    );
+    // A server-decorated window has no frame, even with a stale inset
+    // (decorations can change at runtime; `set_client_inset` stays).
+    assert_eq!(frame(Decorations::Server, inset), Edges::default());
+    // No inset set: none.
+    assert_eq!(
+        frame(
+            Decorations::Client {
+                tiling: Tiling::default()
+            },
+            None
+        ),
+        Edges::default()
+    );
+    // The area is the viewport less the frame, never less than nothing.
+    assert_eq!(framed(Tiling::default()), trigger(10., 10., 380., 280.));
+    assert_eq!(
+        area(size(px(15.), px(8.)), Edges::all(px(10.))),
+        trigger(10., 10., 0., 0.)
+    );
+}
+
+/// The list doesn't run under the frame's shadow: the room above and below
+/// stops at the frame, so a list that would have fit below the trigger in
+/// the whole viewport goes above, and a capped one ends at the frame.
+#[test]
+fn a_client_decorated_windows_frame_is_off_the_room() {
+    let a = framed(Tiling::default());
+    // 100 px down: 86 px above (less the 10 px frame), 166 below.
+    let t = trigger(20., 100., 200., 20.);
+    assert_eq!(room(t, a, px(GAP)), (px(86.), px(166.)));
+    // 170 px would fit in the viewport's 176: capped at the frame instead.
+    let p = place(t, size(px(200.), px(170.)), a, px(GAP));
+    assert!(!p.above);
+    assert_eq!((p.origin.y, p.height), (px(124.), px(166.)));
+    assert_eq!(p.origin.y + p.height, px(290.), "the frame's top edge");
+    // 200 px down: 186 above, 66 below. 70 px would fit in the viewport's
+    // 76 below; in the area it doesn't, and above has more: above.
+    let t = trigger(20., 200., 200., 20.);
+    assert_eq!(room(t, a, px(GAP)), (px(186.), px(66.)));
+    let p = place(t, size(px(200.), px(70.)), a, px(GAP));
+    assert!(p.above);
+    assert_eq!(p.origin, point(px(20.), px(126.)));
+    // Taller than the room above: capped to it, at the frame's bottom edge.
+    let p = place(t, size(px(200.), px(300.)), a, px(GAP));
+    assert!(p.above);
+    assert_eq!((p.origin.y, p.height), (px(10.), px(186.)));
+    assert_eq!(layout_cap(t, a, px(GAP), px(280.)), px(186.));
+    // Left-aligned it would end under the right edge's frame (400 > 390):
+    // lined up with the trigger's right edge.
+    let p = place(
+        trigger(240., 50., 100., 24.),
+        size(px(160.), px(100.)),
+        a,
+        px(GAP),
+    );
+    assert_eq!(p.origin.x, px(180.));
+    // Wider than the area: at its left edge, not under the left frame.
+    let p = place(
+        trigger(15., 50., 100., 24.),
+        size(px(395.), px(100.)),
+        a,
+        px(GAP),
+    );
+    assert_eq!(p.origin.x, px(10.));
+    // A list laid out at the cap fits inside the area wherever it goes.
+    for top in (-40..=340).step_by(5) {
+        let t = trigger(10., top as f32, 120., 28.);
+        for natural in (0..=600).step_by(7) {
+            let laid_out = px(natural as f32).min(layout_cap(t, a, px(GAP), px(280.)));
+            let p = place(t, size(px(160.), laid_out), a, px(GAP));
+            assert_eq!(p.height, laid_out, "top {top}, natural {natural}");
+            assert!(p.origin.y >= a.top(), "top {top}, natural {natural}");
+            assert!(
+                p.origin.y + p.height <= a.bottom(),
+                "top {top}, natural {natural}"
+            );
+        }
+    }
+}
+
+/// Along a tiled edge the frame draws no shadow, so the room runs to the
+/// viewport's edge there.
+#[test]
+fn a_tiled_edge_gives_its_room_back() {
+    let a = framed(Tiling {
+        top: false,
+        left: false,
+        right: true,
+        bottom: true,
+    });
+    let t = trigger(20., 200., 200., 20.);
+    assert_eq!(room(t, a, px(GAP)), (px(186.), px(76.)));
+    let p = place(t, size(px(200.), px(70.)), a, px(GAP));
+    assert!(!p.above, "70 px fits in the 76 below");
+    assert_eq!(p.origin.y, px(224.));
+    let p = place(
+        trigger(240., 50., 100., 24.),
+        size(px(160.), px(100.)),
+        a,
+        px(GAP),
+    );
+    assert_eq!(p.origin.x, px(240.), "it may run to the right edge");
 }
 
 #[test]

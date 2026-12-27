@@ -18,8 +18,14 @@
 //! in-process router, or a remote server) and leaves the page on the wall
 //! clock; [`crate::fixture::FixtureScheduleData`] answers from memory, at
 //! its own fixed "now" ([`ScheduleData::fixed_now`]).
+//!
+//! U14c1: the native app's engine answers the schedule read-only while
+//! another Claudius process runs the jobs (or with its scheduler off): the
+//! jobs answer carries `x-claudius-scheduler: elsewhere | off`, which
+//! [`ScheduleData::read_only`] reports ([`ReadOnly`]) for the page's note
+//! and its disabled controls.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use claudius_agent::js;
 use claudius_transport::event_source::{EventSource, EventSourceEvent, EventSourceOptions};
@@ -27,6 +33,8 @@ use claudius_transport::{Request, Response, Transport};
 use futures::future::{BoxFuture, FutureExt as _};
 use futures::stream::BoxStream;
 use serde_json::{Map, Value};
+
+use claudius_core::scheduler::READ_ONLY_HEADER;
 
 use crate::types::{Job, LoopItem, Run};
 
@@ -53,6 +61,39 @@ pub enum Created {
     Rejected(String),
 }
 
+/// U14c1: why the schedule is read-only here, from the jobs answer's
+/// [`READ_ONLY_HEADER`] (`claudius-server`'s read-only schedule).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadOnly {
+    /// Another Claudius process holds the scheduler's owner lock.
+    Elsewhere,
+    /// This app's scheduler is off (`CLAUDIUS_APP_SCHEDULER=0`).
+    Off,
+}
+
+impl ReadOnly {
+    /// The header's value: `elsewhere` / `off`, anything else not read-only.
+    pub fn from_response(res: &Response) -> Option<ReadOnly> {
+        match res.headers.get(READ_ONLY_HEADER)?.to_str().ok()? {
+            "elsewhere" => Some(ReadOnly::Elsewhere),
+            "off" => Some(ReadOnly::Off),
+            _ => None,
+        }
+    }
+
+    /// The page's note.
+    pub fn note(self) -> &'static str {
+        match self {
+            ReadOnly::Elsewhere => {
+                "Read-only: another Claudius process runs these jobs. Creating, editing and running them are off here until it quits."
+            }
+            ReadOnly::Off => {
+                "Read-only: this app's scheduler is off (CLAUDIUS_APP_SCHEDULER=0). Creating, editing and running jobs are off here."
+            }
+        }
+    }
+}
+
 /// The page's requests (see the module docs).
 pub trait ScheduleData: Send + Sync + 'static {
     fn jobs(&self) -> BoxFuture<'static, Result<Vec<Job>, String>>;
@@ -70,6 +111,11 @@ pub trait ScheduleData: Send + Sync + 'static {
     /// fixture's fixed "now", so its demo reads the same at any hour.
     /// `None` (the transport): the wall clock.
     fn fixed_now(&self) -> Option<f64> {
+        None
+    }
+    /// U14c1: whether the last jobs answer said the schedule is read-only
+    /// here. `None` (a server, which runs or proxies it): it isn't.
+    fn read_only(&self) -> Option<ReadOnly> {
         None
     }
 }
@@ -235,11 +281,17 @@ pub fn rejection_message(page_text: &str) -> String {
 pub struct TransportScheduleData {
     transport: Arc<dyn Transport>,
     rt: tokio::runtime::Handle,
+    /// What the last jobs answer said ([`ScheduleData::read_only`]).
+    read_only: Arc<Mutex<Option<ReadOnly>>>,
 }
 
 impl TransportScheduleData {
     pub fn new(transport: Arc<dyn Transport>, rt: tokio::runtime::Handle) -> Self {
-        TransportScheduleData { transport, rt }
+        TransportScheduleData {
+            transport,
+            rt,
+            read_only: Arc::default(),
+        }
     }
 
     fn send(&self, req: Request) -> BoxFuture<'static, Result<Response, String>> {
@@ -261,7 +313,17 @@ impl TransportScheduleData {
 impl ScheduleData for TransportScheduleData {
     fn jobs(&self) -> BoxFuture<'static, Result<Vec<Job>, String>> {
         let res = self.send(request::jobs());
-        async move { read_jobs(&res.await?) }.boxed()
+        let read_only = self.read_only.clone();
+        async move {
+            let res = res.await?;
+            *read_only.lock().unwrap_or_else(|e| e.into_inner()) = ReadOnly::from_response(&res);
+            read_jobs(&res)
+        }
+        .boxed()
+    }
+
+    fn read_only(&self) -> Option<ReadOnly> {
+        *self.read_only.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn runs(&self, job_id: &str) -> BoxFuture<'static, Option<Vec<Run>>> {

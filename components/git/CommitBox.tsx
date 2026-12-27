@@ -151,10 +151,14 @@ export function CommitBox({
     const next = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, drag.startH + delta));
     setBoxHeight(next);
   }
+  // The release, a cancel, or a lost capture (a chord's first release in
+  // Chromium, U12g3c): the drag ends and the height is stored.
   function onDragEnd(e: React.PointerEvent<HTMLDivElement>) {
     if (!dragRef.current) return;
     dragRef.current = null;
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     if (boxHeight != null && typeof window !== "undefined") {
       window.localStorage.setItem(HEIGHT_STORAGE_KEY, String(boxHeight));
     }
@@ -356,6 +360,7 @@ export function CommitBox({
         onPointerMove={onDragMove}
         onPointerUp={onDragEnd}
         onPointerCancel={onDragEnd}
+        onLostPointerCapture={onDragEnd}
         className="group flex h-1.5 cursor-ns-resize items-center justify-center select-none hover:bg-[var(--accent)]/30"
       >
         <span className="h-px w-8 bg-[var(--border)] group-hover:bg-[var(--accent)]" />

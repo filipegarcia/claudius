@@ -133,10 +133,19 @@ pub fn on_mounted_volume(bundle: &str) -> bool {
 /// The read-only probe the app uses: whether the file system holding `path`
 /// is mounted read-only (`statvfs`'s `ST_RDONLY`), as a disk image mounted
 /// from a `.dmg` is. A path that can't be examined counts as writable, so
-/// the download goes ahead, as in the TS.
+/// the download goes ahead, as in the TS. Off unix (no `statvfs`;
+/// U21c2w2c) every path counts as writable.
 pub fn volume_is_read_only(path: &str) -> bool {
-    rustix::fs::statvfs(path)
-        .is_ok_and(|s| s.f_flag.contains(rustix::fs::StatVfsMountFlags::RDONLY))
+    #[cfg(unix)]
+    {
+        rustix::fs::statvfs(path)
+            .is_ok_and(|s| s.f_flag.contains(rustix::fs::StatVfsMountFlags::RDONLY))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 /// `downloadFile`'s `total` (L993-995): the manifest's `size` unless it is

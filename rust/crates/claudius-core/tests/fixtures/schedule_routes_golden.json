@@ -189,7 +189,12 @@
     "result": "ok",
     "snap": {
      "files": {
-      "set": [],
+      "set": [
+       [
+        "schedule/",
+        null
+       ]
+      ],
       "del": []
      },
      "timers": [],
@@ -1245,10 +1250,6 @@
      "snap": {
       "files": {
        "set": [
-        [
-         "schedule/",
-         null
-        ],
         [
          "schedule/jobs.json",
          "{\n  \"jobs\": [\n    {\n      \"id\": \"00000000-0000-4000-8000-000000000001\",\n      \"name\": \"Daily\",\n      \"cron\": \"0 0 29 2 *\",\n      \"prompt\": \"  [plain] first  \",\n      \"cwd\": \"$ROOT/project\",\n      \"enabled\": true,\n      \"createdAt\": 1793106167123,\n      \"updatedAt\": 1793106167123,\n      \"nextRunAt\": 1835413200000\n    }\n  ]\n}\n"

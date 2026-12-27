@@ -4,7 +4,7 @@
 //! answer readers, the request shapes, and the page model's flows.
 
 use chrono::{FixedOffset, Utc};
-use claudius_schedule::data::{self, Created, NewJob, request};
+use claudius_schedule::data::{self, Created, NewJob, ReadOnly, request};
 use claudius_schedule::page::{
     Confirm, DEFAULT_CRON, FieldId, Fields, Focus, Out, SchedulePage, is_form_dirty,
 };
@@ -976,6 +976,51 @@ fn p_gen(p: &mut SchedulePage) -> u64 {
 }
 
 // ---- the answer readers and the requests --------------------------------------------
+
+/// U14c1: the read-only schedule's mark, and what the page does with it.
+#[test]
+fn a_read_only_answer_turns_the_changes_off() {
+    let marked = |v: &str| {
+        let mut r = res(200, r#"{"jobs":[]}"#);
+        r.headers.insert(
+            claudius_core::scheduler::READ_ONLY_HEADER,
+            http::HeaderValue::from_str(v).unwrap(),
+        );
+        r
+    };
+    assert_eq!(ReadOnly::from_response(&res(200, "{}")), None);
+    assert_eq!(
+        ReadOnly::from_response(&marked("elsewhere")),
+        Some(ReadOnly::Elsewhere)
+    );
+    assert_eq!(ReadOnly::from_response(&marked("off")), Some(ReadOnly::Off));
+    assert_eq!(ReadOnly::from_response(&marked("on")), None);
+
+    let (mut p, _) = SchedulePage::mount(0.0);
+    p.jobs_settled(
+        1,
+        Ok(vec![job(json!({"id": "a", "name": "A", "enabled": true}))]),
+    );
+    p.open_form();
+    p.set_field(FieldId::Name, "x");
+    p.set_read_only(Some(ReadOnly::Elsewhere));
+    assert!(!p.creating && p.form.is_none(), "the form stays open");
+    p.open_form();
+    assert!(!p.creating);
+    assert_eq!(p.toggle_new(), vec![]);
+    assert!(!p.creating);
+    assert_eq!(p.submit(), vec![]);
+    assert_eq!(p.toggle_enabled(), vec![]);
+    assert_eq!(p.run_now(), vec![]);
+    assert_eq!(p.ask_delete(), vec![]);
+    assert_eq!(p.confirm, None);
+    // Not read-only any more: each works again.
+    p.set_read_only(None);
+    assert_eq!(p.run_now(), vec![Out::RunNow { id: "a".into() }]);
+    assert_eq!(p.toggle_enabled().len(), 1);
+    p.ask_delete();
+    assert_eq!(p.confirm, Some(Confirm::Delete("a".into())));
+}
 
 #[test]
 fn the_jobs_answer() {

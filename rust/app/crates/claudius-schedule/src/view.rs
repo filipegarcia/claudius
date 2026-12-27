@@ -349,8 +349,13 @@ impl ScheduleScreen {
                     let fut = data.jobs();
                     cx.spawn(async move |this, cx| {
                         let reply = fut.await;
+                        // U14c1: what the answer said about the schedule here.
+                        let read_only = data.read_only();
                         this.update(cx, |this, cx| {
-                            back(this, generation, cx, |p| p.jobs_settled(g, reply))
+                            back(this, generation, cx, |p| {
+                                p.set_read_only(read_only);
+                                p.jobs_settled(g, reply)
+                            })
                         })
                         .ok();
                     })
@@ -1162,7 +1167,10 @@ impl Render for ScheduleScreen {
                     .child(section),
             );
         let confirm = self.confirm(cx);
-        root.child(header).child(body).children(confirm)
+        root.child(header)
+            .children(Self::read_only_note(p))
+            .child(body)
+            .children(confirm)
     }
 }
 
@@ -1241,25 +1249,61 @@ impl ScheduleScreen {
                     .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::refresh, cx)))
                     .a11y(),
             )
-            .child(
+            .child({
+                // U14c1: off while the schedule is read-only here.
+                let off = p.read_only.is_some() && !p.creating;
                 accent_button("schedule-new", c)
-                    // page.tsx:318-324: named by its text. The ring is the
-                    // foreground: the accent's would not show on the accent
-                    // button.
-                    .pressable(
-                        Role::Button,
-                        if p.creating { "Cancel" } else { "New job" },
-                        c.foreground,
-                    )
                     .child(icon(
                         if p.creating { "X" } else { "Plus" },
                         12.,
                         h(step("white")),
                     ))
                     .child(if p.creating { "Cancel" } else { "New job" })
-                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::toggle_new, cx)))
-                    .a11y(),
-            )
+                    .when(off, |d| d.opacity(0.4).cursor_default())
+                    // page.tsx:318-324: named by its text. The ring is the
+                    // foreground: the accent's would not show on the accent
+                    // button.
+                    .clickable_or_disabled(
+                        off,
+                        Role::Button,
+                        if p.creating { "Cancel" } else { "New job" },
+                        c.foreground,
+                        cx.listener(|this, _, _, cx| this.act(SchedulePage::toggle_new, cx)),
+                    )
+            })
+    }
+
+    /// U14c1: the read-only note under the header (the native engine while
+    /// another Claudius process runs the jobs, or with its scheduler off),
+    /// styled as the detail's "Last run didn't start" banner.
+    fn read_only_note(p: &SchedulePage) -> Option<A11yExtra<Stateful<Div>>> {
+        let why = p.read_only?;
+        let amber = step("amber-500");
+        Some(
+            tagged("schedule-read-only")
+                .id("schedule-read-only")
+                .role(Role::Status)
+                .aria_label(why.note())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.))
+                .border_b_1()
+                .border_color(a(amber, 40.))
+                .bg(a(amber, 10.))
+                .px(px(16.))
+                .py(px(6.))
+                .text_size(px(12.))
+                .child(icon("Lock", 14., h(step("amber-400"))))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .test_text(why.note())
+                        .child(why.note()),
+                )
+                .a11y(),
+        )
     }
 
     /// `SessionLoopsGroup` (page.tsx:859).
@@ -1540,24 +1584,30 @@ impl ScheduleScreen {
                     .child("No durable jobs yet.")
                     .child(
                         accent_button("schedule-create-first", c)
-                            // page.tsx:346-351.
-                            .pressable(Role::Button, "Create your first job", c.foreground)
                             .mt(px(8.))
                             .w_full()
                             .justify_center()
                             .px(px(12.))
                             .py(px(6.))
                             .child("Create your first job")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.act(
-                                    |p| {
-                                        p.open_form();
-                                        Vec::new()
-                                    },
-                                    cx,
-                                )
-                            }))
-                            .a11y(),
+                            // U14c1: off while the schedule is read-only.
+                            .when(p.read_only.is_some(), |d| d.opacity(0.4).cursor_default())
+                            // page.tsx:346-351.
+                            .clickable_or_disabled(
+                                p.read_only.is_some(),
+                                Role::Button,
+                                "Create your first job",
+                                c.foreground,
+                                cx.listener(|this, _, _, cx| {
+                                    this.act(
+                                        |p| {
+                                            p.open_form();
+                                            Vec::new()
+                                        },
+                                        cx,
+                                    )
+                                }),
+                            ),
                     ),
             );
         }
@@ -1678,42 +1728,50 @@ impl ScheduleScreen {
                 .child(icon("Play", 12., h(step("emerald-200"))))
                 .child("Enable")
         };
+        // U14c1: all three off while the schedule is read-only here.
+        let off = p.read_only.is_some();
+        let dim = |d: Stateful<Div>| d.when(off, |d| d.opacity(0.4).cursor_default());
         let buttons = div()
             .flex()
             .items_center()
             .gap(px(8.))
             .child(
-                toggle
-                    // page.tsx:584-594: a plain `<button>` whose text says
-                    // what a press does (no `aria-pressed`).
-                    .pressable(
-                        Role::Button,
-                        if job.enabled { "Disable" } else { "Enable" },
-                        c.accent,
-                    )
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.act(SchedulePage::toggle_enabled, cx)),
-                    )
-                    .a11y(),
+                // page.tsx:584-594: a plain `<button>` whose text says what
+                // a press does (no `aria-pressed`).
+                dim(toggle).clickable_or_disabled(
+                    off,
+                    Role::Button,
+                    if job.enabled { "Disable" } else { "Enable" },
+                    c.accent,
+                    cx.listener(|this, _, _, cx| this.act(SchedulePage::toggle_enabled, cx)),
+                ),
             )
             .child(
-                accent_button("schedule-run-now", c)
-                    // page.tsx:595-600.
-                    .pressable(Role::Button, "Run now", c.foreground)
+                // page.tsx:595-600.
+                dim(accent_button("schedule-run-now", c)
                     .text_size(px(11.))
                     .child(icon("Play", 12., h(step("white"))))
-                    .child("Run now")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::run_now, cx)))
-                    .a11y(),
+                    .child("Run now"))
+                .clickable_or_disabled(
+                    off,
+                    Role::Button,
+                    "Run now",
+                    c.foreground,
+                    cx.listener(|this, _, _, cx| this.act(SchedulePage::run_now, cx)),
+                ),
             )
             .child(
-                tone_button("schedule-delete", "red", 30., "300")
-                    // page.tsx:601-606.
-                    .pressable(Role::Button, "Delete", c.accent)
+                // page.tsx:601-606.
+                dim(tone_button("schedule-delete", "red", 30., "300")
                     .child(icon("Trash2", 12., h(step("red-300"))))
-                    .child("Delete")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::ask_delete, cx)))
-                    .a11y(),
+                    .child("Delete"))
+                .clickable_or_disabled(
+                    off,
+                    Role::Button,
+                    "Delete",
+                    c.accent,
+                    cx.listener(|this, _, _, cx| this.act(SchedulePage::ask_delete, cx)),
+                ),
             );
         let quarter = |d: Div| d.w(gpui_kit::relative(0.25)).pr(px(12.));
         let mut stats = div()

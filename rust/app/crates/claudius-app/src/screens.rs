@@ -184,12 +184,13 @@ pub(crate) fn screen(
 
 /// `StatusLine` over the chat (ChatSurface.tsx:2428): over a live chat
 /// mounted here ([`Shell::shown_live_chat`]), or the fixture's (U09e),
-/// once a tab is open (the empty state has none).
+/// once a tab is open (the empty state has none), unless the screenshots
+/// left it out ([`Shell::set_chat_chrome_hidden`]).
 fn with_status_line(this: &Shell, chat: AnyElement) -> AnyElement {
     let mounted = !this.state.is_live_chat() || this.shown_live_chat().is_some();
     match this
         .status_view()
-        .filter(|_| mounted && this.chat_tab().is_some())
+        .filter(|_| mounted && this.chat_tab().is_some() && !this.status_line_hidden)
     {
         Some(status) => div()
             .flex()

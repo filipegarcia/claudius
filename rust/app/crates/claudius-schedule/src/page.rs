@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use claudius_agent::js;
 use serde_json::{Value, json};
 
-use crate::data::{Created, NewJob};
+use crate::data::{Created, NewJob, ReadOnly};
 use crate::types::{Job, LoopItem, Run, RunStatus};
 
 /// The new-job form's initial cron (page.tsx:428).
@@ -227,6 +227,11 @@ pub struct SchedulePage {
     /// The focused run, until its row shows and is scrolled into view (the
     /// row's `ref`, schedule/page.tsx:620-622, :723); dropped with its job.
     scroll_to_run: Option<String>,
+    /// U14c1: the native engine answers the schedule read-only (another
+    /// Claudius process runs the jobs, or its scheduler is off): the page
+    /// says so, and New job, Create your first job, Enable / Disable, Run
+    /// now and Delete are off ([`SchedulePage::set_read_only`]).
+    pub read_only: Option<ReadOnly>,
 }
 
 impl SchedulePage {
@@ -265,6 +270,7 @@ impl SchedulePage {
             form_generation: 0,
             focus,
             scroll_to_run: None,
+            read_only: None,
         };
         (page, vec![Out::Jobs { generation: 1 }, Out::Loops])
     }
@@ -443,8 +449,24 @@ impl SchedulePage {
         vec![Out::Navigate("/".into())]
     }
 
+    /// U14c1: what the last jobs answer said about the schedule here (set
+    /// before [`Self::jobs_settled`]). Read-only closes the form and drops a
+    /// pending delete: neither can be sent.
+    pub fn set_read_only(&mut self, read_only: Option<ReadOnly>) {
+        self.read_only = read_only;
+        if read_only.is_some() {
+            self.close_form();
+            if matches!(self.confirm, Some(Confirm::Delete(_) | Confirm::Discard)) {
+                self.confirm = None;
+            }
+        }
+    }
+
     /// The header's New job / Cancel (page.tsx:319).
     pub fn toggle_new(&mut self) -> Vec<Out> {
+        if self.read_only.is_some() && !self.creating {
+            return Vec::new();
+        }
         if self.creating {
             self.discard();
         } else {
@@ -455,7 +477,7 @@ impl SchedulePage {
 
     /// "Create your first job" (page.tsx:347).
     pub fn open_form(&mut self) {
-        if self.creating {
+        if self.creating || self.read_only.is_some() {
             return;
         }
         self.creating = true;
@@ -512,6 +534,9 @@ impl SchedulePage {
 
     /// The form's submit (page.tsx:455-471).
     pub fn submit(&mut self) -> Vec<Out> {
+        if self.read_only.is_some() {
+            return Vec::new();
+        }
         let Some(f) = self.form.as_mut() else {
             return Vec::new();
         };
@@ -554,6 +579,9 @@ impl SchedulePage {
 
     /// Enable / Disable (page.tsx:585).
     pub fn toggle_enabled(&mut self) -> Vec<Out> {
+        if self.read_only.is_some() {
+            return Vec::new();
+        }
         let Some(job) = self.active() else {
             return Vec::new();
         };
@@ -570,6 +598,9 @@ impl SchedulePage {
 
     /// Delete: asks first (page.tsx:279).
     pub fn ask_delete(&mut self) -> Vec<Out> {
+        if self.read_only.is_some() {
+            return Vec::new();
+        }
         if let Some(id) = self.active_id.clone().filter(|_| self.active().is_some()) {
             self.confirm = Some(Confirm::Delete(id));
         }
@@ -612,6 +643,9 @@ impl SchedulePage {
 
     /// Run now (page.tsx:287).
     pub fn run_now(&mut self) -> Vec<Out> {
+        if self.read_only.is_some() {
+            return Vec::new();
+        }
         match self.active() {
             Some(j) => vec![Out::RunNow { id: j.id.clone() }],
             None => Vec::new(),

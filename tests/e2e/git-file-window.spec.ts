@@ -150,6 +150,62 @@ test.describe("Git resize handles", () => {
     }
   });
 
+  // U12g3c: when Chromium drops a handle's capture mid-drag (a chord's first
+  // release, above), the drag ends there, as on a release: the size is
+  // stored and later moves resize nothing. The loss is dispatched by hand
+  // here, so the real capture is still held when it arrives; without the
+  // `lostpointercapture` handler the next move would still resize.
+  test("a lost capture ends the drag", async ({ page }) => {
+    for (const label of ["Resize changes panel", "Resize commit box", "Resize console"] as const) {
+      if (label === "Resize console") await page.getByTestId("git-console-toggle").click();
+      const handle = page.getByRole("separator", { name: label });
+      await expect(handle).toBeVisible();
+      const box = (await handle.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const panel = label === "Resize changes panel";
+      const move = (d: number) => page.mouse.move(panel ? x + d : x, panel ? y : y - d);
+      const delta = async () => {
+        const now = (await handle.boundingBox())!;
+        return Math.round(panel ? now.x - box.x : box.y - now.y);
+      };
+      // The pointer the drag captures, for the loss to name.
+      await handle.evaluate((el) =>
+        el.addEventListener(
+          "pointerdown",
+          (event) => el.setAttribute("data-pointer-id", String((event as PointerEvent).pointerId)),
+          { once: true },
+        ),
+      );
+      await move(0);
+      await page.mouse.down();
+      await move(12);
+      await expect.poll(delta).toBe(12);
+      await handle.evaluate((el) =>
+        el.dispatchEvent(
+          new PointerEvent("lostpointercapture", {
+            bubbles: true,
+            pointerId: Number(el.getAttribute("data-pointer-id")),
+          }),
+        ),
+      );
+      await move(36);
+      await page.mouse.up();
+      expect(await delta(), label).toBe(12);
+      if (panel) {
+        // Stored at the loss, as a release stores it: the changes panel
+        // (the seam's left neighbour) as drawn.
+        const width = await handle.evaluate((el) =>
+          Math.round((el.previousElementSibling as HTMLElement).getBoundingClientRect().width),
+        );
+        expect(await page.evaluate(() => localStorage.getItem("claudius.git.changesPanelWidth"))).toBe(
+          String(width),
+        );
+      }
+    }
+    expect(await page.evaluate(() => localStorage.getItem("claudius.git.commitBoxHeight"))).not.toBeNull();
+  });
+
   test("a chord arriving from outside cannot start a resize", async ({ page }) => {
     const seam = page.getByTestId("git-panel-resizer");
     const box = (await seam.boundingBox())!;

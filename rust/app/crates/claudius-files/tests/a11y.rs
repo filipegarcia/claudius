@@ -4,8 +4,8 @@
 //! `components/files/{FileTree,FindInFile,FindInFolder,FilePathContextMenu}.tsx`),
 //! the tree's rows are tree items with their level and, for a folder,
 //! whether it is open; Tab walks the controls in the DOM's order and Enter
-//! or Space presses the focused one; a mouse press leaves the focus on the
-//! screen; a disabled control says so and Tab skips it. The context menu
+//! or Space presses the focused one; a mouse press focuses the control it
+//! lands on (U22j2); a disabled control says so and Tab skips it. The context menu
 //! (U22k6): its layout, its items from the keyboard, and the reveal item
 //! while its request runs. macOS (the CoreText text system).
 
@@ -544,10 +544,11 @@ fn the_context_menu_is_a_named_menu_of_menu_items() {
     assert!(ui.page(|p| p.folder_find.is_some() && p.menu.is_none()));
     ui.keys("escape");
 
-    // A press in the menu leaves the focus where it was (on the screen):
-    // the item doesn't take it away with it when the menu closes.
+    // A press on an item focuses it (U22j2), and it goes away with the
+    // menu: the focus goes to the screen, off the row the first press
+    // focused.
     ui.click("files-row-src/");
-    assert!(ui.screen_focused());
+    assert!(!ui.screen_focused());
     ui.click_with("files-row-README.md", MouseButton::Right);
     assert!(ui.maybe("files-menu-find").is_none(), "a file: Reveal only");
     ui.click("files-menu-reveal");
@@ -807,30 +808,40 @@ fn the_match_stays_painted_as_tab_walks_find_s_controls() {
     }
 }
 
+/// U22j2: a mouse press on a control gives it the focus, as Chromium's on
+/// a `<button>` (claudius-a11y's rule for every page): the key after it
+/// presses that control, and the page's keys still work.
 #[test]
-fn a_mouse_press_on_a_control_leaves_the_focus_on_the_screen() {
+fn a_mouse_press_on_a_control_gives_it_the_focus() {
     let mut app = app();
     let mut ui = open(&mut app, demo());
     assert!(ui.screen_focused());
     ui.click("files-row-src/");
-    assert!(ui.screen_focused(), "a row");
+    assert!(!ui.screen_focused(), "a row");
+    assert_eq!(ui.find("files-row-1-src/").expanded(), Some(true));
+    // Space presses the row the mouse focused: `src/` closes again.
+    ui.press("space");
+    assert_eq!(ui.find("files-row-1-src/").expanded(), Some(false));
     ui.click("files-row-notes.txt");
     ui.click("files-find-button");
-    // Find's box took the focus; a press on a button gives it back to the
-    // screen, as it did before the buttons were focusable.
-    assert!(!ui.screen_focused());
+    // Find's box took the focus; a press on a button takes it out of the
+    // box, as Chromium's takes it out of an `<input>`.
     ui.click("files-find-case");
-    assert!(ui.screen_focused(), "the case toggle");
+    assert!(!ui.screen_focused(), "the case toggle");
+    assert_eq!(ui.find("files-find-case").toggled(), Some(Toggled::True));
+    ui.press("space");
+    assert_eq!(ui.find("files-find-case").toggled(), Some(Toggled::False));
     // The page's keys still work after a click on a control.
     ui.keys("escape");
     assert!(ui.page(|p| p.find.is_none()));
-    // A disabled control too.
+    // A press on a disabled control holds its place (T07b2d6): the focus
+    // leaves the box, and nothing is pressed.
     ui.click("files-find-button");
     assert!(!ui.screen_focused());
     ui.click("files-find-next");
-    assert!(ui.screen_focused(), "a disabled arrow");
+    assert!(!ui.screen_focused(), "a disabled arrow");
     ui.click("files-save");
-    assert!(ui.screen_focused(), "a disabled Save");
+    assert!(!ui.screen_focused(), "a disabled Save");
     assert_eq!(
         ui.data
             .requests()
@@ -1053,10 +1064,11 @@ fn the_reveal_item_is_disabled_while_its_request_runs() {
     );
     assert!(off(&busy), "disabled, and without a press");
     // A second click and the keyboard send nothing more: the item was the
-    // last Tab stop (see the next test) and is none now.
+    // last Tab stop (see the next test) and is none now. The first press
+    // focused it (U22j2); disabled, it holds that place (T07b2d6).
     ui.click("files-menu-reveal");
     assert_eq!(ui.reveals(), ["README.md"]);
-    assert!(ui.screen_focused());
+    assert!(!ui.screen_focused());
     ui.keys("shift-tab");
     let in_menu = ui.cx.update(|window, _| {
         let stack = window.context_stack();
@@ -1242,22 +1254,23 @@ fn the_context_menu_is_laid_out_as_in_ts() {
     assert_eq!(menu.origin, gpui::point(px(8.), px(8.)));
 }
 
-/// A mouse press on an item never took the focus, so the menu's going
-/// leaves it where it was: here on the header's Chat link, not moved to
-/// the screen as after a press from the keyboard.
+/// U22j2: a mouse press on an item focuses it, as Chromium's on a
+/// `<button>`, and the item goes away with the menu, so the focus goes to
+/// the screen (the TS's goes to the body), as after a press from the
+/// keyboard: not back to the header's Chat link it was on.
 #[test]
-fn a_mouse_press_on_an_item_leaves_the_focus_where_it_was() {
+fn a_mouse_press_on_an_item_takes_the_focus_away_with_the_menu() {
     let mut app = app();
     let mut ui = open(&mut app, demo());
     ui.tabs(1);
     assert!(!ui.screen_focused());
-    let before = ui.cx.update(|window, cx| window.focused(cx));
+    let link = ui.cx.update(|window, cx| window.focused(cx));
     ui.click_with("files-row-notes.txt", MouseButton::Right);
     ui.click("files-menu-reveal");
     assert_eq!(ui.reveals(), ["notes.txt"]);
     assert!(ui.page(|p| p.menu.is_none()));
-    assert!(!ui.screen_focused());
-    assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), before);
+    assert!(ui.screen_focused());
+    assert_ne!(ui.cx.update(|window, cx| window.focused(cx)), link);
 }
 
 // ---- U22m: live regions --------------------------------------------------------

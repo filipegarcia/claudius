@@ -152,7 +152,7 @@ fn schedule_preserves_unreadable_jobs_json_and_retries_boot_once_fixed() {
     let jobs_file = sched_dir.join("jobs.json");
     std::fs::write(&jobs_file, r#"{"not_jobs": 123}"#).unwrap();
 
-    let server = Server::spawn(&world, &[]);
+    let server = Server::spawn_with_scheduler(&world, &[]);
 
     // GET /api/schedule -> 500 JSON with JobsFileShapeError message.
     let (status, body) = get_json(server.port, "/api/schedule");

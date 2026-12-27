@@ -23,6 +23,7 @@
 
 use std::collections::HashMap;
 use std::io::ErrorKind;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -115,6 +116,9 @@ fn copy_once(shared: &Path) -> std::io::Result<PathBuf> {
     {
         let mut out = std::fs::File::create(&tmp)?;
         std::io::copy(&mut src, &mut out)?;
+        // Windows has no mode bits (the app workspace's Windows job builds
+        // this file into claudius-app's live tests; U21c2w2c).
+        #[cfg(unix)]
         out.set_permissions(std::fs::Permissions::from_mode(0o755))?;
         out.sync_all()?;
     }

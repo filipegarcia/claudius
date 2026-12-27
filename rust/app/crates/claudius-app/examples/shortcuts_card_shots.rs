@@ -87,6 +87,7 @@ mod shots {
                 "tab.new",
                 Some(Binding {
                     cmd: true,
+                    ctrl: false,
                     alt: true,
                     shift: false,
                     code: Some("KeyY"),

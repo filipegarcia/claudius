@@ -40,7 +40,7 @@ use claudius_app::nav::FocusLevel;
 use claudius_app::route::{DevPage, Resolution, Route, WorkspacePage};
 use claudius_app::shell::Shell;
 use claudius_app::shortcuts;
-use claudius_app::store::LAST_PATH_KEY;
+use claudius_app::store::{LAST_PATH_KEY, SIDEBAR_HIDDEN_KEY};
 use claudius_app::tab_store::TabPage;
 use claudius_app::tabs::{TabView, current_year, short_id};
 use claudius_core::session_manager::session_manager;
@@ -1281,6 +1281,84 @@ fn focus_mode_flow() {
     click_focus_toggle(cx, "off");
     assert!(cx.drawn("nav-rail"));
     assert!(cx.drawn("right-rail"));
+    close(cx);
+    w.shutdown();
+}
+
+// ---- sidebar-toggle -------------------------------------------------------------
+
+#[test]
+fn sidebar_toggle() {
+    own_process("sidebar_toggle", sidebar_toggle_flow);
+}
+
+/// The rail's flag in the page's store (`localStorage['claudius.sidebar.hidden']`).
+fn sidebar_flag(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.read(|cx| {
+        shell
+            .read(cx)
+            .store()
+            .get(SIDEBAR_HIDDEN_KEY)
+            .map(str::to_owned)
+    })
+}
+
+/// "⌘B hides and shows the left navigation rail, and a reload keeps it"
+/// (sidebar-toggle.spec.ts, U18a2). The browser's ⌘B is the menu's
+/// accelerator here: View → Toggle Sidebar's action, by its chord and by
+/// the menu.
+fn sidebar_toggle_flow() {
+    let w = world_env(test_bins::fake_claude(), &["claudius"], false, &[]);
+    let mut app = app();
+    probe::enable();
+    let store = "sidebar.json";
+
+    // `page.goto("/settings")`: the rail is drawn, the flag unset.
+    let (shell, cx) = goto_root(&mut app, &w, store);
+    goto(&shell, cx, "/settings");
+    cx.wait_until_real("the side nav", LIMIT, |cx| cx.drawn("nav-rail"));
+    assert_eq!(sidebar_flag(&shell, cx), None);
+
+    // ⌘B: the rail goes, the workspace rail stays, the flag is "1".
+    cx.press("cmd-b");
+    assert_eq!(cx.count("nav-rail"), 0);
+    assert!(cx.drawn("workspace-rail"));
+    assert_eq!(sidebar_flag(&shell, cx).as_deref(), Some("1"));
+    assert!(cx.read(|cx| shell.read(cx).sidebar_hidden()));
+
+    // The command palette still opens and closes with the rail hidden.
+    cx.press("cmd-k");
+    cx.wait_until_real("the palette", LIMIT, |cx| cx.drawn("command-palette"));
+    cx.press("escape");
+    assert_eq!(cx.count("command-palette"), 0);
+    assert_eq!(cx.count("nav-rail"), 0);
+
+    // `page.reload()`: still hidden.
+    close(cx);
+    let (shell, cx) = goto_root(&mut app, &w, store);
+    cx.wait_until_real("the workspace rail", LIMIT, |cx| cx.drawn("workspace-rail"));
+    assert_eq!(cx.count("nav-rail"), 0);
+    assert_eq!(sidebar_flag(&shell, cx).as_deref(), Some("1"));
+
+    // ⌘B again: the rail is back and the flag gone.
+    cx.press("cmd-b");
+    cx.wait_until_real("the side nav", LIMIT, |cx| cx.drawn("nav-rail"));
+    assert_eq!(sidebar_flag(&shell, cx), None);
+
+    // The menu item (View → Toggle Sidebar) does what the chord does.
+    cx.dispatch_action(shortcuts::ToggleSidebar);
+    cx.settle();
+    assert_eq!(cx.count("nav-rail"), 0);
+    assert_eq!(sidebar_flag(&shell, cx).as_deref(), Some("1"));
+    cx.dispatch_action(shortcuts::ToggleSidebar);
+    cx.settle();
+    assert!(cx.drawn("nav-rail"));
+    assert_eq!(sidebar_flag(&shell, cx), None);
+
+    // `page.reload()`: still shown.
+    close(cx);
+    let (_shell, cx) = goto_root(&mut app, &w, store);
+    cx.wait_until_real("the side nav", LIMIT, |cx| cx.drawn("nav-rail"));
     close(cx);
     w.shutdown();
 }

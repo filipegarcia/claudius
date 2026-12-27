@@ -90,6 +90,11 @@ pub struct AppState {
     /// ([`static_ui::bundled_release_notes`]) by default, `None` (a 404)
     /// when the build had none.
     pub release_notes: Option<Arc<static_ui::StaticUi>>,
+    /// U14c1: `/api/schedule/**` answers here even while this process
+    /// doesn't run the jobs ([`schedule`]'s read-only mode: reads from the
+    /// store, mutations 409). The native app's engine sets it: it has no
+    /// Next to proxy to. `false` (the server) proxies to Next instead.
+    pub schedule_local: bool,
 }
 
 impl AppState {
@@ -109,7 +114,15 @@ impl AppState {
             access_token: None,
             ui: None,
             release_notes: static_ui::bundled_release_notes_ui(),
+            schedule_local: false,
         }
+    }
+
+    /// Answer `/api/schedule/**` here whoever runs the jobs (U14c1, see
+    /// [`Self::schedule_local`]).
+    pub fn with_local_schedule(mut self) -> AppState {
+        self.schedule_local = true;
+        self
     }
 
     /// Turn on [`request_guard`]'s token mode (`None` leaves local mode).

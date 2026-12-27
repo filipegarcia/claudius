@@ -327,9 +327,16 @@ fn cmd_slash_opens_the_cheatsheet_with_the_bindings_labels() {
             .map(|r| (r.id.clone(), r.label.clone(), r.chord.clone()))
             .collect::<Vec<_>>()
     });
-    // Every SHORTCUT_ACTIONS row (`view.splitChat` too, listed unbound).
-    assert_eq!(rows.len(), 62);
+    // Every SHORTCUT_ACTIONS row (`view.splitChat` too, listed unbound)
+    // but Electron's Reload and Toggle Developer Tools (U18a6).
+    assert_eq!(rows.len(), 60);
+    for id in ["view.reload", "view.toggleDevTools"] {
+        assert!(rows.iter().all(|r| r.0 != id), "{id}");
+    }
     let row = |id: &str| rows.iter().find(|r| r.0 == id).cloned().unwrap();
+    // Full screen's chord is the menu's (U18a5), not Find session's ⌘F.
+    assert_eq!(row("window.toggleFullscreen").2.as_deref(), Some("⌃⌘F"));
+    assert_eq!(row("nav.findSession").2.as_deref(), Some("⌘F"));
     assert_eq!(
         row("nav.commandPalette"),
         (

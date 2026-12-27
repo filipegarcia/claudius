@@ -516,7 +516,7 @@ fn find_in_file_paints_the_active_match_while_the_editor_is_unfocused_find_in_fi
     s.keys("enter");
     assert_eq!(selection(&mut s), Some(6..11));
     assert_eq!(editor_focus(&mut s), (false, true));
-    // The arrows leave the focus on the page, not in the box.
+    // A press on an arrow gives it the focus (U22j2), not to the box.
     s.click("files-find-next");
     assert_eq!(selection(&mut s), Some(12..17));
     assert_eq!(editor_focus(&mut s), (false, true), "after the arrow");
@@ -537,7 +537,8 @@ fn closing_find_in_file_leaves_the_match_as_the_editor_s_own_selection_find_in_f
     s.focus_editor();
     s.keys("cmd-f");
     s.typed("hello");
-    // The arrow leaves the focus (and the link) on the page; Escape there.
+    // A press on the arrow takes the focus (U22j2), the link stays; Escape
+    // there.
     s.click("files-find-next");
     assert_eq!(editor_focus(&mut s), (false, true));
     s.keys("escape");

@@ -15,6 +15,7 @@ import {
 } from "@/lib/shared/schedule-skip";
 import type { ServerEvent } from "@/lib/shared/events";
 import { notificationBus } from "./notification-bus";
+import { LOCK_RETRY_MS, schedulerLock } from "./scheduler-lock";
 import {
   appendRun,
   claimSlot,
@@ -69,6 +70,8 @@ class Scheduler {
   /** Live broadcast bus, keyed by runId. Lives only while the run is in flight. */
   private liveRuns = new Map<string, LiveRunBuffer>();
   private bootPromise: Promise<void> | null = null;
+  /** U14c1: the lock retry while another process owns the jobs. */
+  private lockRetry: ReturnType<typeof setInterval> | null = null;
 
   /**
    * Subscribe to the live event stream for a run. Replays any events already
@@ -113,6 +116,15 @@ class Scheduler {
    */
   boot(): Promise<void> {
     if (rustOwnsScheduler()) return Promise.resolve();
+    // U14c1: one scheduler per jobs.json. Another live Claudius process
+    // (the Rust server, the native app, a second Next) holding
+    // `scheduler.lock` runs the jobs: nothing is recovered or armed here,
+    // and the lock is asked for again every 30 s. A preview server
+    // (CLAUDIUS_SCHEDULER_DISABLED=1, which arms nothing) doesn't take it.
+    if (!this.mayRunJobs()) {
+      this.retryLock();
+      return Promise.resolve();
+    }
     this.bootPromise ??= (async () => {
       const jobs = await listJobs();
       await this.recoverInterruptedRuns(jobs);
@@ -127,6 +139,26 @@ class Scheduler {
       throw err;
     });
     return this.bootPromise;
+  }
+
+  /** Whether this process may run the jobs: it holds the owner lock (or there is none to be had). */
+  private mayRunJobs(): boolean {
+    if (process.env.CLAUDIUS_SCHEDULER_DISABLED === "1") return true;
+    const lock = schedulerLock();
+    if (lock.state === "held" || lock.state === "unlocked") return true;
+    return lock.acquire() !== "elsewhere";
+  }
+
+  /** Ask for the lock every 30 s until it's ours, then boot. */
+  private retryLock(): void {
+    if (this.lockRetry) return;
+    this.lockRetry = setInterval(() => {
+      if (!this.mayRunJobs()) return;
+      if (this.lockRetry) clearInterval(this.lockRetry);
+      this.lockRetry = null;
+      this.boot().catch((err: unknown) => console.error("[scheduler] boot failed", err));
+    }, LOCK_RETRY_MS);
+    this.lockRetry.unref?.();
   }
 
   /**
@@ -503,7 +535,9 @@ function pickScheduler(): Scheduler {
     cached &&
     typeof (cached as Scheduler).subscribeRun === "function" &&
     // CC 2.1.302 — instances built before skip/interrupt recording lack this.
-    typeof (cached as unknown as { recordSkip?: unknown }).recordSkip === "function"
+    typeof (cached as unknown as { recordSkip?: unknown }).recordSkip === "function" &&
+    // U14c1 — instances built before the owner lock would run the jobs unlocked.
+    typeof (cached as unknown as { mayRunJobs?: unknown }).mayRunJobs === "function"
   )
     return cached;
   // CC 2.1.341 — the stale instance's armed timers would keep firing next
@@ -514,6 +548,9 @@ function pickScheduler(): Scheduler {
       for (const t of stale.values()) clearTimeout(t);
       stale.clear();
     }
+    // U14c1 — nor may its lock retry boot it.
+    const retry = (cached as unknown as { lockRetry?: ReturnType<typeof setInterval> | null }).lockRetry;
+    if (retry) clearInterval(retry);
   }
   const fresh = new Scheduler();
   globalThis.__claudiusScheduler = fresh;

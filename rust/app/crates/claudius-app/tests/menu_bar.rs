@@ -485,11 +485,29 @@ fn the_fixed_items_name_their_registry_rows() {
         // The zoom items are in the menu, disabled (U18a1).
         assert_eq!(item.enabled, !id.starts_with("view."), "{id}");
     }
-    // The item's own chord, not the registry's (full screen's differs).
+    // The item's own chord, which each fixed row's registry default now is
+    // on both platforms (U18a5: full screen's was ⌘F, Find session's).
     assert_eq!(
         fixed_item("window.toggleFullscreen", true).and_then(|i| i.accel),
         Accel::parse("Control+Command+F", true)
     );
+    assert_eq!(
+        fixed_item("window.toggleFullscreen", false).and_then(|i| i.accel),
+        Accel::parse("F11", false)
+    );
+    for mac in [true, false] {
+        for (id, ..) in rows {
+            let Some(item) = fixed_item(id, mac) else {
+                continue;
+            };
+            let default = shortcuts::action(id).and_then(|a| a.default_for(mac));
+            assert_eq!(
+                default.and_then(|b| Accel::from_binding(b, mac)),
+                item.accel,
+                "{id} mac={mac}"
+            );
+        }
+    }
     assert_eq!(
         fixed_item("app.quit", false).and_then(|i| i.accel),
         Accel::parse("Ctrl+Q", false)

@@ -219,6 +219,127 @@ fn allow_once(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
     cx.click(card_button("Allow once"));
 }
 
+// ---- prompt-card-close-focus (U22l3) ----------------------------------------
+
+const CLOSE_FOCUS_SID: &str = "aaaaaaaa-bbbb-cccc-dddd-0000022l3a01";
+
+/// `permission(requestId, command)` (prompt-card-close-focus.spec.ts:29-38).
+fn close_focus_permission(request_id: &str, command: &str) -> Value {
+    json!({
+        "type": "permission_request",
+        "requestId": request_id,
+        "toolName": "Bash",
+        "toolUseId": format!("tu-{request_id}"),
+        "input": {"command": command},
+        "title": format!("Claude wants to run {command}"),
+    })
+}
+
+/// `getByTestId("prompt-input")`: whether it is focused and enabled, and
+/// its value.
+fn composer_box(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> (bool, bool, String) {
+    cx.update(|window, cx| {
+        let c = shell.read(cx).composer().expect("the composer");
+        let v = c.read(cx);
+        (
+            v.focus_handle(cx).is_focused(window),
+            !v.model().input_disabled(v.session()),
+            v.model().value().to_owned(),
+        )
+    })
+}
+
+#[test]
+fn prompt_card_close_focus() {
+    own_process("prompt_card_close_focus", prompt_card_close_focus_flow);
+}
+
+fn prompt_card_close_focus_flow() {
+    let w = world_env(test_bins::fake_claude(), &["Claudius"], false, &[]);
+    let mut app = app();
+    // `mockBackend` (:45-64): the prompts on the stream's first connection
+    // only; the permission POST answers `{ok: true}`.
+    let backend = |t: &CannedTransport, prompts: Vec<Value>| {
+        card_backend(
+            t,
+            CLOSE_FOCUS_SID,
+            with(
+                prelude(CLOSE_FOCUS_SID, "sys-u22l3", "claude-sonnet-4-6"),
+                prompts,
+            ),
+            &["permission_request"],
+            &["permission"],
+        )
+    };
+    let answered = |p: &Posted| -> Vec<String> {
+        posted(p)
+            .iter()
+            .map(|b| b["requestId"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    };
+
+    // ── "answering a permission card with the mouse leaves the focus in the
+    // composer" (:70-89)
+    let (shell, cx, posts) = card_page(&mut app, &w, "store-1.json", |t| {
+        backend(
+            t,
+            vec![close_focus_permission("req-u22l3-a", "rm -rf build")],
+        )
+    });
+    // :74-77
+    wait_modal(&shell, cx);
+    cx.wait_until_real("the composer, enabled", LIMIT, |cx| {
+        composer_box(&shell, cx).1
+    });
+    // :79: from nowhere.
+    cx.update(|window, cx| window.blur(cx));
+    // :81-83
+    allow_once(&shell, cx);
+    wait_no_modal(cx);
+    cx.wait_until_real("the answer", SHORT, |_| !posted(&posts).is_empty());
+    assert_eq!(answered(&posts), ["req-u22l3-a"]);
+    // :86-88: no click first.
+    cx.wait_until_real("the composer, focused", SHORT, |cx| {
+        composer_box(&shell, cx).0
+    });
+    cx.simulate_input("now run the tests");
+    cx.wait_until_real("the typed prompt", SHORT, |cx| {
+        composer_box(&shell, cx).2 == "now run the tests"
+    });
+    close(cx);
+
+    // ── "the composer waits for the last queued card" (:91-115)
+    let (shell, cx, posts) = card_page(&mut app, &w, "store-2.json", |t| {
+        backend(
+            t,
+            vec![
+                close_focus_permission("req-u22l3-b", "rm -rf build"),
+                close_focus_permission("req-u22l3-c", "npm test"),
+            ],
+        )
+    });
+    // :98-102
+    let (card, _) = wait_modal(&shell, cx);
+    assert_eq!(card.queue_label.as_deref(), Some("1 of 2"));
+    cx.update(|window, cx| window.blur(cx));
+    // :104-108: the second card comes up, the box stays out of it.
+    allow_once(&shell, cx);
+    wait_modal_where(&shell, cx, "the second card", |c| {
+        c.request_id == "req-u22l3-c"
+    });
+    cx.settle();
+    assert!(!composer_box(&shell, cx).0, "the box waits");
+    // :110-114
+    allow_once(&shell, cx);
+    wait_no_modal(cx);
+    cx.wait_until_real("the composer, focused", SHORT, |cx| {
+        composer_box(&shell, cx).0
+    });
+    assert_eq!(answered(&posts), ["req-u22l3-b", "req-u22l3-c"]);
+    close(cx);
+    w.shutdown();
+}
+
 // ---- sdk-update-0.3.268-permission-hints -----------------------------------
 
 const HINTS_SID: &str = "00000000-1111-2222-3333-agent0003268";

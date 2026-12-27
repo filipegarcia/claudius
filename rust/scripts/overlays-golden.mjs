@@ -131,7 +131,7 @@ once(palette, PALETTE, "onHover={() => setActiveIndex(i)}");
 once(palette, PALETTE, "onActivate={() => activate(it)}");
 
 const paletteModule = `
-import { formatBinding, SHORTCUT_ACTIONS, type ShortcutAction, type ShortcutBinding } from "@/lib/client/shortcuts";
+import { defaultBinding, formatBinding, SHORTCUT_ACTIONS, type ShortcutAction, type ShortcutBinding } from "@/lib/client/shortcuts";
 import { isImeComposing } from "@/lib/client/key-match";
 import { SLASH_COMMANDS } from "@/lib/shared/slash-commands";
 ${types}
@@ -260,10 +260,12 @@ fixture.slashCategoryOrder = hv.SLASH_CATEGORY_ORDER;
 fixture.shortcutActions = ks.SHORTCUT_ACTIONS;
 fixture.shortcutCategoryLabels = hv.SHORTCUT_CATEGORY_LABEL;
 fixture.shortcutCategoryOrder = hv.SHORTCUT_CATEGORY_ORDER;
+// Each action's default on its platform (`defaultBinding`: `defaultOther`
+// off macOS where the action has one).
 fixture.formatBinding = ks.SHORTCUT_ACTIONS.map((a) => ({
   id: a.id,
-  mac: ks.formatBinding(a.default, { platform: "mac" }),
-  other: ks.formatBinding(a.default, { platform: "other" }),
+  mac: ks.formatBinding(ks.defaultBinding(a, "mac"), { platform: "mac" }),
+  other: ks.formatBinding(ks.defaultBinding(a, "other"), { platform: "other" }),
   detailMac: pal.shortcutDetail(a, "mac"),
   detailOther: pal.shortcutDetail(a, "other"),
 }));
@@ -278,6 +280,10 @@ for (const code of [
   }
 }
 add("formatCode", [null], { mac: ks.formatBinding(null, { platform: "mac" }), other: ks.formatBinding(null, { platform: "other" }) });
+// The Control key apart from mod (a menu role's fixed chord, Ctrl+Cmd+F).
+for (const b of [{ mod: true, ctrl: true, code: "KeyF" }, { ctrl: true, code: "KeyF" }, { ctrl: true, alt: true, shift: true, code: "F11" }]) {
+  add("formatCode", [b], { mac: ks.formatBinding(b, { platform: "mac" }), other: ks.formatBinding(b, { platform: "other" }) });
+}
 add("formatCode", [{ mod: true, shift: true, code: null }], {
   mac: ks.formatBinding({ mod: true, shift: true, code: null }, { platform: "mac" }),
   other: ks.formatBinding({ mod: true, shift: true, code: null }, { platform: "other" }),

@@ -7,7 +7,10 @@
 //! The oracle is `clamp_text_golden.json`'s `tabs` (39 lines, Geist Mono
 //! 10.5, 11 and 12px, Geist 10 and 13px; headless Chromium, every byte's x),
 //! the same lines `clamp_rule.rs` checks `tab_stop` against: here GPUI shapes
-//! each line itself and every byte lands where Chromium put it.
+//! each line itself and every byte lands where Chromium put it. macOS (the
+//! CoreText text system; U21c2w2c: off macOS it builds to nothing).
+
+#![cfg(target_os = "macos")]
 
 use std::sync::Arc;
 

@@ -1319,7 +1319,8 @@ impl Shell {
         if self.overlay_kind() == Some(OverlayKind::Cheatsheet) {
             return self.close_overlay(window, cx);
         }
-        let model = CheatsheetModel::new(crate::shortcuts::palette_rows(
+        // Without the Electron-only actions (U18a6).
+        let model = CheatsheetModel::new(crate::shortcuts::cheatsheet_rows(
             mac(),
             crate::shortcuts::active(cx),
         ));
@@ -1440,6 +1441,9 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     if shell.overlay.focus_lost.is_none() {
         let sub = cx.on_focus_lost(window, |this: &mut Shell, window, cx| {
             window.focus(&this.focus, cx);
+            // A prompt card that just closed with the focus: the composer
+            // (U22l3).
+            crate::composer_host::land_after_cards(this, window, cx, false);
         });
         shell.overlay.focus_lost = Some(sub);
     }

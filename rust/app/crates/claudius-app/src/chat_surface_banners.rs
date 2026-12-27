@@ -1177,7 +1177,8 @@ pub(crate) fn loading_bar_el(this: &Shell, tab: &str) -> AnyElement {
 }
 
 /// `session-header` (`ChatSurface.tsx:2527-2568`): `RecapBanner` + `GoalBanner`
-/// sharing one border and background, hidden in Zen mode.
+/// sharing one border and background, hidden in Zen mode (and while
+/// [`Shell::set_chat_chrome_hidden`] leaves it out).
 pub(crate) fn session_header_el(
     this: &Shell,
     tab: &str,
@@ -1185,7 +1186,8 @@ pub(crate) fn session_header_el(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
-    if this.state.effective_focus() == FocusLevel::Zen {
+    // Zen hides it, and so can the screenshots (T07b3e, T07b2b1).
+    if this.state.effective_focus() == FocusLevel::Zen || this.session_header_hidden {
         return None;
     }
     let (session_id, title, has_goal) = read_bound(this, tab, |s| {

@@ -137,6 +137,9 @@ struct Inputs {
     /// while the composer was mounted (the room's column shown), `None`
     /// while it wasn't.
     composer_seen: Option<(Option<String>, bool)>,
+    /// The composer's settled sends as last seen: `send()` focuses the
+    /// textarea after each (Composer.tsx:76-79, U22k5a).
+    settled_seen: u64,
     nick: Entity<InputState>,
     /// The picker's "Join" button's focus handle, so unmounting the picker
     /// blurs it too (U22k5c2).
@@ -827,6 +830,7 @@ impl CommunityScreen {
                 composer,
                 placeholder: "",
                 composer_seen: None,
+                settled_seen: 0,
                 nick,
                 nick_join: cx.focus_handle().tab_stop(true),
                 nick_shown: false,
@@ -840,7 +844,7 @@ impl CommunityScreen {
         }
         // The composer follows the page: cleared after a send, its
         // placeholder and `disabled`.
-        let (value, placeholder, enabled, seen, picker) = {
+        let (value, placeholder, enabled, seen, settled, picker) = {
             let p = self.page().expect("mounted");
             let c = p.chat.as_ref().expect("chat");
             // CommunityChat.tsx:201-224: the chat is drawn once opted in
@@ -854,6 +858,7 @@ impl CommunityScreen {
                 p.composer_placeholder(),
                 p.can_type(),
                 mounted.then(|| (p.nick().map(str::to_owned), c.composer_disabled())),
+                c.composer.settled,
                 // CommunityChat.tsx:517-519: the picker while there is no
                 // nickname, with the value it holds.
                 (chat && p.nick().is_none()).then(|| c.nick_modal.value.clone()),
@@ -913,6 +918,16 @@ impl CommunityScreen {
                 // document; kept on a box no longer drawn, Tab would not
                 // move.
                 window.blur(cx);
+            }
+        }
+        // Composer.tsx:76-79 (U22k5a): a send that settles, either way,
+        // pulls the focus back to the textarea, off the Send button a
+        // press focused (U22j2) or wherever it went meanwhile. `focus()`
+        // does nothing on a disabled or unmounted textarea.
+        if inputs.settled_seen != settled {
+            inputs.settled_seen = settled;
+            if inputs.composer_seen.is_some() && enabled {
+                inputs.composer.update(cx, |s, cx| s.focus(window, cx));
             }
         }
         claudius_dialog::sync(&mut inputs.dialog, dialog, window, cx);
@@ -1111,11 +1126,10 @@ pub(super) type Control = A11yExtra<Stateful<Div>>;
 
 /// The end of a control's chain (U22k).
 pub(super) trait Finish: Sized {
-    /// - A mouse press leaves the focus where it is, as every press on one
-    ///   did before the controls became focusable (no ancestor of the page
-    ///   tracks the focus): the message box keeps the keys after a click on
-    ///   Send or a room. Only Tab focuses a control. Chromium would focus a
-    ///   clicked button.
+    /// - A mouse press focuses it, as Chromium focuses a pressed `<button>`
+    ///   (claudius-a11y's rule for every page, U22j2). The message box
+    ///   takes the focus back after a send and once a room's stream opens,
+    ///   as Composer.tsx:54-57 and :79 pull it there.
     /// - `off` is the TS's `<button disabled>`: named, disabled, and out of
     ///   the Tab order (its chain adds no click).
     /// - The node is recorded for claudius-a11y's probe.
@@ -1124,9 +1138,7 @@ pub(super) trait Finish: Sized {
 
 impl Finish for Stateful<Div> {
     fn control(self, off: bool) -> Control {
-        self.when(off, |d| d.tab_stop(false))
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .a11y_disabled(off)
+        self.when(off, |d| d.tab_stop(false)).a11y_disabled(off)
     }
 }
 

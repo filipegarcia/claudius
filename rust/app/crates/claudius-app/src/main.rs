@@ -2,8 +2,10 @@
 //!
 //! By default over the engine in this process (`engine.rs`: the server's
 //! routes in-process, no sockets). `CLAUDIUS_CLAUDE_BIN` names the CLI to
-//! spawn; `CLAUDIUS_APP_SCHEDULER=1` runs scheduled jobs here too. The
-//! git updater never runs in the app. The native self-updater (U19f) arms
+//! spawn. Scheduled jobs run here while no other Claudius process runs
+//! them (the scheduler's owner lock, U14c1); `CLAUDIUS_APP_SCHEDULER=0`
+//! never runs them here, `=1` always does. The git updater never runs in
+//! the app. The native self-updater (U19f) arms
 //! only when the app runs from a `.app` bundle and
 //! `CLAUDIUS_UPDATER_DISABLED` isn't `1`; it checks the release feed once
 //! at launch, and the banner under the title bar (with its update modal,
@@ -61,6 +63,10 @@
 //! On macOS the first launch offers the file-permission priming (U18f);
 //! its marker is `~/.claude/.claudius/native-app/file-permissions.json`.
 //!
+//! `claudius-app --smoke [SECONDS]` is CI's launch check on Linux (U21c2w2c,
+//! `smoke.rs`): the fixture's window, exit 0 once its first frame is drawn,
+//! 1 if none is within the timeout. macOS refuses it (exit 2).
+//!
 //! `claudius://workspace/<id>[?session=<id>]` and `claudius://session/<id>`
 //! open that page (U18b, `deep_links.rs`): the URL that launches the app
 //! and each later one (gpui's `on_open_urls` on macOS; the launch argv and
@@ -69,6 +75,7 @@
 //! `Info.plist` declares the scheme (U20).
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
 use claudius_agents_page::fixture::FixtureAgentsData;
@@ -137,6 +144,9 @@ use claudius_workspaces_ui::fixture::FixtureWorkspacesData;
 use claudius_workspaces_ui::{TransportWorkspacesData, WorkspacesData};
 use gpui_kit::AppContext as _;
 
+/// A `--smoke` run's exit code: 1 until its first frame is drawn.
+static SMOKE_EXIT: AtomicI32 = AtomicI32::new(1);
+
 fn main() -> anyhow::Result<()> {
     if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V")) {
         println!(
@@ -148,12 +158,31 @@ fn main() -> anyhow::Result<()> {
         );
         return Ok(());
     }
+    // `--smoke` (U21c2w2c): CI's launch check, over the fixture; never on
+    // macOS, where its window would open on the user's screen.
+    let smoke = match claudius_app::smoke::parse(&std::env::args_os().skip(1).collect::<Vec<_>>()) {
+        Ok(smoke) => smoke,
+        Err(e) => {
+            eprintln!("claudius-app: {e}");
+            std::process::exit(2);
+        }
+    };
+    if smoke.is_some() && !claudius_app::smoke::SUPPORTED {
+        eprintln!(
+            "claudius-app: {} runs on Linux and Windows only: on macOS it would open a window",
+            claudius_app::smoke::FLAG
+        );
+        std::process::exit(2);
+    }
     // Single-instance lock (U18b1): on Linux and Windows a second launch
     // forwards any `claudius://` argv URLs (or a focus ping) to the running
     // primary instance and exits 0 before spinning up a second backend or
     // GPUI window. On macOS this is a no-op because the OS routes `open-url`
-    // directly to the running bundle.
-    let (single_instance_guard, second_instance_rx) =
+    // directly to the running bundle. A smoke run takes no lock: a running
+    // app would take its launch and it would pass without a window.
+    let (single_instance_guard, second_instance_rx) = if smoke.is_some() {
+        (None, None)
+    } else {
         match claudius_app::single_instance::acquire_default(std::env::args_os()) {
             Ok(claudius_app::single_instance::Acquire::Primary { guard, rx }) => {
                 (Some(guard), Some(rx))
@@ -163,7 +192,8 @@ fn main() -> anyhow::Result<()> {
                 eprintln!("claudius-app: single-instance lock unavailable: {e:#}");
                 (None, None)
             }
-        };
+        }
+    };
     let mut backend: Option<Arc<Backend>> = None;
     // The Files page's data: the fixture's demo tree, or the engine's
     // routes through each workspace's page transport.
@@ -173,7 +203,12 @@ fn main() -> anyhow::Result<()> {
     // Over the fixture, U24's dialogs and U25's page write its own
     // workspaces (U25b): one list with the rail.
     let mut workspaces_fixture: Option<FixtureWorkspacesData> = None;
-    let data: Arc<dyn ShellData> = if let Some(path) = std::env::var_os("CLAUDIUS_APP_FIXTURE") {
+    let fixture_path = if smoke.is_some() {
+        Some("builtin".into())
+    } else {
+        std::env::var_os("CLAUDIUS_APP_FIXTURE")
+    };
+    let data: Arc<dyn ShellData> = if let Some(path) = fixture_path {
         let fixture = if path == "builtin" {
             FixtureShellData::builtin()
         } else {
@@ -270,7 +305,11 @@ fn main() -> anyhow::Result<()> {
     } else {
         None
     };
-    let store = LocalStore::open(store::default_path());
+    let store = if smoke.is_some() {
+        LocalStore::in_memory()
+    } else {
+        LocalStore::open(store::default_path())
+    };
     let workspaces_fixture = workspaces_fixture.unwrap_or_else(FixtureWorkspacesData::demo);
     let demo_notifications = demo_notifications.unwrap_or_else(FixtureNotificationsData::demo);
     // Deep links (U18b): the launch argv's `claudius://` arguments, then
@@ -656,6 +695,19 @@ fn main() -> anyhow::Result<()> {
                     return;
                 }
             }
+            if let Some(smoke) = smoke
+                && let Some(window) = cx.windows().first().copied()
+            {
+                window
+                    .update(cx, |_, window, cx| {
+                        claudius_app::smoke::arm(window, cx, smoke, move |outcome, cx| {
+                            eprintln!("{}", outcome.message(smoke.timeout));
+                            SMOKE_EXIT.store(outcome.exit_code(), Ordering::SeqCst);
+                            cx.quit();
+                        });
+                    })
+                    .ok();
+            }
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
@@ -664,5 +716,9 @@ fn main() -> anyhow::Result<()> {
             .detach();
             cx.activate(true);
         });
+    // Linux's and Windows' `run` return once the app quits.
+    if smoke.is_some() {
+        std::process::exit(SMOKE_EXIT.load(Ordering::SeqCst));
+    }
     Ok(())
 }

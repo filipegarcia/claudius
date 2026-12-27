@@ -198,6 +198,18 @@ async fn main() -> anyhow::Result<()> {
                 "[scheduler] boot failed: {e}"
             ),
         }
+        // U14c1: another Claudius holds `scheduler.lock` (the desktop app's
+        // Next, the native app): its jobs run there. Ask again every 30 s,
+        // so they run here once it quits.
+        if sched.lock().state() == claudius_core::scheduler_lock::LockState::Elsewhere {
+            let pid = sched.lock().read_holder().map(|h| h.pid);
+            tracing::info!(
+                target: claudius_core::log::SCHEDULER,
+                "[scheduler] jobs run in another Claudius process (pid {}); retrying every 30 s",
+                pid.map_or_else(|| "?".to_owned(), |p| p.to_string())
+            );
+            sched.retry_until_owner(std::time::Duration::from_secs(30));
+        }
     }
     // `instrumentation.ts`'s boot tasks after the scheduler (G12): the
     // customization upgrade check (auto-revert stale publishes), the

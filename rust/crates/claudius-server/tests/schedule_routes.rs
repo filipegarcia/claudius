@@ -225,7 +225,9 @@ impl World {
 // ---- snapshots ------------------------------------------------------------------
 
 /// `walk(~/.claude/claudius)`: `dir/` as `null`, a file as its text (or
-/// `{hex}` when it isn't UTF-8).
+/// `{hex}` when it isn't UTF-8). U14c1's owner lock (`scheduler.lock`,
+/// naming the process, and its takeover directory) is left out, as the
+/// recorder leaves it out; the directory it sits in stays.
 fn walk(dir: &Path, rel: &str, norm: &dyn Fn(&str) -> String, out: &mut BTreeMap<String, Value>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
@@ -233,6 +235,9 @@ fn walk(dir: &Path, rel: &str, norm: &dyn Fn(&str) -> String, out: &mut BTreeMap
     for e in rd {
         let e = e.unwrap();
         let name = e.file_name().into_string().unwrap();
+        if name.starts_with(claudius_core::scheduler_lock::LOCK_FILE) {
+            continue;
+        }
         let r = if rel.is_empty() {
             name
         } else {

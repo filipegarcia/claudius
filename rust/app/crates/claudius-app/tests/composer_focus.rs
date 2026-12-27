@@ -2,7 +2,8 @@
 //! fixture shell, with the page around them: the box takes focus on the
 //! chat page but not under a permission card (the window's focus still
 //! does: mirrored), not from a prompt card's field, not from under the
-//! help overlay; off the chat page it neither takes focus nor keys; an
+//! help overlay, and back when the last prompt card closes with the focus
+//! nowhere (U22l3); off the chat page it neither takes focus nor keys; an
 //! open picker takes Escape before the permission card's window listener
 //! and Tab (Shift or not) before ChatSurface's Shift+Tab, wherever the
 //! focus is; with no picker, or one with no rows, those keys go where they
@@ -209,6 +210,80 @@ fn a_prompt_cards_field_keeps_the_focus() {
     p.reactivate();
     assert!(in_feedback(&mut p));
     assert!(!p.box_focused());
+}
+
+impl Page<'_> {
+    /// A mouse click on the card's `selector`.
+    fn click(&mut self, selector: &'static str) {
+        let b = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"));
+        self.cx.simulate_click(b.center(), gpui::Modifiers::none());
+        settle(self.cx);
+    }
+}
+
+/// U22l3: a card answered with the mouse leaves the focus nowhere (its
+/// button goes with it), and the composer takes it, in both stacks
+/// (PromptInput's `useRefocusAfterPromptCards`): the next prompt is typed
+/// without a click in the box.
+#[test]
+fn the_box_takes_the_focus_when_the_last_card_closes() {
+    let mut app = app();
+    let mut p = open(&mut app, "permission");
+    p.cx.executor().advance_clock(Duration::from_millis(500));
+    settle(p.cx);
+    assert!(!p.box_focused(), "the card stops the box's own focus");
+    p.click("permission-allow-once");
+    assert!(p.permission().is_none(), "answered");
+    assert!(p.box_focused(), "the box has it back");
+    p.typed("now run the tests");
+    assert_eq!(p.text(), "now run the tests");
+}
+
+/// U22l3: while another card waits in the queue, the next one is in front
+/// of the box and the box waits for the last.
+#[test]
+fn the_box_waits_for_the_last_queued_card() {
+    let mut app = app();
+    let mut p = open(&mut app, "permission-queue");
+    for left in [2, 1] {
+        p.cx.executor().advance_clock(Duration::from_millis(500));
+        settle(p.cx);
+        p.click("permission-allow-once");
+        assert!(p.permission().is_some(), "{left} still to answer");
+        assert!(!p.box_focused(), "{left} still to answer");
+    }
+    p.cx.executor().advance_clock(Duration::from_millis(500));
+    settle(p.cx);
+    p.click("permission-allow-once");
+    assert!(p.permission().is_none());
+    assert!(p.box_focused());
+}
+
+/// U22l3: never from another control. A card answered from the keyboard
+/// (its window Escape) while the transcript has the focus leaves it there.
+#[test]
+fn a_closing_card_takes_no_focus_from_another_control() {
+    let mut app = app();
+    let mut p = open(&mut app, "permission");
+    p.cx.executor().advance_clock(Duration::from_millis(500));
+    settle(p.cx);
+    let transcript = p.cx.read(|cx| {
+        p.shell
+            .read(cx)
+            .chat_view(ids::DEMO)
+            .expect("the transcript")
+            .read(cx)
+            .focus_handle()
+    });
+    p.cx.update(|window, cx| window.focus(&transcript, cx));
+    settle(p.cx);
+    p.keys("escape");
+    assert!(p.permission().is_none(), "Escape denied it");
+    assert!(!p.box_focused());
+    assert!(p.cx.update(|window, _| transcript.is_focused(window)));
 }
 
 #[test]

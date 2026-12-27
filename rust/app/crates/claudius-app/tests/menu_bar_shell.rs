@@ -90,6 +90,8 @@ struct Snap {
     active: Option<String>,
     overlay: Option<String>,
     form: bool,
+    /// The left navigation rail hidden (⌘B, U18a2).
+    sidebar_hidden: bool,
 }
 
 fn snap(shell: &Entity<Shell>, cx: &mut VisualTestContext, known: &[String]) -> Snap {
@@ -110,6 +112,7 @@ fn snap(shell: &Entity<Shell>, cx: &mut VisualTestContext, known: &[String]) -> 
             active: strip.and_then(|s| s.active()).map(name),
             overlay: s.overlay_kind().map(|k| format!("{k:?}")),
             form: s.workspace_form().is_some(),
+            sidebar_hidden: s.sidebar_hidden(),
         }
     })
 }
@@ -192,6 +195,7 @@ fn each_shortcut_item_does_what_its_chord_does() {
         "tab.go4",
         "tab.go5",
         "tab.last",
+        "nav.toggleSidebar",
     ];
     for (label, id, chord) in items {
         let run = |via_menu: bool| {
@@ -274,6 +278,7 @@ fn the_key_equivalents_are_the_model_s_and_follow_overrides() {
         "tab.new",
         Some(Binding {
             cmd: true,
+            ctrl: false,
             alt: false,
             shift: true,
             code: Some("KeyN"),

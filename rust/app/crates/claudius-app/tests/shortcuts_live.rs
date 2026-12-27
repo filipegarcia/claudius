@@ -101,6 +101,7 @@ fn others(cx: &mut VisualTestContext) -> Vec<String> {
 fn chord(cmd: bool, alt: bool, shift: bool, code: &'static str) -> Binding {
     Binding {
         cmd,
+        ctrl: false,
         alt,
         shift,
         code: Some(code),
@@ -273,7 +274,8 @@ fn shown(cx: &mut VisualTestContext, selector: String) -> bool {
 /// U18a3: the card's "app menu" badge is on the rows the TS puts it on
 /// (`electronMenuOwned`), and the rows the menu bar owns with a chord of
 /// its own (Quit, the window and the zoom items) say so and take no chord.
-/// Every other row keeps its Record button.
+/// Every other row keeps its Record button. U18a6: Reload and Toggle
+/// Developer Tools, Electron's own, have no row at all.
 #[test]
 fn the_menu_rows_carry_the_badge_and_the_fixed_ones_take_no_chord() {
     let mut app = app();
@@ -291,16 +293,25 @@ fn the_menu_rows_carry_the_badge_and_the_fixed_ones_take_no_chord() {
         "app.quit",
     ];
     let fixed_off = ["view.zoomIn", "view.zoomOut", "view.zoomReset"];
-    let not_native = ["view.toggleDevTools", "view.reload"];
+    // Off macOS Zoom has no handler; here every drawn row has one.
+    let no_handler: [&str; 0] = [];
+    let missing = ["view.toggleDevTools", "view.reload"];
     let reasons = [
         ("shortcut-menu-fixed", &fixed[..]),
         ("shortcut-menu-fixed-off", &fixed_off[..]),
-        ("shortcut-not-native", &not_native[..]),
+        ("shortcut-not-native", &no_handler[..]),
     ];
     let mut badges = 0;
     let mut editable = 0;
     for a in &shortcuts::REGISTRY {
         let id = a.id;
+        if missing.contains(&id) {
+            // U18a6: no row, no badge, no reason.
+            for selector in ["shortcut-row", "shortcut-menu-badge", "shortcut-record"] {
+                assert!(!shown(cx, format!("{selector}-{id}")), "{selector} {id}");
+            }
+            continue;
+        }
         assert!(shown(cx, format!("shortcut-row-{id}")), "{id}");
         // The badge: the TS's flag.
         assert_eq!(
@@ -341,12 +352,14 @@ fn the_menu_rows_carry_the_badge_and_the_fixed_ones_take_no_chord() {
             );
         }
     }
-    assert_eq!(badges, 25);
+    // The TS flags 25; Reload and Toggle Developer Tools aren't drawn.
+    assert_eq!(badges, 23);
+    // 62 rows, less the 2 missing and the 7 locked.
     assert_eq!(editable, shortcuts::REGISTRY.len() - 9);
 
     // Every menu-locked row carries the badge here (the TS flags them all);
     // `view.splitChat` is no menu item.
-    for id in fixed.iter().chain(&fixed_off).chain(&not_native) {
+    for id in fixed.iter().chain(&fixed_off) {
         assert!(shown(cx, format!("shortcut-menu-badge-{id}")), "{id}");
     }
     assert!(shown(cx, "shortcut-record-view.splitChat".into()));
