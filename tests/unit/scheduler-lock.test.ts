@@ -155,7 +155,14 @@ describe("scheduler.lock (U14c1)", () => {
     expect(mod.schedulerLock().state).toBe("elsewhere");
     vi.advanceTimersByTime(1);
     await s.boot();
-    await settle();
+    // boot() doesn't await arm(), and arm() sets its timer only after
+    // patchJob's write lands on disk: real I/O that a fixed number of turns
+    // can outlast on a slow CI runner (the test then saw no timer, and its
+    // cleanup removed HOME under the pending write). Wait on the wall clock
+    // instead (Date isn't faked here).
+    for (const end = Date.now() + 10_000; timers.size === 0 && Date.now() < end; ) {
+      await new Promise((r) => setImmediate(r));
+    }
     expect(mod.schedulerLock().state).toBe("held");
     expect(mod.schedulerLock().readHolder()?.pid).toBe(process.pid);
     expect([...timers.keys()]).toEqual(["j"]);
