@@ -1,4 +1,4 @@
-.PHONY: help install dev build start lint unit test test-ui test-e2e-electron test-setup test-setup-local test-setup-docker test-install-public ci site screenshots screenshots-full claudius-revert claudius-revert-all run up down restart status logs electron electron-dev electron-build electron-icons electron-app electron-dist electron-dmg electron-e2e-loop update-run update-dry-run update-logs update-install-cron update-uninstall-cron sdk-update-check sdk-update-run sdk-update-fix-pr sdk-update-dry-run sdk-update-status sdk-update-logs sdk-update-install-cron sdk-update-uninstall-cron cc-parity-check cc-parity-run cc-parity-fix-pr cc-parity-dry-run cc-parity-status cc-parity-logs cc-parity-install-cron cc-parity-uninstall-cron heartbeat-run heartbeat-dry-run heartbeat-logs heartbeat-install-cron heartbeat-uninstall-cron debug-export recover documentation
+.PHONY: help install dev build start lint unit test test-ui test-e2e-electron test-setup test-setup-local test-setup-docker test-install-public ci site screenshots screenshots-full claudius-revert claudius-revert-all run up down restart status logs electron electron-dev electron-build electron-icons electron-app electron-dist electron-dmg electron-e2e-loop update-run update-dry-run update-logs update-install-cron update-uninstall-cron pipeline-on-port pipeline-on pipeline-on-main pipeline-base-status sdk-update-check sdk-update-run sdk-update-fix-pr sdk-update-dry-run sdk-update-status sdk-update-logs sdk-update-install-cron sdk-update-uninstall-cron cc-parity-check cc-parity-run cc-parity-fix-pr cc-parity-dry-run cc-parity-status cc-parity-logs cc-parity-install-cron cc-parity-uninstall-cron heartbeat-run heartbeat-dry-run heartbeat-logs heartbeat-install-cron heartbeat-uninstall-cron debug-export recover documentation
 
 # List every target, grouped by the section headers below.
 help:
@@ -244,6 +244,27 @@ update-logs:
 	else \
 		tail -n 200 .claudius/logs/update-pipeline.log; \
 	fi
+
+# ── Pipeline base branch (scripts/pipeline-base.sh) ────────────────────
+# Point BOTH pipelines at another branch (they branch from it, gate against
+# it and open their PRs into it; no releases), or back at main. Refuses
+# while a run is live or with uncommitted changes; backs up state.json;
+# installs deps; writes PIPELINE_BASE_BRANCH (+ UPDATE_AUTO_MERGE=review
+# unless AUTO_MERGE=1) into .claudius/sdk-updater/env; runs both checks.
+# See "Running the pipeline on another branch" in scripts/sdk-update/README.md.
+pipeline-on-port:
+	@scripts/pipeline-base.sh use feat/rust-port-2026-11-16
+
+pipeline-on:
+	@test -n "$(BRANCH)" || { echo "usage: make pipeline-on BRANCH=<branch>"; exit 2; }
+	@scripts/pipeline-base.sh use "$(BRANCH)"
+
+# Back to main. RESTORE_STATE=1 also restores the state.json backups.
+pipeline-on-main:
+	@scripts/pipeline-base.sh main
+
+pipeline-base-status:
+	@scripts/pipeline-base.sh status
 
 # Install the SINGLE hourly crontab line that runs both pipelines.
 # Idempotent. Warns if the older split per-pipeline cron lines are still

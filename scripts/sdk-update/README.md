@@ -654,8 +654,26 @@ latest is the version main already did) or runs one bump across every
 version main already took, which repeats main's work and conflicts at
 the next merge of main into the branch. Step 3 below checks this.
 
-On the update host, in the clone the cron runs from (`/srv/claudius`
-here):
+**The short way.** On the update host, in the clone the cron runs from,
+with no run live (`make sdk-update-status`):
+
+```bash
+git fetch origin feat/rust-port-2026-11-16:refs/remotes/origin/feat/rust-port-2026-11-16 \
+  && git checkout feat/rust-port-2026-11-16 && make pipeline-on-port
+```
+
+`make pipeline-on-port` (`scripts/pipeline-base.sh use …`; any branch:
+`make pipeline-on BRANCH=…`) does steps 1 to 6 below: it refuses while a
+run is live or with uncommitted changes, backs up both `state.json` files
+once, fast-forwards the branch, warns if its SDK range differs from main's,
+runs `bun install`, writes `PIPELINE_BASE_BRANCH` and
+`UPDATE_AUTO_MERGE=review` (not with `AUTO_MERGE=1`, nor over a line you
+set) into the env file (and cc-parity's, if it exists), adds the
+`*_SKIP_GATES=rust` lines when cargo or node 22 is missing, and runs both
+checks. Its lines end in `# added by scripts/pipeline-base.sh`.
+`make pipeline-base-status` shows the current base.
+
+**By hand**, in the clone the cron runs from (`/srv/claudius` here):
 
 ```bash
 cd /srv/claudius
@@ -728,6 +746,11 @@ Each firing logs `base branch: feat/rust-port-2026-11-16
 `.claudius/logs/update-pipeline.log` (`make update-logs`).
 
 ### Switching back to main
+
+`make pipeline-on-main` (with `RESTORE_STATE=1` to restore the state
+backups) removes the script's lines and `PIPELINE_BASE_BRANCH` from both
+env files, checks out and fast-forwards main, runs `bun install` and both
+checks. By hand:
 
 ```bash
 cd /srv/claudius
