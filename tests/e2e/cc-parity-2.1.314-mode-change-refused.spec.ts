@@ -18,7 +18,7 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { test, expect } from "../helpers/test";
-import { activateClaudiusWorkspace } from "./helpers/workspace";
+import { activateClaudiusWorkspace, clearActiveTab } from "./helpers/workspace";
 
 const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.314");
 mkdirSync(SHOTS_DIR, { recursive: true });
@@ -40,6 +40,7 @@ const LABEL: Record<string, string> = {
 
 test("a refused mode switch keeps the pill on the mode in use and says so", async ({ page }) => {
   test.setTimeout(60_000);
+  await clearActiveTab(page);
   await page.goto("/");
   await page.waitForURL(/[?&]session=[0-9a-f-]{36}/i, { timeout: 30_000 });
   const sessionId = page.url().match(/[?&]session=([0-9a-f-]{36})/i)![1];
@@ -96,6 +97,7 @@ test("a refused mode switch keeps the pill on the mode in use and says so", asyn
 
 test("an accepted switch shows no notice", async ({ page }) => {
   test.setTimeout(60_000);
+  await clearActiveTab(page);
   await page.goto("/");
   await page.waitForURL(/[?&]session=[0-9a-f-]{36}/i, { timeout: 30_000 });
   const sessionId = page.url().match(/[?&]session=([0-9a-f-]{36})/i)![1];

@@ -165,7 +165,7 @@ pub fn process_start_ms(pid: i32) -> Option<f64> {
         .ok()?;
     // SAFETY: `sysconf` only reads a constant.
     let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    (hz > 0).then(|| (boot + ticks / hz as f64) * 1000.0)
+    (hz > 0).then_some((boot + ticks / hz as f64) * 1000.0)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]

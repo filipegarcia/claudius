@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "../helpers/test";
+import { clearActiveTab } from "./helpers/workspace";
 import sharp, { type OverlayOptions } from "sharp";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -42,6 +43,7 @@ function caption(width: number, badge: string, label: string): Buffer {
 test("goal showcase: set + achieved composite", async ({ page, request, baseURL }) => {
   mkdirSync(SHOTS_DIR, { recursive: true });
 
+  await clearActiveTab(page);
   await page.goto("/");
   const sessionId = await waitForBoundSession(page);
   await expect(page.getByTestId("prompt-input")).toBeVisible({ timeout: 30_000 });

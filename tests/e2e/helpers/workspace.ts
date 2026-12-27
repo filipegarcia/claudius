@@ -36,3 +36,24 @@ export async function activateClaudiusWorkspace(page: Page): Promise<void> {
   }
   await page.request.post(`/api/workspaces/${ws.id}/select`);
 }
+
+/**
+ * Clear the active workspace's saved active tab, so the next load of `/`
+ * opens a new, bound session (`?session=` in the URL).
+ *
+ * Since U23b a tab restored from the saved active id rests on its transcript
+ * when the server no longer holds its session, instead of resuming it. Specs
+ * share the e2e server, so `/` would otherwise restore whatever tab the
+ * previous test left active; in CI that session is gone (the CLI refuses to
+ * run as root there) and the tab rests with no `?session=`.
+ */
+export async function clearActiveTab(page: Page): Promise<void> {
+  const r = await page.request.get("/api/workspaces");
+  if (!r.ok()) throw new Error(`GET /api/workspaces: ${r.status()}`);
+  const { activeId } = (await r.json()) as { activeId?: string };
+  const scope = activeId ? `?workspaceId=${encodeURIComponent(activeId)}` : "";
+  const put = await page.request.put(`/api/sessions/open-tabs${scope}`, {
+    data: { activeId: null },
+  });
+  if (!put.ok()) throw new Error(`PUT /api/sessions/open-tabs: ${put.status()}`);
+}

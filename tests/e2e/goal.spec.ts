@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "../helpers/test";
+import { clearActiveTab } from "./helpers/workspace";
 
 const SESSION_RE = /[?&]session=([0-9a-f-]{36})/i;
 
@@ -33,6 +34,7 @@ test.describe("Session goal", () => {
     const goalText = `Ship the goal feature ${Date.now().toString(36)}`;
 
     // ── 1. Bind a real session ───────────────────────────────────────────
+    await clearActiveTab(page);
     await page.goto("/");
     const sessionId = await waitForBoundSession(page);
     await expect(page.getByTestId("prompt-input")).toBeVisible({ timeout: 30_000 });
@@ -98,6 +100,7 @@ test.describe("Session goal", () => {
   });
 
   test("goal input: the header composer sets the goal and starts a turn", async ({ page }) => {
+    await clearActiveTab(page);
     await page.goto("/");
     await waitForBoundSession(page);
     await expect(page.getByTestId("prompt-input")).toBeVisible({ timeout: 30_000 });
@@ -131,6 +134,7 @@ test.describe("Session goal", () => {
   });
 
   test("hide: the × dismisses the empty goal prompt and Settings restores it", async ({ page }) => {
+    await clearActiveTab(page);
     await page.goto("/");
     await waitForBoundSession(page);
     await expect(page.getByTestId("prompt-input")).toBeVisible({ timeout: 30_000 });
@@ -164,6 +168,7 @@ test.describe("Session goal", () => {
     // Back in chat, on a fresh (goal-less) session, the prompt is visible
     // again. A new tab guarantees no goal — server-side session state is shared
     // across tests, so the restored active tab may already carry a goal.
+    await clearActiveTab(page);
     await page.goto("/");
     await waitForBoundSession(page);
     await page.locator('button[title="New session tab"]').click();
@@ -172,6 +177,7 @@ test.describe("Session goal", () => {
   });
 
   test("show-goal: the title-row affordance opens the goal editor", async ({ page }) => {
+    await clearActiveTab(page);
     await page.goto("/");
     await waitForBoundSession(page);
     await expect(page.getByTestId("prompt-input")).toBeVisible({ timeout: 30_000 });
@@ -194,6 +200,7 @@ test.describe("Session goal", () => {
   });
 
   test("goal provenance round-trips through the DB", async ({ page }) => {
+    await clearActiveTab(page);
     await page.goto("/");
     const sessionId = await waitForBoundSession(page);
     await expect(page.getByTestId("prompt-input")).toBeVisible({ timeout: 30_000 });

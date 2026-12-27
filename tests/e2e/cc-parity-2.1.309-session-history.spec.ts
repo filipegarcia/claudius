@@ -25,7 +25,7 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { test, expect, type Page } from "../helpers/test";
-import { activateClaudiusWorkspace } from "./helpers/workspace";
+import { activateClaudiusWorkspace, clearActiveTab } from "./helpers/workspace";
 
 const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.309");
 mkdirSync(SHOTS_DIR, { recursive: true });
@@ -78,6 +78,7 @@ test.beforeEach(async ({ page }) => {
 test("an abandoned empty session leaves history; a non-live rename survives reload", async ({ page }) => {
   test.setTimeout(90_000);
 
+  await clearActiveTab(page);
   await page.goto("/");
   const named = await waitForBoundSession(page);
   // Name it while it's live (index write), as the user would right after
@@ -125,6 +126,7 @@ test("an abandoned empty session leaves history; a non-live rename survives relo
 
 test("the currently open empty session still shows in history", async ({ page }) => {
   test.setTimeout(60_000);
+  await clearActiveTab(page);
   await page.goto("/");
   const open = await waitForBoundSession(page);
   // Still live, so the filter must keep it: it's the tab the user is on and

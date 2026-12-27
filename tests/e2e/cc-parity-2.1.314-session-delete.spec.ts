@@ -22,7 +22,7 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { test, expect, type Page } from "../helpers/test";
-import { activateClaudiusWorkspace } from "./helpers/workspace";
+import { activateClaudiusWorkspace, clearActiveTab } from "./helpers/workspace";
 
 const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.314");
 mkdirSync(SHOTS_DIR, { recursive: true });
@@ -58,6 +58,7 @@ async function activeWorkspaceId(page: Page): Promise<string> {
 
 /** A live session with an index-row title and no transcript yet. */
 async function namedSession(page: Page, title: string): Promise<string> {
+  await clearActiveTab(page);
   await page.goto("/");
   const id = await waitForBoundSession(page);
   const r = await page.request.post("/api/sessions/rename", { data: { sessionId: id, title } });
@@ -100,6 +101,7 @@ test("a deleted session stays deleted after a reload", async ({ page }) => {
 
   // It was the open (active) chat tab: the next chat boot must not resume
   // it and re-index it as a live, almost empty entry.
+  await clearActiveTab(page);
   await page.goto("/");
   await waitForBoundSession(page);
   expect(page.url()).not.toContain(id);

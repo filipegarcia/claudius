@@ -421,28 +421,62 @@ fn error_text(e: &AgentError) -> String {
 /// One redelivery run in the fixture's shape: `{init, host?, messages,
 /// calls?, replies, end, eof}`. `calls` waits for `want_aborts` aborts, as a `hold` call
 /// logs its abort from its own task.
+/// The gate file (in the replay's cwd) that releases a held `initialize` reply.
+const EARLY_GATE: &str = "host-early.gate";
+
+/// Make the fake CLI wait for [`EARLY_GATE`] before it answers `initialize`.
+/// The SDK registers an early host request synchronously, before its reader
+/// can see that reply. Here the replay's task (which eight replays share) can
+/// resume only after the reader has already run the cleanup, so on a loaded
+/// runner the request would come too late and be refused up front with
+/// "Query closed before response received" instead of failing with the
+/// exit's error, as recorded. A plain entry (merged over the default reply)
+/// moves under `$response`, which the fake CLI answers with the same way.
+fn hold_initialize_reply(script: &mut Value) {
+    let init = &mut script["control"]["initialize"];
+    let directive = init
+        .as_object()
+        .is_some_and(|o| o.keys().any(|k| k.starts_with('$')));
+    if !directive {
+        let literal = init.take();
+        *init = if literal.is_null() {
+            json!({})
+        } else {
+            json!({"$response": literal})
+        };
+    }
+    let gate = json!({"$wait_file": EARLY_GATE});
+    match init.get_mut("$before").and_then(Value::as_array_mut) {
+        Some(before) => before.insert(0, gate),
+        None => init["$before"] = json!([gate]),
+    }
+}
+
 async fn replay_redelivery(case: &Value, wired: bool, want_aborts: usize) -> Value {
     let tmp = tempfile::tempdir().unwrap();
     let log = tmp.path().join("stdin.log");
     let calls: Arc<Mutex<Vec<Value>>> = Default::default();
-    let opts = options(
-        tmp.path(),
-        &log,
-        &case["script"],
-        wired.then(|| calls.clone()),
-    );
+    let early = case["host"].as_str() == Some("set_permission_mode_early");
+    let mut script = case["script"].clone();
+    if early {
+        hold_initialize_reply(&mut script);
+    }
+    let opts = options(tmp.path(), &log, &script, wired.then(|| calls.clone()));
     let mut q = Query::spawn(opts).await.unwrap();
     let h = q.handle();
     let host = match case["host"].as_str() {
         None => None,
         // Sent right away: polled once here, so it's waiting before the
         // `initialize` reply can be read (`request()` registers it
-        // synchronously).
+        // synchronously). The fake CLI holds that reply until the gate
+        // exists, which it does only once the request is registered.
         Some("set_permission_mode_early") => {
             let h = h.clone();
             let mut fut = Box::pin(async move { h.set_permission_mode("default").await });
             let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-            Some(match fut.as_mut().poll(&mut cx) {
+            let polled = fut.as_mut().poll(&mut cx);
+            std::fs::write(tmp.path().join(EARLY_GATE), "").unwrap();
+            Some(match polled {
                 std::task::Poll::Ready(r) => tokio::spawn(async move { r }),
                 std::task::Poll::Pending => tokio::spawn(fut),
             })

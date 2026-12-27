@@ -71,10 +71,12 @@ jobs:
     runs-on: ubuntu-latest
     container: node:22-bookworm-slim
     steps:
-      - name: Pre-install git so unit tests can spawn it
+      # procps: the session-lock tests read a pid's start time with `ps -o lstart=`
+      # (lib/server/session-locks.ts), which the slim image doesn't ship.
+      - name: Pre-install git and ps so unit tests can spawn them
         run: |
           apt-get update -qq
-          apt-get install -y --no-install-recommends git ca-certificates
+          apt-get install -y --no-install-recommends git ca-certificates procps
       - uses: actions/checkout@v5
       - name: Cache node_modules
         uses: actions/cache@v5

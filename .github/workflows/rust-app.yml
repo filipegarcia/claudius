@@ -127,6 +127,13 @@ jobs:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v5
+      # The workspace's debug test binaries outgrow the runner's free disk
+      # ("No space left on device" while linking): drop the preinstalled
+      # SDKs this job never uses first.
+      - name: free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: system packages
         run: |
           sudo apt-get update
