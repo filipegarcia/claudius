@@ -125,6 +125,11 @@ jobs:
         working-directory: rust/app
     env:
       CARGO_TERM_COLOR: always
+      # No debug info: the workspace's ~580 debug test binaries outgrow the
+      # runner's disk even after `free disk` (105 GB free, then "No space
+      # left on device" while linking). Panics keep their messages; only
+      # backtraces lose line numbers.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v5
       # The workspace's debug test binaries outgrow the runner's free disk

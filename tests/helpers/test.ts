@@ -97,6 +97,11 @@ type ClaudiusFixtures = {
    * instead of inspecting `testInfo.project.name`.
    */
   isElectron: boolean;
+  /**
+   * Auto: clears the active workspace's saved active tab before each test
+   * (see the fixture below). Not meant to be read.
+   */
+  clearSavedActiveTab: void;
 };
 
 export const test = base.extend<ClaudiusFixtures, ClaudiusWorkerFixtures>({
@@ -116,6 +121,32 @@ export const test = base.extend<ClaudiusFixtures, ClaudiusWorkerFixtures>({
   isElectron: async ({}, use, testInfo) => {
     await use(testInfo.project.name === "chromium-electron");
   },
+
+  // U23b: a tab restored from the saved active id rests on its transcript
+  // when the server no longer holds its session, instead of resuming it.
+  // Specs share the e2e server, so `page.goto("/")` would restore whatever
+  // tab the previous test left active and then either bind it or rest with
+  // no `?session=`, depending on whether that session is still held (in CI
+  // it is usually gone: the CLI refuses to run as root there). Each test
+  // starts with no saved active tab instead, so `/` opens a new, bound
+  // session; specs that test restoring set the strip up themselves.
+  clearSavedActiveTab: [
+    async ({ request }, use) => {
+      try {
+        const r = await request.get("/api/workspaces");
+        const { activeId } = r.ok() ? ((await r.json()) as { activeId?: string }) : {};
+        if (activeId) {
+          await request.put(`/api/sessions/open-tabs?workspaceId=${encodeURIComponent(activeId)}`, {
+            data: { activeId: null },
+          });
+        }
+      } catch {
+        // No server to reach (or no workspace yet): nothing to clear.
+      }
+      await use();
+    },
+    { auto: true },
+  ],
 
   // Override the built-in `page` fixture. When running under the Electron
   // project we launch the app, await its first window, and hand THAT page
