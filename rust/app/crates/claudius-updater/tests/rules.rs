@@ -96,7 +96,13 @@ fn arming_is_packaged_and_not_disabled() {
         ),
         ("", None, false),
     ] {
-        assert_eq!(arming(path, disabled), armed, "{path} {disabled:?}");
+        // On macOS, where it arms at all (the next test): `arming` on any
+        // other host is `false` whatever the path.
+        assert_eq!(
+            arming_on("darwin", path, disabled),
+            armed,
+            "{path} {disabled:?}"
+        );
     }
 }
 
@@ -105,6 +111,8 @@ fn the_updater_arms_on_macos_only() {
     // U19a(6): no Linux or Windows updater, whatever the path looks like.
     assert!(arming_on("darwin", BUNDLED, None));
     assert!(!arming_on("darwin", BUNDLED, Some("1")));
+    // `arming` is `arming_on` for the host it runs on.
+    assert_eq!(arming(BUNDLED, None), cfg!(target_os = "macos"));
     for platform in ["linux", "win32", "freebsd", ""] {
         assert!(!arming_on(platform, BUNDLED, None), "{platform}");
     }
