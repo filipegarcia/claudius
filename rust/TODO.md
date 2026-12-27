@@ -544,36 +544,20 @@ Inventory this was built from (2026-10-25):
       — done 2026-12-27 (Codex, finished and landed by claude-a2e3 after the claim went stale; landing clone LANDK on the R15 merge: fmt and clippy -D warnings clean on both workspaces; root 241 test binaries, 2,076 passed, 0 failed; app 585, 6,988 passed, the 6 failures app-version literals (menu_bar_shell, release_notes_screen) moved to 0.3.358 with the release-notes demo, then those two, claudius-release-notes, release_notes_live, screen_scroll, pane_labels, route, pages_shell and site_shots re-run green): the vendored gpui-base's background parser re-parses the whole message, not the last block plus the new text, on a Markdown append when the combined source may hold a link definition (`]:` anywhere in what was already parsed or in the new text, or a `]` / `:` split across the two): a definition can change earlier blocks and whether markdown-rs panics. Other appends keep the last-block fast path; selection stays compatible and the measured block heights are invalidated (`src/text/state.rs`, marked `Claudius I45c`; patch section regenerated and checked to rebuild the vendored crate from the published one; vendor README paragraph). A definition text streamed in small pieces now falls back for the whole message with `MarkdownErrorBoundary`'s note, as the accessibility tree and find already read it, and as the TS (which re-parses the whole text each time) shows it. Tests in `claudius-chat/tests/markdown_panic.rs`: the streamed case asserts the whole message falls back; new `streamed_definitions_match_a_full_parse_at_each_character` (each panicking text streamed a character at a time after a heading: source, `parse_failed` and the shown text equal a fresh full parse at every step) and `a_split_definition_shows_the_same_note_as_the_accessibility_tree` (`[a]` / `: b` split across chunks); the three fail on the pristine parser. Gate in a clone on the R15 merge: markdown_panic 16, markdown_a11y 34, claudius-prompts plan_unformattable 3, claudius-app sessions_transcript 25, fmt, clippy -p claudius-chat --all-targets.
   - [x] **I45b** (filed 2026-12-26 by claude-a2e3, from I45) The plan overlay (claudius-prompts `view/plan.rs`, `TextView::markdown("plan-overlay-markdown", draft)`) shows such a plan without the note; the TS `PlanOverlay.tsx:151` uses `<Markdown math>`, which has the error boundary. The element-keyed state isn't reachable from outside: a `parse_failed` lookup through it, or a `catch_unwind` check of the draft when it changes. deps: I45
     — done 2026-12-26 (claude-a2e3 agent MDR, clone `par/a2e3-MDR`; app gate on the batch (on 8769fe29)): the plan overlay's preview keeps its own `TextViewState` (`PlanView::preview_text`) and draws it with `TextView::new`, so it reads `parse_failed()`: a plan markdown-rs fails on shows as it is with `MarkdownErrorBoundary`'s note under it (`PlanView::UNFORMATTABLE_NOTE`), styled as in the transcript (`markdown-plain-fallback`). New `claudius-prompts/tests/plan_unformattable.rs` (3 tests; 2 fail without the note).
-- [?] **I46** (filed 2026-12-27 by claude-a2e3, the user reported it) The desktop app feels sluggish: typed text shows up late, and Enter takes seconds to move the layout. Measured on the 0.3.358 preview (TS backend) with the coordinator's very long chat open: the window's UI process at about 100% CPU, its main thread 98% in JavaScript, memory 1,471 to 1,608 MB in five minutes. Either that chat's size (thousands of messages, streaming the whole time) or a UI regression on this branch (84 UI files changed against main, +374 lines in `lib/client/use-session.ts`).
-  - Question: Does a new, short chat lag too? And may I profile the React UI in headless Chromium (no window) to find the cause?
-  - (a) A new short chat lags too: profile the branch against main
-  - (b) A new short chat is smooth: the cost is the long chat; profile long transcripts
-  - (c) Not tried yet: profile headless anyway
-  - Recommended: try a new short chat first, then pick a or b; either way the profiling runs headless, nothing on screen
+- [~] **I46** (filed 2026-12-27 by claude-a2e3, the user reported it) The desktop app feels sluggish: typed text shows up late, and Enter takes seconds to move the layout. Measured on the 0.3.358 preview (TS backend) with the coordinator's very long chat open: the window's UI process at about 100% CPU, its main thread 98% in JavaScript, memory 1,471 to 1,608 MB in five minutes. Either that chat's size (thousands of messages, streaming the whole time) or a UI regression on this branch (84 UI files changed against main, +374 lines in `lib/client/use-session.ts`).
+  - Decided 2026-12-27 (user): (b) a new short chat is smooth, so the cost is the long chat: profile long transcripts, headless.
 
-- [?] **I47** (filed 2026-12-27 by claude-a2e3, from U14e3) `release.yml`'s two native-app jobs never run `node scripts/release-notes.mjs`, so CI-built `Claudius Native.app` builds show an empty Release Notes page (the notes are built into the binary at compile time).
-  - Question: Add the release-notes step to the native app's two build jobs in release.yml?
-  - (a) Yes, add it
-  - (b) Leave it
-  - Recommended: a, a one-step change outside rust/
+- [-] **I47** (filed 2026-12-27 by claude-a2e3, from U14e3) `release.yml`'s two native-app jobs never run `node scripts/release-notes.mjs`, so CI-built `Claudius Native.app` builds show an empty Release Notes page (the notes are built into the binary at compile time).
+  - Decided 2026-12-27 (user): not now. It changes neither speed nor size, which is what the user wants worked on; CI-built native apps keep an empty Release Notes page until someone picks it up.
 
-- [?] **I48** (filed 2026-12-27 by claude-a2e3) The `models` test (CI) and `cleanup_golden` (local) are flaky for one reason: when the fake CLI exits within milliseconds, the Rust transport can report "not ready for writing" where Node never does. A small change in `claudius-agent`'s transport would make both tests reliable.
-  - Question: Fix the transport difference from Node behind the two flaky tests?
-  - (a) Yes, fix it in the transport
-  - (b) Leave it; keep the tests' waits
-  - Recommended: a
+- [~] **I48** (filed 2026-12-27 by claude-a2e3) The `models` test (CI) and `cleanup_golden` (local) are flaky for one reason: when the fake CLI exits within milliseconds, the Rust transport can report "not ready for writing" where Node never does. A small change in `claudius-agent`'s transport would make both tests reliable.
+  - Decided 2026-12-27 (user): (a) fix it in the transport.
 
-- [?] **I49** (filed 2026-12-27 by claude-a2e3, from U05u) U05u vendored a third GPUI crate, `gpui-component` (274 files in `rust/app/vendor`), to re-highlight only the lines that changed while code streams in: the slowest streaming frames went from about 19 ms to 1.7 ms. Each vendored crate has to be re-patched when upstream moves.
-  - Question: Keep the vendored gpui-component and its streaming speed-up?
-  - (a) Keep it
-  - (b) Revert to the published crate and lose the speed-up
-  - Recommended: a
+- [x] **I49** (filed 2026-12-27 by claude-a2e3, from U05u) U05u vendored a third GPUI crate, `gpui-component` (274 files in `rust/app/vendor`), to re-highlight only the lines that changed while code streams in: the slowest streaming frames went from about 19 ms to 1.7 ms. Each vendored crate has to be re-patched when upstream moves.
+  - Decided 2026-12-27 (user): keep it: "we want speed up, just do what's necessary".
 
-- [?] **I50** (filed 2026-12-27 by claude-a2e3, from U22f2e) The markdown table bug fixed in the vendored copy of markdown-rs also exists upstream (wooorm/markdown-rs#298, closed without a fix).
-  - Question: Should the fix go upstream to markdown-rs? Posting there is public and from your account.
-  - (a) Draft the comment and patch; you post it yourself
-  - (b) Don't post upstream
-  - Recommended: your call; a costs nothing until you post
+- [~] **I50** (filed 2026-12-27 by claude-a2e3, from U22f2e) The markdown table bug fixed in the vendored copy of markdown-rs also exists upstream (wooorm/markdown-rs#298, closed without a fix).
+  - Decided 2026-12-27 (user): post the comment and patch upstream; the user allowed posting it from their account.
 
 ## 2. Agent SDK host (`claudius-agent`)
 
@@ -3502,16 +3486,10 @@ The 23 Nov benchmark ran the production Next build against the release `claudius
   — done 2026-12-27 (claude-a2e3, `edaf2ad0`): `scripts/lib/standalone-prune.mjs`, run by `electron-stage-standalone.mjs`, removes them from the staged tree (`tests/unit/standalone-prune.test.ts`, 5 tests). `next.config.ts` also excludes `.git` and `rust/` from the route traces; the instrumentation hook's trace ignores `outputFileTracingExcludes`, which is how `docs`/`tests`/`site` got in despite being listed. About 20 server files do dynamic `fs`/`path` work (the build warns "Dynamic filesystem access causes tracing of the whole project"). Both `[profile.release]` sections gain `strip = "symbols"`: measured on the shipped binaries, the native app 118 → 90 MB, the bundled server 32 → 25 MB. A local packaged-mode build pruned 185 MB (a worktree has no `.git` payload). Release run 52176759503 on `ci/size-check-edaf2ad0` measures the real app.
 - [ ] **N14** Ship one copy of each native module and of Next in `Claudius.app`. libvips (18 MB) and better-sqlite3 (12 MB) sit in both `app.asar.unpacked` and `standalone/node_modules`. Next is in `app.asar.unpacked` (`next` 87.6 MB and `@next/swc-darwin-arm64` 90.5 MB, what `electron/server.ts`'s in-process `require("next")` loads) and again in `standalone/node_modules/next` (14.8 MB). Find which copy each process actually loads, then drop the other. Verify with the packaged smoke test (release.yml) and `playwright.electron-packaged.config.ts`.
 - [ ] **N15** Trim `app.asar` (57 MB). electron-builder packs every production dependency, mostly UI libraries the main process may never load: `@shikijs/langs` 8.1 MB, `react-dom` 7.3, `lucide-react` 7.2, `katex` 4.0, `recharts` 3.4, `zod` 3.0. Trace what `dist-electron/main.js` and the in-process Next server require, and exclude the rest in `electron-builder.yml`'s `files`. Careful: the in-process Next resolves `react-dom` from the asar today.
-- [?] **N16** Download the Customize preview runtimes on first use instead of shipping them. `Resources/preview-runtime/bun` (139 MB) and `node` (113 MB) only serve Customize previews (`lib/server/preview-server.ts`). The user's call: the first preview would then need a network and a wait.
-  - Question: Download Bun and Node the first time someone opens a Customize preview, instead of shipping them in the app (252 MB)?
-  - (a) Download on first use (the first preview needs a network and waits for the download)
-  - (b) Keep shipping them in the app
-  - Recommended: a, 252 MB off every download for a feature most people open rarely
-- [?] **N17** With `--backend=rust`, serve the UI from the static export instead of Next. `release.yml` builds `bun run build:export` and ships `out/` as `Resources/ui` (or builds `claudius-server --features embed-ui`). `electron/rust-server.ts` already picks `mode: "ui"` when `Resources/ui/index.html` exists, so the Rust backend then runs with no Next process at all. Next stays in the app for the TS fallback until T03; with N10 (folded into T03) the Next payload goes: Next + SWC 178 MB, the standalone server and its `node_modules`, about 300 MB. Customize previews keep running `next dev` from the mirror's own install. deps: N09
-  - Question: With the Rust backend, serve the UI as static files in the next preview build, so no Next server runs at all?
-  - (a) Yes, in the next preview build (Next stays bundled for the TS fallback until T03)
-  - (b) Later, together with T03
-  - Recommended: a, it tests the no-Next setup on real machines before T03 removes the fallback
+- [~] **N16** Download the Customize preview runtimes on first use instead of shipping them. `Resources/preview-runtime/bun` (139 MB) and `node` (113 MB) only serve Customize previews (`lib/server/preview-server.ts`). The user's call: the first preview would then need a network and a wait.
+  - Decided 2026-12-27 (user): (a) download on first use.
+- [~] **N17** With `--backend=rust`, serve the UI from the static export instead of Next. `release.yml` builds `bun run build:export` and ships `out/` as `Resources/ui` (or builds `claudius-server --features embed-ui`). `electron/rust-server.ts` already picks `mode: "ui"` when `Resources/ui/index.html` exists, so the Rust backend then runs with no Next process at all. Next stays in the app for the TS fallback until T03; with N10 (folded into T03) the Next payload goes: Next + SWC 178 MB, the standalone server and its `node_modules`, about 300 MB. Customize previews keep running `next dev` from the mirror's own install. deps: N09
+  - Decided 2026-12-27 (user): (a) in the next preview build; Next stays bundled for the TS fallback until T03.
 
 ## 7. Native Rust UI (replaces React + Electron)
 
@@ -6226,32 +6204,17 @@ The 23 Nov benchmark ran the production Next build against the release `claudius
     — done 2026-12-05 (claudius-9a session): the route answers `new Uint8Array(content.buffer, content.byteOffset, content.byteLength)`, a view over exactly the file's bytes (no copy), so an empty file is an empty body, as Rust already served. Two vitest cases in `tests/unit/cc-parity-2.1.302-preview-route-guard.test.ts` (an empty file is 0 bytes; a file is exactly its bytes); the first fails on the old line (65 536 bytes).
   - [x] **T08a** **Decided 2026-10-29 (user): keep TS behaviour.** Symlink containment in the ported file routes: `fs/dirs` (D04), `agents` (G05) and `memory/auto` / `memory/rules` (G08) check containment on the path text only and follow symlinks, as TS does. A repo that ships e.g. `.claude/rules/x.md` as a symlink to `~/.zshrc`, plus a forged cross-origin `PATCH`, overwrites that file. Proposed fix (both sides at once): refuse when the resolved target leaves the resolved folder. It breaks rule / agent / memory files that are themselves symlinks into a dotfiles repo, so it needs the user's call.
     — decided 2026-10-29: keep the TS behaviour on both sides (containment on the path text, symlinks followed). No code change; the ported routes keep mirroring TS and list it under PORT_PLAN "Mirrored TS bugs". Revisit only if the TS side changes.
-- [?] **T09** (filed 2026-12-27 by claude-a2e3, the user asked "why do we need Electron if the app is all in Rust?") Decide the desktop shell after the cutover. Electron (Chromium + Node, 280 MB) is only there to run the React UI; with the Rust backend (T02) and the static UI (N17) it hosts nothing else. Options: (a) ship `Claudius Native.app` (GPUI, no web stack: 122 MB without the Claude CLI, against 1,231 MB for the Electron app) once the native UI is signed off (T01); (b) a system-WebView shell (WKWebView / WebView2 through `wry`, which `gpui-webview` already pulls in) hosting the static UI the Rust binary serves, with no bundled Chromium; (c) a browser mode: `claudius` with the embedded UI, opened in the user's browser. deps: T02, T03
-  - Question: What should replace Electron once the Rust backend is the default?
-  - (a) Claudius Native.app (GPUI, no web stack), once the native UI is signed off (T01)
-  - (b) A small system-WebView shell (WKWebView / WebView2 via wry) around the same React UI
-  - (c) Browser mode: run claudius and open the UI in your browser
-  - (d) Keep Electron
-  - Recommended: a for the product; b is the cheaper step if the native UI needs more time
+- [ ] **T09** (filed 2026-12-27 by claude-a2e3, the user asked "why do we need Electron if the app is all in Rust?") Decide the desktop shell after the cutover. Electron (Chromium + Node, 280 MB) is only there to run the React UI; with the Rust backend (T02) and the static UI (N17) it hosts nothing else. Options: (a) ship `Claudius Native.app` (GPUI, no web stack: 122 MB without the Claude CLI, against 1,231 MB for the Electron app) once the native UI is signed off (T01); (b) a system-WebView shell (WKWebView / WebView2 through `wry`, which `gpui-webview` already pulls in) hosting the static UI the Rust binary serves, with no bundled Chromium; (c) a browser mode: `claudius` with the embedded UI, opened in the user's browser. deps: T01, T02, T03
+  - Decided 2026-12-27 (user): (a) `Claudius Native.app`, once the native UI is signed off (T01). Nothing to do before T01, T02 and T03.
 
-- [?] **T10** (filed 2026-12-27 by claude-a2e3, from the preview release) Preview builds start on the TypeScript backend unless launched with `--backend=rust`, so opening `rust-preview-0.3.358-2026-12-27` from Applications ran TS, not Rust. A build-time default (a marker file in `Resources/` that `electron/rust-server.ts` reads) would make builds from the port branch start on Rust and fall back to TS if it fails; tag releases keep TS until T02.
-  - Question: Should preview builds from the port branch start on the Rust backend by default?
-  - (a) Yes: port-branch builds default to Rust, with TS as the automatic fallback; tag releases unchanged until T02
-  - (b) No: keep Rust opt-in with --backend=rust
-  - Recommended: a, so opening the preview normally tests what it is meant to test
+- [~] **T10** (filed 2026-12-27 by claude-a2e3, from the preview release) Preview builds start on the TypeScript backend unless launched with `--backend=rust`, so opening `rust-preview-0.3.358-2026-12-27` from Applications ran TS, not Rust. A build-time default (a marker file in `Resources/` that `electron/rust-server.ts` reads) would make builds from the port branch start on Rust and fall back to TS if it fails; tag releases keep TS until T02.
+  - Decided 2026-12-27 (user): (a) port-branch builds default to Rust with TS as the automatic fallback; tag releases unchanged until T02.
 
-- [?] **T11** (filed 2026-12-27 by claude-a2e3) Open the pull request from `feat/rust-port-2026-11-16` into `main` once every required CI job is green. The user merges it; claude-a2e3 does not.
-  - Question: Open the PR into main for you to review once CI is green?
-  - (a) Yes, open it (I will not merge it)
-  - (b) Not yet
-  - Recommended: a
+- [~] **T11** (filed 2026-12-27 by claude-a2e3) Open the pull request from `feat/rust-port-2026-11-16` into `main` once every required CI job is green. The user merges it; claude-a2e3 does not.
+  - Decided 2026-12-27 (user): (a) open it once CI is green; the user merges.
 
-- [?] **T12** (filed 2026-12-27 by claude-a2e3) `rust/TODO-BOARD.html` and `rust/TODO-BOARD-activity.json` are tracked but left uncommitted, because Codex regenerates them too and they conflict.
-  - Question: Commit the regenerated TODO board files with each TODO.md change?
-  - (a) Yes, commit them alongside TODO.md
-  - (b) Keep them local (stop tracking them)
-  - (c) Leave them as they are
-  - Recommended: a
+- [x] **T12** (filed 2026-12-27 by claude-a2e3) `rust/TODO-BOARD.html` and `rust/TODO-BOARD-activity.json` are tracked but left uncommitted, because Codex regenerates them too and they conflict.
+  - Decided 2026-12-27 (user): (a) commit them alongside TODO.md.
 
 ## 9. The user's release checklist (deferred 2026-12-26)
 
