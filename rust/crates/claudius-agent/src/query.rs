@@ -29,7 +29,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::binary;
 use crate::error::{AgentError, ErrorResult};
@@ -333,6 +333,14 @@ struct Shared {
     /// A write to stdin failed: like Node's stdin `error` event, it marks
     /// the transport not `ready`.
     write_failed: std::sync::atomic::AtomicBool,
+    /// Cancelled once the launch writes are out: `initialize`, and a
+    /// [`Query::spawn_prompt`]'s prompt. The SDK makes them in the same tick
+    /// as the spawn, before Node can report an exit, a failed write or the
+    /// end of stdout, so even a CLI that dies at once takes them, and the
+    /// query then ends with the exit's error. Until then
+    /// [`QueryHandle::check_writable`] ignores all three, and the reader's
+    /// cleanup waits.
+    launched: CancellationToken,
     /// Tells the waiter task to terminate the child.
     kill: CancellationToken,
     /// With `kill`: skip the close grace (`closeNow`, SDK 0.3.352): SIGTERM
@@ -402,7 +410,8 @@ impl Query {
     /// Spawn the CLI and send `initialize`; prompts are streamed with
     /// [`QueryHandle::send_user_message`] (the SDK's `AsyncIterable` prompt).
     pub async fn spawn(options: Options) -> Result<Query, AgentError> {
-        Self::spawn_inner(options, false).await
+        let (q, _launching) = Self::spawn_inner(options, false).await?;
+        Ok(q)
     }
 
     /// The SDK's single-turn mode, `query({prompt: "<string>"})`: spawn,
@@ -413,7 +422,8 @@ impl Query {
     /// or SDK MCP servers); otherwise at `session_state_changed: idle`, or
     /// [`run_end_ceiling_ms`] after the result with no idle.
     pub async fn spawn_prompt(prompt: &str, options: Options) -> Result<Query, AgentError> {
-        let q = Self::spawn_inner(options, true).await?;
+        // The prompt is a launch write too: `_launching` ends after it.
+        let (q, _launching) = Self::spawn_inner(options, true).await?;
         let mut msg = json!({
             "type": "user",
             "session_id": "",
@@ -431,7 +441,12 @@ impl Query {
         Ok(q)
     }
 
-    async fn spawn_inner(options: Options, single_user_turn: bool) -> Result<Query, AgentError> {
+    /// The query with `initialize` written, and the guard that ends its
+    /// launch ([`Shared::launched`]) when dropped, a cancelled spawn's too.
+    async fn spawn_inner(
+        options: Options,
+        single_user_turn: bool,
+    ) -> Result<(Query, DropGuard), AgentError> {
         let args = options.to_args()?;
         let env = options.to_env();
         let run_end_ceiling_ms = run_end_ceiling_ms(
@@ -576,6 +591,7 @@ impl Query {
             thrown: Mutex::new(None),
             cleaned_up: std::sync::atomic::AtomicBool::new(false),
             write_failed: std::sync::atomic::AtomicBool::new(false),
+            launched: CancellationToken::new(),
             kill: kill.clone(),
             kill_now: kill_now.clone(),
             hold: Mutex::new(if mcp_via_initialize {
@@ -598,6 +614,8 @@ impl Query {
             hooks_configured: !options.hooks.is_empty(),
             verbatim_prompts: options.verbatim_prompts,
         });
+
+        let launching = shared.launched.clone().drop_guard();
 
         // Waiter: owns the Child, and ends it once stdin is ended for good
         // (`kill`). It holds tokens only, never `Shared`, so dropping every
@@ -687,6 +705,7 @@ impl Query {
                         Err(e) => break Some(e),
                     }
                 };
+                handle.shared.launched.cancelled().await;
                 if threw.load(Ordering::Relaxed) {
                     // The rest of `cleanup(e)`: `transport.close()` ends
                     // stdin and arms the close timer. The host's stream
@@ -755,10 +774,11 @@ impl Query {
             init_handle.shared.init.send_replace(Some(res));
         });
 
-        Ok(Query {
+        let query = Query {
             handle,
             messages: rx,
-        })
+        };
+        Ok((query, launching))
     }
 
     pub fn handle(&self) -> QueryHandle {
@@ -1041,6 +1061,9 @@ impl QueryHandle {
     fn check_writable(&self) -> Result<(), AgentError> {
         if self.shared.aborted.is_cancelled() {
             return Err(AgentError::Aborted);
+        }
+        if !self.shared.launched.is_cancelled() {
+            return Ok(());
         }
         if self.shared.cleaned_up.load(Ordering::Acquire)
             || self.shared.write_failed.load(Ordering::Acquire)

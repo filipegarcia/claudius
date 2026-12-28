@@ -336,3 +336,48 @@ async fn a_closed_stdin_stays_closed_while_other_clis_spawn() {
         failures.join("\n")
     );
 }
+
+/// A CLI that exits at once, before the host's first write or between
+/// `initialize` and the prompt (I48). The SDK makes both writes in the tick
+/// of the spawn, so it never finds the transport not ready there: the launch
+/// goes through, and `initialize` and the stream end with the exit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cli_that_exits_at_once_ends_the_query_with_its_exit() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let cli = tmp.path().join("cli");
+    std::fs::write(&cli, "#!/bin/sh\nexit 4\n").unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let runs = (0..200)
+        .map(|_| {
+            let opts = Options {
+                path_to_claude_code_executable: Some(cli.clone()),
+                cwd: Some(tmp.path().to_path_buf()),
+                env: Some([("PATH".to_owned(), "/usr/bin:/bin".to_owned())].into()),
+                ..Default::default()
+            };
+            tokio::spawn(async move {
+                let mut q = match Query::spawn_prompt("hi", opts).await {
+                    Ok(q) => q,
+                    Err(e) => return format!("spawn: {e}"),
+                };
+                let init = match q.handle().initialization_result().await {
+                    Ok(_) => "initialized".to_owned(),
+                    Err(e) => e.to_string(),
+                };
+                let stream = match q.next().await {
+                    Some(Err(e)) => e.to_string(),
+                    other => format!("{other:?}"),
+                };
+                format!("init: {init}; stream: {stream}")
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut got = std::collections::BTreeMap::<String, usize>::new();
+    for run in runs {
+        *got.entry(run.await.unwrap()).or_default() += 1;
+    }
+    let exit = "Claude Code process exited with code 4";
+    let want = [(format!("init: {exit}; stream: {exit}"), 200)].into();
+    assert_eq!(got, want);
+}
