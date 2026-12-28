@@ -95,6 +95,10 @@ jobs:
         working-directory: rust/app
     env:
       CARGO_TERM_COLOR: always
+      # No debug info, as in the Linux job: the ~580 debug test binaries can
+      # outgrow the runner's disk. Two runs in a row lost their runner late in
+      # `test`, which leaves no log.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       # Whole-repo checkout: the crate reaches ../crates/claudius-theme by
       # path (which reads app/globals.css in its own tests, not here), and
@@ -114,8 +118,13 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: test
         # --no-fail-fast: report every failing test binary in one run, not
-        # just the first.
-        run: cargo test --workspace --no-fail-fast
+        # just the first. The free disk goes in the live log each 5 minutes.
+        run: |
+          df -h /
+          (while sleep 300; do df -h / | tail -1; done) &
+          DF=$!
+          trap 'kill $DF 2>/dev/null || true' EXIT
+          cargo test --workspace --no-fail-fast
 
   # U21c2w2c: GPUI's X11 / Wayland platform. Not required until green once.
   rust-app-linux:
