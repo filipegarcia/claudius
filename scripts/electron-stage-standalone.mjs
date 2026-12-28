@@ -17,7 +17,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { pruneStandalone } from "./lib/standalone-prune.mjs";
+import { pruneOtherPlatforms, pruneStandalone } from "./lib/standalone-prune.mjs";
 
 const root = process.cwd();
 const standalone = path.join(root, ".next", "standalone");
@@ -172,5 +172,18 @@ function stageSdkNativeBinaries() {
 }
 
 stageSdkNativeBinaries();
+
+// Only when the build names its target: a plain local build may be packaged
+// for either CPU afterwards.
+if (process.env.CLAUDIUS_TARGET_ARCH) {
+  pruneOtherPlatforms(
+    standalone,
+    {
+      os: process.env.CLAUDIUS_TARGET_OS || process.platform,
+      arch: process.env.CLAUDIUS_TARGET_ARCH,
+    },
+    (line) => console.log(`[stage-standalone] pruned for another platform: ${line}`),
+  );
+}
 
 console.log("[stage-standalone] done");

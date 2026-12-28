@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
-import { PRUNE_TOP_LEVEL, pruneStandalone } from "../../scripts/lib/standalone-prune.mjs";
+import { PRUNE_TOP_LEVEL, pruneOtherPlatforms, pruneStandalone } from "../../scripts/lib/standalone-prune.mjs";
 
 // What `next build` leaves in `.next/standalone` when the tracer pulls in
 // the whole project, reduced to one small file per entry.
@@ -117,5 +117,43 @@ describe("pruneStandalone", () => {
 
   test("the list covers .git and rust/ as well as next.config.ts's excludes", () => {
     expect(PRUNE_TOP_LEVEL).toEqual(expect.arrayContaining([".git", "rust", "docs", "tests", "site"]));
+  });
+});
+
+describe("pruneOtherPlatforms", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "prune-platform-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("an Intel build made on Apple Silicon keeps only the Intel packages", () => {
+    const keep = [
+      "@anthropic-ai/claude-agent-sdk",
+      "@anthropic-ai/claude-agent-sdk-darwin-x64",
+      "@anthropic-ai/sdk",
+      "@img/colour",
+      "@img/sharp-darwin-x64",
+    ];
+    const drop = [
+      "@anthropic-ai/claude-agent-sdk-darwin-arm64",
+      "@anthropic-ai/claude-agent-sdk-linux-x64-musl",
+      "@img/sharp-darwin-arm64",
+      "@img/sharp-libvips-darwin-arm64",
+      "@img/sharp-libvips-linuxmusl-x64",
+    ];
+    for (const name of [...keep, ...drop]) {
+      mkdirSync(join(dir, "node_modules", name), { recursive: true });
+      writeFileSync(join(dir, "node_modules", name, "file"), "1234");
+    }
+    const { removed, bytes } = pruneOtherPlatforms(dir, { os: "darwin", arch: "x64" });
+    expect(removed).toEqual(drop);
+    expect(bytes).toBe(4 * drop.length);
+    for (const name of keep) expect(existsSync(join(dir, "node_modules", name))).toBe(true);
+    for (const name of drop) expect(existsSync(join(dir, "node_modules", name))).toBe(false);
+  });
+
+  test("a tree without those packages is left alone", () => {
+    expect(pruneOtherPlatforms(dir, { os: "darwin", arch: "x64" })).toEqual({ removed: [], bytes: 0 });
   });
 });

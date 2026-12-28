@@ -115,3 +115,37 @@ export function pruneStandalone(dir, log = () => {}) {
 
   return { removed, traceLists, bytes };
 }
+
+/** Per-platform npm packages: `<name>-<os>-<cpu>`, with an optional `-musl`. */
+const PLATFORM_PACKAGE = /-(darwin|linux|linuxmusl|win32)-(x64|arm64)(-musl)?$/;
+
+/**
+ * Remove `node_modules` packages built for another OS or CPU than the one
+ * being packaged. The Intel app is built on an Apple Silicon machine, where
+ * `bun install` lands the arm64 packages: without this it ships a second,
+ * unusable 340 MB `claude` CLI and an arm64 libvips.
+ *
+ * @param {string} dir a `.next/standalone` tree
+ * @param {{ os: string, arch: string }} target
+ * @param {(line: string) => void} [log]
+ * @returns {{ removed: string[], bytes: number }}
+ */
+export function pruneOtherPlatforms(dir, target, log = () => {}) {
+  const removed = [];
+  let bytes = 0;
+  for (const scope of ["@anthropic-ai", "@img"]) {
+    const base = path.join(dir, "node_modules", scope);
+    if (!fs.existsSync(base)) continue;
+    for (const name of fs.readdirSync(base).sort()) {
+      const m = PLATFORM_PACKAGE.exec(name);
+      if (!m || (m[1].replace("musl", "") === target.os && m[2] === target.arch)) continue;
+      const p = path.join(base, name);
+      const n = sizeOf(p);
+      fs.rmSync(p, { recursive: true, force: true });
+      removed.push(`${scope}/${name}`);
+      bytes += n;
+      log(`${scope}/${name} (${(n / 1e6).toFixed(1)} MB)`);
+    }
+  }
+  return { removed, bytes };
+}
