@@ -153,6 +153,7 @@ fn the_app_options_use_the_macos_tools() {
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "runs Unix tools")]
 async fn tools_run_by_argv_and_report_as_l952() {
     assert_eq!(
         run_tool("/usr/bin/true", &[], Duration::from_secs(10)).await,
@@ -195,6 +196,7 @@ async fn tools_run_by_argv_and_report_as_l952() {
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "runs Unix tools")]
 async fn a_tool_past_its_timeout_is_killed() {
     let started = Instant::now();
     // A signal: `status` is null.

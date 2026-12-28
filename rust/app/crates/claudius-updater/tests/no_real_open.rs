@@ -191,7 +191,7 @@ fn only_ops_rs_names_the_real_open_and_only_main_builds_the_real_updater() {
             .strip_prefix(crates())
             .unwrap()
             .to_string_lossy()
-            .into_owned();
+            .replace('\\', "/");
         for (t, label) in [
             (&app_options, "app options"),
             (&open_bin, "open"),

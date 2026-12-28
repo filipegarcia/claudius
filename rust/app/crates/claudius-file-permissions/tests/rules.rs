@@ -140,6 +140,7 @@ fn set_mode(path: &Path, mode: u32) {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "macOS paths")]
 fn a_result_serializes_as_the_ts_object() {
     let home = Path::new("/h");
     assert_eq!(
@@ -163,6 +164,7 @@ fn a_result_serializes_as_the_ts_object() {
 // ---- the marker ----------------------------------------------------------------
 
 #[test]
+#[cfg_attr(windows, ignore = "macOS paths")]
 fn the_marker_is_json_stringify_with_two_spaces() {
     let home = Path::new("/h");
     let results = vec![
@@ -240,6 +242,7 @@ fn writing_the_marker_makes_its_dir() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "Windows answers EPERM, not EISDIR")]
 fn a_failed_write_says_why() {
     let tmp = tempfile::tempdir().unwrap();
     let file = tmp.path().join("data");
@@ -443,6 +446,7 @@ fn an_empty_scan_lists_nothing() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "macOS paths")]
 fn a_refused_folder_says_not_granted() {
     let home = Path::new("/h");
     assert_eq!(row_detail(&ok("Desktop", home)), None);

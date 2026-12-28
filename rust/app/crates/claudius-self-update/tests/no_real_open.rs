@@ -189,7 +189,12 @@ fn no_test_runs_the_real_open() {
     rust_files(&root.join("tests"), &mut tests);
     tests.sort();
     for path in &tests {
-        let name = path.strip_prefix(root).unwrap().display().to_string();
+        let name = path
+            .strip_prefix(root)
+            .unwrap()
+            .display()
+            .to_string()
+            .replace('\\', "/");
         if path.file_name().is_some_and(|n| n == THIS_FILE) {
             continue;
         }
@@ -204,7 +209,12 @@ fn no_test_runs_the_real_open() {
     rust_files(&root.join("src"), &mut srcs);
     srcs.sort();
     for path in &srcs {
-        let name = path.strip_prefix(root).unwrap().display().to_string();
+        let name = path
+            .strip_prefix(root)
+            .unwrap()
+            .display()
+            .to_string()
+            .replace('\\', "/");
         let text = std::fs::read_to_string(path).unwrap();
         if let Some(at) = text.find("#[cfg(test)]") {
             scan(&name, &text[at..], &mut seen, &mut problems);

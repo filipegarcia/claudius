@@ -108,7 +108,12 @@ fn calls(
                         .last()
                         .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
                 if bounded && keep(receiver(line, at)) {
-                    let rel = file.strip_prefix(&root).unwrap().display().to_string();
+                    let rel = file
+                        .strip_prefix(&root)
+                        .unwrap()
+                        .display()
+                        .to_string()
+                        .replace('\\', "/");
                     out.push((rel, n + 1, current_fn.clone(), line.trim().to_owned()));
                 }
                 from = at + needle.len();
