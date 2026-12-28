@@ -119,6 +119,21 @@ export function isMessageHiddenAtLevel(
 }
 
 /**
+ * The copies made for each message, by level: the same message filters to the
+ * same object, so `memo()`ised rows don't re-render on every streamed chunk.
+ * Messages are replaced, never mutated.
+ */
+const trimmedCopies = new WeakMap<DisplayMessage, Map<VerboseLevel, DisplayMessage>>();
+
+function trimmed(m: DisplayMessage, level: VerboseLevel, blocks: DisplayBlock[]): DisplayMessage {
+  let byLevel = trimmedCopies.get(m);
+  if (!byLevel) trimmedCopies.set(m, (byLevel = new Map()));
+  let copy = byLevel.get(level);
+  if (!copy) byLevel.set(level, (copy = { ...m, blocks }));
+  return copy;
+}
+
+/**
  * Convenience pass: apply both the per-block filter and the empty-message
  * drop in one call. Returns a new array; original messages are not mutated
  * (blocks are referentially the same when nothing was removed).
@@ -138,7 +153,7 @@ export function filterMessagesByVerbose(
     if (blocks.length === 0) continue; // drop empty assistant bubble
     // Preserve reference identity when nothing changed — cheaper for React
     // memoisation downstream.
-    out.push(blocks === m.blocks ? m : { ...m, blocks });
+    out.push(blocks === m.blocks ? m : trimmed(m, level, blocks));
   }
   if (level !== "ultra-compact") return out;
   // ultra-compact: collapse each turn to its last assistant message. A turn

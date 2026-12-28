@@ -402,3 +402,19 @@ samp,
   overflow-y: hidden;
   padding: 0.25em 0;
 }
+
+/*
+ * Long chats: the browser skips layout and paint of off-screen turns.
+ * MessageList turns this on once every turn has been drawn, so `auto` has a
+ * real height to keep; the clip margin leaves room for rings and shadows.
+ * `flow-root` because skipping keeps a turn's margins inside it: without it a
+ * turn would change height, and the view jump, as it comes on screen.
+ */
+.transcript-turn {
+  display: flow-root;
+  contain-intrinsic-size: auto 300px;
+}
+[data-skip-offscreen] > .transcript-turn:not([data-pinned]) {
+  content-visibility: auto;
+  overflow-clip-margin: 1rem;
+}

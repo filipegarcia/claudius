@@ -5,9 +5,7 @@ import { ChevronDown, Loader2, WifiOff } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { useStreamDisconnected } from "@/lib/client/stream-status-context";
 import { useAutoContinueAtUsageLimit } from "@/lib/client/useAutoContinueAtUsageLimit";
-import { AssistantMessage } from "./AssistantMessage";
-import { UserMessage } from "./UserMessage";
-import { MessageRowErrorBoundary } from "./MessageRowErrorBoundary";
+import { TranscriptTurn, type TurnShared } from "./TranscriptTurn";
 import { AskUserQuestionPrompt } from "./AskUserQuestionPrompt";
 import type { AskAnswer, AskUserQuestionEvent } from "@/lib/shared/events";
 import { SystemPill, type SystemPillLevers } from "./SystemPill";
@@ -18,7 +16,8 @@ import { SplashScreen } from "./SplashScreen";
 import { transcriptPlaceholder } from "@/lib/shared/transcript-placeholder";
 import { isRealUserDisplayMessage } from "@/lib/client/sdk-message-filters";
 import { isBashIOOnlyText, nextPinGate, shouldAnchorToLatestUser } from "@/lib/client/scroll-gate";
-import { forkableUuid } from "@/lib/shared/forkable-uuid";
+import { createStableMap, createTurnGrouper } from "@/lib/client/transcript-turns";
+import { useStableCallback } from "@/lib/client/use-stable-callback";
 import type { DisplayMessage, SystemEntry, TaskInfo, ToolProgressInfo } from "@/lib/client/types";
 import type { ApiRetryState } from "@/lib/client/api-retry";
 import {
@@ -240,9 +239,10 @@ export function MessageList({
   }, [workspaceItems, activeWorkspaceId]);
   // CC 2.1.337 — the folder each message's links resolve against, and one
   // stable context value per folder so rows don't re-render needlessly.
+  const [stableLinkCwds] = useState(() => createStableMap<string, string | null>());
   const linkCwds = useMemo(
-    () => linkCwdByMessage(messages.map((m) => m.uuid), cwdMarkers),
-    [messages, cwdMarkers],
+    () => stableLinkCwds(linkCwdByMessage(messages.map((m) => m.uuid), cwdMarkers)),
+    [messages, cwdMarkers, stableLinkCwds],
   );
   const fileLinkByCwd = useMemo(() => {
     const byCwd = new Map<string, FileLinkBase>();
@@ -514,6 +514,43 @@ export function MessageList({
     return () => ro.disconnect();
   }, [showSplash]);
 
+  // Skip layout and paint of off-screen turns (globals.css,
+  // `[data-skip-offscreen]`): with thousands of messages the browser otherwise
+  // spends every frame walking them all, and typing lags (I46). A skipped turn
+  // keeps the height it was last drawn at, so each one must be drawn once
+  // first, or its guessed height would make the view jump while scrolling up
+  // (scroll anchoring is off, see below). So skipping is off while history is
+  // loading, and for two frames whenever older turns arrive, the verbosity
+  // changes or the column gets a new width.
+  const headUuid = messages[0]?.uuid ?? "";
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content || replaying) return;
+    let raf = 0;
+    const redraw = () => {
+      cancelAnimationFrame(raf);
+      delete content.dataset.skipOffscreen;
+      raf = requestAnimationFrame(() => {
+        raf = requestAnimationFrame(() => {
+          content.dataset.skipOffscreen = "";
+        });
+      });
+    };
+    redraw();
+    let width = content.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (content.clientWidth === width) return;
+      width = content.clientWidth;
+      redraw();
+    });
+    ro.observe(content);
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(raf);
+      delete content.dataset.skipOffscreen;
+    };
+  }, [headUuid, replaying, verbose, showSplash]);
+
   // Scroll a highlighted message into view when the prop changes (search → jump).
   useEffect(() => {
     if (!highlightUuid) return;
@@ -562,7 +599,8 @@ export function MessageList({
     () => filterMessagesByVerbose(messages, verbose),
     [messages, verbose],
   );
-  const turns = useMemo(() => groupTurns(visibleMessages), [visibleMessages]);
+  const [groupTurns] = useState(createTurnGrouper);
+  const turns = useMemo(() => groupTurns(visibleMessages), [groupTurns, visibleMessages]);
 
   const jumpToBottom = useCallback(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -596,6 +634,74 @@ export function MessageList({
     const delta = target.getBoundingClientRect().top - root.getBoundingClientRect().top;
     root.scrollTo({ top: root.scrollTop + delta, behavior: "smooth" });
   }, []);
+
+  // What the turns share, memoised so a streamed chunk (which changes none of
+  // it) re-renders only the turn being written. The parent's handlers are
+  // inline closures, hence the stable wrappers.
+  const stableRewind = useStableCallback(onRewind);
+  const stableReopenAsk = useStableCallback(onReopenAsk);
+  const stableCancelAutoContinue = useStableCallback(onCancelAutoContinue);
+  const levers = useStableLevers(systemPillLevers);
+  const taskToolUseIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const t of Object.values(tasks ?? {})) if (t.toolUseId) ids.add(t.toolUseId);
+    return ids;
+  }, [tasks]);
+  const day = new Date().toDateString();
+  const shared = useMemo<TurnShared>(
+    () => ({
+      sessionId,
+      verbose,
+      day,
+      pending: !!pending,
+      lastUserUuid,
+      highlightUuid,
+      rewindingUuid,
+      suggestedUuids,
+      goalUuids,
+      pendingAskToolUseId,
+      tasks,
+      taskToolUseIds,
+      subagentMessages,
+      toolProgress,
+      autoContinueAtUsageLimit,
+      onCancelAutoContinue: stableCancelAutoContinue,
+      onRewind: stableRewind,
+      onReopenAsk: stableReopenAsk,
+      onJumpTo: jumpToMessageTop,
+      systemPillLevers: levers,
+      fileLink,
+      fileLinkByCwd,
+      linkCwds,
+      entriesByMessage: grouped,
+    }),
+    [
+      sessionId,
+      verbose,
+      day,
+      pending,
+      lastUserUuid,
+      highlightUuid,
+      rewindingUuid,
+      suggestedUuids,
+      goalUuids,
+      pendingAskToolUseId,
+      tasks,
+      taskToolUseIds,
+      subagentMessages,
+      toolProgress,
+      autoContinueAtUsageLimit,
+      stableCancelAutoContinue,
+      stableRewind,
+      stableReopenAsk,
+      jumpToMessageTop,
+      levers,
+      fileLink,
+      fileLinkByCwd,
+      linkCwds,
+      grouped,
+    ],
+  );
 
   // Splash branch: empty transcript AND nothing older to fetch. We allow
   // `replaying` here because for a brand-new session replay_done arrives
@@ -704,100 +810,23 @@ export function MessageList({
           {(grouped.get("") ?? []).map((e) => (
             <SystemPill key={e.uuid} entry={e} levers={systemPillLevers} />
           ))}
-          {turns.map((turn, ti) => {
-            const isLastTurn = ti === turns.length - 1;
-            return (
-              <section key={turn.items[0]!.uuid} className="space-y-4">
-                {turn.items.map((m) => {
-                  // Pin the chronologically-latest user message at the top
-                  // of the scroll viewport. `position: sticky` is scoped to
-                  // its <section>, so scrolling past that turn naturally
-                  // releases the pin — older user messages render inline.
-                  //
-                  // Match by uuid against `lastUserUuid` rather than
-                  // "positional last turn led by a user." The two diverge
-                  // when `messages` is non-chronological — most commonly
-                  // when the session_snapshot fallback prepends the
-                  // server's latest prompt to the front while the SSE
-                  // replay window also contains an older prompt at a later
-                  // index. Picking by uuid keeps the pin on the actual
-                  // latest prompt regardless of array shape.
-                  //
-                  // Cap the pinned area at ~33vh with internal scroll so a
-                  // long prompt can never block the viewport: short messages
-                  // still pin cleanly, long ones expose their own scrollbar
-                  // and let assistant content below remain reachable.
-                  const isPinnedUser = m.uuid === lastUserUuid;
-                  const rowCwd = linkCwds.get(m.uuid) ?? null;
-                  const rowFileLink = (rowCwd !== null ? fileLinkByCwd.get(rowCwd) : undefined) ?? fileLink;
-                  return (
-                    <FileLinkProvider key={m.uuid} value={rowFileLink}>
-                    <div
-                      key={m.uuid}
-                      data-message-uuid={m.uuid}
-                      data-message-role={m.role}
-                      className={cn(
-                        "space-y-2 rounded-md transition-colors",
-                        highlightUuid === m.uuid && "bg-[var(--accent)]/15 ring-1 ring-[var(--accent)]/40",
-                        isPinnedUser &&
-                          // Mirror the scroll-container padding (px-2 on
-                          // narrow viewports, px-4 from sm up). The negative
-                          // margin pulls the pinned bar flush to the
-                          // scrollbar edges so the bottom border spans the
-                          // full chat width regardless of breakpoint.
-                          "sticky top-0 z-10 -mx-2 max-h-[20vh] overflow-y-auto scroll-thin border-b border-[var(--border)] bg-[var(--background)]/90 px-2 py-2 shadow-[0_2px_4px_rgba(0,0,0,0.04)] backdrop-blur sm:-mx-4 sm:px-4",
-                      )}
-                    >
-                      {/* CC 2.1.334 parity — a row that throws while
-                          rendering shows a placeholder instead of taking
-                          the whole app down to global-error. */}
-                      <MessageRowErrorBoundary message={m}>
-                        {m.role === "user" ? (
-                          <UserMessage
-                            message={m}
-                            onRewind={onRewind}
-                            // onRewind receives the forkable (record) uuid —
-                            // CC 2.1.295, see lib/shared/forkable-uuid.ts.
-                            rewinding={rewindingUuid != null && rewindingUuid === forkableUuid(m.uuid)}
-                            sessionId={sessionId}
-                            onJumpTo={() => jumpToMessageTop(m.uuid)}
-                            suggested={!!suggestedUuids?.has(m.uuid)}
-                            fromGoal={!!goalUuids?.has(m.uuid)}
-                            verbose={verbose}
-                          />
-                        ) : (
-                          <AssistantMessage
-                            message={m}
-                            tasks={tasks}
-                            subagentMessages={subagentMessages}
-                            pendingAskToolUseId={pendingAskToolUseId}
-                            onReopenAsk={onReopenAsk}
-                            verbose={verbose}
-                            toolProgress={toolProgress}
-                            autoContinueAtUsageLimit={autoContinueAtUsageLimit}
-                            onCancelAutoContinue={onCancelAutoContinue}
-                            sessionBusy={pending}
-                          />
-                        )}
-                      </MessageRowErrorBoundary>
-                      {(grouped.get(m.uuid) ?? []).map((e) => (
-                        <SystemPill key={e.uuid} entry={e} levers={systemPillLevers} />
-                      ))}
-                    </div>
-                    </FileLinkProvider>
-                  );
-                })}
-                {/* Suppress the "Claude is working…" spinner while a question
-                    is pending. The turn stays `pending` (the agent is blocked in
-                    canUseTool), but it's WAITING for the user, not working —
-                    showing the spinner is misleading and, worse, splits the
-                    AskUserQuestion tool-call row from the inline form below it. */}
-                {isLastTurn && pending && !pendingAsk && (
+          {turns.map((turn, ti) => (
+            <TranscriptTurn
+              key={turn.items[0]!.uuid}
+              turn={turn}
+              shared={shared}
+              // Suppress the "Claude is working…" spinner while a question
+              // is pending. The turn stays `pending` (the agent is blocked in
+              // canUseTool), but it's WAITING for the user, not working —
+              // showing the spinner is misleading and, worse, splits the
+              // AskUserQuestion tool-call row from the inline form below it.
+              tail={
+                ti === turns.length - 1 && pending && !pendingAsk ? (
                   <WorkingRow onRunCommand={onRunCommand} tips={tips} spinnerVerbs={spinnerVerbs} apiRetry={apiRetry} />
-                )}
-              </section>
-            );
-          })}
+                ) : undefined
+              }
+            />
+          ))}
           {turns.length === 0 && pending && !pendingAsk && (
             <WorkingRow onRunCommand={onRunCommand} tips={tips} spinnerVerbs={spinnerVerbs} apiRetry={apiRetry} />
           )}
@@ -914,30 +943,37 @@ function groupSystemEntries(entries: SystemEntry[]): Map<string, SystemEntry[]> 
   return map;
 }
 
-type Turn = {
-  /** The user message that opens this turn, or null if the transcript starts
-   *  with non-user messages (rare — e.g. resumed session prelude). */
-  lead: DisplayMessage | null;
-  /** All messages belonging to the turn, in order. */
-  items: DisplayMessage[];
-};
-
-/**
- * Slice the message list into "turns" — each turn begins at a user message
- * and includes every following non-user message until the next user message.
- * This lets us scope `position: sticky` per-turn so only the most recent
- * user message gets pinned at the top of the scroll viewport.
- */
-function groupTurns(messages: DisplayMessage[]): Turn[] {
-  const turns: Turn[] = [];
-  let current: Turn | null = null;
-  for (const m of messages) {
-    if (m.role === "user" || !current) {
-      current = { lead: m.role === "user" ? m : null, items: [m] };
-      turns.push(current);
-    } else {
-      current.items.push(m);
-    }
-  }
-  return turns;
+/** `levers` with stable callbacks: a new object only when its data changes. */
+function useStableLevers(levers: SystemPillLevers | undefined): SystemPillLevers | undefined {
+  const onSwitchToSonnet = useStableCallback(levers?.onSwitchToSonnet);
+  const onStepEffortDown = useStableCallback(levers?.onStepEffortDown);
+  const onEditAndRetry = useStableCallback(levers?.onEditAndRetry);
+  const present = levers !== undefined;
+  const { model, effort, subscriptionType, resumedTranscriptPath, sessionId } = levers ?? {};
+  return useMemo(
+    () =>
+      present
+        ? {
+            model,
+            effort,
+            subscriptionType,
+            resumedTranscriptPath,
+            sessionId,
+            onSwitchToSonnet,
+            onStepEffortDown,
+            onEditAndRetry,
+          }
+        : undefined,
+    [
+      present,
+      model,
+      effort,
+      subscriptionType,
+      resumedTranscriptPath,
+      sessionId,
+      onSwitchToSonnet,
+      onStepEffortDown,
+      onEditAndRetry,
+    ],
+  );
 }
