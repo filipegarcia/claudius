@@ -359,6 +359,18 @@ async fn a_missing_manifest_is_feed_unavailable() {
     assert!(is_missing_release_manifest(&message));
     assert_eq!(classified(&message), want);
     assert_eq!(got.update, None);
+    // The regular releases don't carry the native app yet (N20).
+    assert!(claudius_self_update::is_before_native_releases(&message));
+    for other in [
+        message.replace("latest-native-mac.yml", "latest-mac.yml"),
+        message.replace("404 Not Found", "500 Internal Server Error"),
+        "HttpError: 404".to_owned(),
+    ] {
+        assert!(
+            !claudius_self_update::is_before_native_releases(&other),
+            "{other}"
+        );
+    }
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@
 //! recovery / error strips, "Resolve with Claude") has no native
 //! counterpart.
 
-use claudius_self_update::UpdaterStatus;
+use claudius_self_update::{UpdaterStatus, is_before_native_releases};
 
 /// `UPDATE_DISMISS_KEY` (L73): the `manual-download` version the user
 /// closed, persisted (`localStorage` in the TS, the app's local store
@@ -333,6 +333,8 @@ pub fn banner(status: &UpdaterStatus, mem: &Memory) -> Option<Banner> {
             })
         }
         // L594-624: the release has no manifest; muted amber, Retry.
+        // Expected until the releases carry the native app (N20).
+        S::FeedUnavailable { message } if is_before_native_releases(message) => None,
         S::FeedUnavailable { message } => {
             if mem.dismissed_error.as_deref() == Some(message.as_str()) {
                 return None;

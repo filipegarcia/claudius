@@ -4,7 +4,7 @@
 //! [`UpdaterStatus`]. [`crate::view`] draws it; the tests read it.
 
 use claudius_gpui_theme::ThemeName;
-use claudius_self_update::UpdaterStatus;
+use claudius_self_update::{UpdaterStatus, is_before_native_releases};
 
 /// The card's title (L236).
 pub const TITLE: &str = "Self-update";
@@ -161,6 +161,9 @@ pub fn status_icon(status: &UpdaterStatus) -> StatusIcon {
         S::Idle => ("RefreshCw", Tone::Muted, false),
         S::BlockedAppManagement { .. } => ("ShieldAlert", Tone::Step("amber-400"), false),
         S::Error { .. } => ("TriangleAlert", Tone::Step("red-400"), false),
+        S::FeedUnavailable { message } if is_before_native_releases(message) => {
+            ("RefreshCw", Tone::Muted, false)
+        }
         S::FeedUnavailable { .. } => ("TriangleAlert", Tone::Step("amber-400"), false),
         S::UpToDate { .. } => ("CheckCircle2", Tone::Step("emerald-400"), false),
     };
@@ -228,6 +231,16 @@ pub fn status_text(status: &UpdaterStatus) -> StatusText {
                 false,
                 Tone::Steps("red-300", "red-800"),
             )]
+        }
+        S::FeedUnavailable { message } if is_before_native_releases(message) => {
+            title = Some(message.clone());
+            vec![
+                medium("No native release yet."),
+                plain(" "),
+                muted(
+                    "Claudius's releases don't include the native app so far, so there is nothing to update to.",
+                ),
+            ]
         }
         S::FeedUnavailable { message } => {
             title = Some(message.clone());

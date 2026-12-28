@@ -51,7 +51,8 @@ pub use apply::{
 };
 pub use feed::{
     CheckResult, DEFAULT_MANIFEST, DEV_ENV, FEED_BASE_ENV, FeedClient, GITHUB_BASE,
-    REQUEST_TIMEOUT, Running, USER_AGENT, UpdateTarget, classify_check_error, feed_base,
+    RELEASES_CARRY_NATIVE, REQUEST_TIMEOUT, Running, USER_AGENT, UpdateTarget,
+    classify_check_error, feed_base, is_before_native_releases,
 };
 pub use mac::{
     OPEN_BIN, ReleaseFile, SwapScript, app_bundle_from_exec_path, pick_mac_zip, release_asset_url,

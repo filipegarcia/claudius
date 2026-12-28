@@ -176,6 +176,22 @@ impl CheckResult {
     }
 }
 
+/// Whether the regular releases carry the native app. They don't until T02:
+/// then set this to `true`, and a release without [`DEFAULT_MANIFEST`] is a
+/// release-pipeline failure again, as in the TS.
+pub const RELEASES_CARRY_NATIVE: bool = false;
+
+/// A check that failed only because the regular releases don't carry the
+/// native app yet: `message` is this client's 404 for [`DEFAULT_MANIFEST`].
+/// Nothing is wrong, so it gets no banner. Native only (N20).
+pub fn is_before_native_releases(message: &str) -> bool {
+    !RELEASES_CARRY_NATIVE
+        && message.starts_with(&format!(
+            "Cannot find {DEFAULT_MANIFEST} in the latest release artifacts"
+        ))
+        && message.contains("HttpError: 404")
+}
+
 /// updater.ts L668-683 (and its `u.on("error")`, L870-884): a check's
 /// failure message as a status. A missing release manifest is
 /// `feed-unavailable` (before anything else: a remote 404 is never benign),

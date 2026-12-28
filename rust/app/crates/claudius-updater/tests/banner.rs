@@ -541,3 +541,18 @@ fn the_fixture_records_and_defers() {
         [("0.3.352.0".into(), V.into()), ("a".into(), "b".into())]
     );
 }
+
+/// N20: until the releases carry the native app, its missing manifest is
+/// expected: no banner, and the Settings card says so.
+#[test]
+fn a_release_without_the_native_app_shows_no_banner() {
+    let s = UpdaterStatus::FeedUnavailable {
+        message: "Cannot find latest-native-mac.yml in the latest release artifacts \
+                  (https://github.com/x): HttpError: 404 Not Found"
+            .into(),
+    };
+    assert_eq!(banner(&s, &Memory::default()), None);
+    let text = format!("{:?}", claudius_updater::card::status_text(&s));
+    assert!(text.contains("No native release yet."), "{text}");
+    assert!(!text.contains("couldn't complete"), "{text}");
+}
