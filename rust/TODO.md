@@ -3507,9 +3507,10 @@ The 23 Nov benchmark ran the production Next build against the release `claudius
   — done 2026-12-28 (`7dd55543`, `72bc3574`): the static UI ships in `Resources/ui` (+21 MB) and the Rust backend serves it. preview run 52291958538 green.
 - [x] **N18** (filed 2026-12-28, the user) Build a preview from the port branch with N14 to N17 in it, check it passes its smoke tests on both Mac architectures, measure the app per part, and show the before and after in the final report. deps: N14, N15, N16, N17, T10
   — done 2026-12-28: preview run 52291958538 green on both Mac architectures. Electron arm64 774 MB (was 1,570), native arm64 433 MB, native x64 415 MB; in the final report.
-- [~] **N19** (filed 2026-12-28) The Intel Claudius.app is about 360 MB bigger than it needs to be: it is built on Apple Silicon, so it also ships the arm64 `claude` (340 MB) and the arm64 libvips. main's releases have the same problem. deps: —
+- [x] **N19** (filed 2026-12-28) The Intel Claudius.app is about 360 MB bigger than it needs to be: it is built on Apple Silicon, so it also ships the arm64 `claude` (340 MB) and the arm64 libvips. main's releases have the same problem. deps: —
   — 2026-12-28 (`17bb882e`): `pruneOtherPlatforms` in the staging script, with unit tests; waiting for an Intel build to measure.
   — 2026-12-28: measured in run 52317240162: 1,101 -> 743 MB installed, zip 473 -> 313 MB. Its launch test is still queued.
+  — done 2026-12-28: its launch test under Rosetta passed in run 52317240162, and the files are on the preview release.
 - [x] **N20** (filed 2026-12-28, the user hit it in the preview) The native app shows "Update check couldn't complete" on every start: the latest release has no `latest-native-mac.yml`, because releases don't publish the native app before T02. Until one does, a missing native manifest on an automatic check should show no banner, and a manual check should say that no native release exists yet. deps: —
   — done 2026-12-28 (`fbe72589`): `is_before_native_releases` hides the banner, and the Settings card says "No native release yet."
 
