@@ -1238,8 +1238,9 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
     - the startup lines, which are tracing logs (the message, no stack).
   - Mirrored TS bug: the auto-fix prompt's `replaceAll` expands `$&` / `` $` `` / `$'` / `$$` in a conflicting path.
 - Customization preview (D15): matches the TS on 120 of the 122 recorded requests. Differences:
-  - Deliberate: the 403 for ids whose mirror escapes the root; the server's own port is never offered; starts and restarts are serialized; shutdown kills restart-replaced children too, with SIGKILL after 3 s; bun install doesn't block the server; the node dir always comes from the PATH scan; no Electron `resourcesPath` preview-runtime.
-  - Not recorded: bun's 5-minute timeout and 1 MiB output cap; the sweep's ppid exemption; Linux probe semantics (the darwin group runs on macOS only); the `resourcesPath` branch; thrown spawn errnos other than ENOTDIR; TS's interleaved concurrent starts.
+  - Deliberate: the 403 for ids whose mirror escapes the root; the server's own port is never offered; starts and restarts are serialized; shutdown kills restart-replaced children too, with SIGKILL after 3 s; bun install doesn't block the server; the node dir comes from the PATH scan, except in the packaged app.
+  - Packaged macOS app (N16): both backends download the Node and Bun pinned in `lib/server/preview-runtime.json` on the first preview (`CLAUDIUS_PREVIEW_RUNTIME=download`, sha256-checked) into `<claudius home>/preview-runtime/`; `claudius_core::preview_runtime` mirrors `lib/server/preview-runtime.ts`.
+  - Not recorded: bun's 5-minute timeout and 1 MiB output cap; the sweep's ppid exemption; Linux probe semantics (the darwin group runs on macOS only); the runtime download (unit tests on both sides); thrown spawn errnos other than ENOTDIR; TS's interleaved concurrent starts.
   - Mirrored TS bugs: killSquatters has no ownership check; a preview that ignores SIGTERM survives DELETE (the 5 s SIGKILL checks `child.killed`); a `[deps]` "Ready" line flips the status.
 - The agent picked with `POST /:id/agent` lives in the session's state, but nothing rebuilds a session yet: TS carries it through `getRebuildOpts` into a recovered or restarted session (S19).
 **Client state machine (U01)**

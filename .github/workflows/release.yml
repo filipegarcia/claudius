@@ -992,7 +992,7 @@ jobs:
             if ! kill -0 "$PID" 2>/dev/null; then break; fi
             sleep 0.5
           done
-          UI="$(curl -fs --max-time 5 "http://127.0.0.1:$PORT/" | head -c 200 || true)"
+          UI="$(curl -fsL --max-time 5 "http://127.0.0.1:$PORT/" | head -c 200 || true)"
           kill "$PID" 2>/dev/null || true
           wait "$PID" 2>/dev/null || true
           echo "--- claudius log ---"
@@ -1180,7 +1180,7 @@ jobs:
             if ! kill -0 "$PID" 2>/dev/null; then break; fi
             sleep 0.5
           done
-          UI="$(curl -fs --max-time 5 "http://127.0.0.1:$PORT/" | head -c 200 || true)"
+          UI="$(curl -fsL --max-time 5 "http://127.0.0.1:$PORT/" | head -c 200 || true)"
           kill "$PID" 2>/dev/null || true
           wait "$PID" 2>/dev/null || true
           echo "--- claudius log ---"
