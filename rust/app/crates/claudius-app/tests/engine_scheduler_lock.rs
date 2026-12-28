@@ -11,6 +11,9 @@
 //! stale lock over and the routes answer as the owner. Its shutdown gives
 //! the lock up.
 
+// The scheduler lock needs Unix process checks.
+#![cfg(unix)]
+
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Arc;

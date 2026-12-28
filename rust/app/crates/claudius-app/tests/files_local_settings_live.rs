@@ -9,6 +9,9 @@
 //!
 //! One test: the HOME override is per process.
 
+// The fake CLI and its process control are Unix only.
+#![cfg(unix)]
+
 #[path = "../../../../crates/claudius-agent/tests/support/test_bins.rs"]
 mod test_bins;
 #[path = "support/world.rs"]

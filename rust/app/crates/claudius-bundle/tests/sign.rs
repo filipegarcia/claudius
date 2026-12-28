@@ -339,6 +339,7 @@ fn entitlements_plists_are_valid_xml_and_have_exact_keys() {
     }
 }
 
+#[cfg_attr(windows, ignore = "macOS tool arguments, with Unix paths")]
 #[test]
 fn from_bundle_output_and_discover_helpers_build_expected_plan() {
     let tmp = TempDir::new().unwrap();

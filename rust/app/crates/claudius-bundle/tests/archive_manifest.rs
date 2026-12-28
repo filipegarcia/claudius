@@ -9,6 +9,7 @@ use claudius_self_update::feed::{manifest_files, parse_manifest};
 use claudius_self_update::mac::{ReleaseFile, pick_mac_zip, sha512_base64 as updater_sha512};
 use tempfile::TempDir;
 
+#[cfg_attr(windows, ignore = "macOS tool arguments, with Unix paths")]
 #[test]
 fn golden_ditto_argv_arm64_and_x64() {
     let arm64_cfg = ArchiveConfig::new(

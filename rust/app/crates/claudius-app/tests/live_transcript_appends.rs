@@ -16,6 +16,9 @@
 //!
 //! One test: one world per process.
 
+// The fake CLI and its process control are Unix only.
+#![cfg(unix)]
+
 #[path = "support/gated_steps.rs"]
 mod gated_steps;
 #[path = "../../../../crates/claudius-agent/tests/support/test_bins.rs"]

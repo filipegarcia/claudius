@@ -318,6 +318,7 @@ mod tests {
         assert!(archive_filename(DEFAULT_ARCHIVE_PREFIX, "0.3/1", MacArch::Arm64).is_err());
     }
 
+    #[cfg_attr(windows, ignore = "macOS tool arguments, with Unix paths")]
     #[test]
     fn build_ditto_command_emits_expected_argv() {
         let cfg = ArchiveConfig::new(

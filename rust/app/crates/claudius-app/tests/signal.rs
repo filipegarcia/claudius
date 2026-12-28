@@ -4,6 +4,9 @@
 //! [`Backend::shutdown`] ends every session and its CLI. A test binary of
 //! its own: it signals this process.
 
+// The fake CLI and its process control are Unix only.
+#![cfg(unix)]
+
 #[path = "../../../../crates/claudius-agent/tests/support/test_bins.rs"]
 mod test_bins;
 #[path = "support/world.rs"]

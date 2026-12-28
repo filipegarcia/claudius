@@ -57,6 +57,7 @@ on:
       - "rust/app/**"
       - "rust/crates/**"
       - "lib/server/db-migrations/**"
+      - "lib/server/preview-runtime.json"
       - "rust/Cargo.toml"
       - "components/**"
       - "app/**/*.tsx"
@@ -70,6 +71,7 @@ on:
       - "rust/app/**"
       - "rust/crates/**"
       - "lib/server/db-migrations/**"
+      - "lib/server/preview-runtime.json"
       - "rust/Cargo.toml"
       - "components/**"
       - "app/**/*.tsx"
@@ -187,6 +189,9 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
     steps:
+      # The golden and drift tests compare file text: keep LF.
+      - run: git config --global core.autocrlf false
+        working-directory: .
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
