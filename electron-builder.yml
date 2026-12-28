@@ -37,40 +37,15 @@ files:
   # They contain unix sockets (SingletonSocket) that electron-builder cannot
   # copy into the asar — "Unknown system error -102". Never package them.
   - "!dist-electron/playwright-userdata-*"
-  # The Claude Agent SDK and its ~210 MB native CLI binary
-  # (@anthropic-ai/claude-agent-sdk-<os>-<arch>/claude) are only imported by
-  # the embedded Next server (lib/server/scheduler.ts, session-recap.ts,
-  # commit-message.ts, sessions-store.ts) — NOT by the main process. The
-  # standalone tree shipped via extraResources already carries its own copy
-  # (scripts/electron-stage-standalone.mjs hard-fails the build if the host
-  # platform's `claude` binary is missing there). Excluding the root copy
-  # here saves ~210 MB per build — otherwise electron-builder follows
-  # package.json's `dependencies`, packs the SDK into the asar, and (because
-  # of the asarUnpack rule that used to live below) re-locates the platform
-  # binary as a NESTED node_modules tree under the SDK package — byte-for-
-  # byte duplicating the one already inside standalone/. Run
-  # `rg "@anthropic-ai" electron/ dist-electron/` before re-enabling.
-  - "!node_modules/@anthropic-ai/claude-agent-sdk/**"
-  - "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
-
-# Native modules and the embedded Next.js binary must live outside the
-# asar archive so they can be spawned/required at runtime.
-asarUnpack:
-  - "**/*.node"
-  - "node_modules/better-sqlite3/**"
-  - "node_modules/next/**"
-  # The platform-specific SWC binding lives at node_modules/@next/swc-<os>-<arch>/.
-  # Next eagerly loads it at startup (even with dev:false); if it's missing
-  # OR packed inside the asar, Next falls back to a runtime downloader that
-  # tries to mkdir into the asar and dies with ENOTDIR — the embedded server
-  # never finishes preparing and the window stays blank. Unpacking the whole
-  # @next/ scope keeps the package.json + index.js readable next to the
-  # .node so Next's loader resolves the dlopen path correctly.
-  - "node_modules/@next/**"
-  - "node_modules/.bin/next"
-  # NB: `node_modules/@anthropic-ai/claude-agent-sdk/**` is intentionally
-  # absent — the SDK and its native binary are now shipped only inside the
-  # standalone extraResource. See the matching `!` rule under `files:`.
+  # The main process requires one package, electron-updater. Everything else in
+  # package.json's `dependencies` (Next and its SWC compiler, the Agent SDK,
+  # better-sqlite3, sharp, the UI libraries) is only used by the embedded
+  # server, which runs in a child process from Resources/standalone and carries
+  # its own traced copies. electron-builder would pack all of it again, about
+  # 270 MB, so only electron-updater and its dependencies go in.
+  # tests/unit/electron-asar-deps.test.ts keeps this list complete.
+  - "!node_modules/**/*"
+  - "node_modules/{electron-updater,argparse,builder-util-runtime,debug,fs-extra,graceful-fs,js-yaml,jsonfile,lazy-val,lodash.escaperegexp,lodash.isequal,ms,sax,semver,tiny-typed-emitter,universalify}/**/*"
 
 # Anything we ship inside the resources/ folder of the app.
 extraResources:

@@ -111,6 +111,7 @@ pub mod permission_rule_lint;
 pub mod permission_symlink;
 pub mod plugins;
 pub mod pr_status;
+pub mod preview_runtime;
 pub mod preview_server;
 pub mod process_group;
 pub mod prompt_audit;

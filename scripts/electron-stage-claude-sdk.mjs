@@ -4,7 +4,7 @@
  * `node_modules/@anthropic-ai/` straight from the npm registry, bypassing the
  * package manager's platform check.
  *
- * Why this script exists (the exact sibling of electron-stage-next-swc.mjs):
+ * Why this script exists:
  *
  * `@anthropic-ai/claude-agent-sdk` ships its `claude` executable in per-platform
  * optional deps (`@anthropic-ai/claude-agent-sdk-<os>-<arch>`). `bun install` on
@@ -45,8 +45,7 @@ const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 
 // ── arg parsing ────────────────────────────────────────────────────────────
-// Tiny ad-hoc parser — `--key=value` and `--key value` both work (mirrors
-// electron-stage-next-swc.mjs; not worth a yargs dep for two flags).
+// Tiny ad-hoc parser: two `--key=value` flags aren't worth a yargs dep.
 function readArg(name, fallback) {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i += 1) {

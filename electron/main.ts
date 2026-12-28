@@ -41,7 +41,12 @@ import { registerUpdaterHandlers } from "./ipc/updater";
 import { registerWindowHandlers } from "./ipc/window";
 import { installAppMenu, type MenuAccelerators } from "./menu";
 import { startHttp2Proxy, type EmbeddedProxy } from "./proxy";
-import { backendChoice, startEmbeddedBackend, type BackendOptions } from "./rust-server";
+import {
+  backendChoice,
+  shippedBackend,
+  startEmbeddedBackend,
+  type BackendOptions,
+} from "./rust-server";
 import {
   defaultAppDir,
   startEmbeddedNextServer,
@@ -52,9 +57,9 @@ import { createSplashWindow, destroySplashWindow } from "./splash";
 const DEV_START_URL = process.env.ELECTRON_START_URL;
 const IS_PACKAGED = app.isPackaged || process.env.CLAUDIUS_PACKAGED === "1";
 
-// Mark the runtime as Electron for server-side code. The embedded Next
-// server (electron/server.ts) runs in THIS process (require("next")), so it
-// inherits process.env — `isElectron()` in lib/shared/runtime.ts reads this
+// Mark the runtime as Electron for server-side code. The embedded
+// server (electron/server.ts) runs in a child process that gets this
+// process's environment: `isElectron()` in lib/shared/runtime.ts reads this
 // flag to branch route handlers / lib/server. Set unconditionally and early
 // so it's in place before the server boots. (In `electron:dev` the renderer
 // targets an external `next dev` that doesn't inherit this, which is why
@@ -69,6 +74,12 @@ process.env.CLAUDIUS_ELECTRON = "1";
 // `defaultAppDir()` runs, so the embedded server resolves the standalone
 // build inside the asar instead of the (non-existent) dev project root.
 if (app.isPackaged) process.env.CLAUDIUS_PACKAGED = "1";
+// Customize previews need a real Node and Bun, which the app doesn't ship:
+// the backend, TS or Rust, downloads them on the first preview
+// (lib/server/preview-runtime.ts).
+if (app.isPackaged && process.platform === "darwin") {
+  process.env.CLAUDIUS_PREVIEW_RUNTIME = "download";
+}
 
 // macOS: strip `com.apple.quarantine` from the bundle's Resources tree on
 // first launch.
@@ -160,8 +171,13 @@ if (!userDataOverride) {
 
 // The backend (N08): the Rust `claudius` binary in front of Next with
 // `CLAUDIUS_BACKEND=rust` or `--backend=rust`; otherwise the Next standalone
-// server alone, exactly as before. Opt-in until T02 (electron/rust-server.ts).
-const BACKEND = backendChoice(process.env, process.argv);
+// server alone, exactly as before. Opt-in until T02, except in builds from
+// the port branch, whose Resources say `rust` (electron/rust-server.ts).
+const BACKEND = backendChoice(
+  process.env,
+  process.argv,
+  shippedBackend(app.isPackaged, process.resourcesPath),
+);
 if (BACKEND.warning) console.warn(`[electron/main] ${BACKEND.warning}`);
 
 let mainWindow: BrowserWindow | null = null;

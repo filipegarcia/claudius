@@ -1,0 +1,30 @@
+{
+  "darwin-arm64": {
+    "node": {
+      "version": "22.24.0",
+      "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-darwin-arm64.tar.gz",
+      "sha256": "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b",
+      "member": "node-v22.24.0-darwin-arm64/bin/node"
+    },
+    "bun": {
+      "version": "1.3.13",
+      "url": "https://registry.npmjs.org/@oven/bun-darwin-aarch64/-/bun-darwin-aarch64-1.3.13.tgz",
+      "sha256": "6c2ac79ac1120b103da58363824eda14a7c4be731d5a989b35d42370f05e47c0",
+      "member": "package/bin/bun"
+    }
+  },
+  "darwin-x64": {
+    "node": {
+      "version": "22.24.0",
+      "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-darwin-x64.tar.gz",
+      "sha256": "c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741",
+      "member": "node-v22.24.0-darwin-x64/bin/node"
+    },
+    "bun": {
+      "version": "1.3.13",
+      "url": "https://registry.npmjs.org/@oven/bun-darwin-x64/-/bun-darwin-x64-1.3.13.tgz",
+      "sha256": "650c643c54a8dbb8ab678f2fe904a1b4d37a72764d4356f697f0663a90525302",
+      "member": "package/bin/bun"
+    }
+  }
+}

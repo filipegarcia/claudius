@@ -6,8 +6,7 @@
 #   • macOS x64   — CROSS-COMPILED on the same arm64 `macos-15` runner
 #                   (Intel `macos-13` was retired by GitHub; `macos-14` is
 #                   retired Nov 2026). Ships zip + dmg.
-#                   The cross-compile rebuilds better-sqlite3 for x64 and
-#                   stages `@next/swc-darwin-x64` before `next build`.
+#                   The cross-compile rebuilds better-sqlite3 for x64.
 #   • Linux x64   — AppImage + deb + rpm. Built on `ubuntu-24.04` (pinned:
 #                   26.04's rpm 6 breaks the rpm target, see linux-x64).
 # Windows is intentionally not built here.
@@ -37,8 +36,11 @@
 # cross-compiled on the same arm64 runner, so no lipo), signs it adhoc like
 # the app, and ships it at `Claudius.app/Contents/Resources/bin/claudius`,
 # where electron/rust-server.ts (N08) looks for it, with its third-party
-# licence notices in `bin/licenses/` (N09b). Both smoke jobs then
-# check it. Every N09 step is gated on the input, so tag pushes and
+# licence notices in `bin/licenses/` (N09b). Beside it go the static UI
+# (`Resources/ui`, N17), so the Rust backend runs without Next, and the
+# marker `Resources/default-backend` (T10), which makes the app start on Rust
+# and fall back to TS. Both smoke jobs then check it, and TS once more with
+# CLAUDIUS_BACKEND=ts. Every N09 step is gated on the input, so tag pushes and
 # auto-tag's dispatch (which never passes it) build exactly what they did
 # before, and the input is refused on a tag ref, so a Rust build can't be
 # attached to a release before T02. Linux and Windows don't ship it yet.
@@ -76,9 +78,11 @@ on:
       bundle_rust_backend:
         description: >
           Also build the Rust backend (`claudius`) in both macOS jobs and
-          ship it at Claudius.app/Contents/Resources/bin/claudius (N09). The
-          app runs it only when opted in (CLAUDIUS_BACKEND=rust, N08). For
-          branch dispatches only: refused on a tag ref until T02.
+          ship it at Claudius.app/Contents/Resources/bin/claudius (N09), with
+          the UI as static files in Resources/ui (N17). The app then starts on
+          it (Resources/default-backend, T10), with the TS server as the
+          fallback; `--backend=ts` runs TS. For branch dispatches only:
+          refused on a tag ref until T02.
         required: false
         type: boolean
         default: false
@@ -103,9 +107,9 @@ jobs:
   macos-arm64:
     name: macOS (Apple Silicon arm64, native)
     runs-on: macos-15
-    # +30 min for the Rust release build when `bundle_rust_backend` is on
+    # +45 min for the Rust release build and the static UI when `bundle_rust_backend` is on
     # (a cold cargo cache); 45 otherwise, as before.
-    timeout-minutes: ${{ inputs.bundle_rust_backend && 75 || 45 }}
+    timeout-minutes: ${{ inputs.bundle_rust_backend && 90 || 45 }}
     permissions:
       contents: write
     env:
@@ -191,6 +195,20 @@ jobs:
           bunx electron-builder install-app-deps
           node scripts/native-abi.mjs write electron
 
+      # N17: the UI as static files, which the Rust backend serves with no Next
+      # process. Before the standalone build, because both use `.next/` (the
+      # export clears it when done), and moved out of the checkout, because
+      # Next's whole-project trace would copy `out/` into the standalone tree.
+      - name: Build the static UI (bundle_rust_backend)
+        if: inputs.bundle_rust_backend
+        env:
+          NEXT_PUBLIC_CLAUDIUS_RELEASE: ${{ steps.rel.outputs.release }}
+        run: |
+          set -euo pipefail
+          bun run build:export
+          rm -rf "$RUNNER_TEMP/rust-ui"
+          mv out "$RUNNER_TEMP/rust-ui"
+
       - name: Build Next standalone
         env:
           CLAUDIUS_PACKAGED: "1"
@@ -236,7 +254,8 @@ jobs:
         run: cargo build --release --locked -p claudius-server
 
       # Stage `claudius` + its licence notices in $RUNNER_TEMP/rust-backend,
-      # which the package step copies to Contents/Resources/bin.
+      # which the package step copies to Contents/Resources/bin, next to the
+      # static UI (Resources/ui) and the default-backend marker.
       #
       # Signing: build/after-pack.js's adhoc `codesign --deep` seals files
       # under Contents/Resources as resources but doesn't sign the Mach-O
@@ -270,8 +289,10 @@ jobs:
           RUST_TARGET: aarch64-apple-darwin
         run: |
           set -euo pipefail
-          STAGE="$RUNNER_TEMP/rust-backend"
-          rm -rf "$STAGE"
+          # Laid out as Contents/Resources: bin/, ui/ and the marker.
+          RES="$RUNNER_TEMP/rust-backend"
+          STAGE="$RES/bin"
+          rm -rf "$RES"
           mkdir -p "$STAGE/licenses"
           cp "$CLAUDIUS_BIN" "$STAGE/claudius"
           ARCHS="$(lipo -archs "$STAGE/claudius")"
@@ -286,6 +307,9 @@ jobs:
           codesign --verify --strict --verbose=2 "$STAGE/claudius"
           node rust/scripts/third-party-notices.mjs --target "$RUST_TARGET" --out-dir "$STAGE/licenses"
           ls -lR "$STAGE"
+          cp -R "$RUNNER_TEMP/rust-ui" "$RES/ui"
+          test -s "$RES/ui/index.html"
+          echo rust > "$RES/default-backend"
 
       # Package arm64 zip, unsigned (adhoc via build/after-pack.js), no notarize.
       # `--arm64` filters electron-builder.yml's mac.target arch arrays to
@@ -309,7 +333,7 @@ jobs:
         if: inputs.bundle_rust_backend
         run: |
           bunx electron-builder --mac --arm64 -c.mac.notarize=false -c.mac.target=zip \
-            -c.mac.extraResources.from="$RUNNER_TEMP/rust-backend" -c.mac.extraResources.to=bin \
+            -c.mac.extraResources.from="$RUNNER_TEMP/rust-backend" \
             --publish never
 
       # See make-dmg.mjs for the create-dmg rationale (electron-builder's
@@ -396,8 +420,8 @@ jobs:
     # spawnSync, the fallback step) cover the known hang at `hdiutil create`,
     # but the runner default is 6h — far too long for a build that takes ~15m
     # on a good day. Cap the whole job so a new hang can't burn a runner-hour.
-    # +30 min for the Rust release build when `bundle_rust_backend` is on.
-    timeout-minutes: ${{ inputs.bundle_rust_backend && 75 || 45 }}
+    # +45 min for the Rust release build and the static UI when `bundle_rust_backend` is on.
+    timeout-minutes: ${{ inputs.bundle_rust_backend && 90 || 45 }}
     permissions:
       contents: write # attach artifacts to the Release on tag pushes
     env:
@@ -457,49 +481,8 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # Cross-build crux #2 — @next/swc-darwin-x64.
-      #
-      # `bun install` on this arm64 host only resolves the optional
-      # @next/swc-* package that matches the HOST platform — so we get
-      # `@next/swc-darwin-arm64` and never the x64 binding. Next then loads
-      # the wrong-arch binary at runtime in the packaged x64 app, falls
-      # back to its built-in downloader, and that downloader tries to
-      # mkdir inside the read-only asar (`ENOTDIR /…/app.asar/node_modules/
-      # next/next-swc-fallback/@next/swc-darwin-x64`). The embedded server
-      # never finishes preparing → the BrowserWindow hangs on a blank URL.
-      #
-      # Stage the x64 binding pinned to the exact Next version so
-      # electron-builder packs it (asarUnpack: node_modules/@next/** lives
-      # in electron-builder.yml) and the runtime loader never reaches the
-      # fallback path.
-      #
-      # Neither `bun add` nor `npm install` can do this:
-      #   • Bun honors the package's declared `cpu`/`os` fields and
-      #     SILENTLY skips writing mismatched-platform bindings.
-      #   • npm's `--cpu`/`--os` flags only FILTER optionals when the host
-      #     matches; on an arm64 host trying to fetch a darwin-x64
-      #     package, npm rejects with EBADPLATFORM regardless of flags
-      #     (`--force` would downgrade it to a warning, but the install
-      #     still skips the tarball).
-      # Both behaviors are correct for normal use — they protect users
-      # from landing a binary that can't run on their machine. They just
-      # actively block what cross-building NEEDS, which is exactly that
-      # mismatched binary.
-      #
-      # So we pull the tarball straight from the registry and unpack it
-      # into the spot npm would have. Fully deterministic, no engine
-      # checks, no dependency on which package manager's overrides are
-      # currently honored.
-      #
-      # The implementation lives in scripts/electron-stage-next-swc.mjs so
-      # local mac builds (`bun run electron:dist:mac` from an arm64 dev
-      # machine) get the same staging step — same root cause, same fix,
-      # one source of truth. See the script header for the full rationale.
-      - name: Stage @next/swc-darwin-x64 (cross-build binding)
-        run: node scripts/electron-stage-next-swc.mjs --arch=x64
-
-      # Cross-build crux #3 — @anthropic-ai/claude-agent-sdk-darwin-x64.
-      # Exact sibling of the @next/swc dance above: `bun install` on this arm64
+      # Cross-build crux #2 — @anthropic-ai/claude-agent-sdk-darwin-x64.
+      # `bun install` on this arm64
       # host only lands the SDK's darwin-arm64 optional, so the standalone stage
       # would drop the x64 `claude` binary and the packaged x64 app would 500 on
       # session creation (caught by the packaged-smoke arch assertion). Force-
@@ -551,6 +534,20 @@ jobs:
         run: |
           bunx electron-builder install-app-deps --arch x64
           node scripts/native-abi.mjs write electron
+
+      # N17: the UI as static files, which the Rust backend serves with no Next
+      # process. Before the standalone build, because both use `.next/` (the
+      # export clears it when done), and moved out of the checkout, because
+      # Next's whole-project trace would copy `out/` into the standalone tree.
+      - name: Build the static UI (bundle_rust_backend)
+        if: inputs.bundle_rust_backend
+        env:
+          NEXT_PUBLIC_CLAUDIUS_RELEASE: ${{ steps.rel.outputs.release }}
+        run: |
+          set -euo pipefail
+          bun run build:export
+          rm -rf "$RUNNER_TEMP/rust-ui"
+          mv out "$RUNNER_TEMP/rust-ui"
 
       - name: Build Next standalone
         env:
@@ -614,8 +611,10 @@ jobs:
           RUST_TARGET: x86_64-apple-darwin
         run: |
           set -euo pipefail
-          STAGE="$RUNNER_TEMP/rust-backend"
-          rm -rf "$STAGE"
+          # Laid out as Contents/Resources: bin/, ui/ and the marker.
+          RES="$RUNNER_TEMP/rust-backend"
+          STAGE="$RES/bin"
+          rm -rf "$RES"
           mkdir -p "$STAGE/licenses"
           cp "$CLAUDIUS_BIN" "$STAGE/claudius"
           ARCHS="$(lipo -archs "$STAGE/claudius")"
@@ -630,6 +629,9 @@ jobs:
           codesign --verify --strict --verbose=2 "$STAGE/claudius"
           node rust/scripts/third-party-notices.mjs --target "$RUST_TARGET" --out-dir "$STAGE/licenses"
           ls -lR "$STAGE"
+          cp -R "$RUNNER_TEMP/rust-ui" "$RES/ui"
+          test -s "$RES/ui/index.html"
+          echo rust > "$RES/default-backend"
 
       # Package x64-only, unsigned (adhoc via build/after-pack.js), no notarize.
       # `--x64` filters the YAML mac.target arch arrays to x64 only.
@@ -648,7 +650,7 @@ jobs:
         if: inputs.bundle_rust_backend
         run: |
           bunx electron-builder --mac --x64 -c.mac.notarize=false -c.mac.target=zip \
-            -c.mac.extraResources.from="$RUNNER_TEMP/rust-backend" -c.mac.extraResources.to=bin \
+            -c.mac.extraResources.from="$RUNNER_TEMP/rust-backend" \
             --publish never
 
       # Try create-dmg with a per-attempt timeout. On hosted macos-14 runners
@@ -858,7 +860,8 @@ jobs:
     name: macOS arm64 smoke (launch test)
     needs: macos-arm64
     runs-on: macos-15
-    timeout-minutes: 15
+    # Two launches of the suite with `bundle_rust_backend` (Rust, then TS).
+    timeout-minutes: ${{ inputs.bundle_rust_backend && 30 || 15 }}
     steps:
       - uses: actions/checkout@v5
 
@@ -979,7 +982,8 @@ jobs:
           PORT="$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close();})')"
           SMOKE_HOME="$(mktemp -d)"
           HOME="$SMOKE_HOME" CLAUDIUS_UPDATER_DISABLED=1 \
-            "$BIN" --host 127.0.0.1 --port "$PORT" --no-next > rust-backend.log 2>&1 &
+            "$BIN" --host 127.0.0.1 --port "$PORT" --no-next \
+            --ui-dir "$CONTENTS/Resources/ui" > rust-backend.log 2>&1 &
           PID=$!
           BODY=""
           for _ in $(seq 1 120); do
@@ -988,6 +992,7 @@ jobs:
             if ! kill -0 "$PID" 2>/dev/null; then break; fi
             sleep 0.5
           done
+          UI="$(curl -fs --max-time 5 "http://127.0.0.1:$PORT/" | head -c 200 || true)"
           kill "$PID" 2>/dev/null || true
           wait "$PID" 2>/dev/null || true
           echo "--- claudius log ---"
@@ -1002,6 +1007,24 @@ jobs:
               process.exit(1);
             }
           ' "$BODY"
+          case "$UI" in
+            "<!DOCTYPE html>"*) echo "static UI: served" ;;
+            *) echo "::error::GET / did not answer the static UI: ${UI:-<no answer>}"; exit 1 ;;
+          esac
+          if [ "$(cat "$CONTENTS/Resources/default-backend")" != rust ]; then
+            echo "::error::Resources/default-backend does not say rust"
+            exit 1
+          fi
+
+      # The smoke above ran on the build's default, the Rust backend (T10).
+      # The TS server is still in the app as its fallback: run that too.
+      - name: Run packaged-artifact smoke on the TS fallback (bundle_rust_backend)
+        if: ${{ !cancelled() && inputs.bundle_rust_backend && steps.extract.outcome == 'success' }}
+        env:
+          CLAUDIUS_BACKEND: ts
+          CLAUDIUS_PACKAGED_BINARY: ${{ steps.extract.outputs.binary }}
+          CLAUDIUS_PACKAGED_ARCH: arm64
+        run: bun run test:e2e:electron-packaged
 
       - name: Upload smoke trace on failure
         if: failure()
@@ -1147,7 +1170,8 @@ jobs:
           PORT="$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close();})')"
           SMOKE_HOME="$(mktemp -d)"
           HOME="$SMOKE_HOME" CLAUDIUS_UPDATER_DISABLED=1 \
-            "$BIN" --host 127.0.0.1 --port "$PORT" --no-next > rust-backend.log 2>&1 &
+            "$BIN" --host 127.0.0.1 --port "$PORT" --no-next \
+            --ui-dir "$CONTENTS/Resources/ui" > rust-backend.log 2>&1 &
           PID=$!
           BODY=""
           for _ in $(seq 1 120); do
@@ -1156,6 +1180,7 @@ jobs:
             if ! kill -0 "$PID" 2>/dev/null; then break; fi
             sleep 0.5
           done
+          UI="$(curl -fs --max-time 5 "http://127.0.0.1:$PORT/" | head -c 200 || true)"
           kill "$PID" 2>/dev/null || true
           wait "$PID" 2>/dev/null || true
           echo "--- claudius log ---"
@@ -1170,6 +1195,24 @@ jobs:
               process.exit(1);
             }
           ' "$BODY"
+          case "$UI" in
+            "<!DOCTYPE html>"*) echo "static UI: served" ;;
+            *) echo "::error::GET / did not answer the static UI: ${UI:-<no answer>}"; exit 1 ;;
+          esac
+          if [ "$(cat "$CONTENTS/Resources/default-backend")" != rust ]; then
+            echo "::error::Resources/default-backend does not say rust"
+            exit 1
+          fi
+
+      # The smoke above ran on the build's default, the Rust backend (T10).
+      # The TS server is still in the app as its fallback: run that too.
+      - name: Run packaged-artifact smoke on the TS fallback (bundle_rust_backend)
+        if: ${{ !cancelled() && inputs.bundle_rust_backend && steps.extract.outcome == 'success' }}
+        env:
+          CLAUDIUS_BACKEND: ts
+          CLAUDIUS_PACKAGED_BINARY: ${{ steps.extract.outputs.binary }}
+          CLAUDIUS_PACKAGED_ARCH: x64
+        run: bun run test:e2e:electron-packaged
 
       - name: Upload smoke trace on failure
         if: failure()

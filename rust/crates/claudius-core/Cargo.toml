@@ -29,6 +29,8 @@ rustls-platform-verifier.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+# preview_runtime.rs downloads into a private folder first.
+tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
@@ -43,6 +45,5 @@ uuid.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 # Paused clock for the JSONL watcher's debounce tests.
 tokio = { workspace = true, features = ["test-util"] }

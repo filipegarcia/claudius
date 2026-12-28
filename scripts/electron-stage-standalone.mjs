@@ -146,8 +146,8 @@ function stageSdkNativeBinaries() {
   // We guard BOTH the host arch AND — when cross-building — the target arch.
   // On a native build they're the same. On the release's darwin-x64 cross-build
   // (arm64 runner), `bun install` only lands the arm64 optional, so the target
-  // x64 package must be force-staged first (scripts/electron-stage-claude-sdk.mjs,
-  // mirroring the @next/swc-darwin-x64 dance). If that step is ever skipped, the
+  // x64 package must be force-staged first (scripts/electron-stage-claude-sdk.mjs).
+  // If that step is ever skipped, the
   // host-only guard would pass while the shipped x64 app silently lacks its
   // binary — caught only by the late packaged-smoke. Setting
   // CLAUDIUS_TARGET_ARCH (the release job does) makes the miss fail HERE, loudly,

@@ -37,6 +37,7 @@ import {
   rustBinaryProblem,
   rustChildEnv,
   rustSchedulerOn,
+  shippedBackend,
   startEmbeddedBackend,
   type BackendLog,
   type BackendOptions,
@@ -271,6 +272,28 @@ describe("backendChoice", () => {
     expect(c.kind).toBe("ts");
     expect(c.warning).toContain('"--backend=go"');
   });
+
+  test("a build's own default holds unless the env or the flag says otherwise", () => {
+    expect(backendChoice({}, [], "rust")).toEqual({ kind: "rust" });
+    expect(backendChoice({ CLAUDIUS_BACKEND: "" }, [], "rust")).toEqual({ kind: "rust" });
+    expect(backendChoice({ CLAUDIUS_BACKEND: "ts" }, [], "rust")).toEqual({ kind: "ts" });
+    expect(backendChoice({}, ["--backend=ts"], "rust")).toEqual({ kind: "ts" });
+    const c = backendChoice({ CLAUDIUS_BACKEND: "go" }, [], "rust");
+    expect(c.kind).toBe("rust");
+    expect(c.warning).toContain("using rust");
+  });
+});
+
+test("shippedBackend: `rust` only from a packaged app's marker", () => {
+  const res = path.join(root, "shipped-backend");
+  mkdirSync(res);
+  expect(shippedBackend(true, res)).toBe("ts");
+  writeFileSync(path.join(res, "default-backend"), "rust\n");
+  expect(shippedBackend(true, res)).toBe("rust");
+  expect(shippedBackend(false, res)).toBe("ts");
+  expect(shippedBackend(true, undefined)).toBe("ts");
+  writeFileSync(path.join(res, "default-backend"), "ts\n");
+  expect(shippedBackend(true, res)).toBe("ts");
 });
 
 test("rustSchedulerOn: on unless CLAUDIUS_SCHEDULER says off", () => {

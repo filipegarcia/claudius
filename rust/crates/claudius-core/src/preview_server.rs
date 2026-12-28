@@ -48,8 +48,6 @@
 //!   included, and SIGKILLs those still alive 3 s later. TS SIGTERMs only
 //!   the tracked ones at exit and leaves the rest;
 //! * `bun install` doesn't block the server (TS runs it with `spawnSync`);
-//! * there is no Electron `process.resourcesPath`, so the bundled
-//!   `preview-runtime` dir is never used;
 //! * `CLAUDIUS_PREVIEW_PORTS=S-E` ([`PORTS_ENV`]) replaces the 3100-3199
 //!   range (tests run on a free block).
 //!
@@ -75,7 +73,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::customization_bootstrap::ensure_node_modules_mirror;
 use crate::customizations::Store;
 use crate::exec_file::{ExecFileOptions, exec_file};
-use crate::{node_fs, node_path, now_ms};
+use crate::{node_fs, node_path, now_ms, preview_runtime};
 
 /// `PORT_START` / `PORT_END`.
 pub const PORT_START: u16 = 3100;
@@ -417,8 +415,12 @@ fn exists(p: &str) -> bool {
     std::fs::metadata(p).is_ok()
 }
 
-/// `resolveNodeDir()` for this process ([`resolve_node_dir_in`]).
+/// `resolveNodeDir()` for this process: the packaged app's downloaded node
+/// ([`preview_runtime`]), else [`resolve_node_dir_in`].
 fn resolve_node_dir() -> Option<String> {
+    if let Some(node) = preview_runtime::downloaded("node") {
+        return Some(node_path::dirname(&node));
+    }
     let exe = std::env::current_exe()
         .ok()
         .map(|p| p.to_string_lossy().into_owned());
@@ -658,22 +660,29 @@ fn exit_of(s: ExitStatus) -> (Option<i32>, Option<&'static str>) {
 /// toolchain (`next/dist/cli/next-dev.js` and `@tailwindcss/postcss`);
 /// else, with a `bun`, remove the packages the packaged app ships stripped
 /// (`next`, `react`, `react-dom`, `scheduler`, `.bin`) and `bun install`
-/// in the mirror. The line for the log.
-async fn ensure_mirror_deps(root: &str, src_dir: &str) -> Option<String> {
+/// in the mirror. The lines for the log; an error when a runtime can't be
+/// downloaded.
+async fn ensure_mirror_deps(root: &str, src_dir: &str) -> anyhow::Result<Vec<String>> {
     let base = format!("{root}/");
     let nm = node_path::join(&[src_dir, "node_modules"]);
     let cli = node_path::resolve(&[&nm, "next", "dist", "cli", "next-dev.js"]);
     let postcss = node_path::resolve(&[&nm, "@tailwindcss", "postcss"]);
     if !cli.starts_with(&base) || !postcss.starts_with(&base) {
-        return None;
+        return Ok(vec![]);
     }
+    // A packaged app first downloads the runtimes it needs.
+    let mut lines = Vec::from_iter(preview_runtime::ensure("node").await?);
     if exists(&cli) && exists(&postcss) {
-        return None;
+        return Ok(lines);
     }
+    lines.extend(preview_runtime::ensure("bun").await?);
     let home = std::env::var_os("HOME").map(|v| v.to_string_lossy().into_owned());
     let path = std::env::var_os("PATH").map(|v| v.to_string_lossy().into_owned());
-    let Some(bun) = resolve_bun_in(home.as_deref(), path.as_deref(), exists) else {
-        return Some(NO_BUN.to_owned());
+    let Some(bun) = preview_runtime::downloaded("bun")
+        .or_else(|| resolve_bun_in(home.as_deref(), path.as_deref(), exists))
+    else {
+        lines.push(NO_BUN.to_owned());
+        return Ok(lines);
     };
     for p in ["next", "react", "react-dom", "scheduler", ".bin"] {
         let target = node_path::resolve(&[&nm, p]);
@@ -685,7 +694,7 @@ async fn ensure_mirror_deps(root: &str, src_dir: &str) -> Option<String> {
     }
     let cwd = node_path::resolve(&[src_dir]);
     if !cwd.starts_with(&base) {
-        return None;
+        return Ok(lines);
     }
     let res = spawn_sync(&bun, &["install"], &cwd, build_preview_env(0), BUN_TIMEOUT).await;
     if res.status != Some(0) {
@@ -694,18 +703,20 @@ async fn ensure_mirror_deps(root: &str, src_dir: &str) -> Option<String> {
             String::from_utf8_lossy(&res.stdout),
             String::from_utf8_lossy(&res.stderr)
         );
-        let lines: Vec<&str> = text
+        let output: Vec<&str> = text
             .split('\n')
             .map(|l| l.strip_suffix('\r').unwrap_or(l))
             .filter(|l| !l.is_empty())
             .collect();
-        let tail = lines[lines.len().saturating_sub(3)..].join(" | ");
+        let tail = output[output.len().saturating_sub(3)..].join(" | ");
         let code = res
             .status
             .map_or_else(|| "null".to_owned(), |c| c.to_string());
-        return Some(format!("bun install failed (code {code}): {tail}"));
+        lines.push(format!("bun install failed (code {code}): {tail}"));
+        return Ok(lines);
     }
-    Some("installed preview dependencies".to_owned())
+    lines.push("installed preview dependencies".to_owned());
+    Ok(lines)
 }
 
 // ---- start / stop / restart -------------------------------------------------------
@@ -751,7 +762,7 @@ async fn start_locked(store: &Store, live: &str, customization_id: &str) -> anyh
         .await
         .map_err(|e| anyhow!("{e}"))?
         .map_err(|e| anyhow!(e.message))?;
-    let dep_msg = ensure_mirror_deps(store.root(), &src_dir).await;
+    let dep_msgs = ensure_mirror_deps(store.root(), &src_dir).await?;
     if let Some(p) = old_port {
         kill_squatters(p).await;
     }
@@ -796,7 +807,7 @@ async fn start_locked(store: &Store, live: &str, customization_id: &str) -> anyh
         signals: Some(tx),
     }));
     guard(&ENTRIES).insert(customization_id.to_owned(), entry.clone());
-    if let Some(m) = dep_msg {
+    for m in dep_msgs {
         guard(&entry).push_log(&format!("[deps] {m}"));
     }
     let state = guard(&entry).snapshot();

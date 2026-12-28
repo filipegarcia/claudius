@@ -34,6 +34,7 @@ on:
     paths:
       - "rust/**"
       - "lib/server/db-migrations/**"
+      - "lib/server/preview-runtime.json"
       - "app/api/**"
       - "app/globals.css"
       - "bun.lock"
@@ -44,6 +45,7 @@ on:
     paths:
       - "rust/**"
       - "lib/server/db-migrations/**"
+      - "lib/server/preview-runtime.json"
       - "app/api/**"
       - "app/globals.css"
       - "bun.lock"

@@ -3,13 +3,17 @@
  * (rust/crates/claudius-server) as the app's HTTP backend, instead of the
  * Next standalone server alone.
  *
- * OPT-IN until T02. The shipping default is unchanged: with no opt-in,
- * electron/main.ts never calls into this module and runs the Next standalone
- * server exactly as before. Turn it on with either
+ * OPT-IN until T02, except in builds that ship a marker naming it (T10):
+ * `<Resources>/default-backend` holding `rust`, which release.yml writes only
+ * for branch dispatches with `bundle_rust_backend` (refused on a tag). Tag
+ * releases have no marker, so their default is unchanged: with no opt-in,
+ * electron/main.ts starts nothing from this module and runs the Next
+ * standalone server exactly as before. Turn it on with either
  *   - `CLAUDIUS_BACKEND=rust` in the app's environment (the same variable
  *     `bin/claudiusd` reads; any other value, or unset, keeps the TS server), or
  *   - `--backend=rust` on the command line (`--backend=ts` forces it off), e.g.
  *     `open -a Claudius --args --backend=rust`.
+ * Both also override the marker: `--backend=ts` runs a marked build on TS.
  *
  * Topologies (`planBackend`):
  *   - dev (`ELECTRON_START_URL`, i.e. `bun run electron:dev`): the binary in
@@ -52,7 +56,7 @@
  * binary.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { constants as fsConstants, existsSync, promises as fsp } from "node:fs";
+import { constants as fsConstants, existsSync, promises as fsp, readFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
@@ -100,21 +104,41 @@ export const RUST_SHUTDOWN_GRACE_MS = 8_000;
 export type BackendChoice = { kind: BackendKind; warning?: string };
 
 /**
- * Which backend this launch runs: `--backend=<v>` beats `CLAUDIUS_BACKEND`.
- * Only `rust` (trimmed, any case) opts in; `ts`, empty and unset keep the TS
- * server; anything else keeps it too, with a warning.
+ * Which backend this launch runs: `--backend=<v>` beats `CLAUDIUS_BACKEND`,
+ * which beats `shipped` (`shippedBackend`: the build's own default). Only
+ * `rust` (trimmed, any case) opts in and only `ts` opts out; empty and unset
+ * take the default; anything else takes it too, with a warning.
  */
 export function backendChoice(
   env: Env,
   argv: readonly string[],
+  shipped: BackendKind = "ts",
 ): BackendChoice {
   const flag = [...argv].reverse().find((a) => a.startsWith(BACKEND_FLAG));
   const raw = flag != null ? flag.slice(BACKEND_FLAG.length) : (env[BACKEND_ENV] ?? "");
   const v = raw.trim().toLowerCase();
   if (v === "rust") return { kind: "rust" };
-  if (v === "ts" || v === "") return { kind: "ts" };
+  if (v === "ts") return { kind: "ts" };
+  if (v === "") return { kind: shipped };
   const from = flag != null ? flag : `${BACKEND_ENV}=${raw}`;
-  return { kind: "ts", warning: `unknown backend ${JSON.stringify(from)} (rust | ts); using ts` };
+  return {
+    kind: shipped,
+    warning: `unknown backend ${JSON.stringify(from)} (rust | ts); using ${shipped}`,
+  };
+}
+
+/** The marker's name in a packaged app's Resources (see the module doc). */
+export const DEFAULT_BACKEND_FILE = "default-backend";
+
+/** The packaged build's own default: `rust` when its marker says so, else `ts`. */
+export function shippedBackend(packaged: boolean, resourcesPath: string | undefined): BackendKind {
+  if (!packaged || !resourcesPath) return "ts";
+  try {
+    const marker = readFileSync(path.join(resourcesPath, DEFAULT_BACKEND_FILE), "utf8");
+    return marker.trim() === "rust" ? "rust" : "ts";
+  } catch {
+    return "ts";
+  }
 }
 
 /** `1` / `true` / `yes` / `on`, as `lib/server/scheduler.ts` reads its flag. */

@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 
 import { customizationSrcDir } from "./customizations-store";
 import { ensureNodeModulesMirror } from "./customization-bootstrap";
+import { downloadedRuntime, ensurePreviewRuntime } from "./preview-runtime";
 
 const execFileP = promisify(execFile);
 
@@ -201,17 +202,17 @@ async function killSquatters(port: number): Promise<number> {
  * standalone parent runs under Electron with a minimal PATH that usually has
  * no `node`, so we resolve one explicitly and prepend its dir to the child PATH.
  *
- * Returns null when no system `node` is found — the packaged/shipped app has no
- * system node and needs an Electron-as-node shim instead (handled separately);
- * in a dev checkout one of these locations resolves.
+ * Returns null when no `node` is found. The packaged app downloads one before
+ * its first preview (preview-runtime.ts); in a dev checkout one of these
+ * locations resolves.
  */
 function resolveNodeDir(): string | null {
-  // 0. The node we ship for exactly this purpose (packaged app). Turbopack's
-  //    PostCSS worker crashes under Electron-as-node (@tailwindcss/oxide
-  //    SIGTRAPs on Electron's V8), so the packaged app bundles a REAL node at
-  //    <Resources>/preview-runtime/node — prefer it above everything.
-  const bundled = bundledRuntimeDir();
-  if (bundled && existsSync(join(bundled, "node"))) return bundled;
+  // 0. The node the packaged app downloaded for exactly this purpose.
+  //    Turbopack's PostCSS worker crashes under Electron-as-node
+  //    (@tailwindcss/oxide SIGTRAPs on Electron's V8), so it needs a REAL
+  //    node: prefer the pinned one above everything.
+  const downloaded = downloadedRuntime("node");
+  if (downloaded) return dirname(downloaded);
   // 1. Already running under Node → reuse its dir (the web dev / `next start`
   //    case where process.execPath IS node).
   try {
@@ -233,27 +234,15 @@ function resolveNodeDir(): string | null {
 }
 
 /**
- * The dir holding the binaries bundled specifically for the preview runtime
- * (`node`, `bun`), shipped at `<app>/Contents/Resources/preview-runtime` via
- * electron-builder extraResources. `process.resourcesPath` is only set in a
- * packaged Electron app; in dev this returns null and callers fall back to a
- * system runtime.
- */
-function bundledRuntimeDir(): string | null {
-  const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
-  if (!resources) return null;
-  return join(resources, "preview-runtime");
-}
-
-/**
  * Resolve a `bun` binary to install the mirror's dev dependencies on first
  * preview: the packaged mirror hardlinks the app's SLIM standalone
  * node_modules, which lacks the dev toolchain (`next dev` CLI, the Tailwind
- * v4 PostCSS chain, client-only deps). Prefer the bundled bun, then the user's.
+ * v4 PostCSS chain, client-only deps). Prefer the downloaded bun, then the
+ * user's.
  */
 function resolveBun(): string | null {
-  const bundled = bundledRuntimeDir();
-  if (bundled && existsSync(join(bundled, "bun"))) return join(bundled, "bun");
+  const downloaded = downloadedRuntime("bun");
+  if (downloaded) return downloaded;
   const home = process.env.HOME ?? "";
   const homeBun = home ? join(home, ".bun", "bin", "bun") : "";
   if (homeBun && existsSync(homeBun)) return homeBun;
@@ -439,7 +428,12 @@ export async function startPreview(customizationId: string): Promise<PreviewStat
   // preview): the shipped standalone node_modules is stripped of the dev
   // toolchain, so `bun install` runs once. No-op in a dev checkout. Captured
   // here and surfaced in the entry logs once it exists.
-  const depMsg = ensureMirrorDeps(srcDir);
+  // A packaged app first downloads the runtimes it needs for that.
+  const depMsgs = [
+    await ensurePreviewRuntime("node"),
+    mirrorDepsComplete(srcDir) ? null : await ensurePreviewRuntime("bun"),
+    ensureMirrorDeps(srcDir),
+  ];
 
   // If the previous Next dev process left a grandchild (worker) bound to its
   // port, our port-free probe correctly skips it now that we bind on `::` —
@@ -479,7 +473,7 @@ export async function startPreview(customizationId: string): Promise<PreviewStat
     exitSignal: null,
   };
   entries.set(customizationId, entry);
-  if (depMsg) pushLog(entry, `[deps] ${depMsg}`);
+  for (const m of depMsgs) if (m) pushLog(entry, `[deps] ${m}`);
 
   child.stdout?.on("data", (buf: Buffer) => pushLog(entry, buf.toString("utf8")));
   child.stderr?.on("data", (buf: Buffer) => pushLog(entry, buf.toString("utf8")));
