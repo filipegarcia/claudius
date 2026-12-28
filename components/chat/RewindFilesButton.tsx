@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { History, Loader2 } from "lucide-react";
 import { isImeComposing } from "@/lib/client/key-match";
 import { useBackdropDismiss } from "@/lib/client/backdrop-dismiss";
@@ -163,29 +164,33 @@ export function RewindFilesButton({
         Restore files
       </button>
 
-      {dialogOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onPointerDown={backdropDismiss.onPointerDown}
-          onClick={(e) => {
-            e.stopPropagation();
-            backdropDismiss.onClick(e);
-          }}
-        >
+      {/* At page level: a transcript turn contains its paint, so a dialog
+          inside one is clipped to it and covered by the next turns. */}
+      {dialogOpen &&
+        createPortal(
           <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-md rounded-lg border border-[var(--border)] bg-[var(--panel)] p-4 text-left shadow-xl"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+            onPointerDown={backdropDismiss.onPointerDown}
+            onClick={(e) => {
+              e.stopPropagation();
+              backdropDismiss.onClick(e);
+            }}
           >
-            {phase.kind === "preview" && (
-              <RewindPreview result={phase.result} onConfirm={() => void confirm()} onCancel={close} />
-            )}
-            {phase.kind === "done" && <RewindDone result={phase.result} onClose={close} />}
-            {phase.kind === "error" && <RewindError message={phase.message} onClose={close} />}
-          </div>
-        </div>
-      )}
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-md rounded-lg border border-[var(--border)] bg-[var(--panel)] p-4 text-left shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {phase.kind === "preview" && (
+                <RewindPreview result={phase.result} onConfirm={() => void confirm()} onCancel={close} />
+              )}
+              {phase.kind === "done" && <RewindDone result={phase.result} onClose={close} />}
+              {phase.kind === "error" && <RewindError message={phase.message} onClose={close} />}
+            </div>
+          </div>,
+          document.body,
+        )}
     </>
   );
 }
