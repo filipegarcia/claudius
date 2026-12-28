@@ -308,6 +308,12 @@ impl ChatState {
                 }
                 self.resting_id = Some(lost);
                 self.owned_elsewhere = e.owner;
+                // The CLI that asked is gone, and so is the stream that
+                // would settle its prompts.
+                self.pending_permissions.clear();
+                self.pending_asks.clear();
+                self.pending_elicitations.clear();
+                self.pending_plan = Value::Null;
                 self.set_pending_tracked(false, cx);
             }
             ServerEvent::Error(e) => {

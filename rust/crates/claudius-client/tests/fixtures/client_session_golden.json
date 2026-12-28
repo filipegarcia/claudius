@@ -129453,6 +129453,344 @@
    ]
   },
   {
+   "name": "life-claim_lost drops the prompts nobody can answer any more",
+   "prelude": {
+    "eventSource": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-1",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "observedPromptCacheTtl": null,
+     "promptCacheTouchedAt": null,
+     "readOnly": false,
+     "resting": false,
+     "ownedElsewhere": null,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingBlockingPermission": null,
+     "pendingBlockingPermissionCount": 0,
+     "pendingNonBlockingPermission": null,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "spinnerVerbs": null,
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "openElsewhereNotice": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [
+      {
+       "id": "sess-1",
+       "cwd": "/work/proj",
+       "title": null,
+       "lastModified": 1763299000000,
+       "status": "idle"
+      }
+     ],
+     "skills": [],
+     "cwd": "/work/proj",
+     "agentCwd": null,
+     "cwdMarkers": [],
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"sess-1\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"sess-1\",\"cwd\":\"/work/proj\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/advisor",
+      "response": {
+       "status": 200,
+       "body": "{\"model\":null}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/all?limit=25",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "sess-1"
+      }
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"sess-1\",\"at\":1763300000000,\"load\":1763299995000}"
+    }
+   },
+   "steps": [
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-1\"}",
+     "at": 1763300001000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "at": 1763300002000,
+     "state": {
+      "replaying": false,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/pending-prompts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+       }
+      }
+     ],
+     "storage": {}
+    },
+    {
+     "data": "{\"type\":\"turn_status\",\"status\":\"running\"}",
+     "at": 1763300003000,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300003000
+     }
+    },
+    {
+     "data": "{\"type\":\"permission_request\",\"requestId\":\"p1\",\"toolName\":\"Bash\",\"input\":{\"command\":\"ls\"},\"toolUseId\":\"tu1\"}",
+     "at": 1763300004000,
+     "state": {
+      "pendingPermission": {
+       "type": "permission_request",
+       "requestId": "p1",
+       "toolName": "Bash",
+       "input": {
+        "command": "ls"
+       },
+       "toolUseId": "tu1"
+      },
+      "pendingPermissionCount": 1,
+      "pendingBlockingPermission": {
+       "type": "permission_request",
+       "requestId": "p1",
+       "toolName": "Bash",
+       "input": {
+        "command": "ls"
+       },
+       "toolUseId": "tu1"
+      },
+      "pendingBlockingPermissionCount": 1
+     }
+    },
+    {
+     "data": "{\"type\":\"ask_user_question\",\"requestId\":\"a1\",\"toolUseId\":\"tu2\",\"questions\":[]}",
+     "at": 1763300005000,
+     "state": {
+      "pendingAsk": {
+       "type": "ask_user_question",
+       "requestId": "a1",
+       "toolUseId": "tu2",
+       "questions": []
+      },
+      "pendingAskCount": 1
+     }
+    },
+    {
+     "data": "{\"type\":\"mcp_elicitation_request\",\"requestId\":\"e1\",\"serverName\":\"s\",\"message\":\"m\"}",
+     "at": 1763300006000,
+     "state": {
+      "pendingElicitation": {
+       "type": "mcp_elicitation_request",
+       "requestId": "e1",
+       "serverName": "s",
+       "message": "m"
+      },
+      "pendingElicitationCount": 1
+     }
+    },
+    {
+     "data": "{\"type\":\"plan_approval_request\",\"requestId\":\"l1\",\"toolUseId\":\"tu3\",\"plan\":\"do it\"}",
+     "at": 1763300007000,
+     "state": {
+      "pendingPlan": {
+       "requestId": "l1",
+       "toolUseId": "tu3",
+       "plan": "do it"
+      }
+     }
+    },
+    {
+     "data": "{\"type\":\"claim_lost\",\"owner\":{\"pid\":4242,\"host\":\"other-mac\",\"takenAt\":1763299940000}}",
+     "at": 1763300008000,
+     "state": {
+      "pending": false,
+      "turnStartedAt": null,
+      "lastTurnCompletedAt": 1763300008000,
+      "readOnly": true,
+      "resting": true,
+      "ownedElsewhere": {
+       "pid": 4242,
+       "host": "other-mac",
+       "takenAt": 1763299940000
+      },
+      "pendingPermission": null,
+      "pendingPermissionCount": 0,
+      "pendingBlockingPermission": null,
+      "pendingBlockingPermissionCount": 0,
+      "pendingAsk": null,
+      "pendingAskCount": 0,
+      "pendingElicitation": null,
+      "pendingElicitationCount": 0,
+      "pendingPlan": null
+     },
+     "streams": [
+      {
+       "op": "close",
+       "es": 0
+      }
+     ]
+    },
+    {
+     "action": "resolvePermission",
+     "args": [
+      "p1",
+      {
+       "kind": "allow_once"
+      }
+     ],
+     "at": 1763300009000,
+     "state": {}
+    }
+   ]
+  },
+  {
    "name": "life-switchSession to a session owned elsewhere rests on it",
    "routes": [
     [

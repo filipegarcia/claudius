@@ -115,8 +115,14 @@ export function selfIdentity(): LockIdentity {
   return { pid: process.pid, pidStartedAt: selfStartedAt, host: hostname() };
 }
 
+/**
+ * The same process: its pid and start time. The host only counts when the
+ * start time is unknown: macOS renames the host as networks change, and an
+ * owner that no longer knew its own lock would close its live sessions.
+ */
 export function sameIdentity(a: LockIdentity, b: LockIdentity): boolean {
-  return a.pid === b.pid && a.pidStartedAt === b.pidStartedAt && a.host === b.host;
+  if (a.pid !== b.pid || a.pidStartedAt !== b.pidStartedAt) return false;
+  return a.pidStartedAt !== null || a.host === b.host;
 }
 
 /** What the 409 and `claim_lost` say about an owner. */

@@ -2573,6 +2573,13 @@ export function useSession(opts?: {
         setRestingId(lost);
         ownedElsewhereRef.current = ev.owner;
         setOwnedElsewhere(ev.owner);
+        // The CLI that asked is gone, and so is the stream that would settle
+        // its prompts: a card left up covers the chat and answers to nobody.
+        setPendingPermissions([]);
+        setPendingAsks([]);
+        setPendingElicitations([]);
+        setPendingPlan(null);
+        pendingPlanRef.current = null;
         setPendingTracked(false);
         return;
       }

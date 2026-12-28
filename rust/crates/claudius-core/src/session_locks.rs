@@ -41,6 +41,18 @@ pub struct LockIdentity {
     pub host: String,
 }
 
+impl LockIdentity {
+    /// `sameIdentity(a, b)`: the same process, by its pid and start time. The
+    /// host only counts when the start time is unknown: macOS renames the
+    /// host as networks change, and an owner that no longer knew its own lock
+    /// would close its live sessions.
+    pub fn same_process(&self, other: &LockIdentity) -> bool {
+        self.pid == other.pid
+            && self.pid_started_at == other.pid_started_at
+            && (self.pid_started_at.is_some() || self.host == other.host)
+    }
+}
+
 /// A lock file's `{pid, pidStartedAt, host, takenAt}`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionLock {
@@ -294,7 +306,7 @@ pub fn acquire_session_lock(
 ) -> Result<SessionLock, SessionOwnedError> {
     if let Some(current) = read_session_lock(id)
         && !takeover
-        && current.who != *me
+        && !current.who.same_process(me)
         && !is_stale_lock(&current)
     {
         return Err(SessionOwnedError {
@@ -317,7 +329,7 @@ pub fn acquire_session_lock(
 pub fn check_session_lock(id: &str, me: &LockIdentity) -> Option<SessionOwner> {
     match read_session_lock(id) {
         None => acquire_session_lock(id, false, me).err().map(|e| e.owner),
-        Some(current) if current.who == *me => None,
+        Some(current) if current.who.same_process(me) => None,
         Some(current) => Some(owner_of(&current)),
     }
 }
@@ -327,11 +339,11 @@ pub fn check_session_lock(id: &str, me: &LockIdentity) -> Option<SessionOwner> {
 pub fn release_session_lock(id: &str, me: &LockIdentity) {
     {
         let mut held = held().lock().unwrap();
-        if held.get(id) == Some(me) {
+        if held.get(id).is_some_and(|who| who.same_process(me)) {
             held.remove(id);
         }
     }
-    if read_session_lock(id).is_none_or(|current| current.who != *me) {
+    if read_session_lock(id).is_none_or(|current| !current.who.same_process(me)) {
         return;
     }
     let base = session_locks_dir();
@@ -383,6 +395,24 @@ mod tests {
         assert!(started <= crate::now_ms() as f64);
         assert_eq!(pid_start_time(pid), Some(started));
         assert_eq!(pid_start_time(2_147_483_646), None);
+    }
+
+    /// macOS renames the host as networks change; the owner keeps its lock.
+    #[test]
+    fn a_renamed_host_is_the_same_process() {
+        let who = |pid, pid_started_at, host: &str| LockIdentity {
+            pid,
+            pid_started_at,
+            host: host.into(),
+        };
+        let me = who(7, Some(1000.0), "a");
+        assert!(me.same_process(&who(7, Some(1000.0), "b")));
+        assert!(!me.same_process(&who(7, Some(2000.0), "a")));
+        assert!(!me.same_process(&who(8, Some(1000.0), "a")));
+        // No start time to go by: the host must match.
+        let unknown = who(7, None, "a");
+        assert!(unknown.same_process(&unknown.clone()));
+        assert!(!unknown.same_process(&who(7, None, "b")));
     }
 
     #[test]

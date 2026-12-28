@@ -4154,6 +4154,20 @@ scenarios.push(
     ],
   },
   {
+    name: "life-claim_lost drops the prompts nobody can answer any more",
+    steps: [
+      ev(READY),
+      ev(REPLAYED),
+      ev(RUNNING),
+      ev({ type: "permission_request", requestId: "p1", toolName: "Bash", input: { command: "ls" }, toolUseId: "tu1" }),
+      ev({ type: "ask_user_question", requestId: "a1", toolUseId: "tu2", questions: [] }),
+      ev({ type: "mcp_elicitation_request", requestId: "e1", serverName: "s", message: "m" }),
+      ev({ type: "plan_approval_request", requestId: "l1", toolUseId: "tu3", plan: "do it" }),
+      ev({ type: "claim_lost", owner: OWNER }),
+      call("resolvePermission", "p1", { kind: "allow_once" }),
+    ],
+  },
+  {
     name: "life-switchSession to a session owned elsewhere rests on it",
     routes: [
       [

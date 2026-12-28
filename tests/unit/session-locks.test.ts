@@ -197,6 +197,33 @@ describe("the session manager's owner lock", () => {
     });
   });
 
+  // macOS renames the host as networks change: the owner's own lock then names
+  // the old one. It once read as another process's, and the check closed the
+  // live session under a permission prompt.
+  test("the host being renamed doesn't lose this process its session", async () => {
+    const { SessionManager } = await import("@/lib/server/session-manager");
+    const m = new SessionManager();
+    const s = await m.create({ resume: ID });
+    writeLock({ ...readLock(), host: "old-name.local" });
+    expect(s.claimLostTo()).toBeNull();
+    expect(m.get(ID)).toBe(s);
+    expect(stubs[0].ended).toBe(0);
+    // It's still ours to drop.
+    await m.remove(ID);
+    expect(readLock()).toBeNull();
+  });
+
+  test("a lock without a start time is only ours under our host name", async () => {
+    const { sameIdentity } = await import("@/lib/server/session-locks");
+    const a = { pid: 7, pidStartedAt: null, host: "a" };
+    expect(sameIdentity(a, { ...a })).toBe(true);
+    expect(sameIdentity(a, { ...a, host: "b" })).toBe(false);
+    const b = { pid: 7, pidStartedAt: 1000, host: "a" };
+    expect(sameIdentity(b, { ...b, host: "b" })).toBe(true);
+    expect(sameIdentity(b, { ...b, pidStartedAt: 2000 })).toBe(false);
+    expect(sameIdentity(b, { ...b, pid: 8 })).toBe(false);
+  });
+
   test("a malformed lock file is no lock", async () => {
     const { SessionManager } = await import("@/lib/server/session-manager");
     writeLock({ pid: "1", host: hostname() });
