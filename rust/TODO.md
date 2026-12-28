@@ -566,8 +566,9 @@ Inventory this was built from (2026-10-25):
 - [x] **I51** (filed 2026-12-28, from the "Rust version Allow button" chat) Clicking Allow did nothing: a session's own lock read as another process's once macOS renamed the host (it does as networks change), so the owner closed its live CLI under a permission prompt, and the dead card stayed up. Compare pid and start time (the host only when the start time is unknown), and drop pending prompts on `claim_lost`, in both backends and both clients.
   — done 2026-12-28 (`d34d8aab`, written by the "Rust version Allow button" chat): `sameIdentity` / `same_process`, and `claim_lost` drops the pending prompts in both clients. Unit tests on both sides, one new scenario in `client_session_golden.json`.
 
-- [~] **I52** (filed 2026-12-28) Get the `rust-app (windows-latest)` CI job green. Its failures are CRLF checkouts, the fake CLI's missing `.exe`, and tests of macOS bundling and Unix process control. deps: —
+- [x] **I52** (filed 2026-12-28) Get the `rust-app (windows-latest)` CI job green. Its failures are CRLF checkouts, the fake CLI's missing `.exe`, and tests of macOS bundling and Unix process control. deps: —
   — 2026-12-28 (`6fe69b49`): the first CI run left 11 test failures (path separators, Unix tools, EISDIR), fixed; waiting for CI.
+  — done 2026-12-28: the Windows job is green in CI run 52291855586.
 
 ## 2. Agent SDK host (`claudius-agent`)
 
@@ -3501,6 +3502,8 @@ The 23 Nov benchmark ran the production Next build against the release `claudius
 - [~] **N17** With `--backend=rust`, serve the UI from the static export instead of Next. `release.yml` builds `bun run build:export` and ships `out/` as `Resources/ui` (or builds `claudius-server --features embed-ui`). `electron/rust-server.ts` already picks `mode: "ui"` when `Resources/ui/index.html` exists, so the Rust backend then runs with no Next process at all. Next stays in the app for the TS fallback until T03; with N10 (folded into T03) the Next payload goes: Next + SWC 178 MB, the standalone server and its `node_modules`, about 300 MB. Customize previews keep running `next dev` from the mirror's own install. deps: N09
   - Decided 2026-12-27 (user): (a) in the next preview build; Next stays bundled for the TS fallback until T03.
 - [~] **N18** (filed 2026-12-28, the user) Build a preview from the port branch with N14 to N17 in it, check it passes its smoke tests on both Mac architectures, measure the app per part, and show the before and after in the final report. deps: N14, N15, N16, N17, T10
+- [~] **N19** (filed 2026-12-28) The Intel Claudius.app is about 360 MB bigger than it needs to be: it is built on Apple Silicon, so it also ships the arm64 `claude` (340 MB) and the arm64 libvips. main's releases have the same problem. deps: —
+  — 2026-12-28 (`17bb882e`): `pruneOtherPlatforms` in the staging script, with unit tests; waiting for an Intel build to measure.
 
 ## 7. Native Rust UI (replaces React + Electron)
 
