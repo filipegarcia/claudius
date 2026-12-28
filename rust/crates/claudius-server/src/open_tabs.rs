@@ -10,8 +10,8 @@
 //! GET returns `{tabs, activeId, labelMaxWidth, titles, pinned}`: the stored
 //! values (nothing stored, or a cwd that isn't a string: `[]`, `null`, 180,
 //! `{}`, `[]`), with each tab's trimmed title from the sessions table (the
-//! `{cwd}:{id}` key, else `*:{id}`); a title lookup that throws leaves
-//! `titles` empty. PUT checks and writes each present field in turn (`tabs`,
+//! `{cwd}:{id}` key, else `*:{id}`), else from its transcript
+//! ([`tab_titles`]). PUT checks and writes each present field in turn (`tabs`,
 //! `activeId`, `pinned`, `labelMaxWidth`), so a bad later field is a 400
 //! after the earlier ones were saved.
 //!
@@ -25,9 +25,11 @@ use axum::extract::RawQuery;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::get;
-use claudius_agent::js;
 use claudius_core::active_cwd::resolve_active_cwd;
-use claudius_core::{customizations, js_num, log, open_tabs, sessions_db, workspaces};
+use claudius_core::session_titles::resolve_session_title;
+use claudius_core::{
+    customizations, js_num, log, open_tabs, sessions_db, sessions_store, workspaces,
+};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
@@ -84,6 +86,34 @@ fn strings(ids: &[String]) -> Value {
     Value::Array(ids.iter().cloned().map(Value::String).collect())
 }
 
+/// Each tab's title, in tab order: the stored one, else its transcript's
+/// `customTitle` (a rename, or the CLI's AI title; never the prompt text
+/// `summary` falls back to). A stored-title lookup that throws counts as
+/// no stored titles.
+fn tab_titles(cwd: &str, tabs: &[String]) -> Map<String, Value> {
+    let pairs: Vec<(Option<&str>, &str)> = tabs.iter().map(|id| (Some(cwd), id.as_str())).collect();
+    let stored = sessions_db::get_session_titles_by_cwd(&pairs).unwrap_or_default();
+    let mut titles = Map::new();
+    for id in tabs {
+        // `titles[id] = …` on a plain object: `__proto__` sets the
+        // prototype (to nothing, for a string) instead of a key.
+        if id == "__proto__" {
+            continue;
+        }
+        let local = stored
+            .get(&format!("{cwd}:{id}"))
+            .or_else(|| stored.get(&format!("*:{id}")));
+        let custom = match local {
+            Some(_) => None,
+            None => sessions_store::info(id, Some(cwd)).and_then(|i| i.custom_title),
+        };
+        if let Some(t) = resolve_session_title(local.map(String::as_str), custom.as_deref()) {
+            titles.insert(id.clone(), Value::String(t));
+        }
+    }
+    titles
+}
+
 async fn get_tabs(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     let cwd = match resolve_scope(&headers, query.as_deref()) {
         Ok(c) => c,
@@ -122,28 +152,16 @@ async fn get_tabs(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
         }
         _ => (saved_tabs, saved_pinned, saved_active_id),
     };
-    let mut titles = Map::new();
-    // TS skips the lookup for an empty strip, which finds nothing anyway.
-    if let Some(cwd) = cwd.as_ref().and_then(Value::as_str) {
-        let pairs: Vec<(Option<&str>, &str)> =
-            tabs.iter().map(|id| (Some(cwd), id.as_str())).collect();
-        if let Ok(map) = sessions_db::get_session_titles_by_cwd(&pairs) {
-            for id in &tabs {
-                // Every title found trims to something.
-                let Some(t) = map
-                    .get(&format!("{cwd}:{id}"))
-                    .or_else(|| map.get(&format!("*:{id}")))
-                else {
-                    continue;
-                };
-                // `out[id] = …` on a plain object: `__proto__` sets the
-                // prototype (to nothing, for a string) instead of a key.
-                if id != "__proto__" {
-                    titles.insert(id.clone(), Value::String(js::trim(t).to_owned()));
-                }
-            }
+    let titles = match cwd.as_ref().and_then(Value::as_str) {
+        Some(cwd) if !tabs.is_empty() => {
+            let (cwd, tabs) = (cwd.to_owned(), tabs.clone());
+            // Transcript reads, and a `git` run for each one not found.
+            tokio::task::spawn_blocking(move || tab_titles(&cwd, &tabs))
+                .await
+                .unwrap_or_default()
         }
-    }
+        _ => Map::new(),
+    };
     json_text(
         StatusCode::OK,
         &json!({

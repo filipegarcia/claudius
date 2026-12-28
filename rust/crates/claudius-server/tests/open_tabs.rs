@@ -408,3 +408,61 @@ fn sits_beside_the_session_routes() {
     }
     server.stop(Duration::from_secs(30));
 }
+
+/// A tab with no stored title takes its transcript's: a rename, else the
+/// CLI's AI title, never prompt text (tests/unit/open-tabs-route-scope.test.ts
+/// has the TS side).
+#[test]
+fn titles_fall_back_to_the_transcript() {
+    let world = World::new();
+    let server = Server::spawn(&world, &[]);
+    let id = |n: u8| format!("{}-0000-4000-8000-000000000000", n.to_string().repeat(8));
+    let cwd = world.project.display().to_string();
+    // Transcripts are under CLAUDE_CONFIG_DIR, the database under the home.
+    let encoded = paths::encode_project_dir(&cwd);
+    let dir = world.config.join("projects").join(&encoded);
+    let db = world
+        .home
+        .join(".claude/projects")
+        .join(&encoded)
+        .join(".claudius.db");
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |id: &str, titles: &[Value]| {
+        let mut text = json!({
+            "type": "user", "sessionId": id, "cwd": cwd,
+            "timestamp": "2026-12-11T21:25:47.281Z",
+            "message": {"role": "user", "content": "the prompt"},
+        })
+        .to_string();
+        for t in titles {
+            text.push_str(&format!("\n{t}"));
+        }
+        std::fs::write(dir.join(format!("{id}.jsonl")), text + "\n").unwrap();
+    };
+    let ai = json!({"type": "ai-title", "aiTitle": "From the AI"});
+    let renamed = json!({"type": "custom-title", "customTitle": " Renamed "});
+    write(&id(1), std::slice::from_ref(&ai));
+    write(&id(2), &[ai.clone(), renamed]);
+    write(&id(3), &[]);
+    write(&id(4), &[ai]);
+    // 5 has no transcript.
+    let tabs: Vec<String> = (1..=5).map(id).collect();
+    let (st, _) = http(server.port, "PUT", URL, &json!({"tabs": tabs}).to_string());
+    assert_eq!(st, 200);
+    open_path(&db, Mode::ReadWrite)
+        .unwrap()
+        .execute_batch(&format!(
+            "INSERT INTO sessions(id, cwd, title, created_at, updated_at, last_seen_at)
+             VALUES ('{}', '{cwd}', 'Stored', 1, 1, 1)",
+            id(4)
+        ))
+        .unwrap();
+    let (st, body) = http(server.port, "GET", URL, "");
+    assert_eq!(st, 200, "{body}");
+    let got: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        got["titles"].to_string(),
+        json!({(id(1)): "From the AI", (id(2)): "Renamed", (id(4)): "Stored"}).to_string()
+    );
+    server.stop(Duration::from_secs(30));
+}

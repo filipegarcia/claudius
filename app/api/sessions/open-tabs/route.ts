@@ -14,6 +14,7 @@ import {
   TAB_LABEL_DEFAULT,
 } from "@/lib/server/open-tabs-db";
 import { getSessionTitlesByCwd, listIndexedSessions } from "@/lib/server/sessions-db";
+import { info as getTranscriptInfo } from "@/lib/server/sessions-store";
 
 export const runtime = "nodejs";
 
@@ -90,6 +91,17 @@ async function foreignTabIds(cwd: string, ids: string[]): Promise<Set<string>> {
   return foreign;
 }
 
+/**
+ * The title in a session's transcript: the SDK's `customTitle`, which is a
+ * rename (TUI or Claudius) or else the CLI's AI title. Never `summary` /
+ * `firstPrompt`, which fall back to prompt text (same rule as
+ * `resolveSessionTitle`). Reads only the file's head and tail.
+ */
+async function transcriptTitle(cwd: string, id: string): Promise<string | null> {
+  const info = await getTranscriptInfo(id, cwd).catch(() => null);
+  return info?.customTitle?.trim() || null;
+}
+
 export async function GET(req: Request) {
   const scope = await resolveScope(req);
   if (!scope.ok) return NextResponse.json({ error: scope.error }, { status: scope.status });
@@ -117,31 +129,33 @@ export async function GET(req: Request) {
   // titles inline here also closes the mount-race window where
   // `session.sessions` is `[]` before the first refresh resolves.
   //
-  // Title lookup never throws the GET — `getSessionTitlesByCwd` already
-  // tolerates failed DB opens, but defend the route too: a title miss
-  // should leave the tab as a UUID, not 500 the whole strip.
-  let titles: Record<string, string> = {};
+  // A tab without a DB title falls back to its transcript's title (see
+  // `transcriptTitle`): most sessions are named by the CLI's AI title,
+  // which only reaches our DB once Claudius has opened the session since.
+  //
+  // Title lookup never throws the GET — a title miss should leave the tab
+  // as a UUID, not 500 the whole strip.
+  const titles: Record<string, string> = {};
   if (tabs.length > 0) {
-    try {
-      const titleMap = await getSessionTitlesByCwd(
-        tabs.map((id) => ({ cwd, id })),
-      );
-      // `getSessionTitlesByCwd` keys are `${cwd}:${id}` for cwd-scoped
-      // hits and `*:${id}` for cwd-less fan-out hits. The persisted strip
-      // is per-cwd, so the cwd-keyed lookup is the primary; the `*:id`
-      // fallback covers legitimately-renamed sessions whose JSONL header
-      // dropped the cwd. Mirrors the same shape /api/sessions/all uses
-      // when it enriches `claudiusTitle`.
-      const out: Record<string, string> = {};
-      for (const id of tabs) {
-        const t = titleMap.get(`${cwd}:${id}`) ?? titleMap.get(`*:${id}`);
-        if (t && t.trim()) out[id] = t.trim();
-      }
-      titles = out;
-    } catch {
-      // Best effort — fall through with no titles. The client already
-      // handles "no title" by rendering the id prefix.
-    }
+    // `getSessionTitlesByCwd` keys are `${cwd}:${id}` for cwd-scoped
+    // hits and `*:${id}` for cwd-less fan-out hits. The persisted strip
+    // is per-cwd, so the cwd-keyed lookup is the primary; the `*:id`
+    // fallback covers legitimately-renamed sessions whose JSONL header
+    // dropped the cwd. Mirrors the same shape /api/sessions/all uses
+    // when it enriches `claudiusTitle`.
+    const titleMap = await getSessionTitlesByCwd(tabs.map((id) => ({ cwd, id }))).catch(
+      () => new Map<string, string>(),
+    );
+    const resolved = await Promise.all(
+      tabs.map(async (id) => {
+        const stored = (titleMap.get(`${cwd}:${id}`) ?? titleMap.get(`*:${id}`))?.trim();
+        return stored || (await transcriptTitle(cwd, id));
+      }),
+    );
+    tabs.forEach((id, i) => {
+      const t = resolved[i];
+      if (t) titles[id] = t;
+    });
   }
   // Apart from the targeted heal above, the strip passes through as saved.
   // Foreign-session-leak protection used to live here as an

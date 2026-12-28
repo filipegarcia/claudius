@@ -1,3 +1,6 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { openDb } from "@/lib/server/db";
@@ -169,5 +172,40 @@ describe("open-tabs route scoped to the chat's own workspace", () => {
     // B's own strip still lists its sessions.
     const b = (await (await get(`?workspaceId=${wsB.id}`)).json()) as { tabs: string[] };
     expect(b.tabs).toEqual(["b-1", "b-2", "b-3"]);
+  });
+
+  test("a tab with no stored title takes its transcript's AI title or rename, never prompt text", async () => {
+    const id = (n: number) => `${String(n).repeat(8)}-0000-4000-8000-000000000000`;
+    const dir = join(process.env.HOME!, ".claude", "projects", CWD_A.replace(/[^a-zA-Z0-9]/g, "-"));
+    mkdirSync(dir, { recursive: true });
+    const write = (sessionId: string, ...titles: object[]) =>
+      writeFileSync(
+        join(dir, `${sessionId}.jsonl`),
+        [
+          {
+            type: "user",
+            sessionId,
+            cwd: CWD_A,
+            timestamp: "2026-12-11T21:25:47.281Z",
+            message: { role: "user", content: "the prompt" },
+          },
+          ...titles.map((t) => ({ ...t, sessionId })),
+        ]
+          .map((l) => JSON.stringify(l) + "\n")
+          .join(""),
+      );
+    const ai = { type: "ai-title", aiTitle: "From the AI" };
+    write(id(1), ai);
+    write(id(2), ai, { type: "custom-title", customTitle: " Renamed " });
+    write(id(3));
+    write(id(4), ai);
+    await setSessionTitle(CWD_A, id(4), "Stored");
+    // id(5) has no transcript.
+    await setOpenTabs(CWD_A, [id(1), id(2), id(3), id(4), id(5)]);
+
+    const data = (await (await get(`?workspaceId=${wsA.id}`)).json()) as {
+      titles: Record<string, string>;
+    };
+    expect(data.titles).toEqual({ [id(1)]: "From the AI", [id(2)]: "Renamed", [id(4)]: "Stored" });
   });
 });
