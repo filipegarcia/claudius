@@ -296,17 +296,19 @@ pub enum AnthropicUrlKind {
     OfficialRepo,
 }
 
+/// What follows `http://` or `https://` (`/^https?:\/\//i`).
+fn strip_http_scheme(s: &str) -> Option<&str> {
+    ["http://", "https://"].into_iter().find_map(|scheme| {
+        let (head, rest) = s.split_at_checked(scheme.len())?;
+        head.eq_ignore_ascii_case(scheme).then_some(rest)
+    })
+}
+
 /// Parses an `http:` or `https:` URL into `(host, pathname, query)` using
 /// standard URL authority/path/query boundaries (so `https://claude.com@evil.example/`
 /// yields host `evil.example`, not `claude.com`).
 fn parse_http_url(input: &str) -> Option<(String, &str, &str)> {
-    let rest = if input.len() >= 7 && input[..7].eq_ignore_ascii_case("http://") {
-        &input[7..]
-    } else if input.len() >= 8 && input[..8].eq_ignore_ascii_case("https://") {
-        &input[8..]
-    } else {
-        return None;
-    };
+    let rest = strip_http_scheme(input)?;
     // Strip fragment first.
     let without_frag = rest.split_once('#').map_or(rest, |(a, _)| a);
     // Split authority from path+query.
@@ -414,9 +416,7 @@ pub fn lint_marketplace_url(url: &str) -> Option<String> {
 pub fn ref_lint(kind: Kind, reference: &str) -> Option<String> {
     match kind {
         Kind::Github => {
-            let trimmed = js::trim(reference);
-            let is_http = (trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("http://"))
-                || (trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("https://"));
+            let is_http = strip_http_scheme(js::trim(reference)).is_some();
             if is_http && let Some(w) = lint_marketplace_url(reference) {
                 return Some(w);
             }

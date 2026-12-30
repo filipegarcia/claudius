@@ -275,11 +275,17 @@ fn has_url_scheme(s: &str) -> bool {
     b[1 + n..].starts_with(b"://")
 }
 
+/// `/^file:\/\//i`.
+fn has_file_scheme(s: &str) -> bool {
+    s.get(..7)
+        .is_some_and(|head| head.eq_ignore_ascii_case("file://"))
+}
+
 /// `normalizeLocalPath(raw)` (`lib/client/file-paths.ts`): `file://` URLs
 /// and Windows paths to one forward-slash form.
 pub fn normalize_local_path(raw: &str) -> String {
     let p = js_trim(raw);
-    if p.len() >= 7 && p[..7].eq_ignore_ascii_case("file://") {
+    if has_file_scheme(p) {
         let Some(mut rest) = js_string::decode_uri_component(&p[7..]) else {
             return p.to_owned();
         };
@@ -343,7 +349,7 @@ fn bounded_positive(digits: &str) -> Option<u32> {
 /// drive-letter path (`C:\…`, `C:/…`, `C:%5C…`).
 pub fn is_local_file_ref(href: &str) -> bool {
     let p = js_trim(href);
-    (p.len() >= 7 && p[..7].eq_ignore_ascii_case("file://")) || is_drive_ref(p)
+    has_file_scheme(p) || is_drive_ref(p)
 }
 
 fn is_drive_head(seg: &str) -> bool {

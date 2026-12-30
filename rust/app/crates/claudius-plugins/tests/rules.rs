@@ -3095,6 +3095,52 @@ fn marketplace_remove_confirm_double_click_guard_and_409_reload() {
     assert!(!p.is_removing_extra());
 }
 
+/// Sources in any script; the values are page.tsx's `refLint`.
+const NON_ASCII_SOURCES: [&str; 9] = [
+    "日本語",
+    "日本語/repo",
+    "ownerxé/repo",
+    "owner1é",
+    "abcdeé/x",
+    "https:/é",
+    "http://é",
+    "http://日本.example/m.json",
+    "https://日本.example/m.json",
+];
+
+#[test]
+fn a_non_ascii_url_source_is_linted() {
+    for r in NON_ASCII_SOURCES {
+        assert_eq!(marketplaces::anthropic_web_url_kind(r), None, "{r}");
+        assert_eq!(marketplaces::ref_lint(Kind::Url, r), None, "{r}");
+    }
+    for url in ["https://claude.com/日本語", "HTTPS://claude.com/日本語"] {
+        assert_eq!(
+            marketplaces::ref_lint(Kind::Url, url),
+            Some(format!(
+                "{url} is an Anthropic website, so it can't be used as a plugin marketplace. To add the official marketplace, use the GitHub source anthropics/claude-plugins-official."
+            ))
+        );
+    }
+}
+
+#[test]
+fn a_non_ascii_github_source_is_linted() {
+    for r in NON_ASCII_SOURCES {
+        assert_eq!(marketplaces::ref_lint(Kind::Github, r), None, "{r}");
+    }
+    assert_eq!(
+        marketplaces::ref_lint(Kind::Github, "日本語/*").as_deref(),
+        Some(WILDCARD)
+    );
+    for url in ["https://claude.com/日本語", "HTTPS://claude.com/日本語"] {
+        assert_eq!(
+            marketplaces::ref_lint(Kind::Github, url),
+            marketplaces::ref_lint(Kind::Url, url)
+        );
+    }
+}
+
 #[test]
 fn anthropic_web_urls_refused_as_marketplaces_and_raw_urls_allowed() {
     // Website URLs refused with message naming official marketplace repo.

@@ -198,6 +198,68 @@ fn file_urls_and_windows_paths_normalize_to_forward_slashes() {
     assert_eq!(normalize_local_path("src/main.rs"), "src/main.rs");
 }
 
+/// Paths in any script; the values are `lib/client/file-paths.ts`'s.
+#[test]
+fn normalize_local_path_takes_non_ascii_text() {
+    for (raw, want) in [
+        ("日本語.md", "日本語.md"),
+        (" 日本語.md ", "日本語.md"),
+        ("日本語", "日本語"),
+        ("日本", "日本"),
+        ("é", "é"),
+        ("docs/é.md", "docs/é.md"),
+        ("abcdeé.md", "abcdeé.md"),
+        ("abcdef日.md", "abcdef日.md"),
+        ("😀😀.md", "😀😀.md"),
+        ("FILE:///repo/日本語.md", "/repo/日本語.md"),
+        ("file://日本/x.md", "file://日本/x.md"),
+        ("C:\\日本語\\a.md", "C:/日本語/a.md"),
+    ] {
+        assert_eq!(normalize_local_path(raw), want, "{raw}");
+    }
+}
+
+#[test]
+fn is_local_file_ref_takes_non_ascii_text() {
+    for (href, want) in [
+        ("日本語.md", false),
+        ("日本語", false),
+        ("é", false),
+        ("docs/é.md", false),
+        ("abcdeé.md", false),
+        ("abcdef日.md", false),
+        ("😀😀.md", false),
+        ("FILE:///repo/日本語.md", true),
+        ("file://日本/x.md", true),
+        ("C:/日本語.md", true),
+    ] {
+        assert_eq!(is_local_file_ref(href), want, "{href}");
+    }
+}
+
+#[test]
+fn non_ascii_paths_and_workspaces_resolve() {
+    assert!(looks_like_file_path("日本語.md"));
+    assert!(!looks_like_file_path("日本語"));
+    for (raw, cwd, base, want) in [
+        ("日本語.md", "/repo", None, Some("日本語.md")),
+        ("FILE:///repo/日本語.md", "/repo", None, Some("日本語.md")),
+        ("/データ/a.md", "/データ", None, Some("a.md")),
+        ("a.md", "/データ", Some("/データ/日本"), Some("日本/a.md")),
+        ("/日本語.md", "/repo", None, None),
+    ] {
+        assert_eq!(
+            to_workspace_relative_in(raw, cwd, base).as_deref(),
+            want,
+            "{raw} in {cwd}"
+        );
+    }
+    assert_eq!(
+        link_href_workspace_path("日本語.md", "/repo", None).as_deref(),
+        Some("日本語.md")
+    );
+}
+
 #[test]
 fn a_path_under_the_workspace_root_is_made_relative() {
     assert_eq!(
