@@ -35,6 +35,16 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `schedule_reap` in `claudius-core/src/session_manager.rs` checks only pending prompts and armed loops.
   - Accept: port the cases of `tests/unit/cc-parity-2.1.319-background-agent-keepalive.test.ts`: a live agent re-arms the timer; shells, monitors, MCP tasks and `ambient` tasks don't count; 4 h without a task event makes the session reapable again.
   - Plan (claimed 2026-12-30): Port `background-agent-keepalive.ts` as a pure helper, expose the live-agent check on `Session`, and make `schedule_reap` re-arm while it holds, with the 4 h staleness cap.
+- [ ] **GF52** Automatic recovery from a thinking-block error can retry without limit, spending API calls: a failed turn resets its own attempt count. High priority, next in the backend. Found by GA02.
+  - TS: `consume()` in `lib/server/session.ts` calls `noteThinkingRecoverySuccess` only when `is_error !== true`, since an API-error turn also ends with `subtype: "success"` (`083fcac70`, CC 2.1.318).
+  - Rust: the `subtype == "success"` branch in `claudius-core/src/session.rs` calls `note_thinking_recovery_success` (`session_manager.rs`) every time; it clears both `thinking_recovery_attempts` and `dead_restart_attempts`.
+  - Confirmed: by reading both sides. Unconfirmed: whether the failed turn's result is always processed before the session is torn down; the test settles it.
+  - Accept: a fake CLI that sends the 400 and then `{subtype: "success", is_error: true}` on every attempt stops after 3 with the give-up message, and doesn't clear the dead-restart count; a result with `is_error` false or absent still clears both. Compare every other statement in that branch with the TS too.
+- [ ] **GF53** After several recoveries in a row, the "may have run already" note lists only the last attempt's tool calls, so the model may repeat edits or commands that already ran. Do it with GF52. Found by GA02.
+  - TS: `recoverInPlace` in `lib/server/session-manager.ts` merges each attempt's calls into `thinkingRecoveryDropped` without duplicates; `noteThinkingRecoverySuccess` clears it (CC 2.1.349).
+  - Rust: `run_thinking_replay_recovery` in `session.rs` uses only the current plan's `dropped_tool_uses`.
+  - Confirmed: by reading, and a search for any accumulator.
+  - Accept: attempt 1 drops `Edit a.ts` and attempt 2 drops `Bash x`: the second reminder lists both once. After a clean turn, the next recovery lists only its own.
 - [ ] **GF02** No early warning that the claude.ai sign-in is ending. The native banner has the copy, but the backend never sends the event.
   - TS: `noteSignInEnding` in `session.ts`, `signInEndToWarn` in `token-expiry.ts` (CC 2.1.318, `007eef1d`).
   - Rust: `credential_expires_at` appears nowhere in `rust/`.
@@ -250,6 +260,8 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - List: `git log --no-merges --oneline 9d51930c..51f58472 -- app lib components electron`
   - Plan (claimed 2026-12-30): batches of about 32, oldest first. Batch 1: `88705b112` to `d2955de15` (31 commits, CC 2.1.314 to 2.1.319).
   - Batch 1 done 2026-12-30 at `e9011c2c7`, by reading only: all 31 commits. Filed GF31 to GF34 and GA22. `007eef1d` is GA01. Batch 2 (claimed 2026-12-30): the next 34 commits, `50b78b5c9` to `be81a172b` (CC 2.1.319 to 2.1.323).
+  - Batch 2 done 2026-12-30 at `ce869b2bf`, by reading only: all 34 commits. Filed GF52 and GF53. Extra for GF43: the resume-from-summary offer.
+  - Batch 3 (claimed 2026-12-30): the next 36 commits, `688d32a67` to `a5d9f9bb4` (CC 2.1.323 to 2.1.328).
 - [x] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
   - Plan (claimed 2026-12-30): First batch: the oldest 32 of the 64 commits. Classify each as counterpart, not applicable or finding.
   - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
@@ -260,6 +272,7 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [ ] **GA06** Injected specs: list the `ported` and passing specs that inject events or mock routes, and check the backend really produces what they inject. **Add findings here.**
 - [ ] **GA07** Agent SDK options, field by field: what `session.ts` passes to `query()` against what Rust passes, including env vars and per-scope settings. **Add findings here.**
 - [ ] **GA08** Session and background behaviour without a route: timers, cleanup, restarts, boot tasks and notifications, comparing conditions line by line, as in GF01. **Add findings here.**
+  - Include every place that treats `subtype: "success"` as a clean turn, and its `is_error` handling (see GF52).
 - [ ] **GA09** MCP and plugins: connection states, approval, OAuth, config scopes, install, update and errors. **Add findings here.**
 - [ ] **GA10** Accounts, OAuth and sign-in: login, refresh, expiry, switching and account pinning. **Add findings here.**
 - [ ] **GA11** Voice: streaming, stop and error handling, language, and platform support (settles GF12). **Add findings here.**
