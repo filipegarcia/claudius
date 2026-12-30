@@ -3402,8 +3402,13 @@ impl Session {
             let _ = sessions_db::touch_session(&self.cwd, &self.id);
             self.maybe_offer_feedback_survey(&result);
             if subtype == "success" {
-                // A successful turn clears the consecutive-recovery budget.
-                self.manager().note_thinking_recovery_success(&self.id);
+                // A clean turn clears the consecutive-recovery budget. An
+                // API-error turn, the thinking-replay 400 included, also ends
+                // with `subtype: "success"`, plus `is_error: true`
+                // (CC 2.1.318): counting it would reset the cap every time.
+                if result.get("is_error") != Some(&Value::Bool(true)) {
+                    self.manager().note_thinking_recovery_success(&self.id);
+                }
                 self.spawn_plan_usage();
                 // Its clear, before the drain so a drained queued turn
                 // carries its `todos-current` reminder.
@@ -4058,15 +4063,13 @@ impl Session {
                 "Could not auto-recover from the thinking-block error (no safe rewind point). Start a new session, or fork before the failing turn."}));
             return;
         };
-        let reminder =
-            crate::thinking_replay::build_replayed_turn_reminder(&plan.dropped_tool_uses);
         let message = match self
             .manager()
             .recover_in_place(
                 &self.id,
                 &plan.resume_at,
                 &plan.replay_prompt,
-                reminder.as_deref(),
+                &plan.dropped_tool_uses,
             )
             .await
         {

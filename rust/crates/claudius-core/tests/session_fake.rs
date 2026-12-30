@@ -3321,12 +3321,22 @@ const THINKING_400: &str = "API Error: 400 messages.25.content.23: `thinking` or
 /// A transcript whose last turn (started by "go deep") carries a thinking
 /// block: the recovery plan resumes at `a0` and re-sends "go deep".
 fn poisoned_transcript(f: &Fixture, id: &str) {
-    let cwd = f.cwd();
-    let dir = env()
+    let file = transcript_file(&f.cwd(), id);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let body = poisoned_records(&f.cwd(), id, "Bash", json!({"command": "ls"}));
+    std::fs::write(file, body).unwrap();
+}
+
+fn transcript_file(cwd: &str, id: &str) -> PathBuf {
+    env()
         .config
         .join("projects")
-        .join(paths::sdk_project_dir_name(&cwd));
-    std::fs::create_dir_all(&dir).unwrap();
+        .join(paths::sdk_project_dir_name(cwd))
+        .join(format!("{id}.jsonl"))
+}
+
+/// [`poisoned_transcript`]'s lines, the poisoned turn calling `tool`.
+fn poisoned_records(cwd: &str, id: &str, tool: &str, input: Value) -> String {
     let rec = |uuid: &str, parent: Option<&str>, ty: &str, content: Value| {
         json!({"type": ty, "uuid": uuid, "parentUuid": parent, "cwd": cwd, "sessionId": id,
                "timestamp": "2026-01-02T03:04:05.000Z", "message": {"role": ty, "content": content}})
@@ -3346,7 +3356,7 @@ fn poisoned_transcript(f: &Fixture, id: &str) {
             "assistant",
             json!([
                 {"type": "thinking", "thinking": "", "signature": "sig"},
-                {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "ls"}},
+                {"type": "tool_use", "id": "toolu_1", "name": tool, "input": input},
             ]),
         ),
         rec(
@@ -3356,8 +3366,7 @@ fn poisoned_transcript(f: &Fixture, id: &str) {
             json!([{"type": "tool_result", "tool_use_id": "toolu_1", "content": "out"}]),
         ),
     ];
-    let body: String = records.iter().map(|r| format!("{r}\n")).collect();
-    std::fs::write(dir.join(format!("{id}.jsonl")), body).unwrap();
+    records.iter().map(|r| format!("{r}\n")).collect()
 }
 
 /// The `error` events a late subscriber replays from `s`.
@@ -3488,6 +3497,225 @@ async fn a_thinking_replay_error_rebuilds_the_session_in_place() {
     let last = live_with_error(&f, id, "Auto-recovery gave up").await;
     assert!(!Arc::ptr_eq(&last, &s5));
     assert_eq!(initializes(&f), 9, "s5, then three rebuilds");
+    f.mgr.remove(id).await;
+}
+
+/// GF52: the CLI ends an API-error turn, the thinking-replay 400 included,
+/// with `subtype: "success"` plus `is_error: true` (CC 2.1.318). That isn't a
+/// clean turn: the recovery stops after three rebuilds, whether the failed
+/// turn's result comes right behind the 400 or while its CLI is being closed.
+#[tokio::test]
+async fn a_thinking_replay_error_ending_in_an_errored_success_gives_up() {
+    for (n, delay) in [0, 100].into_iter().enumerate() {
+        let script = json!({"turns": [
+            {"match": "go deep", "repeat": true,
+             "steps": [{"$text": THINKING_400}, {"$delay_ms": delay}],
+             "result": {"subtype": "success", "is_error": true}},
+        ]});
+        let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+        let id = format!("4b2f7f3e-9c1d-4e5a-8b6c-1d2e3f4a5c0{n}");
+        poisoned_transcript(&f, &id);
+        let s0 = f.mgr.get_or_resume(&id).await.expect("resumed");
+        s0.send_input("go deep", &[], SendOptions::default());
+        // The failed turn's result does reach the session it belongs to.
+        eventually(20, "the failed turn's result", || {
+            s0.buffer_snapshot()
+                .iter()
+                .any(|e| e["type"] == "sdk" && e["message"]["type"] == "result")
+        })
+        .await;
+        let deadline = tokio::time::Instant::now() + EVENT_DEADLINE;
+        let last = loop {
+            assert!(
+                initializes(&f) <= 4,
+                "result after {delay} ms: a fourth rebuild, so the failed turn reset the cap"
+            );
+            if let Some(s) = f.mgr.get(&id)
+                && replayed_errors(&s)
+                    .await
+                    .iter()
+                    .any(|m| m.contains("Auto-recovery gave up"))
+            {
+                break s;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "never gave up");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert_eq!(
+            replayed_errors(&last).await.last().map(String::as_str),
+            Some(
+                "Auto-recovery gave up after repeated thinking-block failures on the same turn \u{2014} please start a new session."
+            )
+        );
+        // Nothing starts again behind the message.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(initializes(&f), 4, "the first CLI and three rebuilds");
+        // Each re-sent prompt names the dropped call, once.
+        let sent = sent_prompts(&f, "go deep");
+        let named: Vec<usize> = sent
+            .iter()
+            .map(|p| p.matches("- Bash: ls").count())
+            .collect();
+        assert_eq!(named, [0, 1, 1, 1], "{sent:?}");
+        f.mgr.remove(&id).await;
+    }
+}
+
+/// The content of every user message holding `text` the fake CLIs got, in
+/// order, as JSON text.
+fn sent_prompts(f: &Fixture, text: &str) -> Vec<String> {
+    f.log()
+        .iter()
+        .filter(|m| m["type"] == "user")
+        .map(|m| m["message"]["content"].to_string())
+        .filter(|c| c.contains(text))
+        .collect()
+}
+
+/// GF52: a `success` result with `is_error: true` keeps the recovery count
+/// and the dead-restart count; one with `is_error` false or absent clears
+/// both.
+#[tokio::test]
+async fn only_a_clean_turn_clears_the_recovery_and_dead_restart_counts() {
+    use claudius_core::session_manager::{DeadReason, RecoverError};
+    let crash = async |s: &Session| {
+        s.send_input("exit:1", &[], SendOptions::default());
+        eventually(20, "the CLI's exit", || s.is_dead()).await;
+    };
+    let result = |extra: Value| {
+        let mut r = json!({"type": "result", "subtype": "success", "result": "x"});
+        for (k, v) in extra.as_object().unwrap() {
+            r[k] = v.clone();
+        }
+        r
+    };
+    for (n, (extra, clears)) in [
+        (json!({"is_error": true}), false),
+        (json!({"is_error": false}), true),
+        (json!({}), true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let script = json!({"turns": [
+            {"match": "again", "repeat": true, "steps": [],
+             "result": {"subtype": "error_during_execution", "is_error": true}},
+            {"match": "the turn", "steps": [{"$text": "x"}, result(extra.clone())], "result": false},
+        ]});
+        let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+        *f.mgr.dead_restart_clock.lock().unwrap() = Some(Arc::new(|| 1_800_000_000_000));
+        let id = format!("4b2f7f3e-9c1d-4e5a-8b6c-1d2e3f4a5c1{n}");
+        poisoned_transcript(&f, &id);
+        let s = f.mgr.get_or_resume(&id).await.expect("resumed");
+        crash(&s).await;
+        assert!(f.mgr.restart_if_dead(&id, false).await.unwrap().restarted);
+        for _ in 0..3 {
+            f.mgr
+                .recover_in_place(&id, "a0", "again", &[])
+                .await
+                .unwrap();
+        }
+        let s = f.mgr.get(&id).unwrap();
+        let mut sub = s.subscribe(None, None);
+        until(&mut sub, |e| {
+            e["type"] == "sdk" && e["message"]["type"] == "result"
+        })
+        .await;
+        turn(&s, &mut sub, "the turn").await;
+        drop(sub);
+        // A passive restart only goes ahead with no attempt on the count.
+        crash(&s).await;
+        let dead = f.mgr.restart_if_dead(&id, true).await;
+        assert_eq!(dead.is_ok(), clears, "{extra}: dead-restart count");
+        if !clears {
+            assert!(matches!(dead, Err(DeadReason::Skipped)));
+        }
+        let recovered = f.mgr.recover_in_place(&id, "a0", "again", &[]).await;
+        assert_eq!(recovered.is_ok(), clears, "{extra}: recovery count");
+        if !clears {
+            assert!(matches!(recovered, Err(RecoverError::MaxAttempts)));
+        }
+        f.mgr.remove(&id).await;
+    }
+}
+
+/// GF53: each rewind cuts the previous attempt and its reminder, so the note
+/// on a re-sent prompt lists the calls of every attempt in a row, each once.
+/// A clean turn starts the list over.
+#[tokio::test]
+async fn consecutive_recoveries_carry_their_dropped_tool_calls_forward() {
+    let id = "4b2f7f3e-9c1d-4e5a-8b6c-1d2e3f4a5c20";
+    let f = fixture();
+    let cwd = f.cwd();
+    let file = transcript_file(&cwd, id).display().to_string();
+    let edit = poisoned_records(&cwd, id, "Edit", json!({"file_path": "a.ts"}));
+    let bash = poisoned_records(&cwd, id, "Bash", json!({"command": "x"}));
+    let failed = json!({"subtype": "error_during_execution", "is_error": true});
+    // Picked by the note on the prompt: no note, one attempt's, both (which
+    // is echoed: a clean turn). Each failing turn leaves its own transcript.
+    let script = json!({"turns": [
+        {"match": "- Bash: x", "steps": [{"$text": "done"}]},
+        {"match": "- Edit a.ts", "steps": [{"$fs": ["write", file, bash]}, {"$text": THINKING_400}], "result": failed},
+        {"match": "go deep", "steps": [{"$fs": ["write", file, edit]}, {"$text": THINKING_400}], "result": failed},
+        {"match": "once more", "steps": [], "result": failed},
+    ]});
+    f.mgr
+        .runtime
+        .lock()
+        .unwrap()
+        .env_override
+        .as_mut()
+        .unwrap()
+        .insert("FAKE_CLAUDE_SCRIPT".into(), script.to_string());
+    poisoned_transcript(&f, id);
+    f.mgr.get_or_resume(id).await.expect("resumed");
+    for round in 1..=2 {
+        let s = f.mgr.get(id).unwrap();
+        s.send_input("go deep", &[], SendOptions::default());
+        eventually(20, "the second recovery's prompt", || {
+            prompts(&f, "go deep") >= 3 * round
+        })
+        .await;
+        // Its turn ends cleanly, which clears the list.
+        let s = f.mgr.get(id).unwrap();
+        let mut sub = s.subscribe(None, None);
+        until(&mut sub, |e| {
+            e["type"] == "sdk" && e["message"]["type"] == "result"
+        })
+        .await;
+    }
+    let notes: Vec<(usize, usize)> = sent_prompts(&f, "go deep")
+        .iter()
+        .map(|p| {
+            (
+                p.matches("- Edit a.ts").count(),
+                p.matches("- Bash: x").count(),
+            )
+        })
+        .collect();
+    assert_eq!(notes, [(0, 0), (1, 0), (1, 1), (0, 0), (1, 0), (1, 1)]);
+
+    // A call made twice, in one attempt or across two, is listed once, in
+    // the order first seen.
+    for (n, calls) in [["Edit b.ts", "Edit b.ts"], ["Bash: y", "Edit b.ts"]]
+        .into_iter()
+        .enumerate()
+    {
+        f.mgr
+            .recover_in_place(id, "a0", "once more", &calls.map(str::to_owned))
+            .await
+            .unwrap();
+        eventually(20, "the re-sent prompt", || {
+            sent_prompts(&f, "once more").len() > n
+        })
+        .await;
+    }
+    let sent = sent_prompts(&f, "once more");
+    assert_eq!(sent[0].matches("Edit b.ts").count(), 1, "{sent:?}");
+    assert!(
+        sent[1].contains(r"conversation:\n- Edit b.ts\n- Bash: y\nCheck"),
+        "{sent:?}"
+    );
     f.mgr.remove(id).await;
 }
 
@@ -3636,7 +3864,7 @@ async fn rebuilds_in_place_keep_the_id_and_settings() {
     use claudius_core::session_manager::RecoverError;
     let f = fixture();
     assert!(matches!(
-        f.mgr.recover_in_place("nope", "a0", "p", None).await,
+        f.mgr.recover_in_place("nope", "a0", "p", &[]).await,
         Err(RecoverError::Gone)
     ));
     assert!(matches!(

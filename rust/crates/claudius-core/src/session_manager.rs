@@ -58,6 +58,11 @@ struct Inner {
     /// `thinkingRecoveryAttempts`: consecutive thinking-replay rebuilds per
     /// id, kept across the rebuilds and cleared by a successful turn.
     thinking_recovery_attempts: HashMap<String, u32>,
+    /// `thinkingRecoveryDropped` (CC 2.1.349): the tool calls dropped by
+    /// those rebuilds, without duplicates. Each rewind also cuts the previous
+    /// attempt and the reminder on its prompt, so attempt 3 would otherwise
+    /// not hear about attempt 1's edits. Cleared with the count.
+    thinking_recovery_dropped: HashMap<String, indexmap::IndexSet<String>>,
     /// `deadRestartAttempts`: consecutive dead-CLI restarts per id and when
     /// the last one was tried, cleared by a successful turn and refilled
     /// after [`DEAD_RESTART_COOLDOWN_MS`].
@@ -396,11 +401,12 @@ impl SessionManager {
         session_locks::release_session_lock(id, &self.lock_identity());
     }
 
-    /// `recoverInPlace(id, { resumeAt, replayPrompt, reminder })`: rebuild a
+    /// `recoverInPlace(id, { resumeAt, replayPrompt, droppedToolUses })`: rebuild a
     /// session wedged by the thinking-block replay 400 under the same id (so
     /// open tabs keep their URL and reconnect), resumed at `resume_at` so the
-    /// poisoned turn is dropped, then re-send `replay_prompt` (with an optional
-    /// next-turn reminder listing the dropped turn's tool calls, CC 2.1.349).
+    /// poisoned turn is dropped, then re-send `replay_prompt` (with a next-turn
+    /// reminder listing the tool calls dropped by this and the previous
+    /// attempts in a row, if any, CC 2.1.349).
     /// Capped at [`MAX_THINKING_RECOVERY_ATTEMPTS`] in a row, so a turn that
     /// re-poisons on replay surfaces instead of looping.
     pub async fn recover_in_place(
@@ -408,12 +414,12 @@ impl SessionManager {
         id: &str,
         resume_at: &str,
         replay_prompt: &str,
-        reminder: Option<&str>,
+        dropped_tool_uses: &[String],
     ) -> Result<(), RecoverError> {
         let Some(carry) = self.get(id).map(|s| s.rebuild_options()) else {
             return Err(RecoverError::Gone);
         };
-        {
+        let dropped: Vec<String> = {
             let mut inner = self.inner.lock().unwrap();
             let attempts = inner
                 .thinking_recovery_attempts
@@ -423,7 +429,13 @@ impl SessionManager {
                 return Err(RecoverError::MaxAttempts);
             }
             *attempts += 1;
-        }
+            let dropped = inner
+                .thinking_recovery_dropped
+                .entry(id.to_owned())
+                .or_default();
+            dropped.extend(dropped_tool_uses.iter().cloned());
+            dropped.iter().cloned().collect()
+        };
         self.remove(id).await;
         let session = self
             .create(SessionOptions {
@@ -435,8 +447,8 @@ impl SessionManager {
         // CC 2.1.349: queue the "may have run already" note on the NEW instance
         // before re-sending the prompt so send_input drains it onto the queued
         // content only (never the visible echo).
-        if let Some(body) = reminder {
-            session.queue_reminder(body);
+        if let Some(body) = crate::thinking_replay::build_replayed_turn_reminder(&dropped) {
+            session.queue_reminder(&body);
         }
         session.send_input(replay_prompt, &[], SendOptions::default());
         Ok(())
@@ -457,11 +469,13 @@ impl SessionManager {
         Ok(())
     }
 
-    /// `noteThinkingRecoverySuccess(id)`: a successful turn clears the
-    /// consecutive-recovery count.
+    /// `noteThinkingRecoverySuccess(id)`: a clean turn (no `is_error`) clears
+    /// the consecutive-recovery count and the tool calls those attempts
+    /// dropped.
     pub fn note_thinking_recovery_success(&self, id: &str) {
         let mut inner = self.inner.lock().unwrap();
         inner.thinking_recovery_attempts.remove(id);
+        inner.thinking_recovery_dropped.remove(id);
         // A turn completed, so the CLI is healthy again: the dead-restart
         // budget goes too (CC 2.1.311).
         inner.dead_restart_attempts.remove(id);

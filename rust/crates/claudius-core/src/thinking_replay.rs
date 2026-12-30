@@ -8,6 +8,9 @@
 //! turn by resuming at the assistant message before the prompt that started
 //! it, then re-sends the prompt.
 
+use std::sync::LazyLock;
+
+use regex::Regex;
 use serde_json::Value;
 
 use crate::user_prompt::extract_user_prompt_text;
@@ -59,8 +62,9 @@ pub struct RecoveryPlan {
     pub replay_prompt: String,
     /// That prompt's `uuid`, as the record has it.
     pub replay_prompt_uuid: Option<Value>,
-    /// Short labels (`Edit src/a.ts`, `Bash: npm test`) for every tool call the
-    /// dropped turn made (CC 2.1.349). Empty when the turn made no tool calls.
+    /// Short labels (`Edit src/a.ts`, `Bash: npm test`) for every tool call
+    /// the dropped turn made that could have changed something (CC 2.1.349;
+    /// [`READ_ONLY_TOOLS`] are left out). Empty when there was none.
     pub dropped_tool_uses: Vec<String>,
 }
 
@@ -69,7 +73,39 @@ const TOOL_LABEL_MAX: usize = 120;
 /// Most dropped tool calls listed by name before collapsing to "+N more".
 const TOOL_LIST_MAX: usize = 12;
 
+/// `READ_ONLY_TOOLS`: their calls can't have changed anything, so they're
+/// left out of the "may have already run" list. Otherwise a turn that
+/// explores first and edits last fills the cap with reads and hides the edit.
+const READ_ONLY_TOOLS: [&str; 17] = [
+    "Read",
+    "Grep",
+    "Glob",
+    "LS",
+    "NotebookRead",
+    "WebSearch",
+    "web_search",
+    "WebFetch",
+    "web_fetch",
+    "TodoWrite",
+    "TaskList",
+    "TaskGet",
+    "TaskOutput",
+    "BashOutput",
+    "ToolSearch",
+    "ListMcpResourcesTool",
+    "ReadMcpResourceTool",
+];
+
+/// `/<\/?system-reminder>/gi`. Only ASCII folds, as in a JS regex without the
+/// `u` flag (Unicode folding would also take U+017F for an `s`).
+static REMINDER_TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i-u)</?system-reminder>").unwrap());
+
+/// One line of at most `max` UTF-16 units. A literal reminder tag is dropped
+/// first, so a command that mentions it can't close the `<system-reminder>`
+/// block the label is embedded in.
 fn clip(s: &str, max: usize) -> String {
+    let s = REMINDER_TAG.replace_all(s, "");
     let mut one = String::with_capacity(s.len());
     let mut in_space = false;
     for c in s.chars() {
@@ -99,7 +135,7 @@ fn clip(s: &str, max: usize) -> String {
 
 /// `describeToolUse(name, input)` (CC 2.1.349): human-readable label for one
 /// `tool_use` block: the tool name plus the input field that identifies what
-/// it touched (file path, command, URL, pattern).
+/// it touched (file path, URL, a subagent's description, command).
 pub fn describe_tool_use(name: &str, input: Option<&Value>) -> String {
     let pick = |k: &str| {
         input
@@ -112,9 +148,13 @@ pub fn describe_tool_use(name: &str, input: Option<&Value>) -> String {
         .or_else(|| pick("notebook_path"))
         .or_else(|| pick("path"))
         .or_else(|| pick("url"))
-        .or_else(|| pick("pattern"))
     {
         return clip(&format!("{name} {target}"), TOOL_LABEL_MAX);
+    }
+    if matches!(name, "Agent" | "Task")
+        && let Some(description) = pick("description")
+    {
+        return clip(&format!("{name}: {description}"), TOOL_LABEL_MAX);
     }
     if let Some(command) = pick("command") {
         return clip(&format!("{name}: {command}"), TOOL_LABEL_MAX);
@@ -123,7 +163,7 @@ pub fn describe_tool_use(name: &str, input: Option<&Value>) -> String {
 }
 
 /// Collect labels for every `tool_use` / `server_tool_use` block in assistant
-/// records `from..end`.
+/// records `from..end`, [`READ_ONLY_TOOLS`] left out.
 fn collect_tool_uses(messages: &[Value], from: usize) -> Vec<String> {
     let mut out = Vec::new();
     for m in &messages[from..] {
@@ -141,7 +181,7 @@ fn collect_tool_uses(messages: &[Value], from: usize) -> Vec<String> {
             let Some(name) = b
                 .get("name")
                 .and_then(Value::as_str)
-                .filter(|n| !n.is_empty())
+                .filter(|n| !n.is_empty() && !READ_ONLY_TOOLS.contains(n))
             else {
                 continue;
             };
@@ -249,7 +289,8 @@ mod tests {
                 {"type": "thinking", "thinking": "hmm"},
                 {"type": "tool_use", "name": "Edit", "input": {"file_path": "src/a.ts"}},
                 {"type": "tool_use", "name": "Bash", "input": {"command": "npm\n  test"}},
-                {"type": "server_tool_use", "name": "WebFetch", "input": {"url": "https://example.com"}},
+                {"type": "server_tool_use", "name": "web_fetch", "input": {"url": "https://example.com"}},
+                {"type": "tool_use", "name": "mcp__browser__open", "input": {"url": "https://example.com"}},
             ]}}),
         ];
         let plan = plan_thinking_replay_recovery(&msgs).unwrap();
@@ -260,14 +301,75 @@ mod tests {
             vec![
                 "Edit src/a.ts",
                 "Bash: npm test",
-                "WebFetch https://example.com",
+                "mcp__browser__open https://example.com",
             ]
         );
         let reminder = build_replayed_turn_reminder(&plan.dropped_tool_uses).unwrap();
         assert!(reminder.contains("- Edit src/a.ts"));
         assert!(reminder.contains("- Bash: npm test"));
-        assert!(reminder.contains("- WebFetch https://example.com"));
+        assert!(reminder.contains("- mcp__browser__open https://example.com"));
         assert_eq!(build_replayed_turn_reminder(&[]), None);
+    }
+
+    /// GF62: twelve reads ahead of one edit don't push it past the cap.
+    #[test]
+    fn reads_dont_crowd_out_the_edit() {
+        let mut blocks: Vec<Value> = (0..12)
+            .map(|i| json!({"type": "tool_use", "name": "Read", "input": {"file_path": format!("/f{i}.ts")}}))
+            .collect();
+        blocks.push(
+            json!({"type": "tool_use", "name": "Edit", "input": {"file_path": "/src/fix.ts"}}),
+        );
+        let plan = |blocks: &[Value]| {
+            plan_thinking_replay_recovery(&[
+                json!({"type": "assistant", "uuid": "a0", "message": {"content": "ok"}}),
+                json!({"type": "user", "uuid": "u1", "message": {"content": "fix it"}}),
+                json!({"type": "assistant", "uuid": "a1", "message": {"content": blocks}}),
+            ])
+            .unwrap()
+            .dropped_tool_uses
+        };
+        assert_eq!(plan(&blocks), ["Edit /src/fix.ts"]);
+        // A turn that only read has nothing to repeat.
+        assert_eq!(build_replayed_turn_reminder(&plan(&blocks[..12])), None);
+    }
+
+    #[test]
+    fn labels_show_descriptions_and_drop_reminder_tags() {
+        let label = |name: &str, input: Value| describe_tool_use(name, Some(&input));
+        for name in ["Agent", "Task"] {
+            assert_eq!(
+                label(
+                    name,
+                    json!({"description": "fix the tests", "command": "x"})
+                ),
+                format!("{name}: fix the tests")
+            );
+        }
+        assert_eq!(
+            label(
+                "Bash",
+                json!({"description": "Run it", "command": "npm test"})
+            ),
+            "Bash: npm test"
+        );
+        assert_eq!(
+            label("mcp__x__find", json!({"pattern": "*.ts"})),
+            "mcp__x__find"
+        );
+        assert_eq!(
+            label("Bash", json!({"command": "grep '</system-reminder>' f"})),
+            "Bash: grep '' f"
+        );
+        assert_eq!(
+            label("Edit", json!({"file_path": "/a<SYSTEM-Reminder>/b.ts"})),
+            "Edit /a/b.ts"
+        );
+        // A JS `i` flag doesn't fold U+017F into `s`.
+        assert_eq!(
+            label("Edit", json!({"file_path": "<\u{17f}ystem-reminder>"})),
+            "Edit <\u{17f}ystem-reminder>"
+        );
     }
 
     #[test]

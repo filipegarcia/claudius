@@ -2382,6 +2382,680 @@
    "plan": "{\"resumeAt\":\"a0b\",\"replayPrompt\":\"next\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
   },
   {
+   "name": "every read-only tool is left out, near misses stay",
+   "messages": [
+    {
+     "type": "assistant",
+     "uuid": "a0",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "user",
+     "uuid": "u1",
+     "session_id": "s",
+     "message": {
+      "role": "user",
+      "content": "fix it"
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "assistant",
+     "uuid": "a1",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "thinking",
+        "thinking": "",
+        "signature": "s"
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Grep",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Glob",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "LS",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "NotebookRead",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "WebSearch",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "web_search",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "WebFetch",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "web_fetch",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "TodoWrite",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "TaskList",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "TaskGet",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "TaskOutput",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "BashOutput",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "ToolSearch",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "ListMcpResourcesTool",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "ReadMcpResourceTool",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "read",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "TaskCreate",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "TaskUpdate",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Task",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Bash",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "KillShell",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "mcp__fs__Read",
+        "input": {}
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    }
+   ],
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"fix it\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"read\",\"TaskCreate\",\"TaskUpdate\",\"Task\",\"Bash\",\"KillShell\",\"mcp__fs__Read\"]}"
+  },
+  {
+   "name": "reads don't crowd out the edit",
+   "messages": [
+    {
+     "type": "assistant",
+     "uuid": "a0",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "user",
+     "uuid": "u1",
+     "session_id": "s",
+     "message": {
+      "role": "user",
+      "content": "fix it"
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "assistant",
+     "uuid": "a1",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "thinking",
+        "thinking": "",
+        "signature": "s"
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {
+         "file_path": "/f0.ts"
+        }
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {
+         "file_path": "/f1.ts"
+        }
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {
+         "file_path": "/f2.ts"
+        }
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {
+         "file_path": "/f3.ts"
+        }
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {
+         "file_path": "/f4.ts"
+        }
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {
+         "file_path": "/f5.ts"
+        }
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {
+         "file_path": "/f6.ts"
+        }
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {
+         "file_path": "/f7.ts"
+        }
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {
+         "file_path": "/f8.ts"
+        }
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {
+         "file_path": "/f9.ts"
+        }
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {
+         "file_path": "/f10.ts"
+        }
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {
+         "file_path": "/f11.ts"
+        }
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Edit",
+        "input": {
+         "file_path": "/src/fix.ts"
+        }
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    }
+   ],
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"fix it\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Edit /src/fix.ts\"]}"
+  },
+  {
+   "name": "only reads",
+   "messages": [
+    {
+     "type": "assistant",
+     "uuid": "a0",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "user",
+     "uuid": "u1",
+     "session_id": "s",
+     "message": {
+      "role": "user",
+      "content": "fix it"
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "assistant",
+     "uuid": "a1",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "thinking",
+        "thinking": "",
+        "signature": "s"
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Read",
+        "input": {
+         "file_path": "/a.ts"
+        }
+       },
+       {
+        "type": "server_tool_use",
+        "id": "t",
+        "name": "web_search",
+        "input": {
+         "query": "x"
+        }
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    }
+   ],
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"fix it\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[]}"
+  },
+  {
+   "name": "a plan keeps repeated calls",
+   "messages": [
+    {
+     "type": "assistant",
+     "uuid": "a0",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "user",
+     "uuid": "u1",
+     "session_id": "s",
+     "message": {
+      "role": "user",
+      "content": "fix it"
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "assistant",
+     "uuid": "a1",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "thinking",
+        "thinking": "",
+        "signature": "s"
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Bash",
+        "input": {
+         "command": "npm test"
+        }
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Bash",
+        "input": {
+         "command": "npm test"
+        }
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    }
+   ],
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"fix it\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash: npm test\",\"Bash: npm test\"]}"
+  },
+  {
+   "name": "odd tool blocks",
+   "messages": [
+    {
+     "type": "assistant",
+     "uuid": "a0",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "user",
+     "uuid": "u1",
+     "session_id": "s",
+     "message": {
+      "role": "user",
+      "content": "fix it"
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "assistant",
+     "uuid": "a1",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "thinking",
+        "thinking": "",
+        "signature": "s"
+       },
+       null,
+       5,
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "",
+        "input": {}
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": 7,
+        "input": {}
+       },
+       {
+        "type": "tool_use"
+       },
+       {
+        "type": "Tool_use",
+        "name": "Bash"
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Edit",
+        "input": null
+       },
+       {
+        "type": "server_tool_use",
+        "id": "t",
+        "name": "code_execution",
+        "input": {
+         "command": "ls"
+        }
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    }
+   ],
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"fix it\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Edit\",\"code_execution: ls\"]}"
+  },
+  {
+   "name": "calls of later wedged turns, not of the kept one",
+   "messages": [
+    {
+     "type": "user",
+     "uuid": "u0",
+     "session_id": "s",
+     "message": {
+      "role": "user",
+      "content": "first"
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "assistant",
+     "uuid": "a0",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Edit",
+        "input": {
+         "file_path": "/kept.ts"
+        }
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "user",
+     "uuid": "u1",
+     "session_id": "s",
+     "message": {
+      "role": "user",
+      "content": "refactor"
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "assistant",
+     "uuid": "a1",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "thinking",
+        "thinking": ""
+       },
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Edit",
+        "input": {
+         "file_path": "/src/a.ts"
+        }
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "user",
+     "uuid": "tr1",
+     "session_id": "s",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "t1",
+        "content": "out"
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "user",
+     "uuid": "u2",
+     "session_id": "s",
+     "message": {
+      "role": "user",
+      "content": "are you stuck?"
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "assistant",
+     "uuid": "a2",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Agent",
+        "input": {
+         "description": "fix the tests",
+         "prompt": "p"
+        }
+       }
+      ]
+     },
+     "parent_tool_use_id": null
+    },
+    {
+     "type": "assistant",
+     "uuid": "a3",
+     "session_id": "s",
+     "message": {
+      "role": "assistant",
+      "content": "text content"
+     },
+     "parent_tool_use_id": null
+    }
+   ],
+   "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"refactor\",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Edit /src/a.ts\",\"Agent: fix the tests\"]}"
+  },
+  {
    "name": "unicode prompt",
    "messages": [
     {
@@ -2433,6 +3107,393 @@
     }
    ],
    "plan": "{\"resumeAt\":\"a0\",\"replayPrompt\":\"  café 😀 K  \",\"replayPromptUuid\":\"u1\",\"droppedToolUses\":[\"Bash\"]}"
+  }
+ ],
+ "labels": [
+  {
+   "name": "Write",
+   "input": {
+    "file_path": "/a.md",
+    "content": "x"
+   },
+   "label": "Write /a.md"
+  },
+  {
+   "name": "NotebookEdit",
+   "input": {
+    "notebook_path": "/n.ipynb",
+    "path": "/other"
+   },
+   "label": "NotebookEdit /n.ipynb"
+  },
+  {
+   "name": "mcp__fs__list",
+   "input": {
+    "path": "/dir",
+    "url": "https://e.x"
+   },
+   "label": "mcp__fs__list /dir"
+  },
+  {
+   "name": "WebFetch",
+   "input": {
+    "url": "https://e.x",
+    "command": "c"
+   },
+   "label": "WebFetch https://e.x"
+  },
+  {
+   "name": "mcp__x__find",
+   "input": {
+    "pattern": "*.ts"
+   },
+   "label": "mcp__x__find"
+  },
+  {
+   "name": "mcp__x__find",
+   "input": {
+    "pattern": "*.ts",
+    "command": "find"
+   },
+   "label": "mcp__x__find: find"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": "echo  a\n echo b"
+   },
+   "label": "Bash: echo a echo b"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": "npm test",
+    "description": "Run the tests"
+   },
+   "label": "Bash: npm test"
+  },
+  {
+   "name": "Agent",
+   "input": {
+    "description": "fix the tests",
+    "prompt": "p"
+   },
+   "label": "Agent: fix the tests"
+  },
+  {
+   "name": "Task",
+   "input": {
+    "description": "look around",
+    "command": "c"
+   },
+   "label": "Task: look around"
+  },
+  {
+   "name": "Agent",
+   "input": {
+    "description": "d",
+    "file_path": "/a.ts"
+   },
+   "label": "Agent /a.ts"
+  },
+  {
+   "name": "agent",
+   "input": {
+    "description": "lowercase"
+   },
+   "label": "agent"
+  },
+  {
+   "name": "Agent",
+   "input": {
+    "description": "",
+    "command": "c"
+   },
+   "label": "Agent: c"
+  },
+  {
+   "name": "Agent",
+   "input": {
+    "description": 5
+   },
+   "label": "Agent"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": ""
+   },
+   "label": "Bash"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": [
+     "ls"
+    ]
+   },
+   "label": "Bash"
+  },
+  {
+   "name": "Edit",
+   "input": {
+    "file_path": "",
+    "path": "/p"
+   },
+   "label": "Edit /p"
+  },
+  {
+   "name": "TodoWrite",
+   "input": {
+    "todos": []
+   },
+   "label": "TodoWrite"
+  },
+  {
+   "name": "Bash",
+   "input": null,
+   "label": "Bash"
+  },
+  {
+   "name": "Bash",
+   "input": "ls",
+   "label": "Bash"
+  },
+  {
+   "name": "Bash",
+   "input": [
+    "ls"
+   ],
+   "label": "Bash"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": "grep '</system-reminder>' f"
+   },
+   "label": "Bash: grep '' f"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": "echo <system-reminder>hi</SYSTEM-Reminder> there"
+   },
+   "label": "Bash: echo hi there"
+  },
+  {
+   "name": "Edit",
+   "input": {
+    "file_path": "/a<system-reminder>/b.ts"
+   },
+   "label": "Edit /a/b.ts"
+  },
+  {
+   "name": "Agent",
+   "input": {
+    "description": " <system-reminder> \n x </system-reminder> "
+   },
+   "label": "Agent: x"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": "echo <system-reminder > </ system-reminder> <system_reminder>"
+   },
+   "label": "Bash: echo <system-reminder > </ system-reminder> <system_reminder>"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": "echo <ſystem-reminder> </ſystem-reminder>"
+   },
+   "label": "Bash: echo <ſystem-reminder> </ſystem-reminder>"
+  },
+  {
+   "name": "mcp__<system-reminder>",
+   "input": {},
+   "label": "mcp__<system-reminder>"
+  },
+  {
+   "name": "mcp__<system-reminder>",
+   "input": {
+    "path": "/p"
+   },
+   "label": "mcp__ /p"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": "ab c﻿d e　f"
+   },
+   "label": "Bash: ab c d e f"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "label": "Bash: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "label": "Bash: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "label": "Bash: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</system-reminder>yyyy"
+   },
+   "label": "Bash: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxyyyy"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀😀"
+   },
+   "label": "Bash: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀…"
+  },
+  {
+   "name": "Bash",
+   "input": {
+    "command": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+   },
+   "label": "Bash: 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+  }
+ ],
+ "reminders": [
+  {
+   "calls": [],
+   "reminder": null
+  },
+  {
+   "calls": [
+    "Bash"
+   ],
+   "reminder": "This request is being retried after an API error interrupted your previous attempt at it.\nThat attempt already made these tool calls, which may have taken effect (edits applied, commands run) even though they are no longer in the conversation:\n- Bash\nCheck the current state (re-read files, inspect git status) before repeating any of them, and don't redo work that already landed."
+  },
+  {
+   "calls": [
+    "Edit a.ts",
+    "Bash: x"
+   ],
+   "reminder": "This request is being retried after an API error interrupted your previous attempt at it.\nThat attempt already made these tool calls, which may have taken effect (edits applied, commands run) even though they are no longer in the conversation:\n- Edit a.ts\n- Bash: x\nCheck the current state (re-read files, inspect git status) before repeating any of them, and don't redo work that already landed."
+  },
+  {
+   "calls": [
+    "Bash: x",
+    "Bash: x"
+   ],
+   "reminder": "This request is being retried after an API error interrupted your previous attempt at it.\nThat attempt already made these tool calls, which may have taken effect (edits applied, commands run) even though they are no longer in the conversation:\n- Bash: x\n- Bash: x\nCheck the current state (re-read files, inspect git status) before repeating any of them, and don't redo work that already landed."
+  },
+  {
+   "calls": [
+    "Edit /f0.ts",
+    "Edit /f1.ts",
+    "Edit /f2.ts",
+    "Edit /f3.ts",
+    "Edit /f4.ts",
+    "Edit /f5.ts",
+    "Edit /f6.ts",
+    "Edit /f7.ts",
+    "Edit /f8.ts",
+    "Edit /f9.ts",
+    "Edit /f10.ts",
+    "Edit /f11.ts"
+   ],
+   "reminder": "This request is being retried after an API error interrupted your previous attempt at it.\nThat attempt already made these tool calls, which may have taken effect (edits applied, commands run) even though they are no longer in the conversation:\n- Edit /f0.ts\n- Edit /f1.ts\n- Edit /f2.ts\n- Edit /f3.ts\n- Edit /f4.ts\n- Edit /f5.ts\n- Edit /f6.ts\n- Edit /f7.ts\n- Edit /f8.ts\n- Edit /f9.ts\n- Edit /f10.ts\n- Edit /f11.ts\nCheck the current state (re-read files, inspect git status) before repeating any of them, and don't redo work that already landed."
+  },
+  {
+   "calls": [
+    "Edit /f0.ts",
+    "Edit /f1.ts",
+    "Edit /f2.ts",
+    "Edit /f3.ts",
+    "Edit /f4.ts",
+    "Edit /f5.ts",
+    "Edit /f6.ts",
+    "Edit /f7.ts",
+    "Edit /f8.ts",
+    "Edit /f9.ts",
+    "Edit /f10.ts",
+    "Edit /f11.ts",
+    "Edit /f12.ts"
+   ],
+   "reminder": "This request is being retried after an API error interrupted your previous attempt at it.\nThat attempt already made these tool calls, which may have taken effect (edits applied, commands run) even though they are no longer in the conversation:\n- Edit /f0.ts\n- Edit /f1.ts\n- Edit /f2.ts\n- Edit /f3.ts\n- Edit /f4.ts\n- Edit /f5.ts\n- Edit /f6.ts\n- Edit /f7.ts\n- Edit /f8.ts\n- Edit /f9.ts\n- Edit /f10.ts\n- Edit /f11.ts\n- …and 1 more\nCheck the current state (re-read files, inspect git status) before repeating any of them, and don't redo work that already landed."
+  },
+  {
+   "calls": [
+    "Edit /f0.ts",
+    "Edit /f1.ts",
+    "Edit /f2.ts",
+    "Edit /f3.ts",
+    "Edit /f4.ts",
+    "Edit /f5.ts",
+    "Edit /f6.ts",
+    "Edit /f7.ts",
+    "Edit /f8.ts",
+    "Edit /f9.ts",
+    "Edit /f10.ts",
+    "Edit /f11.ts",
+    "Edit /f12.ts",
+    "Edit /f13.ts",
+    "Edit /f14.ts"
+   ],
+   "reminder": "This request is being retried after an API error interrupted your previous attempt at it.\nThat attempt already made these tool calls, which may have taken effect (edits applied, commands run) even though they are no longer in the conversation:\n- Edit /f0.ts\n- Edit /f1.ts\n- Edit /f2.ts\n- Edit /f3.ts\n- Edit /f4.ts\n- Edit /f5.ts\n- Edit /f6.ts\n- Edit /f7.ts\n- Edit /f8.ts\n- Edit /f9.ts\n- Edit /f10.ts\n- Edit /f11.ts\n- …and 3 more\nCheck the current state (re-read files, inspect git status) before repeating any of them, and don't redo work that already landed."
+  },
+  {
+   "calls": [
+    "Edit /f0.ts",
+    "Edit /f1.ts",
+    "Edit /f2.ts",
+    "Edit /f3.ts",
+    "Edit /f4.ts",
+    "Edit /f5.ts",
+    "Edit /f6.ts",
+    "Edit /f7.ts",
+    "Edit /f8.ts",
+    "Edit /f9.ts",
+    "Edit /f10.ts",
+    "Edit /f11.ts",
+    "Edit /f12.ts",
+    "Edit /f13.ts",
+    "Edit /f14.ts",
+    "Edit /f15.ts",
+    "Edit /f16.ts",
+    "Edit /f17.ts",
+    "Edit /f18.ts",
+    "Edit /f19.ts",
+    "Edit /f20.ts",
+    "Edit /f21.ts",
+    "Edit /f22.ts",
+    "Edit /f23.ts",
+    "Edit /f24.ts",
+    "Edit /f25.ts",
+    "Edit /f26.ts",
+    "Edit /f27.ts",
+    "Edit /f28.ts",
+    "Edit /f29.ts",
+    "Edit /f30.ts",
+    "Edit /f31.ts",
+    "Edit /f32.ts",
+    "Edit /f33.ts",
+    "Edit /f34.ts",
+    "Edit /f35.ts",
+    "Edit /f36.ts",
+    "Edit /f37.ts",
+    "Edit /f38.ts",
+    "Edit /f39.ts"
+   ],
+   "reminder": "This request is being retried after an API error interrupted your previous attempt at it.\nThat attempt already made these tool calls, which may have taken effect (edits applied, commands run) even though they are no longer in the conversation:\n- Edit /f0.ts\n- Edit /f1.ts\n- Edit /f2.ts\n- Edit /f3.ts\n- Edit /f4.ts\n- Edit /f5.ts\n- Edit /f6.ts\n- Edit /f7.ts\n- Edit /f8.ts\n- Edit /f9.ts\n- Edit /f10.ts\n- Edit /f11.ts\n- …and 28 more\nCheck the current state (re-read files, inspect git status) before repeating any of them, and don't redo work that already landed."
   }
  ]
 }

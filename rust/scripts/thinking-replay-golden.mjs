@@ -9,7 +9,9 @@
 // - `texts`: `isThinkingReplayErrorText(text)`;
 // - `messageTexts`: `extractMessageText(message)`;
 // - `errors`: `thinkingReplayErrorFrom(record)` (the text, or null);
-// - `plans`: `planThinkingReplayRecovery(messages)` as `JSON.stringify` text.
+// - `plans`: `planThinkingReplayRecovery(messages)` as `JSON.stringify` text;
+// - `labels`: `describeToolUse(name, input)`;
+// - `reminders`: `buildReplayedTurnReminder(calls)` (the body, or null).
 // The child runs twice and both runs must agree byte for byte.
 //
 // Written to rust/crates/claudius-core/tests/fixtures/thinking_replay_golden.json
@@ -45,7 +47,7 @@ if (!process.env.THINKING_REPLAY_GOLDEN_CHILD) {
   writeFileSync(out, runs[0]);
   const f = JSON.parse(runs[0]);
   console.log(
-    `wrote ${out.slice(repo.length + 1)}: ${f.texts.length} texts, ${f.messageTexts.length} message texts, ${f.errors.length} records, ${f.plans.length} plans (stable)`,
+    `wrote ${out.slice(repo.length + 1)}: ${f.texts.length} texts, ${f.messageTexts.length} message texts, ${f.errors.length} records, ${f.plans.length} plans, ${f.labels.length} labels, ${f.reminders.length} reminders (stable)`,
   );
   process.exit(0);
 }
@@ -68,8 +70,14 @@ export async function resolve(spec, ctx, next) {
 }`;
 register(`data:text/javascript,${encodeURIComponent(hook)}`);
 
-const { extractMessageText, isThinkingReplayErrorText, planThinkingReplayRecovery, thinkingReplayErrorFrom } =
-  await import(pathToFileURL(join(repo, "lib/server/thinking-replay-recovery.ts")).href);
+const {
+  buildReplayedTurnReminder,
+  describeToolUse,
+  extractMessageText,
+  isThinkingReplayErrorText,
+  planThinkingReplayRecovery,
+  thinkingReplayErrorFrom,
+} = await import(pathToFileURL(join(repo, "lib/server/thinking-replay-recovery.ts")).href);
 
 const REAL =
   "API Error: 400 messages.25.content.23: `thinking` or `redacted_thinking` blocks in the latest assistant message cannot be modified. These blocks must remain as they were in the original response.";
@@ -143,6 +151,11 @@ const thinkingTurn = (uuid) => rec("assistant", uuid, [
   { type: "tool_use", id: "t1", name: "Bash", input: {} },
 ]);
 const toolResult = (uuid) => rec("user", uuid, [{ type: "tool_result", tool_use_id: "t1", content: "out" }]);
+
+const call = (name, input = {}, type = "tool_use") => ({ type, id: "t", name, input });
+const dropped = (blocks) => [
+  rec("assistant", "a0", [textBlock("ok")]), rec("user", "u1", "fix it"),
+  rec("assistant", "a1", [{ type: "thinking", thinking: "", signature: "s" }, ...blocks])];
 
 const PLANS = [
   ["rewinds to the assistant boundary before the last real prompt", [
@@ -224,14 +237,74 @@ const PLANS = [
   ["the prompt right after the boundary's tool results", [
     rec("user", "u0", "start"), thinkingTurn("a0"), toolResult("tr0"), rec("assistant", "a0b", [textBlock("done")]),
     rec("user", "u1", "next"), thinkingTurn("a1"), toolResult("tr1")]],
+  ["every read-only tool is left out, near misses stay", dropped([
+    ...["Read", "Grep", "Glob", "LS", "NotebookRead", "WebSearch", "web_search", "WebFetch", "web_fetch", "TodoWrite", "TaskList",
+      "TaskGet", "TaskOutput", "BashOutput", "ToolSearch", "ListMcpResourcesTool", "ReadMcpResourceTool"].map((name) => call(name)),
+    ...["read", "TaskCreate", "TaskUpdate", "Task", "Bash", "KillShell", "mcp__fs__Read"].map((name) => call(name)),
+  ])],
+  ["reads don't crowd out the edit", dropped([
+    ...Array.from({ length: 12 }, (_, i) => call("Read", { file_path: `/f${i}.ts` })), call("Edit", { file_path: "/src/fix.ts" })])],
+  ["only reads", dropped([call("Read", { file_path: "/a.ts" }), call("web_search", { query: "x" }, "server_tool_use")])],
+  ["a plan keeps repeated calls", dropped([call("Bash", { command: "npm test" }), call("Bash", { command: "npm test" })])],
+  ["odd tool blocks", dropped([null, 5, call(""), call(7), { type: "tool_use" }, { type: "Tool_use", name: "Bash" }, call("Edit", null),
+    call("code_execution", { command: "ls" }, "server_tool_use")])],
+  ["calls of later wedged turns, not of the kept one", [
+    rec("user", "u0", "first"), rec("assistant", "a0", [call("Edit", { file_path: "/kept.ts" })]), rec("user", "u1", "refactor"),
+    rec("assistant", "a1", [{ type: "thinking", thinking: "" }, call("Edit", { file_path: "/src/a.ts" })]), toolResult("tr1"),
+    rec("user", "u2", "are you stuck?"), rec("assistant", "a2", [call("Agent", { description: "fix the tests", prompt: "p" })]),
+    rec("assistant", "a3", "text content")]],
   ["unicode prompt", [rec("assistant", "a0", [textBlock("x")]), rec("user", "u1", "  caf\u00E9 \u{1f600} \u212A  "), thinkingTurn("a1")]],
 ];
+
+const LABELS = [
+  ["Write", { file_path: "/a.md", content: "x" }],
+  ["NotebookEdit", { notebook_path: "/n.ipynb", path: "/other" }],
+  ["mcp__fs__list", { path: "/dir", url: "https://e.x" }],
+  ["WebFetch", { url: "https://e.x", command: "c" }],
+  ["mcp__x__find", { pattern: "*.ts" }],
+  ["mcp__x__find", { pattern: "*.ts", command: "find" }],
+  ["Bash", { command: "echo  a\n echo b" }],
+  ["Bash", { command: "npm test", description: "Run the tests" }],
+  ["Agent", { description: "fix the tests", prompt: "p" }],
+  ["Task", { description: "look around", command: "c" }],
+  ["Agent", { description: "d", file_path: "/a.ts" }],
+  ["agent", { description: "lowercase" }],
+  ["Agent", { description: "", command: "c" }],
+  ["Agent", { description: 5 }],
+  ["Bash", { command: "" }],
+  ["Bash", { command: ["ls"] }],
+  ["Edit", { file_path: "", path: "/p" }],
+  ["TodoWrite", { todos: [] }],
+  ["Bash", null],
+  ["Bash", "ls"],
+  ["Bash", ["ls"]],
+  ["Bash", { command: "grep '</system-reminder>' f" }],
+  ["Bash", { command: "echo <system-reminder>hi</SYSTEM-Reminder> there" }],
+  ["Edit", { file_path: "/a<system-reminder>/b.ts" }],
+  ["Agent", { description: " <system-reminder> \n x </system-reminder> " }],
+  ["Bash", { command: "echo <system-reminder > </ system-reminder> <system_reminder>" }],
+  ["Bash", { command: "echo <\u017Fystem-reminder> </\u017Fystem-reminder>" }],
+  ["mcp__<system-reminder>", {}],
+  ["mcp__<system-reminder>", { path: "/p" }],
+  ["Bash", { command: "a\u0085b\u00A0c\uFEFFd\u2028e\u3000f" }],
+  ["Bash", { command: "x".repeat(500) }],
+  ["Bash", { command: "x".repeat(114) }],
+  ["Bash", { command: "x".repeat(115) }],
+  ["Bash", { command: "x".repeat(110) + "</system-reminder>yyyy" }],
+  ["Bash", { command: "x".repeat(111) + "\u{1f600}\u{1f600}" }],
+  ["Bash", { command: "\u{1f600}".repeat(57) }],
+];
+
+const edits = (n) => Array.from({ length: n }, (_, i) => `Edit /f${i}.ts`);
+const REMINDERS = [[], ["Bash"], ["Edit a.ts", "Bash: x"], ["Bash: x", "Bash: x"], edits(12), edits(13), edits(15), edits(40)];
 
 const fixture = {
   texts: TEXTS.map((text) => ({ text, matches: isThinkingReplayErrorText(text) })),
   messageTexts: MESSAGES.filter((m) => m !== undefined).map((message) => ({ message, text: extractMessageText(message) })),
   errors: RECORDS.map((record) => ({ record, error: thinkingReplayErrorFrom(record) })),
   plans: PLANS.map(([name, messages]) => ({ name, messages, plan: JSON.stringify(planThinkingReplayRecovery(messages)) })),
+  labels: LABELS.map(([name, input]) => ({ name, input, label: describeToolUse(name, input) })),
+  reminders: REMINDERS.map((calls) => ({ calls, reminder: buildReplayedTurnReminder(calls) })),
 };
 if (extractMessageText(undefined) !== "") throw new Error("extractMessageText(undefined)");
 process.stdout.write(JSON.stringify(fixture, null, 1) + "\n");

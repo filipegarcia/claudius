@@ -6,8 +6,8 @@ use std::sync::OnceLock;
 
 use claudius_agent::js;
 use claudius_core::thinking_replay::{
-    RecoveryPlan, extract_message_text, is_thinking_replay_error_text,
-    plan_thinking_replay_recovery, thinking_replay_error_from,
+    RecoveryPlan, build_replayed_turn_reminder, describe_tool_use, extract_message_text,
+    is_thinking_replay_error_text, plan_thinking_replay_recovery, thinking_replay_error_from,
 };
 use serde_json::{Map, Value, json};
 
@@ -78,7 +78,7 @@ fn plan_json(plan: Option<RecoveryPlan>) -> String {
 #[test]
 fn plans_match() {
     let mut planned = 0;
-    for c in cases("plans", 30) {
+    for c in cases("plans", 38) {
         let want = c["plan"].as_str().unwrap();
         planned += usize::from(want != "null");
         let got = plan_json(plan_thinking_replay_recovery(
@@ -87,4 +87,28 @@ fn plans_match() {
         assert_eq!(got, want, "{}", c["name"]);
     }
     assert!(planned >= 20, "{planned}");
+}
+
+/// `describeToolUse`: targets, descriptions, tag stripping and the length cut.
+#[test]
+fn labels_match() {
+    for c in cases("labels", 30) {
+        assert_eq!(
+            describe_tool_use(c["name"].as_str().unwrap(), Some(&c["input"])),
+            c["label"].as_str().unwrap(),
+            "{c}"
+        );
+    }
+}
+
+#[test]
+fn reminders_match() {
+    for c in cases("reminders", 8) {
+        let calls: Vec<String> = serde_json::from_value(c["calls"].clone()).unwrap();
+        assert_eq!(
+            build_replayed_turn_reminder(&calls).as_deref(),
+            c["reminder"].as_str(),
+            "{c}"
+        );
+    }
 }
