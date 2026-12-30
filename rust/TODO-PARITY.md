@@ -49,6 +49,22 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - TS: `lib/server/thinking-replay-recovery.ts` (`READ_ONLY_TOOLS`, CC 2.1.349). Rust: `claudius-core/src/thinking_replay.rs`.
   - Confirmed: by reading.
   - Accept: 12 `Read` calls and one `Edit` list only the `Edit`; an `Agent` call shows its description; a target holding a reminder tag comes out stripped.
+- [ ] **GF76** Closing or reloading a tab at the wrong moment drops the request halfway, because axum drops a handler when its client disconnects and a TS handler always finishes. HTTP server only (standalone, `claudiusd`, remote mode); the native app's in-process requests already run on their own task. High priority. Found by GA08.
+  - Effects: a session whose start was dropped can't be used until the server restarts (its `starting` entry and lock stay); a dropped delete, workspace move or account switch leaves a dead session bound; a dropped move relocates the transcripts but not `rootPath`, so the chats seem to disappear; a `!` command's output reaches neither the chat nor the model; a dropped price refresh turns off automatic refresh.
+  - TS: `create` and `remove` in `session-manager.ts`, `move-sessions/route.ts`, the `!` commands in `session.ts`, `refreshPricing` in `litellm-pricing.ts`.
+  - Rust: no layer in `claudius-server/src/lib.rs` prevents it. Suggested: one outer layer that runs each handler on its own task and awaits it, as `claudius-transport/src/in_process.rs` does. Stream bodies must still end on disconnect, and a panic must still answer as today.
+  - Confirmed: by reading both sides and hyper; not reproduced. Unconfirmed: whether Electron's proxy passes a disconnect on.
+  - Accept: drop each request midway against a slow fake CLI. The next POST and stream get a working session with one CLI; the delete, move and switch complete; the `!` output shows in a new stream and the next turn's context; a stale price read still refreshes. A dropped stream still frees its subscriber.
+- [ ] **GF77** Two requests at once can start two CLIs on one transcript, which truncates the chat and orphans a session. Affects the native app too. High priority. Found by GA08.
+  - TS: `create` publishes to `starting` before its first `await` and removes the entry only after registering.
+  - Rust: `create_with` in `claudius-core/src/session_manager.rs` checks the maps, releases the lock, does file work, then inserts without checking again; it also removes `starting` before `register`. `restart_if_dead` has the same shape. The session lock doesn't help: it accepts the same process.
+  - Confirmed: by reading; how often it happens is unconfirmed.
+  - Accept: on a multi-thread runtime, N simultaneous `create({resume})` calls give one `Session` and one spawn; the same for `restart_if_dead`.
+- [ ] **GF78** A message sent while a session is closing is lost, though the route answers ok. The window is as long as the CLI takes to exit, up to 5 s: idle cleanup just as you return, an account switch, a recovery. Affects the native app too. High priority; do it with GF77. Found by GA08.
+  - TS: `end()` never awaits, so there is no such window.
+  - Rust: `remove` in `session_manager.rs` unbinds the id only after `end()` has waited for the CLI. Meanwhile `done` is true but `is_dead()` is false, so callers get the closing session and `send_input_value` returns Ok without sending.
+  - Confirmed: by reading.
+  - Accept: with a fake CLI that is slow to exit, a message or stream arriving during the close reaches a fresh session and is answered, and the two CLIs never write the transcript at the same time.
 - [ ] **GF02** No early warning that the claude.ai sign-in is ending. The native banner has the copy, but the backend never sends the event.
   - TS: `noteSignInEnding` in `session.ts`, `signInEndToWarn` in `token-expiry.ts` (CC 2.1.318, `007eef1d`).
   - Rust: `credential_expires_at` appears nowhere in `rust/`.
@@ -115,6 +131,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - The session stream lacks `Connection: keep-alive`.
   - A comment in `claudius-server/src/sessions.rs` ("TODO S31") is out of date.
   - Accept: each matches the TS, or is recorded as deliberate in PORT_PLAN.md.
+- [ ] **GF79** Requests from a worktree folder run `git worktree list` every time, on an async worker and with no timeout. Low priority. Found by GA08.
+  - TS: `trusted-cwd.ts` caches accepted folders and each root's worktree list for 5 s. Rust: `claudius-core/src/trusted_cwd.rs` caches only the root list.
+  - Accept: 20 requests from one worktree within 5 s run `git` at most once per root; a rejection is still never cached.
+- [?] **GF80** Both backends, TS included: an API error can become a commit message or a customization description, or be announced as "Claude finished a turn", because four places ignore `is_error` on a `subtype: "success"` result. Needs a decision, since a fix changes the original too. Found by GA08.
+  - TS: `commit-message.ts`, `customization-description.ts`, `updater/apply.ts`, `notification-bus.ts`. Rust: the files of the same names.
 
 ## 2. Fixes: native app
 
@@ -367,10 +388,12 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Plan (claimed 2026-12-30): list every event type and optional field in `lib/shared/events.ts`, find where the TS sends each one and under what condition, then the Rust code that sends it.
   - Done 2026-12-30 at `2eb894e33`, by reading only: every event type, including the notifications, schedule and voice streams. No event type is missing, none is sent only by Rust, and replay buffering matches. Filed GF62 to GF67. The reverse check was a grep for literal type names. Not compared: the wording of voice upstream errors.
 - [ ] **GA06** Injected specs: list the `ported` and passing specs that inject events or mock routes, and check the backend really produces what they inject. **Add findings here.**
-- [ ] **GA07** Agent SDK options, field by field: what `session.ts` passes to `query()` against what Rust passes, including env vars and per-scope settings. **Add findings here.**
-- [~] **GA08** Session and background behaviour without a route: timers, cleanup, restarts, boot tasks and notifications, comparing conditions line by line, as in GF01. **Add findings here.**
+- [~] **GA07** Agent SDK options, field by field: what `session.ts` passes to `query()` against what Rust passes, including env vars and per-scope settings. **Add findings here.**
+  - Plan (claimed 2026-12-30): list every field and env var the TS passes to `query()`, per session kind, then the Rust value and the condition for it.
+- [x] **GA08** Session and background behaviour without a route: timers, cleanup, restarts, boot tasks and notifications, comparing conditions line by line, as in GF01. **Add findings here.**
   - Include every place that treats `subtype: "success"` as a clean turn, and its `is_error` handling (see GF52).
   - Plan (claimed 2026-12-30): list every timer, sweep, boot task and retry limit in `lib/server`, then compare its condition, interval and cleanup with the Rust one.
+  - Done 2026-12-30 at `b71b94615`, by reading only: every timer, sweep, limit, boot task and restart path. Timer values and guards match almost everywhere. Filed GF76 to GF80. By grep only: the updater's `apply`, PR badge, git, docker, doctor, connectivity and preview download. Not covered: `customization-build` and the session-titles cache.
 - [ ] **GA09** MCP and plugins: connection states, approval, OAuth, config scopes, install, update and errors. **Add findings here.**
 - [ ] **GA10** Accounts, OAuth and sign-in: login, refresh, expiry, switching and account pinning. **Add findings here.**
 - [ ] **GA11** Voice: streaming, stop and error handling, language, and platform support (settles GF12). **Add findings here.**
@@ -413,12 +436,14 @@ Goal: a faster, lighter and smaller app with **all functionality kept**. Rules f
   - Accept: figures for each size, and whether the cost grows with session length. File every slow or growing case as its own `GP` item.
 - [ ] **GP03** Long-session check, backend: a live session fed thousands of turns, tasks and tool calls through the fake CLI, plus reconnects, resumes and several open sessions. Look for memory that never comes back (replay buffer, task and agent maps, caches, subscribers) and for work that grows with history.
   - Accept: a soak test with memory and CPU over time; memory settles after the sessions close. File each leak or growing cost as its own `GP` item.
+  - Leads from GA08: stream channels have no size limit, so a slow client buffers without end; `subagent_msgs` has no limit on tasks (same in the TS); `persist_task` writes SQLite while holding the session lock; transcript replay and `git` block async workers.
 - [ ] **GP04** Native startup time: find what runs before the first window (database, migrations, fonts, themes, syntax grammars, workspace and session listing) and defer or parallelize what isn't needed to draw it. deps: GP01.
 - [ ] **GP05** Typing and Enter delay in a long chat: a keystroke must not redo layout, markdown or snapshot work for the transcript. The user already reported this once on the Electron app (TODO.md I46). deps: GP02.
 - [ ] **GP06** Rendering cost while streaming and scrolling: rows re-parsed or re-measured without changing, highlighting of blocks off screen, and markdown parsed twice when a row is created (PORT_PLAN.md notes it). deps: GP02.
 - [ ] **GP07** Idle CPU and battery: timers, polls and animations that keep running when the window is hidden or nothing changes, in the native app and the backend. Keep the TS's visible behaviour. deps: GP01.
 - [ ] **GP08** Native memory: transcripts kept for tabs that aren't shown, decoded images, highlighter and font caches, and duplicate copies between client, store and view. Bound each cache. deps: GP01, GP02.
 - [ ] **GP09** Backend memory: re-run the F07 budget on the current tip, then look at the largest holders at idle, held and peak. deps: GP03.
+  - Leads from GA08: never pruned while the process runs: `thinking_recovery_attempts`, `dead_restart_attempts`, and the notification bus's `last_user_input_at`, `per_workspace` and changelog entries. Each scheduled run keeps all its events and transcript in memory.
 - [ ] **GP10** Backend speed: re-run `rust/scripts/perf/` on the current tip, compare with the recorded results, fix any regression, then take the slowest routes (listing, search, cost, git).
 - [ ] **GP11** Native binary size (about 90 MB stripped): break it down by crate, then try release settings (`codegen-units`, fat LTO, `opt-level` per crate), unused features, duplicate dependency versions, and compressed syntax grammars and assets. Check that a setting doesn't cost speed, and that `panic = "abort"` is safe before trying it. deps: GP01.
 - [ ] **GP12** Server binary size (about 25 MB stripped): the same breakdown and options, including embedded UI, data tables and Unicode data.
