@@ -169,6 +169,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - `permissionMode: null` on a resume request: the TS skips `resumePermissionMode`, Rust applies it.
   - An inherited `CLAUDE_AGENT_SDK_VERSION` is kept instead of replaced.
   - Accept: a unit test for each. Add the CLI to the inherited-environment note in PORT_PLAN.md.
+- [ ] **GF107** Cost totals can skip or repeat a day when the clocks change. Web and native. Found by GA02.
+  - TS: `trailingDays` in `lib/shared/trailing-days.ts`. Rust: `windows` in `claudius-core/src/cost_aggregate.rs` (also used by `cost_overview.rs`) and `chart_series` in `claudius-cost/src/format.rs` subtract fixed 24-hour days; `trailing_days` in `claudius-usage` is already right.
+  - Accept: in America/New_York, just after midnight around both clock changes, the chart has 60 different consecutive dates, and the 7-day and 30-day totals include every day.
 
 ## 2. Fixes: native app
 
@@ -358,6 +361,38 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF87** On the docked "auto mode blocked this" card, a long description is cut off and can't be scrolled. Low priority; do it with GF14. Found by GA02.
   - TS: `max-h-16 overflow-y-auto` in `PermissionPrompt.tsx`. Rust: `render_docked` in `claudius-prompts/src/view/permission.rs`.
   - Accept: a 20-line description scrolls to its end.
+- [ ] **GF95** A message the user cleared can still be sent while dictating: press Send, then Ctrl+C, and the final transcript refills the box and sends it. Without a held Send, the cleared text comes back. High priority. Found by GA02.
+  - TS: `clearInput` in `PromptInput.tsx` (`71a67d14b`) cancels the held send, empties the dictation base and stops dictation.
+  - Rust: `Composer::clear_input` in `claudius-composer/src/model.rs` does none of these.
+  - Confirmed: by reading.
+  - Accept: Ctrl+C during a held Send: a late final transcript changes nothing and nothing is sent; the same for Ctrl+C and double Escape in plain dictation. Correct the `cc-parity-2.1.335-voice-finishing-dictation` row.
+- [ ] **GF96** Stopping dictation can lose the last words: the close can overtake the last audio still uploading. Found by GA02.
+  - TS: `createUploadTracker` in `lib/client/voice-send-tail.ts` waits for uploads, at most 1.5 s. Rust: `stop` in `claudius-composer/src/voice.rs` sends both together, and `LiveVoice::post` (`claudius-app/src/composer_host.rs`) runs each on its own task.
+  - Unconfirmed: how often words are lost.
+  - Accept: with two chunk posts pending, the close goes out only after both settle, or after 1.5 s, for the mic button and Send.
+- [ ] **GF97** Resting the mouse on the `/model`, `/effort`, `/advisor` or `/color` menu changes what Enter does. Do it with GF55, or Enter would run the wrong model or effort. Found by GA02.
+  - TS: `SlashArgPicker` has no hover handler, on purpose. Rust: `menu_hover` in `claudius-composer/src/model/menus.rs`.
+  - Accept: type `/effort high`, hover `low`, press Enter: `high` runs. When Enter submits during dictation, the picked text also becomes the dictation base.
+- [ ] **GF98** The session history page shows raw `<pasted_content>` tags. Found by GA02.
+  - TS: `components/sessions/TranscriptViewer.tsx`. Rust: `message_row` in `claudius-app/src/sessions/transcript.rs` never calls `strip_pasted_content_tags`. Check the `/transcript` overlay too, which also prints tool input without the shared clean-up.
+  - Accept: a prompt with a wrapped paste shows only the pasted text.
+- [ ] **GF99** Tabs placed on the left or right don't handle overflow: the active tab isn't scrolled into view, hidden tabs aren't listed, and dragging to the edge doesn't scroll. Found by GA02.
+  - TS: `measureOverflow`, `scrollTabIntoView`, `edgeAutoScrollStep` and `overflowControl` in `SessionTabs.tsx`. Rust: `refit` in `claudius-app/src/shell.rs` returns early, and `chrome.rs` skips vertical strips.
+  - Accept: left placement with 40 tabs: selecting the last scrolls to it, the chevron lists hidden tabs, and dragging to the edge scrolls.
+- [ ] **GF100** Tab placement details, low priority. Picking the active tab in the hidden-tabs list doesn't bring it back into view (`select_tab_routed` in `split_view.rs`). Right-placed tabs are drawn right of the Activity panel instead of between it and the chat (`ui.rs`, `screens.rs`; a test asserts the wrong place). Found by GA02.
+  - Accept: the picked tab scrolls into view; the order is chat, tabs, panel.
+- [ ] **GF101** A refused auto-memory delete says nothing, for example when `MEMORY.md` is in an encoding that can't be written back. Found by GA02.
+  - TS: the auto-memory form in `memory/page.tsx` shows the status and error (`d9c8a3cf6`). Rust: `delete_settled` in `claudius-memory/src/page.rs` drops the reply; its doc and PORT_PLAN.md still call this a TS quirk.
+  - Accept: a 409 shows `409: <reason>` in the form and keeps the file open; a refused rule delete stays silent, as in the TS.
+- [ ] **GF102** The workspace form's model picker has no search box above 25 models. Found by GA02.
+  - TS: `WorkspaceForm.tsx` uses the shared `ModelPicker`. Rust: `model_picker` in `claudius-workspaces-ui/src/view/form.rs` never uses `needs_model_search`.
+  - Accept: 26 models show a focused search box that matches name, value and resolved model, keeps "Inherit machine default" and is empty on reopening; 25 show none.
+- [ ] **GF103** Text and tooltips, low priority. Settings describes the context warning as a share of the window, but it counts toward auto-compact (`claudius-app/src/settings.rs`). A running tool's tooltip in the Activity rail lacks the call's description (`tool_row` in `claudius-panels/src/rows.rs`). Found by GA02.
+  - Accept: the presets and descriptions match the TS word for word; a running Bash call reads "Run tests · bun test".
+- [ ] **GF104** Small composer and tab differences, low priority. Found by GA02.
+  - Held Send: the button stays enabled without its "Sending once dictation finishes..." title; clicking the mic cancels the Send; it uses the session state from when Send was pressed.
+  - Argument menu: no "Tab" hint, value label or 16-row limit; the highlight reset ignores the command name; `has_fable_model` matches "fable" anywhere.
+  - Tabs: drag scrolling only while the pointer moves, no maximum height on the hidden-tabs menu, different wording, missing tooltips.
 
 ### Split pane and pop-out window (all found by GA20, at `e9011c2c7`, by reading both sides)
 
@@ -419,6 +454,13 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
 - [ ] **GF50** Low priority. Session state isn't kept in step outside the main pane: sessions aren't marked read, a dead stream in a pop-out isn't revived at once on return (`visibility_changed` is never called), the pop-out's window title is fixed at open, and the split tab's dot and label ignore its live state.
   - Accept: one test per item.
 - [ ] **GF51** Correct `parity/native-ui-status.md`: the `split-view`, workflow resume and waiting-prompt rows say "covered", but their tests don't check GF36 to GF38, GF41 to GF43, GF48 or GF49.
+  - Also rows 601 and 624, which say the backend part is missing; both are done (GA02).
+- [ ] **GF105** In split view, the focused pane and the keyboard caret can disagree, so text goes to the wrong chat: clicking the tab already shown in the other pane doesn't move the caret, tabbing into the split composer leaves the main pane active (Cmd+W then closes the wrong tab), and closing the split doesn't return the caret. High priority. Found by GA02.
+  - TS: `focusPane` and `onFocusCapture` in CS. Rust: `focus_pane` in `app/split_view.rs` only sets `split.focused`; only a mouse press changes pane (`app/screens.rs`).
+  - Confirmed: by reading.
+  - Accept: a two-chat test for each case.
+- [ ] **GF106** If a pop-out window can't be opened, its tab is lost: `pop_out_session` (`app/chat_window.rs`) closes the tab first, and only stderr says so. The TS keeps it and shows a toast. Found by GA02.
+  - Accept: a failed open keeps the tab and shows the toast.
 
 ## 3. Fixes: docs
 
@@ -444,6 +486,8 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Batch 4 (claimed 2026-12-30): commits 103 to 140 of the list (CC 2.1.328 on).
   - Batch 4 done 2026-12-30 at `b71b94615`, by reading only: all 38 commits. Filed GF81 to GF89. Unconfirmed: whether the "Other" box aligns right-to-left.
   - Batch 5 (claimed 2026-12-30): commits 141 to 180 of the list.
+  - Batch 5 done 2026-12-30 at `5366c47c6`, by reading only: all 40 commits. Filed GF95 to GF107 and GA26. Not checked: the plugin list hint and placeholder.
+  - Batch 6 (claimed 2026-12-30): commits 181 to 220 of the list.
 - [x] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
   - Plan (claimed 2026-12-30): First batch: the oldest 32 of the 64 commits. Classify each as counterpart, not applicable or finding.
   - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
@@ -487,9 +531,11 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - For GF61: core `accounts::should_warn_token_expiring`, `base_divergence_label`, `events::pick_spinner_verb`, `scrub_host_env`, `prompt_caching_off`, `own_request_cert_failure_hint`, `managed_rules_only_from_sources`, `Session::edit_queued` with `update_by_uuid`, `queue_db::clear_all`, `transcript_has_missing_parent`; client `start_sessions_poll`; app `rewind_timeout_message`, `describe_api_retry`, `reply_html_pane_spec`, `rules::outgoing_prompt_text`, `count_diff_lines`, `org_decision_toggle_error`, `escape_denies`, `model_deprecation_date`, `Overlay::on_minimize`, `viewer_rows_from_session_rows`.
   - Not checked: what the plugin page shows when a reply has no error text, and what happens when a chat row can't be drawn (`UNRENDERABLE_MESSAGE_NOTE` is unused).
   - Add to GF61: `escape_denies_with_typing`, `escape_cancels` and `is_before_prompt_armed` in `claudius-prompts` (from GA02).
+  - `UNRENDERABLE_MESSAGE_NOTE` (from GA02): nothing guards a chat row that panics. Under GF61, add a guard with a test, or remove the constant and mark row 266 of the status file not applicable.
 - [ ] **GA23** What `app/layout.tsx` gives every window (updater banner, What's New, command palette, shortcut help, pane labels), in the native pop-out. Also per pane: prompt colour, prose width and reduced motion. Filed from GA20. **Add findings here.**
 - [ ] **GA24** The `covered` rows in `parity/native-ui-status.md` whose only evidence is a crate-level test (`u42_parity`, `u43_parity`, `u44_parity`): check that the app really connects each one. GF14, GF48, GF49 and GF54 to GF56 all sat behind such rows. Filed from GA22. **Add findings here.**
 - [ ] **GA25** Control calls to a running CLI (`setModel`, `applyFlagSettings`, `setMcpServers`, permission mode, effort and the rest), field by field. Filed from GA07. **Add findings here.**
+- [ ] **GA26** Rules that reach only one of several native views sharing a TS component (`ModelPicker`, the transcript viewers), settings and help text against the current TS wording, and "TS quirks" recorded in PORT_PLAN.md that the TS has since fixed. Filed from GA02. **Add findings here.**
 
 ## 4b. Speed, memory and size (requested by the user, 2026-12-30)
 
