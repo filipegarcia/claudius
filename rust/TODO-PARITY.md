@@ -444,7 +444,8 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF119** "Run in background" on a Skill row can't be retried after a failure, and its texts are out of date. Low priority. Found by GA02.
   - TS: `RunInBackgroundButton.tsx`, `ToolCall.tsx`. Rust: `claudius-chat/src/view/card_view.rs`.
   - Accept: a failed request keeps a working "Try again", and the three texts match the TS. Correct the `2.1.337-skill-run-in-background` row.
-- [ ] **GF125** Security fix, high priority. Details are held locally until it is fixed. Found by GA02.
+- [~] **GF125** Security fix, high priority. Details are held locally until it is fixed. Found by GA02.
+  - Plan (claimed 2026-12-30): test first, then fix every place named in the local notes and match the TS.
 - [ ] **GF122** The Settings editor for `modelPicker` uses the old shape: it hides an existing setting, ignores edits to it, and can delete it on save. High priority (data loss). Found by GA02.
   - TS: `ModelPickerCatalogField` in `app/settings/page.tsx` reads either shape and always writes `{options, replaceBuiltInOptions}` (`0db862e9a`, `16ad4d11d`).
   - Rust: `claudius-app/src/settings/catalog_view.rs` and `model_picker_value` in `claudius-settings/src/catalog.rs` read and write only `entries` and `mode`. With the new shape in the file, "+ Add model" then "Remove" saves nothing and drops the whole key, `options` included. Related: `drop_blank_model_picker_rows` cleans only `options`.
