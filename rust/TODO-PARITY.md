@@ -173,6 +173,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF107** Cost totals can skip or repeat a day when the clocks change. Web and native. Found by GA02.
   - TS: `trailingDays` in `lib/shared/trailing-days.ts`. Rust: `windows` in `claudius-core/src/cost_aggregate.rs` (also used by `cost_overview.rs`) and `chart_series` in `claudius-cost/src/format.rs` subtract fixed 24-hour days; `trailing_days` in `claudius-usage` is already right.
   - Accept: in America/New_York, just after midnight around both clock changes, the chart has 60 different consecutive dates, and the 7-day and 30-day totals include every day.
+- [ ] **GF120** A line such as `@Muñoz,` in a CLAUDE.md breaks the resolved memory view with an empty 500, because the code cuts inside a multi-byte character. Small fix. Found by GA02.
+  - TS: `importPathFromLine` in `lib/server/claudemd.ts` treats it as a missing import (`16d3e9463`). Rust: `import_path_from_line` in `claudius-core/src/claudemd.rs`; Doctor calls it too.
+  - Accept: `@Muñoz,`, `@éab.` and `@team🎉.` return the path unchanged, `@notes.md.` still gives `notes.md`, and the route answers 200. Look for the same slicing elsewhere in `rust/crates`.
 
 ## 2. Fixes: native app
 
@@ -194,6 +197,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF10** The permission card lacks many of the TS explanatory tooltips, such as why a hook or safety check asked. The reasons themselves are drawn. List the missing ones first.
   - TS: `components/chat/PermissionPrompt.tsx`. Rust: `claudius-prompts`.
   - From GA22: the queue count's tooltip ("2 more waiting after this one"); `PermissionCard::queue_title` is set but only a test reads it.
+  - From GA02: the worktree-removal tooltip, and the one saying auto mode could not run its safety check.
 - [ ] **GF11** No OS notifications or badges on Windows and Linux: `claudius-os-notifications` uses `NoDesktop` there. Needed before native packages for those platforms (TODO.md U20h).
 - [ ] **GF12** Dictation looks macOS-only: `claudius-audio-mac` is the only microphone crate. Unconfirmed; check the non-macOS build path first. Same timing as GF11.
 - [ ] **GF14** The docked "auto mode blocked this" permission card is never shown, so the user can't see or allow a blocked action. High priority. Found by GA01.
@@ -409,6 +413,28 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Accept: change each setting and return to the same chat: the cards follow; after a failed first request, returning asks again.
 - [ ] **GF112** Settings text behind the TS, low priority: the `fastMode` description, three `modelPicker` strings about `opusplan` and "keeps Default", and the `advisorModel` "custom" tooltip. Found by GA04.
   - Rust: `claudius-settings/src/catalog.rs`, `claudius-app/src/settings/catalog_view.rs`. Accept: a test compares the catalog and these strings with the TS source.
+- [ ] **GF113** The find bar doesn't bring the match into view: "3 of 9" can show while the match is off screen. Found by GA02.
+  - TS: `scrollRangeIntoView` and `revealInNestedScrollers` in `lib/client/find-in-transcript.ts` (`24e43d469`, CC 2.1.337).
+  - Rust: `jump_to_row_uuid` in `claudius-chat/src/view.rs` only puts the message's top in view; `scroll_nested_find_hit` covers few fields, no sideways scrolling, and counts matches differently from `current_occurrence`.
+  - Accept: in a reply several screens long, each step shows its match; a match after earlier text matches scrolls the right Write box; a match far right in a code block becomes visible. Correct the `2.1.337-find-nested-scroll` row.
+- [ ] **GF114** Terminal colour codes show as raw text in tool results and the background shell viewer. Found by GA02.
+  - TS: `stripAnsi` in `ToolCall.tsx` and `BashViewer.tsx` (`ee127e27f`, CC 2.1.337). Rust: `call_body` in `claudius-chat/src/cards.rs` and `collect_bash_output` in `claudius-panels/src/bash_viewer.rs`; only `!` blocks are stripped.
+  - Accept: a Bash result and a `BashOutput` result holding colour codes draw plain text, including subagent rows, and the stored result stays unchanged. Correct the `2.1.337-bash-ansi` row.
+- [ ] **GF115** Enter doesn't send a typed `/mcp__server__prompt` that isn't in the menu yet, for example while its server is still connecting. Found by GA02.
+  - TS: the `isMcpPromptHead` exception in `PromptInput.tsx` and `SlashCommandPicker.tsx` (`db00c17a8`, CC 2.1.336). Rust: `claudius-composer/src/model.rs` and `model/menus.rs`; only dispatch uses `is_mcp_prompt_head`.
+  - Accept: the command submits with no row and with only a loose match; a confident row is still picked; `/lkjasdf` and Enter is still swallowed.
+- [ ] **GF116** The `/diff` overlay draws every row of a very large diff. Found by GA02; see also GP06.
+  - TS: the paged `DiffViewer` (2,000 rows, then "Show more" and "Show all"; `f0dd86a27`). Rust: `diff_viewer` in `claudius-git/src/view.rs`, used by `claudius-overlays/src/view/diff.rs`; only the Git page calls `page_diff_rows`.
+  - Accept: a 5,000-row diff in the overlay draws 2,000 rows and the footer, both buttons work, and another file starts at 2,000 again.
+- [ ] **GF117** The native updater shows a red error when GitHub answers 5xx or 429, instead of treating it as offline. Found by GA02.
+  - TS: `classifyCheckFailure` and `isTransientNetworkError` in `electron/ipc/updater.ts` (`ff74abcf1`). Rust: `is_transient_network_error` in `claudius-self-update/src/updater.rs`, `classify_check_error` in `feed.rs`, and the old text in `claudius-updater/src/card.rs`.
+  - Accept: 504 on the release lookup, 503 on the manifest and 429 on either give `offline` with no banner; 404 stays `feed-unavailable`; the card shows the current TS text.
+- [ ] **GF118** The native updater never checks again while running, and a missing download ends at "manual download". It matters once releases ship the native app. Found by GA02.
+  - TS: `PERIODIC_CHECK_MS` (6 h) and `recheckAfterMissingAsset` in `electron/ipc/updater.ts` (`ad6bc9304`). Rust: `claudius-updater/src/updater.rs`, `claudius-self-update/src/stage.rs`.
+  - Accept, with a test clock: a check runs at 6 h, but not while an update is pending, downloading or staged; a 404 with a newer tag re-checks once and resumes; the same tag, or a second 404, falls back to manual download.
+- [ ] **GF119** "Run in background" on a Skill row can't be retried after a failure, and its texts are out of date. Low priority. Found by GA02.
+  - TS: `RunInBackgroundButton.tsx`, `ToolCall.tsx`. Rust: `claudius-chat/src/view/card_view.rs`.
+  - Accept: a failed request keeps a working "Try again", and the three texts match the TS. Correct the `2.1.337-skill-run-in-background` row.
 
 ### Split pane and pop-out window (all found by GA20, at `e9011c2c7`, by reading both sides)
 
@@ -467,6 +493,7 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
   - Accept: in each pane, Resume fills and focuses that pane's composer without sending.
 - [ ] **GF49** Low priority. Dropping files on the whole pane, and dictation, work only in the main pane (`set_wide_drop_target` and `set_voice` in `app/composer_host.rs`). Also, no pane announces a waiting prompt again to screen readers when you return to the window: only a test calls `announce_waiting_on_return`.
   - Accept: a drop on the transcript attaches in that pane, the mic writes to that pane's draft, and hiding and showing each window announces its waiting prompt once.
+  - The arrival announcement (`claudius-prompts/src/view/overlays.rs`) also lacks the TS's hidden-window check (GA02).
 - [ ] **GF50** Low priority. Session state isn't kept in step outside the main pane: sessions aren't marked read, a dead stream in a pop-out isn't revived at once on return (`visibility_changed` is never called), the pop-out's window title is fixed at open, and the split tab's dot and label ignore its live state.
   - Accept: one test per item.
 - [ ] **GF51** Correct `parity/native-ui-status.md`: the `split-view`, workflow resume and waiting-prompt rows say "covered", but their tests don't check GF36 to GF38, GF41 to GF43, GF48 or GF49.
@@ -483,6 +510,7 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
 - [x] **GF13** PORT_PLAN.md's known gaps still say CC 2.1.319's rename `warning` isn't ported; R14w did it. Remove the line, and add the open `GF` items to the known gaps. — done 2026-12-30: stale line replaced by a pointer to the open `GF` items.
 - [ ] **GF26** Stale notes. The module doc of `claudius-core/src/files_preview.rs` still calls serving an empty file as empty a deliberate difference (`c3f930c0f` fixed the TS), and PORT_PLAN.md describes fork and message parity as SDK 0.3.327 / 0.3.312 while the code has 0.3.358 parts. Link GF20 to GF23 there. Found by GA03.
   - Also the module doc of `claudius-mcp/src/page.rs`, which says the TS shows no error.
+  - PORT_PLAN.md still says other native views paint `--border`, which U03f fixed.
 
 ## 4. Audits
 
@@ -504,6 +532,8 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Batch 5 (claimed 2026-12-30): commits 141 to 180 of the list.
   - Batch 5 done 2026-12-30 at `5366c47c6`, by reading only: all 40 commits. Filed GF95 to GF107 and GA26. Not checked: the plugin list hint and placeholder.
   - Batch 6 (claimed 2026-12-30): commits 181 to 220 of the list.
+  - Batch 6 done 2026-12-30 at `eb9ecfef6`, by reading only: all 40 commits. Filed GF113 to GF120.
+  - Batch 7 (claimed 2026-12-30): commits 221 to 264 of the list. Batch 8 is the last: 265 to 308.
 - [x] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
   - Plan (claimed 2026-12-30): First batch: the oldest 32 of the 64 commits. Classify each as counterpart, not applicable or finding.
   - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
@@ -528,7 +558,6 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [ ] **GA11** Voice: streaming, stop and error handling, language, and platform support (settles GF12). **Add findings here.**
 - [ ] **GA12** Updater: the web updater, the native self-update, and failure recovery. **Add findings here.**
 - [ ] **GA13** Native chat and composer, component by component against `components/chat/**`: every button, menu, hover action, empty state and error state. **Add findings here.**
-  - Check that a leading `/mcp__server__prompt` that isn't listed yet is sent on Enter (CC 2.1.336); the composer seems to have no such check.
 - [ ] **GA14** The other native pages, panels and overlays, control by control. The first audit only matched names and text. Split by page. **Add findings here.**
 - [ ] **GA15** Automatic client behaviour: every effect in `lib/client/**` that acts without a click (visibility, focus, timers, polling), as in GF07. **Add findings here.**
   - Check that every native poll respects both resting states, the app's and the client's (see GF29).
