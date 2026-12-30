@@ -73,6 +73,36 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - TS: `components/chat/PermissionPrompt.tsx`. Rust: `claudius-prompts`.
 - [ ] **GF11** No OS notifications or badges on Windows and Linux: `claudius-os-notifications` uses `NoDesktop` there. Needed before native packages for those platforms (TODO.md U20h).
 - [ ] **GF12** Dictation looks macOS-only: `claudius-audio-mac` is the only microphone crate. Unconfirmed; check the non-macOS build path first. Same timing as GF11.
+- [ ] **GF14** The docked "auto mode blocked this" permission card is never shown, so the user can't see or allow a blocked action. High priority. Found by GA01.
+  - TS: `session.pendingNonBlockingPermission` in `ChatSurface.tsx` (CC 2.1.347).
+  - Rust: `DockedPermission` is built in `claudius-prompts/src/view/mod.rs`, but no `claudius-app` pane draws it (main and split in `screens.rs`, pop-out in `chat_window.rs`), while `composer_host.rs` counts the card as up. The backend does send `nonBlocking`.
+  - Confirmed: by grep and reading the three layouts; the tests that draw the card mount it in their own host.
+  - Accept: a `claudius-app` test where a `nonBlocking` request draws `permission-nonblocking-dock` above the composer in all three panes, and "Allow once" posts the decision. Correct the `cc-parity-2.1.347-nonblocking-permission` row in `parity/native-ui-status.md`.
+- [ ] **GF15** Escape doesn't answer prompts in a pop-out chat window: it doesn't deny a permission, cancel an MCP prompt or reach the plan card. Buttons work. Found by GA01.
+  - TS: the window listeners in `PermissionPrompt.tsx` and `McpElicitationPrompt.tsx`; a pop-out is a full `ChatSurface`.
+  - Rust: `ChatPrompts::key_down` is called only from `Shell::prompt_key`; `chat_window.rs` has no key listener.
+  - Confirmed: by reading the callers and the pop-out's root element.
+  - Accept: in a pop-out, Escape denies a permission and cancels an elicitation, with the typing guard and held-key rule applied.
+- [ ] **GF16** Chat toasts never expire: they stay until the next send or a remount. Found by GA01.
+  - TS: `showToast` in `ChatSurface.tsx` (2.2 s, or `WARNING_TOAST_MS` = 6 s for warnings; a newer toast owns the timer).
+  - Rust: `claudius-composer/src/model.rs` (`Action::Toast { text, .. }`) and `claudius-app/src/overlays.rs` drop the duration; `ComposerView::show_toast` has no timer.
+  - Confirmed: by reading every use of `toast` in the composer's `view.rs`.
+  - Accept: plain toasts clear at 2.2 s and warnings at 6 s; an older timer never clears a newer toast. Cover `/rename`, the rename overlay, and the page, rail and row toasts.
+- [ ] **GF17** Renaming from the session header hides the "may not last" warning, and a failed rename puts the title back with no reason and loses the typed name. Best after GF16. Found by GA01.
+  - TS: `onRecapRename` in `ChatSurface.tsx`, `commitEdit` in `RecapBanner.tsx`.
+  - Rust: `claudius-app/src/chat_surface_banners.rs`: `on_action_resolved` never reads `warning`; `commit_recap_edit` closes the editor before the reply.
+  - Confirmed: by reading the whole path; the existing test covers only success.
+  - Accept: a `warning` reply shows the toast for 6 s. A failed reply leaves the editor open with the draft and the error, without moving focus. Narrow the `2.1.319-rename-warning` row in `parity/native-ui-status.md`.
+- [ ] **GF18** The 400 ms Escape guard on prompts misses keys the composer handles, such as Enter, so a quick Escape can deny a prompt the user hasn't seen. Low priority. Found by GA01.
+  - TS: `noteFieldKeydown` in `lib/client/prompt-arm.ts`, a window capture listener.
+  - Rust: the key interceptor in `claudius-composer/src/view.rs` stops handled keys before the bubble-phase `prompt_key`, the only path to `note_field_keydown`.
+  - Confirmed: by reading the vendored gpui dispatch.
+  - Accept: through the real composer: type, wait 1.1 s, press Enter, show a prompt, press Escape within 400 ms: nothing is posted. A second Escape after 400 ms denies. Also settle (unconfirmed) whether clicking Allow on the first of two queued prompts clears the typing evidence, as any click does in the TS.
+- [ ] **GF19** Split and pop-out panes don't show the sign-in-ending banner. deps: GF02. Found by GA01.
+  - TS: `TokenExpiringPanel` in `ChatSurface.tsx`, with no check on the pane type.
+  - Rust: `token_expiring_el` is mounted only in the main pane (`claudius-app/src/screens.rs`); `split_chat` and `chat_window.rs` lack it.
+  - Confirmed: by reading both layouts.
+  - Accept: the event draws `token-expiring-panel` in each pane type.
 
 ## 3. Fixes: docs
 
@@ -83,12 +113,14 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 **For every audit: add each finding to this file as a new `GF` item, per the Rules above.**
 Order: GA01 to GA03 first, since partly ported commits are where the confirmed backend gaps came from.
 
-- [~] **GA01** Commit `007eef1d` (CC 2.1.318 / 2.1.319), item by item. GF01 to GF03 come from it. Check the rest: `/rename`, `denyInsteadOfPrompting` and the pre-approved goal tool, and the 400 ms Escape guard on permission and MCP prompts. **Add findings here.**
+- [x] **GA01** Commit `007eef1d` (CC 2.1.318 / 2.1.319), item by item. GF01 to GF03 come from it. Check the rest: `/rename`, `denyInsteadOfPrompting` and the pre-approved goal tool, and the 400 ms Escape guard on permission and MCP prompts. **Add findings here.**
   - Plan (claimed 2026-12-30): List every behaviour changed by `007eef1d`, trace each one in the Rust backend and native app, and return findings ready to file.
+  - Done 2026-12-30 at `6cd1dd689`, by reading only. Covered every behaviour in the commit. Backend: only GF01 to GF03. Native: filed GF14 to GF19 and GA20. Skipped: whether the TS unit tests have Rust equivalents, and input-method keys in `key_down` (CC 2.1.329; check in GA16).
 - [ ] **GA02** Every TS commit in `9d51930c..51f58472` (308 commits), one by one, not by identifier search. For each, name the Rust counterpart, "not applicable" or a finding. Split into batches by CC version. **Add findings here.**
   - List: `git log --no-merges --oneline 9d51930c..51f58472 -- app lib components electron`
 - [~] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
   - Plan (claimed 2026-12-30): First batch: the oldest 32 of the 64 commits. Classify each as counterpart, not applicable or finding.
+  - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
 - [ ] **GA04** Settings: for every key in the native settings catalog, find what reads it and changes behaviour. A key that is only saved is a finding, as in GF08. **Add findings here.**
 - [ ] **GA05** Server events: for each event type and optional field the TS sends, find the Rust code that sends it, not just the client code that reads it, as in GF02. **Add findings here.**
 - [ ] **GA06** Injected specs: list the `ported` and passing specs that inject events or mock routes, and check the backend really produces what they inject. **Add findings here.**
@@ -105,6 +137,7 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [ ] **GA17** Theme colours, light and dark, against `app/globals.css`. **Add findings here.**
 - [ ] **GA18** Work outside the audited branch: `gitlab/main` (229 commits not in HEAD), the stashes, and the clones in `rust/target/par`. Read only; delete nothing. **Add findings here.**
 - [ ] **GA19** Runtime check, by the user or from a terminal outside the desktop app: `bun run test:e2e:rust`, then use the native app for visual fidelity, performance, VoiceOver and IME. See also TODO.md section 9. **Add findings here.**
+- [ ] **GA20** Everything `ChatSurface` mounts and handles, against the native split pane and pop-out window. Neither draws the session header, feedback, auth-failed, overload or notice strips. Filed from GA01. **Add findings here.**
 
 ## 5. Known and deferred (tracked in TODO.md, not repeated as tasks)
 
