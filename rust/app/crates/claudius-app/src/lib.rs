@@ -9,6 +9,7 @@
 pub mod a11y_dump;
 mod agents;
 mod assets;
+pub mod away_recap;
 mod card_host;
 pub mod chat;
 pub mod chat_banners;

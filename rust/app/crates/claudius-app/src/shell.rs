@@ -42,7 +42,8 @@
 //!
 //! The window coming to the front re-reads the workspaces and the
 //! customizations (`useWorkspaces`' focus refetch); its visibility is the
-//! chat's `document.hidden`. Focus mode and the route memory persist in
+//! chat's `document.hidden`, and a return after five minutes asks for a
+//! recap (`away_recap.rs`, GF07). Focus mode and the route memory persist in
 //! the [`LocalStore`].
 
 use std::collections::HashMap;
@@ -333,6 +334,8 @@ pub struct Shell {
     icons: HashMap<String, IconEntry>,
     pub(crate) store: LocalStore,
     pub(crate) window_hidden: bool,
+    /// The mounted chat's `useAwayRecap` (GF07).
+    pub(crate) away_recap: crate::away_recap::AwayRecap,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<gpui_kit::Subscription>,
 }
@@ -609,6 +612,7 @@ impl Shell {
             icons: HashMap::new(),
             store,
             window_hidden: false,
+            away_recap: Default::default(),
             _tasks: vec![listen],
             _subscriptions: vec![
                 observe,
@@ -2120,6 +2124,7 @@ impl Shell {
         if self.window_hidden {
             chat.observe(|s, env| s.visibility_changed(true, env));
         }
+        self.away_recap.mount(self.window_hidden);
         let mut changes = chat.changes();
         let workspace = ws.to_owned();
         let task = cx.spawn(async move |this, cx| {
@@ -2236,6 +2241,7 @@ impl Shell {
             slot.chat
                 .observe(move |s, env| s.visibility_changed(hidden, env));
         }
+        self.away_recap_visibility(hidden, cx);
         cx.notify();
     }
 
