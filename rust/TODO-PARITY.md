@@ -71,6 +71,13 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: the `up_to_message_id` branch of `build` in `fork.rs`; `prompt_of_entry_as` with `shown` in `sessions_store.rs`.
   - Confirmed: by reading.
   - Accept: fork goldens for a cut at `/compact` with those attachments, the same followed by `/goal`, a `state:kept` row, and a first prompt with `hostText`.
+- [ ] **GF27** The goal tool says "Nothing changed" when the database write fails, so the model is told there is no active goal. Low priority. Found by GA03.
+  - TS: `markGoalAchieved` in `lib/server/session.ts` lets the write error through, so the tool call returns an error.
+  - Rust: `mark_goal_achieved` in `claudius-core/src/session.rs` turns the error into `false`.
+  - Confirmed: by reading.
+  - Accept: a failed write gives a tool result with `isError` and the database message; the goal is unchanged and no `goal_changed` event is sent.
+- [?] **GF28** Both backends, TS included: a session lock from another hostname is never treated as stale. If macOS renames the machine and the owner then crashes, the session stays "open elsewhere" until someone clicks "Take over". Needs a decision, since a fix changes the original too. Found by GA03.
+  - TS: `isStaleLock` in `session-locks.ts`. Rust: `is_stale_lock` in `session_locks.rs`.
 
 ## 2. Fixes: native app
 
@@ -133,6 +140,16 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `on_search_older_settled` in `claudius-app/src/overlays.rs`; `made_progress` counts search entries.
   - Confirmed: by reading. Unconfirmed: how often a whole page has no searchable text.
   - Accept: a middle page of image-only prompts doesn't stop paging, and the match beyond it is counted.
+- [ ] **GF29** A tab showing "Open in another Claudius window" can take the session over by itself: it keeps polling `/context`, and once the other process exits the next poll resumes the session here and takes its lock. Found by GA03.
+  - TS: `useContextWatcher(session.resting ? null : session.sessionId, ...)` in `ChatSurface.tsx`.
+  - Rust: `StatusProps::of` (`claudius-status/src/line.rs`) and `sync_context` (`view.rs`) don't check `ChatState::resting()`; `LiveStatus` (`claudius-app/src/status.rs`) checks only the app-level resting state.
+  - Confirmed: by reading the whole path.
+  - Accept: with `resting_id == session_id` (after a 409 on switch, and after `claim_lost`), no `/context` request is sent; polling starts again after "Take over".
+- [ ] **GF30** The goal editor in the banner takes no images or @-mentions; `/goal` in the main composer does support images. Found by GA03.
+  - TS: `GoalBanner.tsx` mounts a full `PromptInput`; `handleGoalSubmit` in `ChatSurface.tsx` uses `planGoalSubmit`.
+  - Rust: `GoalBannerView::submit` in `claudius-panels/src/goal_view.rs` is a plain one-line input; `plan_goal_submit` (`claudius-composer/src/dispatch/helpers.rs`) is ported but only tests call it.
+  - Confirmed: by reading both sides.
+  - Accept: images can be pasted or dropped and @-mentions work. An image alone is sent and leaves the goal unchanged. Text plus an image sets the goal without image tokens, then sends both once.
 
 ## 3. Fixes: docs
 
@@ -150,10 +167,11 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [~] **GA02** Every TS commit in `9d51930c..51f58472` (308 commits), one by one, not by identifier search. For each, name the Rust counterpart, "not applicable" or a finding. Split into batches by CC version. **Add findings here.**
   - List: `git log --no-merges --oneline 9d51930c..51f58472 -- app lib components electron`
   - Plan (claimed 2026-12-30): batches of about 32, oldest first. Batch 1: `88705b112` to `d2955de15` (31 commits, CC 2.1.314 to 2.1.319).
-- [~] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
+- [x] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
   - Plan (claimed 2026-12-30): First batch: the oldest 32 of the 64 commits. Classify each as counterpart, not applicable or finding.
   - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
   - First batch done 2026-12-30 at `6cd1dd689`, by reading only: all 32 commits and the R15 "Not ported" list. Filed GF20 to GF26 and GA21. From the R15 list, unnamed rows are dropped (the SDK filters them out) and the "Sandbox off" doctor row is already implemented. Skipped: visual checks, and whether each TS test has a Rust equivalent.
+  - Second batch done 2026-12-30 at `0b019e84d`, by reading only: all 32 commits. Filed GF27 to GF30. Not read: the native window-button code (`traffic_lights.rs`) and `claudius-bundle/src/plist.rs`. All 64 commits are covered.
 - [ ] **GA04** Settings: for every key in the native settings catalog, find what reads it and changes behaviour. A key that is only saved is a finding, as in GF08. **Add findings here.**
 - [ ] **GA05** Server events: for each event type and optional field the TS sends, find the Rust code that sends it, not just the client code that reads it, as in GF02. **Add findings here.**
 - [ ] **GA06** Injected specs: list the `ported` and passing specs that inject events or mock routes, and check the backend really produces what they inject. **Add findings here.**
@@ -166,11 +184,14 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [ ] **GA13** Native chat and composer, component by component against `components/chat/**`: every button, menu, hover action, empty state and error state. **Add findings here.**
 - [ ] **GA14** The other native pages, panels and overlays, control by control. The first audit only matched names and text. Split by page. **Add findings here.**
 - [ ] **GA15** Automatic client behaviour: every effect in `lib/client/**` that acts without a click (visibility, focus, timers, polling), as in GF07. **Add findings here.**
+  - Check that every native poll respects both resting states, the app's and the client's (see GF29).
 - [ ] **GA16** Keyboard shortcuts: every default binding, its scope and its conflicts, on each platform. **Add findings here.**
 - [ ] **GA17** Theme colours, light and dark, against `app/globals.css`. **Add findings here.**
 - [ ] **GA18** Work outside the audited branch: `gitlab/main` (229 commits not in HEAD), the stashes, and the clones in `rust/target/par`. Read only; delete nothing. **Add findings here.**
 - [ ] **GA19** Runtime check, by the user or from a terminal outside the desktop app: `bun run test:e2e:rust`, then use the native app for visual fidelity, performance, VoiceOver and IME. See also TODO.md section 9. **Add findings here.**
-- [ ] **GA20** Everything `ChatSurface` mounts and handles, against the native split pane and pop-out window. Neither draws the session header, feedback, auth-failed, overload or notice strips. Filed from GA01. **Add findings here.**
+- [~] **GA20** Everything `ChatSurface` mounts and handles, against the native split pane and pop-out window. Neither draws the session header, feedback, auth-failed, overload or notice strips. Filed from GA01. **Add findings here.**
+  - Also from GA03: `OpenElsewhereNotice` and `MemoryIndexLimitNotice` are mounted only in the main pane (`claudius-app/src/screens.rs`).
+  - Plan (claimed 2026-12-30): list what `ChatSurface` mounts and handles per variant, then check each one in the main, split and pop-out panes, skipping GF14, GF15 and GF19.
 - [ ] **GA21** The SDK's transcript functions at 0.3.358 (`listSessions`, `getSessionInfo`, `getSessionMessages`, `forkSession`) against the Rust ones, function by function. The R15 list missed GF20 and part of GF21, so there may be more. Filed from GA03. **Add findings here.**
 
 ## 4b. Speed, memory and size (requested by the user, 2026-12-30)
