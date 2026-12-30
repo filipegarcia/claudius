@@ -747,7 +747,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 **Sessions list (R14m)**
 - `archiveSession` / `unarchiveSession` (the writers) aren't ported; the TS app calls neither.
 - The TS `session-titles.ts` reads `~/.claude/.claudius/session-titles.json` once per process and caches it; Rust reads it on every call, so an edit made behind a running TS process is seen by Rust and not by the TS (R14p).
-- Not ported: CC 2.1.319's rename `warning` (R14w).
+- Parity gaps found by the 2026-12-30 audit are the open `GF` items in [TODO-PARITY.md](TODO-PARITY.md): backend GF01 to GF05, native app GF06 to GF12.
 - The Linux `/Network/Servers/<host>` rule is behind `cfg` and untested (the golden is recorded on macOS).
 - Deliberate: the SDK's `Bp` throws on a truthy `preservedMessages` without an array `uuids` (failing getSessionMessages / forkSession); Rust falls back to `preservedSegment` or skips it.
 - Not ported: `ep` in the session-store reader (`PB`) and `getSubagentMessages` (`Yj`), which the TS app doesn't call (R14m2).

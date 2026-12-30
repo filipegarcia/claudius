@@ -30,10 +30,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 
 ## 1. Fixes: backend (web UI on Rust, and the native app)
 
-- [ ] **GF01** Idle cleanup can end a session whose background agents are still running. After `/clear` or closing the tab, the session is removed after the idle window (60 min by default), and its agents, workflows and teammates die with it. Highest priority: it loses work.
+- [~] **GF01** Idle cleanup can end a session whose background agents are still running. After `/clear` or closing the tab, the session is removed after the idle window (60 min by default), and its agents, workflows and teammates die with it. Highest priority: it loses work.
   - TS: `scheduleReap` in `lib/server/session-manager.ts`, `hasLiveBackgroundAgents` in `session.ts`, `lib/server/background-agent-keepalive.ts` (CC 2.1.319, `007eef1d`).
   - Rust: `schedule_reap` in `claudius-core/src/session_manager.rs` checks only pending prompts and armed loops.
   - Accept: port the cases of `tests/unit/cc-parity-2.1.319-background-agent-keepalive.test.ts`: a live agent re-arms the timer; shells, monitors, MCP tasks and `ambient` tasks don't count; 4 h without a task event makes the session reapable again.
+  - Plan (claimed 2026-12-30): Port `background-agent-keepalive.ts` as a pure helper, expose the live-agent check on `Session`, and make `schedule_reap` re-arm while it holds, with the 4 h staleness cap.
 - [ ] **GF02** No early warning that the claude.ai sign-in is ending. The native banner has the copy, but the backend never sends the event.
   - TS: `noteSignInEnding` in `session.ts`, `signInEndToWarn` in `token-expiry.ts` (CC 2.1.318, `007eef1d`).
   - Rust: `credential_expires_at` appears nowhere in `rust/`.
@@ -57,10 +58,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - TS: `components/chat/CodeBlock.tsx`.
   - Rust: `claudius-chat/src/markdown.rs`. The vendored gpui-base has a `code_block_actions` hook that no app crate calls; it hides the language label when set, so the label must be drawn again.
   - Accept: Copy on every block. Execute only on assistant shell fences starting with `!`, never on user, peer or historic user text (`allowExecute`), run against the pane's own session, with the sudo prompt and output panel.
-- [ ] **GF07** The "Where were we?" recap never appears by itself on return; only `/recap` works.
+- [~] **GF07** The "Where were we?" recap never appears by itself on return; only `/recap` works.
   - TS: `lib/client/useAwayRecap.ts`, called in `ChatSurface.tsx`.
   - Rust: `RequestRecap` is sent only from `claudius-composer/src/dispatch.rs`. `Shell::set_window_hidden` is the likely trigger.
   - Accept: origin `away` after 5 minutes hidden, not with a draft typed, and only when the TS `enabled` conditions hold.
+  - Plan (claimed 2026-12-30): Port the `useAwayRecap` state machine as a tested helper, drive it from the window hidden / shown signal, and send `RequestRecap` with origin `away` under the TS `enabled` conditions.
 - [ ] **GF08** `maxProseWidth` can be edited and saved but has no effect in chat.
   - TS: `lib/client/useProseMaxWidth.ts`, `lib/client/prose-width.ts`, `Markdown.tsx`.
   - Rust: only `claudius-settings` knows the key.
@@ -74,17 +76,19 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 
 ## 3. Fixes: docs
 
-- [ ] **GF13** PORT_PLAN.md's known gaps still say CC 2.1.319's rename `warning` isn't ported; R14w did it. Remove the line, and add the open `GF` items to the known gaps.
+- [x] **GF13** PORT_PLAN.md's known gaps still say CC 2.1.319's rename `warning` isn't ported; R14w did it. Remove the line, and add the open `GF` items to the known gaps. — done 2026-12-30: stale line replaced by a pointer to the open `GF` items.
 
 ## 4. Audits
 
 **For every audit: add each finding to this file as a new `GF` item, per the Rules above.**
 Order: GA01 to GA03 first, since partly ported commits are where the confirmed backend gaps came from.
 
-- [ ] **GA01** Commit `007eef1d` (CC 2.1.318 / 2.1.319), item by item. GF01 to GF03 come from it. Check the rest: `/rename`, `denyInsteadOfPrompting` and the pre-approved goal tool, and the 400 ms Escape guard on permission and MCP prompts. **Add findings here.**
+- [~] **GA01** Commit `007eef1d` (CC 2.1.318 / 2.1.319), item by item. GF01 to GF03 come from it. Check the rest: `/rename`, `denyInsteadOfPrompting` and the pre-approved goal tool, and the 400 ms Escape guard on permission and MCP prompts. **Add findings here.**
+  - Plan (claimed 2026-12-30): List every behaviour changed by `007eef1d`, trace each one in the Rust backend and native app, and return findings ready to file.
 - [ ] **GA02** Every TS commit in `9d51930c..51f58472` (308 commits), one by one, not by identifier search. For each, name the Rust counterpart, "not applicable" or a finding. Split into batches by CC version. **Add findings here.**
   - List: `git log --no-merges --oneline 9d51930c..51f58472 -- app lib components electron`
-- [ ] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
+- [~] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
+  - Plan (claimed 2026-12-30): First batch: the oldest 32 of the 64 commits. Classify each as counterpart, not applicable or finding.
 - [ ] **GA04** Settings: for every key in the native settings catalog, find what reads it and changes behaviour. A key that is only saved is a finding, as in GF08. **Add findings here.**
 - [ ] **GA05** Server events: for each event type and optional field the TS sends, find the Rust code that sends it, not just the client code that reads it, as in GF02. **Add findings here.**
 - [ ] **GA06** Injected specs: list the `ported` and passing specs that inject events or mock routes, and check the backend really produces what they inject. **Add findings here.**
