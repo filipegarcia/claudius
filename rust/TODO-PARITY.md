@@ -172,6 +172,67 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - To settle: read how gpui's macOS code fills `Keystroke.key`, or try Ctrl+C in the composer, Cmd+S in Files and Cmd+F in chat on a Russian layout.
   - Accept: those shortcuts work on a Russian layout on each supported platform.
 
+### Split pane and pop-out window (all found by GA20, at `e9011c2c7`, by reading both sides)
+
+In the TS every pane is a full `ChatSurface` (`CS` below). In the native app most hosts are `Shell` methods tied to the main pane. `app/` is `rust/app/crates/claudius-app/src/`.
+
+- [ ] **GF35** Groundwork: a per-pane host context, so the banner, overlay, status, row, pill and card hosts act on the pane they belong to instead of `live_chat()`, `composer()` and `chat_tab()`. Needed by GF36, GF37, GF39, GF41, GF43 and GF45. High priority.
+  - Accept: main-pane behaviour unchanged (existing tests pass), and a two-chat test shows each host resolving its own pane.
+- [ ] **GF36** Slash commands typed in the split pane act on the main pane's session: `/rename` renames the wrong session, `/output-style` sets the wrong one, `/context`, `/cost`, `/status`, `/skills`, `/diff` and `/worktrees` show the wrong one, `/resume` and `/rewind` replace the main pane, bare `/model`, `/effort`, `/fast`, `/advisor` and `/goal` open the main session's picker or editor, and toasts appear in the main composer. High priority. deps: GF35.
+  - TS: CS `openSessionHere`; the split doesn't claim the rail picker; bare `/advisor` toasts "In the split pane, use /advisor <model> or /advisor off".
+  - Rust: `on_composer_event` in `app/composer_host.rs`, also subscribed in `app/split_view.rs`; `open_named_overlay` in `app/overlays.rs`.
+  - Accept: with two live chats, each command run in the split reaches only the split's session, and the `/advisor` toast matches.
+- [ ] **GF37** Transcript buttons in the split pane act on the main pane or do nothing: tip commands and splash examples are sent there, Switch to Sonnet and lower effort change it, Edit & retry fills its composer, "Rewind here" opens the fork there, Reopen does nothing. High priority. deps: GF35.
+  - TS: the `MessageList` handlers in CS.
+  - Rust: `app/row_host.rs` (`sync` also hands the split the main chat's session and plan latch), `app/pill_host.rs`, `reopen_ask` in `app/card_host.rs`.
+  - Accept: a two-chat test clicks each one in the split; only the split's chat, composer or tab changes.
+- [ ] **GF38** Shift+Tab changes the wrong session's permission mode: from the split or a pop-out, outside a text field, it cycles the main session; in their own composers it does nothing. High priority.
+  - TS: gated on the active pane in CS.
+  - Rust: `intercept_shift_tab` (`app/shortcuts.rs`) is app-wide and never checks the window; `Shell::shift_tab` (`app/status.rs`) reads the main composer. The status line's Escape interceptor (`claudius-status/src/view.rs`) has the same flaw.
+  - Accept: Shift+Tab in each pane, from the empty composer and from outside a field, changes only that pane's mode. Escape in a pop-out leaves the main window's popover open.
+- [ ] **GF39** In a pop-out, most slash commands and transcript buttons do nothing: `/help`, `/context`, `/cost`, `/status`, `/skills`, `/diff`, bare `/rename`, `/worktrees`, `/output-style`, `/mobile`, `/resume`, `/rewind`, `/exit`, navigation, `/focus`, `/zen`, `/theme`, `/copy`, `/export`, bare `/model`, `/advisor` and `/goal`; and tips, splash examples, Switch to Sonnet, lower effort, Edit & retry, cost settings, cancel auto-continue, file links, Open in editor and Reopen. "Rewind here" creates the fork but never opens it. High priority. deps: GF35.
+  - TS: the window variant mounts every overlay and handles all of these.
+  - Rust: `app/chat_window.rs` handles only `External` and `Store`, then `_ => {}`; `set_on_action` and `set_host_facts` are never called there.
+  - Accept: a pop-out test runs each command and button and sees the overlay, request or toast in that window.
+- [ ] **GF40** A pop-out loses its chat when the session changes, for example on `/clear`: it stays on the old id, and docking brings the old session back. High priority.
+  - TS: switches in place.
+  - Rust: `on_live_chat` (`app/chat_window.rs`) never updates `self.session_id` or the registry key; `shown_state` returns nothing for the old id. Unconfirmed: what the window draws then.
+  - Accept: after `/clear` the pop-out shows the new chat, sends to it, and docks the new id.
+- [ ] **GF41** A read-only split can't be taken over, and the claim rules differ: no claim or banner in the split; the pop-out's banner lacks "Open as new session" and its automatic claim never expires, so it can take a session back much later. High priority. deps: GF35.
+  - TS: explicit opens call `requestClaim`, valid for 10 s; a split restored on load doesn't claim; `TabClaimBanner` is in every variant.
+  - Rust: `app/split_view.rs`, `app/chat_window.rs`, `dock_session`. Unconfirmed: whether a normal dock misses its claim; test a dock with a slow bind.
+  - Accept: an explicit split open claims and a restored one doesn't; both panes show the full banner; no automatic claim after 10 s, or for a session another process owns.
+- [ ] **GF42** The session cost cap isn't enforced in the split or pop-out: sending continues past it, with no banner or audit entry. High priority (spending).
+  - TS: `sendDisabled = capBreached || readOnly`, with the banner and audit, in CS.
+  - Rust: `set_send_paused` is called only for the main composer (`app/limits.rs`).
+  - Accept: past the cap each pane blocks sending, shows the banner and records the breach once.
+- [ ] **GF43** The split and pop-out lack the session notices: status line, loading bar, session header and goal; todos banner; feedback, overload, credits and auth-failed; fast mode, model switch, model chat command, advisor disabled, auto mode off and mode change refused; skipped session, open elsewhere, memory limit and cleared-from; error list, session-ended hint and create error; resume from summary, context warning and recap. A failed send or sign-in shows no reason there. Split into batches when claimed. deps: GF35.
+  - TS: mounted without a variant check in CS.
+  - Rust: only the main pane mounts them (`app/screens.rs`); `sync_surface_banners`, `sync_notices` and `sync_memory_notice` serve only the main chat. Cmd+Opt+T in the split bumps `split.title_edit`, which only tests read.
+  - Accept: a table test puts each state on the split and pop-out chat; the element appears only in that pane and its buttons act on that session.
+- [ ] **GF44** The pop-out has no Activity rail: no tasks, shell output, todos or model picker.
+  - TS: shown when `!isFocus && !isSplitPane` in CS, so the split deliberately has none.
+  - Accept: a pop-out shows its session's rail, and focus mode hides it.
+- [ ] **GF45** Transcript display settings reach only the main pane. The split lacks verbose level, clock options, timestamps, retry levers, auto-continue and the HTML preview server; the pop-out lacks the first five plus file links, card settings, transcript size and tip context. deps: GF35.
+  - Rust: `app/status.rs`, `app/pill_host.rs`, `app/webview_host.rs`.
+  - Accept: changing each setting updates all three panes live, and an HTML preview renders in the split.
+- [ ] **GF46** A permission prompt that defaults to No takes focus while you type in a pop-out, so the next Enter or Space can deny it.
+  - TS: `typing-focus.ts` keeps focus in the field.
+  - Rust: `set_field_probe` and `set_focus_probe` are never set in `app/chat_window.rs`.
+  - Accept: with a draft focused in a pop-out, a `defaultToNo` prompt leaves focus in the composer.
+- [ ] **GF47** Find and shortcuts are incomplete: find in the split can't load older pages; the pop-out has no find bar, Cmd+Opt+T rename or focus-mode shortcut.
+  - Rust: `load_older` uses the main transcript source (`app/transcripts.rs`, `app/overlays.rs`). Unconfirmed: whether Cmd/Ctrl+W works in a pop-out, whose root lacks the `ClaudiusShell` key context.
+  - Accept: find reaches an older match in the split; each shortcut works in a pop-out on every platform.
+- [ ] **GF48** The workflow card's Resume button does nothing in any pane, the main one included.
+  - TS: `ComposerDraftProvider` in CS; `WorkflowBlock.tsx`.
+  - Rust: `set_on_inject_draft` (`claudius-chat/src/view.rs`) has no caller, and nothing in `claudius-app` reads `injected_drafts`.
+  - Accept: in each pane, Resume fills and focuses that pane's composer without sending.
+- [ ] **GF49** Low priority. Dropping files on the whole pane, and dictation, work only in the main pane (`set_wide_drop_target` and `set_voice` in `app/composer_host.rs`). Also, no pane announces a waiting prompt again to screen readers when you return to the window: only a test calls `announce_waiting_on_return`.
+  - Accept: a drop on the transcript attaches in that pane, the mic writes to that pane's draft, and hiding and showing each window announces its waiting prompt once.
+- [ ] **GF50** Low priority. Session state isn't kept in step outside the main pane: sessions aren't marked read, a dead stream in a pop-out isn't revived at once on return (`visibility_changed` is never called), the pop-out's window title is fixed at open, and the split tab's dot and label ignore its live state.
+  - Accept: one test per item.
+- [ ] **GF51** Correct `parity/native-ui-status.md`: the `split-view`, workflow resume and waiting-prompt rows say "covered", but their tests don't check GF36 to GF38, GF41 to GF43, GF48 or GF49.
+
 ## 3. Fixes: docs
 
 - [x] **GF13** PORT_PLAN.md's known gaps still say CC 2.1.319's rename `warning` isn't ported; R14w did it. Remove the line, and add the open `GF` items to the known gaps. — done 2026-12-30: stale line replaced by a pointer to the open `GF` items.
@@ -188,7 +249,7 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [~] **GA02** Every TS commit in `9d51930c..51f58472` (308 commits), one by one, not by identifier search. For each, name the Rust counterpart, "not applicable" or a finding. Split into batches by CC version. **Add findings here.**
   - List: `git log --no-merges --oneline 9d51930c..51f58472 -- app lib components electron`
   - Plan (claimed 2026-12-30): batches of about 32, oldest first. Batch 1: `88705b112` to `d2955de15` (31 commits, CC 2.1.314 to 2.1.319).
-  - Batch 1 done 2026-12-30 at `e9011c2c7`, by reading only: all 31 commits. Filed GF31 to GF34 and GA22. `007eef1d` is GA01. Batch 2 starts at `50b78b5c9`; it waits for GA22.
+  - Batch 1 done 2026-12-30 at `e9011c2c7`, by reading only: all 31 commits. Filed GF31 to GF34 and GA22. `007eef1d` is GA01. Batch 2 (claimed 2026-12-30): the next 34 commits, `50b78b5c9` to `be81a172b` (CC 2.1.319 to 2.1.323).
 - [x] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
   - Plan (claimed 2026-12-30): First batch: the oldest 32 of the 64 commits. Classify each as counterpart, not applicable or finding.
   - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
@@ -211,12 +272,14 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [ ] **GA17** Theme colours, light and dark, against `app/globals.css`. **Add findings here.**
 - [ ] **GA18** Work outside the audited branch: `gitlab/main` (229 commits not in HEAD), the stashes, and the clones in `rust/target/par`. Read only; delete nothing. **Add findings here.**
 - [ ] **GA19** Runtime check, by the user or from a terminal outside the desktop app: `bun run test:e2e:rust`, then use the native app for visual fidelity, performance, VoiceOver and IME. See also TODO.md section 9. **Add findings here.**
-- [~] **GA20** Everything `ChatSurface` mounts and handles, against the native split pane and pop-out window. Neither draws the session header, feedback, auth-failed, overload or notice strips. Filed from GA01. **Add findings here.**
+- [x] **GA20** Everything `ChatSurface` mounts and handles, against the native split pane and pop-out window. Neither draws the session header, feedback, auth-failed, overload or notice strips. Filed from GA01. **Add findings here.**
   - Also from GA03: `OpenElsewhereNotice` and `MemoryIndexLimitNotice` are mounted only in the main pane (`claudius-app/src/screens.rs`).
   - Plan (claimed 2026-12-30): list what `ChatSurface` mounts and handles per variant, then check each one in the main, split and pop-out panes, skipping GF14, GF15 and GF19.
+  - Done 2026-12-30 at `e9011c2c7`, by reading only: every element, listener, shortcut and automatic effect of `ChatSurface` in the main, split and pop-out panes. Filed GF35 to GF51 and GA23. Not traced per pane: prompt colour, prose width and reduced motion.
 - [ ] **GA21** The SDK's transcript functions at 0.3.358 (`listSessions`, `getSessionInfo`, `getSessionMessages`, `forkSession`) against the Rust ones, function by function. The R15 list missed GF20 and part of GF21, so there may be more. Filed from GA03. **Add findings here.**
 - [~] **GA22** Ported code that only tests call: every `pub` function, setter and view in `rust/` with no caller outside tests, checked for a missing connection. GF14, GF30, GF31 and GF32 are all this pattern, which neither an identifier search nor a passing test catches. Filed from GA02. **Add findings here.**
   - Plan (claimed 2026-12-30): a script lists the candidates, then each one is read against the TS caller.
+- [ ] **GA23** What `app/layout.tsx` gives every window (updater banner, What's New, command palette, shortcut help, pane labels), in the native pop-out. Also per pane: prompt colour, prose width and reduced motion. Filed from GA20. **Add findings here.**
 
 ## 4b. Speed, memory and size (requested by the user, 2026-12-30)
 
