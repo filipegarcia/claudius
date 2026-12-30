@@ -131,11 +131,22 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - The session stream lacks `Connection: keep-alive`.
   - A comment in `claudius-server/src/sessions.rs` ("TODO S31") is out of date.
   - Accept: each matches the TS, or is recorded as deliberate in PORT_PLAN.md.
+  - `engine_env_from` in `claudius-core/src/engine_env.rs` parses `settings.json` with plain `serde_json`, so a file starting with a byte-order mark loses its `env` block in the telemetry and connectivity checks (from GA02).
 - [ ] **GF79** Requests from a worktree folder run `git worktree list` every time, on an async worker and with no timeout. Low priority. Found by GA08.
   - TS: `trusted-cwd.ts` caches accepted folders and each root's worktree list for 5 s. Rust: `claudius-core/src/trusted_cwd.rs` caches only the root list.
   - Accept: 20 requests from one worktree within 5 s run `git` at most once per root; a rejection is still never cached.
 - [?] **GF80** Both backends, TS included: an API error can become a commit message or a customization description, or be announced as "Claude finished a turn", because four places ignore `is_error` on a `subtype: "success"` result. Needs a decision, since a fix changes the original too. Found by GA08.
   - TS: `commit-message.ts`, `customization-description.ts`, `updater/apply.ts`, `notification-bus.ts`. Rust: the files of the same names.
+- [ ] **GF88** Doctor's API connectivity check says only "fetch failed" instead of the code, such as `ECONNREFUSED` or `ENOTFOUND`, which is what tells the user what to fix. Web and native. Found by GA02.
+  - TS: `errorCode` and `runApiConnectivity` in `lib/server/api-connectivity.ts` (CC 2.1.331, `fe99c9869`).
+  - Rust: `probe_with_https_client` in `claudius-core/src/api_connectivity.rs` always returns `code: None`; `FetchError` carries no code. The unit test passes a code that production never produces.
+  - Confirmed: by reading.
+  - Accept: through the real `HttpsClient`, a refused port gives `failed after N ms: ECONNREFUSED`, an unknown host gives `ENOTFOUND`, and an untrusted certificate gives the hint plus its code.
+- [ ] **GF89** Adding or removing an MCP server at the same moment as another settings save can lose one of the two changes. The window is short. Found by GA02.
+  - TS: `lib/server/mcp.ts` uses `withSettingsFileLock`, one queue per file for every writer (CC 2.1.330, `2d39fe2e6`).
+  - Rust: `upsert_server` and `remove_server` in `claudius-core/src/mcp_config.rs` use their own `FILE_LOCKS`.
+  - Confirmed: by reading.
+  - Accept: with the user settings lock held, `upsert_server(User, ...)` waits, and both keys survive; `.mcp.json` writes stay serialized.
 
 ## 2. Fixes: native app
 
@@ -241,6 +252,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `set_slash_arg_context` (`claudius-composer/src/model/menus.rs`) is called only by a test; the fallback reads fields that `GET /api/sessions/:id/model` never sends.
   - Confirmed: by reading, including both routes' replies.
   - Accept, with the route's real reply: in an `opus[1m]` session the `opus` row is ticked and Enter submits `opus[1m]`; a model without effort support offers no effort rows; a user cap of `high` hides higher levels; the current advisor is ticked; all of it updates after a model change. Correct the `cc-parity-2.1.335-slash-arg-completion` row.
+  - Also from GA02, to check here: Enter on an arrowed row should insert and submit (CC 2.1.335), but `pick_slash_arg` only inserts, and it picks with Ctrl, Shift or Alt held.
 - [ ] **GF56** The `@` and `/` menus don't follow the caret: moving to another word leaves the old menu open, so Enter or Tab can pick a row meant for the word you left. Found by GA22.
   - TS: the textarea's `onSelect` in `PromptInput.tsx`, with `followCaretToken` (CC 2.1.347).
   - Rust: `Composer::caret_moved` (`claudius-composer/src/model.rs`) has no caller; the view handles only `InputEvent::Change`.
@@ -294,6 +306,36 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF75** Dropping a file into a `!` command spaces it differently and doesn't focus the composer. Low priority. Found by GA02.
   - TS: the `!` branch of `ingestFiles` in `PromptInput.tsx`. Rust: `ingest` in `claudius-composer/src/model.rs`, and `view.rs`.
   - Accept: a drop before ` | wc` leaves one space, a drop after a newline adds none, and the composer has focus afterwards.
+- [ ] **GF81** Holding Enter in the composer can send an unfinished message, or run a slash command that was only just completed. High priority. Found by GA02.
+  - TS: `isHeldRepeat` in `lib/client/composer-keys.ts`, used in `PromptInput.tsx` and in the @, `/`, `:` and argument pickers (CC 2.1.330, `c500c8dc8`).
+  - Rust: `rules::is_held_repeat` is ported, but `claudius-composer/src/view.rs` always passes `false` for `repeat`: it uses `intercept_keystrokes`, whose event has no `is_held`; only `KeyDownEvent` does. When connecting it, narrow the check in `model.rs`, which swallows every repeated Enter and Tab.
+  - Confirmed: by reading, including the vendored dispatch.
+  - Accept: a view test with `KeyDownEvent { is_held: true }` after a pick: nothing is sent, picked or run, while Shift+Enter and list continuation still repeat. Correct the `cc-parity-2.1.330-held-enter` row.
+- [ ] **GF82** `/cost` shows usage credits 100 times too high, and hides the row once the monthly limit is reached. Found by GA02.
+  - TS: `creditsToMajorUnits` and `extraUsageAtMonthlyLimit` in `lib/shared/plan-usage.ts`, used in `CostOverlay.tsx` (CC 2.1.329, `7a4e6cfbf`).
+  - Rust: `claudius-overlays/src/view/cost.rs` formats the raw values and filters on `is_enabled` only. The web UI on Rust is fine.
+  - Confirmed: by reading and search.
+  - Accept: 2500 of 5000 USD shows `$25.00 / $50.00`; JPY, KRW and VND aren't divided; disabled with used at or above the limit keeps the row with "Monthly limit reached."; disabled below the limit hides it.
+- [ ] **GF83** In a reopened question, Enter on Submit, Next, Back, Minimize or the X can send an option the user didn't choose; a typed "Other" answer is dropped for the highlighted option. Found by GA02.
+  - TS: `onOtherControl` in `AskUserQuestionPrompt.tsx` (CC 2.1.330, `d8f0cb5cf`).
+  - Rust: `key_in_window` in `claudius-prompts/src/view/ask.rs` checks only the "Other" button; `PromptOverlays::enter_taken` also cancels the button's own click.
+  - Confirmed: by reading. Check that Tab reaches those buttons from the "Other" field.
+  - Accept: typed "Other", focus on Submit, Enter sends the typed text. Nothing picked, focus on X, Back or Minimize, Enter sends nothing. Enter on an option row still picks. Correct the `cc-parity-2.1.330-question-enter-arrows` row.
+- [ ] **GF84** A chat link to a folder opens it on the Files page as an empty, editable file, and saves it as the last-open file. Found by GA02.
+  - TS: `onPick`, `linkedDir` and `linkedSelection` in `files/page.tsx`, and `FileTree.tsx` (CC 2.1.332, `26e99ee37`).
+  - Rust: `parse_file` in `claudius-files/src/data.rs` ignores `entries` and defaults `content` to `""`; `picked` in `model.rs` then opens it.
+  - Confirmed: by reading. Check whether saving that buffer could write anything.
+  - Accept: `?path=src/lib`, answered with a listing, expands and selects `src/lib/`, opens no buffer and stores no last-open entry. Correct the `cc-parity-2.1.332-markdown-links` row.
+- [ ] **GF85** Enter adds a line instead of sending when a message ends in a `:word` that matches no emoji, such as `see :foo`. Found by GA02.
+  - TS: the Enter gate in `PromptInput.tsx` (CC 2.1.331, `e7aa4c6df`). Rust: `claudius-composer/src/model.rs` requires `emoji_query.is_none()`; keep Tab's gate. Same commit: `resolve_held_at_enter` in `model/menus.rs` submits where a list line should continue.
+  - Confirmed: by reading.
+  - Accept: `see :zzz` and Enter sends; `:smi` and Enter still picks; `- foo @nomatch` and a quick Enter continues the list.
+- [ ] **GF86** The `spinnerVerbs` setting has no effect: the row always says "Claude is working...". Low priority. Found by GA02.
+  - TS: `pickSpinnerVerb` in `lib/shared/spinner-verbs.ts` (CC 2.1.332, `f150d78b4`). Rust: the backend sends the normalised shape, and `claudius-chat/src/view/working_view.rs` normalises it again, which always gives `None`.
+  - Accept: a test fed the backend's real frame shows a configured verb and honours `includeDefault`. Correct the `cc-parity-2.1.332-spinner-verbs` row. Check how the SDK merges arrays across scopes.
+- [ ] **GF87** On the docked "auto mode blocked this" card, a long description is cut off and can't be scrolled. Low priority; do it with GF14. Found by GA02.
+  - TS: `max-h-16 overflow-y-auto` in `PermissionPrompt.tsx`. Rust: `render_docked` in `claudius-prompts/src/view/permission.rs`.
+  - Accept: a 20-line description scrolls to its end.
 
 ### Split pane and pop-out window (all found by GA20, at `e9011c2c7`, by reading both sides)
 
@@ -378,6 +420,8 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Batch 3 (claimed 2026-12-30): the next 36 commits, `688d32a67` to `a5d9f9bb4` (CC 2.1.323 to 2.1.328).
   - Batch 3 done 2026-12-30 at `fdf9c9b0f`, by reading only: all 36 commits. No backend gap; filed GF68 to GF75. Not checked: the auto-continue cancel patch, the `/add-dir` toast, Escape in the restore dialog, the backend `writable` probe, `override_audits`, and the wording of YAML errors.
   - Batch 4 (claimed 2026-12-30): commits 103 to 140 of the list (CC 2.1.328 on).
+  - Batch 4 done 2026-12-30 at `b71b94615`, by reading only: all 38 commits. Filed GF81 to GF89. Unconfirmed: whether the "Other" box aligns right-to-left.
+  - Batch 5 (claimed 2026-12-30): commits 141 to 180 of the list.
 - [x] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
   - Plan (claimed 2026-12-30): First batch: the oldest 32 of the 64 commits. Classify each as counterpart, not applicable or finding.
   - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
@@ -399,6 +443,7 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [ ] **GA11** Voice: streaming, stop and error handling, language, and platform support (settles GF12). **Add findings here.**
 - [ ] **GA12** Updater: the web updater, the native self-update, and failure recovery. **Add findings here.**
 - [ ] **GA13** Native chat and composer, component by component against `components/chat/**`: every button, menu, hover action, empty state and error state. **Add findings here.**
+  - Check that a leading `/mcp__server__prompt` that isn't listed yet is sent on Enter (CC 2.1.336); the composer seems to have no such check.
 - [ ] **GA14** The other native pages, panels and overlays, control by control. The first audit only matched names and text. Split by page. **Add findings here.**
 - [ ] **GA15** Automatic client behaviour: every effect in `lib/client/**` that acts without a click (visibility, focus, timers, polling), as in GF07. **Add findings here.**
   - Check that every native poll respects both resting states, the app's and the client's (see GF29).
