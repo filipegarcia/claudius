@@ -133,7 +133,7 @@ pub struct SessionOptions {
 
 #[derive(Clone, Debug, Default)]
 pub struct RuntimeOptions {
-    /// Explicit `claude` binary (else `claudius_agent::binary::locate`).
+    /// Explicit `claude` binary (else the SDK's own, `claudius_agent::binary::locate`).
     pub claude_bin: Option<PathBuf>,
     /// Replaces the inherited process env for the CLI (account profiles).
     pub env_override: Option<HashMap<String, String>>,

@@ -456,11 +456,9 @@ impl Query {
         // `if (!path)`: an empty path takes the lookup too.
         let exe = match &options.path_to_claude_code_executable {
             Some(p) if !options.uses_bundled_executable() => p.clone(),
-            _ => binary::locate(options.cwd.as_deref()).ok_or_else(|| {
-                AgentError::BinaryNotFound {
-                    platform: binary::node_platform(std::env::consts::OS).to_owned(),
-                    arch: binary::node_arch(std::env::consts::ARCH).to_owned(),
-                }
+            _ => binary::locate().ok_or_else(|| AgentError::BinaryNotFound {
+                platform: binary::node_platform(std::env::consts::OS).to_owned(),
+                arch: binary::node_arch(std::env::consts::ARCH).to_owned(),
             })?,
         };
         // `wVe`: a JS entry runs through its interpreter. `executableArgs`

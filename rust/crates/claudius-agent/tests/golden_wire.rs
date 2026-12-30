@@ -325,11 +325,8 @@ async fn capture(spec: &Value, base_env: &Value, fake: &Path) -> Value {
     let mut opts = options_from_spec(spec);
     if spec["$bundled"] == true || spec["$bundled"] == "emptyPath" {
         // No executable (or an empty one, which is falsy to the SDK): the
-        // lookup finds the fake as this platform's native package, here
-        // under the case's cwd.
-        let native = claudius_agent::binary::bundled_under(&cwd);
-        std::fs::create_dir_all(native.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink(fake, &native).unwrap();
+        // lookup finds the fake as this platform's native package, in the
+        // install the test set up.
         if spec["$bundled"] == "emptyPath" {
             opts.path_to_claude_code_executable = Some(PathBuf::new());
         }
@@ -409,6 +406,12 @@ async fn rust_wire_matches_ts_sdk_golden_fixtures() {
         .filter(|p| p.extension().is_some_and(|x| x == "json"))
         .collect();
     files.sort();
+    // The SDK install the `$bundled` cases look their CLI up in.
+    let install = tempfile::tempdir().unwrap();
+    let native = claudius_agent::binary::bundled_under(install.path());
+    std::fs::create_dir_all(native.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&fake, &native).unwrap();
+    assert!(claudius_agent::binary::set_sdk_dir(install.path()));
     assert!(
         files.len() >= 4,
         "expected golden fixtures, found {files:?}"

@@ -552,9 +552,10 @@ cmd_supervise() {
     next_pid=$!
     exec 4>&-
     # The boot tasks (customization upgrade check, workspace reconcile, the
-    # updater) stay with Next while it runs beside the binary.
+    # updater) stay with Next while it runs beside the binary. --sdk-dir: this
+    # checkout's node_modules has the claude CLI, wherever CLAUDIUS_RS_BIN is.
     env NODE_ENV=production "$rs_bin" --host "$(rs_host "$host")" --port "$port" \
-      --next "http://127.0.0.1:$next_port" --no-boot-tasks "$sched_flag" </dev/null &
+      --next "http://127.0.0.1:$next_port" --sdk-dir "$ROOT" --no-boot-tasks "$sched_flag" </dev/null &
     front_pid=$!
   else
     front_label="next"

@@ -74,7 +74,7 @@ impl EngineOptions {
     /// bundle) and `CLAUDIUS_APP_SCHEDULER` (see the module docs).
     pub fn from_env() -> Self {
         let env_bin = std::env::var_os(claudius_agent::binary::ENV_OVERRIDE);
-        let exe = std::env::current_exe().ok();
+        let exe = claudius_agent::binary::own_exe();
         EngineOptions {
             claude_bin: resolve_claude_bin(env_bin.as_deref(), exe.as_deref()),
             env_override: None,
@@ -98,13 +98,20 @@ pub fn bundled_claude_bin(exec_path: &Path) -> Option<PathBuf> {
 
 /// Resolves the `claude` binary path for `EngineOptions::from_env`: explicit
 /// `CLAUDIUS_CLAUDE_BIN` wins; otherwise a bundled `Contents/Helpers/claude`
-/// next to the running `.app` executable is used.
+/// next to the running `.app` executable is used. The path is made absolute
+/// here, since the CLI is started in the session's folder; a bare name that
+/// isn't on `PATH` is reported and ignored.
 pub fn resolve_claude_bin(
     env_override: Option<&OsStr>,
     exec_path: Option<&Path>,
 ) -> Option<PathBuf> {
-    if let Some(v) = env_override.filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(v));
+    match env_override.map(claudius_agent::binary::explicit) {
+        Some(Ok(Some(path))) => return Some(path),
+        Some(Err(e)) => eprintln!(
+            "claudius-app: {}: {e}",
+            claudius_agent::binary::ENV_OVERRIDE
+        ),
+        Some(Ok(None)) | None => {}
     }
     exec_path.and_then(bundled_claude_bin)
 }
@@ -408,11 +415,20 @@ mod tests {
             resolve_claude_bin(Some(OsStr::new("/custom/claude")), Some(&exe)),
             Some(PathBuf::from("/custom/claude"))
         );
-        // Empty env override falls back to bundled helper
+        // A relative one is taken from this process's cwd
         assert_eq!(
-            resolve_claude_bin(Some(OsStr::new("")), Some(&exe)),
-            Some(helper)
+            resolve_claude_bin(Some(OsStr::new("bin/claude")), Some(&exe)),
+            Some(std::env::current_dir().unwrap().join("bin/claude"))
         );
+        // An empty env override, or a name that isn't on PATH, falls back to
+        // the bundled helper
+        for v in ["", "claudius-no-such-program"] {
+            assert_eq!(
+                resolve_claude_bin(Some(OsStr::new(v)), Some(&exe)),
+                Some(helper.clone()),
+                "{v:?}"
+            );
+        }
     }
 
     #[test]

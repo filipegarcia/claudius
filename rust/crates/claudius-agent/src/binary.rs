@@ -7,13 +7,18 @@
 //! `@anthropic-ai/claude-agent-sdk-<platform>-<arch>[-musl|-android]/claude`
 //! (`.exe` on Windows), and resolves it with Node's module resolution from
 //! its own install. The port reuses that binary, so both backends drive the
-//! same CLI. Rust has no SDK install to start from, so it searches
-//! `node_modules` up from the session cwd, the process cwd and its own
-//! executable's directory. Two port-only fallbacks: `$CLAUDIUS_CLAUDE_BIN`
-//! first, and `claude` on `PATH` last.
+//! same CLI. Rust has no SDK install to start from, so [`locate`] searches
+//! `node_modules` up from the one folder that stands for it: the launcher's
+//! ([`set_sdk_dir`]), else this executable's own.
+//!
+//! The lookup never depends on a session's folder, the process cwd or
+//! `PATH`: those can belong to a project, and a project must not choose the
+//! program its sessions run (GF90). For the same reason a path given by hand
+//! goes through [`explicit`], since the CLI starts in the session's folder.
 
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::ffi::{OsStr, OsString};
+use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
 
 use crate::redact::redact;
 
@@ -106,45 +111,108 @@ pub fn bundled_under(root: &Path) -> PathBuf {
     root.join("node_modules").join(&host_candidates()[0])
 }
 
-/// Resolve the binary: `$CLAUDIUS_CLAUDE_BIN`, then the SDK's lookup over
-/// `node_modules` up from `search_from`, the cwd and this executable's
-/// directory, then `claude` on `PATH`.
-pub fn locate(search_from: Option<&Path>) -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os(ENV_OVERRIDE) {
-        let p = PathBuf::from(p);
-        if p.is_file() {
-            return Some(p);
-        }
+static SDK_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Name the folder whose `node_modules` (or a parent's) holds the SDK, for a
+/// launcher whose install isn't above this executable. It takes the place of
+/// the executable's folder in [`locate`]. Unlike an explicit path, the CLI
+/// found there still counts as the SDK's own (`--await-initialize` on a
+/// resumed session). Set once per process: `false` if it already was.
+pub fn set_sdk_dir(dir: &Path) -> bool {
+    SDK_DIR.set(absolute(dir)).is_ok()
+}
+
+/// This executable, through any symlink: its install is where the file is.
+pub fn own_exe() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    // Windows would answer with a `\\?\` path.
+    if cfg!(windows) {
+        return Some(exe);
     }
-    let mut starts: Vec<PathBuf> = Vec::new();
-    if let Some(s) = search_from {
-        starts.push(s.to_path_buf());
+    // Gone while an update replaces it: the path it was started by.
+    Some(exe.canonicalize().unwrap_or_else(|_| absolute(&exe)))
+}
+
+fn absolute(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The program a `--claude-bin` or `$CLAUDIUS_CLAUDE_BIN` value names, as an
+/// absolute path, or `None` for an empty value. A relative path is taken from
+/// this process's cwd, as typed, not from the folder the CLI is started in. A
+/// bare name is looked up on `PATH`, in its absolute entries only.
+pub fn explicit(value: &OsStr) -> Result<Option<PathBuf>, String> {
+    if value.is_empty() {
+        return Ok(None);
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        starts.push(cwd);
+    let path = Path::new(value);
+    if !is_bare_name(path) {
+        return Ok(Some(absolute(path)));
     }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
+    let dirs = std::env::var_os("PATH").unwrap_or_default();
+    match find_on_path(value, &dirs) {
+        Some(p) => Ok(Some(p)),
+        None => Err(format!(
+            "no {} in the absolute folders on PATH; give the path to the claude program instead",
+            path.display()
+        )),
+    }
+}
+
+/// One plain component and no separator (`claude`, not `./claude`).
+fn is_bare_name(path: &Path) -> bool {
+    let mut parts = path.components();
+    matches!(parts.next(), Some(Component::Normal(_)))
+        && parts.next().is_none()
+        && !path.to_string_lossy().ends_with(std::path::is_separator)
+}
+
+/// The first executable file called `name` in the absolute entries of `dirs`
+/// (a `PATH` value). An empty or relative entry means the current folder.
+fn find_on_path(name: &OsStr, dirs: &OsStr) -> Option<PathBuf> {
+    let mut names: Vec<OsString> = vec![name.to_owned()];
+    if cfg!(windows) && Path::new(name).extension().is_none() {
+        let mut exe = name.to_owned();
+        exe.push(".exe");
+        names.insert(0, exe);
+    }
+    std::env::split_paths(dirs)
+        .filter(|d| d.is_absolute())
+        .flat_map(|d| names.iter().map(move |n| d.join(n)).collect::<Vec<_>>())
+        .find(|p| is_executable_file(p))
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    #[cfg(unix)]
     {
-        starts.push(dir.to_path_buf());
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     }
-    let found = lookup(
-        &host_candidates(),
-        |spec| starts.iter().find_map(|s| resolve_in_node_modules(s, spec)),
-        Path::is_file,
-    );
-    if found.is_some() {
-        return found;
+    #[cfg(not(unix))]
+    path.is_file()
+}
+
+/// Resolve the binary: `$CLAUDIUS_CLAUDE_BIN` when it names a file, else the
+/// SDK's lookup over `node_modules` up from [`set_sdk_dir`]'s folder, or from
+/// this executable's when none was set. It takes no folder on purpose (see
+/// the module docs).
+pub fn locate() -> Option<PathBuf> {
+    if let Some(v) = std::env::var_os(ENV_OVERRIDE)
+        && let Ok(Some(p)) = explicit(&v)
+        && p.is_file()
+    {
+        return Some(p);
     }
-    let exe = if cfg!(windows) {
-        "claude.exe"
-    } else {
-        "claude"
+    let start = match SDK_DIR.get() {
+        Some(dir) => dir.clone(),
+        None => own_exe()?.parent()?.to_path_buf(),
     };
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|d| d.join(exe))
-        .find(|p| p.is_file())
+    lookup(
+        &host_candidates(),
+        |spec| resolve_in_node_modules(&start, spec),
+        Path::is_file,
+    )
 }
 
 /// `wVe(path)`: a native binary unless it's a JS/TS entry point, which the
@@ -375,6 +443,45 @@ mod tests {
             ))
         );
         assert_eq!(lookup(&c, |_| None, |_| true), None);
+    }
+
+    #[test]
+    fn an_explicit_value_becomes_an_absolute_path() {
+        let cwd = std::env::current_dir().unwrap();
+        assert_eq!(explicit(OsStr::new("")), Ok(None));
+        for (given, want) in [
+            ("bin/claude", cwd.join("bin/claude")),
+            ("./claude", cwd.join("claude")),
+            ("claude/", cwd.join("claude/")),
+        ] {
+            assert_eq!(explicit(OsStr::new(given)), Ok(Some(want)), "{given}");
+        }
+        let abs = cwd.join("no/such/claude");
+        assert_eq!(explicit(abs.as_os_str()), Ok(Some(abs)));
+        let missing = explicit(OsStr::new("claudius-no-such-program")).unwrap_err();
+        assert!(missing.contains("claudius-no-such-program"), "{missing}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_bare_name_is_found_in_absolute_path_entries_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        // Tests run in the package's folder, so `src` is a relative entry
+        // that exists, and `binary.rs` a name an empty or `.` one can't hide.
+        let name = OsStr::new("binary.rs");
+        for rel in ["src", "./src", "", ".", ":src::."] {
+            assert_eq!(find_on_path(name, OsStr::new(rel)), None, "{rel:?}");
+        }
+        let (plain, good) = (tmp.path().join("plain"), tmp.path().join("good"));
+        for (dir, mode) in [(&plain, 0o644), (&good, 0o755)] {
+            std::fs::create_dir(dir).unwrap();
+            let file = dir.join(name);
+            std::fs::write(&file, "").unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let dirs = format!("src::.:{}:{}", plain.display(), good.display());
+        assert_eq!(find_on_path(name, OsStr::new(&dirs)), Some(good.join(name)));
     }
 
     #[test]

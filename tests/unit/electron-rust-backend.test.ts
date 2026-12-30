@@ -509,20 +509,21 @@ describe("planBackend", () => {
 
 describe("rustArgs", () => {
   test("per plan", () => {
-    const dev = { mode: "dev", nextUrl: "http://localhost:3000", scheduler: false, preferredPort: 1, cwd: "/" } as const;
+    const dev = { mode: "dev", nextUrl: "http://localhost:3000", scheduler: false, preferredPort: 1, cwd: "/repo" } as const;
     expect(rustArgs(dev, 3100)).toEqual([
       "--host", "127.0.0.1", "--port", "3100", "--exit-on-stdin-eof", "--no-scheduler",
+      "--sdk-dir", "/repo",
       "--next", "http://localhost:3000", "--no-ui", "--no-boot-tasks",
     ]);
     const sa = { mode: "standalone", appDir: "/a", scheduler: true, cwd: "/a" } as const;
     expect(rustArgs(sa, 5, "http://127.0.0.1:6")).toEqual([
-      "--host", "127.0.0.1", "--port", "5", "--exit-on-stdin-eof", "--scheduler",
+      "--host", "127.0.0.1", "--port", "5", "--exit-on-stdin-eof", "--scheduler", "--sdk-dir", "/a",
       "--next", "http://127.0.0.1:6", "--no-ui", "--no-boot-tasks",
     ]);
     expect(() => rustArgs(sa, 5)).toThrow();
     const ui = { mode: "ui", uiDir: "/out", appDir: "/a", scheduler: true, cwd: "/a" } as const;
     expect(rustArgs(ui, 7)).toEqual([
-      "--host", "127.0.0.1", "--port", "7", "--exit-on-stdin-eof", "--scheduler",
+      "--host", "127.0.0.1", "--port", "7", "--exit-on-stdin-eof", "--scheduler", "--sdk-dir", "/a",
       "--no-next", "--boot-tasks", "--ui-dir", "/out",
     ]);
     expect(rustArgs({ ...ui, uiDir: null }, 7)).not.toContain("--ui-dir");
@@ -579,6 +580,7 @@ describe("startEmbeddedBackend (standalone)", () => {
     const nextUrl = rs.args[rs.args.indexOf("--next") + 1];
     expect(rs.args).toEqual([
       "--host", "127.0.0.1", "--port", String(backend.port), "--exit-on-stdin-eof", "--scheduler",
+      "--sdk-dir", appDir,
       "--next", nextUrl, "--no-ui", "--no-boot-tasks",
     ]);
     expect(nextUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -719,6 +721,7 @@ describe("startEmbeddedBackend (dev, ui)", () => {
     const rs = readRs();
     expect(rs.args).toEqual([
       "--host", "127.0.0.1", "--port", String(wanted), "--exit-on-stdin-eof", "--no-scheduler",
+      "--sdk-dir", repoRoot,
       "--next", "http://localhost:3999", "--no-ui", "--no-boot-tasks",
     ]);
     expect(rs.cwd).toBe(repoRoot);
@@ -760,7 +763,7 @@ describe("startEmbeddedBackend (dev, ui)", () => {
     const { backend } = await boot({ env: withBin({ CLAUDIUS_UI_DIR: out }) });
     expect(backend.kind).toBe("rust");
     const rs = readRs();
-    expect(rs.args.slice(5)).toEqual(["--scheduler", "--no-next", "--boot-tasks", "--ui-dir", out]);
+    expect(rs.args.slice(5)).toEqual(["--scheduler", "--sdk-dir", appDir, "--no-next", "--boot-tasks", "--ui-dir", out]);
     expect(readNext()).toEqual([]);
     await backend.close();
     expect(alive(rs.pid)).toBe(false);

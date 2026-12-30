@@ -40,6 +40,13 @@
  * "rust"` and our child's pid) logs why and FALLS BACK to the TS server, so
  * the opt-in can't brick the app.
  *
+ * The `claude` CLI: the binary never looks for it in its cwd or in a
+ * session's folder, only up from its own (GF90). Packaged, that is
+ * `<Resources>/bin`, while the CLI ships in
+ * `<Resources>/standalone/node_modules`, so every plan passes the install as
+ * `--sdk-dir`. Not `--claude-bin`: with an explicit path the SDK host launches
+ * resumed sessions differently. `CLAUDIUS_CLAUDE_BIN` still wins.
+ *
  * Lifetime: the binary gets `--exit-on-stdin-eof` and a pipe on its stdin
  * that this process holds and never writes to. When the app exits by any
  * route, a crash included, the pipe closes and the binary shuts down as on
@@ -318,7 +325,8 @@ export function planBackend(
   }
   const scheduler = rustSchedulerOn(o.env);
   // Next's cwd when it runs, so `process.cwd()`-relative state (the live
-  // source dir, the install root, the bundled CLI's node_modules) matches.
+  // source dir, the install root) matches. Also the `--sdk-dir`: always this
+  // app's own install, never a workspace.
   const cwd = exists(o.appDir)
     ? o.appDir
     : o.packaged
@@ -345,6 +353,7 @@ export function planBackend(
 export function rustArgs(plan: BackendPlan, port: number, next?: string): string[] {
   const args = ["--host", "127.0.0.1", "--port", String(port), "--exit-on-stdin-eof"];
   args.push(plan.scheduler ? "--scheduler" : "--no-scheduler");
+  args.push("--sdk-dir", plan.cwd);
   switch (plan.mode) {
     case "dev":
       args.push("--next", plan.nextUrl, "--no-ui", "--no-boot-tasks");

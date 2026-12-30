@@ -95,10 +95,12 @@ still needed:
 - **to install the `claude` CLI** it drives. The CLI is the SDK's native
   binary (no Node at run time), but it comes from `node_modules`, where
   `bun install` puts it. The lookup mirrors the SDK's: `--claude-bin` /
-  `CLAUDIUS_CLAUDE_BIN`, then
+  `CLAUDIUS_CLAUDE_BIN`, else
   `node_modules/@anthropic-ai/claude-agent-sdk-<platform>-<arch>/claude` up
-  from the session's cwd, the process's cwd and the binary's own directory,
-  then `claude` on `PATH`.
+  from `--sdk-dir`, or from the binary's own folder without one. Sessions'
+  folders, the process's cwd and `PATH` are never searched, so a project
+  can't supply the CLI. A binary copied out of the checkout needs one of the
+  two flags.
 - **by features that run the TS toolchain on purpose**, whichever server
   answers them: Customize (each preview is a `next dev` in the mirror; "Build
   installable app" runs `scripts/build-app-local.mjs` and a revert runs

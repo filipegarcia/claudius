@@ -29,7 +29,15 @@
 //! never writes to it, so when the parent exits for any reason, a crash
 //! included, the pipe reaches EOF and the server shuts down as on SIGTERM,
 //! ending its sessions instead of outliving the app with their CLIs.
+//!
+//! `--claude-bin` (or `CLAUDIUS_CLAUDE_BIN`) names the CLI to run. Without
+//! it, the CLI is the SDK's own, from `node_modules` up from `--sdk-dir`, or
+//! from this executable's folder without one. A launcher passes `--sdk-dir`
+//! when its install isn't above this executable (the packaged Electron app).
+//! Neither the cwd nor a session's folder is ever searched
+//! (`claudius_agent::binary`).
 
+use std::ffi::OsString;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -48,6 +56,8 @@ struct Args {
     port: u16,
     next: Option<String>,
     claude_bin: Option<PathBuf>,
+    /// `--sdk-dir`: where the SDK's own CLI is looked up from.
+    sdk_dir: Option<PathBuf>,
     scheduler: bool,
     boot_tasks: bool,
     /// `--token` / `CLAUDIUS_ACCESS_TOKEN`: the request guard's token mode.
@@ -78,7 +88,8 @@ fn parse_args() -> anyhow::Result<Args> {
         next: Some(
             std::env::var("CLAUDIUS_NEXT_URL").unwrap_or_else(|_| "http://127.0.0.1:3000".into()),
         ),
-        claude_bin: std::env::var_os(claudius_agent::binary::ENV_OVERRIDE).map(PathBuf::from),
+        claude_bin: None,
+        sdk_dir: None,
         scheduler: scheduler::enabled_by_env(std::env::var("CLAUDIUS_SCHEDULER").ok().as_deref()),
         boot_tasks: boot_tasks_by_env(std::env::var("CLAUDIUS_BOOT_TASKS").ok().as_deref()),
         token: std::env::var(claudius_server::request_guard::TOKEN_ENV).ok(),
@@ -88,6 +99,7 @@ fn parse_args() -> anyhow::Result<Args> {
         no_ui: false,
         exit_on_stdin_eof: false,
     };
+    let mut claude_bin = std::env::var_os(claudius_agent::binary::ENV_OVERRIDE);
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         let mut val = |name: &str| {
@@ -99,7 +111,11 @@ fn parse_args() -> anyhow::Result<Args> {
             "--port" | "-p" => a.port = val("--port")?.parse()?,
             "--next" => a.next = Some(val("--next")?),
             "--no-next" => a.next = None,
-            "--claude-bin" => a.claude_bin = Some(PathBuf::from(val("--claude-bin")?)),
+            "--claude-bin" => claude_bin = Some(OsString::from(val("--claude-bin")?)),
+            "--sdk-dir" => {
+                a.sdk_dir =
+                    Some(PathBuf::from(val("--sdk-dir")?)).filter(|d| !d.as_os_str().is_empty());
+            }
             "--scheduler" => a.scheduler = true,
             "--no-scheduler" => a.scheduler = false,
             "--token" => a.token = Some(val("--token")?),
@@ -110,12 +126,17 @@ fn parse_args() -> anyhow::Result<Args> {
             "--exit-on-stdin-eof" => a.exit_on_stdin_eof = true,
             "-h" | "--help" => {
                 println!(
-                    "claudius [--host 127.0.0.1] [--port 3100] [--token TOKEN] [--next http://127.0.0.1:3000 | --no-next] [--ui-dir OUT | --no-ui] [--claude-bin PATH] [--no-scheduler] [--boot-tasks] [--exit-on-stdin-eof]"
+                    "claudius [--host 127.0.0.1] [--port 3100] [--token TOKEN] [--next http://127.0.0.1:3000 | --no-next] [--ui-dir OUT | --no-ui] [--claude-bin PATH] [--sdk-dir DIR] [--no-scheduler] [--boot-tasks] [--exit-on-stdin-eof]"
                 );
                 std::process::exit(0);
             }
             other => anyhow::bail!("unknown argument: {other}"),
         }
+    }
+    // Absolute from here on: the CLI is started in the session's folder.
+    if let Some(v) = claude_bin {
+        a.claude_bin = claudius_agent::binary::explicit(&v)
+            .map_err(|e| anyhow::anyhow!("--claude-bin / CLAUDIUS_CLAUDE_BIN: {e}"))?;
     }
     Ok(a)
 }
@@ -171,6 +192,10 @@ async fn main() -> anyhow::Result<()> {
         let real_config = claudius_core::paths::claude_config_dir();
         claudius_core::paths::set_home_override(PathBuf::from(state_home));
         claudius_core::paths::set_config_dir_override(real_config);
+    }
+    // Before anything can start a CLI.
+    if let Some(dir) = &args.sdk_dir {
+        claudius_agent::binary::set_sdk_dir(dir);
     }
     let mgr = session_manager().clone();
     if args.claude_bin.is_some() {
@@ -396,6 +421,7 @@ mod tests {
             port: 3100,
             next: None,
             claude_bin: None,
+            sdk_dir: None,
             scheduler: false,
             boot_tasks: false,
             token: None,

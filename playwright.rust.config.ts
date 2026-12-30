@@ -63,7 +63,9 @@ export default defineConfig({
       },
     },
     {
-      command: `${RUST_BIN} --port ${RUST_PORT} --next http://127.0.0.1:${NEXT_PORT}`,
+      // `--sdk-dir .` (this folder, the command's cwd): the checkout's
+      // `claude` CLI, wherever CLAUDIUS_RS_BIN points.
+      command: `${RUST_BIN} --port ${RUST_PORT} --next http://127.0.0.1:${NEXT_PORT} --sdk-dir .`,
       url: `http://localhost:${RUST_PORT}/api/rust/health`,
       reuseExistingServer: false,
       timeout: 60_000,
