@@ -1,0 +1,110 @@
+# Claudius → Rust: parity gaps and audits
+
+Gaps between the original Claudius (TS / React / Electron) and the Rust version, from a
+read-only audit of `feat/rust-port-2026-11-16` at `a2f9373a` on 2026-12-30, plus the audits
+still to run. The main queue is [TODO.md](TODO.md); its loop protocol, gates and markers apply
+here too, as do the parity rules in [PORT_PLAN.md](PORT_PLAN.md).
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a user decision,
+`[-]` won't do. IDs: `GF` is a fix, `GA` is an audit.
+
+## Rules
+
+1. **Every audit finding goes into this file.** An audit isn't done until each gap it confirmed is
+   a new `GF` item here (next free number), with:
+   - what is missing, and its effect on the user
+   - the TS source (file and symbol) and the Rust location
+   - how it was confirmed, and `found by GAnn`
+   - an acceptance test
+2. Before filing, search `rust/` under other names, and search TODO.md, PORT_PLAN.md and this file.
+   If TODO.md already tracks it, link that ID instead of filing a duplicate.
+3. If a finding shows that another area needs checking, add a new `GA` item for it.
+4. Can't confirm it by reading? File it marked "unconfirmed", with the check that would settle it.
+5. Close an audit with the date, the commit audited, what was covered, what was skipped, and the
+   `GF` / `GA` IDs it filed. Write "no findings" if there were none.
+6. Audits only read and file. Fixes are separate items.
+7. A passing e2e spec or a `ported` row isn't proof by itself: specs that inject an event pass even
+   when the Rust backend never sends it (GF02), and a settings test passes when nothing reads the
+   setting (GF08).
+8. Don't run e2e, `next dev` or the native app from a shell inside the desktop app.
+
+## 1. Fixes: backend (web UI on Rust, and the native app)
+
+- [ ] **GF01** Idle cleanup can end a session whose background agents are still running. After `/clear` or closing the tab, the session is removed after the idle window (60 min by default), and its agents, workflows and teammates die with it. Highest priority: it loses work.
+  - TS: `scheduleReap` in `lib/server/session-manager.ts`, `hasLiveBackgroundAgents` in `session.ts`, `lib/server/background-agent-keepalive.ts` (CC 2.1.319, `007eef1d`).
+  - Rust: `schedule_reap` in `claudius-core/src/session_manager.rs` checks only pending prompts and armed loops.
+  - Accept: port the cases of `tests/unit/cc-parity-2.1.319-background-agent-keepalive.test.ts`: a live agent re-arms the timer; shells, monitors, MCP tasks and `ambient` tasks don't count; 4 h without a task event makes the session reapable again.
+- [ ] **GF02** No early warning that the claude.ai sign-in is ending. The native banner has the copy, but the backend never sends the event.
+  - TS: `noteSignInEnding` in `session.ts`, `signInEndToWarn` in `token-expiry.ts` (CC 2.1.318, `007eef1d`).
+  - Rust: `credential_expires_at` appears nowhere in `rust/`.
+  - Accept: a fake-CLI result with `credential_expires_at` inside 10 days broadcasts `token_expiring_required` with `kind: "sign_in"` once per session, and never on transcript replay. Cases: `cc-parity-2.1.318-sign-in-ends.test.ts`.
+- [ ] **GF03** The feedback survey is still offered after an organization refused feedback, and on providers it can't be sent from (Bedrock, Vertex, Foundry, gateways).
+  - TS: `noteFeedbackRefused`, `isFeedbackRefused` and `surveyAllowedForProvider` in `lib/server/feedback-survey.ts`, and their callers in `session.ts` (CC 2.1.319, `007eef1d`).
+  - Rust: `claudius-core/src/feedback_survey.rs` has neither gate. `feedback_refusal.rs` already parses the refusal.
+  - Accept: port `cc-parity-2.1.319-feedback-survey-refused.test.ts`. A failure without a reason must not stop the survey.
+- [ ] **GF04** `CLAUDE_CODE_DISABLE_ULTRATHINK` is ignored, so the keyword still adds its reminder.
+  - TS: `resolveUltrathinkDisabled`, called at session start in `session.ts` (CC 2.1.316).
+  - Rust: the `ultrathink_reminder_body` call in `claudius-core/src/session.rs` is unconditional.
+  - Accept: honoured from the query env and from each settings scope's `env` block (user < project < local); a restricted session counts the query env only.
+- [ ] **GF05** A question the user skipped isn't reported as `unanswered: "skipped"`.
+  - TS: the `reportUnanswered` option in `lib/shared/events.ts` (SDK 0.3.312).
+  - Rust: nothing in `claudius-core` or the app crates sets it. Find where the answer is built, for both the web and native clients.
+  - Accept: sent only when `system/init` advertised `ask_user_question_unanswered_v1`; `answers[q]` stays `""`.
+
+## 2. Fixes: native app
+
+- [ ] **GF06** Chat code blocks have no Copy or Execute button.
+  - TS: `components/chat/CodeBlock.tsx`.
+  - Rust: `claudius-chat/src/markdown.rs`. The vendored gpui-base has a `code_block_actions` hook that no app crate calls; it hides the language label when set, so the label must be drawn again.
+  - Accept: Copy on every block. Execute only on assistant shell fences starting with `!`, never on user, peer or historic user text (`allowExecute`), run against the pane's own session, with the sudo prompt and output panel.
+- [ ] **GF07** The "Where were we?" recap never appears by itself on return; only `/recap` works.
+  - TS: `lib/client/useAwayRecap.ts`, called in `ChatSurface.tsx`.
+  - Rust: `RequestRecap` is sent only from `claudius-composer/src/dispatch.rs`. `Shell::set_window_hidden` is the likely trigger.
+  - Accept: origin `away` after 5 minutes hidden, not with a draft typed, and only when the TS `enabled` conditions hold.
+- [ ] **GF08** `maxProseWidth` can be edited and saved but has no effect in chat.
+  - TS: `lib/client/useProseMaxWidth.ts`, `lib/client/prose-width.ts`, `Markdown.tsx`.
+  - Rust: only `claudius-settings` knows the key.
+  - Accept: a layout test that prose is capped while tables and code blocks keep the full width. Correct the `2.1.283-max-prose-width-settings` row in `parity/native-ui-status.md`.
+- [ ] **GF09** Dead ends for the deferred Customize UI: the rail's Customizations tile does nothing when clicked, and the palette's "Customize" opens a placeholder. Either hide both or say that customizing is web-only. Building the UI itself stays deferred (TODO.md U17).
+  - Rust: `claudius-app/src/ui.rs`, `claudius-app/src/screens.rs` (`placeholder`), `claudius-overlays/src/palette.rs`.
+- [ ] **GF10** The permission card lacks many of the TS explanatory tooltips, such as why a hook or safety check asked. The reasons themselves are drawn. List the missing ones first.
+  - TS: `components/chat/PermissionPrompt.tsx`. Rust: `claudius-prompts`.
+- [ ] **GF11** No OS notifications or badges on Windows and Linux: `claudius-os-notifications` uses `NoDesktop` there. Needed before native packages for those platforms (TODO.md U20h).
+- [ ] **GF12** Dictation looks macOS-only: `claudius-audio-mac` is the only microphone crate. Unconfirmed; check the non-macOS build path first. Same timing as GF11.
+
+## 3. Fixes: docs
+
+- [ ] **GF13** PORT_PLAN.md's known gaps still say CC 2.1.319's rename `warning` isn't ported; R14w did it. Remove the line, and add the open `GF` items to the known gaps.
+
+## 4. Audits
+
+**For every audit: add each finding to this file as a new `GF` item, per the Rules above.**
+Order: GA01 to GA03 first, since partly ported commits are where the confirmed backend gaps came from.
+
+- [ ] **GA01** Commit `007eef1d` (CC 2.1.318 / 2.1.319), item by item. GF01 to GF03 come from it. Check the rest: `/rename`, `denyInsteadOfPrompting` and the pre-approved goal tool, and the 400 ms Escape guard on permission and MCP prompts. **Add findings here.**
+- [ ] **GA02** Every TS commit in `9d51930c..51f58472` (308 commits), one by one, not by identifier search. For each, name the Rust counterpart, "not applicable" or a finding. Split into batches by CC version. **Add findings here.**
+  - List: `git log --no-merges --oneline 9d51930c..51f58472 -- app lib components electron`
+- [ ] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
+- [ ] **GA04** Settings: for every key in the native settings catalog, find what reads it and changes behaviour. A key that is only saved is a finding, as in GF08. **Add findings here.**
+- [ ] **GA05** Server events: for each event type and optional field the TS sends, find the Rust code that sends it, not just the client code that reads it, as in GF02. **Add findings here.**
+- [ ] **GA06** Injected specs: list the `ported` and passing specs that inject events or mock routes, and check the backend really produces what they inject. **Add findings here.**
+- [ ] **GA07** Agent SDK options, field by field: what `session.ts` passes to `query()` against what Rust passes, including env vars and per-scope settings. **Add findings here.**
+- [ ] **GA08** Session and background behaviour without a route: timers, cleanup, restarts, boot tasks and notifications, comparing conditions line by line, as in GF01. **Add findings here.**
+- [ ] **GA09** MCP and plugins: connection states, approval, OAuth, config scopes, install, update and errors. **Add findings here.**
+- [ ] **GA10** Accounts, OAuth and sign-in: login, refresh, expiry, switching and account pinning. **Add findings here.**
+- [ ] **GA11** Voice: streaming, stop and error handling, language, and platform support (settles GF12). **Add findings here.**
+- [ ] **GA12** Updater: the web updater, the native self-update, and failure recovery. **Add findings here.**
+- [ ] **GA13** Native chat and composer, component by component against `components/chat/**`: every button, menu, hover action, empty state and error state. **Add findings here.**
+- [ ] **GA14** The other native pages, panels and overlays, control by control. The first audit only matched names and text. Split by page. **Add findings here.**
+- [ ] **GA15** Automatic client behaviour: every effect in `lib/client/**` that acts without a click (visibility, focus, timers, polling), as in GF07. **Add findings here.**
+- [ ] **GA16** Keyboard shortcuts: every default binding, its scope and its conflicts, on each platform. **Add findings here.**
+- [ ] **GA17** Theme colours, light and dark, against `app/globals.css`. **Add findings here.**
+- [ ] **GA18** Work outside the audited branch: `gitlab/main` (229 commits not in HEAD), the stashes, and the clones in `rust/target/par`. Read only; delete nothing. **Add findings here.**
+- [ ] **GA19** Runtime check, by the user or from a terminal outside the desktop app: `bun run test:e2e:rust`, then use the native app for visual fidelity, performance, VoiceOver and IME. See also TODO.md section 9. **Add findings here.**
+
+## 5. Known and deferred (tracked in TODO.md, not repeated as tasks)
+
+- Rust in tagged releases, signing, the real update test, and Rust as the default: U20a, U20f, U19h, T01 to T03.
+- Native Customize UI: U17. Docker, Tracker, Database, Notebooks and Pipeline pages: U14g.
+- Native Windows and Linux packages: U20h.
+- `POST /api/heapdump` answers 501, since there is no Node runtime.
