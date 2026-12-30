@@ -182,6 +182,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF124** The backend accepts Anthropic website URLs as plugin marketplaces, which can never be fetched. Both UIs refuse them, so only another client or a stale page can save one. Low priority. Found by GA02.
   - TS: `validateAddSource` with `lintMarketplaceUrl` in `lib/shared/marketplace-settings.ts` (`191fb61ac`). Rust: `validate_add_source` in `claudius-core/src/plugins.rs`.
   - Accept: `https://claude.com/plugins` fails with the TS message; a raw `marketplace.json` URL and a `downloads.claude.ai` URL are still accepted.
+- [ ] **GF130** `/doctor` can report a shell timeout that didn't happen, when something else killed the shell. Low priority. Found by GA02.
+  - TS: `shellStartCheck` in `lib/server/doctor-macos.ts` warns only when its own 2 s timeout fired. Rust: `shell_start_check` in `claudius-core/src/doctor_macos.rs` warns on any signal exit.
+  - Accept: a fake shell that kills itself at once gives no row; one that hangs still gives the warning.
 
 ## 2. Fixes: native app
 
@@ -454,6 +457,21 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF123** The Activity rail says Claude is waiting for approval when auto mode only blocked an action, and can name the wrong tool; clicking the row does nothing. Do it with GF14. Found by GA02.
   - TS: `PermissionPending.tsx` and its call in `ChatSurface.tsx` (`6f9755c41`). Rust: `claudius-panels/src/rail.rs`, `permission_pending` in `card.rs`, and `view.rs`.
   - Accept: a non-blocking request alone shows the "Auto mode blocked" row; queued before a blocking one, the row names the blocking tool; clicking a row focuses its prompt, but never the "Allow once" button. Also name the rail's message button "Message this subagent".
+- [ ] **GF126** In `/diff`, repository tabs past the panel's edge can't be reached with the mouse. Found by GA02.
+  - TS: the tab strip in `components/overlays/DiffOverlay.tsx` scrolls sideways and is a tab list named "Repositories" (`e0962c06c`, `cd90f425d`). Rust: `repo_strip` in `claudius-overlays/src/view/diff.rs` does neither.
+  - Confirmed: by reading.
+  - Accept: with 20 long repo names, the last tab can be scrolled to and clicked, focusing it with Tab reveals it, and the strip reads as a tab list named "Repositories".
+- [ ] **GF127** The "Chat size" sliders don't follow the setting: Fit, Full and Auto don't move the thumb, a saved Full opens at 60 rem, and a window resize doesn't change the maximum. Do it with GF110. Found by GA02.
+  - TS: `components/settings/ChatSizeSection.tsx` (`3b4d07155`, `9ab2b4037`). Rust: `chat_size_section` in `claudius-app/src/settings.rs` builds both sliders once. Fit also uses the window width less 220 px instead of the pane, and the labels under the slider are missing.
+  - Confirmed: by reading.
+  - Accept: a view test where Fit, Full, Auto and a resize move the thumb and the maximum; Full parks the thumb at the end and leaves `"full"` stored; Fit equals the drawn pane width / 16, rounded down.
+- [ ] **GF128** Small accessibility gaps. Low priority. Found by GA02.
+  - The MCP "couldn't be read" banner isn't announced (`role="alert"` in the TS; `claudius-mcp/src/view.rs`).
+  - The mic button isn't marked busy while the microphone starts (`aria-busy` in `PromptInput.tsx`; `claudius-composer/src/view/voice.rs`).
+  - The Git header's shortened root path has no tooltip with the full path (`claudius-git/src/view.rs`).
+  - Accept: one accessibility assertion each for the first two, and a tooltip test for the third.
+- [ ] **GF129** Test only: the doctor fixture (`claudius-doctor/src/fixture.rs`, `parity_warnings`) uses ids and text the backend never sends. Low priority. Found by GA02.
+  - Accept: the three rows are copied from the backend's real output.
 
 ### Split pane and pop-out window (all found by GA20, at `e9011c2c7`, by reading both sides)
 
@@ -517,6 +535,7 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
   - Accept: one test per item.
 - [ ] **GF51** Correct `parity/native-ui-status.md`: the `split-view`, workflow resume and waiting-prompt rows say "covered", but their tests don't check GF36 to GF38, GF41 to GF43, GF48 or GF49.
   - Also rows 601 and 624, which say the backend part is missing; both are done (GA02).
+  - Rows 592 to 594, 602, 604, 605 and `cc-parity-2.1.347-memory-stale-save` say the Rust server lacks something it now has (GA02, batch 8).
 - [ ] **GF105** In split view, the focused pane and the keyboard caret can disagree, so text goes to the wrong chat: clicking the tab already shown in the other pane doesn't move the caret, tabbing into the split composer leaves the main pane active (Cmd+W then closes the wrong tab), and closing the split doesn't return the caret. High priority. Found by GA02.
   - TS: `focusPane` and `onFocusCapture` in CS. Rust: `focus_pane` in `app/split_view.rs` only sets `split.focused`; only a mouse press changes pane (`app/screens.rs`).
   - Confirmed: by reading.
@@ -539,7 +558,7 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [x] **GA01** Commit `007eef1d` (CC 2.1.318 / 2.1.319), item by item. GF01 to GF03 come from it. Check the rest: `/rename`, `denyInsteadOfPrompting` and the pre-approved goal tool, and the 400 ms Escape guard on permission and MCP prompts. **Add findings here.**
   - Plan (claimed 2026-12-30): List every behaviour changed by `007eef1d`, trace each one in the Rust backend and native app, and return findings ready to file.
   - Done 2026-12-30 at `6cd1dd689`, by reading only. Covered every behaviour in the commit. Backend: only GF01 to GF03. Native: filed GF14 to GF19 and GA20. Skipped: whether the TS unit tests have Rust equivalents, and input-method keys in `key_down` (CC 2.1.329; check in GA16).
-- [~] **GA02** Every TS commit in `9d51930c..51f58472` (308 commits), one by one, not by identifier search. For each, name the Rust counterpart, "not applicable" or a finding. Split into batches by CC version. **Add findings here.**
+- [x] **GA02** Every TS commit in `9d51930c..51f58472` (308 commits), one by one, not by identifier search. For each, name the Rust counterpart, "not applicable" or a finding. Split into batches by CC version. **Add findings here.**
   - List: `git log --no-merges --oneline 9d51930c..51f58472 -- app lib components electron`
   - Plan (claimed 2026-12-30): batches of about 32, oldest first. Batch 1: `88705b112` to `d2955de15` (31 commits, CC 2.1.314 to 2.1.319).
   - Batch 1 done 2026-12-30 at `e9011c2c7`, by reading only: all 31 commits. Filed GF31 to GF34 and GA22. `007eef1d` is GA01. Batch 2 (claimed 2026-12-30): the next 34 commits, `50b78b5c9` to `be81a172b` (CC 2.1.319 to 2.1.323).
@@ -555,6 +574,8 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Batch 7 (claimed 2026-12-30): commits 221 to 264 of the list. Batch 8 is the last: 265 to 308.
   - Batch 7 done 2026-12-30 at `fb5a06f01`, by reading only: all 44 commits. Filed GF122 to GF125.
   - Batch 8, the last (claimed 2026-12-30): commits 265 to 308 of the list.
+  - Batch 8 done 2026-12-30 at `6398292a7`, by reading only: all 44 commits. Filed GF126 to GF130.
+  - Closed 2026-12-30: all 308 commits have a verdict.
 - [x] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
   - Plan (claimed 2026-12-30): First batch: the oldest 32 of the 64 commits. Classify each as counterpart, not applicable or finding.
   - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
@@ -575,7 +596,8 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Plan (claimed 2026-12-30): list every timer, sweep, boot task and retry limit in `lib/server`, then compare its condition, interval and cleanup with the Rust one.
   - Done 2026-12-30 at `b71b94615`, by reading only: every timer, sweep, limit, boot task and restart path. Timer values and guards match almost everywhere. Filed GF76 to GF80. By grep only: the updater's `apply`, PR badge, git, docker, doctor, connectivity and preview download. Not covered: `customization-build` and the session-titles cache.
 - [ ] **GA09** MCP and plugins: connection states, approval, OAuth, config scopes, install, update and errors. **Add findings here.**
-- [ ] **GA10** Accounts, OAuth and sign-in: login, refresh, expiry, switching and account pinning. **Add findings here.**
+- [~] **GA10** Accounts, OAuth and sign-in: login, refresh, expiry, switching and account pinning. **Add findings here.**
+  - Plan (claimed 2026-12-30): trace login, refresh, expiry, logout, switching, rotation and pinning through both backends and the native screens, error paths included. Read only.
 - [ ] **GA11** Voice: streaming, stop and error handling, language, and platform support (settles GF12). **Add findings here.**
 - [ ] **GA12** Updater: the web updater, the native self-update, and failure recovery. **Add findings here.**
 - [ ] **GA13** Native chat and composer, component by component against `components/chat/**`: every button, menu, hover action, empty state and error state. **Add findings here.**
