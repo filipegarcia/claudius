@@ -600,7 +600,8 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Add to GF61: `escape_denies_with_typing`, `escape_cancels` and `is_before_prompt_armed` in `claudius-prompts` (from GA02).
   - `UNRENDERABLE_MESSAGE_NOTE` (from GA02): nothing guards a chat row that panics. Under GF61, add a guard with a test, or remove the constant and mark row 266 of the status file not applicable.
 - [ ] **GA23** What `app/layout.tsx` gives every window (updater banner, What's New, command palette, shortcut help, pane labels), in the native pop-out. Also per pane: prompt colour, prose width and reduced motion. Filed from GA20. **Add findings here.**
-- [ ] **GA24** The `covered` rows in `parity/native-ui-status.md` whose only evidence is a crate-level test (`u42_parity`, `u43_parity`, `u44_parity`): check that the app really connects each one. GF14, GF48, GF49 and GF54 to GF56 all sat behind such rows. Filed from GA22. **Add findings here.**
+- [~] **GA24** The `covered` rows in `parity/native-ui-status.md` whose only evidence is a crate-level test (`u42_parity`, `u43_parity`, `u44_parity`): check that the app really connects each one. GF14, GF48, GF49 and GF54 to GF56 all sat behind such rows. Filed from GA22. **Add findings here.**
+  - Plan (claimed 2026-12-30): list every `covered` row whose evidence is only a crate-level test, then trace each from the app shell to the drawn control; report rows with no real connection. Read only.
 - [ ] **GA25** Control calls to a running CLI (`setModel`, `applyFlagSettings`, `setMcpServers`, permission mode, effort and the rest), field by field. Filed from GA07. **Add findings here.**
 - [ ] **GA26** Rules that reach only one of several native views sharing a TS component (`ModelPicker`, the transcript viewers), settings and help text against the current TS wording, and "TS quirks" recorded in PORT_PLAN.md that the TS has since fixed. Filed from GA02. **Add findings here.**
 
