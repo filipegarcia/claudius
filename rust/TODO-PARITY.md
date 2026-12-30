@@ -108,6 +108,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `claudius-app/src/ui.rs`, `claudius-app/src/screens.rs` (`placeholder`), `claudius-overlays/src/palette.rs`.
 - [ ] **GF10** The permission card lacks many of the TS explanatory tooltips, such as why a hook or safety check asked. The reasons themselves are drawn. List the missing ones first.
   - TS: `components/chat/PermissionPrompt.tsx`. Rust: `claudius-prompts`.
+  - From GA22: the queue count's tooltip ("2 more waiting after this one"); `PermissionCard::queue_title` is set but only a test reads it.
 - [ ] **GF11** No OS notifications or badges on Windows and Linux: `claudius-os-notifications` uses `NoDesktop` there. Needed before native packages for those platforms (TODO.md U20h).
 - [ ] **GF12** Dictation looks macOS-only: `claudius-audio-mac` is the only microphone crate. Unconfirmed; check the non-macOS build path first. Same timing as GF11.
 - [ ] **GF14** The docked "auto mode blocked this" permission card is never shown, so the user can't see or allow a blocked action. High priority. Found by GA01.
@@ -181,6 +182,36 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: the helper is ported (`claudius-composer/src/rules.rs`, `claudius-files/src/rules.rs`), but no real physical key reaches it.
   - To settle: read how gpui's macOS code fills `Keystroke.key`, or try Ctrl+C in the composer, Cmd+S in Files and Cmd+F in chat on a Russian layout.
   - Accept: those shortcuts work on a Russian layout on each supported platform.
+- [ ] **GF54** Dictation keeps recording after the window is hidden; the TS stops the microphone after 30 s with a notice. High priority (privacy). Found by GA22.
+  - TS: the `visibilitychange` effect in `lib/client/useVoice.ts` (`VOICE_HIDDEN_STOP_MS`, CC 2.1.332).
+  - Rust: `Composer::voice_visibility_changed` (`claudius-composer/src/model/dictation.rs`) is called only by a test; `Shell::set_window_hidden` (`claudius-app/src/shell.rs`) tells only the chat state.
+  - Confirmed: by a grep of every caller, and reading the shell path.
+  - Accept: an app-level test hides the window while dictating: at 30 s capture stops and the notice shows; showing it sooner cancels the timer; dictation started while hidden is covered. Correct the `cc-parity-2.1.332-dictation-stops` row in `parity/native-ui-status.md`.
+- [ ] **GF55** The `/model`, `/effort` and `/advisor` argument menus don't know the session's current values. In an `opus[1m]` session, picking the `opus` row drops the 1M tag; `/effort` offers levels the model doesn't support and ignores the `maxEffortLevel` cap; the current model and advisor are never ticked. Found by GA22.
+  - TS: `PromptInput.tsx` passes `currentModel`, `useMaxEffortLevel(cwd)` and `currentAdvisor` to `slashArgOptions` (`lib/shared/slash-args.ts`).
+  - Rust: `set_slash_arg_context` (`claudius-composer/src/model/menus.rs`) is called only by a test; the fallback reads fields that `GET /api/sessions/:id/model` never sends.
+  - Confirmed: by reading, including both routes' replies.
+  - Accept, with the route's real reply: in an `opus[1m]` session the `opus` row is ticked and Enter submits `opus[1m]`; a model without effort support offers no effort rows; a user cap of `high` hides higher levels; the current advisor is ticked; all of it updates after a model change. Correct the `cc-parity-2.1.335-slash-arg-completion` row.
+- [ ] **GF56** The `@` and `/` menus don't follow the caret: moving to another word leaves the old menu open, so Enter or Tab can pick a row meant for the word you left. Found by GA22.
+  - TS: the textarea's `onSelect` in `PromptInput.tsx`, with `followCaretToken` (CC 2.1.347).
+  - Rust: `Composer::caret_moved` (`claudius-composer/src/model.rs`) has no caller; the view handles only `InputEvent::Change`.
+  - Confirmed: by reading. Unconfirmed: what text a stale pick replaces; a view test settles it.
+  - Accept: in the real composer, moving the caret to another word closes the menu and Enter sends normally; moving within the token searches again with the part before the caret; a closed menu stays closed. Correct the `cc-parity-2.1.347-composer` row.
+- [ ] **GF57** `/help` shows "Provided by the SDK." for SDK and plugin commands, with no description, argument hint or aliases, and can't find them by those. Found by GA22.
+  - TS: `useSdkCommands(sessionId)` in `components/overlays/HelpOverlay.tsx`.
+  - Rust: `HelpOverlayView::set_rich_commands` (`claudius-overlays/src/view/help.rs`) has no caller; the composer already loads the list (`load_sdk_commands`).
+  - Accept: with a `/commands` reply holding a description, hint and alias, `/help` shows them, finds the command by alias, and shows the hint on its usage card; a failed fetch keeps today's text. Check the `cc-parity-2.1.326-slash-help` row.
+- [ ] **GF58** The rail's context bar tooltip shows "0 / 0 tokens" next to the right percentage. Low priority. Found by GA22.
+  - TS: `components/panels/widgets/ContextBar.tsx`. Rust: `claudius-panels/src/view.rs` always sets `total_tokens` and `max_tokens` to `None`; `claudius-status/src/picker.rs` drops `maxTokens`.
+  - Accept: a `/context` reply of 124,000 of 200,000 gives "124,000 / 200,000 tokens (62.0%)".
+- [ ] **GF59** The What's New and update windows can't be dragged off what they cover. Low priority. Found by GA22.
+  - TS: the `draggable` prop in `WhatsNewWindow.tsx` and `UpdateModal.tsx`; the logic is in `Overlay.tsx`.
+  - Rust: `draggable: true` is set but `claudius-overlays/src/view/frame.rs` never reads it; `Drag`, `clamp_offset` and `on_resize` in `frame.rs` are unused.
+  - Accept: dragging the header moves the window, a drag starting on a header button doesn't, and the window stays on screen, including after a resize.
+- [ ] **GF60** Unconfirmed, low priority: in remote mode, links to the app's own address open in the system browser. Found by GA22.
+  - TS: `internal-allow` in `electron/main.ts`. Rust: `set_internal_handler` (`claudius-app/src/link_target.rs`) is called only by a test.
+  - To settle: list which chat links reach `link_target::open` with an app address when `CLAUDIUS_APP_REMOTE` is set. Accept: such a link opens inside the app.
+- [ ] **GF61** Cleanup, low priority: about 25 unused duplicates with no user effect. The list is under GA22. Remove each one or mark it test-only, after checking that its tests carry no unique parity case. Found by GA22.
 
 ### Split pane and pop-out window (all found by GA20, at `e9011c2c7`, by reading both sides)
 
@@ -268,7 +299,8 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - First batch done 2026-12-30 at `6cd1dd689`, by reading only: all 32 commits and the R15 "Not ported" list. Filed GF20 to GF26 and GA21. From the R15 list, unnamed rows are dropped (the SDK filters them out) and the "Sandbox off" doctor row is already implemented. Skipped: visual checks, and whether each TS test has a Rust equivalent.
   - Second batch done 2026-12-30 at `0b019e84d`, by reading only: all 32 commits. Filed GF27 to GF30. Not read: the native window-button code (`traffic_lights.rs`) and `claudius-bundle/src/plist.rs`. All 64 commits are covered.
 - [ ] **GA04** Settings: for every key in the native settings catalog, find what reads it and changes behaviour. A key that is only saved is a finding, as in GF08. **Add findings here.**
-- [ ] **GA05** Server events: for each event type and optional field the TS sends, find the Rust code that sends it, not just the client code that reads it, as in GF02. **Add findings here.**
+- [~] **GA05** Server events: for each event type and optional field the TS sends, find the Rust code that sends it, not just the client code that reads it, as in GF02. **Add findings here.**
+  - Plan (claimed 2026-12-30): list every event type and optional field in `lib/shared/events.ts`, find where the TS sends each one and under what condition, then the Rust code that sends it.
 - [ ] **GA06** Injected specs: list the `ported` and passing specs that inject events or mock routes, and check the backend really produces what they inject. **Add findings here.**
 - [ ] **GA07** Agent SDK options, field by field: what `session.ts` passes to `query()` against what Rust passes, including env vars and per-scope settings. **Add findings here.**
 - [ ] **GA08** Session and background behaviour without a route: timers, cleanup, restarts, boot tasks and notifications, comparing conditions line by line, as in GF01. **Add findings here.**
@@ -290,9 +322,14 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Plan (claimed 2026-12-30): list what `ChatSurface` mounts and handles per variant, then check each one in the main, split and pop-out panes, skipping GF14, GF15 and GF19.
   - Done 2026-12-30 at `e9011c2c7`, by reading only: every element, listener, shortcut and automatic effect of `ChatSurface` in the main, split and pop-out panes. Filed GF35 to GF51 and GA23. Not traced per pane: prompt colour, prose width and reduced motion.
 - [ ] **GA21** The SDK's transcript functions at 0.3.358 (`listSessions`, `getSessionInfo`, `getSessionMessages`, `forkSession`) against the Rust ones, function by function. The R15 list missed GF20 and part of GF21, so there may be more. Filed from GA03. **Add findings here.**
-- [~] **GA22** Ported code that only tests call: every `pub` function, setter and view in `rust/` with no caller outside tests, checked for a missing connection. GF14, GF30, GF31 and GF32 are all this pattern, which neither an identifier search nor a passing test catches. Filed from GA02. **Add findings here.**
+- [x] **GA22** Ported code that only tests call: every `pub` function, setter and view in `rust/` with no caller outside tests, checked for a missing connection. GF14, GF30, GF31 and GF32 are all this pattern, which neither an identifier search nor a passing test catches. Filed from GA02. **Add findings here.**
   - Plan (claimed 2026-12-30): a script lists the candidates, then each one is read against the TS caller.
+  - Done 2026-12-30 at `5e57c77df`, by reading and a scan of 871 files and 21,927 definitions: 1,461 with no caller outside tests, 521 left after dropping fixtures and accessors, about 200 looked up and 50 read. The rest were judged by name only. Filed GF54 to GF61 and GA24; GF48 and GF49 came up again.
+  - It can't catch trait and render code, common names, code called behind a condition that never holds, or features never ported.
+  - For GF61: core `accounts::should_warn_token_expiring`, `base_divergence_label`, `events::pick_spinner_verb`, `scrub_host_env`, `prompt_caching_off`, `own_request_cert_failure_hint`, `managed_rules_only_from_sources`, `Session::edit_queued` with `update_by_uuid`, `queue_db::clear_all`, `transcript_has_missing_parent`; client `start_sessions_poll`; app `rewind_timeout_message`, `describe_api_retry`, `reply_html_pane_spec`, `rules::outgoing_prompt_text`, `count_diff_lines`, `org_decision_toggle_error`, `escape_denies`, `model_deprecation_date`, `Overlay::on_minimize`, `viewer_rows_from_session_rows`.
+  - Not checked: what the plugin page shows when a reply has no error text, and what happens when a chat row can't be drawn (`UNRENDERABLE_MESSAGE_NOTE` is unused).
 - [ ] **GA23** What `app/layout.tsx` gives every window (updater banner, What's New, command palette, shortcut help, pane labels), in the native pop-out. Also per pane: prompt colour, prose width and reduced motion. Filed from GA20. **Add findings here.**
+- [ ] **GA24** The `covered` rows in `parity/native-ui-status.md` whose only evidence is a crate-level test (`u42_parity`, `u43_parity`, `u44_parity`): check that the app really connects each one. GF14, GF48, GF49 and GF54 to GF56 all sat behind such rows. Filed from GA22. **Add findings here.**
 
 ## 4b. Speed, memory and size (requested by the user, 2026-12-30)
 
