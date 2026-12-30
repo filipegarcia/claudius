@@ -163,6 +163,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: the key interceptor in `claudius-composer/src/view.rs` stops handled keys before the bubble-phase `prompt_key`, the only path to `note_field_keydown`.
   - Confirmed: by reading the vendored gpui dispatch.
   - Accept: through the real composer: type, wait 1.1 s, press Enter, show a prompt, press Escape within 400 ms: nothing is posted. A second Escape after 400 ms denies. Also settle (unconfirmed) whether clicking Allow on the first of two queued prompts clears the typing evidence, as any click does in the TS.
+  - GA02 answered the open question by reading: clicking Allow doesn't clear the typing evidence, because the card's backdrop blocks the listener in `view/overlays.rs`. Fix it here too.
 - [ ] **GF19** Split and pop-out panes don't show the sign-in-ending banner. deps: GF02. Found by GA01.
   - TS: `TokenExpiringPanel` in `ChatSurface.tsx`, with no check on the pane type.
   - Rust: `token_expiring_el` is mounted only in the main pane (`claudius-app/src/screens.rs`); `split_chat` and `chat_window.rs` lack it.
@@ -239,6 +240,39 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - TS: `internal-allow` in `electron/main.ts`. Rust: `set_internal_handler` (`claudius-app/src/link_target.rs`) is called only by a test.
   - To settle: list which chat links reach `link_target::open` with an app address when `CLAUDIUS_APP_REMOTE` is set. Accept: such a link opens inside the app.
 - [ ] **GF61** Cleanup, low priority: about 25 unused duplicates with no user effect. The list is under GA22. Remove each one or mark it test-only, after checking that its tests carry no unique parity case. Found by GA22.
+- [ ] **GF68** The notice says the session "refused" a permission mode when it switched to another one instead. Found by GA02.
+  - TS: `modeChangeRefusedText(requested, mode, kind)` in `components/chat/ModeChangeRefusedNoticePanel.tsx`.
+  - Rust: `mode_change_refused_text` in `claudius-app/src/chat_banners.rs` takes no `kind`; the client does set `kind: "substituted"` (`claudius-client/src/prompts.rs`).
+  - Confirmed: by reading.
+  - Accept: `kind: "substituted"`, requested `plan`, mode `acceptEdits` reads "Asked for Plan: the session switched to Accept edits instead."; without a `kind`, today's text stays.
+- [ ] **GF69** The Skills overlay doesn't say why a toggle wasn't saved: the switch keeps its old state with no message. Found by GA02.
+  - TS: `toggle` and `toggleError` in `components/overlays/SkillsOverlay.tsx`, with `settingsRequestFailedMessage`.
+  - Rust: `set_skill_override` in `claudius-overlays/src/data.rs` returns an `Option`, so the reason is lost; `view/skills.rs` draws no error. The backend sends the message.
+  - Confirmed: by reading and grep.
+  - Accept: a 422 with an `error` shows that text; a 500 without a body shows "Not saved: couldn't update .claude/settings.json (HTTP 500)."; a rejected request shows the "couldn't reach Claudius" text. The switch stays put, and the next successful toggle clears the error.
+- [ ] **GF70** The MCP page's "Remove on claude.ai" link opens the app's not-found page. Found by GA02.
+  - TS: `mcpRemoveHint` in `lib/client/useMcp.ts`, an external link.
+  - Rust: `claudius-mcp/src/view.rs` sends `McpEvent::Navigate`, which reaches `Shell::open_url` (in-app routes only). The Plugins page does it right with `PluginsEvent::External`. A crate test pins the wrong event.
+  - Confirmed: by reading the whole path.
+  - Accept: through the shell, the link opens externally and the route doesn't change; `/plugins` and `/settings#mcp` still navigate in the app.
+- [ ] **GF71** The Schedule page shows only "HTTP 500" when `jobs.json` can't be read, not which file to fix. Found by GA02.
+  - TS: `app/[workspaceId]/schedule/page.tsx`. Rust: `read_jobs` in `claudius-schedule/src/data.rs` ignores the body, though the backend sends the reason.
+  - Confirmed: by reading.
+  - Accept: a 500 with an `error` shows that text; an empty body still shows "HTTP 500".
+- [ ] **GF72** Plans, subagent text and saved transcripts skip some of the shared Markdown handling, so "3~5 days ... 7~10 days" is struck through there, and the too-deep and too-costly checks are missing. Found by GA02.
+  - TS: `components/chat/Markdown.tsx` applies `singleTilde: false` and both checks for every caller.
+  - Rust: `md_text` in `claudius-chat/src/cards.rs`, `preview_state` in `claudius-prompts/src/view/plan.rs`, `prompt_prose` and `reply_prose` in `claudius-app/src/sessions/transcript.rs`. Suggested: one shared prepare function.
+  - Confirmed: by reading. Unconfirmed: whether very deep Markdown can hang or crash the app here. Test that first; if it does, this is high priority.
+  - Accept: each surface shows the example unstruck, still strikes `~~x~~`, and shows too-deep or too-costly text as plain text.
+- [ ] **GF73** A card opened by the find bar can't be closed with a click, and stays open after the find bar closes. Low priority. Found by GA02.
+  - TS: `openedBySearch` and `prevSearchHit` in `components/chat/ToolCall.tsx`. Rust: the `open` expression in `claudius-chat/src/cards.rs`, with `toggle` in `view.rs`.
+  - Accept: a click closes a search-opened card while the query stays, and it stays closed afterwards. A closed default-open card reopens on a new match and closes again when the search ends.
+- [ ] **GF74** The Settings links `#mcp` and `#rate-limit-warning` open the page without scrolling to their section. Low priority. Found by GA02.
+  - Rust: `sync_hash` in `claudius-app/src/settings/self_update_anchor.rs` handles only `#self-update`.
+  - Accept: each link puts its section at the top, and `#self-update` still works.
+- [ ] **GF75** Dropping a file into a `!` command spaces it differently and doesn't focus the composer. Low priority. Found by GA02.
+  - TS: the `!` branch of `ingestFiles` in `PromptInput.tsx`. Rust: `ingest` in `claudius-composer/src/model.rs`, and `view.rs`.
+  - Accept: a drop before ` | wc` leaves one space, a drop after a newline adds none, and the composer has focus afterwards.
 
 ### Split pane and pop-out window (all found by GA20, at `e9011c2c7`, by reading both sides)
 
@@ -305,6 +339,7 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
 
 - [x] **GF13** PORT_PLAN.md's known gaps still say CC 2.1.319's rename `warning` isn't ported; R14w did it. Remove the line, and add the open `GF` items to the known gaps. — done 2026-12-30: stale line replaced by a pointer to the open `GF` items.
 - [ ] **GF26** Stale notes. The module doc of `claudius-core/src/files_preview.rs` still calls serving an empty file as empty a deliberate difference (`c3f930c0f` fixed the TS), and PORT_PLAN.md describes fork and message parity as SDK 0.3.327 / 0.3.312 while the code has 0.3.358 parts. Link GF20 to GF23 there. Found by GA03.
+  - Also the module doc of `claudius-mcp/src/page.rs`, which says the TS shows no error.
 
 ## 4. Audits
 
@@ -320,6 +355,8 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Batch 1 done 2026-12-30 at `e9011c2c7`, by reading only: all 31 commits. Filed GF31 to GF34 and GA22. `007eef1d` is GA01. Batch 2 (claimed 2026-12-30): the next 34 commits, `50b78b5c9` to `be81a172b` (CC 2.1.319 to 2.1.323).
   - Batch 2 done 2026-12-30 at `ce869b2bf`, by reading only: all 34 commits. Filed GF52 and GF53. Extra for GF43: the resume-from-summary offer.
   - Batch 3 (claimed 2026-12-30): the next 36 commits, `688d32a67` to `a5d9f9bb4` (CC 2.1.323 to 2.1.328).
+  - Batch 3 done 2026-12-30 at `fdf9c9b0f`, by reading only: all 36 commits. No backend gap; filed GF68 to GF75. Not checked: the auto-continue cancel patch, the `/add-dir` toast, Escape in the restore dialog, the backend `writable` probe, `override_audits`, and the wording of YAML errors.
+  - Batch 4 (claimed 2026-12-30): commits 103 to 140 of the list (CC 2.1.328 on).
 - [x] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
   - Plan (claimed 2026-12-30): First batch: the oldest 32 of the 64 commits. Classify each as counterpart, not applicable or finding.
   - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
@@ -357,6 +394,7 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - It can't catch trait and render code, common names, code called behind a condition that never holds, or features never ported.
   - For GF61: core `accounts::should_warn_token_expiring`, `base_divergence_label`, `events::pick_spinner_verb`, `scrub_host_env`, `prompt_caching_off`, `own_request_cert_failure_hint`, `managed_rules_only_from_sources`, `Session::edit_queued` with `update_by_uuid`, `queue_db::clear_all`, `transcript_has_missing_parent`; client `start_sessions_poll`; app `rewind_timeout_message`, `describe_api_retry`, `reply_html_pane_spec`, `rules::outgoing_prompt_text`, `count_diff_lines`, `org_decision_toggle_error`, `escape_denies`, `model_deprecation_date`, `Overlay::on_minimize`, `viewer_rows_from_session_rows`.
   - Not checked: what the plugin page shows when a reply has no error text, and what happens when a chat row can't be drawn (`UNRENDERABLE_MESSAGE_NOTE` is unused).
+  - Add to GF61: `escape_denies_with_typing`, `escape_cancels` and `is_before_prompt_armed` in `claudius-prompts` (from GA02).
 - [ ] **GA23** What `app/layout.tsx` gives every window (updater banner, What's New, command palette, shortcut help, pane labels), in the native pop-out. Also per pane: prompt colour, prose width and reduced motion. Filed from GA20. **Add findings here.**
 - [ ] **GA24** The `covered` rows in `parity/native-ui-status.md` whose only evidence is a crate-level test (`u42_parity`, `u43_parity`, `u44_parity`): check that the app really connects each one. GF14, GF48, GF49 and GF54 to GF56 all sat behind such rows. Filed from GA22. **Add findings here.**
 
