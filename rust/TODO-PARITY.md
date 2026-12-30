@@ -176,6 +176,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF120** A line such as `@Muñoz,` in a CLAUDE.md breaks the resolved memory view with an empty 500, because the code cuts inside a multi-byte character. Small fix. Found by GA02.
   - TS: `importPathFromLine` in `lib/server/claudemd.ts` treats it as a missing import (`16d3e9463`). Rust: `import_path_from_line` in `claudius-core/src/claudemd.rs`; Doctor calls it too.
   - Accept: `@Muñoz,`, `@éab.` and `@team🎉.` return the path unchanged, `@notes.md.` still gives `notes.md`, and the route answers 200. Look for the same slicing elsewhere in `rust/crates`.
+- [ ] **GF121** The `settings_routes` test (`claudius-server`) fails when the temp folder's path contains `_`, as the macOS default can: a permission rule in step 212 then counts as valid. A test problem, not a product one. Low priority. Found during GF01.
+  - Confirmed: the same test passes with a temp path without `_`.
+  - Accept: it passes with either kind of path.
 
 ## 2. Fixes: native app
 
