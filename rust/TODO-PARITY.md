@@ -35,6 +35,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `schedule_reap` in `claudius-core/src/session_manager.rs` checks only pending prompts and armed loops.
   - Accept: port the cases of `tests/unit/cc-parity-2.1.319-background-agent-keepalive.test.ts`: a live agent re-arms the timer; shells, monitors, MCP tasks and `ambient` tasks don't count; 4 h without a task event makes the session reapable again.
   - Plan (claimed 2026-12-30): Port `background-agent-keepalive.ts` as a pure helper, expose the live-agent check on `Session`, and make `schedule_reap` re-arm while it holds, with the 4 h staleness cap.
+- [ ] **GF90** Security: Rust looks for the `claude` program in the opened workspace, and its parent folders, before its own install. High priority, next in the backend. Found by GA07.
+  - Effect: a repo holding `node_modules/@anthropic-ai/claude-agent-sdk-<platform>-<arch>/claude` has that file run as the agent as soon as a session, commit message or scheduled job starts there. An untrusted repo can run its own code; an ordinary one can silently supply another CLI version.
+  - TS: the SDK resolves the program only from its own install.
+  - Rust: `locate` in `claudius-agent/src/binary.rs` tries `search_from` first, and `query.rs` passes the session's cwd. The process cwd, tried next, needs the same care. Affects the standalone server and Electron on the Rust backend; the packaged native app has its own copy.
+  - Confirmed: by reading both sides.
+  - Accept: with a fake CLI in the workspace's `node_modules` and another in the server's own install, every caller runs the server's. A workspace copy is never run, even when no other CLI exists. Development runs from this repo, the tests and `CLAUDIUS_CLAUDE_BIN` still work. Update the search order in PORT_PLAN.md.
 - [ ] **GF52** Automatic recovery from a thinking-block error can retry without limit, spending API calls: a failed turn resets its own attempt count. High priority, next in the backend. Found by GA02.
   - TS: `consume()` in `lib/server/session.ts` calls `noteThinkingRecoverySuccess` only when `is_error !== true`, since an API-error turn also ends with `subtype: "success"` (`083fcac70`, CC 2.1.318).
   - Rust: the `subtype == "success"` branch in `claudius-core/src/session.rs` calls `note_thinking_recovery_success` (`session_manager.rs`) every time; it clears both `thinking_recovery_attempts` and `dead_restart_attempts`.
@@ -147,6 +153,22 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `upsert_server` and `remove_server` in `claudius-core/src/mcp_config.rs` use their own `FILE_LOCKS`.
   - Confirmed: by reading.
   - Accept: with the user settings lock held, `upsert_server(User, ...)` waits, and both keys survive; `.mcp.json` writes stay serialized.
+- [ ] **GF91** In the packaged native app, resumed sessions start without `--await-initialize`, so the CLI loads the conversation before it gets the system prompt addition, agents, hooks and goal server. The visible effect is unconfirmed. Found by GA07.
+  - TS: the SDK adds the flag for `resume` when no program path is given. Rust: `resolve_claude_bin` (`claudius-app/src/engine.rs`) gives a path, so `reads_initialize_at_boot` (`claudius-agent/src/options.rs`) returns false.
+  - Settle: resume a session that has a DB agent and a system prompt addition, with and without the flag, and compare `system:init`, the hooks and the first turn.
+  - Accept: a resume with the app's own copy passes the flag; a user-chosen `CLAUDIUS_CLAUDE_BIN` still doesn't.
+- [ ] **GF92** One environment variable that isn't valid UTF-8 stops every session from starting, because `std::env::vars()` panics on it; on a resume, the session also stays locked. Low priority. Found by GA07.
+  - TS: Node decodes the environment lossily. Rust: `claudius-core/src/session.rs`, `claudius-agent/src/options.rs`, `claudius-core/src/engine_env.rs`; `accounts.rs` already does it right.
+  - Accept: with a variable holding byte `0xFF`, a session, a commit message and the doctor all work.
+- [?] **GF93** Security, both backends, TS included: a session brought back by a background request, instead of by opening it, loses its workspace limits: restricted mode, sandbox, budget and turn caps, fallback model, extra directories, system prompt addition, plan instructions, the 1M setting and `persistSession`. Needs a decision, since a fix changes the original too. Found by GA07.
+  - TS: `getOrResumeSession` in `lib/server/session-resume.ts` passes only cwd, model, agent and permission mode; `app/api/sessions/route.ts` applies every default. Rust: `get_or_resume` in `session_manager.rs` does the same.
+  - Confirmed: by reading. How often it happens is unconfirmed: a tab switch normally sends the full request first.
+  - Accept: in a workspace with restricted mode and the sandbox on, end an idle session, then call `GET /context`: the new CLI gets `CLAUDE_CODE_RESTRICTED=1`, `--disallowedTools` and the sandbox settings.
+- [ ] **GF94** Small differences in how the CLI is started, low priority. Found by GA07.
+  - `DEBUG_CLAUDE_AGENT_SDK`: the SDK accepts only `1`, `true`, `yes` and `on`; Rust also treats `no` and `off` as on, and doesn't add `--debug-file`.
+  - `permissionMode: null` on a resume request: the TS skips `resumePermissionMode`, Rust applies it.
+  - An inherited `CLAUDE_AGENT_SDK_VERSION` is kept instead of replaced.
+  - Accept: a unit test for each. Add the CLI to the inherited-environment note in PORT_PLAN.md.
 
 ## 2. Fixes: native app
 
@@ -427,13 +449,15 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
   - First batch done 2026-12-30 at `6cd1dd689`, by reading only: all 32 commits and the R15 "Not ported" list. Filed GF20 to GF26 and GA21. From the R15 list, unnamed rows are dropped (the SDK filters them out) and the "Sandbox off" doctor row is already implemented. Skipped: visual checks, and whether each TS test has a Rust equivalent.
   - Second batch done 2026-12-30 at `0b019e84d`, by reading only: all 32 commits. Filed GF27 to GF30. Not read: the native window-button code (`traffic_lights.rs`) and `claudius-bundle/src/plist.rs`. All 64 commits are covered.
-- [ ] **GA04** Settings: for every key in the native settings catalog, find what reads it and changes behaviour. A key that is only saved is a finding, as in GF08. **Add findings here.**
+- [~] **GA04** Settings: for every key in the native settings catalog, find what reads it and changes behaviour. A key that is only saved is a finding, as in GF08. **Add findings here.**
+  - Plan (claimed 2026-12-30): take each key in the native settings catalog, find what reads it in the TS and in Rust (backend and native), and whether a change applies live or only to new sessions as in the TS.
 - [x] **GA05** Server events: for each event type and optional field the TS sends, find the Rust code that sends it, not just the client code that reads it, as in GF02. **Add findings here.**
   - Plan (claimed 2026-12-30): list every event type and optional field in `lib/shared/events.ts`, find where the TS sends each one and under what condition, then the Rust code that sends it.
   - Done 2026-12-30 at `2eb894e33`, by reading only: every event type, including the notifications, schedule and voice streams. No event type is missing, none is sent only by Rust, and replay buffering matches. Filed GF62 to GF67. The reverse check was a grep for literal type names. Not compared: the wording of voice upstream errors.
 - [ ] **GA06** Injected specs: list the `ported` and passing specs that inject events or mock routes, and check the backend really produces what they inject. **Add findings here.**
-- [~] **GA07** Agent SDK options, field by field: what `session.ts` passes to `query()` against what Rust passes, including env vars and per-scope settings. **Add findings here.**
+- [x] **GA07** Agent SDK options, field by field: what `session.ts` passes to `query()` against what Rust passes, including env vars and per-scope settings. **Add findings here.**
   - Plan (claimed 2026-12-30): list every field and env var the TS passes to `query()`, per session kind, then the Rust value and the condition for it.
+  - Done 2026-12-30 at `8164120d9` against SDK 0.3.358, by reading only: every option for all 7 `query()` callers. The values the app sets match. Filed GF90 to GF94 and GA25. Not done: a comparison of live arguments and environment, and Windows paths.
 - [x] **GA08** Session and background behaviour without a route: timers, cleanup, restarts, boot tasks and notifications, comparing conditions line by line, as in GF01. **Add findings here.**
   - Include every place that treats `subtype: "success"` as a clean turn, and its `is_error` handling (see GF52).
   - Plan (claimed 2026-12-30): list every timer, sweep, boot task and retry limit in `lib/server`, then compare its condition, interval and cleanup with the Rust one.
@@ -465,6 +489,7 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Add to GF61: `escape_denies_with_typing`, `escape_cancels` and `is_before_prompt_armed` in `claudius-prompts` (from GA02).
 - [ ] **GA23** What `app/layout.tsx` gives every window (updater banner, What's New, command palette, shortcut help, pane labels), in the native pop-out. Also per pane: prompt colour, prose width and reduced motion. Filed from GA20. **Add findings here.**
 - [ ] **GA24** The `covered` rows in `parity/native-ui-status.md` whose only evidence is a crate-level test (`u42_parity`, `u43_parity`, `u44_parity`): check that the app really connects each one. GF14, GF48, GF49 and GF54 to GF56 all sat behind such rows. Filed from GA22. **Add findings here.**
+- [ ] **GA25** Control calls to a running CLI (`setModel`, `applyFlagSettings`, `setMcpServers`, permission mode, effort and the rest), field by field. Filed from GA07. **Add findings here.**
 
 ## 4b. Speed, memory and size (requested by the user, 2026-12-30)
 
