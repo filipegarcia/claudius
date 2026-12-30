@@ -51,6 +51,26 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - TS: the `reportUnanswered` option in `lib/shared/events.ts` (SDK 0.3.312).
   - Rust: nothing in `claudius-core` or the app crates sets it. Find where the answer is built, for both the web and native clients.
   - Accept: sent only when `system/init` advertised `ask_user_question_unanswered_v1`; `answers[q]` stays `""`.
+- [ ] **GF20** Forking a session drops transcript records the SDK carries over: `isolation-latch`, `session-owner` with `restricted`, `hybrid-organization`, `curious-sprout`, `ended-by-model`, `memory-mode`, and `stated` on `tools-used`. The latch matters most: a held session's fork would start without the hold. Found by GA03.
+  - TS: `fork` in `lib/server/sessions-store.ts` calls the SDK's `forkSession` (0.3.358 bundle: class `ig` reads the records, `B4` writes them).
+  - Rust: `load`, `Loaded` and `build` in `claudius-core/src/fork.rs`.
+  - Confirmed: by reading both sides. Unconfirmed: whether the CLI writes these in Claudius sessions; find where it writes and reads `isolation-latch`.
+  - Accept: `fork-golden.mjs` gains a case per record type (the latch with `side: "web"` and another side, two `tools-used` lines with `stated`, `memory-mode` with a remapped `afterUuid`), and `fork_golden` replays them.
+- [ ] **GF21** Some sessions are missing from the list or have a different first prompt: one whose only usable text is a cross-session message isn't listed, and a `claude-vscode` session whose prompt starts with a tag loses its fallback. Found by GA03 (first part from TODO.md R15).
+  - TS: SDK `uu` with `EG`, and the `entrypoint === "claude-vscode"` branch of `ii`.
+  - Rust: `info_from_head_tail` and `prompt_of_entry_as` in `claudius-core/src/sessions_store.rs`.
+  - Confirmed: by reading.
+  - Accept: `list-sessions-golden.mjs` gains both cases, for the listing and for `getSessionInfo`.
+- [ ] **GF22** Transcripts with host-run tool calls are read differently: the SDK hides calls in `hostHiddenToolUseIds`, shows the calls they ran, and adds `isVirtual` and `host-row` rows; Rust shows the hidden call and omits the rest. Found by GA03 (from TODO.md R15).
+  - TS: SDK `getSessionMessages` (`HZ`, `qy`, `Zy`, `Jy`).
+  - Rust: `reference_session_messages` in `claudius-core/src/transcript.rs`, and `transcript_index.rs`.
+  - Confirmed: by reading. Unconfirmed: whether Claudius sessions ever contain these rows; check that first, since it sets the priority.
+  - Accept: `session-messages-golden.mjs` gains hidden, `withheld`, virtual and `host-row` cases, and both Rust pipelines match.
+- [ ] **GF23** A fork cut at a message misses `state:kept` plugin rows and, after `/compact`, the `invoked_skills`, `command_permissions` and `goal_status` attachments. A title derived from the first prompt can include injected `hostText`. Low priority. Found by GA03 (from TODO.md R15).
+  - TS: SDK `W4`, `M4` and `HW`.
+  - Rust: the `up_to_message_id` branch of `build` in `fork.rs`; `prompt_of_entry_as` with `shown` in `sessions_store.rs`.
+  - Confirmed: by reading.
+  - Accept: fork goldens for a cut at `/compact` with those attachments, the same followed by `/goal`, a `state:kept` row, and a first prompt with `hostText`.
 
 ## 2. Fixes: native app
 
@@ -103,10 +123,21 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `token_expiring_el` is mounted only in the main pane (`claudius-app/src/screens.rs`); `split_chat` and `chat_window.rs` lack it.
   - Confirmed: by reading both layouts.
   - Accept: the event draws `token-expiring-panel` in each pane type.
+- [ ] **GF24** Closing a What's new window opened by hand marks the version as seen even when the notes failed to load, so it never opens by itself. Dev builds also auto-open it; the TS does so only in production. Low priority. Found by GA03.
+  - TS: `close` in `components/updater/WhatsNewWindow.tsx` only clears the view.
+  - Rust: `close_whats_new` in `claudius-app/src/release_notes.rs` always saves the version.
+  - Confirmed: by reading.
+  - Accept: with notes unavailable and an older last-seen version, opening and closing by hand leaves last-seen unchanged; `whats_new_auto_opens_on_newer_version_and_dismiss_records_last_seen` still passes.
+- [ ] **GF25** The native find bar can stop loading history early, when a page adds messages but none with searchable text. Low priority. Found by GA03.
+  - TS: `jumpToUuid` in `lib/client/use-session.ts` stops only when a page has no new messages, history ends, or it hits 200 pages.
+  - Rust: `on_search_older_settled` in `claudius-app/src/overlays.rs`; `made_progress` counts search entries.
+  - Confirmed: by reading. Unconfirmed: how often a whole page has no searchable text.
+  - Accept: a middle page of image-only prompts doesn't stop paging, and the match beyond it is counted.
 
 ## 3. Fixes: docs
 
 - [x] **GF13** PORT_PLAN.md's known gaps still say CC 2.1.319's rename `warning` isn't ported; R14w did it. Remove the line, and add the open `GF` items to the known gaps. — done 2026-12-30: stale line replaced by a pointer to the open `GF` items.
+- [ ] **GF26** Stale notes. The module doc of `claudius-core/src/files_preview.rs` still calls serving an empty file as empty a deliberate difference (`c3f930c0f` fixed the TS), and PORT_PLAN.md describes fork and message parity as SDK 0.3.327 / 0.3.312 while the code has 0.3.358 parts. Link GF20 to GF23 there. Found by GA03.
 
 ## 4. Audits
 
@@ -116,11 +147,13 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [x] **GA01** Commit `007eef1d` (CC 2.1.318 / 2.1.319), item by item. GF01 to GF03 come from it. Check the rest: `/rename`, `denyInsteadOfPrompting` and the pre-approved goal tool, and the 400 ms Escape guard on permission and MCP prompts. **Add findings here.**
   - Plan (claimed 2026-12-30): List every behaviour changed by `007eef1d`, trace each one in the Rust backend and native app, and return findings ready to file.
   - Done 2026-12-30 at `6cd1dd689`, by reading only. Covered every behaviour in the commit. Backend: only GF01 to GF03. Native: filed GF14 to GF19 and GA20. Skipped: whether the TS unit tests have Rust equivalents, and input-method keys in `key_down` (CC 2.1.329; check in GA16).
-- [ ] **GA02** Every TS commit in `9d51930c..51f58472` (308 commits), one by one, not by identifier search. For each, name the Rust counterpart, "not applicable" or a finding. Split into batches by CC version. **Add findings here.**
+- [~] **GA02** Every TS commit in `9d51930c..51f58472` (308 commits), one by one, not by identifier search. For each, name the Rust counterpart, "not applicable" or a finding. Split into batches by CC version. **Add findings here.**
   - List: `git log --no-merges --oneline 9d51930c..51f58472 -- app lib components electron`
+  - Plan (claimed 2026-12-30): batches of about 32, oldest first. Batch 1: `88705b112` to `d2955de15` (31 commits, CC 2.1.314 to 2.1.319).
 - [~] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
   - Plan (claimed 2026-12-30): First batch: the oldest 32 of the 64 commits. Classify each as counterpart, not applicable or finding.
   - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
+  - First batch done 2026-12-30 at `6cd1dd689`, by reading only: all 32 commits and the R15 "Not ported" list. Filed GF20 to GF26 and GA21. From the R15 list, unnamed rows are dropped (the SDK filters them out) and the "Sandbox off" doctor row is already implemented. Skipped: visual checks, and whether each TS test has a Rust equivalent.
 - [ ] **GA04** Settings: for every key in the native settings catalog, find what reads it and changes behaviour. A key that is only saved is a finding, as in GF08. **Add findings here.**
 - [ ] **GA05** Server events: for each event type and optional field the TS sends, find the Rust code that sends it, not just the client code that reads it, as in GF02. **Add findings here.**
 - [ ] **GA06** Injected specs: list the `ported` and passing specs that inject events or mock routes, and check the backend really produces what they inject. **Add findings here.**
@@ -138,6 +171,7 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [ ] **GA18** Work outside the audited branch: `gitlab/main` (229 commits not in HEAD), the stashes, and the clones in `rust/target/par`. Read only; delete nothing. **Add findings here.**
 - [ ] **GA19** Runtime check, by the user or from a terminal outside the desktop app: `bun run test:e2e:rust`, then use the native app for visual fidelity, performance, VoiceOver and IME. See also TODO.md section 9. **Add findings here.**
 - [ ] **GA20** Everything `ChatSurface` mounts and handles, against the native split pane and pop-out window. Neither draws the session header, feedback, auth-failed, overload or notice strips. Filed from GA01. **Add findings here.**
+- [ ] **GA21** The SDK's transcript functions at 0.3.358 (`listSessions`, `getSessionInfo`, `getSessionMessages`, `forkSession`) against the Rust ones, function by function. The R15 list missed GF20 and part of GF21, so there may be more. Filed from GA03. **Add findings here.**
 
 ## 5. Known and deferred (tracked in TODO.md, not repeated as tasks)
 
