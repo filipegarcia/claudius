@@ -6,7 +6,7 @@ still to run. The main queue is [TODO.md](TODO.md); its loop protocol, gates and
 here too, as do the parity rules in [PORT_PLAN.md](PORT_PLAN.md).
 
 Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a user decision,
-`[-]` won't do. IDs: `GF` is a fix, `GA` is an audit.
+`[-]` won't do. IDs: `GF` is a fix, `GA` is an audit, `GP` is speed, memory or size.
 
 ## Rules
 
@@ -172,6 +172,33 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [ ] **GA19** Runtime check, by the user or from a terminal outside the desktop app: `bun run test:e2e:rust`, then use the native app for visual fidelity, performance, VoiceOver and IME. See also TODO.md section 9. **Add findings here.**
 - [ ] **GA20** Everything `ChatSurface` mounts and handles, against the native split pane and pop-out window. Neither draws the session header, feedback, auth-failed, overload or notice strips. Filed from GA01. **Add findings here.**
 - [ ] **GA21** The SDK's transcript functions at 0.3.358 (`listSessions`, `getSessionInfo`, `getSessionMessages`, `forkSession`) against the Rust ones, function by function. The R15 list missed GF20 and part of GF21, so there may be more. Filed from GA03. **Add findings here.**
+
+## 4b. Speed, memory and size (requested by the user, 2026-12-30)
+
+Goal: a faster, lighter and smaller app with **all functionality kept**. Rules for every `GP` item:
+
+- Measure before and after on the same machine and data, and record both in [parity/perf.md](parity/perf.md). No gain above the noise: don't merge it; close the item with the figures.
+- No feature, format or parity change to get a gain. A trade-off the user would notice becomes a `[?]` item.
+- Reuse `rust/scripts/perf/` (backend benchmarks and memory budget). Earlier work: TODO.md F01 to F07 (backend), I46 (sluggish long chat, on the TS backend) and N13 to N19 (bundle size). Don't redo it, and don't reopen a `[-]` item without new figures.
+- Use synthetic transcripts (`gen-transcripts.mjs`), never the user's real sessions. Timings need a quiet machine: record the load average, and don't time while another build runs.
+
+- [ ] **GP01** Baseline for the native app, which has no benchmark harness: time to first window, time to open a chat, idle memory (RSS and footprint) and idle CPU, per-page memory, and binary size by crate. Do this first; the other native items compare against it.
+  - Accept: a repeatable script in `rust/scripts/perf/`, two runs that agree within the noise, and a table in `parity/perf.md`. If it needs a window on screen, say so and give the user the command.
+- [ ] **GP02** Long-session check, native app: 1k, 10k and 50k messages, a transcript of about 100 MB, large tool outputs and many images. Measure opening, loading older messages, scrolling, find, typing delay, Enter to layout, streaming a reply, switching tabs, and memory after each. deps: GP01.
+  - Accept: figures for each size, and whether the cost grows with session length. File every slow or growing case as its own `GP` item.
+- [ ] **GP03** Long-session check, backend: a live session fed thousands of turns, tasks and tool calls through the fake CLI, plus reconnects, resumes and several open sessions. Look for memory that never comes back (replay buffer, task and agent maps, caches, subscribers) and for work that grows with history.
+  - Accept: a soak test with memory and CPU over time; memory settles after the sessions close. File each leak or growing cost as its own `GP` item.
+- [ ] **GP04** Native startup time: find what runs before the first window (database, migrations, fonts, themes, syntax grammars, workspace and session listing) and defer or parallelize what isn't needed to draw it. deps: GP01.
+- [ ] **GP05** Typing and Enter delay in a long chat: a keystroke must not redo layout, markdown or snapshot work for the transcript. The user already reported this once on the Electron app (TODO.md I46). deps: GP02.
+- [ ] **GP06** Rendering cost while streaming and scrolling: rows re-parsed or re-measured without changing, highlighting of blocks off screen, and markdown parsed twice when a row is created (PORT_PLAN.md notes it). deps: GP02.
+- [ ] **GP07** Idle CPU and battery: timers, polls and animations that keep running when the window is hidden or nothing changes, in the native app and the backend. Keep the TS's visible behaviour. deps: GP01.
+- [ ] **GP08** Native memory: transcripts kept for tabs that aren't shown, decoded images, highlighter and font caches, and duplicate copies between client, store and view. Bound each cache. deps: GP01, GP02.
+- [ ] **GP09** Backend memory: re-run the F07 budget on the current tip, then look at the largest holders at idle, held and peak. deps: GP03.
+- [ ] **GP10** Backend speed: re-run `rust/scripts/perf/` on the current tip, compare with the recorded results, fix any regression, then take the slowest routes (listing, search, cost, git).
+- [ ] **GP11** Native binary size (about 90 MB stripped): break it down by crate, then try release settings (`codegen-units`, fat LTO, `opt-level` per crate), unused features, duplicate dependency versions, and compressed syntax grammars and assets. Check that a setting doesn't cost speed, and that `panic = "abort"` is safe before trying it. deps: GP01.
+- [ ] **GP12** Server binary size (about 25 MB stripped): the same breakdown and options, including embedded UI, data tables and Unicode data.
+- [ ] **GP13** Shipped bundle size: list what is in the current `Claudius.app` and the native package after N13 to N19, largest first, including the bundled `claude` CLI, and file a `GP` item for each part that can be dropped, shared or compressed.
+- [ ] **GP14** Keep the gains: size and memory limits checked in CI with a clear failure message, set from the final figures. deps: GP09, GP11, GP12.
 
 ## 5. Known and deferred (tracked in TODO.md, not repeated as tasks)
 
