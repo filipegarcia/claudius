@@ -179,6 +179,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF121** The `settings_routes` test (`claudius-server`) fails when the temp folder's path contains `_`, as the macOS default can: a permission rule in step 212 then counts as valid. A test problem, not a product one. Low priority. Found during GF01.
   - Confirmed: the same test passes with a temp path without `_`.
   - Accept: it passes with either kind of path.
+- [ ] **GF124** The backend accepts Anthropic website URLs as plugin marketplaces, which can never be fetched. Both UIs refuse them, so only another client or a stale page can save one. Low priority. Found by GA02.
+  - TS: `validateAddSource` with `lintMarketplaceUrl` in `lib/shared/marketplace-settings.ts` (`191fb61ac`). Rust: `validate_add_source` in `claudius-core/src/plugins.rs`.
+  - Accept: `https://claude.com/plugins` fails with the TS message; a raw `marketplace.json` URL and a `downloads.claude.ai` URL are still accepted.
 
 ## 2. Fixes: native app
 
@@ -201,6 +204,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - TS: `components/chat/PermissionPrompt.tsx`. Rust: `claudius-prompts`.
   - From GA22: the queue count's tooltip ("2 more waiting after this one"); `PermissionCard::queue_title` is set but only a test reads it.
   - From GA02: the worktree-removal tooltip, and the one saying auto mode could not run its safety check.
+  - Check the plan card's buttons and minimized pill for tooltips as well (GA02).
 - [ ] **GF11** No OS notifications or badges on Windows and Linux: `claudius-os-notifications` uses `NoDesktop` there. Needed before native packages for those platforms (TODO.md U20h).
 - [ ] **GF12** Dictation looks macOS-only: `claudius-audio-mac` is the only microphone crate. Unconfirmed; check the non-macOS build path first. Same timing as GF11.
 - [ ] **GF14** The docked "auto mode blocked this" permission card is never shown, so the user can't see or allow a blocked action. High priority. Found by GA01.
@@ -330,6 +334,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `md_text` in `claudius-chat/src/cards.rs`, `preview_state` in `claudius-prompts/src/view/plan.rs`, `prompt_prose` and `reply_prose` in `claudius-app/src/sessions/transcript.rs`. Suggested: one shared prepare function.
   - Confirmed: by reading. Unconfirmed: whether very deep Markdown can hang or crash the app here. Test that first; if it does, this is high priority.
   - Accept: each surface shows the example unstruck, still strikes `~~x~~`, and shows too-deep or too-costly text as plain text.
+  - File names lose their underscores there too (`__init__.py`): `keep_literal_underscores` runs only for chat rows (GA02).
 - [ ] **GF73** A card opened by the find bar can't be closed with a click, and stays open after the find bar closes. Low priority. Found by GA02.
   - TS: `openedBySearch` and `prevSearchHit` in `components/chat/ToolCall.tsx`. Rust: the `open` expression in `claudius-chat/src/cards.rs`, with `toggle` in `view.rs`.
   - Accept: a click closes a search-opened card while the query stays, and it stays closed afterwards. A closed default-open card reopens on a new match and closes again when the search ends.
@@ -369,6 +374,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF87** On the docked "auto mode blocked this" card, a long description is cut off and can't be scrolled. Low priority; do it with GF14. Found by GA02.
   - TS: `max-h-16 overflow-y-auto` in `PermissionPrompt.tsx`. Rust: `render_docked` in `claudius-prompts/src/view/permission.rs`.
   - Accept: a 20-line description scrolls to its end.
+  - The docked card also seems to lack tooltips on "Allow for this session", "Dismiss" and the reason rows (GA02).
 - [ ] **GF95** A message the user cleared can still be sent while dictating: press Send, then Ctrl+C, and the final transcript refills the box and sends it. Without a held Send, the cleared text comes back. High priority. Found by GA02.
   - TS: `clearInput` in `PromptInput.tsx` (`71a67d14b`) cancels the held send, empties the dictation base and stops dictation.
   - Rust: `Composer::clear_input` in `claudius-composer/src/model.rs` does none of these.
@@ -438,6 +444,15 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF119** "Run in background" on a Skill row can't be retried after a failure, and its texts are out of date. Low priority. Found by GA02.
   - TS: `RunInBackgroundButton.tsx`, `ToolCall.tsx`. Rust: `claudius-chat/src/view/card_view.rs`.
   - Accept: a failed request keeps a working "Try again", and the three texts match the TS. Correct the `2.1.337-skill-run-in-background` row.
+- [ ] **GF125** Security fix, high priority. Details are held locally until it is fixed. Found by GA02.
+- [ ] **GF122** The Settings editor for `modelPicker` uses the old shape: it hides an existing setting, ignores edits to it, and can delete it on save. High priority (data loss). Found by GA02.
+  - TS: `ModelPickerCatalogField` in `app/settings/page.tsx` reads either shape and always writes `{options, replaceBuiltInOptions}` (`0db862e9a`, `16ad4d11d`).
+  - Rust: `claudius-app/src/settings/catalog_view.rs` and `model_picker_value` in `claudius-settings/src/catalog.rs` read and write only `entries` and `mode`. With the new shape in the file, "+ Add model" then "Remove" saves nothing and drops the whole key, `options` included. Related: `drop_blank_model_picker_rows` cleans only `options`.
+  - Confirmed: by reading.
+  - Accept: a new-shape file with two options, a `description` and a `behavesAs` shows both rows and the right mode; editing one label keeps the other fields; add then remove leaves the file as it was; an old-shape file is rewritten in the new shape on its first edit; a blank row isn't saved. Correct the two `model-picker` rows in `parity/native-ui-status.md`.
+- [ ] **GF123** The Activity rail says Claude is waiting for approval when auto mode only blocked an action, and can name the wrong tool; clicking the row does nothing. Do it with GF14. Found by GA02.
+  - TS: `PermissionPending.tsx` and its call in `ChatSurface.tsx` (`6f9755c41`). Rust: `claudius-panels/src/rail.rs`, `permission_pending` in `card.rs`, and `view.rs`.
+  - Accept: a non-blocking request alone shows the "Auto mode blocked" row; queued before a blocking one, the row names the blocking tool; clicking a row focuses its prompt, but never the "Allow once" button. Also name the rail's message button "Message this subagent".
 
 ### Split pane and pop-out window (all found by GA20, at `e9011c2c7`, by reading both sides)
 
@@ -537,6 +552,8 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Batch 6 (claimed 2026-12-30): commits 181 to 220 of the list.
   - Batch 6 done 2026-12-30 at `eb9ecfef6`, by reading only: all 40 commits. Filed GF113 to GF120.
   - Batch 7 (claimed 2026-12-30): commits 221 to 264 of the list. Batch 8 is the last: 265 to 308.
+  - Batch 7 done 2026-12-30 at `fb5a06f01`, by reading only: all 44 commits. Filed GF122 to GF125.
+  - Batch 8, the last (claimed 2026-12-30): commits 265 to 308 of the list.
 - [x] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
   - Plan (claimed 2026-12-30): First batch: the oldest 32 of the 64 commits. Classify each as counterpart, not applicable or finding.
   - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
