@@ -622,6 +622,14 @@ impl SessionManager {
                 m.schedule_reap(&rid);
                 return;
             }
+            // And a background agent, workflow or teammate still running in
+            // the CLI: `/clear` leaves its session with no subscribers, and
+            // reaping would kill it (CC 2.1.319). Shells don't count, and a
+            // hung agent stops counting after a long silence.
+            if s.has_live_background_agents() {
+                m.schedule_reap(&rid);
+                return;
+            }
             m.remove(&rid).await;
         });
         self.inner
@@ -1202,5 +1210,124 @@ mod r14z19_tests {
         assert!(has_missing_parent_above(&links, "u2"));
         assert!(!has_missing_parent_above(&links, "u1"));
         assert!(!has_missing_parent_above(&links, "unknown"));
+    }
+}
+
+/// The background-agent half of the idle-reap policy
+/// (`tests/unit/session-manager.test.ts`, CC 2.1.319): a real session, not
+/// started, fed the CLI's task events, on tokio's paused clock.
+#[cfg(test)]
+mod reap_background_agent_tests {
+    use super::*;
+    use crate::background_agent_keepalive::BACKGROUND_AGENT_KEEPALIVE_MS;
+    use serde_json::json;
+    use tokio::time::{Instant, sleep};
+
+    const WINDOW_MS: u64 = 5_000;
+
+    thread_local! {
+        static START: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// `Date.now()` moving with tokio's paused clock.
+    fn paused_now() -> i64 {
+        let start = START.with(std::cell::Cell::get).expect("started");
+        1_000_000_000_000 + start.elapsed().as_millis() as i64
+    }
+
+    /// A manager with one registered session nobody watches, its first
+    /// `window_ms` window just opened.
+    fn unwatched(cwd: &tempfile::TempDir, window_ms: u64) -> (Arc<SessionManager>, Arc<Session>) {
+        crate::session::tests::test_home();
+        crate::session::tests::test_config_dir();
+        START.with(|s| s.set(Some(Instant::now())));
+        let mgr = Arc::new(SessionManager::default());
+        *mgr.reap_ms_override.lock().unwrap() = Some(window_ms);
+        let session = Session::new(SessionOptions {
+            cwd: Some(cwd.path().display().to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+        session.set_task_clock(paused_now);
+        mgr.register(session.clone());
+        (mgr, session)
+    }
+
+    fn task_event(session: &Session, subtype: &str, extra: Value) {
+        let mut message = json!({"type": "system", "subtype": subtype, "task_id": "t1"});
+        message
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        session.broadcast(json!({"type": "sdk", "message": message}));
+    }
+
+    fn start_agent(session: &Session) {
+        task_event(
+            session,
+            "task_started",
+            json!({"task_type": "local_agent", "is_backgrounded": true}),
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_live_background_agent_is_not_reaped_until_it_settles() {
+        let cwd = tempfile::tempdir().unwrap();
+        let (mgr, s) = unwatched(&cwd, WINDOW_MS);
+        start_agent(&s);
+        for i in 0..3 {
+            sleep(Duration::from_millis(WINDOW_MS + 1)).await;
+            assert!(mgr.get(&s.id).is_some(), "reaped in window {i}");
+            assert!(!s.is_done());
+        }
+        task_event(&s, "task_notification", json!({"status": "completed"}));
+        sleep(Duration::from_millis(WINDOW_MS + 1)).await;
+        assert!(mgr.get(&s.id).is_none());
+        assert!(s.is_done());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tasks_that_are_not_live_background_agents_are_reaped_on_the_first_window() {
+        for started in [
+            json!({"task_type": "local_bash", "is_backgrounded": true}),
+            json!({"task_type": "local_monitor", "is_backgrounded": true}),
+            json!({"task_type": "mcp_task", "is_backgrounded": true}),
+            json!({"task_type": "local_agent", "is_backgrounded": true, "ambient": true}),
+            json!({"task_type": "local_agent"}),
+        ] {
+            let cwd = tempfile::tempdir().unwrap();
+            let (mgr, s) = unwatched(&cwd, WINDOW_MS);
+            task_event(&s, "task_started", started.clone());
+            sleep(Duration::from_millis(WINDOW_MS - 1)).await;
+            assert!(mgr.get(&s.id).is_some(), "reaped early: {started}");
+            sleep(Duration::from_millis(2)).await;
+            assert!(mgr.get(&s.id).is_none(), "kept: {started}");
+        }
+    }
+
+    /// 4 h of silence, counted from the last task event, frees the session.
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_background_agent_is_reaped_after_four_hours() {
+        const HOUR_MS: u64 = 60 * 60 * 1000;
+        assert_eq!(BACKGROUND_AGENT_KEEPALIVE_MS, 4 * HOUR_MS as i64);
+        let cwd = tempfile::tempdir().unwrap();
+        let (mgr, s) = unwatched(&cwd, HOUR_MS);
+        start_agent(&s);
+        // 2.5 h in, the agent reports progress: kept until 6.5 h, so the
+        // window closing at 7 h is the first to reap it.
+        sleep(Duration::from_millis(HOUR_MS * 5 / 2)).await;
+        task_event(&s, "task_progress", json!({"summary": "Halfway"}));
+        for hour in 3..=6 {
+            sleep(Duration::from_millis(if hour == 3 {
+                HOUR_MS / 2 + 60_000
+            } else {
+                HOUR_MS
+            }))
+            .await;
+            assert!(mgr.get(&s.id).is_some(), "reaped at {hour} h");
+        }
+        sleep(Duration::from_millis(HOUR_MS)).await;
+        assert!(mgr.get(&s.id).is_none());
+        assert!(s.is_done());
     }
 }

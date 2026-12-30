@@ -17,6 +17,7 @@ pub mod atomic_write;
 pub mod auto_memory;
 pub mod auto_memory_enabled;
 pub mod auto_mode_disabled;
+pub mod background_agent_keepalive;
 pub mod base_divergence;
 pub mod bash_mode;
 pub mod claude_config_dir;

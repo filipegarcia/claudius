@@ -365,13 +365,16 @@ struct State {
     state_key: Option<(String, String)>,
     /// `taskMetaById`: subagent / background tasks by SDK task id.
     task_meta: IndexMap<String, TaskEntry>,
+    /// `lastTaskEventAt`: the last task event or subagent message (ms, see
+    /// [`Session::has_live_background_agents`]).
+    last_task_event_at: i64,
     /// `subagentMsgsByToolUseId`: `{at?, message}` envelopes of each
     /// subagent's conversation, by parent Task `tool_use_id`.
     subagent_msgs: HashMap<String, Vec<Value>>,
     /// `taskPersistThrottleAt`: last write per task id (ms).
     task_persist_throttle_at: HashMap<String, i64>,
-    /// The throttle's clock (`Date.now`); `None` = the wall clock. Tests
-    /// pin it.
+    /// The clock (`Date.now`) of the throttle and of `last_task_event_at`;
+    /// `None` = the wall clock. Tests pin it.
     task_clock: Option<fn() -> i64>,
     recent_denials: Vec<Value>,
 
@@ -1043,6 +1046,9 @@ impl State {
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
         {
+            // A subagent's own messages are activity for the reaper's
+            // background-agent keepalive (CC 2.1.319).
+            self.last_task_event_at = self.task_now();
             // `{at: event.at, message}`: an absent `at` drops out.
             let mut rec = Map::new();
             if let Some(at) = ev.get("at") {
@@ -1067,6 +1073,7 @@ impl State {
         else {
             return;
         };
+        self.last_task_event_at = self.task_now();
         // TS assigns these raw; only the SDK's own types are kept here.
         let text = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_owned);
         let truthy_text = |v: Option<&Value>| text(v).filter(|s| !s.is_empty());
@@ -1177,11 +1184,25 @@ impl State {
         }
     }
 
+    fn task_now(&self) -> i64 {
+        self.task_clock.map_or_else(now_ms, |clock| clock())
+    }
+
+    fn has_live_background_agents(&self, now: i64) -> bool {
+        // A dead CLI took its agents with it.
+        !self.done
+            && crate::background_agent_keepalive::has_live_background_agent(
+                self.task_meta.values(),
+                self.last_task_event_at,
+                now,
+            )
+    }
+
     /// `persistTask`: write the task with its subagent's conversation
     /// (best effort). `throttle` skips it inside the window since the last
     /// write; any write restarts the window.
     fn persist_task(&mut self, task_id: &str, throttle: bool) {
-        let now = self.task_clock.map_or_else(now_ms, |clock| clock());
+        let now = self.task_now();
         if throttle {
             let last = self
                 .task_persist_throttle_at
@@ -5610,6 +5631,22 @@ impl Session {
         crate::loop_keepalive::has_armed_loop(&self.scheduled_loops(), now)
     }
 
+    /// `hasLiveBackgroundAgents()` (CC 2.1.319): a backgrounded agent,
+    /// workflow or teammate is still running, so the reaper keeps the session.
+    /// Shells, monitors, MCP tasks and ambient tasks don't count, nor does an
+    /// agent silent for
+    /// [`BACKGROUND_AGENT_KEEPALIVE_MS`](crate::background_agent_keepalive::BACKGROUND_AGENT_KEEPALIVE_MS).
+    pub fn has_live_background_agents(&self) -> bool {
+        self.with(|st| st.has_live_background_agents(st.task_now()))
+    }
+
+    /// Pins the clock `has_live_background_agents` reads and task events are
+    /// stamped with.
+    #[cfg(test)]
+    pub(crate) fn set_task_clock(&self, clock: fn() -> i64) {
+        self.with(|st| st.task_clock = Some(clock));
+    }
+
     /// `isDead()` (CC 2.1.311): the CLI ended on its own (a crash, a non-zero
     /// exit, a stream error) rather than through [`Session::end`], which the
     /// reaper, a rebuild and a delete all call first. [`Session::send_input`]
@@ -6036,7 +6073,7 @@ impl OnElicitation for SessionPermissions {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// S28: the broadcast / capture golden (`session/tests/stream_golden.rs`).
@@ -6876,7 +6913,7 @@ mod tests {
 
     /// A private Claude Code config dir for this test binary, so nothing
     /// touches the real `~/.claude/projects`.
-    fn test_config_dir() -> &'static std::path::Path {
+    pub(crate) fn test_config_dir() -> &'static std::path::Path {
         static DIR: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
             let d = tempfile::tempdir().unwrap();
             assert!(paths::set_config_dir_override(d.path().to_path_buf()));
@@ -6987,7 +7024,7 @@ mod tests {
     }
 
     /// A private home (the per-project databases) for this test binary.
-    fn test_home() -> &'static std::path::Path {
+    pub(crate) fn test_home() -> &'static std::path::Path {
         static DIR: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
             let d = tempfile::tempdir().unwrap();
             assert!(paths::set_home_override(d.path().to_path_buf()));
@@ -7002,6 +7039,46 @@ mod tests {
 
     fn pinned_task_clock() -> i64 {
         TASK_CLOCK.with(std::cell::Cell::get)
+    }
+
+    /// CC 2.1.319: what `captureTaskState` counts as task activity for the
+    /// keepalive (any task event, known task or not, and a subagent's own
+    /// messages), and `hasLiveBackgroundAgents` is false once the process is
+    /// gone.
+    #[test]
+    fn live_background_agents_follow_task_activity_and_the_process() {
+        const HOUR: i64 = 60 * 60 * 1000;
+        let t0 = 1_000_000_000_000;
+        let mut st = State {
+            task_clock: Some(pinned_task_clock),
+            ..todo_state()
+        };
+        let at = |st: &mut State, hours: i64, message: Value| {
+            TASK_CLOCK.with(|c| c.set(t0 + hours * HOUR));
+            // `at` is the event's own stamp, not the activity clock.
+            st.capture_task_state(&sdk(message, 0.0));
+        };
+        let live = |st: &State, hours: i64| st.has_live_background_agents(t0 + hours * HOUR);
+        let start = json!({"type": "system", "subtype": "task_started", "task_id": "t1",
+            "tool_use_id": "tu1", "task_type": "local_agent", "is_backgrounded": true});
+        at(&mut st, 0, start);
+        assert!(live(&st, 3));
+        assert!(!live(&st, 4));
+        let inner = json!({"type": "assistant", "parent_tool_use_id": "tu1",
+            "message": {"role": "assistant", "content": []}});
+        at(&mut st, 3, inner);
+        assert!(live(&st, 6));
+        assert!(!live(&st, 7));
+        let other = json!({"type": "system", "subtype": "task_progress", "task_id": "unknown"});
+        at(&mut st, 6, other);
+        assert!(live(&st, 9));
+        // Not a task event: no activity.
+        at(&mut st, 8, json!({"type": "system", "subtype": "status"}));
+        assert!(!live(&st, 10));
+
+        assert!(live(&st, 7));
+        st.done = true;
+        assert!(!live(&st, 7));
     }
 
     /// `backgroundTasks` before the query exists: `no active query` (the
