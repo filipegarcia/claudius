@@ -30,18 +30,22 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 
 ## 1. Fixes: backend (web UI on Rust, and the native app)
 
-- [~] **GF01** Idle cleanup can end a session whose background agents are still running. After `/clear` or closing the tab, the session is removed after the idle window (60 min by default), and its agents, workflows and teammates die with it. Highest priority: it loses work.
+- [x] **GF01** Idle cleanup can end a session whose background agents are still running. After `/clear` or closing the tab, the session is removed after the idle window (60 min by default), and its agents, workflows and teammates die with it. Highest priority: it loses work.
   - TS: `scheduleReap` in `lib/server/session-manager.ts`, `hasLiveBackgroundAgents` in `session.ts`, `lib/server/background-agent-keepalive.ts` (CC 2.1.319, `007eef1d`).
   - Rust: `schedule_reap` in `claudius-core/src/session_manager.rs` checks only pending prompts and armed loops.
   - Accept: port the cases of `tests/unit/cc-parity-2.1.319-background-agent-keepalive.test.ts`: a live agent re-arms the timer; shells, monitors, MCP tasks and `ambient` tasks don't count; 4 h without a task event makes the session reapable again.
   - Plan (claimed 2026-12-30): Port `background-agent-keepalive.ts` as a pure helper, expose the live-agent check on `Session`, and make `schedule_reap` re-arm while it holds, with the 4 h staleness cap.
-- [~] **GF90** Security: Rust looks for the `claude` program in the opened workspace, and its parent folders, before its own install. High priority, next in the backend. Found by GA07.
+  - Done 2026-12-30: idle cleanup re-arms while a background agent, workflow or teammate is live. 9 tests on controlled time; the two main ones fail without the check.
+- [x] **GF90** Security: Rust looks for the `claude` program in the opened workspace, and its parent folders, before its own install. High priority, next in the backend. Found by GA07.
   - Effect: a repo holding `node_modules/@anthropic-ai/claude-agent-sdk-<platform>-<arch>/claude` has that file run as the agent as soon as a session, commit message or scheduled job starts there. An untrusted repo can run its own code; an ordinary one can silently supply another CLI version.
   - TS: the SDK resolves the program only from its own install.
   - Rust: `locate` in `claudius-agent/src/binary.rs` tries `search_from` first, and `query.rs` passes the session's cwd. The process cwd, tried next, needs the same care. Affects the standalone server and Electron on the Rust backend; the packaged native app has its own copy.
   - Confirmed: by reading both sides.
   - Accept: with a fake CLI in the workspace's `node_modules` and another in the server's own install, every caller runs the server's. A workspace copy is never run, even when no other CLI exists. Development runs from this repo, the tests and `CLAUDIUS_CLAUDE_BIN` still work. Update the search order in PORT_PLAN.md.
   - Plan (claimed 2026-12-30): resolve only from this executable's own install, keep an explicit path and the development and test setups working, and test every caller.
+  - Done 2026-12-30: the lookup starts only from Claudius's own install, or the launcher's `--sdk-dir`; never from a session's folder, the process cwd or `PATH`. Relative explicit paths are fixed at startup. New `claudius-server/tests/claude_lookup.rs`; 3 of its 4 tests fail with the old lookup.
+  - A `claudius` binary copied out of a checkout now needs `--sdk-dir` or `--claude-bin`. Not run live in Electron, `claudiusd` or e2e.
+  - The rust-preview builds of 2026-12-27 and 2026-12-28 predate this fix; `v0.3.358.0` isn't affected.
 - [ ] **GF52** Automatic recovery from a thinking-block error can retry without limit, spending API calls: a failed turn resets its own attempt count. High priority, next in the backend. Found by GA02.
   - TS: `consume()` in `lib/server/session.ts` calls `noteThinkingRecoverySuccess` only when `is_error !== true`, since an API-error turn also ends with `subtype: "success"` (`083fcac70`, CC 2.1.318).
   - Rust: the `subtype == "success"` branch in `claudius-core/src/session.rs` calls `note_thinking_recovery_success` (`session_manager.rs`) every time; it clears both `thinking_recovery_attempts` and `dead_restart_attempts`.
@@ -192,11 +196,13 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - TS: `components/chat/CodeBlock.tsx`.
   - Rust: `claudius-chat/src/markdown.rs`. The vendored gpui-base has a `code_block_actions` hook that no app crate calls; it hides the language label when set, so the label must be drawn again.
   - Accept: Copy on every block. Execute only on assistant shell fences starting with `!`, never on user, peer or historic user text (`allowExecute`), run against the pane's own session, with the sudo prompt and output panel.
-- [~] **GF07** The "Where were we?" recap never appears by itself on return; only `/recap` works.
+- [x] **GF07** The "Where were we?" recap never appears by itself on return; only `/recap` works.
   - TS: `lib/client/useAwayRecap.ts`, called in `ChatSurface.tsx`.
   - Rust: `RequestRecap` is sent only from `claudius-composer/src/dispatch.rs`. `Shell::set_window_hidden` is the likely trigger.
   - Accept: origin `away` after 5 minutes hidden, not with a draft typed, and only when the TS `enabled` conditions hold.
   - Plan (claimed 2026-12-30): Port the `useAwayRecap` state machine as a tested helper, drive it from the window hidden / shown signal, and send `RequestRecap` with origin `away` under the TS `enabled` conditions.
+  - Done 2026-12-30: `claudius-app/src/away_recap.rs`, for the main pane. The split pane and pop-out wait for their recap banner (GF43, GF50). 5 tests with simulated visibility; not tried in the real app.
+  - For GF43: in the TS, the main pane's draft decides for both panes.
 - [ ] **GF08** `maxProseWidth` can be edited and saved but has no effect in chat.
   - TS: `lib/client/useProseMaxWidth.ts`, `lib/client/prose-width.ts`, `Markdown.tsx`.
   - Rust: only `claudius-settings` knows the key.
