@@ -45,6 +45,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `run_thinking_replay_recovery` in `session.rs` uses only the current plan's `dropped_tool_uses`.
   - Confirmed: by reading, and a search for any accumulator.
   - Accept: attempt 1 drops `Edit a.ts` and attempt 2 drops `Bash x`: the second reminder lists both once. After a clean turn, the next recovery lists only its own.
+- [ ] **GF62** The same "may have run already" note has the wrong contents: it lists reads and searches, which can push real edits past the 12-item limit; it uses `pattern` as a target; it lacks the description for `Agent` and `Task`; and it doesn't strip reminder tags from model-written text. Do it with GF52 and GF53. Found by GA05.
+  - TS: `lib/server/thinking-replay-recovery.ts` (`READ_ONLY_TOOLS`, CC 2.1.349). Rust: `claudius-core/src/thinking_replay.rs`.
+  - Confirmed: by reading.
+  - Accept: 12 `Read` calls and one `Edit` list only the `Edit`; an `Agent` call shows its description; a target holding a reminder tag comes out stripped.
 - [ ] **GF02** No early warning that the claude.ai sign-in is ending. The native banner has the copy, but the backend never sends the event.
   - TS: `noteSignInEnding` in `session.ts`, `signInEndToWarn` in `token-expiry.ts` (CC 2.1.318, `007eef1d`).
   - Rust: `credential_expires_at` appears nowhere in `rust/`.
@@ -88,6 +92,29 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Accept: a failed write gives a tool result with `isError` and the database message; the goal is unchanged and no `goal_changed` event is sent.
 - [?] **GF28** Both backends, TS included: a session lock from another hostname is never treated as stale. If macOS renames the machine and the owner then crashes, the session stays "open elsewhere" until someone clicks "Take over". Needs a decision, since a fix changes the original too. Found by GA03.
   - TS: `isStaleLock` in `session-locks.ts`. Rust: `is_stale_lock` in `session_locks.rs`.
+- [ ] **GF63** `/cost` shows "43%" instead of "42.7%": `plan_usage` never carries `utilizationPrecise`. Found by GA05.
+  - TS: `preciseField` in `lib/shared/plan-usage.ts`, used in `session.ts` for the five windows and each `modelScoped` entry; sent only for a finite number, between `utilization` and `resetsAt`.
+  - Rust: `plan_usage_event` in `claudius-core/src/session_consume.rs`. The overlay reads the field, but its test injects it.
+  - Confirmed: by reading and grep.
+  - Accept: `utilization_precise: 42.7` gives `utilizationPrecise: 42.7` in windows and `modelScoped`, in TS key order; absent, null or non-number values omit it. Correct row 572 of `parity/native-ui-status.md`.
+- [ ] **GF64** A background task closed on resume loses its type and reason, and the native app doesn't label it "(unfinished)" (SDK 0.3.337). Backend and native. Found by GA05.
+  - TS: `captureTaskState` in `session.ts` (copies `task_type` when none is known), `parseTaskEndReason` in `lib/shared/events.ts`, the label and tooltip in `BackgroundTasksPanel.tsx`.
+  - Rust: the `task_notification` arm in `claudius-core/src/session.rs`; `row_to_entry` in `session_tasks_db.rs` keeps only `worker_restart`; `task_status_label` and `task_status_title` in `claudius-panels/src/tasks.rs`.
+  - Confirmed: by reading.
+  - Accept: a lone `task_notification` with `task_type: "local_workflow"` and `reason: "unfinished_at_resume"` gives a new subscriber both fields, read back through the database; a known type isn't overwritten; the panels golden gains the label and tooltip. Correct row 373 of `parity/native-ui-status.md`.
+- [ ] **GF65** "Always allow" on a call that auto mode couldn't check still sends a standing grant. Low priority: both UIs hide the button, so only a stale or custom client can send it. Found by GA05.
+  - TS: the `!pending.meta.autoModeUnchecked` guard in `session.ts` (SDK 0.3.339). Rust: `resolve_permission` in `session.rs` has none.
+  - Unconfirmed: whether the CLI drops the grant anyway.
+  - Accept: `allow_always_session` and `allow_always_save` on an unchecked ask reply with no `updatedPermissions`.
+- [ ] **GF66** A queued message held by Stop can still be sent when releasing the hold fails. Low priority. Found by GA05.
+  - TS: every drain respects the hold (`9029caec2`, CC 2.1.352). Rust: `spawn_drain_queue_after_success` in `session.rs` passes `false`; TODO.md calls the two equivalent, but that predates the TS change.
+  - Accept: pass `true`; with a failing release, the held message stays queued.
+- [ ] **GF67** Small backend differences, low priority. Found by GA05.
+  - Rust flushes the queue after denying a blocking permission; the TS doesn't.
+  - `set_model_value` treats `advisorModel: ""` as set and sends `advisor_disabled_on_model_change`.
+  - The session stream lacks `Connection: keep-alive`.
+  - A comment in `claudius-server/src/sessions.rs` ("TODO S31") is out of date.
+  - Accept: each matches the TS, or is recorded as deliberate in PORT_PLAN.md.
 
 ## 2. Fixes: native app
 
@@ -299,12 +326,14 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - First batch done 2026-12-30 at `6cd1dd689`, by reading only: all 32 commits and the R15 "Not ported" list. Filed GF20 to GF26 and GA21. From the R15 list, unnamed rows are dropped (the SDK filters them out) and the "Sandbox off" doctor row is already implemented. Skipped: visual checks, and whether each TS test has a Rust equivalent.
   - Second batch done 2026-12-30 at `0b019e84d`, by reading only: all 32 commits. Filed GF27 to GF30. Not read: the native window-button code (`traffic_lights.rs`) and `claudius-bundle/src/plist.rs`. All 64 commits are covered.
 - [ ] **GA04** Settings: for every key in the native settings catalog, find what reads it and changes behaviour. A key that is only saved is a finding, as in GF08. **Add findings here.**
-- [~] **GA05** Server events: for each event type and optional field the TS sends, find the Rust code that sends it, not just the client code that reads it, as in GF02. **Add findings here.**
+- [x] **GA05** Server events: for each event type and optional field the TS sends, find the Rust code that sends it, not just the client code that reads it, as in GF02. **Add findings here.**
   - Plan (claimed 2026-12-30): list every event type and optional field in `lib/shared/events.ts`, find where the TS sends each one and under what condition, then the Rust code that sends it.
+  - Done 2026-12-30 at `2eb894e33`, by reading only: every event type, including the notifications, schedule and voice streams. No event type is missing, none is sent only by Rust, and replay buffering matches. Filed GF62 to GF67. The reverse check was a grep for literal type names. Not compared: the wording of voice upstream errors.
 - [ ] **GA06** Injected specs: list the `ported` and passing specs that inject events or mock routes, and check the backend really produces what they inject. **Add findings here.**
 - [ ] **GA07** Agent SDK options, field by field: what `session.ts` passes to `query()` against what Rust passes, including env vars and per-scope settings. **Add findings here.**
-- [ ] **GA08** Session and background behaviour without a route: timers, cleanup, restarts, boot tasks and notifications, comparing conditions line by line, as in GF01. **Add findings here.**
+- [~] **GA08** Session and background behaviour without a route: timers, cleanup, restarts, boot tasks and notifications, comparing conditions line by line, as in GF01. **Add findings here.**
   - Include every place that treats `subtype: "success"` as a clean turn, and its `is_error` handling (see GF52).
+  - Plan (claimed 2026-12-30): list every timer, sweep, boot task and retry limit in `lib/server`, then compare its condition, interval and cleanup with the Rust one.
 - [ ] **GA09** MCP and plugins: connection states, approval, OAuth, config scopes, install, update and errors. **Add findings here.**
 - [ ] **GA10** Accounts, OAuth and sign-in: login, refresh, expiry, switching and account pinning. **Add findings here.**
 - [ ] **GA11** Voice: streaming, stop and error handling, language, and platform support (settles GF12). **Add findings here.**
