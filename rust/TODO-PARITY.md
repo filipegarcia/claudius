@@ -35,12 +35,13 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `schedule_reap` in `claudius-core/src/session_manager.rs` checks only pending prompts and armed loops.
   - Accept: port the cases of `tests/unit/cc-parity-2.1.319-background-agent-keepalive.test.ts`: a live agent re-arms the timer; shells, monitors, MCP tasks and `ambient` tasks don't count; 4 h without a task event makes the session reapable again.
   - Plan (claimed 2026-12-30): Port `background-agent-keepalive.ts` as a pure helper, expose the live-agent check on `Session`, and make `schedule_reap` re-arm while it holds, with the 4 h staleness cap.
-- [ ] **GF90** Security: Rust looks for the `claude` program in the opened workspace, and its parent folders, before its own install. High priority, next in the backend. Found by GA07.
+- [~] **GF90** Security: Rust looks for the `claude` program in the opened workspace, and its parent folders, before its own install. High priority, next in the backend. Found by GA07.
   - Effect: a repo holding `node_modules/@anthropic-ai/claude-agent-sdk-<platform>-<arch>/claude` has that file run as the agent as soon as a session, commit message or scheduled job starts there. An untrusted repo can run its own code; an ordinary one can silently supply another CLI version.
   - TS: the SDK resolves the program only from its own install.
   - Rust: `locate` in `claudius-agent/src/binary.rs` tries `search_from` first, and `query.rs` passes the session's cwd. The process cwd, tried next, needs the same care. Affects the standalone server and Electron on the Rust backend; the packaged native app has its own copy.
   - Confirmed: by reading both sides.
   - Accept: with a fake CLI in the workspace's `node_modules` and another in the server's own install, every caller runs the server's. A workspace copy is never run, even when no other CLI exists. Development runs from this repo, the tests and `CLAUDIUS_CLAUDE_BIN` still work. Update the search order in PORT_PLAN.md.
+  - Plan (claimed 2026-12-30): resolve only from this executable's own install, keep an explicit path and the development and test setups working, and test every caller.
 - [ ] **GF52** Automatic recovery from a thinking-block error can retry without limit, spending API calls: a failed turn resets its own attempt count. High priority, next in the backend. Found by GA02.
   - TS: `consume()` in `lib/server/session.ts` calls `noteThinkingRecoverySuccess` only when `is_error !== true`, since an API-error turn also ends with `subtype: "success"` (`083fcac70`, CC 2.1.318).
   - Rust: the `subtype == "success"` branch in `claudius-core/src/session.rs` calls `note_thinking_recovery_success` (`session_manager.rs`) every time; it clears both `thinking_recovery_attempts` and `dead_restart_attempts`.
@@ -393,6 +394,21 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Held Send: the button stays enabled without its "Sending once dictation finishes..." title; clicking the mic cancels the Send; it uses the session state from when Send was pressed.
   - Argument menu: no "Tab" hint, value label or 16-row limit; the highlight reset ignores the command name; `has_fable_model` matches "fable" anywhere.
   - Tabs: drag scrolling only while the pointer moves, no maximum height on the hidden-tabs menu, different wording, missing tooltips.
+- [ ] **GF108** The theme you pick is lost when the native app restarts, and an open pop-out keeps the old one. Found by GA04.
+  - TS: `useTheme` in `lib/client/theme.ts` saves it and `app/layout.tsx` restores it.
+  - Rust: the Settings handler and `set_appearance` in `claudius-app/src/shell.rs` never write the store, only `/theme` does, and nothing reads it back (`main.rs`). The Settings handler also skips `sync_detached_themes`. Write through `self.store.set`: `StoreHost::set_item` does nothing.
+  - Accept: pick Paper in Settings, rebuild the shell on the same store: Paper; the same for `/theme` and Cycle appearance, including back to System. `CLAUDIUS_APP_THEME` still wins, and an open pop-out changes at once. Keep following the system when nothing is saved, and record that in PORT_PLAN.md (the TS defaults to dark).
+- [ ] **GF109** The rate-limit warning threshold does nothing in the chat, which always uses 50%, and the Activity rail's plan-usage card takes a new threshold only after a restart. Found by GA04.
+  - TS: `shouldShowRateLimitPill` in `SystemPill.tsx`, `PlanUsageCard.tsx`. Rust: `ViewOptions.rate_limit_warning_pct` in `claudius-chat/src/rows.rs` is set only by tests and a bench; `sync_rail_view` in `shell.rs` copies the value once.
+  - Accept: with 90 saved, a 60% warning is hidden, and changing to 50 shows it without a reload; with 0, a warning without a percentage shows; a rejection always shows; the card's tone follows a change.
+- [ ] **GF110** Moving the "Chat size" text slider turns off the Full column. Found by GA04.
+  - TS: `setTextPx` in `lib/client/chat-size.ts` writes only the text size. Rust: the slider in `claudius-app/src/settings.rs` also sends the column, which is `None` while Full is on, and `shell.rs` saves `""` over `"full"`.
+  - Accept: with Full on, moving the slider keeps `"full"`; with no saved width, the key isn't created.
+- [ ] **GF111** A change to `disableAutoMode` or `workflowSizeGuideline` doesn't reach the prompt cards or the workflow card until the chat's folder changes or the app restarts; one failed request also keeps the old value. Low priority. Found by GA04.
+  - TS: `useDisableAutoMode` and `useWorkflowSizeGuideline`, read on each mount. Rust: `ask_auto_mode` in `claudius-app/src/targets.rs` and `ask_workflow_size` in `card_host.rs` remember the folder before the request finishes and never ask again.
+  - Accept: change each setting and return to the same chat: the cards follow; after a failed first request, returning asks again.
+- [ ] **GF112** Settings text behind the TS, low priority: the `fastMode` description, three `modelPicker` strings about `opusplan` and "keeps Default", and the `advisorModel` "custom" tooltip. Found by GA04.
+  - Rust: `claudius-settings/src/catalog.rs`, `claudius-app/src/settings/catalog_view.rs`. Accept: a test compares the catalog and these strings with the TS source.
 
 ### Split pane and pop-out window (all found by GA20, at `e9011c2c7`, by reading both sides)
 
@@ -493,8 +509,9 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
   - First batch done 2026-12-30 at `6cd1dd689`, by reading only: all 32 commits and the R15 "Not ported" list. Filed GF20 to GF26 and GA21. From the R15 list, unnamed rows are dropped (the SDK filters them out) and the "Sandbox off" doctor row is already implemented. Skipped: visual checks, and whether each TS test has a Rust equivalent.
   - Second batch done 2026-12-30 at `0b019e84d`, by reading only: all 32 commits. Filed GF27 to GF30. Not read: the native window-button code (`traffic_lights.rs`) and `claudius-bundle/src/plist.rs`. All 64 commits are covered.
-- [~] **GA04** Settings: for every key in the native settings catalog, find what reads it and changes behaviour. A key that is only saved is a finding, as in GF08. **Add findings here.**
+- [x] **GA04** Settings: for every key in the native settings catalog, find what reads it and changes behaviour. A key that is only saved is a finding, as in GF08. **Add findings here.**
   - Plan (claimed 2026-12-30): take each key in the native settings catalog, find what reads it in the TS and in Rust (backend and native), and whether a change applies live or only to new sessions as in the TS.
+  - Done 2026-12-30 at `5366c47c6`, by reading only: all 61 catalog keys (the two catalogs match), other settings keys, workspace settings, notification preferences and browser-stored values. Filed GF108 to GF112. Not checked: `keybindings.json` field by field, the updater settings (GA12) and Customize.
 - [x] **GA05** Server events: for each event type and optional field the TS sends, find the Rust code that sends it, not just the client code that reads it, as in GF02. **Add findings here.**
   - Plan (claimed 2026-12-30): list every event type and optional field in `lib/shared/events.ts`, find where the TS sends each one and under what condition, then the Rust code that sends it.
   - Done 2026-12-30 at `2eb894e33`, by reading only: every event type, including the notifications, schedule and voice streams. No event type is missing, none is sent only by Rust, and replay buffering matches. Filed GF62 to GF67. The reverse check was a grep for literal type names. Not compared: the wording of voice upstream errors.
@@ -515,6 +532,7 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [ ] **GA14** The other native pages, panels and overlays, control by control. The first audit only matched names and text. Split by page. **Add findings here.**
 - [ ] **GA15** Automatic client behaviour: every effect in `lib/client/**` that acts without a click (visibility, focus, timers, polling), as in GF07. **Add findings here.**
   - Check that every native poll respects both resting states, the app's and the client's (see GF29).
+  - Check every native value fetched once per folder: some are never asked for again after a change or a failure (see GF111).
 - [ ] **GA16** Keyboard shortcuts: every default binding, its scope and its conflicts, on each platform. **Add findings here.**
 - [ ] **GA17** Theme colours, light and dark, against `app/globals.css`. **Add findings here.**
 - [ ] **GA18** Work outside the audited branch: `gitlab/main` (229 commits not in HEAD), the stashes, and the clones in `rust/target/par`. Read only; delete nothing. **Add findings here.**
