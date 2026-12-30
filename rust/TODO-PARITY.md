@@ -150,6 +150,27 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `GoalBannerView::submit` in `claudius-panels/src/goal_view.rs` is a plain one-line input; `plan_goal_submit` (`claudius-composer/src/dispatch/helpers.rs`) is ported but only tests call it.
   - Confirmed: by reading both sides.
   - Accept: images can be pasted or dropped and @-mentions work. An image alone is sent and leaves the goal unchanged. Text plus an image sets the goal without image tokens, then sends both once.
+- [ ] **GF31** Switching to or resuming a session never shows "Catching up…": until the first replayed message arrives, a long conversation shows the empty-session splash. "Disconnected, reconnecting" is missing from the same spot. Found by GA02.
+  - TS: `ChatSurface.tsx` passes `session.catchingUp` to `MessageList`; `transcriptPlaceholder` uses it (`00f818e02`, `64d27fde3`).
+  - Rust: `claudius-chat/src/rows.rs` reads `opts.catching_up`, not `state.catching_up`, and `TranscriptView::set_catching_up` is called only from a test. The client state and the drawing are right.
+  - Confirmed: by reading, and a grep of every caller.
+  - Hint: `ViewOptions` change tracking and `changed_between` (`transcripts.rs`) treat the flag as irrelevant, and a test asserts that. Clearing the flag must redraw even when the replay was empty.
+  - Accept: an app-level test (main and split pane) with `replay_done` held back shows `catching-up`, or `catching-up-disconnected` while reconnecting; afterwards the messages, or the splash for an empty session. Also hold back the `POST /api/sessions` reply: the developer card ("CHAT · SESSION") must not show (unconfirmed).
+- [ ] **GF32** On macOS, Ctrl+F in the message box opens the find bar instead of moving the caret forward. Found by GA02.
+  - TS: `isFindChord` in `lib/client/composer-keys.ts` (CC 2.1.330, `b8fbbece9`).
+  - Rust: `is_find_chord` (`claudius-composer/src/rules.rs`) is ported but only tests call it; the handler in `claudius-app/src/chrome.rs` accepts Cmd or Ctrl with no typing check, and refuses Shift, which the TS allows.
+  - Confirmed: by reading, not at runtime.
+  - Accept: on macOS with the composer focused, Ctrl+F moves the caret and find stays closed; Cmd+F opens it, and so does Ctrl+F with no field focused. Elsewhere Ctrl+F still opens find from the composer.
+- [ ] **GF33** The Git page can't copy a file's path with Cmd/Ctrl+C on a focused change row, and shows no "Copied" marker. Low priority. Found by GA02.
+  - TS: `copyPath` and the key handler in `components/git/ChangesList.tsx`.
+  - Rust: `bind` in `claudius-git/src/view.rs` has no copy binding; `CopyPath` is only in the context menu.
+  - Confirmed: by reading and grep.
+  - Accept: Cmd/Ctrl+C (no Shift or Alt) puts the relative path on the clipboard and shows the marker for 1.2 s; an existing text selection is copied instead.
+- [ ] **GF34** Unconfirmed: letter shortcuts may fail on non-Latin keyboard layouts (Russian, Greek, Hebrew). Found by GA02.
+  - TS: `isLetterKey` also accepts the physical key (`79291fe36`, `ebf4a5f12`).
+  - Rust: the helper is ported (`claudius-composer/src/rules.rs`, `claudius-files/src/rules.rs`), but no real physical key reaches it.
+  - To settle: read how gpui's macOS code fills `Keystroke.key`, or try Ctrl+C in the composer, Cmd+S in Files and Cmd+F in chat on a Russian layout.
+  - Accept: those shortcuts work on a Russian layout on each supported platform.
 
 ## 3. Fixes: docs
 
@@ -167,6 +188,7 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [~] **GA02** Every TS commit in `9d51930c..51f58472` (308 commits), one by one, not by identifier search. For each, name the Rust counterpart, "not applicable" or a finding. Split into batches by CC version. **Add findings here.**
   - List: `git log --no-merges --oneline 9d51930c..51f58472 -- app lib components electron`
   - Plan (claimed 2026-12-30): batches of about 32, oldest first. Batch 1: `88705b112` to `d2955de15` (31 commits, CC 2.1.314 to 2.1.319).
+  - Batch 1 done 2026-12-30 at `e9011c2c7`, by reading only: all 31 commits. Filed GF31 to GF34 and GA22. `007eef1d` is GA01. Batch 2 starts at `50b78b5c9`; it waits for GA22.
 - [x] **GA03** The same for `51f58472..HEAD` (64 commits at `a2f9373a`; it includes work done on the port branch). Also file the "Not ported" list under TODO.md R15 where it still applies. **Add findings here.**
   - Plan (claimed 2026-12-30): First batch: the oldest 32 of the 64 commits. Classify each as counterpart, not applicable or finding.
   - Second batch (claimed 2026-12-30): the newest 32 commits, `0fe1fe8e6` to `19765fdac`, run alongside the first.
@@ -193,6 +215,8 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
   - Also from GA03: `OpenElsewhereNotice` and `MemoryIndexLimitNotice` are mounted only in the main pane (`claudius-app/src/screens.rs`).
   - Plan (claimed 2026-12-30): list what `ChatSurface` mounts and handles per variant, then check each one in the main, split and pop-out panes, skipping GF14, GF15 and GF19.
 - [ ] **GA21** The SDK's transcript functions at 0.3.358 (`listSessions`, `getSessionInfo`, `getSessionMessages`, `forkSession`) against the Rust ones, function by function. The R15 list missed GF20 and part of GF21, so there may be more. Filed from GA03. **Add findings here.**
+- [~] **GA22** Ported code that only tests call: every `pub` function, setter and view in `rust/` with no caller outside tests, checked for a missing connection. GF14, GF30, GF31 and GF32 are all this pattern, which neither an identifier search nor a passing test catches. Filed from GA02. **Add findings here.**
+  - Plan (claimed 2026-12-30): a script lists the candidates, then each one is read against the TS caller.
 
 ## 4b. Speed, memory and size (requested by the user, 2026-12-30)
 
