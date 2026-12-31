@@ -154,7 +154,7 @@ fn another_tab_has_no_cards() {
 /// main pane, the split and a pop-out.
 #[test]
 fn an_action_auto_mode_blocked_is_docked_over_the_composer_in_every_pane() {
-    let mut app = app();
+    let app = app();
     app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
     let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
     let src = FixtureTranscripts::builtin();
