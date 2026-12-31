@@ -120,12 +120,16 @@ pub enum Call {
     Save {
         mount: u64,
     },
+    /// `behind`: the file asked about, when another one was open at the
+    /// dialog's OK ([`FilesPage::confirm_dialog`]).
     Delete {
         mount: u64,
+        behind: Option<Target>,
     },
     Rename {
         mount: u64,
         next: String,
+        behind: Option<Target>,
     },
     /// The create, then (a file) the pick in `root`.
     Create {
@@ -187,19 +191,43 @@ pub enum Busy {
     Create,
 }
 
-/// The `prompt()` / `confirm()` the page is waiting on.
+/// A file, by its root and its path in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub root: String,
+    pub rel: String,
+}
+
+impl Target {
+    fn of(file: &FileContent) -> Target {
+        Target {
+            root: file.root.clone(),
+            rel: file.rel_path.clone(),
+        }
+    }
+
+    fn is(&self, file: &FileContent) -> bool {
+        self.root == file.root && self.rel == file.rel_path
+    }
+}
+
+/// The `prompt()` / `confirm()` the page is waiting on, with what it is
+/// about: the TS's handler holds the `open` of the click while the page is
+/// blocked. Nothing blocks here, so another file can open behind the
+/// dialog, and OK must not read `open` again (GF182).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dialog {
-    /// page.tsx:253 the rename's prompt, its default the open path.
-    Rename { default: String },
-    /// page.tsx:286 the create's prompt.
+    /// page.tsx:312 the rename's prompt, its default the target's path.
+    Rename { target: Target },
+    /// page.tsx:346 the create's prompt; `root` is where the entry goes.
     Create {
         kind: NewKind,
+        root: String,
         message: &'static str,
         default: String,
     },
-    /// page.tsx:226 the delete's confirm.
-    Delete { question: String },
+    /// page.tsx:284 the delete's confirm.
+    Delete { target: Target, question: String },
 }
 
 /// A right-clicked row's menu (FileTree.tsx:63).
@@ -1222,6 +1250,7 @@ impl FilesPage {
         }
         if let Some(open) = &self.open {
             self.dialog = Some(Dialog::Delete {
+                target: Target::of(open),
                 question: rules::delete_question(&open.rel_path),
             });
         }
@@ -1234,7 +1263,7 @@ impl FilesPage {
         }
         if let Some(open) = &self.open {
             self.dialog = Some(Dialog::Rename {
-                default: open.rel_path.clone(),
+                target: Target::of(open),
             });
         }
     }
@@ -1246,8 +1275,14 @@ impl FilesPage {
         }
         let (message, default) =
             rules::create_prompt(kind, self.open.as_ref().map(|o| o.rel_path.as_str()));
+        // page.tsx:344 the open file's root, else the primary.
+        let root = self
+            .open
+            .as_ref()
+            .map_or_else(|| "primary".to_owned(), |o| o.root.clone());
         self.dialog = Some(Dialog::Create {
             kind,
+            root,
             message,
             default,
         });
@@ -1258,57 +1293,67 @@ impl FilesPage {
         self.dialog = None;
     }
 
+    /// The target, when it isn't the open file.
+    fn behind(&self, target: &Target) -> Option<Target> {
+        let open = self.open.as_ref().is_some_and(|o| target.is(o));
+        (!open).then(|| target.clone())
+    }
+
+    /// Whether a delete's or rename's reply is about a file that isn't
+    /// open: another one was at the OK, and it hasn't been opened again.
+    fn still_behind(&self, behind: Option<&Target>) -> bool {
+        behind.is_some_and(|t| self.behind(t).is_some())
+    }
+
     /// The dialog's OK, with the prompt's text (ignored by the confirm).
+    /// The request is about the dialog's target, never the file open by now.
+    ///
+    /// When those differ, the call says so (`behind`), and its reply leaves
+    /// the open file alone: page.tsx's would close it, or show it under the
+    /// renamed file's path, where a save writes over that file.
     pub fn confirm_dialog(&mut self, value: &str) -> Vec<Effect> {
         let Some(dialog) = self.dialog.take() else {
             return Vec::new();
         };
         let mount = self.mount;
         match dialog {
-            Dialog::Delete { .. } => {
-                let Some(open) = &self.open else {
-                    return Vec::new();
-                };
-                let req = Request::Delete {
-                    root: open.root.clone(),
-                    rel: open.rel_path.clone(),
-                };
+            Dialog::Delete { target, .. } => {
+                let behind = self.behind(&target);
                 self.busy = Some(Busy::Delete);
                 self.error = None;
-                vec![Effect::Send(Call::Delete { mount }, req)]
+                vec![Effect::Send(
+                    Call::Delete { mount, behind },
+                    Request::Delete {
+                        root: target.root,
+                        rel: target.rel,
+                    },
+                )]
             }
-            Dialog::Rename { .. } => {
-                let Some(open) = &self.open else {
-                    return Vec::new();
-                };
-                // page.tsx:254.
-                if value.is_empty() || value == open.rel_path {
+            Dialog::Rename { target } => {
+                // page.tsx:313.
+                if value.is_empty() || value == target.rel {
                     return Vec::new();
                 }
-                let req = Request::Rename {
-                    root: open.root.clone(),
-                    rel: open.rel_path.clone(),
-                    next: value.to_owned(),
-                };
+                let behind = self.behind(&target);
                 self.busy = Some(Busy::Rename);
                 self.error = None;
                 vec![Effect::Send(
                     Call::Rename {
                         mount,
                         next: value.to_owned(),
+                        behind,
                     },
-                    req,
+                    Request::Rename {
+                        root: target.root,
+                        rel: target.rel,
+                        next: value.to_owned(),
+                    },
                 )]
             }
-            Dialog::Create { kind, .. } => {
+            Dialog::Create { kind, root, .. } => {
                 if value.is_empty() {
                     return Vec::new();
                 }
-                // page.tsx:284 the open file's root, else the primary.
-                let root = self
-                    .open
-                    .as_ref()
-                    .map_or_else(|| "primary".to_owned(), |o| o.root.clone());
                 self.busy = Some(Busy::Create);
                 self.error = None;
                 vec![Effect::Send(
@@ -1746,12 +1791,13 @@ impl FilesPage {
                     }
                 }
             }
-            (Call::Delete { mount }, Answer::Done(r)) => {
+            (Call::Delete { mount, behind }, Answer::Done(r)) => {
                 if mount != self.mount {
                     return Vec::new();
                 }
                 self.busy = None;
                 match r {
+                    Ok(()) if self.still_behind(behind.as_ref()) => self.refresh(),
                     Ok(()) => {
                         self.open = None;
                         self.draft.clear();
@@ -1775,12 +1821,20 @@ impl FilesPage {
                     }
                 }
             }
-            (Call::Rename { mount, next }, Answer::Done(r)) => {
+            (
+                Call::Rename {
+                    mount,
+                    next,
+                    behind,
+                },
+                Answer::Done(r),
+            ) => {
                 if mount != self.mount {
                     return Vec::new();
                 }
                 self.busy = None;
                 match r {
+                    Ok(()) if self.still_behind(behind.as_ref()) => self.refresh(),
                     Ok(()) => {
                         let Some(open) = &mut self.open else {
                             return Vec::new();

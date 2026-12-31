@@ -2482,11 +2482,11 @@ fn dialog_spec(d: &Dialog) -> Spec {
         ok: "files-dialog-ok".into(),
     };
     let spec = match d {
-        Dialog::Rename { default } => Spec::prompt(rules::RENAME_PROMPT, default.clone(), ids),
+        Dialog::Rename { target } => Spec::prompt(rules::RENAME_PROMPT, target.rel.clone(), ids),
         Dialog::Create {
             message, default, ..
         } => Spec::prompt(*message, default.clone(), ids),
-        Dialog::Delete { question } => Spec::confirm(question.clone(), ids),
+        Dialog::Delete { question, .. } => Spec::confirm(question.clone(), ids),
     };
     spec.look(Look {
         priority: None,

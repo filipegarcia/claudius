@@ -10,7 +10,7 @@ use claudius_files::data::{ContentSearch, Listing};
 use claudius_files::fixture::FixtureFilesData;
 use claudius_files::model::{
     Answer, Busy, Call, Dialog, Effect, FOLDER_SEARCH_DEBOUNCE_MS, FilesPage, Pane, Request,
-    TREE_SEARCH_DEBOUNCE_MS, Timer, TreeBody, TreeRow,
+    TREE_SEARCH_DEBOUNCE_MS, Target, Timer, TreeBody, TreeRow,
 };
 use claudius_files::rules::{self, ContentMatch, KeyEvent, NewKind};
 use futures::executor::block_on;
@@ -248,6 +248,13 @@ fn list(root: Option<&str>, path: &str) -> Request {
 
 fn read(root: &str, rel: &str) -> Request {
     Request::Read {
+        root: root.into(),
+        rel: rel.into(),
+    }
+}
+
+fn target(root: &str, rel: &str) -> Target {
+    Target {
         root: root.into(),
         rel: rel.into(),
     }
@@ -907,6 +914,7 @@ fn delete_asks_first_and_cancel_does_nothing_page_tsx_226() {
     assert_eq!(
         r.page.dialog,
         Some(Dialog::Delete {
+            target: target("primary", "notes.txt"),
             question: "Delete notes.txt? This cannot be undone.".into()
         })
     );
@@ -948,7 +956,7 @@ fn rename_moves_the_file_the_url_and_the_memory_page_tsx_258_268() {
     assert_eq!(
         r.page.dialog,
         Some(Dialog::Rename {
-            default: "notes.txt".into()
+            target: target("primary", "notes.txt")
         })
     );
     r.act(|p| p.confirm_dialog("docs/notes.md"));
@@ -988,6 +996,7 @@ fn the_create_prompt_defaults_beside_the_open_file_page_tsx_285() {
         r.page.dialog,
         Some(Dialog::Create {
             kind: NewKind::File,
+            root: "primary".into(),
             message: "New file path:",
             default: "untitled.md".into()
         })
@@ -1000,6 +1009,7 @@ fn the_create_prompt_defaults_beside_the_open_file_page_tsx_285() {
         r.page.dialog,
         Some(Dialog::Create {
             kind: NewKind::Dir,
+            root: "primary".into(),
             message: "New folder path:",
             default: "src/newdir".into()
         })
@@ -1064,6 +1074,253 @@ fn a_failed_create_shows_the_error_and_frees_busy_page_tsx_298() {
     r.act(|p| p.confirm_dialog("x.md"));
     assert_eq!(r.page.error.as_deref(), Some("Already exists"));
     assert_eq!(r.page.busy, None);
+}
+
+// ---- a file that opens behind the dialog (GF182) ------------------------------
+//
+// `confirm()` and `prompt()` block the page, so the TS asks about, and acts
+// on, the file open at the click. A native dialog blocks nothing: a read
+// still out can open another file under it.
+
+/// `two_roots`, with a `README.md` in each root.
+fn same_name_in_two_roots() -> FixtureFilesData {
+    two_roots().with_file("extra:0", "README.md", "# shared\n")
+}
+
+/// Clicks `rel` in `root`'s tree and holds its read, asks, then lets the
+/// file open behind the dialog.
+fn open_behind(r: &mut Run, root: &str, rel: &str, ask: impl FnOnce(&mut FilesPage)) {
+    let tree = r.page.trees.iter().find(|t| t.root_id() == root);
+    let tree = tree.expect("the root's tree").id;
+    r.hold = true;
+    r.act(|p| p.click_row(tree, rel));
+    assert_eq!(r.held.len(), 1, "the read of {rel}");
+    ask(&mut r.page);
+    assert!(r.page.dialog.is_some());
+    r.hold = false;
+    for (call, req) in std::mem::take(&mut r.held) {
+        let a = answer(&r.data, req);
+        r.act(|p| p.answered(call, a));
+    }
+    assert_eq!(open_file(r), Some((root.into(), rel.into())));
+    assert!(r.page.dialog.is_some(), "the dialog stays");
+}
+
+fn open_file(r: &Run) -> Option<(String, String)> {
+    let open = r.page.open.as_ref()?;
+    Some((open.root.clone(), open.rel_path.clone()))
+}
+
+fn sent(fx: &[Effect]) -> Request {
+    match fx {
+        [Effect::Send(_, req)] => req.clone(),
+        other => panic!("one request, not {other:?}"),
+    }
+}
+
+#[test]
+fn delete_removes_the_file_it_asked_about_page_tsx_284() {
+    let mut r = Run::mounted(demo());
+    r.click("notes.txt");
+    open_behind(&mut r, "primary", "README.md", FilesPage::ask_delete);
+    let fx = r.page.confirm_dialog("");
+    assert_eq!(
+        sent(&fx),
+        Request::Delete {
+            root: "primary".into(),
+            rel: "notes.txt".into()
+        }
+    );
+    // What is typed in the other file while the delete is out stays.
+    r.act(|p| p.edit("# typed\n"));
+    let (urls, store) = (r.urls.clone(), r.store.clone());
+    let key = r.page.refresh_key;
+    r.go(fx);
+    assert!(!r.data.exists("primary", "notes.txt"));
+    assert!(r.data.exists("primary", "README.md"));
+    assert_eq!(
+        open_file(&r),
+        Some(("primary".into(), "README.md".into())),
+        "the other file stays open"
+    );
+    assert_eq!((r.page.draft.as_str(), r.page.dirty), ("# typed\n", true));
+    assert_eq!((r.urls, r.store), (urls, store));
+    assert_eq!(r.page.refresh_key, key + 1);
+    assert_eq!(r.page.busy, None);
+}
+
+#[test]
+fn delete_keeps_the_root_it_asked_about_page_tsx_284() {
+    let mut r = Run::new(same_name_in_two_roots());
+    r.mount(Some("extra:0"), Some("README.md"));
+    open_behind(&mut r, "primary", "README.md", FilesPage::ask_delete);
+    let fx = r.page.confirm_dialog("");
+    assert_eq!(
+        sent(&fx),
+        Request::Delete {
+            root: "extra:0".into(),
+            rel: "README.md".into()
+        }
+    );
+    r.go(fx);
+    assert!(r.data.exists("primary", "README.md"));
+    assert_eq!(open_file(&r), Some(("primary".into(), "README.md".into())));
+}
+
+#[test]
+fn rename_moves_the_file_it_asked_about_page_tsx_312() {
+    let mut r = Run::mounted(demo());
+    r.click("notes.txt");
+    open_behind(&mut r, "primary", "README.md", FilesPage::ask_rename);
+    let fx = r.page.confirm_dialog("moved.txt");
+    assert_eq!(
+        sent(&fx),
+        Request::Rename {
+            root: "primary".into(),
+            rel: "notes.txt".into(),
+            next: "moved.txt".into()
+        }
+    );
+    let (urls, store) = (r.urls.clone(), r.store.clone());
+    r.go(fx);
+    assert!(!r.data.exists("primary", "notes.txt"));
+    assert_eq!(open_file(&r), Some(("primary".into(), "README.md".into())));
+    assert_eq!((&r.urls, &r.store), (&urls, &store));
+    assert_eq!(r.page.busy, None);
+
+    // The other file saves to its own path, never over the renamed one.
+    r.act(|p| p.edit("# typed\n"));
+    r.act(FilesPage::save);
+    assert_eq!(
+        r.data.text("primary", "README.md").as_deref(),
+        Some("# typed\n")
+    );
+    assert_eq!(
+        r.data.text("primary", "moved.txt").as_deref(),
+        Some("Hello hello HELLO\n")
+    );
+}
+
+#[test]
+fn rename_keeps_the_root_it_asked_about_page_tsx_312() {
+    let mut r = Run::new(same_name_in_two_roots());
+    r.mount(Some("extra:0"), Some("README.md"));
+    open_behind(&mut r, "primary", "README.md", FilesPage::ask_rename);
+    let fx = r.page.confirm_dialog("moved.md");
+    assert_eq!(
+        sent(&fx),
+        Request::Rename {
+            root: "extra:0".into(),
+            rel: "README.md".into(),
+            next: "moved.md".into()
+        }
+    );
+    r.go(fx);
+    assert_eq!(open_file(&r), Some(("primary".into(), "README.md".into())));
+}
+
+#[test]
+fn an_unchanged_rename_is_the_asked_file_s_own_path_page_tsx_313() {
+    // Its own path: nothing, whatever is open by now.
+    let mut r = Run::mounted(demo());
+    r.click("notes.txt");
+    open_behind(&mut r, "primary", "README.md", FilesPage::ask_rename);
+    assert!(r.page.confirm_dialog("notes.txt").is_empty());
+
+    // The other file's path is a new one: the server refuses it.
+    r.click("notes.txt");
+    open_behind(&mut r, "primary", "README.md", FilesPage::ask_rename);
+    assert_eq!(
+        sent(&r.page.confirm_dialog("README.md")),
+        Request::Rename {
+            root: "primary".into(),
+            rel: "notes.txt".into(),
+            next: "README.md".into()
+        }
+    );
+}
+
+#[test]
+fn a_new_entry_goes_in_the_root_open_when_it_was_asked_page_tsx_344() {
+    let mut r = Run::new(two_roots());
+    r.mount(Some("extra:0"), Some("lib/util.ts"));
+    open_behind(&mut r, "primary", "README.md", |p| {
+        p.ask_create(NewKind::File)
+    });
+    let fx = r.page.confirm_dialog("lib/more.ts");
+    assert_eq!(
+        sent(&fx),
+        Request::Create {
+            root: "extra:0".into(),
+            path: "lib/more.ts".into(),
+            kind: NewKind::File
+        }
+    );
+    r.go(fx);
+    assert_eq!(
+        open_file(&r),
+        Some(("extra:0".into(), "lib/more.ts".into()))
+    );
+
+    // Nothing open: the primary root, though an extra root's file opens.
+    let mut r = Run::new(same_name_in_two_roots());
+    r.mount(None, None);
+    r.act(|p| p.toggle_group("extra:0"));
+    open_behind(&mut r, "extra:0", "README.md", |p| {
+        p.ask_create(NewKind::Dir)
+    });
+    assert_eq!(
+        sent(&r.page.confirm_dialog("newdir")),
+        Request::Create {
+            root: "primary".into(),
+            path: "newdir".into(),
+            kind: NewKind::Dir
+        }
+    );
+}
+
+/// The asked file, opened again before the reply, is the open file again:
+/// the reply closes it or moves it, as page.tsx does.
+#[test]
+fn a_reply_reaches_the_asked_file_when_it_is_open_again() {
+    let mut r = Run::mounted(demo());
+    r.click("notes.txt");
+    open_behind(&mut r, "primary", "README.md", FilesPage::ask_rename);
+    let fx = r.page.confirm_dialog("moved.txt");
+    r.click("notes.txt");
+    r.go(fx);
+    assert_eq!(open_file(&r), Some(("primary".into(), "moved.txt".into())));
+
+    open_behind(&mut r, "primary", "README.md", FilesPage::ask_delete);
+    let fx = r.page.confirm_dialog("");
+    r.click("moved.txt");
+    r.go(fx);
+    assert_eq!(open_file(&r), None);
+}
+
+/// A dialog never outlives its workspace or its page: OK then sends nothing.
+#[test]
+fn a_dialog_goes_with_its_workspace_and_its_page() {
+    let asks: [fn(&mut FilesPage); 3] = [FilesPage::ask_delete, FilesPage::ask_rename, |p| {
+        p.ask_create(NewKind::File)
+    }];
+    let other = Some(("w2".to_owned(), "/Users/me/other".to_owned()));
+    let leaves: [&dyn Fn(&mut FilesPage); 3] = [
+        &|p| drop(p.set_workspace(other.clone())),
+        &|p| p.unmount(),
+        &|p| drop(p.mount(other.clone(), None, None, None)),
+    ];
+    for ask in asks {
+        for leave in leaves {
+            let mut r = Run::mounted(demo());
+            r.click("notes.txt");
+            ask(&mut r.page);
+            assert!(r.page.dialog.is_some());
+            leave(&mut r.page);
+            assert_eq!(r.page.dialog, None);
+            assert!(r.page.confirm_dialog("x.md").is_empty());
+        }
+    }
 }
 
 // ---- find in file -----------------------------------------------------------
