@@ -4730,6 +4730,10 @@ impl Render for TranscriptView {
         self.pin_stuck = false;
         self.tab_slot.clear();
         let sticky = self.sticky_prompt(window, cx);
+        // Its rows in the list are ghosts: a screen reader steps over them.
+        let ghosts = self.pinned().filter(|(_, stuck)| *stuck);
+        self.list
+            .set_a11y_ghosts(ghosts.map_or(0..0, |(g, _)| g.row..g.pills_end));
         self.md.evict();
         self.a11y.evict();
         let lightbox = self.lightbox_view(window, cx);

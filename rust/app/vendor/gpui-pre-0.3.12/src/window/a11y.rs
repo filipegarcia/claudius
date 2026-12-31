@@ -107,6 +107,7 @@ use accesskit::{Action, NodeId, TreeUpdate};
 use collections::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -283,6 +284,50 @@ impl A11y {
         self.nodes.set_controls(node_id, author_ids);
     }
 
+    /// Claudius GF934: where [`Self::roll_back`] returns to; `None` while
+    /// inactive.
+    pub(crate) fn checkpoint(&self) -> Option<A11yCheckpoint> {
+        self.is_active().then(|| A11yCheckpoint {
+            nodes: self.nodes.all_nodes.len(),
+            depth: self.nodes.nodes_stack.len(),
+            children: self
+                .nodes
+                .nodes_stack
+                .last()
+                .map_or(0, |node| node.children().len()),
+            focus: self.nodes.focus,
+            active_descendant: self.nodes.active_descendant,
+            controls: self.nodes.controls.len(),
+        })
+    }
+
+    /// Claudius GF934: forgets the nodes made since `checkpoint`, as
+    /// [`Window::transact`] does with the hitboxes: they are made again.
+    pub(crate) fn roll_back(&mut self, checkpoint: A11yCheckpoint) {
+        debug_assert_eq!(self.nodes.nodes_stack.len(), checkpoint.depth);
+        let nodes = &mut self.nodes;
+        for (id, _) in nodes.all_nodes.drain(checkpoint.nodes..) {
+            nodes.seen_ids.remove(&id);
+            nodes.scrolled.remove(&id);
+            self.node_bounds.remove(&id);
+            self.focus_ids.remove(&id);
+            #[cfg(debug_assertions)]
+            nodes.node_info.remove(&id);
+        }
+        let seen = &nodes.seen_ids;
+        nodes.author_ids.retain(|_, id| seen.contains(id));
+        nodes.controls.truncate(checkpoint.controls);
+        nodes.focus = checkpoint.focus;
+        nodes.active_descendant = checkpoint.active_descendant;
+        if let Some(node) = nodes.nodes_stack.last_mut() {
+            let children = node.children();
+            if children.len() > checkpoint.children {
+                let children = children[..checkpoint.children].to_vec();
+                node.set_children(children);
+            }
+        }
+    }
+
     /// Clear per-frame state and push the root node to start a new frame.
     pub(crate) fn begin_frame(&mut self) {
         self.focus_ids.clear();
@@ -320,6 +365,17 @@ impl Window {
     pub fn debug_a11y_tree_update(&self) -> Option<&TreeUpdate> {
         self.a11y.debug.last_tree_update()
     }
+}
+
+/// Claudius GF934: a place in a frame's nodes ([`A11y::checkpoint`]).
+pub(crate) struct A11yCheckpoint {
+    nodes: usize,
+    depth: usize,
+    /// How many children the current node had.
+    children: usize,
+    focus: Option<NodeId>,
+    active_descendant: Option<NodeId>,
+    controls: usize,
 }
 
 /// Builder API for synthetic children. See the docs for
@@ -391,7 +447,21 @@ impl<'a> A11ySubtreeBuilder<'a> {
     }
 }
 
+/// Claudius GF925: scrolls a target of a scroll area into its view, by the
+/// least, and returns the part of it that shows then.
+pub(crate) type A11yReveal = Rc<dyn Fn(Bounds<Pixels>, &mut Window, &mut App) -> Bounds<Pixels>>;
+
+/// Claudius GF925: a scroll area, and the one around it.
+pub(crate) struct A11yScroller {
+    pub(crate) reveal: A11yReveal,
+    pub(crate) parent: Option<Rc<A11yScroller>>,
+}
+
 pub(crate) struct A11yNodeBuilder {
+    /// Claudius GF925: the innermost scroll area being prepainted, and this
+    /// frame's nodes in one with their bounds (in device pixels).
+    pub(crate) scroller: Option<Rc<A11yScroller>>,
+    pub(crate) scrolled: FxHashMap<NodeId, (accesskit::Rect, Rc<A11yScroller>)>,
     ids_stack: SmallVec<[NodeId; 16]>,
     nodes_stack: SmallVec<[accesskit::Node; 16]>,
     /// This is the exact type required by accesskit, so we can't just make it a
@@ -417,6 +487,8 @@ pub(crate) struct A11yNodeBuilder {
 impl A11yNodeBuilder {
     fn new() -> Self {
         Self {
+            scroller: None,
+            scrolled: FxHashMap::default(),
             ids_stack: SmallVec::new(),
             nodes_stack: SmallVec::new(),
             all_nodes: Vec::new(),
@@ -455,11 +527,12 @@ impl A11yNodeBuilder {
     /// top-of-stack node.
     ///
     /// Returns `true` if the node was successfully pushed.
-    pub(crate) fn push(&mut self, id: NodeId, node: accesskit::Node) -> bool {
+    pub(crate) fn push(&mut self, id: NodeId, mut node: accesskit::Node) -> bool {
         if !self.can_push(id) {
             return false;
         }
 
+        self.note_scroller(id, &mut node);
         if let Some(parent) = self.nodes_stack.last_mut() {
             parent.push_child(id);
         }
@@ -467,6 +540,25 @@ impl A11yNodeBuilder {
         self.ids_stack.push(id);
         self.nodes_stack.push(node);
         true
+    }
+
+    /// Claudius GF925: a client can ask for `node` to be scrolled into view,
+    /// when it is in a scroll area.
+    fn note_scroller(&mut self, id: NodeId, node: &mut accesskit::Node) {
+        let Some(scroller) = &self.scroller else {
+            return;
+        };
+        if node.role() == accesskit::Role::TextRun {
+            return;
+        }
+        // A node without its own bounds (a synthetic one) shows its parent's.
+        let bounds = node
+            .bounds()
+            .or_else(|| self.nodes_stack.last().and_then(|parent| parent.bounds()));
+        if let Some(bounds) = bounds {
+            node.add_action(Action::ScrollIntoView);
+            self.scrolled.insert(id, (bounds, scroller.clone()));
+        }
     }
 
     /// Claudius U22h3: remembers `node`'s author id, if it has one.
@@ -510,11 +602,12 @@ impl A11yNodeBuilder {
     /// followed by a [`Self::pop`].
     ///
     /// Returns `true` if the node was successfully pushed.
-    pub(crate) fn push_leaf(&mut self, id: NodeId, node: accesskit::Node) -> bool {
+    pub(crate) fn push_leaf(&mut self, id: NodeId, mut node: accesskit::Node) -> bool {
         if !self.can_push(id) {
             return false;
         }
 
+        self.note_scroller(id, &mut node);
         if let Some(parent) = self.nodes_stack.last_mut() {
             parent.push_child(id);
         }
@@ -556,6 +649,8 @@ impl A11yNodeBuilder {
         self.active_descendant = None;
         self.author_ids.clear();
         self.controls.clear();
+        self.scroller = None;
+        self.scrolled.clear();
     }
 
     /// Returns whether a node with the given ID has been pushed in this frame.

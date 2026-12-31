@@ -4940,8 +4940,12 @@ impl Window {
     pub fn transact<T, U>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, U>) -> Result<T, U> {
         self.invalidator.debug_assert_prepaint();
         let index = self.prepaint_index();
+        let nodes = self.a11y.checkpoint();
         let result = f(self);
         if result.is_err() {
+            if let Some(nodes) = nodes {
+                self.a11y.roll_back(nodes);
+            }
             self.next_frame.hitboxes.truncate(index.hitboxes_index);
             self.next_frame
                 .tooltip_requests
@@ -7851,6 +7855,43 @@ impl Window {
             .push((action, Box::new(listener)));
     }
 
+    /// Claudius GF925: the accessibility nodes made in `f` can be scrolled
+    /// into view by `reveal`. It is given a target in the window (what the
+    /// area inside this one shows of it), scrolls the least it can, and
+    /// returns the part of the target that shows then.
+    pub fn with_a11y_scroller<R>(
+        &mut self,
+        reveal: impl Fn(Bounds<Pixels>, &mut Window, &mut App) -> Bounds<Pixels> + 'static,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        if !self.a11y.is_active() {
+            return f(self);
+        }
+        let parent = self.a11y.nodes.scroller.take();
+        self.a11y.nodes.scroller = Some(Rc::new(a11y::A11yScroller {
+            reveal: Rc::new(reveal),
+            parent: parent.clone(),
+        }));
+        let result = f(self);
+        self.a11y.nodes.scroller = parent;
+        result
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn reveal_a11y_node(&mut self, node_id: accesskit::NodeId, cx: &mut App) {
+        let Some((rect, scroller)) = self.a11y.nodes.scrolled.get(&node_id).cloned() else {
+            return;
+        };
+        let scale = self.scale_factor();
+        let at = |x: f64, y: f64| point(px(x as f32 / scale), px(y as f32 / scale));
+        let mut target = Bounds::from_corners(at(rect.x0, rect.y0), at(rect.x1, rect.y1));
+        let mut next = Some(scroller);
+        while let Some(scroller) = next {
+            target = (scroller.reveal)(target, self, cx);
+            next = scroller.parent.clone();
+        }
+    }
+
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn handle_a11y_action(&mut self, request: accesskit::ActionRequest, cx: &mut App) {
         // Take listeners out temporarily so the closures can borrow Window
@@ -7868,6 +7909,10 @@ impl Window {
                 .action_listeners
                 .insert(request.target_node, listeners);
             if matched {
+                // Claudius GF925: a text field takes the focus itself.
+                if request.action == accesskit::Action::Focus {
+                    self.reveal_a11y_node(request.target_node, cx);
+                }
                 return;
             }
         }
@@ -7879,7 +7924,11 @@ impl Window {
                     && let Some(handle) = FocusHandle::for_id(focus_id, &cx.focus_handles)
                 {
                     self.focus(&handle, cx);
+                    self.reveal_a11y_node(request.target_node, cx);
                 }
+            }
+            accesskit::Action::ScrollIntoView => {
+                self.reveal_a11y_node(request.target_node, cx);
             }
             accesskit::Action::Blur => {
                 self.blur(cx);

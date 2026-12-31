@@ -744,7 +744,8 @@ impl<E: Element> Element for A11yExtra<E> {
             );
             area.state = Some(state);
         }
-        let state = match &mut self.inner {
+        let inner = &mut self.inner;
+        let mut element = |window: &mut Window| match inner {
             #[cfg(not(feature = "test-support"))]
             Inner::Plain(e) => e.prepaint(id, inspector, bounds, layout, window, cx),
             #[cfg(feature = "test-support")]
@@ -756,6 +757,18 @@ impl<E: Element> Element for A11yExtra<E> {
                 Prepainted::Seen(e.prepaint(id, inspector, bounds, same_mut(layout), window, cx))
             }
             Inner::Taken => unreachable!("the element is being moved"),
+        };
+        // A screen reader's "scroll into view" of what is inside, as Tab's
+        // reveal (GF925): in the area as it was last painted.
+        let state = match self.area.as_ref().and_then(|area| area.state.clone()) {
+            Some(area) => window.with_a11y_scroller(
+                move |target, window, cx| match area.area() {
+                    Some(area) => scroll::reveal_in(target, &area, window, cx),
+                    None => target,
+                },
+                element,
+            ),
+            None => element(window),
         };
         if let Some(id) = id
             && (self.always_record || probe::enabled())

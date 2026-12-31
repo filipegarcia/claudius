@@ -410,6 +410,18 @@ of them on one clock, and the scene is presented again. Nothing moves under
 reduced motion or in a window that can't be seen.
 `crates/claudius-app/tests/nav_letter.rs` counts the draws.
 
+GF920, GF925, GF926 and GF934 make the accessibility tree hold what a screen
+reader walks through (`view.rs`, `window.rs`, `window/a11y.rs`,
+`elements/list.rs`). While one is connected, a cached view is drawn with the
+window, as its nodes aren't kept (GF920); a list that lays its rows out twice
+leaves each node once (GF934); every node in a scroll area offers "scroll into
+view", which scrolls each area around it by the least
+(`Window::with_a11y_scroller`, GF925); and a list also draws the nearest row
+with nodes above and below the shown ones, outside its clip
+(`ListState::set_a11y_ghosts` names the rows to step over, GF926).
+`crates/claudius-a11y/tests/screen_reader.rs` and
+`crates/claudius-chat/tests/screen_reader_rows.rs` check them.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.

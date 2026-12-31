@@ -1088,15 +1088,14 @@
  use anyhow::{Context as _, Result, anyhow};
  use collections::{FxHashMap, FxHashSet};
  use derive_more::{Deref, DerefMut};
-@@ -1072,7 +1073,37 @@
-     accessed_element_states_index: usize,
+@@ -1073,6 +1074,36 @@
      line_layout_index: LineLayoutIndex,
  }
-+
+ 
 +/// A place in a frame's Tab order, from [`Window::tab_stop_anchor`].
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub struct TabStopAnchor(usize);
- 
++
 +/// Claudius T07b2d6b: where a focus whose element went still is, as
 +/// Chromium keeps the sequential focus navigation starting point where a
 +/// removed focused node was: Tab goes to the first stop after that place,
@@ -1162,13 +1161,14 @@
      pending_input: Option<PendingInput>,
      pending_modifier: ModifierState,
      pub(crate) pending_input_observers: SingleSubscriberSet<AnyObserver>,
-@@ -1568,7 +1614,114 @@
+@@ -1567,6 +1613,113 @@
+     pub(crate) inner: Box<dyn Any>,
      #[cfg(debug_assertions)]
      pub(crate) type_name: &'static str,
- }
++}
 +
 +// Claudius U18a1: the platform boundary under `Window::set_zoom_factor`.
- 
++
 +/// A length from the platform's window points to the window's zoomed
 +/// logical pixels.
 +pub(crate) fn unzoomed(value: Pixels, zoom: f32) -> Pixels {
@@ -1272,11 +1272,9 @@
 +            PlatformInput::Touch(e)
 +        }
 +    }
-+}
-+
+ }
+ 
  fn default_bounds(display_id: Option<DisplayId>, cx: &mut App) -> WindowBounds {
-     // TODO, BUG: if you open a window with the currently active window
-     // on the stack, this will erroneously fallback to `None`
 @@ -2242,7 +2395,12 @@
              let mut cx = cx.to_async();
              Box::new(move |event| {
@@ -1425,9 +1423,9 @@
 +        if let Some(handle) = prev {
 +            self.focus(&handle, cx);
 +            self.pending_tab_focus = true;
-         }
-     }
- 
++        }
++    }
++
 +    /// Claudius U22k2d1m11: makes the place just after `after`'s node in the
 +    /// rendered frame's Tab order the start of the next traversal, as
 +    /// Chromium's sequential focus navigation starting point after a click
@@ -1456,10 +1454,10 @@
 +        let text = self.text_sinks.pop().unwrap_or_default();
 +        if let Some(outer) = self.text_sinks.last_mut() {
 +            outer.extend(text.iter().cloned());
-+        }
+         }
 +        (result, text)
-+    }
-+
+     }
+ 
 +    /// Claudius U22k2d1m10: a text element laid out `text`
 +    /// ([`Self::collect_text`]). GPUI's own text elements say so; a text
 +    /// element of an app's own calls it from its `request_layout`.
@@ -1745,10 +1743,12 @@
          debug_assert!(self.rendered_entity_stack.is_empty());
          self.record_entities_accessed(cx);
          self.reset_cursor_style(cx);
-@@ -3815,6 +4207,69 @@
+@@ -3813,8 +4205,71 @@
+         // Exit the scope to obtain the arena-clear token this draw owes; the
+         // scope's teardown itself happens in `ElementArenaScope::drop`.
          arena_scope.exit(&cx.element_arena)
-     }
- 
++    }
++
 +    /// Claudius GF836: what moves in the drawn scene, as it is now, and a
 +    /// timer for its next beat. Nothing moves under reduced motion, and a
 +    /// window that can't be seen has no timer.
@@ -1771,8 +1771,8 @@
 +            next.await;
 +            cx.update(|window, cx| window.live_beat(cx)).ok();
 +        }));
-+    }
-+
+     }
+ 
 +    fn live_beat(&mut self, cx: &mut App) {
 +        if self.invalidator.is_dirty() {
 +            // The draw that is due shows it.
@@ -1823,10 +1823,25 @@
          );
  
          self.text_system
-@@ -4729,6 +5185,37 @@
+@@ -4484,8 +4940,12 @@
+     pub fn transact<T, U>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, U>) -> Result<T, U> {
+         self.invalidator.debug_assert_prepaint();
+         let index = self.prepaint_index();
++        let nodes = self.a11y.checkpoint();
+         let result = f(self);
+         if result.is_err() {
++            if let Some(nodes) = nodes {
++                self.a11y.roll_back(nodes);
++            }
+             self.next_frame.hitboxes.truncate(index.hitboxes_index);
+             self.next_frame
+                 .tooltip_requests
+@@ -4727,6 +5187,37 @@
+             );
+             result
          }
-     }
- 
++    }
++
 +    /// Where the next tab stop painted in this frame goes in the Tab order.
 +    /// Stops painted inside [`Self::with_tab_stop_anchor`] with it sort just
 +    /// before that stop, and after every stop painted before it: an element
@@ -1856,24 +1871,22 @@
 +        let result = f(self);
 +        self.next_frame.tab_stops.set_anchor(outer);
 +        result
-+    }
-+
+     }
+ 
      /// Executes the given closure within the context of a tab group.
-     #[inline]
-     pub fn with_tab_group<R>(&mut self, index: Option<isize>, f: impl FnOnce(&mut Self) -> R) -> R {
-@@ -5316,6 +5803,11 @@
+@@ -5318,6 +5809,11 @@
+         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
              return Ok(());
          }
-         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
-+            return Ok(());
-+        }
 +        // Claudius GF911: one that fits no texture isn't drawn.
 +        let full = data.size(frame_index);
 +        if full.width.0 > crate::MAX_TILE_SIDE || full.height.0 > crate::MAX_TILE_SIDE {
-             return Ok(());
-         }
++            return Ok(());
++        }
  
-@@ -5566,6 +6058,18 @@
+         let params = RenderImageParams {
+             image_id: data.id,
+@@ -5566,6 +6062,18 @@
          self.next_frame.window_control_hitboxes.push((area, hitbox));
      }
  
@@ -1892,7 +1905,7 @@
      /// Sets the key context for the current element. This context will be used to translate
      /// keybindings into actions.
      ///
-@@ -6358,8 +6862,12 @@
+@@ -6358,8 +6866,12 @@
          let input_preference = self.input_preference(event, cx);
  
          cx.propagate_event = true;
@@ -1905,14 +1918,14 @@
              input_preference,
              self.context_stack(),
              cx,
-@@ -6759,7 +7267,28 @@
+@@ -6759,9 +7271,30 @@
                      .dispatch_tree
                      .focusable_node_id(focus_id)
              })
 +            .or_else(|| self.departed_focus_node_id(focus_id))
              .unwrap_or_else(|| self.rendered_frame.dispatch_tree.root_node_id())
-+    }
-+
+     }
+ 
 +    /// Claudius T07b2d6b: for the window's focus, while it is the handle
 +    /// whose element went or none since, the node of the innermost focus
 +    /// handle or view above where it was that is still drawn (Chromium
@@ -1931,10 +1944,66 @@
 +            .ancestors
 +            .iter()
 +            .find_map(|mark| self.rendered_frame.dispatch_tree.marked_node_id(*mark))
++    }
++
+     fn dispatch_action_on_node(
+         &mut self,
+         node_id: DispatchNodeId,
+@@ -7320,6 +7853,43 @@
+             .entry(node_id)
+             .or_default()
+             .push((action, Box::new(listener)));
++    }
++
++    /// Claudius GF925: the accessibility nodes made in `f` can be scrolled
++    /// into view by `reveal`. It is given a target in the window (what the
++    /// area inside this one shows of it), scrolls the least it can, and
++    /// returns the part of the target that shows then.
++    pub fn with_a11y_scroller<R>(
++        &mut self,
++        reveal: impl Fn(Bounds<Pixels>, &mut Window, &mut App) -> Bounds<Pixels> + 'static,
++        f: impl FnOnce(&mut Self) -> R,
++    ) -> R {
++        if !self.a11y.is_active() {
++            return f(self);
++        }
++        let parent = self.a11y.nodes.scroller.take();
++        self.a11y.nodes.scroller = Some(Rc::new(a11y::A11yScroller {
++            reveal: Rc::new(reveal),
++            parent: parent.clone(),
++        }));
++        let result = f(self);
++        self.a11y.nodes.scroller = parent;
++        result
++    }
++
++    #[cfg(not(target_family = "wasm"))]
++    fn reveal_a11y_node(&mut self, node_id: accesskit::NodeId, cx: &mut App) {
++        let Some((rect, scroller)) = self.a11y.nodes.scrolled.get(&node_id).cloned() else {
++            return;
++        };
++        let scale = self.scale_factor();
++        let at = |x: f64, y: f64| point(px(x as f32 / scale), px(y as f32 / scale));
++        let mut target = Bounds::from_corners(at(rect.x0, rect.y0), at(rect.x1, rect.y1));
++        let mut next = Some(scroller);
++        while let Some(scroller) = next {
++            target = (scroller.reveal)(target, self, cx);
++            next = scroller.parent.clone();
++        }
      }
  
-     fn dispatch_action_on_node(
-@@ -7345,26 +7874,6 @@
+     #[cfg(not(target_family = "wasm"))]
+@@ -7339,38 +7909,26 @@
+                 .action_listeners
+                 .insert(request.target_node, listeners);
+             if matched {
++                // Claudius GF925: a text field takes the focus itself.
++                if request.action == accesskit::Action::Focus {
++                    self.reveal_a11y_node(request.target_node, cx);
++                }
+                 return;
+             }
+         }
  
          // Fall back to built-in action handling.
          match request.action {
@@ -1961,6 +2030,16 @@
              accesskit::Action::Focus => {
                  if let Some(focus_id) = self.a11y.focus_ids.get(&request.target_node).copied()
                      && let Some(handle) = FocusHandle::for_id(focus_id, &cx.focus_handles)
+                 {
+                     self.focus(&handle, cx);
++                    self.reveal_a11y_node(request.target_node, cx);
+                 }
++            }
++            accesskit::Action::ScrollIntoView => {
++                self.reveal_a11y_node(request.target_node, cx);
+             }
+             accesskit::Action::Blur => {
+                 self.blur(cx);
 --- a/src/text_system/line_wrapper.rs
 +++ b/src/text_system/line_wrapper.rs
 @@ -542,11 +542,107 @@
@@ -2895,7 +2974,15 @@
  }
 --- a/src/window/a11y.rs
 +++ b/src/window/a11y.rs
-@@ -266,9 +266,21 @@
+@@ -107,6 +107,7 @@
+ use collections::{FxHashMap, FxHashSet};
+ use smallvec::SmallVec;
+ use std::hash::{Hash, Hasher};
++use std::rc::Rc;
+ use std::sync::{
+     Arc,
+     atomic::{AtomicBool, Ordering},
+@@ -266,9 +267,65 @@
              }
              return;
          }
@@ -2908,23 +2995,64 @@
 +                || self.nodes.focus_controls_ancestor_of_current())
 +        {
              self.nodes.set_active_descendant(node_id);
-         }
++        }
 +    }
 +
 +    /// Claudius U22h3: `node_id` controls the nodes whose author id
 +    /// ([`accesskit::Node::author_id`]) is one of `author_ids`.
 +    pub(crate) fn set_controls(&mut self, node_id: NodeId, author_ids: Vec<SharedString>) {
 +        self.nodes.set_controls(node_id, author_ids);
++    }
++
++    /// Claudius GF934: where [`Self::roll_back`] returns to; `None` while
++    /// inactive.
++    pub(crate) fn checkpoint(&self) -> Option<A11yCheckpoint> {
++        self.is_active().then(|| A11yCheckpoint {
++            nodes: self.nodes.all_nodes.len(),
++            depth: self.nodes.nodes_stack.len(),
++            children: self
++                .nodes
++                .nodes_stack
++                .last()
++                .map_or(0, |node| node.children().len()),
++            focus: self.nodes.focus,
++            active_descendant: self.nodes.active_descendant,
++            controls: self.nodes.controls.len(),
++        })
++    }
++
++    /// Claudius GF934: forgets the nodes made since `checkpoint`, as
++    /// [`Window::transact`] does with the hitboxes: they are made again.
++    pub(crate) fn roll_back(&mut self, checkpoint: A11yCheckpoint) {
++        debug_assert_eq!(self.nodes.nodes_stack.len(), checkpoint.depth);
++        let nodes = &mut self.nodes;
++        for (id, _) in nodes.all_nodes.drain(checkpoint.nodes..) {
++            nodes.seen_ids.remove(&id);
++            nodes.scrolled.remove(&id);
++            self.node_bounds.remove(&id);
++            self.focus_ids.remove(&id);
++            #[cfg(debug_assertions)]
++            nodes.node_info.remove(&id);
+         }
++        let seen = &nodes.seen_ids;
++        nodes.author_ids.retain(|_, id| seen.contains(id));
++        nodes.controls.truncate(checkpoint.controls);
++        nodes.focus = checkpoint.focus;
++        nodes.active_descendant = checkpoint.active_descendant;
++        if let Some(node) = nodes.nodes_stack.last_mut() {
++            let children = node.children();
++            if children.len() > checkpoint.children {
++                let children = children[..checkpoint.children].to_vec();
++                node.set_children(children);
++            }
++        }
      }
  
      /// Clear per-frame state and push the root node to start a new frame.
-@@ -296,6 +308,17 @@
+@@ -299,6 +356,28 @@
+     }
+ }
  
-     pub(crate) fn debug_tree_json(&self) -> Option<String> {
-         self.debug.to_json()
-+    }
-+}
-+
 +// Claudius U22n: the last frame's tree as AccessKit nodes, for tests that
 +// read what `debug_a11y_tree_json` leaves out (bounds, text runs, relations).
 +impl Window {
@@ -2933,10 +3061,46 @@
 +    /// accessibility active.
 +    pub fn debug_a11y_tree_update(&self) -> Option<&TreeUpdate> {
 +        self.a11y.debug.last_tree_update()
++    }
++}
++
++/// Claudius GF934: a place in a frame's nodes ([`A11y::checkpoint`]).
++pub(crate) struct A11yCheckpoint {
++    nodes: usize,
++    depth: usize,
++    /// How many children the current node had.
++    children: usize,
++    focus: Option<NodeId>,
++    active_descendant: Option<NodeId>,
++    controls: usize,
++}
++
+ /// Builder API for synthetic children. See the docs for
+ /// [`Element::a11y_synthetic_children`].
+ pub struct A11ySubtreeBuilder<'a> {
+@@ -368,7 +447,21 @@
      }
  }
  
-@@ -383,6 +406,10 @@
++/// Claudius GF925: scrolls a target of a scroll area into its view, by the
++/// least, and returns the part of it that shows then.
++pub(crate) type A11yReveal = Rc<dyn Fn(Bounds<Pixels>, &mut Window, &mut App) -> Bounds<Pixels>>;
++
++/// Claudius GF925: a scroll area, and the one around it.
++pub(crate) struct A11yScroller {
++    pub(crate) reveal: A11yReveal,
++    pub(crate) parent: Option<Rc<A11yScroller>>,
++}
++
+ pub(crate) struct A11yNodeBuilder {
++    /// Claudius GF925: the innermost scroll area being prepainted, and this
++    /// frame's nodes in one with their bounds (in device pixels).
++    pub(crate) scroller: Option<Rc<A11yScroller>>,
++    pub(crate) scrolled: FxHashMap<NodeId, (accesskit::Rect, Rc<A11yScroller>)>,
+     ids_stack: SmallVec<[NodeId; 16]>,
+     nodes_stack: SmallVec<[accesskit::Node; 16]>,
+     /// This is the exact type required by accesskit, so we can't just make it a
+@@ -383,6 +476,10 @@
      /// pattern, which allows a focused container to act as if a descendant is
      /// focused.
      active_descendant: Option<NodeId>,
@@ -2947,7 +3111,15 @@
      #[cfg(debug_assertions)]
      node_info: FxHashMap<NodeId, debug::NodeDebugInfo>,
  }
-@@ -396,6 +423,8 @@
+@@ -390,12 +487,16 @@
+ impl A11yNodeBuilder {
+     fn new() -> Self {
+         Self {
++            scroller: None,
++            scrolled: FxHashMap::default(),
+             ids_stack: SmallVec::new(),
+             nodes_stack: SmallVec::new(),
+             all_nodes: Vec::new(),
              seen_ids: FxHashSet::default(),
              focus: None,
              active_descendant: None,
@@ -2956,7 +3128,17 @@
              #[cfg(debug_assertions)]
              node_info: FxHashMap::default(),
          }
-@@ -434,11 +463,48 @@
+@@ -426,32 +527,91 @@
+     /// top-of-stack node.
+     ///
+     /// Returns `true` if the node was successfully pushed.
+-    pub(crate) fn push(&mut self, id: NodeId, node: accesskit::Node) -> bool {
++    pub(crate) fn push(&mut self, id: NodeId, mut node: accesskit::Node) -> bool {
+         if !self.can_push(id) {
+             return false;
+         }
+ 
++        self.note_scroller(id, &mut node);
          if let Some(parent) = self.nodes_stack.last_mut() {
              parent.push_child(id);
          }
@@ -2964,6 +3146,25 @@
          self.ids_stack.push(id);
          self.nodes_stack.push(node);
          true
+     }
+ 
++    /// Claudius GF925: a client can ask for `node` to be scrolled into view,
++    /// when it is in a scroll area.
++    fn note_scroller(&mut self, id: NodeId, node: &mut accesskit::Node) {
++        let Some(scroller) = &self.scroller else {
++            return;
++        };
++        if node.role() == accesskit::Role::TextRun {
++            return;
++        }
++        // A node without its own bounds (a synthetic one) shows its parent's.
++        let bounds = node
++            .bounds()
++            .or_else(|| self.nodes_stack.last().and_then(|parent| parent.bounds()));
++        if let Some(bounds) = bounds {
++            node.add_action(Action::ScrollIntoView);
++            self.scrolled.insert(id, (bounds, scroller.clone()));
++        }
 +    }
 +
 +    /// Claudius U22h3: remembers `node`'s author id, if it has one.
@@ -2978,8 +3179,8 @@
 +    /// come after it).
 +    pub(crate) fn set_controls(&mut self, id: NodeId, author_ids: Vec<SharedString>) {
 +        self.controls.push((id, author_ids));
-     }
- 
++    }
++
 +    /// Claudius U22h3: whether the focused node controls (by author id) a
 +    /// node on the stack below the current one, an ancestor of it.
 +    pub(crate) fn focus_controls_ancestor_of_current(&self) -> bool {
@@ -3005,7 +3206,15 @@
      /// Add a leaf node as a child of the current top-of-stack node, without
      /// pushing it onto the stack. Semantically equivalent to a [`Self::push`]
      /// followed by a [`Self::pop`].
-@@ -452,6 +518,7 @@
+     ///
+     /// Returns `true` if the node was successfully pushed.
+-    pub(crate) fn push_leaf(&mut self, id: NodeId, node: accesskit::Node) -> bool {
++    pub(crate) fn push_leaf(&mut self, id: NodeId, mut node: accesskit::Node) -> bool {
+         if !self.can_push(id) {
+             return false;
+         }
+ 
++        self.note_scroller(id, &mut node);
          if let Some(parent) = self.nodes_stack.last_mut() {
              parent.push_child(id);
          }
@@ -3013,16 +3222,18 @@
          self.all_nodes.push((id, node));
          true
      }
-@@ -487,6 +554,8 @@
+@@ -487,6 +647,10 @@
          self.nodes_stack.push(root_node);
          self.focus = None;
          self.active_descendant = None;
 +        self.author_ids.clear();
 +        self.controls.clear();
++        self.scroller = None;
++        self.scrolled.clear();
      }
  
      /// Returns whether a node with the given ID has been pushed in this frame.
-@@ -575,6 +644,7 @@
+@@ -575,6 +739,7 @@
              _ => self.focus.unwrap_or(ROOT_NODE_ID),
          };
  
@@ -3030,7 +3241,7 @@
          let nodes = std::mem::take(&mut self.all_nodes);
          let update = TreeUpdate {
              nodes,
-@@ -584,6 +654,28 @@
+@@ -584,6 +749,28 @@
          };
  
          Self::repair_tree_update(update)
@@ -3059,16 +3270,18 @@
      }
  
      /// Accesskit panics on invalid [`TreeUpdate`]s. This function defensively
-@@ -879,6 +971,88 @@
-         a11y.nodes.pop(); // container
-     }
+@@ -877,8 +1064,90 @@
+         a11y.nodes.pop(); // second
  
+         a11y.nodes.pop(); // container
++    }
++
 +    fn with_author_id(author_id: &str) -> accesskit::Node {
 +        let mut node = test_node();
 +        node.set_author_id(author_id.to_owned());
 +        node
-+    }
-+
+     }
+ 
 +    // Claudius U22h3: a focused field that controls its sibling list (by the
 +    // list's author id) lets an option of that list claim the active
 +    // descendant, and its `controls` relation names the list.
@@ -3967,3 +4180,289 @@
 +        assert!(alphas(&next).contains(&(100., 1.)), "still");
 +    }
  }
+--- a/src/elements/list.rs
++++ b/src/elements/list.rs
+@@ -15,6 +15,7 @@
+ };
+ use collections::VecDeque;
+ use refineable::Refineable as _;
++use smallvec::SmallVec;
+ use std::{cell::RefCell, ops::Range, rc::Rc};
+ use sum_tree::{Bias, Dimensions, SumTree};
+ 
+@@ -73,6 +74,8 @@
+     measuring_behavior: ListMeasuringBehavior,
+     item_measurement_ready: Option<Box<dyn Fn(usize, &App) -> bool>>,
+     follow_state: FollowState,
++    /// Claudius GF926: see [`ListState::set_a11y_ghosts`].
++    a11y_ghosts: Range<usize>,
+ }
+ 
+ #[derive(Clone, Copy)]
+@@ -213,12 +216,18 @@
+     max_item_width: Pixels,
+     scroll_top: ListOffset,
+     item_layouts: VecDeque<ItemLayout>,
++    /// Claudius GF926: how high the rows drawn above the shown ones are.
++    lead: Pixels,
+ }
+ 
+ struct ItemLayout {
+     index: usize,
+     element: AnyElement,
+     size: Size<Pixels>,
++    /// Claudius GF926: next to the shown rows, for a screen reader.
++    neighbor: bool,
++    /// The focused row, drawn after the shown ones and not in its place.
++    detached: bool,
+ }
+ 
+ /// Frame state used by the [List] element after layout.
+@@ -325,6 +334,7 @@
+             measuring_behavior: ListMeasuringBehavior::default(),
+             item_measurement_ready: None,
+             follow_state: FollowState::default(),
++            a11y_ghosts: 0..0,
+         })));
+         state.splice(0..0, item_count);
+         state
+@@ -706,8 +716,52 @@
+         }
+ 
+         state.set_scroll_anchor(Some(scroll_top));
++    }
++
++    /// Claudius GF926: rows that are laid out but make no accessibility
++    /// nodes. The row drawn above the shown ones for a screen reader is the
++    /// next one outside them.
++    pub fn set_a11y_ghosts(&self, rows: Range<usize>) {
++        self.0.borrow_mut().a11y_ghosts = rows;
+     }
+ 
++    /// Claudius GF925: scrolls `target` into view for a screen reader, by the
++    /// least; the whole row `row` when that isn't drawn in its place. Returns
++    /// the part of `target` that shows then.
++    fn reveal_a11y(
++        &self,
++        row: Option<usize>,
++        mut target: Bounds<Pixels>,
++        window: &mut Window,
++    ) -> Bounds<Pixels> {
++        let view = self.viewport_bounds();
++        if let Some(item_ix) = row {
++            self.pause_following_tail();
++            self.scroll_to(ListOffset {
++                item_ix,
++                offset_in_item: px(0.),
++            });
++            window.refresh();
++            return view;
++        }
++        let above = target.top() - view.top();
++        let below = target.bottom() - view.bottom();
++        let delta = if above < px(0.) && below <= px(0.) {
++            above
++        } else if above > px(0.) && below > px(0.) {
++            below.min(above)
++        } else {
++            px(0.)
++        };
++        if delta != px(0.) {
++            self.pause_following_tail();
++            self.scroll_by(delta);
++            window.refresh();
++            target.origin.y -= delta;
++        }
++        target.intersect(&view)
++    }
++
+     /// Get the bounds for the given item in window coordinates, if it's
+     /// been rendered.
+     pub fn bounds_for_item(&self, ix: usize) -> Option<Bounds<Pixels>> {
+@@ -1039,6 +1093,7 @@
+         available_width: Option<Pixels>,
+         available_height: Pixels,
+         padding: &Edges<Pixels>,
++        neighbors: bool,
+         render_item: &mut RenderItemFn,
+         window: &mut Window,
+         cx: &mut App,
+@@ -1110,6 +1165,8 @@
+                         index: item_index,
+                         element,
+                         size: element_size,
++                        neighbor: false,
++                        detached: false,
+                     });
+                     if item.contains_focused(window, cx) {
+                         rendered_focused_item = true;
+@@ -1150,6 +1207,8 @@
+                         index: item_index,
+                         element,
+                         size: element_size,
++                        neighbor: false,
++                        detached: false,
+                     });
+                     if item.contains_focused(window, cx) {
+                         rendered_focused_item = true;
+@@ -1234,6 +1293,59 @@
+             let scroll_offset = self.scroll_top(&scroll_top);
+             if scroll_offset + available_height >= total_height - px(1.0) {
+                 self.follow_state.start_following();
++            }
++        }
++
++        // Claudius GF926: a screen reader steps from node to node, and a row
++        // that isn't drawn has none. So while one is connected the rows next
++        // to the shown ones are drawn too, out of sight: the step to one
++        // scrolls it into view, which draws the next.
++        let mut lead = px(0.);
++        if neighbors
++            && !provisional
++            && let Some((first, last)) = item_layouts
++                .front()
++                .zip(item_layouts.back())
++                .map(|(first, last)| (first.index, last.index))
++        {
++            let above = (0..first)
++                .rev()
++                .scan(false, |done, ix| {
++                    let next = (!*done).then_some(ix);
++                    *done = !self.a11y_ghosts.contains(&ix);
++                    next
++                })
++                .collect::<SmallVec<[usize; 2]>>();
++            let below = Some(last + 1).filter(|ix| *ix < self.items.summary().count);
++            for ix in above.into_iter().chain(below) {
++                let mut element = render_item(ix, window, cx);
++                let size = element.layout_as_root(available_item_space, window, cx);
++                let old_items = self.items.clone();
++                let mut cursor = old_items.cursor::<Count>(());
++                let mut items = cursor.slice(&Count(ix), Bias::Right);
++                if let Some(item) = cursor.item() {
++                    rendered_focused_item |= item.contains_focused(window, cx);
++                    // The step to it scrolls by its height.
++                    if item.size().is_none() {
++                        items.push(item.with_measurement(size, self.is_item_ready(ix, cx)), ());
++                        cursor.next();
++                        items.append(cursor.suffix(), ());
++                        self.items = items;
++                    }
++                }
++                let row = ItemLayout {
++                    index: ix,
++                    element,
++                    size,
++                    neighbor: true,
++                    detached: false,
++                };
++                if ix < first {
++                    lead += size.height;
++                    item_layouts.push_front(row);
++                } else {
++                    item_layouts.push_back(row);
++                }
+             }
+         }
+ 
+@@ -1254,6 +1366,8 @@
+                         index: item_index,
+                         element,
+                         size,
++                        neighbor: false,
++                        detached: true,
+                     });
+                     break;
+                 }
+@@ -1265,11 +1379,13 @@
+             max_item_width,
+             scroll_top,
+             item_layouts,
++            lead,
+         }
+     }
+ 
+     fn prepaint_items(
+         &mut self,
++        list: &ListState,
+         bounds: Bounds<Pixels>,
+         padding: Edges<Pixels>,
+         autoscroll: bool,
+@@ -1290,6 +1406,7 @@
+                 Some(item_width),
+                 bounds.size.height,
+                 &padding,
++                window.is_a11y_active(),
+                 render_item,
+                 window,
+                 cx,
+@@ -1302,13 +1419,24 @@
+             if bounds.size.height > padding.top + padding.bottom {
+                 let mut item_origin = bounds.origin + Point::new(padding.left, padding.top);
+                 item_origin.y -= layout_response.scroll_top.offset_in_item;
++                item_origin.y -= layout_response.lead;
+                 for item in &mut layout_response.item_layouts {
+-                    window.with_content_mask(Some(ContentMask { bounds }), |window| {
+-                        item.element.prepaint_at(item_origin, window, cx);
++                    let row = item.detached.then_some(item.index);
++                    let list = list.clone();
++                    let reveal = move |target, window: &mut Window, _: &mut App| {
++                        list.reveal_a11y(row, target, window)
++                    };
++                    window.with_a11y_scroller(reveal, |window| {
++                        window.with_content_mask(Some(ContentMask { bounds }), |window| {
++                            item.element.prepaint_at(item_origin, window, cx);
++                        });
+                     });
+ 
++                    // Claudius GF926: a neighbor row asks as one that isn't
++                    // drawn would: only when it has the focus.
+                     if let Some(autoscroll_bounds) = window.take_autoscroll()
+                         && autoscroll
++                        && (!item.neighbor || self.row_has_focus(item.index, window, cx))
+                     {
+                         if autoscroll_bounds.top() < bounds.top() {
+                             let mut item_ix = item.index;
+@@ -1383,6 +1511,14 @@
+ 
+             Ok(layout_response)
+         })
++    }
++
++    fn row_has_focus(&self, ix: usize, window: &Window, cx: &App) -> bool {
++        let mut cursor = self.items.cursor::<Count>(());
++        cursor.seek(&Count(ix), Bias::Right);
++        cursor
++            .item()
++            .is_some_and(|item| item.contains_focused(window, cx))
+     }
+ 
+     // Scrollbar support
+@@ -1497,6 +1633,7 @@
+                         None,
+                         available_height,
+                         &padding,
++                        false,
+                         &mut self.render_item,
+                         window,
+                         cx,
+@@ -1586,6 +1723,7 @@
+         let mut autoscroll = true;
+         let layout = loop {
+             match state.prepaint_items(
++                &self.state,
+                 bounds,
+                 padding,
+                 autoscroll,
+--- a/src/view.rs
++++ b/src/view.rs
+@@ -556,6 +556,9 @@
+                     && element_state.cache_key.opacity.to_bits() == opacity.to_bits()
+                     && !window.dirty_views.contains(&entity_id)
+                     && !window.refreshing
++                    // Claudius GF920: a reused view leaves no accessibility
++                    // nodes in the frame.
++                    && !window.is_a11y_active()
+                 {
+                     let prepaint_start = window.prepaint_index();
+                     window.reuse_prepaint(element_state.prepaint_range.clone());
