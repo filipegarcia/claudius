@@ -48,6 +48,33 @@ use claudius_core::session_manager::session_manager;
 use claudius_server::AppState;
 use claudius_transport::{CookieJar, InProcessTransport, RemoteTransport, Transport};
 
+/// The folder the engine runs in when the app was started in `/`.
+const NO_WORKSPACE_DIR: &str = "no-workspace";
+
+/// Where to run instead of `cwd`: a folder of Claudius's own when `cwd` is
+/// the filesystem's root, else `None` (stay).
+pub fn folder_instead_of_root(cwd: &Path, claudius_root: &Path) -> Option<PathBuf> {
+    cwd.parent()
+        .is_none()
+        .then(|| claudius_root.join(NO_WORKSPACE_DIR))
+}
+
+/// Moves this process out of `/`, where Finder, the Dock and a link start
+/// an app (GF362). The routes fall back to the process's folder when a
+/// request names no workspace (`process.cwd()` in the TS), so with none
+/// known they would read and write project files in `/`. Electron gives its
+/// server a folder too (`cwd: appDir`, electron/server.ts). Not HOME: its
+/// `.claude/settings.json` is the user's own file. Call it before the
+/// engine starts.
+pub fn leave_filesystem_root() -> std::io::Result<()> {
+    let cwd = std::env::current_dir()?;
+    let Some(dir) = folder_instead_of_root(&cwd, &claudius_core::paths::claudius_root()) else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(&dir)?;
+    std::env::set_current_dir(&dir)
+}
+
 /// What the in-process engine runs with.
 #[derive(Clone, Debug, Default)]
 pub struct EngineOptions {

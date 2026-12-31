@@ -1686,6 +1686,7 @@ impl PluginsScreen {
                     .py(px(4.))
                     .text_size(px(12.))
                     .cursor_pointer()
+                    .when(!p.scope_available(s), |d| d.opacity(0.5))
                     .when(on, |d| d.bg(h(c.panel_2)))
                     .when(!on, |d| {
                         d.bg(h(c.panel))

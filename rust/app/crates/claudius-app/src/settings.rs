@@ -27,6 +27,7 @@ use claudius_settings::search::{MemoryRows, ModelUiRows, Visibility};
 use claudius_settings::{
     Scope, ScopedSettings, SettingsData, auto_memory, chat, model_picker, override_note,
 };
+use futures::FutureExt as _;
 use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -537,8 +538,17 @@ impl SettingsScreen {
             self.baselines.forget(scope);
             self.loaded.retain(|(s, _)| *s != scope);
         }
+        if !self.scope_available(self.active) {
+            self.show_scope(Scope::User, cx);
+        }
         self.reload(cx);
         cx.notify();
+    }
+
+    /// Whether `scope` has a file to read and save: Project and Local need
+    /// a workspace (GF362).
+    pub fn scope_available(&self, scope: Scope) -> bool {
+        scope == Scope::User || !self.cwd.is_empty()
     }
 
     /// The query in the search box (`""` when cleared).
@@ -605,7 +615,7 @@ impl SettingsScreen {
     /// stay. The tab already showing changes nothing (React keeps the same
     /// state).
     pub fn show_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
-        if self.active == scope {
+        if self.active == scope || !self.scope_available(scope) {
             return;
         }
         let left = std::mem::replace(&mut self.active, scope);
@@ -853,7 +863,24 @@ impl SettingsScreen {
     /// `GET /api/settings/full`, useSettings.ts:25-47).
     fn reload(&mut self, cx: &mut Context<Self>) {
         let cwd = self.cwd.clone();
-        let fut = self.data.scopes(&cwd);
+        // Without a workspace there is no project: asked for one with no
+        // cwd, the route would answer its own process's folder, `/` for an
+        // app opened from Finder (GF362). The user file is all there is.
+        let fut = if cwd.is_empty() {
+            let user = self.data.settings(Scope::User, "");
+            async move {
+                user.await.map(|settings| {
+                    vec![ScopedSettings {
+                        scope: Scope::User,
+                        path: None,
+                        settings,
+                    }]
+                })
+            }
+            .boxed()
+        } else {
+            self.data.scopes(&cwd)
+        };
         self.reads_in_flight += 1;
         cx.spawn(async move |this, cx| {
             let reply = fut.await;
@@ -975,6 +1002,9 @@ impl SettingsScreen {
     /// only says why (U21p13a, :69-87): nothing else changes and nothing is
     /// read.
     fn save(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
+        if !self.scope_available(scope) {
+            return;
+        }
         if self.raw_error.as_ref().is_some_and(|(s, _)| *s == scope) {
             self.raw_error = None;
         }
@@ -1370,7 +1400,11 @@ pub fn set_key(settings: &Value, key: &str, value: Value) -> Option<Value> {
 
 /// What the editor's text means as a setting value.
 pub fn parse_json_edit(text: &str) -> Result<Value, String> {
-    serde_json::from_str(text.trim()).map_err(|e| format!("not valid JSON ({e})"))
+    let text = text.trim();
+    serde_json::from_str(text).or_else(|e| {
+        // What only `JSON.parse` reads: half an emoji, `1e400`.
+        claudius_core::js_string::parse(text).map_err(|_| format!("not valid JSON ({e})"))
+    })
 }
 
 /// The object with its string `key` set to `text`, or the key removed when
@@ -3646,11 +3680,13 @@ impl SettingsScreen {
         let mut tabs = div().flex().items_center().gap(px(8.));
         for (index, scope) in Scope::ALL.into_iter().enumerate() {
             let selected = self.active == scope;
+            let available = self.scope_available(scope);
             tabs = tabs.child(
                 div()
                     .id(("scope-tab", index))
                     // page.tsx:363-376.
                     .pressable(Role::Button, scope_label(scope), c.accent)
+                    .opacity(if available { 1. } else { 0.5 })
                     .debug_selector(move || format!("scope-tab-{}", scope.as_str()))
                     .px(px(12.))
                     .py(px(4.))

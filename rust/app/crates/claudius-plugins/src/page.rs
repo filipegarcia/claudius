@@ -386,11 +386,15 @@ impl PluginsPage {
             return Vec::new();
         }
         self.cwd = cwd.to_owned();
+        let mut outs = Vec::new();
+        if !self.scope_available(self.scope) {
+            outs.extend(self.set_scope(Scope::User));
+        }
         self.toggle_error = None;
         self.lookup += 1;
-        let mut outs = vec![Out::Sessions {
+        outs.push(Out::Sessions {
             ticket: self.lookup,
-        }];
+        });
         outs.extend(self.refresh());
         outs
     }
@@ -1212,7 +1216,12 @@ impl PluginsPage {
     /// A scope tab (page.tsx:169): the scope, the toggle error cleared.
     /// Another scope remounts every options form (`key={scope}`,
     /// page.tsx:890).
+    ///
+    /// Project and Local need a workspace ([`Self::scope_available`]).
     pub fn set_scope(&mut self, scope: Scope) -> Vec<Out> {
+        if !self.scope_available(scope) {
+            return Vec::new();
+        }
         if self.scope != scope {
             let ids: Vec<String> = self.forms.keys().cloned().collect();
             for id in ids {
@@ -1224,6 +1233,12 @@ impl PluginsPage {
         self.reconcile_toggle_error();
         self.reconcile_markets();
         Vec::new()
+    }
+
+    /// Whether `scope` can be shown and written: with no workspace the
+    /// server would take its own process's folder for the project (GF362).
+    pub fn scope_available(&self, scope: Scope) -> bool {
+        scope == Scope::User || !self.cwd.is_empty()
     }
 
     /// `toggleErrorCtx` (page.tsx:120-124): once the active scope's

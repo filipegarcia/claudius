@@ -227,7 +227,12 @@ fn main() -> anyhow::Result<()> {
                 );
                 Backend::remote(&origin)?
             }
-            _ => Backend::in_process(EngineOptions::from_env())?,
+            _ => {
+                if let Err(e) = claudius_app::engine::leave_filesystem_root() {
+                    eprintln!("claudius-app: leaving the filesystem root: {e}");
+                }
+                Backend::in_process(EngineOptions::from_env())?
+            }
         };
         let b = Arc::new(b);
         backend = Some(b.clone());
@@ -397,7 +402,7 @@ fn main() -> anyhow::Result<()> {
             // The Git page (U12a): the engine's git routes, or the demo
             // repository over the fixture.
             // The Settings page (U13): the engine's settings routes, or the
-            // demo settings over the fixture. It reads the launch directory
+            // demo settings over the fixture. It reads the user's file alone
             // until the workspaces arrive, then the active workspace (U29).
             let settings: Arc<dyn SettingsData> = match &backend {
                 Some(b) => Arc::new(TransportSettingsData::new(
@@ -406,9 +411,6 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureSettingsData::demo()),
             };
-            let settings_cwd = std::env::current_dir()
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_else(|_| ".".to_owned());
             let git: Arc<dyn GitData> = match &backend {
                 Some(b) => Arc::new(TransportGitData::new(
                     b.transport(Arc::new(CookieJar::new())),
@@ -683,13 +685,13 @@ fn main() -> anyhow::Result<()> {
                     s.set_agents_data(agents, cx);
                     s.set_pill_settings(settings.clone(), cx);
                     s.set_deep_links(deep_links_rx, cx);
-                    s.set_settings_data(settings.clone(), settings_cwd.clone(), cx);
+                    s.set_settings_data(settings.clone(), String::new(), cx);
                     // Reduced motion (U04l): macOS "Reduce motion" or the
                     // user's `prefersReducedMotion`.
                     s.set_reduced_motion_sources(
                         claudius_app::motion::os_motion(),
                         Some(settings),
-                        settings_cwd,
+                        String::new(),
                         cx,
                     );
                 }),
