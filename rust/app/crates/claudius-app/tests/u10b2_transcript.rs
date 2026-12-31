@@ -895,6 +895,37 @@ mod older_paging {
         });
     }
 
+    /// GF25: a page of messages with no text to search (image-only prompts)
+    /// is progress too.
+    #[test]
+    fn find_bar_pages_past_messages_without_text() {
+        let mut app = app();
+        let pages = vec![
+            OlderPage {
+                messages: vec![user_msg("older-p1-a", "", 2_000.0)],
+                has_more_above: true,
+            },
+            OlderPage {
+                messages: vec![user_msg("older-p2-a", "the quokka", 1_000.0)],
+                has_more_above: false,
+            },
+        ];
+        let (shell, cx, _, paged) = open_paged(&mut app, pages);
+        cx.simulate_keystrokes("cmd-f");
+        settle(cx);
+        let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+        cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("quokka", window, cx)));
+        settle(cx);
+        paged.resolve_next_search(Some("older-p2-a"));
+        settle(cx);
+        paged.resolve_next_page();
+        settle(cx);
+        assert_eq!(paged.load_calls(), 2);
+        paged.resolve_next_page();
+        settle(cx);
+        cx.read(|cx| assert_eq!(search.read(cx).model().count(), 1));
+    }
+
     #[test]
     fn find_bar_pages_nothing_when_server_returns_no_hit() {
         let mut app = app();

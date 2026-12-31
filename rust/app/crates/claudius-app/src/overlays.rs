@@ -125,10 +125,9 @@ enum SearchPagingPhase {
     /// Paging older history via `load_older` until `target_uuid` is loaded.
     PagingOlder {
         target_uuid: String,
-        /// Entry count and first entry uuid before the in-flight page load, to
+        /// [`Shell::loaded_messages`] before the in-flight page load, to
         /// detect no-progress/failed loads and avoid infinite loops.
-        baseline_len: usize,
-        baseline_first_uuid: Option<String>,
+        baseline: (usize, Option<String>),
         /// Pages loaded for `active_key` so far.
         pages_loaded: usize,
     },
@@ -600,6 +599,15 @@ impl Shell {
         found || entries.iter().any(|e| e.uuid == target_uuid)
     }
 
+    /// How many messages `tab` has loaded, and the oldest one's uuid.
+    fn loaded_messages(&self, tab: &str) -> (usize, Option<String>) {
+        let mut loaded = (0, None);
+        self.transcripts.read(tab, &mut |s| {
+            loaded = (s.messages.len(), s.messages.first().map(|m| m.uuid.clone()));
+        });
+        loaded
+    }
+
     fn start_server_search(
         &mut self,
         tab: &str,
@@ -701,7 +709,7 @@ impl Shell {
             return;
         }
 
-        self.start_search_older_page(&tab, &search, key, target_uuid, 0, &entries, cx);
+        self.start_search_older_page(&tab, &search, key, target_uuid, 0, cx);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -712,7 +720,6 @@ impl Shell {
         key: SearchPagingKey,
         target_uuid: String,
         pages_loaded: usize,
-        entries: &[SearchEntry],
         cx: &mut Context<Self>,
     ) {
         if pages_loaded >= MAX_SEARCH_PAGES {
@@ -725,14 +732,14 @@ impl Shell {
             self.overlay.search_paging.completed_key = Some(key);
             return;
         };
+        let baseline = self.loaded_messages(tab);
         let paging = &mut self.overlay.search_paging;
         paging.generation = paging.generation.wrapping_add(1);
         let generation = paging.generation;
         paging.active_key = Some(key);
         paging.phase = SearchPagingPhase::PagingOlder {
             target_uuid,
-            baseline_len: entries.len(),
-            baseline_first_uuid: entries.first().map(|e| e.uuid.clone()),
+            baseline,
             pages_loaded: pages_loaded + 1,
         };
         search.update(cx, |v, cx| v.set_loading_older(true, cx));
@@ -748,21 +755,14 @@ impl Shell {
         if self.overlay.search_paging.generation != generation {
             return;
         }
-        let (target_uuid, baseline_len, baseline_first_uuid, pages_loaded) =
-            match &self.overlay.search_paging.phase {
-                SearchPagingPhase::PagingOlder {
-                    target_uuid,
-                    baseline_len,
-                    baseline_first_uuid,
-                    pages_loaded,
-                } => (
-                    target_uuid.clone(),
-                    *baseline_len,
-                    baseline_first_uuid.clone(),
-                    *pages_loaded,
-                ),
-                _ => return,
-            };
+        let (target_uuid, baseline, pages_loaded) = match &self.overlay.search_paging.phase {
+            SearchPagingPhase::PagingOlder {
+                target_uuid,
+                baseline,
+                pages_loaded,
+            } => (target_uuid.clone(), baseline.clone(), *pages_loaded),
+            _ => return,
+        };
         let (Some(search), Some(tab)) =
             (self.overlay.search.clone(), self.overlay.search_tab.clone())
         else {
@@ -831,9 +831,8 @@ impl Shell {
             return;
         }
 
-        let first_uuid = entries.first().map(|e| e.uuid.as_str());
-        let made_progress =
-            entries.len() > baseline_len || first_uuid != baseline_first_uuid.as_deref();
+        // `jumpToUuid`: a page with new messages goes on, whatever their text.
+        let made_progress = self.loaded_messages(&tab) != baseline;
 
         if !has_more_above || !made_progress {
             self.stop_search_paging(&search, cx);
@@ -841,7 +840,7 @@ impl Shell {
             return;
         }
 
-        self.start_search_older_page(&tab, &search, key, target_uuid, pages_loaded, &entries, cx);
+        self.start_search_older_page(&tab, &search, key, target_uuid, pages_loaded, cx);
     }
 
     fn stop_search_paging(
