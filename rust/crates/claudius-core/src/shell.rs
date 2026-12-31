@@ -29,10 +29,11 @@
 //! Replayed against the TS in `tests/shell_golden.rs` (the module with its
 //! test options) and `claudius-server/tests/workspace_roots.rs` (the route).
 
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use claudius_agent::{Utf8Decoder, js};
+use claudius_agent::{Utf8Decoder, folder, js};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -253,13 +254,21 @@ pub async fn exec_shell_command(
         ));
     }
     let cwd = spawn_cwd(cwd)?;
+    let folder = match &cwd {
+        SpawnCwd::Dir(dir) => Some(PathBuf::from(lossy(dir).as_ref())),
+        _ => None,
+    };
+    let ready = match &folder {
+        Some(dir) => folder::ready_for_spawn(dir, folder::ANSWER.min(timeout)).await,
+        None => Ok(()),
+    };
     let mut cmd = tokio::process::Command::new(SHELL_PATH);
     cmd.arg("-c").arg(lossy(command).as_ref());
     // CC 2.1.331: no ELECTRON_RUN_AS_NODE from the desktop host (host-env.ts).
     crate::host_env::scrub_command_env(&mut cmd);
     let streams = Streams::attach(&mut cmd).map_err(|e| e.to_string())?;
-    if let SpawnCwd::Dir(dir) = &cwd {
-        cmd.current_dir(lossy(dir).as_ref());
+    if let Some(dir) = &folder {
+        cmd.current_dir(dir);
     }
     // `detached: true`: Node calls `setsid()`, so the shell leads its own
     // process group, which the timeout kills as a whole. The hook makes
@@ -279,7 +288,12 @@ pub async fn exec_shell_command(
             claudius_agent::close_leaked_fds()
         });
     }
-    let spawned = cmd.spawn();
+    let spawned = ready.and_then(|()| {
+        if let Some(dir) = &folder {
+            folder::test_hang(dir);
+        }
+        cmd.spawn()
+    });
     // The child's ends of the socket pairs live in `cmd` until it goes.
     drop(cmd);
     let child = match spawned {

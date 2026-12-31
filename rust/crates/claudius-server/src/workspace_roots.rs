@@ -18,6 +18,7 @@ use axum::extract::Path;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use claudius_agent::folder;
 use claudius_core::js_string::{self, lossy};
 use claudius_core::shell::{self, ShellOpts};
 use claudius_core::workspace_roots::{list_workspace_roots, resolve_workspace_root};
@@ -117,6 +118,11 @@ async fn reveal(Path(id): Path<String>, body: Bytes) -> Response {
     let r = node_path::relative(&root, &target);
     if !r.is_empty() && (r.starts_with("..") || node_path::is_absolute(&r)) {
         return error(StatusCode::BAD_REQUEST, "path escapes workspace root");
+    }
+    // The root first: a path in a folder that doesn't answer won't either.
+    let asked = folder::ask_async(lossy(&root).into_owned().into(), folder::ANSWER).await;
+    if asked.is_err_and(|e| folder::is_silent(&e)) {
+        return error(StatusCode::NOT_FOUND, "path not found on disk");
     }
     let is_dir = match std::fs::metadata(lossy(&target).as_ref()) {
         Ok(m) => m.is_dir(),

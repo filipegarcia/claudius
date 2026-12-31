@@ -36,6 +36,9 @@ fn config() -> &'static PathBuf {
         std::fs::create_dir_all(&config).unwrap();
         assert!(paths::set_home_override(home));
         assert!(paths::set_config_dir_override(config.clone()));
+        // SAFETY: before this process starts a session or another thread
+        // reads the environment through `config()`.
+        unsafe { std::env::set_var("CLAUDIUS_TEST_HANG", root.path().join("hang")) };
         (root, config)
     })
     .1
@@ -505,6 +508,53 @@ async fn close_all_covers_closing_and_starting_sessions() {
     assert!(!pids.iter().any(alive), "a CLI outlived close_all");
     closing.await.unwrap();
     assert!(!switch.await.unwrap());
+}
+
+/// A chat whose folder doesn't answer can be deleted, moved or shut down
+/// meanwhile, and doesn't start when the folder answers later.
+#[cfg(debug_assertions)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_waiting_for_its_folder_can_be_called_off() {
+    struct Hang(PathBuf);
+    impl Drop for Hang {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let w = World::new(json!({}));
+    let hang = Hang(config().with_file_name("hang"));
+    let asked = || {
+        let log = std::fs::read_to_string(hang.0.with_extension("asked")).unwrap_or_default();
+        log.lines().filter(|l| *l == w.cwd()).count()
+    };
+    let (held, exit) = (new_id(), new_id());
+    w.transcript(&held);
+    w.transcript(&exit);
+    let start = |id: &str| {
+        let (mgr, opts) = (w.mgr.clone(), w.resume(id));
+        tokio::spawn(async move { mgr.create(opts).await.map(|_| ()) })
+    };
+    // Never past the test's end, so only calling it off ends the wait.
+    std::fs::write(&hang.0, format!("limit_ms=3600000\n{}\n", w.cwd())).unwrap();
+    let first = start(&held);
+    eventually("the folder is asked", || asked() == 1).await;
+    let hold = tokio::time::timeout(DEADLINE, w.mgr.hold(&held)).await;
+    let hold = hold.expect("the start went on waiting");
+    assert!(hold.is_ok());
+    let removed = |r: Result<(), CreateError>| matches!(r, Err(CreateError::Removed));
+    assert!(removed(first.await.unwrap()));
+    drop(hold);
+
+    let second = start(&exit);
+    eventually("the second start", || w.mgr.hosts(&exit)).await;
+    tokio::time::timeout(DEADLINE, w.mgr.close_all())
+        .await
+        .expect("the exit went on waiting");
+    assert!(removed(second.await.unwrap()));
+
+    drop(hang);
+    assert_eq!(w.spawns(), 0);
+    assert!(!w.mgr.hosts(&held) && !w.mgr.hosts(&exit));
 }
 
 /// An ended session says it took nothing. A message queued on it after the

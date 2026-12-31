@@ -23,7 +23,7 @@ use async_trait::async_trait;
 use claudius_agent::{
     CanUseTool, ElicitationRequest, HookMatcher, McpServerConfig, OnElicitation, Options,
     PermissionResult, Query, QueryHandle, SystemPrompt, ThinkingConfig, ToolDef, ToolOutput,
-    ToolPermissionContext, ToolServer, hook_fn, js,
+    ToolPermissionContext, ToolServer, folder, hook_fn, js,
 };
 use indexmap::IndexMap;
 use regex::Regex;
@@ -2064,20 +2064,56 @@ impl Session {
     /// `start()` — replay history (on resume), load per-session state, spawn
     /// the CLI and begin consuming its stream.
     pub async fn start(&self) {
-        self.start_with(&mut None).await;
+        self.start_with(&mut None, &CancellationToken::new()).await;
+    }
+
+    /// The project whose settings and hooks this chat runs on, once its
+    /// folder answers; else the message to end the start with.
+    async fn ask_folders(&self) -> Result<Option<String>, String> {
+        validate_workspace_cwd(&self.cwd).await?;
+        // Off the async workers, as it can wait for folders and run git. A
+        // worktree whose repository doesn't answer must not run on its own
+        // settings and hooks, so that start ends like one whose own folder
+        // doesn't answer.
+        let cwd = self.cwd.clone();
+        let root =
+            tokio::task::spawn_blocking(move || crate::trusted_cwd::project_config_root_for(&cwd));
+        match root.await {
+            Ok(root) => root.map_err(|silent| unreadable_folder(&silent, &folder::silent_error())),
+            Err(e) => match e.try_into_panic() {
+                Ok(panic) => std::panic::resume_unwind(panic),
+                // The runtime is stopping.
+                Err(_) => std::future::pending().await,
+            },
+        }
     }
 
     /// [`Self::start`], with what a rebuild sends first: it runs before the
     /// queue is drained, so its prompt goes ahead of the messages that wait.
     /// Left in place when the start ends early or its CLI can't launch.
-    pub(crate) async fn start_with(&self, on_started: &mut Option<OnStarted>) {
+    pub(crate) async fn start_with(
+        &self,
+        on_started: &mut Option<OnStarted>,
+        cancel: &CancellationToken,
+    ) {
         if self.handle().is_some() {
             return;
         }
-        if let Err(msg) = validate_workspace_cwd(&self.cwd) {
-            self.broadcast(json!({"type": "error", "message": msg}));
-            return;
-        }
+        // Nothing is set up yet, so a start called off while a folder is
+        // waited for (its chat deleted or moved, the host exiting) ends
+        // here: its caller sees `cancel` too.
+        let ready = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return,
+            ready = self.ask_folders() => ready,
+        };
+        let config_root = match ready {
+            Ok(root) => root,
+            Err(msg) => {
+                self.broadcast(json!({"type": "error", "message": msg}));
+                return;
+            }
+        };
         *self.tool_budget_limits.lock().unwrap() = read_tool_budget_limits(&self.cwd);
         // CC 2.1.331 — hide the permission card's "Always" buttons when managed
         // settings enforce `allowManagedPermissionRulesOnly`.
@@ -2264,11 +2300,11 @@ impl Session {
             self.with(|st| st.start_error = Some(e));
             return;
         }
-        let mut options = self.build_options(&user_settings);
+        let mut options = self.build_options(&user_settings, config_root);
         options.agents = crate::db_agents::load_db_agents_for_options(&self.cwd); // A-P3.8
         // Resolve the resumed JSONL before anything can read it: `subscribe()`
-        // and the stream route echo it on every `ready`. Synchronous, like
-        // the worktree probe above (TS awaits its `stat`s).
+        // and the stream route echo it on every `ready`. Synchronous (TS
+        // awaits its `stat`s).
         if let Some(resume) = self.opts.resume.as_deref() {
             let base = crate::resumed_transcript::default_projects_base();
             let found = crate::resumed_transcript::find_resumed_transcript_path(
@@ -2670,7 +2706,11 @@ impl Session {
         loaded
     }
 
-    fn build_options(&self, user_settings: &Map<String, Value>) -> Options {
+    fn build_options(
+        &self,
+        user_settings: &Map<String, Value>,
+        config_root: Option<String>,
+    ) -> Options {
         let o = &self.opts;
         let restricted = o.restricted_mode == Some(true);
         let goal_append = self.with(|st| goal_system_prompt_append(&st.goal));
@@ -2749,8 +2789,7 @@ impl Session {
         {
             opts.plan_mode_instructions = Some(p.clone());
         }
-        opts.project_config_root =
-            crate::trusted_cwd::project_config_root_for(&self.cwd).map(PathBuf::from);
+        opts.project_config_root = config_root.map(PathBuf::from);
         if restricted {
             opts.disallowed_tools = RESTRICTED_MODE_DISALLOWED_TOOLS
                 .iter()
@@ -6111,14 +6150,16 @@ impl Drop for ClearOnDrop<'_> {
     }
 }
 
-fn validate_workspace_cwd(cwd: &str) -> Result<(), String> {
+/// `validateWorkspaceCwd(cwd)`; a folder that doesn't answer within
+/// [`folder::ANSWER`] is one that can't be read.
+async fn validate_workspace_cwd(cwd: &str) -> Result<(), String> {
     let p = std::path::Path::new(cwd);
     if !p.is_absolute() {
         return Err(format!(
             "Workspace path `{cwd}` isn't an absolute folder path. Fix the path or re-add the workspace using its full path."
         ));
     }
-    match std::fs::metadata(p) {
+    match folder::ask_async(p.to_owned(), folder::ANSWER).await {
         Ok(m) if m.is_dir() => Ok(()),
         Ok(_) => Err(format!(
             "Workspace path `{cwd}` exists but isn't a directory. Pick a different folder for this workspace."
@@ -6126,11 +6167,15 @@ fn validate_workspace_cwd(cwd: &str) -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!(
             "Workspace folder `{cwd}` doesn't exist. The folder was moved or deleted — recreate it, or remove this workspace from the sidebar and re-add the real path."
         )),
-        Err(e) => Err(format!(
-            "Can't read workspace folder `{cwd}` ({}). Fix the path or pick a different folder.",
-            e.raw_os_error().map(errno_name).unwrap_or("unknown error")
-        )),
+        Err(e) => Err(unreadable_folder(cwd, &e)),
     }
+}
+
+fn unreadable_folder(cwd: &str, e: &std::io::Error) -> String {
+    format!(
+        "Can't read workspace folder `{cwd}` ({}). Fix the path or pick a different folder.",
+        e.raw_os_error().map(errno_name).unwrap_or("unknown error")
+    )
 }
 
 /// Node's `err.code`: libuv's name, `UNKNOWN` when it has none.
@@ -6146,6 +6191,7 @@ fn errno_name(code: i32) -> &'static str {
         1 => "EPERM",
         20 => "ENOTDIR",
         40 | 62 => "ELOOP",
+        10060 => "ETIMEDOUT",
         _ => "unknown error",
     }
 }

@@ -90,7 +90,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 
 use claudius_agent::query::QueryHandle;
-use claudius_agent::{AgentError, Options, Query, js};
+use claudius_agent::{AgentError, Options, Query, folder, js};
 use serde_json::{Map, Value, json};
 use tokio::task::AbortHandle;
 
@@ -826,10 +826,12 @@ impl Scheduler {
 
     /// `folderExists(cwd)`: the job's `cwd` is a directory. A `cwd` that
     /// isn't a string doesn't reach `fs.stat` in TS either (it throws,
-    /// inside the `try`).
-    fn folder_exists(job: &Value) -> bool {
+    /// inside the `try`). One that doesn't answer in time doesn't exist.
+    async fn folder_exists(job: &Value) -> bool {
         match prop(job, "cwd") {
-            Some(Value::String(cwd)) => std::fs::metadata(cwd).is_ok_and(|m| m.is_dir()),
+            Some(Value::String(cwd)) => folder::ask_async(cwd.into(), folder::ANSWER)
+                .await
+                .is_ok_and(|m| m.is_dir()),
             _ => false,
         }
     }
@@ -1063,7 +1065,14 @@ impl Scheduler {
         // CC 2.1.302 — the folder is only checked when the job is saved; one
         // deleted since then used to read as a failed run, not "didn't
         // start". The job counts as in flight while it's checked, as in TS.
-        if !Self::folder_exists(&job) {
+        let exists = Self::folder_exists(&job).await;
+        if self.state().stopped {
+            // Shut down meanwhile: nothing may start, and nothing is known
+            // about the folder.
+            self.state().in_flight.remove(&key);
+            return Ok(run_id);
+        }
+        if !exists {
             self.state().in_flight.remove(&key);
             self.record_skip(&job, &run_id, SKIP_FOLDER_MISSING)?;
             if re_arm {
@@ -1338,9 +1347,7 @@ impl Scheduler {
             }
             st.queries.values().cloned().collect()
         };
-        for q in queries {
-            q.close().await;
-        }
+        futures::future::join_all(queries.iter().map(|q| q.close())).await;
         let idle = async {
             loop {
                 let woken = self.fires.idle.notified();

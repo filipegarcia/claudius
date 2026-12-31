@@ -30,6 +30,7 @@ use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use claudius_agent::folder;
 use claudius_core::safe_path::assert_absolute_user_path;
 use claudius_core::session::TurnStatus;
 use claudius_core::workspace_relocate as reloc;
@@ -191,7 +192,8 @@ async fn move_sessions(
         Ok(to) => to,
         Err(msg) => return error(StatusCode::BAD_REQUEST, msg),
     };
-    match std::fs::metadata(js_string::lossy(&to).as_ref()) {
+    let folder = js_string::lossy(&to).into_owned().into();
+    match folder::ask_async(folder, folder::ANSWER).await {
         Ok(m) if m.is_dir() => {}
         Ok(_) => return error(StatusCode::BAD_REQUEST, "rootPath not a directory"),
         Err(_) => return error(StatusCode::BAD_REQUEST, "rootPath does not exist"),
@@ -205,6 +207,7 @@ async fn move_sessions(
         );
     }
 
+    let _job = crate::finish::job();
     // A live CLI appends to its transcript by path: a chat that's working
     // (or waiting on a prompt) blocks the move; idle ones are ended.
     let live = live_in(&app, root);

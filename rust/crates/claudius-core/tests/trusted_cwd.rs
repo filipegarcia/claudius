@@ -75,7 +75,37 @@ fn refuses(p: impl AsRef<Path>) {
 }
 
 fn config_root(cwd: &Path) -> Option<PathBuf> {
-    project_config_root_for(&text(cwd)).map(PathBuf::from)
+    project_config_root_for(&text(cwd))
+        .expect("every root answers")
+        .map(PathBuf::from)
+}
+
+/// The folders a test holds (`claudius_agent::folder::test_hang`), which only
+/// debug builds can. Let go when dropped, or after two minutes, so a call
+/// that waits for ever fails its assertion instead of hanging the test.
+struct Hold(PathBuf, #[allow(dead_code)] std::sync::mpsc::Sender<()>);
+
+impl Hold {
+    fn new(file: &Path, folder: &Path, limit_ms: u64) -> Hold {
+        let new = file.with_extension("new");
+        std::fs::write(&new, format!("limit_ms={limit_ms}\n{}\n", text(folder))).unwrap();
+        std::fs::rename(new, file).unwrap();
+        let (dropped, rx) = std::sync::mpsc::channel();
+        let held = file.to_owned();
+        std::thread::spawn(move || {
+            use std::sync::mpsc::RecvTimeoutError::Timeout;
+            if rx.recv_timeout(Duration::from_secs(120)) == Err(Timeout) {
+                let _ = std::fs::remove_file(held);
+            }
+        });
+        Hold(file.to_owned(), dropped)
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 #[test]
@@ -83,6 +113,9 @@ fn only_registered_folders_their_realpaths_and_worktrees() {
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().canonicalize().unwrap();
     assert!(paths::set_home_override(base.join("home")));
+    let hang = base.join("hang");
+    // SAFETY: the only test of this process, before it starts a thread.
+    unsafe { std::env::set_var("CLAUDIUS_TEST_HANG", &hang) };
     let at = |p: &str| base.join(p);
     repo(&at("repo"), &at("repo-wt"));
     repo(&at("real/linked"), &at("linked-wt"));
@@ -175,6 +208,52 @@ fn only_registered_folders_their_realpaths_and_worktrees() {
         "other-wt",
     ] {
         assert_eq!(config_root(&at(own)), None, "{own}");
+    }
+
+    // A root that doesn't answer keeps its registered spelling only, and
+    // nobody else loses anything. A folder that may be its worktree has no
+    // settings root to run on: that is an error, not "none".
+    if cfg!(debug_assertions) {
+        let silent = Hold::new(&hang, &at("link"), 100);
+        accepts(&at("link"));
+        refuses(at("real/linked"));
+        refuses(at("linked-wt"));
+        refuses(at("stranger"));
+        for fine in ["repo", "repo-wt", "moving", "moved-1", "outer/inner"] {
+            accepts(&at(fine));
+        }
+        assert_eq!(config_root(&at("repo-wt")), Some(at("repo")));
+        assert_eq!(config_root(&at("link")), None);
+        assert_eq!(config_root(&at("moved-1")), None);
+        for unknown in ["linked-wt", "stranger"] {
+            assert_eq!(
+                project_config_root_for(&text(&at(unknown))),
+                Err(text(&at("link")))
+            );
+        }
+        drop(silent);
+        accepts(&at("real/linked"));
+        accepts(&at("linked-wt"));
+        assert_eq!(config_root(&at("linked-wt")), Some(at("link")));
+
+        // Removed while a request waits for the folders: refused.
+        std::fs::create_dir(at("late-real")).unwrap();
+        symlink(at("late-real"), at("late")).unwrap();
+        let late = register(&at("late"), &[]);
+        let held = Hold::new(&hang, &at("link"), 3_600_000);
+        let asked = base.join("hang.asked");
+        let _ = std::fs::remove_file(&asked);
+        let wanted = text(&at("late-real"));
+        let waiting = std::thread::spawn(move || resolve_trusted_cwd(Some(&wanted)));
+        let end = std::time::Instant::now() + Duration::from_secs(60);
+        while !asked.exists() {
+            assert!(std::time::Instant::now() < end, "nothing was asked");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        workspaces::delete(&late).unwrap();
+        std::thread::sleep(EXPIRED);
+        drop(held);
+        assert_eq!(waiting.join().unwrap(), None);
     }
 
     // A root added just now counts at once, with its worktree.

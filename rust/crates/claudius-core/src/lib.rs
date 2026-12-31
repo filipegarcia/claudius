@@ -59,6 +59,7 @@ pub mod engine_env;
 pub mod errno_hint;
 pub mod events;
 pub mod exec_file;
+pub mod exit_signal;
 pub mod extra_ca_certs;
 pub mod extra_ca_env;
 pub mod fast_mode;

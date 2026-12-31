@@ -128,6 +128,7 @@ fn read_parsed_with(
     parse: fn(&str) -> Result<Value, String>,
 ) -> Result<(Value, bool), SettingsError> {
     let path = settings_path(scope, project_cwd)?;
+    claudius_agent::folder::test_hang(&path);
     let bytes = match node_fs::sys::read_file(&path) {
         Ok(b) => b,
         Err(e) if e.code == "ENOENT" => return Ok((Value::Object(Map::new()), false)),

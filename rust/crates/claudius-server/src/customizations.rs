@@ -173,6 +173,7 @@ async fn delete_one(Path(id): Path<String>) -> Response {
     }
     // `try { await stopPreview(id) } catch {}`: it never throws.
     preview_server::stop_preview(&id).await;
+    let _job = crate::finish::job();
     if let Err(e) = store.remove_customization_dir(&id) {
         tracing::warn!(target: log::API, "[customizations] {e}");
     }

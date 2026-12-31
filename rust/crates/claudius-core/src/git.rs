@@ -61,7 +61,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use claudius_agent::{Utf8Decoder, js};
+use claudius_agent::{Utf8Decoder, folder, js};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
@@ -476,13 +476,26 @@ async fn spawn_run_with(
     if let Some(cwd) = cwd.filter(|c| !c.as_os_str().is_empty()) {
         cmd.current_dir(cwd);
     }
-    let mut child = spawn_like_libuv(&mut cmd).map_err(|e| SpawnError {
-        message: spawn_message(program, &e),
-        code: claudius_agent::binary::node_error_code(&e),
-    })?;
+    let folder = cwd
+        .filter(|c| !c.as_os_str().is_empty())
+        .map(Path::to_path_buf);
+    let program = program.to_owned();
     let input = input.map(str::to_owned);
     // Own task: a dropped caller doesn't stop git (Node keeps reading).
     let task = tokio::spawn(async move {
+        let thrown = |e: std::io::Error| SpawnError {
+            message: spawn_message(&program, &e),
+            code: claudius_agent::binary::node_error_code(&e),
+        };
+        // `timeout` starts once the child runs, as Node's does, and it runs
+        // only once it has entered its folder.
+        if let Some(dir) = &folder {
+            folder::ready_for_spawn(dir, folder::ANSWER.min(timeout))
+                .await
+                .map_err(thrown)?;
+            folder::test_hang(dir);
+        }
+        let mut child = spawn_like_libuv(&mut cmd).map_err(thrown)?;
         let pid = child.id();
         let mut stdin = child.stdin.take();
         if let Some(text) = input
@@ -548,18 +561,20 @@ async fn spawn_run_with(
             Some(Ok(s)) => exit_of(s),
             _ => Exit::Code(0),
         };
-        Run {
+        Ok(Run {
             stdout: out.text,
             stderr: err.text,
             exit,
             overflow,
             stdout_crossed_at: out.crossed_at,
             stderr_crossed_at: err.crossed_at,
-        }
+        })
     });
-    task.await.map_err(|e| SpawnError {
-        message: e.to_string(),
-        code: None,
+    task.await.unwrap_or_else(|e| {
+        Err(SpawnError {
+            message: e.to_string(),
+            code: None,
+        })
     })
 }
 

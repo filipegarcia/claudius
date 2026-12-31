@@ -33,6 +33,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::binary;
 use crate::error::{AgentError, ErrorResult};
+use crate::folder;
 use crate::hooks::HookCallback;
 use crate::js;
 use crate::mcp::SdkMcpServer;
@@ -63,6 +64,9 @@ const EXIT_KILL_GRACE: Duration = Duration::from_secs(2);
 /// (`cleanup_golden`'s `cli_closed_stdin`). After a spawn returns, the host
 /// keeps only its own ends, which the next child can't use to hold a pipe
 /// open for reading. An async lock: spawns that wait don't block a worker.
+/// `spawn()` returns only once the child has entered its folder, so the
+/// folder is asked before the lock is taken: one that doesn't answer must
+/// not hold up every other start (GF937).
 static SPAWN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Cancelled by [`begin_exit`].
@@ -499,9 +503,22 @@ impl Query {
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         tracing::debug!(exe = %exe.display(), args = ?args, "Spawning Claude Code");
-        let spawning = SPAWN.lock().await;
-        let spawned = cmd.spawn();
-        drop(spawning);
+        // Node passes an empty cwd as none.
+        let folder = options.cwd.as_deref().filter(|c| !c.as_os_str().is_empty());
+        let ready = match folder {
+            Some(dir) => folder::ready_for_spawn(dir, folder::ANSWER).await,
+            None => Ok(()),
+        };
+        let spawned = match ready {
+            Ok(()) => {
+                let _one = SPAWN.lock().await;
+                if let Some(dir) = folder {
+                    folder::test_hang(dir);
+                }
+                cmd.spawn()
+            }
+            Err(silent) => Err(silent),
+        };
         let mut child: Child = spawned.map_err(|source| AgentError::Spawn {
             message: binary::launch_error_message(
                 &source,

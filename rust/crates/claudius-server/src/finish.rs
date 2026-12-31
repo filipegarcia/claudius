@@ -34,15 +34,15 @@
 //! that stays is never refused or delayed. Next has no such bound.
 //!
 //! [`Listener`] closes the last gap: a client that sends its request and
-//! hangs up at once. [`settled`] is for the shutdown.
+//! hangs up at once. [`settled`] and [`wait_for_jobs`] are for the shutdown.
 
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::task::{Context, Poll, ready};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::extract::Request;
 use axum::middleware::Next;
@@ -101,6 +101,38 @@ pub async fn settled() {
     while LEFT.available_permits() < MAX_LEFT {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// The [`Job`]s under way.
+static JOBS: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// Held by a handler that writes files in several steps (moving chats, an
+/// import, a customization's creation, sync, publish or removal), so the
+/// exit doesn't come between two of them.
+pub struct Job(());
+
+pub fn job() -> Job {
+    *JOBS.0.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+    Job(())
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        *JOBS.0.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        JOBS.1.notify_all();
+    }
+}
+
+/// Blocks until no [`Job`] is left, or until `end`: one may be stuck in a
+/// folder that doesn't answer. Returns how many are left.
+pub fn wait_for_jobs(end: Instant) -> usize {
+    let jobs = JOBS.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let left = end.saturating_duration_since(Instant::now());
+    let (jobs, _) = JOBS
+        .1
+        .wait_timeout_while(jobs, left, |n| *n > 0)
+        .unwrap_or_else(PoisonError::into_inner);
+    *jobs
 }
 
 /// The handler, moved to its own task if it's dropped unfinished.

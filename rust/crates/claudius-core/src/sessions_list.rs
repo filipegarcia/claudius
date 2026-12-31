@@ -42,6 +42,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
+use claudius_agent::folder;
 use regex::Regex;
 use serde_json::Value;
 
@@ -488,6 +489,12 @@ pub(crate) fn git_worktrees(cwd: &str) -> Vec<String> {
     if crate::git_stub::is_git_stub() {
         return vec![];
     }
+    // A folder that doesn't answer would hold the spawn, outside the limit.
+    let asked = folder::ask(cwd.as_ref(), folder::ALIAS);
+    if asked.is_err_and(|e| folder::is_silent(&e)) {
+        return vec![];
+    }
+    folder::test_hang(cwd.as_ref());
     let child = Command::new("git")
         .args([
             "-c",

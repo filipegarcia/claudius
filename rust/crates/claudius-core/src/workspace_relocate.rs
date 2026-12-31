@@ -607,6 +607,7 @@ pub fn relocate_workspace_sessions(
         // Whether the transcript now lives in the new folder — its DB rows
         // follow it there even if stamping then fails.
         let mut landed = same_dir;
+        claudius_agent::folder::test_hang(src.as_ref());
         let moved = (|| -> Result<(), Thrown> {
             if !same_dir {
                 if path_exists(&dst)? {

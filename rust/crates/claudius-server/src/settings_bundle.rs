@@ -164,6 +164,7 @@ async fn start(headers: HeaderMap, body: Bytes) -> Response {
     if !import::validate_bundle(&parsed) {
         return bad_request("bundle failed validation (missing version or workspaces array)");
     }
+    let _job = crate::finish::job();
     match import::start_import(&parsed) {
         Ok(progress) => ok(&progress),
         Err(e) => failed("settings/import", &e),
@@ -225,6 +226,7 @@ async fn resolve(AxumPath(id): AxumPath<String>, body: Bytes) -> Response {
                 .unwrap_or_else(|_| "[object Object]".into()))
         ));
     }
+    let _job = crate::finish::job();
     let progress = match import::resolve(&id, ws_index, decision) {
         Ok(p) => p,
         Err(e) => return failed("settings/import/[id]/resolve", &e),

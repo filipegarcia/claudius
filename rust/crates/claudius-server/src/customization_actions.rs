@@ -133,6 +133,7 @@ pub async fn bootstrap(body: Bytes) -> Response {
         name
     };
     let live = runtime_dir::live_source_dir();
+    let _job = crate::finish::job();
     let done = blocking("", move || {
         customization_bootstrap::bootstrap_customization(&store, &live, &name)
     })
@@ -182,6 +183,7 @@ async fn sync_apply(Path(id): Path<String>) -> Response {
         return *r;
     }
     let live = runtime_dir::live_source_dir();
+    let _job = crate::finish::job();
     let result = blocking("/[id]/sync", move || apply_safe_sync(&store, &live, &id)).await;
     match result {
         Ok(Ok(r)) => json_text(StatusCode::OK, &r.to_json()),
@@ -361,6 +363,7 @@ async fn publish(Path(id): Path<String>) -> Response {
         return *r;
     }
     let live = runtime_dir::live_source_dir();
+    let _job = crate::finish::job();
     let done = blocking("/[id]/publish", move || {
         customization_publish::publish_customization(&store, &live, &id)
     })

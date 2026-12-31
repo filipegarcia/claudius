@@ -6,6 +6,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use claudius_agent::folder;
 use serde_json::Value;
 
 use crate::{customizations, fork_worktrees, node_path, sessions_store, workspaces};
@@ -79,9 +80,8 @@ fn read_stored_roots() -> Vec<String> {
 }
 
 /// The registered folders, read again after 5 s or when `force`d. The read
-/// is under the lock, so an older one can't replace a newer one, and nothing
-/// that asks a workspace's folder may be: one that doesn't answer would hold
-/// up the requests of all the others (GF887).
+/// is under the lock, so an older one can't replace a newer one. No
+/// workspace folder may be asked under it (GF887).
 static ROOTS: Mutex<Option<(Vec<String>, Instant)>> = Mutex::new(None);
 
 fn stored_roots(force: bool) -> Vec<String> {
@@ -97,26 +97,55 @@ fn stored_roots(force: bool) -> Vec<String> {
     r
 }
 
-/// `stored`, then the realpaths that aren't in it, as the TS lists them. It
-/// asks every folder, so only what `stored` doesn't answer comes here.
-fn with_realpaths(stored: Vec<String>) -> Vec<String> {
-    let mut out = stored.clone();
-    for d in &stored {
-        claudius_agent::folder::test_hang(d.as_ref());
-        if let Ok(real) = std::fs::canonicalize(d) {
-            let real = real.display().to_string();
-            if !out.contains(&real) {
-                out.push(real);
+/// One spelling of a registered folder.
+struct Root {
+    path: String,
+    /// The folder as registered.
+    stored: String,
+}
+
+/// The registered folders in both spellings, as far as they answered.
+struct Roots {
+    known: Vec<Root>,
+    /// The ones that didn't answer. Their realpath and worktrees aren't
+    /// known, and nothing may be run in them.
+    silent: Vec<String>,
+}
+
+/// `stored`, then the realpaths that aren't in it, as the TS lists them,
+/// each folder asked for `limit` at most.
+fn with_realpaths(stored: &[String], limit: Duration) -> Roots {
+    let (mut known, mut silent, mut real) = (Vec::new(), Vec::new(), Vec::<Root>::new());
+    for (dir, asked) in stored.iter().zip(folder::real_paths(stored, limit)) {
+        let root = |path: String| Root {
+            path,
+            stored: dir.clone(),
+        };
+        match asked {
+            Err(e) if folder::is_silent(&e) => {
+                silent.push(dir.clone());
+                continue;
+            }
+            Err(_) => {}
+            Ok(path) => {
+                let path = path.display().to_string();
+                if !stored.contains(&path) && !real.iter().any(|r| r.path == path) {
+                    real.push(root(path));
+                }
             }
         }
+        known.push(root(dir.clone()));
     }
-    out
+    known.append(&mut real);
+    Roots { known, silent }
 }
 
 /// `resolveTrustedCwd(input)` — a configured root, its realpath, or a git
-/// worktree of one; `None` otherwise. Empty input → the first root. The
-/// stored spelling, which the app's own requests use, is accepted without
-/// asking any folder; the TS resolves every root first, to the same answer.
+/// worktree of one; `None` otherwise. Empty input → the first root. A root
+/// named as it is stored is accepted without asking any folder, where the
+/// TS resolves every root first, to the same answer. For any other path the
+/// roots are asked for their realpath, [`folder::ALIAS`] at most; of one
+/// that doesn't answer, only the stored spelling is accepted. It blocks.
 pub fn resolve_trusted_cwd(input: Option<&str>) -> Option<String> {
     let Some(input) = input.filter(|s| !claudius_agent::js::trim(s).is_empty()) else {
         return stored_roots(false).into_iter().next();
@@ -129,11 +158,13 @@ pub fn resolve_trusted_cwd(input: Option<&str>) -> Option<String> {
     if fresh.contains(&wanted) {
         return Some(wanted);
     }
-    let roots = with_realpaths(fresh);
-    if roots.contains(&wanted) || roots.iter().any(|r| has_worktree(r, &wanted)) {
-        return Some(wanted);
-    }
-    None
+    let roots = with_realpaths(&fresh, folder::ALIAS).known;
+    let root = roots
+        .iter()
+        .find(|r| r.path == wanted)
+        .or_else(|| roots.iter().find(|r| has_worktree(&r.path, &wanted)))?;
+    // The folders may have taken a while: only if it is still registered.
+    stored_roots(false).contains(&root.stored).then_some(wanted)
 }
 
 /// Whether `wanted` is among `git worktree list`'s folders for `root`.
@@ -144,18 +175,34 @@ fn has_worktree(root: &str, wanted: &str) -> bool {
 }
 
 /// `projectConfigRootFor(cwd)` — the trusted root a worktree belongs to.
-pub fn project_config_root_for(cwd: &str) -> Option<String> {
+/// `Err` is a root that doesn't answer when no other one has `cwd`: it may
+/// be a worktree of that root, and then mustn't run on the settings and
+/// hooks its own branch carries. The TS waits for the root.
+///
+/// It blocks: up to [`folder::ALIAS`], and up to [`folder::ANSWER`] for the
+/// roots the answer turns out to depend on.
+pub fn project_config_root_for(cwd: &str) -> Result<Option<String>, String> {
     if claudius_agent::js::trim(cwd).is_empty() {
-        return None;
+        return Ok(None);
     }
     let wanted = resolve(cwd);
-    let stored = stored_roots(false);
-    if stored.contains(&wanted) {
-        return None;
+    let mut ask = stored_roots(false);
+    if ask.contains(&wanted) {
+        return Ok(None);
     }
-    let roots = with_realpaths(stored);
-    if roots.contains(&wanted) {
-        return None;
+    for limit in [folder::ALIAS, folder::ANSWER] {
+        let roots = with_realpaths(&ask, limit);
+        if roots.known.iter().any(|r| r.path == wanted) {
+            return Ok(None);
+        }
+        let mut known = roots.known.into_iter();
+        if let Some(root) = known.find(|r| has_worktree(&r.path, &wanted)) {
+            return Ok(Some(root.path));
+        }
+        ask = roots.silent;
+        if ask.is_empty() {
+            return Ok(None);
+        }
     }
-    roots.into_iter().find(|root| has_worktree(root, &wanted))
+    Err(ask.swap_remove(0))
 }

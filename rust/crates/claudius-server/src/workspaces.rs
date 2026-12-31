@@ -22,7 +22,7 @@ use axum::extract::Path;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use claudius_agent::js;
+use claudius_agent::{folder, js};
 use claudius_core::js_string::{self, lossy};
 use claudius_core::safe_path::assert_absolute_user_path;
 use claudius_core::workspaces::{self as store, CreateInput};
@@ -208,9 +208,12 @@ pub(crate) fn in_next_order(headers: &HeaderMap, modified: Vec<(&str, String)>) 
 
 // ---- paths --------------------------------------------------------------------
 
-/// `fs.stat(path).isDirectory()`; `None` when the stat fails.
-fn is_dir(path: &str) -> Option<bool> {
-    std::fs::metadata(lossy(path).as_ref())
+/// `fs.stat(path).isDirectory()`; `None` when the stat fails, or doesn't
+/// answer in time.
+async fn is_dir(path: &str) -> Option<bool> {
+    let path = lossy(path).into_owned();
+    folder::ask_async(path.into(), folder::ANSWER)
+        .await
         .ok()
         .map(|m| m.is_dir())
 }
@@ -268,7 +271,7 @@ async fn create(body: Bytes) -> Response {
         Ok(r) => r,
         Err(msg) => return bad(msg),
     };
-    match is_dir(&root) {
+    match is_dir(&root).await {
         Some(true) => {}
         Some(false) => return bad("rootPath is not a directory"),
         None => return bad("rootPath does not exist"),
@@ -337,7 +340,7 @@ async fn patch_one(Path(id): Path<String>, body: Bytes) -> Response {
             Ok(r) => r,
             Err(msg) => return bad(msg),
         };
-        match is_dir(&root) {
+        match is_dir(&root).await {
             Some(true) => {}
             Some(false) => return bad("rootPath not a directory"),
             None => return bad("rootPath does not exist"),

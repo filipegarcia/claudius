@@ -419,7 +419,7 @@ async fn run_start(mut ticket: StartTicket, takeover: bool, mut on_started: Opti
     if let Err(e) = session_locks::acquire_session_lock(&session.id, takeover, &me) {
         return ticket.fail(e.into());
     }
-    session.start_with(&mut on_started).await;
+    session.start_with(&mut on_started, &ticket.cancel).await;
     let (ticket, error) = match session.take_start_error() {
         // `start()` threw: end what it set up and fail the create, and every
         // create waiting on it.

@@ -173,8 +173,53 @@ fn access_token_for(addr: &SocketAddr, raw: Option<&str>) -> anyhow::Result<Opti
     Ok(token)
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+/// How long after the signal the exit still waits for file jobs
+/// ([`finish::Job`]). With [`LEFT_THREADS`] it stays under the 8 s after which
+/// the Electron shell kills the server.
+const JOBS_LIMIT: std::time::Duration = std::time::Duration::from_millis(6500);
+
+/// How long the exit waits for threads that are still in a system call.
+/// [`run`] has given requests, chats and jobs their time by then. Without a
+/// limit, a file call that never returns would keep the process alive
+/// (GF936).
+const LEFT_THREADS: std::time::Duration = std::time::Duration::from_secs(1);
+
+fn main() -> anyhow::Result<()> {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let res = rt.block_on(run());
+    rt.shutdown_timeout(LEFT_THREADS);
+    res
+}
+
+/// How long the whole exit may take. Its steps have limits of their own,
+/// under 25 s together; this one is for when no worker is left to run them.
+const EXIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Sees the exit through while calls that never return hold workers. Timers
+/// and sockets are served by whichever worker went to sleep last, and when
+/// that one is stuck, the others sleep on: a task now and then wakes one,
+/// which takes over. With all of them stuck, the process ends after
+/// [`EXIT_LIMIT`].
+fn drive_exit() {
+    let rt = tokio::runtime::Handle::current();
+    let drive = move || {
+        let end = std::time::Instant::now() + EXIT_LIMIT;
+        while std::time::Instant::now() < end {
+            rt.spawn(async {});
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        tracing::warn!("still shutting down after {EXIT_LIMIT:?}; exiting anyway");
+        std::process::exit(0);
+    };
+    let started = std::thread::Builder::new().name("exit".into()).spawn(drive);
+    if let Err(e) = started {
+        tracing::warn!("can't limit the shutdown's time ({e})");
+    }
+}
+
+async fn run() -> anyhow::Result<()> {
     claudius_server::logging::init();
     let args = parse_args()?;
     // Watched from the start, so an EOF during the boot below still stops
@@ -312,11 +357,16 @@ async fn main() -> anyhow::Result<()> {
         let _ = http_stopped.await;
     });
     let mut server = tokio::spawn(server.into_future());
+    // SIGINT (Ctrl-C) or, on unix, SIGTERM: what the Electron shell and
+    // process managers send.
+    let signal = claudius_core::exit_signal::watch()?;
     tokio::select! {
         res = &mut server => return res?.map_err(Into::into),
-        sig = shutdown_signal() => tracing::info!("{sig}: shutting down"),
+        Ok(sig) = signal => tracing::info!("{sig}: shutting down"),
         () = closed(stdin_closed) => tracing::info!("stdin closed: shutting down"),
     }
+    let jobs_end = std::time::Instant::now() + JOBS_LIMIT;
+    drive_exit();
     // As a TS host's exit SIGTERMs its CLIs at once: from here on a closed
     // CLI gets SIGTERM without the 2 s close grace, SIGKILL 2 s later.
     claudius_agent::begin_exit();
@@ -347,26 +397,12 @@ async fn main() -> anyhow::Result<()> {
     {
         tracing::info!("open connections or handlers after 3s; exiting anyway");
     }
+    // This is the main thread, so the handlers go on while it waits.
+    let left = finish::wait_for_jobs(jobs_end);
+    if left > 0 {
+        tracing::warn!("file jobs still running: {left}; exiting anyway");
+    }
     Ok(())
-}
-
-/// SIGINT (Ctrl-C) or, on unix, SIGTERM — what the Electron shell and process
-/// managers send.
-async fn shutdown_signal() -> &'static str {
-    #[cfg(unix)]
-    {
-        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("install SIGTERM handler");
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => "SIGINT",
-            _ = term.recv() => "SIGTERM",
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-        "Ctrl-C"
-    }
 }
 
 /// `--exit-on-stdin-eof`: a receiver that fires once stdin reaches EOF

@@ -37,7 +37,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use claudius_agent::Utf8Decoder;
+use claudius_agent::{Utf8Decoder, folder};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
@@ -106,6 +106,8 @@ impl BashSession {
             queue: VecDeque::new(),
             destroyed: false,
             next_id: 0,
+            next: false,
+            silent: None,
         };
         tokio::spawn(actor.run(rx));
         BashSession {
@@ -406,6 +408,10 @@ struct Actor {
     queue: VecDeque<Queued>,
     destroyed: bool,
     next_id: u64,
+    /// The next queued command is due ([`Actor::run`] starts it).
+    next: bool,
+    /// Why the next shell can't be started: its folder didn't answer.
+    silent: Option<std::io::Error>,
 }
 
 impl Actor {
@@ -416,7 +422,12 @@ impl Actor {
                     command,
                     timeout,
                     reply,
-                } => self.on_exec(command, timeout, reply),
+                } => {
+                    if !self.destroyed && self.pending.is_none() {
+                        self.ask_folder(timeout).await;
+                    }
+                    self.on_exec(command, timeout, reply);
+                }
                 Msg::Data {
                     shell,
                     stream,
@@ -454,7 +465,25 @@ impl Actor {
                     return;
                 }
             }
+            if std::mem::take(&mut self.next)
+                && let Some(q) = self.queue.pop_front()
+            {
+                self.ask_folder(q.timeout).await;
+                self.run_one(&q.command, q.timeout, q.reply);
+            }
         }
+    }
+
+    /// Before a new shell is spawned, as that returns only once the shell has
+    /// entered its folder: without an answer in time the spawn fails.
+    async fn ask_folder(&mut self, timeout: Duration) {
+        if self.child.as_ref().is_some_and(|c| !c.exited) {
+            return;
+        }
+        let limit = folder::ANSWER.min(timeout);
+        self.silent = folder::ready_for_spawn(self.cwd.as_ref(), limit)
+            .await
+            .err();
     }
 
     /// The listeners' `this.child !== ownChild` gate.
@@ -489,7 +518,11 @@ impl Actor {
         let shell = self.next_shell;
         self.next_shell += 1;
         let (stdin_tx, stdin_rx) = mpsc::unbounded_channel();
-        let pid = match self.spawn_shell(shell, stdin_rx) {
+        let spawned = match self.silent.take() {
+            Some(e) => Err(e),
+            None => self.spawn_shell(shell, stdin_rx),
+        };
+        let pid = match spawned {
             Ok(pid) => pid,
             Err(e) => {
                 // Node reports a failed spawn asynchronously; the child
@@ -544,6 +577,7 @@ impl Actor {
                 claudius_agent::close_leaked_fds()
             });
         }
+        folder::test_hang(self.cwd.as_ref());
         let mut child = cmd.spawn()?;
         let pid = child.id();
         let (Some(mut stdin), Some(stdout), Some(stderr)) =
@@ -713,7 +747,7 @@ impl Actor {
         let r = self.result(code, false);
         self.reset_per_command();
         Self::settle(p, r);
-        self.run_next();
+        self.next = true;
     }
 
     /// The shell exited and its streams ended (`exit`, or killed).
@@ -747,13 +781,7 @@ impl Actor {
         self.kill_group();
         self.child = None;
         let _ = p.reply.send(r);
-        self.run_next();
-    }
-
-    fn run_next(&mut self) {
-        if let Some(q) = self.queue.pop_front() {
-            self.run_one(&q.command, q.timeout, q.reply);
-        }
+        self.next = true;
     }
 
     fn reset_per_command(&mut self) {
@@ -819,6 +847,7 @@ fn errno_name(n: i32) -> Option<&'static str> {
         libc::E2BIG => "E2BIG",
         libc::ELOOP => "ELOOP",
         libc::ENAMETOOLONG => "ENAMETOOLONG",
+        libc::ETIMEDOUT => "ETIMEDOUT",
         _ => return None,
     })
 }
