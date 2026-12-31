@@ -647,7 +647,7 @@ impl WorkspaceScreen {
             return;
         }
         for field in Field::ALL {
-            let value = self.page.field(field).to_owned();
+            let value = shown(self.page.field(field));
             let i = cx.new(|cx| {
                 InputState::new(window, cx)
                     .placeholder(field.placeholder())
@@ -656,7 +656,7 @@ impl WorkspaceScreen {
             let sub = cx.subscribe(&i, move |this: &mut Self, i, ev: &InputEvent, cx| {
                 if let InputEvent::Change = ev {
                     let t = i.read(cx).value().to_string();
-                    if this.page.field(field) != t {
+                    if shown(this.page.field(field)) != t {
                         this.page.set_field(field, &t);
                         cx.notify();
                     }
@@ -675,12 +675,18 @@ impl WorkspaceScreen {
             let Some(i) = self.inputs.get(&field) else {
                 continue;
             };
-            let want = self.page.field(field).to_owned();
+            let want = shown(self.page.field(field));
             if i.read(cx).value().as_ref() != want {
                 i.update(cx, |s, cx| s.set_value(want, window, cx));
             }
         }
     }
+}
+
+/// A field's text as its input holds it: half an emoji (kept in the model,
+/// so a save writes it back) shows as U+FFFD, and only an edit replaces it.
+fn shown(text: &str) -> String {
+    claudius_core::js_string::lossy(text).into_owned()
 }
 
 // ---- styling helpers --------------------------------------------------------

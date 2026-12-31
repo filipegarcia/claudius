@@ -26,6 +26,7 @@
 //! fixture-backed implementation, [`crate::live::TransportShellData`] the
 //! engine's (U04b).
 
+use claudius_core::js_string;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::future::{BoxFuture, FutureExt as _};
 use serde::{Deserialize, Serialize};
@@ -44,6 +45,24 @@ pub type DataFuture<T> = BoxFuture<'static, anyhow::Result<T>>;
 pub struct WorkspaceList {
     pub workspaces: Vec<Workspace>,
     pub active_id: Option<String>,
+}
+
+impl WorkspaceList {
+    /// The answer's body (lone surrogates as [`js_string`] stand-ins): each
+    /// entry read on its own, so an odd one never hides the others. `Err`
+    /// is what `useWorkspaceRedirect` throws on a body without the list.
+    pub fn from_json(v: &Value) -> Result<WorkspaceList, String> {
+        if v.is_null() {
+            return Err("Cannot read properties of null (reading 'activeId')".into());
+        }
+        let Some(rows) = v.get("workspaces").and_then(Value::as_array) else {
+            return Err("Cannot read properties of undefined (reading '0')".into());
+        };
+        Ok(WorkspaceList {
+            workspaces: rows.iter().filter_map(Workspace::from_json).collect(),
+            active_id: v.get("activeId").and_then(Value::as_str).map(str::to_owned),
+        })
+    }
 }
 
 /// One store entry (`workspaces-store.ts` `Workspace`). Fields the shell
@@ -85,6 +104,45 @@ pub enum WorkspaceIcon {
 }
 
 impl Workspace {
+    /// A row of the list. Only an `id` is needed: any other field that is
+    /// missing or of another type reads as its default, as the TS, which
+    /// checks none, shows the entry all the same.
+    pub fn from_json(v: &Value) -> Option<Workspace> {
+        let mut extra = v.as_object()?.clone();
+        let id = match extra.shift_remove("id") {
+            Some(Value::String(id)) if !id.is_empty() => id,
+            _ => return None,
+        };
+        let text = |v: Option<Value>| match v {
+            Some(Value::String(s)) => Some(s),
+            _ => None,
+        };
+        let number = |v: Option<Value>| v.as_ref().and_then(Value::as_f64);
+        Some(Workspace {
+            id,
+            name: text(extra.shift_remove("name")).unwrap_or_default(),
+            root_path: text(extra.shift_remove("rootPath")).unwrap_or_default(),
+            icon: extra.shift_remove("icon").unwrap_or_default(),
+            created_at: number(extra.shift_remove("createdAt")).unwrap_or_default(),
+            updated_at: number(extra.shift_remove("updatedAt")).unwrap_or_default(),
+            last_opened_at: number(extra.shift_remove("lastOpenedAt")),
+            kind: text(extra.shift_remove("kind")),
+            nav_order: match extra.shift_remove("navOrder") {
+                Some(Value::Array(ids)) => {
+                    Some(ids.into_iter().filter_map(|i| text(Some(i))).collect())
+                }
+                _ => None,
+            },
+            extra,
+        })
+    }
+
+    /// The name to draw: [`Self::name`] keeps half an emoji as its
+    /// [`js_string`] stand-in for the writes, which shows as U+FFFD.
+    pub fn display_name(&self) -> String {
+        js_string::lossy(&self.name).into_owned()
+    }
+
     /// The icon as `WorkspaceIcon.tsx` reads it. A letter icon with an empty
     /// letter shows the name's first character, then `?`.
     pub fn icon(&self) -> WorkspaceIcon {
@@ -105,18 +163,21 @@ impl Workspace {
     }
 
     /// The letter a tile shows: the icon's, else the name's first
-    /// character upper-cased (JS `charAt(0).toUpperCase()`), else `?`.
+    /// character upper-cased (JS `charAt(0).toUpperCase()`), else `?`. The
+    /// web app stores half an emoji for a name that starts with one, which
+    /// can't be drawn: `?` too.
     pub fn letter(&self) -> String {
-        if let WorkspaceIcon::Letter { letter, .. } = self.icon()
-            && !letter.is_empty()
-        {
-            return letter;
+        let letter = match self.icon() {
+            WorkspaceIcon::Letter { letter, .. } if !letter.is_empty() => letter,
+            _ => match self.name.chars().next() {
+                Some(c) => c.to_uppercase().collect(),
+                None => return "?".into(),
+            },
+        };
+        if letter.chars().any(|c| js_string::lone_unit(c).is_some()) {
+            return "?".into();
         }
-        self.name
-            .chars()
-            .next()
-            .map(|c| c.to_uppercase().collect())
-            .unwrap_or_else(|| "?".into())
+        letter
     }
 
     pub fn is_customization(&self) -> bool {
@@ -135,6 +196,37 @@ pub struct OpenTabs {
     pub label_max_width: f64,
     pub titles: Map<String, Value>,
     pub pinned: Vec<String>,
+}
+
+impl OpenTabs {
+    /// The answer as `ChatSurface` reads it (ChatSurface.tsx:846-880): only
+    /// the string ids, and a default for a field of another type. A body
+    /// without a `tabs` array is a failed read here, where the TS takes it
+    /// for an empty strip, which the next change would save.
+    pub fn from_json(v: &Value) -> Result<OpenTabs, String> {
+        let ids = |k: &str| -> Option<Vec<String>> {
+            Some(
+                v.get(k)?
+                    .as_array()?
+                    .iter()
+                    .filter_map(|i| i.as_str().map(str::to_owned))
+                    .collect(),
+            )
+        };
+        Ok(OpenTabs {
+            tabs: ids("tabs").ok_or("the open tabs answer has no `tabs`")?,
+            active_id: v.get("activeId").and_then(Value::as_str).map(str::to_owned),
+            label_max_width: v
+                .get("labelMaxWidth")
+                .and_then(Value::as_f64)
+                .unwrap_or(TAB_LABEL_DEFAULT),
+            titles: match v.get("titles").map(js_string::lossy_value) {
+                Some(Value::Object(titles)) => titles,
+                _ => Map::new(),
+            },
+            pinned: ids("pinned").unwrap_or_default(),
+        })
+    }
 }
 
 impl Default for OpenTabs {
@@ -417,4 +509,44 @@ pub trait ShellData: Send + Sync + 'static {
     }
     /// Change notifications, from now on. Each call is a new stream.
     fn subscribe(&self) -> UnboundedReceiver<ShellChange>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_odd_workspace_never_hides_the_others() {
+        let body = json!({"workspaces": [
+            null,
+            {"name": "no id"},
+            {"id": "w1", "createdAt": null, "navOrder": ["nav.git", 3], "commitPrefix": {"enabled": true}},
+            {"id": "w2", "name": 7, "rootPath": "/b", "kind": "project", "updatedAt": 5},
+        ], "activeId": 4});
+        let list = WorkspaceList::from_json(&body).unwrap();
+        let ids: Vec<&str> = list.workspaces.iter().map(|w| w.id.as_str()).collect();
+        assert_eq!(ids, ["w1", "w2"]);
+        assert_eq!(list.active_id, None);
+        let w1 = &list.workspaces[0];
+        assert_eq!((w1.created_at, w1.name.as_str()), (0., ""));
+        assert_eq!(w1.nav_order, Some(vec!["nav.git".to_owned()]));
+        assert_eq!(w1.extra["commitPrefix"], json!({"enabled": true}));
+        assert_eq!(w1.letter(), "?");
+        // An ordinary entry reads as serde read it.
+        let plain = json!({"id": "w3", "name": "Beta", "rootPath": "/c", "icon": {"kind": "letter"},
+            "createdAt": 1.0, "updatedAt": 2.0, "lastOpenedAt": 3.0, "defaults": {"model": "opus"}});
+        assert_eq!(
+            Workspace::from_json(&plain),
+            serde_json::from_value(plain).ok()
+        );
+    }
+
+    #[test]
+    fn a_body_without_the_list_is_an_error() {
+        for body in [json!(null), json!({}), json!([]), json!({"workspaces": 1})] {
+            assert!(WorkspaceList::from_json(&body).is_err(), "{body}");
+        }
+        assert!(OpenTabs::from_json(&json!({"activeId": "a"})).is_err());
+    }
 }

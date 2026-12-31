@@ -750,7 +750,7 @@ impl SchedulePage {
         if self.stream_generation(/* open */) != Some(generation) {
             return Vec::new();
         }
-        let Ok(ev) = js::json_parse(data) else {
+        let Ok(ev) = js::read(data).map(|r| r.value) else {
             return Vec::new();
         };
         let ty = ev.get("type").and_then(Value::as_str);

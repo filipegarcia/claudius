@@ -138,7 +138,7 @@ pub fn workspace_entry(w: &Workspace) -> WorkspaceEntry {
     };
     WorkspaceEntry {
         id: w.id.clone(),
-        name: w.name.clone(),
+        name: w.display_name(),
         root_path: w.root_path.clone(),
         mark,
         defaults: w.extra.get("defaults").cloned().unwrap_or(Value::Null),

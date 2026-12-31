@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use claudius_core::js_string;
 use claudius_core::settings_patch::SettingsPatch;
 use claudius_transport::{Request, Response, Transport};
 use futures::future::{BoxFuture, FutureExt as _};
@@ -223,13 +224,13 @@ pub fn export_request() -> Request {
 /// `PUT /api/settings/full` with `{ scope, cwd, settings }`.
 pub fn save_request(scope: Scope, cwd: &str, settings: &Value) -> Request {
     let body = json!({ "scope": scope.as_str(), "cwd": cwd, "settings": settings });
-    Request::new("PUT", "/api/settings/full").json(body.to_string())
+    Request::new("PUT", "/api/settings/full").json(js_string::stringify(&body))
 }
 
 /// `PUT /api/settings/full` with `{ scope, cwd, patch }` (useSettings.ts:61).
 pub fn patch_request(scope: Scope, cwd: &str, patch: &SettingsPatch) -> Request {
     let body = json!({ "scope": scope.as_str(), "cwd": cwd, "patch": patch.to_json() });
-    Request::new("PUT", "/api/settings/full").json(body.to_string())
+    Request::new("PUT", "/api/settings/full").json(js_string::stringify(&body))
 }
 
 /// `POST /api/settings/import/<id>/resolve` with `{ wsIndex, decision }`
@@ -254,7 +255,7 @@ pub fn models_request() -> Request {
 /// An import route's answer: its progress, or its `error` (`HTTP <status>`
 /// without one, as BackupSection.tsx reads it).
 pub fn read_progress(res: &Response) -> Result<Value, String> {
-    let body: Value = serde_json::from_str(&res.text()).unwrap_or(Value::Null);
+    let body: Value = res.read_json().unwrap_or(Value::Null);
     if !res.ok() {
         return Err(body
             .get("error")
@@ -271,9 +272,8 @@ pub fn read_save(res: &Response) -> Result<(), SaveFailure> {
     if res.ok() {
         return Ok(());
     }
-    let text = res.text();
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let error = serde_json::from_str::<Value>(text)
+    let error = res
+        .read_json()
         .ok()
         .and_then(|b| b.get("error").and_then(Value::as_str).map(str::to_owned))
         .filter(|s| !s.is_empty());
@@ -289,9 +289,10 @@ pub fn read_full(res: &Response) -> Result<Vec<ScopedSettings>, String> {
     if !res.ok() {
         return Err(format!("HTTP {}", res.status));
     }
-    let text = res.text();
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let body: Value = serde_json::from_str(text).map_err(|e| format!("JSON.parse: {e}"))?;
+    // A save sends back the siblings of what was edited.
+    let body = res
+        .read_json_lone()
+        .map_err(|e| format!("JSON.parse: {e}"))?;
     let entries = body
         .get("scopes")
         .and_then(Value::as_array)
@@ -328,9 +329,10 @@ pub fn read_settings(res: &Response) -> Result<Value, String> {
     if !res.ok() {
         return Err(format!("HTTP {}", res.status));
     }
-    let text = res.text();
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let body: Value = serde_json::from_str(text).map_err(|e| format!("JSON.parse: {e}"))?;
+    // A save sends back the siblings of what was edited.
+    let body = res
+        .read_json_lone()
+        .map_err(|e| format!("JSON.parse: {e}"))?;
     body.get("settings")
         .cloned()
         .ok_or_else(|| "the settings route answered without `settings`".to_owned())
@@ -373,7 +375,7 @@ impl SettingsData for TransportSettingsData {
             if !res.ok() {
                 return Ok((false, false));
             }
-            let body: Value = serde_json::from_str(&res.text()).unwrap_or(Value::Null);
+            let body: Value = res.read_json().unwrap_or(Value::Null);
             Ok(crate::advisor::read_models_probe(&body))
         }
         .boxed()

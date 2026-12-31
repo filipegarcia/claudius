@@ -505,3 +505,13 @@ fn os_delivery_same_session_foreground_suppression() {
         ..parked
     }));
 }
+
+/// GF355: a title cut in the middle of an emoji still arrives.
+#[test]
+fn half_an_emoji_in_a_notification_is_read() {
+    let mut v = json!({"type": "state", "note": "@"});
+    v["counts"] = json!({});
+    let data = v.to_string().replace('@', "\\ud83d");
+    assert!(claudius_notifications::state::stream_event(&data).is_some());
+    assert!(claudius_notifications::state::stream_event("{").is_none());
+}

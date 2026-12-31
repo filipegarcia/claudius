@@ -875,7 +875,7 @@ pub(crate) fn sync(shell: &Shell, cx: &mut Context<Shell>) {
             .find(|w| w.id == id)
             .map(|w| Scope {
                 id: w.id.clone(),
-                name: w.name.clone(),
+                name: w.display_name(),
                 root: w.root_path.clone(),
             })
     });

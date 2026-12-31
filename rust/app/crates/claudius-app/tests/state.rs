@@ -79,6 +79,18 @@ impl Harness {
                     let next = self.state.workspace_checked(ask, status);
                     self.run(next);
                 }
+                Effect::ReloadWorkspaces => {
+                    let next = match block_on(self.data.workspaces()) {
+                        Ok(list) => self.state.workspaces_loaded(list),
+                        Err(e) => self.state.workspaces_load_failed(e.to_string()),
+                    };
+                    self.run(next);
+                }
+                Effect::RereadTabs(id) => {
+                    let tabs = block_on(self.data.open_tabs(&id)).ok();
+                    let next = self.state.tabs_reread(&id, tabs);
+                    self.run(next);
+                }
                 Effect::DocumentLoad => {}
             }
         }
@@ -1030,7 +1042,7 @@ fn failed_workspaces_load_keeps_list_and_unblocks_guard() {
 
     // Failed refresh on a listed route keeps the list intact.
     h.state.begin_workspaces_refresh();
-    assert_eq!(h.state.workspaces_load_failed(), NONE);
+    assert_eq!(h.state.workspaces_load_failed("HTTP 500"), NONE);
     assert!(h.state.has_workspaces_error());
     let after: Vec<String> = h.state.workspaces().iter().map(|w| w.id.clone()).collect();
     assert_eq!(after, before);
@@ -1044,7 +1056,7 @@ fn failed_workspaces_load_keeps_list_and_unblocks_guard() {
     let route = Route::page(UNLISTED, WorkspacePage::Git);
     let (_, ask) = ask_of(&h.state.navigate(route.clone())).expect("guard asks");
     assert!(h.state.is_checking_workspace());
-    let effects = h.state.workspaces_load_failed();
+    let effects = h.state.workspaces_load_failed("HTTP 500");
     assert_eq!(ask_of(&effects), None);
     assert!(!h.state.is_checking_workspace());
     assert!(h.state.has_workspaces_error());

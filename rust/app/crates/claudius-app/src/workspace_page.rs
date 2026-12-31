@@ -69,8 +69,8 @@ impl Shell {
                             this.open_url(url, cx);
                         }
                     }
-                    Err(_) => {
-                        let effects = this.state.workspaces_load_failed();
+                    Err(e) => {
+                        let effects = this.state.workspaces_load_failed(e.to_string());
                         this.run(effects, cx);
                     }
                 }

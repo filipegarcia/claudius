@@ -171,11 +171,7 @@ fn parse_oldest_hit_uuid(outcome: &FetchOutcome) -> Option<String> {
     if !outcome.ok() {
         return None;
     }
-    let FetchOutcome::Response { body, .. } = outcome else {
-        return None;
-    };
-    let text = body.strip_prefix('\u{feff}').unwrap_or(body);
-    let val: serde_json::Value = serde_json::from_str(text).ok()?;
+    let val = outcome.read_json().ok()?;
     val.get("hits")?
         .as_array()?
         .first()?
@@ -1943,5 +1939,26 @@ fn system_row_text(pill: &Pill) -> String {
         },
         Pill::RateLimit { headline, .. } => headline.clone(),
         Pill::Reminder { title, body, .. } => format!("{title}\n{body}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GF354: the excerpt's cut leaves half an emoji.
+    #[test]
+    fn the_oldest_hit_is_found_past_half_an_emoji() {
+        let hit = |status: u16, body: &str| {
+            parse_oldest_hit_uuid(&FetchOutcome::Response {
+                status,
+                body: body.to_owned(),
+            })
+        };
+        let body = r#"{"hits":[{"messageUuid":"u-1","excerpt":"\ude80 launch \ud83d"}]}"#;
+        assert_eq!(hit(200, body).as_deref(), Some("u-1"));
+        assert_eq!(hit(500, body), None);
+        assert_eq!(hit(200, "{"), None);
+        assert_eq!(hit(200, r#"{"hits":[]}"#), None);
     }
 }

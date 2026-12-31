@@ -1110,12 +1110,7 @@ pub enum Settled<'a> {
 
 /// `res.json()`: the body as JSON, `Err` when it isn't.
 fn json_of(outcome: &FetchOutcome) -> Result<Value, ()> {
-    match outcome {
-        FetchOutcome::Response { body, .. } => {
-            serde_json::from_str(body.strip_prefix('\u{feff}').unwrap_or(body)).map_err(|_| ())
-        }
-        FetchOutcome::Failed(_) => Err(()),
-    }
+    outcome.read_json().map_err(|_| ())
 }
 
 fn status_of(outcome: &FetchOutcome) -> u16 {

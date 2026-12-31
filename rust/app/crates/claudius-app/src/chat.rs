@@ -803,9 +803,7 @@ async fn read_transcript(transport: &Arc<dyn Transport>, session: &str) -> Vec<V
     if !res.ok() {
         return Vec::new();
     }
-    let text = res.text();
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    match serde_json::from_str::<Value>(text) {
+    match res.read_json() {
         Ok(Value::Object(mut o)) => match o.remove("messages") {
             Some(Value::Array(list)) => list,
             _ => Vec::new(),

@@ -119,6 +119,38 @@ impl FetchOutcome {
             Self::Failed(_) => None,
         }
     }
+
+    /// `await res.json()` of a reply that is only shown ([`read_json`]);
+    /// `Err` where it rejects.
+    pub fn read_json(&self) -> Result<Value, String> {
+        match self {
+            Self::Response { body, .. } => read_json(body),
+            Self::Failed(e) => Err(e.clone()),
+        }
+    }
+}
+
+/// `await res.json()` over a body's text, for a value that is shown and not
+/// written back: a leading BOM dropped, then everything `JSON.parse` reads
+/// ([`claudius_agent::js::read`]: half an emoji is U+FFFD, `1e400` is
+/// `null`, any nesting). `Err` is V8's `SyntaxError` message.
+pub fn read_json(body: &str) -> Result<Value, String> {
+    let text = body.strip_prefix('\u{feff}').unwrap_or(body);
+    claudius_agent::js::read(text).map(|r| r.value)
+}
+
+/// [`read_json`] for a value the app writes back: lone surrogates stay as
+/// their [`claudius_core::js_string`] stand-ins, which
+/// [`claudius_core::js_string::stringify`] writes as the escapes they were.
+/// A body nested too deep to keep whole is an `Err`: written back, it
+/// would lose what was cut.
+pub fn read_json_lone(body: &str) -> Result<Value, String> {
+    let text = body.strip_prefix('\u{feff}').unwrap_or(body);
+    let read = claudius_core::js_string::read(text)?;
+    if read.cut {
+        return Err("the answer is nested too deeply".to_owned());
+    }
+    Ok(read.value)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -197,4 +229,47 @@ pub enum Action {
     /// `refreshSessions()` (U01k): the merged list it stored, or `[]` when
     /// a reply threw.
     RefreshSessions,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_reply_is_read_as_json_parse_reads_it() {
+        let body = "\u{feff}{\"error\":\"\\ud83d half\",\"n\":1e400}";
+        assert_eq!(
+            read_json(body),
+            Ok(json!({"error": "\u{fffd} half", "n": null}))
+        );
+        let outcome = |body: &str| FetchOutcome::Response {
+            status: 200,
+            body: body.to_owned(),
+        };
+        assert_eq!(outcome(body).read_json(), read_json(body));
+        assert_eq!(
+            FetchOutcome::Failed("Failed to fetch".into()).read_json(),
+            Err("Failed to fetch".into())
+        );
+        // V8 refuses these too.
+        assert_eq!(read_json(""), Err("Unexpected end of JSON input".into()));
+        assert!(read_json("<html>").is_err());
+        let deep = |n: usize| format!("{}{}", "[".repeat(n), "]".repeat(n));
+        assert!(read_json(&deep(200)).is_ok());
+        assert!(read_json(&deep(100_000)).is_ok());
+    }
+
+    #[test]
+    fn a_reply_that_is_written_back_keeps_its_half_emoji() {
+        let body = r#"{"letter":"\ud83d"}"#;
+        let v = read_json_lone(body).unwrap();
+        assert_eq!(claudius_core::js_string::stringify(&v), body);
+        let deep = |n: usize| format!("{}{}", "[".repeat(n), "]".repeat(n));
+        assert!(read_json_lone(&deep(200)).is_ok());
+        assert!(
+            read_json_lone(&deep(1_000)).is_err(),
+            "cut: not to be saved"
+        );
+    }
 }

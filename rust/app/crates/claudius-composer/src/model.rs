@@ -526,12 +526,11 @@ fn draft_url(id: &str) -> String {
 pub(crate) fn ok_json(outcome: &FetchOutcome) -> Result<Option<Value>, ()> {
     match outcome {
         FetchOutcome::Failed(_) => Err(()),
-        FetchOutcome::Response { status, body } => {
+        FetchOutcome::Response { status, .. } => {
             if !(200..300).contains(status) {
                 return Ok(None);
             }
-            let text = body.strip_prefix('\u{feff}').unwrap_or(body);
-            serde_json::from_str(text).map(Some).map_err(|_| ())
+            outcome.read_json().map(Some).map_err(|_| ())
         }
     }
 }

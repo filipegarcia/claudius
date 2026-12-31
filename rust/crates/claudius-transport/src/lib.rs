@@ -184,6 +184,18 @@ impl Response {
         String::from_utf8_lossy(&self.body).into_owned()
     }
 
+    /// `await res.json()` of a reply that is only shown
+    /// ([`claudius_client::effect::read_json`]).
+    pub fn read_json(&self) -> Result<serde_json::Value, String> {
+        claudius_client::effect::read_json(&self.text())
+    }
+
+    /// `await res.json()` of a reply the app writes back
+    /// ([`claudius_client::effect::read_json_lone`]).
+    pub fn read_json_lone(&self) -> Result<serde_json::Value, String> {
+        claudius_client::effect::read_json_lone(&self.text())
+    }
+
     /// The state machine's view: the status and the body text.
     pub fn outcome(&self) -> FetchOutcome {
         FetchOutcome::Response {

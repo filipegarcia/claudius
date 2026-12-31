@@ -46,7 +46,7 @@ pub fn plan_save(baseline: &Value, next: &Value) -> SavePlan {
 /// save is a patch of top-level keys, so `null` or an array would read as
 /// "remove every key").
 pub fn parse_raw(text: &str) -> Result<Value, String> {
-    let parsed = claudius_agent::js::json_parse(text)?;
+    let parsed = claudius_core::js_string::parse(text)?;
     if !parsed.is_object() {
         return Err("Settings must be a JSON object".to_owned());
     }

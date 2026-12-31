@@ -61,7 +61,7 @@ fn wanted(shell: &Shell) -> Option<(Scope, String, Option<DiffMode>)> {
     let w = state.chat_workspace()?;
     let scope = Scope {
         id: w.id.clone(),
-        name: w.name.clone(),
+        name: w.display_name(),
         root_path: w.root_path.clone(),
         commit_prefix: w
             .extra

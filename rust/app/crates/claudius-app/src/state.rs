@@ -21,6 +21,13 @@ pub enum Effect {
     LoadWorkspace(String),
     /// Re-read a workspace's live sessions ([`ShellState::sessions_loaded`]).
     LoadSessions(String),
+    /// Re-read the workspace list, whose first read failed
+    /// ([`ShellState::workspaces_loaded`] or
+    /// [`ShellState::workspaces_load_failed`]).
+    ReloadWorkspaces,
+    /// Re-read a workspace's strip, whose read failed
+    /// ([`ShellState::tabs_reread`]).
+    RereadTabs(String),
     /// `PUT /api/sessions/open-tabs` for a workspace.
     PersistTabs(String, crate::data::OpenTabsPut),
     /// `POST /api/sessions` in a workspace, then
@@ -144,6 +151,11 @@ struct WorkspaceData {
     sessions: Vec<SessionSummary>,
     loaded: bool,
     loading: bool,
+    /// The strip's read failed: what the strip shows isn't the saved one,
+    /// so nothing of it is saved until a read lands (GF355).
+    unread: bool,
+    /// A re-read of it is out.
+    rereading: bool,
     /// The strip's active tab as first read, until the chat first boots.
     saved_active: Option<String>,
 }
@@ -185,7 +197,8 @@ pub struct ShellState {
     /// `useWorkspaces`'s `error` flag after a failed `GET /api/workspaces`
     /// (U21p6i9(d)): keeps `workspaces` intact and lets the guard render
     /// the page (`WorkspaceRedirects.tsx:167, :183`) until a read succeeds.
-    workspaces_error: bool,
+    /// Holds the message.
+    workspaces_error: Option<String>,
     /// The published customizations' names (`None`: not known yet).
     enabled_customizations: Option<Vec<String>>,
     /// A live chat boots each workspace's strip (U04b): the shell's own
@@ -223,7 +236,7 @@ impl Default for ShellState {
             focus: FocusLevel::Off,
             listed: false,
             workspaces_loading: false,
-            workspaces_error: false,
+            workspaces_error: None,
             enabled_customizations: None,
             live_chat: false,
             guard: None,
@@ -278,7 +291,14 @@ impl ShellState {
 
     /// Whether the last `GET /api/workspaces` read failed (U21p6i9(d)).
     pub fn has_workspaces_error(&self) -> bool {
-        self.workspaces_error
+        self.workspaces_error.is_some()
+    }
+
+    /// Why the list was never read (`RedirectError`,
+    /// WorkspaceRedirects.tsx:91-100): the last read's message, while no
+    /// read has answered. After a good one, a failure keeps the list.
+    pub fn workspaces_never_read(&self) -> Option<&str> {
+        self.workspaces_error.as_deref().filter(|_| !self.listed)
     }
 
     /// Whether the route's workspace is being asked about (U21p6i3) or
@@ -292,7 +312,7 @@ impl ShellState {
             g.asking.is_some()
                 || (self.listed
                     && self.workspaces_loading
-                    && !self.workspaces_error
+                    && self.workspaces_error.is_none()
                     && !route::Workspaces::exists(self, &g.id)
                     && !g.keeps())
         })
@@ -367,8 +387,8 @@ impl ShellState {
                 active: Some(w),
             });
         }
-        let let_through =
-            self.workspaces_error || self.guard.as_ref().is_some_and(|g| g.id == id && g.keeps());
+        let let_through = self.workspaces_error.is_some()
+            || self.guard.as_ref().is_some_and(|g| g.id == id && g.keeps());
         let_through.then(|| PageWorkspace {
             route: id,
             active: self.active_workspace(),
@@ -577,10 +597,10 @@ impl ShellState {
     /// `GET /api/workspaces` failed (U21p6i9(d)): keeps the existing
     /// workspace list (`useWorkspaces.ts:104`) and records the error so the
     /// guard stops withholding the page (`WorkspaceRedirects.tsx:167, :183`).
-    pub fn workspaces_load_failed(&mut self) -> Vec<Effect> {
+    pub fn workspaces_load_failed(&mut self, error: impl Into<String>) -> Vec<Effect> {
         let was_withheld = self.is_checking_workspace();
         self.workspaces_loading = false;
-        self.workspaces_error = true;
+        self.workspaces_error = Some(error.into());
         if let Some(g) = self.guard.as_mut() {
             g.asking = None;
             if was_withheld {
@@ -603,11 +623,13 @@ impl ShellState {
         self.workspaces = list.workspaces;
         self.store_active = list.active_id;
         self.workspaces_loading = false;
-        self.workspaces_error = false;
+        let failed_before = self.workspaces_error.take().is_some();
         self.keep_entry();
         let first = !self.listed;
         self.listed = true;
-        if first {
+        // After a failed first read the user may have gone on to a page
+        // that needs no workspace: they stay there.
+        if first && (!failed_before || matches!(self.route(), Route::Welcome)) {
             return self.replace_url("/");
         }
         if self.store_active != prev_active
@@ -693,6 +715,46 @@ impl ShellState {
         self.boot(workspace)
     }
 
+    /// [`Self::workspace_loaded`] when the strip's read failed: the chat
+    /// boots over an empty strip, as the TS's `catch` leaves it, but
+    /// nothing is saved over the stored one ([`Effect::RereadTabs`]).
+    pub fn workspace_loaded_without_tabs(
+        &mut self,
+        workspace: &str,
+        sessions: Vec<SessionSummary>,
+    ) -> Vec<Effect> {
+        self.data.entry(workspace.to_owned()).or_default().unread = true;
+        self.workspace_loaded(workspace, OpenTabs::default(), sessions)
+    }
+
+    /// The strip's re-read answered (`None`: it failed again, and the next
+    /// strip change or window focus asks once more): the saved tabs, then
+    /// those opened meanwhile, which are now saved with them.
+    pub fn tabs_reread(&mut self, workspace: &str, tabs: Option<OpenTabs>) -> Vec<Effect> {
+        let Some(d) = self.data.get_mut(workspace) else {
+            return Vec::new();
+        };
+        d.rereading = false;
+        let Some(tabs) = tabs.filter(|_| d.unread) else {
+            return Vec::new();
+        };
+        d.unread = false;
+        d.strip.rehydrate(&tabs);
+        self.persist(workspace)
+    }
+
+    /// Asks again for every strip whose read failed (the window is active
+    /// again).
+    pub fn retry_unread_tabs(&mut self) -> Vec<Effect> {
+        let unread: Vec<String> = self
+            .data
+            .iter()
+            .filter(|(_, d)| d.unread && d.loaded)
+            .map(|(id, _)| id.clone())
+            .collect();
+        unread.iter().flat_map(|id| self.persist(id)).collect()
+    }
+
     /// A workspace's live sessions were re-read.
     pub fn sessions_loaded(&mut self, workspace: &str, sessions: Vec<SessionSummary>) {
         self.data.entry(workspace.to_owned()).or_default().sessions = sessions;
@@ -766,10 +828,20 @@ impl ShellState {
     /// (ChatSurface.tsx:395, :775-783), not the guard's kept one: a
     /// workspace the list no longer holds has `""`, which filters nothing,
     /// as `activeWorkspace` is `null` there (U21p6i8).
-    fn persist(&self, workspace: &str) -> Vec<Effect> {
-        let Some(d) = self.data.get(workspace) else {
+    ///
+    /// A strip whose read failed is asked for again instead: saved, it
+    /// would replace the stored tabs.
+    fn persist(&mut self, workspace: &str) -> Vec<Effect> {
+        let Some(d) = self.data.get_mut(workspace) else {
             return Vec::new();
         };
+        if d.unread {
+            if std::mem::replace(&mut d.rereading, true) {
+                return Vec::new();
+            }
+            return vec![Effect::RereadTabs(workspace.to_owned())];
+        }
+        let d = &*d;
         let root = self
             .workspaces
             .iter()
@@ -934,6 +1006,11 @@ impl ShellState {
     /// drops it (U21p6i6, `seenId`); leaving the id and coming back asks.
     fn arrive(&mut self, bump_on_switch: bool) -> Vec<Effect> {
         let mut out = Vec::new();
+        // `useWorkspaceRedirect` reads the list again on each path until
+        // one read answers (its effect's `[pathname]`).
+        if self.workspaces_never_read().is_some() {
+            out.push(Effect::ReloadWorkspaces);
+        }
         let Route::Workspace { id, page } = self.route().clone() else {
             self.guard = None;
             return out;
@@ -964,7 +1041,7 @@ impl ShellState {
         if known {
             g.seen_id = Some(id.clone());
         }
-        if self.listed && !known && !g.keeps() && !self.workspaces_error {
+        if self.listed && !known && !g.keeps() && self.workspaces_error.is_none() {
             if !self.workspaces_loading && g.asking.is_none() {
                 self.asks += 1;
                 g.asking = Some(self.asks);
@@ -1134,20 +1211,7 @@ impl ShellState {
             return Vec::new();
         };
         ws.strip.add_tab(id);
-        let root = self
-            .workspaces
-            .iter()
-            .find(|w| w.id == workspace)
-            .map(|w| w.root_path.clone())
-            .unwrap_or_default();
-        let mut effects = Vec::new();
-        if let Some(put) = self.data[workspace]
-            .strip
-            .persist(&root, &self.data[workspace].sessions)
-        {
-            effects.push(Effect::PersistTabs(workspace.to_owned(), put));
-        }
-        effects
+        self.persist(workspace)
     }
 
     /// The header Clear's tab filter ([`TabStrip::drop_tab`]).
@@ -1304,7 +1368,7 @@ mod tests {
 
         // ── the same list (another window's select), a failed read: kept
         s.workspaces_loaded(list(Some(W2)));
-        s.workspaces_load_failed();
+        s.workspaces_load_failed("HTTP 500");
         assert_eq!(s.workspaces_stamp(), stamp);
 
         // ── another entry, a field the shell doesn't read, the order

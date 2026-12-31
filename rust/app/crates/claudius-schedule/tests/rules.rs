@@ -1339,3 +1339,22 @@ fn loop_max_age_preserves_zero_and_distinguishes_older_entries() {
         Some(86_400_000.0)
     );
 }
+
+/// GF352: the run stream's deep message is shown with the others.
+#[test]
+fn a_deep_message_on_the_run_stream_is_kept() {
+    let (mut p, _) = SchedulePage::mount(NOW);
+    p.jobs_settled(1, Ok(jobs()));
+    let live = run(json!({"id": "r1", "startedAt": 1, "status": "running", "transcript": []}));
+    p.runs_settled(1, Some(vec![live]));
+    p.select_run("r1");
+    let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+    for data in [
+        r#"{"type":"text","n":1}"#.to_owned(),
+        format!(r#"{{"type":"assistant","input":{deep}}}"#),
+        r#"{"type":"text","n":2}"#.to_owned(),
+    ] {
+        assert_eq!(p.stream_message(1, &data), vec![]);
+    }
+    assert_eq!(p.transcript().len(), 3);
+}

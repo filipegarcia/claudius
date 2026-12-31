@@ -116,8 +116,7 @@ pub fn read(res: &Response) -> ChangelogResult {
     if !res.ok() {
         return Err(res.status.to_string());
     }
-    let text = res.text();
-    serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|e| e.to_string())
+    serde_json::from_value(res.read_json()?).map_err(|e| e.to_string())
 }
 
 /// [`ChangelogData`] through a [`Transport`]. The request runs on `rt` (the

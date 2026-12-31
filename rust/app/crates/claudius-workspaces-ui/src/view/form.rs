@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
+use claudius_core::js_string;
 use claudius_core::model_id::is_repick_of_current_model;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::text_box::{self, TextBox};
@@ -649,7 +650,7 @@ impl WorkspaceForm {
             (Field::MaxTurns, "no cap", false),
         ];
         for (field, placeholder, _) in lines {
-            let value = self.model.field(field).to_owned();
+            let value = js_string::lossy(self.model.field(field)).into_owned();
             let i = cx.new(|cx| {
                 InputState::new(window, cx)
                     .placeholder(placeholder)
@@ -660,7 +661,7 @@ impl WorkspaceForm {
             let sub = cx.subscribe(&i, move |this: &mut Self, i, ev: &InputEvent, cx| {
                 if let InputEvent::Change = ev {
                     let t = i.read(cx).value().to_string();
-                    if this.model.field(field) != t {
+                    if js_string::lossy(this.model.field(field)) != t {
                         this.act(|m| m.set_field(field, &t), cx);
                         if field == Field::Name {
                             this.letter_stale = true;
@@ -694,7 +695,7 @@ impl WorkspaceForm {
             ),
         ];
         for (field, placeholder, rows) in areas {
-            let value = self.model.field(field).to_owned();
+            let value = js_string::lossy(self.model.field(field)).into_owned();
             let i = cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .rows(rows)
@@ -706,7 +707,7 @@ impl WorkspaceForm {
             let sub = cx.subscribe(&i, move |this: &mut Self, i, ev: &InputEvent, cx| {
                 if let InputEvent::Change = ev {
                     let t = i.read(cx).value().to_string();
-                    if this.model.field(field) != t {
+                    if js_string::lossy(this.model.field(field)) != t {
                         this.act(|m| m.set_field(field, &t), cx);
                     }
                 }
@@ -721,7 +722,7 @@ impl WorkspaceForm {
     fn sync_letter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.letter_stale = false;
         if let Some(Text::Line(i)) = self.inputs.get(&Field::Letter) {
-            let want = self.model.icon.letter.clone();
+            let want = js_string::lossy(&self.model.icon.letter).into_owned();
             if i.read(cx).value().as_ref() != want {
                 i.update(cx, |s, cx| s.set_value(want, window, cx));
             }

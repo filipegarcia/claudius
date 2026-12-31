@@ -167,15 +167,14 @@ pub fn peer_source_request(p: &PeerLookup) -> FetchRequest {
 
 /// Parses the response of `GET /api/sessions/peer-source`.
 pub fn peer_source_reply(outcome: &FetchOutcome) -> Result<Option<PeerSourceInfo>, String> {
-    let (status, body) = match outcome {
-        FetchOutcome::Response { status, body } => (*status, body.as_str()),
+    let status = match outcome {
+        FetchOutcome::Response { status, .. } => *status,
         FetchOutcome::Failed(e) => return Err(e.clone()),
     };
     if !(200..300).contains(&status) {
         return Err(format!("peer-source: {status}"));
     }
-    let text = body.strip_prefix('\u{feff}').unwrap_or(body);
-    let parsed: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let parsed = outcome.read_json()?;
     let Some(source) = parsed.get("source") else {
         return Ok(None);
     };
@@ -473,5 +472,13 @@ mod tests {
             body: r#"{"error":"boom"}"#.into(),
         };
         assert!(peer_source_reply(&err).is_err());
+
+        // GF355: a name cut in the middle of an emoji.
+        let half = FetchOutcome::Response {
+            status: 200,
+            body: r#"{"source":{"sessionId":"s1","name":"n \ud83d","at":1e400}}"#.into(),
+        };
+        let parsed = peer_source_reply(&half).unwrap().unwrap();
+        assert_eq!(parsed.name.as_deref(), Some("n \u{fffd}"));
     }
 }

@@ -5,6 +5,7 @@
 //! [`crate::view::form::WorkspaceForm`].
 
 use claudius_agent::js;
+use claudius_core::js_string;
 use serde_json::{Map, Value};
 
 use crate::types::{Icon, PRESET_COLORS, WorkspaceInfo, derived_letter, upper, utf16_prefix};
@@ -78,9 +79,15 @@ impl IconPicker {
         self.pending = None;
     }
 
-    /// The letter swatch's text: `letter || "?"`.
+    /// The letter swatch's text: `letter || "?"`, and `?` for half an emoji,
+    /// which can't be drawn.
     pub fn swatch_text(&self) -> &str {
-        if self.letter.is_empty() {
+        if self.letter.is_empty()
+            || self
+                .letter
+                .chars()
+                .any(|c| js_string::lone_unit(c).is_some())
+        {
             "?"
         } else {
             &self.letter

@@ -145,8 +145,7 @@ fn list_render(slot: &mut Option<ListMenu>, filter: &str, len: usize) {
 
 /// `r.json().catch(() => ({}))`.
 fn json_or_empty(body: &str) -> Value {
-    let text = body.strip_prefix('\u{feff}').unwrap_or(body);
-    serde_json::from_str(text).unwrap_or_else(|_| json!({}))
+    claudius_client::effect::read_json(body).unwrap_or_else(|_| json!({}))
 }
 
 /// Moves a highlight one row (`(h ± 1 + n) % n`).

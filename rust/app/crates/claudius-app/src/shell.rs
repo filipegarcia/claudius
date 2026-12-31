@@ -457,6 +457,10 @@ impl Shell {
                 this.load_workspaces(cx);
                 this.load_customizations(cx);
                 this.refresh_motion_setting(cx);
+                let effects = this.state.retry_unread_tabs();
+                if !effects.is_empty() {
+                    this.run(effects, cx);
+                }
             }
         });
         let visibility =
@@ -1484,7 +1488,7 @@ impl Shell {
                         this.load_icons(cx);
                         effects
                     }
-                    Err(_) => this.state.workspaces_load_failed(),
+                    Err(e) => this.state.workspaces_load_failed(e.to_string()),
                 };
                 this.run(effects, cx);
                 crate::deep_links::flush(this, cx);
@@ -1612,12 +1616,12 @@ impl Shell {
                     let sessions = self.data.sessions(&id);
                     cx.spawn(async move |this, cx| {
                         let (tabs, sessions) = futures::join!(tabs, sessions);
-                        // A failed read hydrates with nothing, as the chat's
-                        // `catch` does.
-                        let tabs = tabs.unwrap_or_default();
                         let sessions = sessions.unwrap_or_default();
                         this.update(cx, |this, cx| {
-                            let effects = this.state.workspace_loaded(&id, tabs, sessions);
+                            let effects = match tabs {
+                                Ok(tabs) => this.state.workspace_loaded(&id, tabs, sessions),
+                                Err(_) => this.state.workspace_loaded_without_tabs(&id, sessions),
+                            };
                             this.run(effects, cx);
                         })
                         .ok();
@@ -1625,6 +1629,19 @@ impl Shell {
                     .detach();
                 }
                 Effect::LoadSessions(id) => self.load_sessions(id, cx),
+                Effect::ReloadWorkspaces => self.load_workspaces(cx),
+                Effect::RereadTabs(id) => {
+                    let tabs = self.data.open_tabs(&id);
+                    cx.spawn(async move |this, cx| {
+                        let tabs = tabs.await.ok();
+                        this.update(cx, |this, cx| {
+                            let effects = this.state.tabs_reread(&id, tabs);
+                            this.run(effects, cx);
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
                 Effect::PersistTabs(id, body) => {
                     let fut = self.data.put_open_tabs(&id, body);
                     cx.background_spawn(async move {
@@ -1998,7 +2015,7 @@ impl Shell {
                 } => state.page_workspace().and_then(|p| p.listed()).map(|w| {
                     claudius_git::page::Scope {
                         id: w.id.clone(),
-                        name: w.name.clone(),
+                        name: w.display_name(),
                         root_path: w.root_path.clone(),
                         commit_prefix: w
                             .extra

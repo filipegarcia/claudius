@@ -404,9 +404,7 @@ pub fn js_string_of(v: &Value) -> String {
 
 /// `await res.json()` (a leading BOM dropped).
 fn parse_json(res: &Response) -> Result<Value, String> {
-    let text = res.text();
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    serde_json::from_str(text).map_err(|e| format!("JSON.parse: {e}"))
+    res.read_json().map_err(|e| format!("JSON.parse: {e}"))
 }
 
 /// `(await res.json().catch(() => ({})))`.

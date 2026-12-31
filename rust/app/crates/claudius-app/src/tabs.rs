@@ -99,6 +99,18 @@ impl TabStrip {
         self.normalize();
     }
 
+    /// [`Self::hydrate`] once a read lands after the first one failed: the
+    /// tabs and pins made meanwhile stay, after the saved ones.
+    pub fn rehydrate(&mut self, saved: &OpenTabs) {
+        let mut saved = saved.clone();
+        for id in &self.pinned {
+            if !saved.pinned.contains(id) {
+                saved.pinned.push(id.clone());
+            }
+        }
+        self.hydrate(&saved);
+    }
+
     /// Binds the chat to a session (`switchSession`, a boot resume, a new
     /// session); a newly bound id joins the strip at the end.
     pub fn bind(&mut self, id: &str) {

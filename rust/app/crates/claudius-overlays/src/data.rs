@@ -290,9 +290,7 @@ pub mod request {
 
 /// `await res.json()`: the body (a leading BOM dropped) parsed.
 pub fn res_json(res: &Response) -> Result<Value, String> {
-    let text = res.text();
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    serde_json::from_str(text).map_err(|e| e.to_string())
+    res.read_json()
 }
 
 /// ContextOverlay's read: `HTTP <status>` when not ok, else the JSON.

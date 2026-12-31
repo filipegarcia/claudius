@@ -8,6 +8,7 @@
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, PaneExt as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::fonts;
+use gpui_kit::base::TestTextExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, CursorStyle, Div, FontWeight, InteractiveElement as _, IntoElement,
@@ -43,6 +44,24 @@ pub(crate) fn screen(
             .flex_col()
             .flex_1()
             .min_h_0()
+            .into_any_element();
+    }
+    // `RootRedirect` and `WelcomeGate` render nothing until the workspace
+    // list answers, and `RedirectError` when it can't be read (GF353).
+    if matches!(route, Route::Welcome) && !this.state.is_listed() {
+        return centered()
+            .id("screen")
+            .debug_selector(|| "screen".into())
+            .min_h_0()
+            .children(this.state.workspaces_never_read().map(|error| {
+                let text = SharedString::from(format!("Couldn't load your workspaces: {error}"));
+                div()
+                    .debug_selector(|| "workspace-redirect-error".into())
+                    .text_size(px(14.))
+                    .text_color(c.muted)
+                    .test_text(text.clone())
+                    .child(text)
+            }))
             .into_any_element();
     }
     let scrolls_itself = matches!(
@@ -573,7 +592,11 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
         .child(row("session", tab.id.clone(), c))
         .child(row("tab label", tab.label.clone(), c))
         .child(row("status", tab.status.as_str(), c))
-        .child(row("workspace", format!("{} ({})", ws.name, ws.id), c))
+        .child(row(
+            "workspace",
+            format!("{} ({})", ws.display_name(), ws.id),
+            c,
+        ))
         .child(row("cwd", ws.root_path.clone(), c))
         .child(row("route", route.path(), c))
         .child(row("focus", focus_label(state.focus()), c))

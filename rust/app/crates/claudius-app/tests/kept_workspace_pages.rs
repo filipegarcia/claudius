@@ -232,7 +232,7 @@ fn a_page_reads_the_route_s_workspace_while_listed_else_the_active_one() {
     let unknown = "wks_000000000000";
     assert!(ask(&st.navigate(Route::page(unknown, WorkspacePage::Hooks))).is_some());
     assert_eq!(read(&st), None);
-    st.workspaces_load_failed();
+    st.workspaces_load_failed("HTTP 500");
     assert_eq!(
         read(&st),
         Some((unknown.into(), Some(active.id.clone()), active.root_path))

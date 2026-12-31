@@ -42,6 +42,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use claudius_core::js_string;
 use claudius_transport::{CookieJar, Request, Response, Transport, TransportError};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::FutureExt as _;
@@ -121,7 +122,8 @@ impl TransportShellData {
 async fn fetch_ok(t: &Arc<dyn Transport>, req: Request) -> anyhow::Result<Response> {
     let res = t.fetch(req).await.map_err(page_error)?;
     if !res.ok() {
-        let msg = serde_json::from_slice::<Value>(&res.body)
+        let msg = res
+            .read_json()
             .ok()
             .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
             .unwrap_or_else(|| format!("HTTP {}", res.status));
@@ -134,10 +136,24 @@ fn page_error(e: TransportError) -> anyhow::Error {
     anyhow::anyhow!("{}: {e}", e.page_text())
 }
 
-fn json<T: serde::de::DeserializeOwned>(res: &Response) -> anyhow::Result<T> {
-    let text = res.text();
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    Ok(serde_json::from_str(text)?)
+fn json(res: &Response) -> anyhow::Result<Value> {
+    res.read_json().map_err(anyhow::Error::msg)
+}
+
+/// `useWorkspaceRedirect`'s read (WorkspaceRedirects.tsx): the error is the
+/// message `RedirectError` shows, `HTTP <status>` whatever the body says.
+fn read_workspaces(res: Result<Response, TransportError>) -> anyhow::Result<WorkspaceList> {
+    let res = res.map_err(|e| {
+        // `err.message`, without the class name `String(err)` has.
+        let text = e.page_text();
+        anyhow::anyhow!("{}", text.strip_prefix("TypeError: ").unwrap_or(text))
+    })?;
+    if !res.ok() {
+        anyhow::bail!("HTTP {}", res.status);
+    }
+    res.read_json_lone()
+        .and_then(|v| WorkspaceList::from_json(&v))
+        .map_err(anyhow::Error::msg)
 }
 
 /// `encodeURIComponent` for an id in a path or a query.
@@ -219,10 +235,7 @@ pub fn enabled_customizations(res: Result<&Response, ()>) -> Option<Vec<String>>
 impl ShellData for TransportShellData {
     fn workspaces(&self) -> DataFuture<WorkspaceList> {
         let t = self.front.clone();
-        self.on_rt(async move {
-            let res = fetch_ok(&t, Request::get("/api/workspaces")).await?;
-            json(&res)
-        })
+        self.on_rt(async move { read_workspaces(t.fetch(Request::get("/api/workspaces")).await) })
     }
 
     fn select_workspace(&self, id: &str) -> DataFuture<()> {
@@ -251,7 +264,9 @@ impl ShellData for TransportShellData {
         let url = open_tabs_url(workspace_id);
         self.on_rt(async move {
             let res = fetch_ok(&t, Request::get(url)).await?;
-            json(&res)
+            res.read_json_lone()
+                .and_then(|v| OpenTabs::from_json(&v))
+                .map_err(anyhow::Error::msg)
         })
     }
 
@@ -261,7 +276,7 @@ impl ShellData for TransportShellData {
         let ws = workspace_id.to_owned();
         let url = open_tabs_url(workspace_id);
         self.on_rt(async move {
-            let text = serde_json::to_string(&body)?;
+            let text = js_string::stringify(&serde_json::to_value(&body)?);
             fetch_ok(&t, Request::new("PUT", url).json(text)).await?;
             Self::notify(&subscribers, ShellChange::OpenTabs { workspace_id: ws });
             Ok(())
@@ -275,7 +290,9 @@ impl ShellData for TransportShellData {
             let res = fetch_ok(&t, Request::get(url)).await?;
             // A row the shell can't read (no id, a status it doesn't know)
             // is left out rather than failing the list.
-            let rows: Vec<Value> = json(&res)?;
+            let Value::Array(rows) = json(&res)? else {
+                anyhow::bail!("the session list isn't an array");
+            };
             Ok(rows
                 .into_iter()
                 .filter_map(|r| serde_json::from_value(r).ok())
@@ -301,7 +318,7 @@ impl ShellData for TransportShellData {
         let body = Value::Object(obj).to_string();
         self.on_rt(async move {
             let res = fetch_ok(&t, Request::post("/api/sessions").json(body)).await?;
-            let v: Value = json(&res)?;
+            let v = json(&res)?;
             let id = v
                 .get("id")
                 .and_then(Value::as_str)
@@ -500,5 +517,37 @@ mod tests {
         assert_eq!(enc("wks_3f2a9c81d0e4"), "wks_3f2a9c81d0e4");
         assert_eq!(enc("a b/c?d&e#é"), "a%20b%2Fc%3Fd%26e%23%C3%A9");
         assert_eq!(enc("-_.!~*'()"), "-_.!~*'()");
+    }
+
+    /// GF355: a file holding half an emoji shows, and a save of its siblings
+    /// sends the escape back.
+    #[test]
+    fn half_an_emoji_in_settings_is_read_and_sent_back() {
+        use claudius_settings::Scope;
+        use claudius_settings::data::{patch_request, read_full, read_save, read_settings};
+        use claudius_settings::save::{SavePlan, plan_save};
+        let res = |status: u16, body: &str| Response {
+            status,
+            headers: HeaderMap::new(),
+            body: Bytes::from(body.to_owned()),
+        };
+        let env = r#"{"A":"\ud83d","B":"b"}"#;
+        let full = read_full(&res(
+            200,
+            &format!(r#"{{"scopes":[{{"scope":"user","settings":{{"env":{env}}}}}]}}"#),
+        ))
+        .unwrap();
+        let read = read_settings(&res(200, &format!(r#"{{"settings":{{"env":{env}}}}}"#))).unwrap();
+        assert_eq!(full[0].settings, read);
+        let mut next = read.clone();
+        next["env"]["B"] = json!("c");
+        let SavePlan::Patch(patch) = plan_save(&read, &next) else {
+            panic!("a patch");
+        };
+        let sent = patch_request(Scope::User, "", &patch);
+        let sent = String::from_utf8(sent.body.unwrap().to_vec()).unwrap();
+        assert!(sent.contains(r#""A":"\ud83d""#), "{sent}");
+        let failed = read_save(&res(500, r#"{"error":"no \ud83d"}"#)).unwrap_err();
+        assert_eq!(failed.message("f"), "no \u{fffd}");
     }
 }

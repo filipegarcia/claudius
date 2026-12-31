@@ -1088,3 +1088,13 @@ fn the_console_cuts_only_past_8000_units() {
         format!("{exact}\n… 1 more chars omitted")
     );
 }
+
+/// GF355: a server error quoting half an emoji is still that error.
+#[test]
+fn half_an_emoji_in_an_error_is_read() {
+    let r = res(500, r#"{"error":"bad path \ud83d","code":1e400}"#);
+    assert_eq!(
+        claudius_git::data::error_text(&r),
+        "bad path \u{fffd}".to_owned()
+    );
+}

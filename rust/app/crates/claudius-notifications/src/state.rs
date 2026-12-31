@@ -170,7 +170,7 @@ pub enum StreamEvent {
 /// A message's event; `None` for another type or a payload that doesn't
 /// parse (the provider's `catch` ignores it).
 pub fn stream_event(data: &str) -> Option<StreamEvent> {
-    let v: Value = serde_json::from_str(data).ok()?;
+    let v = claudius_agent::js::read(data).ok()?.value;
     match v.get("type").and_then(Value::as_str)? {
         "state" => Some(StreamEvent::State(v)),
         "notification" => NotificationRow::from_json(v.get("notification")?)

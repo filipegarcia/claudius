@@ -111,13 +111,17 @@ pub fn letter_fallback(ws: &WorkspaceInfo) -> String {
     }
 }
 
-/// `s.slice(0, n)` in UTF-16 units (a surrogate pair cut in half is
-/// dropped whole; JS keeps its lone high half).
+/// `s.slice(0, n)` in UTF-16 units, a lone surrogate's stand-in being one
+/// (a surrogate pair cut in half is dropped whole; JS keeps its lone high
+/// half).
 pub fn utf16_prefix(s: &str, n: usize) -> String {
     let mut used = 0;
     let mut out = String::new();
     for c in s.chars() {
-        used += c.len_utf16();
+        used += match claudius_core::js_string::lone_unit(c) {
+            Some(_) => 1,
+            None => c.len_utf16(),
+        };
         if used > n {
             break;
         }

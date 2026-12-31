@@ -145,12 +145,12 @@ pub fn number_row_value(text: &str) -> Option<Value> {
 
 /// The JSON row's text: `JSON.stringify(value, null, 2)` (page.tsx:1631).
 pub fn json_row_text(value: &Value) -> String {
-    claudius_agent::js::stringify_pretty(value)
+    claudius_core::js_string::stringify_pretty(value)
 }
 
 /// The JSON row's edit (page.tsx:1633): `JSON.parse(text)`, or V8's message.
 pub fn json_row_value(text: &str) -> Result<Value, String> {
-    claudius_agent::js::json_parse(text)
+    claudius_core::js_string::parse(text)
 }
 
 /// The JSON row's height in lines: `Math.min(10, Math.max(2, lines))`

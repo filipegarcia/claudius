@@ -33,7 +33,7 @@ pub fn save_enabled(dirty: bool, saving: bool) -> bool {
 /// What a scope's Raw JSON text starts as: `JSON.stringify(settings, null,
 /// 2)` (page.tsx:121), JS key order and number text included.
 pub fn raw_text(settings: &Value) -> String {
-    claudius_agent::js::stringify_pretty(settings)
+    claudius_core::js_string::stringify_pretty(settings)
 }
 
 /// Whether a read of a scope re-seeds its draft, baseline and Raw JSON text

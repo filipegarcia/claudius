@@ -645,7 +645,11 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
         let chip = shortcuts::workspace_chip(idx, shortcuts::active(cx));
         let chip_selector = shortcuts::workspace_chip_selector(&w.id);
         let mut title = vec![
-            format!("{}{}", w.name, if is_active { " (active)" } else { "" }),
+            format!(
+                "{}{}",
+                w.display_name(),
+                if is_active { " (active)" } else { "" }
+            ),
             w.root_path.clone(),
         ];
         if let Some(b) = go {
@@ -724,7 +728,7 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 )
             })
             .tooltip(tooltip(title.join("\n")))
-            .pressable(Role::Button, w.name.clone(), tile_ring(is_active, c))
+            .pressable(Role::Button, w.display_name(), tile_ring(is_active, c))
             .aria_description(description)
             .when_some(go.map(fmt), |d, k| d.aria_keyshortcuts(k))
             .when(drawer, |d| d.tab_index(-1))

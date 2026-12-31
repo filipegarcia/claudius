@@ -177,9 +177,10 @@ impl Reply {
         (200..300).contains(&self.status)
     }
 
-    /// `res.json()`: the body, or the parse error's message.
+    /// `res.json()`: the body, or the parse error's message. A transcript's
+    /// message can be nested to any depth ([`js_string::read`]).
     pub fn parse(&self) -> Result<Value, String> {
-        js_string::parse(&self.body)
+        js_string::read(&self.body).map(|r| r.value)
     }
 }
 

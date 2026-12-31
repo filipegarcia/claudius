@@ -190,9 +190,7 @@ pub mod request {
 /// `await res.json()`: the body (one leading BOM dropped) through
 /// `JSON.parse`, or V8's `SyntaxError` message.
 pub fn res_json(res: &Response) -> Result<Value, String> {
-    let text = res.text();
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    js::json_parse(text)
+    res.read_json()
 }
 
 /// `TypeError: Cannot read properties of <v> (reading '<key>')`'s message.

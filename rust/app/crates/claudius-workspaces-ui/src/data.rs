@@ -31,6 +31,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use claudius_agent::js;
+use claudius_core::js_string;
 use claudius_transport::{Request, Response, Transport};
 use futures::future::{BoxFuture, FutureExt as _};
 use serde_json::{Value, json};
@@ -123,7 +124,7 @@ pub mod request {
     fn json_req(method: &str, url: String, body: &Value) -> Request {
         Request::new(method, url)
             .header("Content-Type", "application/json")
-            .body(js::stringify(body))
+            .body(js_string::stringify(body))
     }
 
     pub fn create(input: &SubmitInput) -> Request {
@@ -199,9 +200,7 @@ pub mod request {
 
 /// `await res.json()`: `JSON.parse` of the body, or V8's message.
 pub fn res_json(res: &Response) -> Result<Value, String> {
-    let text = res.text();
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    js::json_parse(text)
+    res.read_json()
 }
 
 /// `(await res.json().catch(() => ({}))).error ?? fallback`, as a message

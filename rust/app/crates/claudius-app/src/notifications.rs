@@ -259,7 +259,7 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     let names: BTreeMap<String, String> = state
         .workspaces()
         .iter()
-        .map(|w| (w.id.clone(), w.name.clone()))
+        .map(|w| (w.id.clone(), w.display_name()))
         .collect();
     let attending = window.is_window_active();
     let host = Host {

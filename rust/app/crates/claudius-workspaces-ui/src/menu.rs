@@ -162,7 +162,7 @@ impl MenuModel {
     pub fn delete_confirm_text(&self) -> String {
         format!(
             "Delete workspace \"{}\"? Sessions and files on disk are unaffected.",
-            self.workspace.name
+            claudius_core::js_string::lossy(&self.workspace.name)
         )
     }
 
