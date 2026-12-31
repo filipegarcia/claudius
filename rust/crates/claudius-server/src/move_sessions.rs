@@ -257,17 +257,22 @@ async fn move_sessions(
     // `encodeProjectDir(fromRoot)` on a non-string root throws.
     let moved = match root {
         Some(Value::String(from)) => {
-            let (from, to) = (from.clone(), to.clone());
-            tokio::task::spawn_blocking(move || reloc::relocate_workspace_sessions(&from, &to))
-                .await
-                .map_err(|e| e.to_string())
-                .and_then(|r| r.map_err(|e| e.message().to_owned()))
+            let from = from.clone();
+            // The new folder is saved in the same blocking call: nothing the
+            // server does to this request comes between the two (GF1112).
+            tokio::task::spawn_blocking(move || {
+                let result = reloc::relocate_workspace_sessions(&from, &to)?;
+                Ok((result, store::update_raw(&id, &json!({ "rootPath": to }))))
+            })
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.map_err(|e: reloc::Thrown| e.message().to_owned()))
         }
         Some(Value::Null) => Err("Cannot read properties of null (reading 'replace')".into()),
         None => Err("Cannot read properties of undefined (reading 'replace')".into()),
         Some(_) => Err("absPath.replace is not a function".into()),
     };
-    let result = match moved {
+    let (result, updated) = match moved {
         Ok(r) => r,
         Err(msg) => {
             return error(
@@ -276,7 +281,7 @@ async fn move_sessions(
             );
         }
     };
-    let updated = match store::update_raw(&id, &json!({ "rootPath": to })) {
+    let updated = match updated {
         Ok(Some(w)) => w,
         Ok(None) => return error(StatusCode::NOT_FOUND, "not found"),
         Err(e) => return failed(e),
