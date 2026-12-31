@@ -472,6 +472,8 @@ struct State {
     ephemeral: bool,
     /// `scheduledLoops` and its pending maps (`trackScheduledLoops`).
     loops: crate::session_loops::LoopTracker,
+    /// Those of a terminal on the same transcript.
+    loops_elsewhere: crate::session_loops::LoopTracker,
     /// `recentReadPaths`: every file the model has Read this session, in
     /// first-read order. Never pruned; re-seeded after each compaction.
     recent_read_paths: indexmap::IndexSet<String>,
@@ -1447,10 +1449,19 @@ impl State {
     /// `trackScheduledLoops(message, at)`: `at` is the message's time (the
     /// transcript's on a replay), else now. Runs the tracker's database
     /// writes best effort, as TS fires them.
-    fn track_scheduled_loops(&mut self, message: &Value, at: Option<i64>) {
+    ///
+    /// `elsewhere`: from the transcript of a running chat, so a terminal's
+    /// that has it open too. Those loops run there: they never arm, replace
+    /// or cancel ours (GF1035). The TS takes them for its own.
+    fn track_scheduled_loops(&mut self, message: &Value, at: Option<i64>, elsewhere: bool) {
         use crate::loop_ticks_db::{LoopTick, attach_loop_tick_tokens, record_loop_tick};
         use crate::session_loops::LoopEffect;
-        let effects = self.loops.track(message, at.unwrap_or_else(now_ms));
+        let tracker = if elsewhere {
+            &mut self.loops_elsewhere
+        } else {
+            &mut self.loops
+        };
+        let effects = tracker.track(message, at.unwrap_or_else(now_ms));
         let Some((cwd, id)) = &self.state_key else {
             return;
         };
@@ -1478,6 +1489,32 @@ impl State {
                 } => attach_loop_tick_tokens(cwd, &tool_use_id, tokens),
             }
         }
+    }
+
+    /// A wake-up lived in the process that armed it (a cron is armed again
+    /// from the transcript). The TS goes on counting down to one that never
+    /// comes; here the chat says that the loop doesn't go on (GF691).
+    fn end_replayed_wakeups(&mut self) {
+        let now = now_ms();
+        let Some(l) = self.loops.pending_wakeup(now) else {
+            return;
+        };
+        let count = self.loops.cancel_wakeups_up_to(now);
+        self.broadcast(json!({"type": "loop_wakeups_cancelled", "at": now, "count": count}));
+        // The CLI's own marks for a loop without a prompt say nothing to the
+        // user.
+        let prompt = match js::trim(&l.prompt) {
+            p if p.is_empty() || p.starts_with("<<") => "/loop",
+            p => p,
+        };
+        self.broadcast(json!({"type": "sdk", "message": {
+            "type": "system",
+            "subtype": "informational",
+            "level": "warning",
+            "content": format!("Claude was started again for this chat, so its loop doesn't continue here. To start it again, send: {prompt}"),
+            "uuid": format!("loop-stopped-{}", l.tool_use_id),
+            "session_id": self.state_key.as_ref().map(|(_, id)| id.clone()),
+        }, "at": now}));
     }
 
     fn persist_task_for_tool_use(&mut self, tool_use_id: &str) {
@@ -2406,6 +2443,7 @@ impl Session {
         // Not for a chat that was deleted or moved meanwhile.
         if !cancel.is_cancelled() && !self.abort.is_cancelled() {
             self.restore_bash_output(&persisted);
+            self.with(State::end_replayed_wakeups);
         }
         self.with(|st| st.is_replaying = false);
         // Deleted, moved or ended meanwhile: nothing may be started or saved.
@@ -3021,7 +3059,7 @@ impl Session {
                 };
                 let m = crate::fork_lineage::with_forked_from(m, &forked);
                 // Disk-resident loops too, armed at their JSONL time.
-                st.track_scheduled_loops(&m, at);
+                st.track_scheduled_loops(&m, at, false);
                 let mut ev = json!({"type": "sdk", "message": m});
                 if let Some(a) = at {
                     ev["at"] = json!(a);
@@ -3832,7 +3870,7 @@ impl Session {
         self.with(|st| {
             st.note_taken(&msg);
             st.note_own_turn(&msg);
-            st.track_scheduled_loops(&msg, None);
+            st.track_scheduled_loops(&msg, None, false);
             st.recent_read_paths.extend(read_paths);
         });
         let moved_to = self.with(|st| st.keep_root(&mut msg));
@@ -6352,8 +6390,7 @@ impl Session {
                     continue;
                 }
                 let m = crate::fork_lineage::with_forked_from(m, &forked);
-                // An external writer can arm or cancel loops on disk.
-                st.track_scheduled_loops(&m, at);
+                st.track_scheduled_loops(&m, at, true);
                 let mut ev = json!({"type": "sdk", "message": m});
                 if let Some(a) = at {
                     ev["at"] = json!(a);
@@ -6375,8 +6412,18 @@ impl Session {
 
     /// `getScheduledLoops`: the loops and wake-ups the agent armed (with
     /// `CronCreate` / `ScheduleWakeup`) in this session's lifetime.
+    /// A terminal's are `inherited`: they run in another process.
     pub fn scheduled_loops(&self) -> Vec<crate::session_loops::SessionLoop> {
-        self.with(|st| st.loops.loops())
+        self.with(|st| {
+            let mut loops = st.loops.loops();
+            for mut l in st.loops_elsewhere.loops() {
+                if !loops.iter().any(|ours| ours.id == l.id) {
+                    l.inherited = true;
+                    loops.push(l);
+                }
+            }
+            loops
+        })
     }
 
     /// `hasArmedLoops(now)`: a loop that still needs this session's CLI (the
@@ -6389,7 +6436,7 @@ impl Session {
         if self.with(|st| st.done) {
             return false;
         }
-        crate::loop_keepalive::has_armed_loop(&self.scheduled_loops(), now)
+        crate::loop_keepalive::has_armed_loop(&self.with(|st| st.loops.loops()), now)
     }
 
     /// `hasLiveBackgroundAgents()` (CC 2.1.319): a backgrounded agent,
@@ -6636,6 +6683,7 @@ impl Session {
         self.with(|st| {
             st.drain_pending_decisions("Aborted");
             st.loops.clear();
+            st.loops_elsewhere.clear();
         });
         crate::transcript_cache::forget(&self.id);
         // The `!` shell and its process group go with the session.

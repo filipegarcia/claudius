@@ -324,3 +324,98 @@ async fn a_chat_with_background_agents_stays() {
     assert!(c.mgr.hold(&c.id).await.is_err());
     assert!(std::sync::Arc::ptr_eq(&session, &c.mgr.get(&c.id).unwrap()));
 }
+
+/// GF589, GF1035: a terminal on the same transcript has loops of its own.
+/// GF691: a wake-up ends with the process that armed it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_loop_belongs_to_the_process_that_armed_it() {
+    let c = Chat::new();
+    let wake = |id: &str, prompt: &str| {
+        tool(
+            id,
+            "ScheduleWakeup",
+            json!({"delaySeconds": 3600, "prompt": prompt}),
+        )
+    };
+    c.cli(&json!({"turns": [
+        {"match": "go", "steps": [wake("toolu_ours", "/loop ours")]},
+        {"match": "stop", "steps": [tool("toolu_stop", "ScheduleWakeup", json!({"stop": true}))]},
+    ]}));
+    c.open().await;
+    c.send("go").await;
+    c.until("the turn", |c| c.read().len() == 1 && c.is_idle())
+        .await;
+    let session = c.mgr.get(&c.id).unwrap();
+    let file = claudius_core::sessions_store::transcript_file(&c.id, None).unwrap();
+    let write = |records: Vec<Value>| {
+        let mut text = std::fs::read_to_string(&file).unwrap();
+        let mut parent = text
+            .lines()
+            .last()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap()["uuid"].clone());
+        for (n, mut r) in records.into_iter().enumerate() {
+            let uuid = json!(format!("t{n}-{}", text.len()));
+            r["uuid"] = uuid.clone();
+            r["parentUuid"] = parent.replace(uuid).unwrap();
+            r["sessionId"] = json!(c.id);
+            r["cwd"] = json!(c.cwd());
+            let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+            r["timestamp"] = json!(at);
+            text += &format!("{r}\n");
+        }
+        std::fs::write(&file, text).unwrap();
+        session.resync();
+    };
+    let armed = || session.has_armed_loops(claudius_core::now_ms());
+    let shown = |id: &str| {
+        let loops = session.scheduled_loops();
+        let l = loops.iter().find(|l| l.id == id);
+        l.map(|l| (l.cancelled, l.inherited))
+    };
+    write(vec![
+        wake("toolu_term", "/loop term"),
+        tool(
+            "toolu_cron",
+            "CronCreate",
+            json!({"cron": "0 9 * * *", "prompt": "x"}),
+        ),
+        answer("toolu_cron", "Scheduled recurring job abc (At 09:00)."),
+    ]);
+    c.until("the terminal's loops", |_| shown("abc").is_some())
+        .await;
+    assert_eq!(shown("toolu_ours"), Some((false, false)));
+    assert_eq!(shown("toolu_term"), Some((false, true)));
+    assert_eq!(shown("abc"), Some((false, true)));
+    write(vec![tool(
+        "toolu_ts",
+        "ScheduleWakeup",
+        json!({"stop": true}),
+    )]);
+    c.until("the terminal's stop", |_| {
+        shown("toolu_term") != Some((false, true))
+    })
+    .await;
+    assert_eq!(shown("toolu_ours"), Some((false, false)));
+    assert!(armed());
+    c.send("stop").await;
+    c.until("the stop", |c| c.read().len() == 2 && c.is_idle())
+        .await;
+    assert!(!armed(), "the terminal's cron needs no process of ours");
+
+    // In the transcript our wake-up looks the same.
+    write(vec![wake("toolu_last", "/loop watch the build")]);
+    c.mgr.restart_in_place(&c.id).await.unwrap();
+    let s = c.mgr.get(&c.id).unwrap();
+    let loops = s.scheduled_loops();
+    assert!(
+        loops.iter().all(|l| l.cancelled || l.id == "abc"),
+        "{loops:?}"
+    );
+    let events = s.buffer_snapshot();
+    assert_eq!(of_type(&events, "loop_wakeups_cancelled").len(), 1);
+    let notice = events
+        .iter()
+        .find(|e| e["message"]["uuid"] == "loop-stopped-toolu_last");
+    let text = notice.unwrap()["message"]["content"].as_str().unwrap();
+    assert!(text.ends_with("send: /loop watch the build"), "{text}");
+}

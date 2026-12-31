@@ -2782,7 +2782,7 @@ async fn resumed_loops_keep_their_arming_time() {
     assert_eq!((row.run_count, row.last_run), (1.0, (t0 + 30) as f64));
 
     // An external writer (a terminal `claude --resume`) stops the loop and
-    // deletes the cron: the resync replays it through the tracker.
+    // deletes the cron: both are its own, ours go on (GF1035).
     let more = [line(
         "assistant",
         "a3",
@@ -2802,7 +2802,7 @@ async fn resumed_loops_keep_their_arming_time() {
     // (The JSONL watcher may get there first; either way it's replayed once.)
     s.resync_from_disk();
     let cancelled: Vec<bool> = s.scheduled_loops().iter().map(|l| l.cancelled).collect();
-    assert_eq!(cancelled, [true, true]);
+    assert_eq!(cancelled, [false, false]);
     f.mgr.remove(&id).await;
 }
 
