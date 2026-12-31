@@ -8,6 +8,7 @@
 //!   view, and hides it while it is clipped or covered (the overlap rule).
 //! - [`browser`]: the in-app browser window (`electron/ipc/in-app-browser.ts`).
 //! - [`mac`]: what the pane needs from WebKit and AppKit past wry on macOS.
+//! - [`page_ui`]: what a page may ask of the app on macOS (capture, windows, files).
 //! - [`native`]: the wry implementations; [`install`] makes them the panes' factory.
 //!   Nothing in the tests reaches them: a web view needs a real window on screen.
 
@@ -15,6 +16,8 @@ pub mod browser;
 #[cfg(target_os = "macos")]
 pub mod mac;
 pub mod native;
+#[cfg(target_os = "macos")]
+pub mod page_ui;
 pub mod pane;
 pub mod sandbox;
 

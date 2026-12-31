@@ -57,7 +57,7 @@ pub fn pane_builder<'a>(
     debug_assert!(!config.ipc_handler && config.initialization_scripts.is_empty());
     debug_assert_eq!(config.new_windows, NewWindow::Deny);
     let downloads = config.downloads;
-    wry::WebViewBuilder::new()
+    let builder = wry::WebViewBuilder::new()
         .with_visible(config.visible)
         .with_incognito(config.incognito)
         .with_devtools(config.devtools)
@@ -80,7 +80,11 @@ pub fn pane_builder<'a>(
             }
         })
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
-        .with_download_started_handler(move |_, _| downloads)
+        .with_download_started_handler(move |_, _| downloads);
+    // A force click would load the link's page past this page's rules.
+    #[cfg(target_os = "macos")]
+    let builder = wry::WebViewBuilderExtDarwin::with_allow_link_preview(builder, false);
+    builder
 }
 
 impl PaneFactory for WryPanes {
@@ -119,7 +123,8 @@ impl PaneFactory for WryPanes {
         let webview = Rc::new(webview);
         #[cfg(target_os = "macos")]
         {
-            use crate::mac;
+            use crate::{mac, page_ui};
+            page_ui::install(webview.raw(), None);
             if !config.webrtc && !mac::webrtc_off(webview.raw()) {
                 eprintln!("[webview] this WebKit has no switch for WebRTC");
             }

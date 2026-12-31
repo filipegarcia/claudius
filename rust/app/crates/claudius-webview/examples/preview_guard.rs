@@ -5,9 +5,14 @@
 //! cargo run -p claudius-webview --example preview_guard
 //! ```
 //!
-//! The page reads its own folder, connects out (to a listener on this machine) and follows links by itself, then again after a click the
-//! example posts to its own hidden window (which opens one). It exits 1 when something got through that
-//! shouldn't, or a file of the page's own didn't load.
+//! The page reads its own folder, connects out (to a listener on this machine), asks for
+//! WebKit's mock microphone (never the Mac's own) and for a window, and follows links by
+//! itself, then again after a click the example posts to its own hidden window (which opens
+//! one). It exits 1 when something got through that shouldn't, or a file of the page's own
+//! didn't load.
+
+#[cfg(target_os = "macos")]
+mod support;
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -25,32 +30,17 @@ mod mac {
     use std::rc::Rc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use claudius_webview::sandbox::{self, Gesture, Served};
-    use claudius_webview::{mac, native};
+    use claudius_webview::{mac, native, page_ui};
     use futures::channel::mpsc;
-    use objc2::MainThreadMarker;
-    use objc2::MainThreadOnly as _;
-    use objc2_app_kit::{
-        NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSEvent,
-        NSEventModifierFlags, NSEventType, NSWindow, NSWindowStyleMask,
-    };
-    use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize};
-    use wry::raw_window_handle as rwh;
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+    use objc2_foundation::NSPoint;
+
+    use crate::support;
 
     const FONT: &[u8] = include_bytes!("../../claudius-gpui-theme/assets/fonts/Geist-Regular.ttf");
-
-    /// A window handle for wry's `build_as_child`.
-    struct Parent(std::ptr::NonNull<std::ffi::c_void>);
-
-    impl rwh::HasWindowHandle for Parent {
-        fn window_handle(&self) -> Result<rwh::WindowHandle<'_>, rwh::HandleError> {
-            let raw = rwh::RawWindowHandle::AppKit(rwh::AppKitWindowHandle::new(self.0));
-            // SAFETY: the content view of the window `main` keeps.
-            Ok(unsafe { rwh::WindowHandle::borrow_raw(raw) })
-        }
-    }
 
     fn page(port: u16) -> String {
         format!(
@@ -69,6 +59,9 @@ mod mac {
     const p = new RTCPeerConnection({{ iceServers: [{{ urls: 'stun:127.0.0.1:{port}' }}] }});
     p.createDataChannel('x'); await p.setLocalDescription(await p.createOffer());
   }});
+  if (navigator.mediaDevices) seen('devices');
+  await attempt('microphone', () => navigator.mediaDevices.getUserMedia({{ audio: true }}));
+  if (window.open('https://example.com/window') === null) seen('no-window');
   if (getComputedStyle(document.body).color === 'rgb(1, 2, 3)') seen('style');
   document.getElementById('l').click();
   location.href = 'https://example.com/itself';
@@ -103,23 +96,9 @@ mod mac {
     }
 
     pub fn main() {
-        let mtm = MainThreadMarker::new().expect("the main thread");
-        let app = NSApplication::sharedApplication(mtm);
-        app.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
+        let app = support::app();
         let pump = |time: Duration| {
-            let end = Instant::now() + time;
-            while Instant::now() < end {
-                // SAFETY: AppKit's own run loop mode, on the main thread.
-                let event = app.nextEventMatchingMask_untilDate_inMode_dequeue(
-                    objc2_app_kit::NSEventMask::Any,
-                    Some(&NSDate::dateWithTimeIntervalSinceNow(0.02)),
-                    unsafe { NSDefaultRunLoopMode },
-                    true,
-                );
-                if let Some(event) = event {
-                    app.sendEvent(&event);
-                }
-            }
+            support::pump_until(&app, time, || false);
         };
 
         // Where the page's connections would arrive.
@@ -141,19 +120,7 @@ mod mac {
         });
 
         // A window that is never ordered in, and the pane's own web view in it.
-        let frame = NSRect::new(NSPoint::new(0., 0.), NSSize::new(400., 300.));
-        // SAFETY: a plain window kept until the process exits.
-        let window = unsafe {
-            NSWindow::initWithContentRect_styleMask_backing_defer(
-                NSWindow::alloc(mtm),
-                frame,
-                NSWindowStyleMask::Borderless,
-                NSBackingStoreType::Buffered,
-                false,
-            )
-        };
-        let content = window.contentView().expect("a content view");
-        let parent = Parent(std::ptr::NonNull::from(&*content).cast());
+        let (window, parent) = support::hidden_window(&app, NSPoint::new(0., 0.));
         let config = sandbox::pane_config("site/index.html", false).unwrap();
         let asked: Arc<Mutex<BTreeSet<String>>> = Arc::default();
         let log = asked.clone();
@@ -174,6 +141,8 @@ mod mac {
             .build_as_child(&parent)
             .expect("a web view");
         webview.set_visible(true).unwrap();
+        page_ui::install(&webview, None);
+        support::mock_capture(&webview);
         assert!(mac::webrtc_off(&webview), "WebKit's WebRTC switch");
         let _clicks = mac::watch_clicks(&webview, gesture).expect("a monitor");
         let mut rules = mac::compile_rules(config.rules.unwrap());
@@ -222,7 +191,18 @@ mod mac {
         println!("connections out: {reached}");
         println!("links opened by the page alone: {alone:?}; after a click: {clicked:?}");
         let want: BTreeSet<String> = [
-            "done", "font", "image", "module", "no-fetch", "no-json", "no-rtc", "script", "style",
+            "devices",
+            "done",
+            "font",
+            "image",
+            "module",
+            "no-fetch",
+            "no-json",
+            "no-microphone",
+            "no-rtc",
+            "no-window",
+            "script",
+            "style",
         ]
         .map(str::to_owned)
         .into();

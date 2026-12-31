@@ -22,6 +22,9 @@
 //! - a navigation to a non-web scheme is denied ([`browser_navigation`]); a `mailto:`
 //!   one goes to the OS as a link click would, at most once a second.
 //!
+//! On macOS what a page asks of the app past that goes through `crate::page_ui`: the
+//! microphone and the camera are refused.
+//!
 //! Differences: downloads are refused (Electron asks where to save; there is no
 //! download UI here), and the window shows at once on a white page rather than at
 //! `ready-to-show`. Nothing here runs in the tests (a window would appear on screen):
@@ -162,8 +165,11 @@ fn may_open(last: Option<Instant>, now: Instant) -> bool {
     last.is_none_or(|t| now.saturating_duration_since(t) >= OPEN_INTERVAL)
 }
 
-/// What the page reports, from wry's handlers to the window.
-enum PageEvent {
+/// What the page reports, from the web view's handlers to the window. Public for
+/// `examples/browser_guard.rs`.
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PageEvent {
     Title(String),
     Navigated(String),
     /// A `window.open`.
@@ -252,8 +258,10 @@ pub fn open(
     let opened = cx.open_window(options, move |window, cx| {
         cx.new(|cx| {
             let (events, mut incoming) = mpsc::unbounded::<PageEvent>();
-            let builder = browser_builder(&config, events);
-            let webview = match gpui_webview::WebView::build(builder, window, cx) {
+            let builder = browser_builder(&config, events.clone());
+            let built = gpui_webview::WebView::build(builder, window, cx)
+                .and_then(|webview| start(webview.raw(), &config, events).map(|()| webview));
+            let webview = match built {
                 Ok(webview) => Some(cx.new(|_| webview)),
                 Err(e) => {
                     eprintln!("[in-app-browser] no web view for {}: {e:#}", config.url);
@@ -294,10 +302,12 @@ pub fn open(
     }
 }
 
-/// The viewer's wry builder, from its [`BrowserConfig`]: the URL, a non-persistent
-/// store, no devtools, no IPC handler, no initialization script, downloads refused,
-/// and every page event sent to the window.
-fn browser_builder<'a>(
+/// The viewer's wry builder, from its [`BrowserConfig`]: a non-persistent store, no
+/// devtools, no IPC handler, no initialization script, downloads refused, and every
+/// page event sent to the window. It loads nothing yet ([`start`]). Public for
+/// `examples/browser_guard.rs`.
+#[doc(hidden)]
+pub fn browser_builder<'a>(
     config: &BrowserConfig,
     events: mpsc::UnboundedSender<PageEvent>,
 ) -> wry::WebViewBuilder<'a> {
@@ -305,7 +315,6 @@ fn browser_builder<'a>(
     let downloads = config.downloads;
     let (nav, child, title, load) = (events.clone(), events.clone(), events.clone(), events);
     wry::WebViewBuilder::new()
-        .with_url(config.url.clone())
         .with_incognito(config.incognito)
         .with_devtools(config.devtools)
         .with_navigation_handler(move |url| match browser_navigation(&url) {
@@ -330,6 +339,26 @@ fn browser_builder<'a>(
             }
         })
         .with_download_started_handler(move |_, _| downloads)
+}
+
+/// Loads the viewer's page, once what it may ask of the app is settled. Public for
+/// `examples/browser_guard.rs`.
+#[doc(hidden)]
+pub fn start(
+    webview: &wry::WebView,
+    config: &BrowserConfig,
+    events: mpsc::UnboundedSender<PageEvent>,
+) -> wry::Result<()> {
+    #[cfg(target_os = "macos")]
+    crate::page_ui::install(
+        webview,
+        Some(Box::new(move |url| {
+            let _ = events.unbounded_send(PageEvent::Child(url));
+        })),
+    );
+    #[cfg(not(target_os = "macos"))]
+    let _ = events;
+    webview.load_url(&config.url)
 }
 
 #[cfg(test)]
