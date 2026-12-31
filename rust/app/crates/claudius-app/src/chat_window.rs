@@ -474,9 +474,12 @@ impl DetachedChatWindow {
         let ws = self.workspace_id.clone();
         let sid = self.session_id.clone();
         let main_window = self.main_window;
-        let _ = self
-            .main_shell
-            .update(cx, |shell, cx| shell.dock_session(&ws, &sid, cx));
+        let id = self.window.window_id();
+        let _ = self.main_shell.update(cx, |shell, cx| {
+            // This window's entry: another may show the session too.
+            shell.detached_chats.remove_by_window_id(id);
+            shell.dock_session(&ws, &sid, cx)
+        });
         let _ = main_window.update(cx, |_, w, _| w.activate_window());
         window.remove_window();
     }
@@ -1155,7 +1158,12 @@ impl Shell {
     /// Adopt `session_id` back into the main window's tab strip ("Move to main
     /// window" from a detached chat window).
     pub fn dock_session(&mut self, workspace_id: &str, session_id: &str, cx: &mut Context<Self>) {
-        self.detached_chats.remove(session_id);
+        // The write lock comes along once the chat is on it: the window that
+        // had it is still closing (GF41). First, as the chat's switch to it
+        // asks.
+        if self.split_session_id().as_deref() != Some(session_id) {
+            self.claim = Some(Claim::handed_over(session_id, cx));
+        }
         let on_target_chat = matches!(
             self.state.route(),
             Route::Workspace {
@@ -1177,13 +1185,8 @@ impl Shell {
             self.update_state(cx, |s| s.select_tab(session_id));
             self.focus_pane(SplitPaneId::Primary, cx);
         }
-        // The write lock comes along once the chat is on it: the window that
-        // had it is still closing (GF41).
-        if self.split_session_id().as_deref() != Some(session_id) {
-            self.claim = Some(Claim::new(session_id, cx));
-            if let Some(slot) = &self.chat {
-                Claim::check(&mut self.claim, &slot.chat, cx);
-            }
+        if let Some(slot) = &self.chat {
+            Claim::check(&mut self.claim, &slot.chat, cx);
         }
         let _ = self.main_window.update(cx, |_, w, _| w.activate_window());
         cx.notify();

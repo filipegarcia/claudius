@@ -8,6 +8,7 @@
 mod resting_shell;
 
 use claudius_app::chat_surface_banners::SurfaceBannerAct;
+use claudius_app::data::ShellData as _;
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::Shell;
 use gpui::{Entity, VisualTestContext};
@@ -68,34 +69,90 @@ fn a_is_back(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
     assert_eq!(strip(shell, cx), (vec![A.to_owned()], Some(A.to_owned())));
 }
 
-/// GF326.
+/// GF326: the tab is back, active, drawn and saved.
 #[test]
 fn the_conversation_closed_last_opens_again() {
-    // From a page that isn't the chat.
+    type Way = fn(&Entity<Shell>, &mut VisualTestContext);
+    let ways: [(&str, Way); 4] = [
+        ("from another page", |shell, cx| {
+            close_every_tab(shell, cx);
+            go(shell, cx, Route::page(HERE, WorkspacePage::Sessions));
+            let session = Some(A.to_owned());
+            go(
+                shell,
+                cx,
+                Route::page(HERE, WorkspacePage::Chat { session }),
+            );
+        }),
+        ("with the chat on it", |shell, cx| {
+            close_every_tab(shell, cx);
+            shell.update(cx, |s, cx| s.select_tab_routed(A, cx));
+        }),
+        ("closed with all, by a link", |shell, cx| {
+            shell.update(cx, |s, cx| {
+                s.update_state(cx, |st| st.close_all_confirmed(HERE))
+            });
+            settle(cx);
+            assert_eq!(strip(shell, cx), (vec![], None));
+            link(shell, cx);
+        }),
+        ("from a window of its own", |shell, cx| {
+            shell.update(cx, |s, cx| s.close_tab_routed(B, cx));
+            cx.update(|window, cx| {
+                shell.update(cx, |s, cx| assert!(s.pop_out_session(A, window, cx)));
+            });
+            settle(cx);
+            assert_eq!(strip(shell, cx), (vec![], None));
+            let own = cx.read(|cx| shell.read(cx).detached_window(A).unwrap().clone());
+            own.window
+                .update(cx, |_, window, cx| {
+                    own.view.update(cx, |v, cx| v.dock_back(window, cx))
+                })
+                .unwrap();
+        }),
+    ];
+    for (way, reopen) in ways {
+        let server = Gated::new();
+        holds_a(&server);
+        let mut app = app();
+        let data = Data::new(&server);
+        let (shell, cx) = open(&mut app, data.clone());
+        awake_on_a(&shell, cx);
+        reopen(&shell, cx);
+        a_is_back(&shell, cx);
+        let saved = futures::executor::block_on(data.shell.open_tabs(HERE)).unwrap();
+        assert_eq!(saved.tabs, [A], "{way}");
+        assert_eq!(saved.active_id.as_deref(), Some(A), "{way}");
+    }
+}
+
+fn link(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    let url = format!("claudius://workspace/{HERE}?session={A}");
+    shell.update(cx, |s, cx| s.open_deep_links(vec![url], cx));
+    settle(cx);
+}
+
+/// A tab picked before a page mounts doesn't take that page's session.
+#[test]
+fn a_mount_goes_to_its_own_session_whatever_was_picked_before() {
     let server = Gated::new();
     holds_a(&server);
-    let mut first = app();
-    let (shell, cx) = open(&mut first, Data::new(&server));
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
     awake_on_a(&shell, cx);
-    close_every_tab(&shell, cx);
+    tab(&shell, cx, 1);
+    let before = resumes_of_a(&server);
     go(&shell, cx, Route::page(HERE, WorkspacePage::Sessions));
-    let session = Some(A.to_owned());
+    let session = Some(B.to_owned());
     go(
         &shell,
         cx,
         Route::page(HERE, WorkspacePage::Chat { session }),
     );
-    a_is_back(&shell, cx);
-
-    // With the chat still on it.
-    let server = Gated::new();
-    holds_a(&server);
-    let mut second = app();
-    let (shell, cx) = open(&mut second, Data::new(&server));
-    awake_on_a(&shell, cx);
-    close_every_tab(&shell, cx);
-    shell.update(cx, |s, cx| s.select_tab_routed(A, cx));
-    a_is_back(&shell, cx);
+    wait(cx, "B", |cx| live_on(&shell, cx, B));
+    a_moment(cx);
+    assert!(live_on(&shell, cx, B));
+    assert_eq!(resumes_of_a(&server), before);
 }
 
 fn resumes_of_a(server: &Gated) -> usize {
@@ -103,56 +160,100 @@ fn resumes_of_a(server: &Gated) -> usize {
     starts.iter().filter(|r| r.body["resume"] == A).count()
 }
 
+/// The ways back to A.
+fn back_to_a(shell: &Entity<Shell>, cx: &mut VisualTestContext, way: &str) {
+    match way {
+        "key" => tab(shell, cx, 1),
+        "link" => link(shell, cx),
+        _ => click(cx, "tab-0"),
+    }
+}
+
+const WAYS: [&str; 3] = ["click", "key", "link"];
+
 /// GF392: "+", then back to the tab before the new chat starts.
 #[test]
-fn the_tab_before_the_new_chat_answers_a_click() {
-    for by_key in [false, true] {
+fn the_tab_before_the_new_chat_answers() {
+    for way in WAYS {
         let server = Gated::new();
         holds_a(&server);
         let mut app = app();
         let (shell, cx) = open(&mut app, Data::new(&server));
         awake_on_a(&shell, cx);
+        let before = resumes_of_a(&server);
         let gate = server
             .hold(|r| r.method == "POST" && r.url == "/api/sessions" && r.body["resume"].is_null());
         click(cx, "tabs-new");
         wait(cx, "the new chat asked for", |cx| {
-            server.seen("POST", "/api/sessions").len() == 2 && !live_on(&shell, cx, A)
+            server.seen("POST", "/api/sessions").len() == before + 1 && !live_on(&shell, cx, A)
         });
-        if by_key {
-            tab(&shell, cx, 1);
-        } else {
-            click(cx, "tab-0");
-        }
+        back_to_a(&shell, cx, way);
         wait(cx, "A again", |cx| live_on(&shell, cx, A));
         gate.open();
         a_moment(cx);
-        assert!(live_on(&shell, cx, A), "the late answer moved the chat");
+        assert!(live_on(&shell, cx, A), "{way}: the late answer moved it");
         assert_eq!(strip(&shell, cx).1.as_deref(), Some(A));
+        assert_eq!(resumes_of_a(&server), before + 1, "{way}");
     }
 }
 
-/// GF392: the same after a start that failed.
-#[test]
-fn the_tab_before_a_failed_new_chat_answers_a_click() {
-    let server = Gated::new();
-    holds_a(&server);
+fn no_new_chat(server: &Gated) {
     server.answer(|r| {
         let fresh = r.method == "POST" && r.url == "/api/sessions" && r.body["resume"].is_null();
         fresh.then(|| (500, json!({"error": "no claude here"})))
     });
-    let mut app = app();
-    let (shell, cx) = open(&mut app, Data::new(&server));
-    awake_on_a(&shell, cx);
-    click(cx, "tabs-new");
+}
+
+fn the_error(cx: &mut VisualTestContext) {
     wait(cx, "the error", |cx| {
         cx.debug_bounds("session-error").is_some()
     });
-    let before = resumes_of_a(&server);
-    click(cx, "tab-0");
-    wait(cx, "A again", |cx| live_on(&shell, cx, A));
-    a_moment(cx);
-    assert!(cx.debug_bounds("session-error").is_none());
-    assert_eq!(resumes_of_a(&server), before + 1);
+}
+
+/// GF392: the same after a start that failed, with one resume however often
+/// it is clicked.
+#[test]
+fn the_tab_before_a_failed_new_chat_answers() {
+    for way in WAYS {
+        let server = Gated::new();
+        holds_a(&server);
+        no_new_chat(&server);
+        let mut app = app();
+        let (shell, cx) = open(&mut app, Data::new(&server));
+        awake_on_a(&shell, cx);
+        click(cx, "tabs-new");
+        the_error(cx);
+        let before = resumes_of_a(&server);
+        let gate = server.hold_wake(A);
+        back_to_a(&shell, cx, way);
+        if way != "link" {
+            wait(cx, "the resume", |_| resumes_of_a(&server) == before + 1);
+            tab(&shell, cx, 1);
+        }
+        gate.open();
+        wait(cx, "A again", |cx| live_on(&shell, cx, A));
+        a_moment(cx);
+        assert!(cx.debug_bounds("session-error").is_none(), "{way}");
+        assert_eq!(resumes_of_a(&server), before + 1, "{way}");
+    }
+}
+
+/// GF326: the header's Clear drops the tab; if the new chat fails, the old
+/// one can be opened again.
+#[test]
+fn a_cleared_conversation_opens_again_when_the_new_chat_fails() {
+    let server = Gated::new();
+    holds_a(&server);
+    no_new_chat(&server);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    awake_on_a(&shell, cx);
+    shell.update(cx, |s, cx| s.close_tab_routed(B, cx));
+    shell.update_in(cx, |s, window, cx| s.clear_confirmed(window, cx));
+    the_error(cx);
+    assert_eq!(strip(&shell, cx), (vec![], None));
+    shell.update(cx, |s, cx| s.select_tab_routed(A, cx));
+    a_is_back(&shell, cx);
 }
 
 /// GF29: no poll that would resume a session another process owns; they

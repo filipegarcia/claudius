@@ -63,7 +63,7 @@ pub struct Pane {
     pub(crate) transcripts: Arc<dyn TranscriptSource>,
     pub(crate) target: Option<Arc<dyn ComposerTarget>>,
     pub(crate) view: Option<Entity<TranscriptView>>,
-    pub(crate) prompts: Option<ChatPrompts>,
+    pub prompts: Option<ChatPrompts>,
 }
 
 impl Pane {
@@ -153,6 +153,7 @@ pub const CLAIM_WINDOW: Duration = Duration::from_secs(10);
 pub(crate) struct Claim {
     session: String,
     until: Instant,
+    held: bool,
 }
 
 impl Claim {
@@ -160,7 +161,21 @@ impl Claim {
         Claim {
             session: session.to_owned(),
             until: cx.background_executor().now() + CLAIM_WINDOW,
+            held: false,
         }
+    }
+
+    /// For a session another window hands over: the server holds it, though
+    /// the chat's list may not name it yet.
+    pub(crate) fn handed_over(session: &str, cx: &App) -> Claim {
+        Claim {
+            held: true,
+            ..Claim::new(session, cx)
+        }
+    }
+
+    pub(crate) fn holds(&self, session: &str, cx: &App) -> bool {
+        self.held && self.session == session && cx.background_executor().now() <= self.until
     }
 
     /// Takes the session over if `chat` has it read-only. Never from another

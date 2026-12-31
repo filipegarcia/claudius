@@ -435,6 +435,11 @@ pub struct ChatSync {
     switched: u64,
     /// The strip's [`picks`](crate::tabs::TabStrip::picks) at the last look.
     picks: u64,
+    /// The chat has shown a session since it mounted: with none now, it
+    /// isn't booting but left that one.
+    landed: bool,
+    /// Where [`Self::on_pick`] sent it, until it is there.
+    going: Option<String>,
 }
 
 impl ChatSync {
@@ -445,6 +450,8 @@ impl ChatSync {
             synced: bound,
             switched: 0,
             picks: 0,
+            landed: false,
+            going: None,
         }
     }
 
@@ -470,10 +477,19 @@ impl ChatSync {
             return None;
         }
         let id = active.filter(|a| self.synced.as_deref() == Some(*a))?;
-        let away = snap.applied >= self.switched
-            && snap.resting.is_none()
-            && snap.state.session_id.as_deref() != Some(id);
-        away.then(|| id.to_owned())
+        if !self.left(snap) || (self.going.as_deref() == Some(id) && !failed(&snap.state)) {
+            return None;
+        }
+        self.going = Some(id.to_owned());
+        Some(id.to_owned())
+    }
+
+    /// The chat shows no session, and isn't booting its first one: a new
+    /// chat hasn't started, or didn't.
+    pub fn left(&self, snap: &ChatSnapshot) -> bool {
+        snap.applied >= self.switched
+            && snap.shown_session().is_none()
+            && (self.landed || failed(&snap.state))
     }
 
     /// The strip's switch went out as act `seq`.
@@ -485,6 +501,10 @@ impl ChatSync {
     /// strip to bind. `None` while the strip's switch is in flight, or
     /// when the chat is where they agreed.
     pub fn on_snapshot(&mut self, snap: &ChatSnapshot) -> Option<String> {
+        if snap.shown_session().is_some() && snap.applied >= self.switched {
+            self.landed = true;
+            self.going = None;
+        }
         if snap.applied < self.switched {
             return None;
         }
@@ -495,6 +515,11 @@ impl ChatSync {
         self.synced = Some(id.clone());
         Some(id)
     }
+}
+
+/// A create failed and nothing has been tried since (`catchingUp`).
+fn failed(state: &ChatState) -> bool {
+    state.create_error.is_some() && !state.catching_up
 }
 
 /// The bound tab's state (`activeTabStatus`'s input) from the chat: the
@@ -1612,6 +1637,32 @@ mod tests {
         assert_eq!(sync.on_strip(Some("d")), Some("d".into()));
         sync.switching(7);
         assert_eq!(sync.on_snapshot(&snap(Some("c"), 7)), Some("c".into()));
+    }
+
+    /// GF392: a click on the tab the chat left goes back to it, once; one
+    /// made before the chat mounted, or while it boots, moves nothing.
+    #[test]
+    fn a_pick_goes_back_to_the_tab_the_chat_left() {
+        let mut sync = ChatSync::new(Some("a".into()));
+        assert_eq!(sync.on_pick(3, Some("a"), &snap(None, 0)), None);
+        assert_eq!(sync.on_pick(4, Some("a"), &snap(None, 0)), None);
+        assert_eq!(sync.on_snapshot(&snap(Some("a"), 0)), None);
+        assert_eq!(sync.on_pick(5, Some("a"), &snap(Some("a"), 0)), None);
+        // "+", held back.
+        assert_eq!(sync.on_pick(5, Some("a"), &snap(None, 1)), None);
+        assert_eq!(sync.on_pick(6, Some("a"), &snap(None, 1)), Some("a".into()));
+        sync.switching(2);
+        assert_eq!(sync.on_pick(7, Some("a"), &snap(None, 1)), None);
+        assert_eq!(sync.on_pick(8, Some("a"), &snap(None, 2)), None);
+        // That failed: the next click tries again.
+        let mut err = ChatState::new("tab-0");
+        err.create_error = Some("boom".into());
+        err.catching_up = false;
+        let err = ChatSnapshot {
+            state: Arc::new(err),
+            ..snap(None, 2)
+        };
+        assert_eq!(sync.on_pick(9, Some("a"), &err), Some("a".into()));
     }
 
     #[test]

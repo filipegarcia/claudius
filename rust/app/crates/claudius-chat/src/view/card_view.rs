@@ -377,7 +377,7 @@ fn file_picture(loaded: Loaded, file_name: &str, c: &Colors) -> AnyElement {
 
 impl TranscriptView {
     /// Runs (and records) a card's link.
-    pub(super) fn act(&mut self, action: CardAction, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn act(&mut self, action: CardAction, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(f) = &self.on_action {
             f(&action, window, cx);
         }

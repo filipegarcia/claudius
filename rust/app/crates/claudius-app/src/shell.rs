@@ -2290,7 +2290,7 @@ impl Shell {
         let Some(id) = switched else {
             return;
         };
-        let held = self.is_session_held(&ws, &id);
+        let held = self.is_handed_over(&id, cx) || self.is_session_held(&ws, &id);
         let Some(slot) = self.chat.as_mut() else {
             return;
         };
@@ -2341,6 +2341,21 @@ impl Shell {
             }
         }
         self.state.is_session_held(workspace, id)
+    }
+
+    /// Whether a pop-out has just handed `id` back: it comes awake.
+    fn is_handed_over(&self, id: &str, cx: &Context<Self>) -> bool {
+        self.claim.as_ref().is_some_and(|c| c.holds(id, cx))
+    }
+
+    /// The chat just mounted resting on `id`: awake if a pop-out had it.
+    fn wake_handed_over(&mut self, id: &str, cx: &Context<Self>) {
+        if self.is_handed_over(id, cx)
+            && let Some(slot) = self.chat.as_mut()
+        {
+            let seq = slot.chat.switch_to(id);
+            slot.sync.switching(seq);
+        }
     }
 
     fn mount_chat(&mut self, ws: &str, cx: &mut Context<Self>) {
@@ -2408,6 +2423,7 @@ impl Shell {
             _task: task,
         });
         if let Some(id) = resting {
+            self.wake_handed_over(&id, cx);
             let effects = self.state.chat_bound(ws, &id);
             self.run(effects, cx);
         }

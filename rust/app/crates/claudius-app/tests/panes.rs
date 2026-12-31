@@ -16,11 +16,14 @@ use claudius_app::pane::PaneId;
 use claudius_app::shell::Shell;
 use claudius_app::split_view::{SplitPaneId, split_session_key};
 use claudius_app::store::LocalStore;
-use claudius_chat::view::RowAction;
+use claudius_chat::view::{CardAction, PillAction, RowAction};
 use claudius_client::event::ServerEvent;
 use claudius_composer::ComposerView;
+use claudius_composer::model::Incoming;
 use claudius_git::data::TransportGitData;
 use claudius_overlays::{OverlaySources, TransportOverlayData};
+use claudius_prompts::target::samples;
+use claudius_status::view::Popup;
 use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
 use resting_shell::gate::{Gated, Seen};
 use resting_shell::*;
@@ -216,6 +219,32 @@ fn hosts_act_on_their_pane(
     });
     row(shell, cx, at, RowAction::Toast("copied".into()));
     assert_eq!(toast(shell, cx, at).as_deref(), Some("copied"));
+    // A pill's, and a card's.
+    let view = cx.read(|cx| shell.read(cx).pane_transcript(at, cx).unwrap());
+    view.update_in(cx, |v, window, cx| {
+        v.pill_act(PillAction::StepEffortDown, window, cx)
+    });
+    wait(cx, "the effort", |_| {
+        !server
+            .seen("POST", &format!("/api/sessions/{B}/effort"))
+            .is_empty()
+    });
+    let ask = CardAction::ReopenAsk {
+        tool_use_id: "t1".into(),
+    };
+    view.update_in(cx, |v, window, cx| v.act(ask, window, cx));
+    settle(cx);
+    let asks = cx.read(|cx| {
+        [PaneId::Main, at].map(|p| {
+            let prompts = shell.read(cx).pane(p, cx).unwrap().prompts;
+            prompts.is_some_and(|p| p.overlays.read(cx).resurrected().is_some())
+        })
+    });
+    assert_eq!(asks, [false, true]);
+    let prompts = cx.read(|cx| shell.read(cx).pane(at, cx).unwrap().prompts.unwrap());
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(cx.read(|cx| prompts.overlays.read(cx).resurrected().is_none()));
     row(
         shell,
         cx,
@@ -252,14 +281,32 @@ fn row(shell: &Entity<Shell>, cx: &mut VisualTestContext, at: PaneId, action: Ro
 
 fn with_modes() -> Gated {
     let server = Gated::new();
+    let ask = json!({"questions": samples::ask_two("old")["questions"].clone()});
+    let message = json!({
+        "type": "assistant", "uuid": "m1",
+        "message": {"id": "msg_1", "role": "assistant", "model": "claude-opus-5-6", "content": [
+            {"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": ask},
+        ]},
+    });
     for id in [A, B] {
         stream(
             &server,
             id,
-            json!([{"type": "mode_changed", "mode": "default"}]),
+            json!([
+                {"type": "mode_changed", "mode": "default"},
+                {"type": "sdk", "message": message},
+            ]),
         );
     }
     server
+}
+
+/// The server's list names A alone, live.
+fn lists_a(server: &Gated) {
+    server.answer(|r| {
+        let list = r.method == "GET" && r.url.split('?').next() == Some("/api/sessions");
+        list.then(|| (200, json!([{"id": A, "status": "idle"}])))
+    });
 }
 
 /// GF35, GF36, GF37, GF38.
@@ -275,6 +322,7 @@ fn the_split_pane_acts_on_its_own_chat() {
 #[test]
 fn a_pop_out_acts_on_its_own_chat_and_docks_the_one_it_shows() {
     let server = with_modes();
+    lists_a(&server);
     let mut app = app();
     let data = Data::new(&server);
     let (shell, cx) = open(&mut app, data.clone());
@@ -301,9 +349,27 @@ fn a_pop_out_acts_on_its_own_chat_and_docks_the_one_it_shows() {
     let view = cx.read(|cx| shell.read(cx).detached_window(&kept).unwrap().view.clone());
     view.update_in(&mut own, |v, window, cx| v.dock_back(window, cx));
     wait(cx, "the new chat docked", |cx| {
-        session(&shell, cx, PaneId::Main).as_deref() == Some(kept.as_str())
+        live(&shell, cx, PaneId::Main).as_deref() == Some(kept.as_str())
     });
     assert!(cx.read(|cx| shell.read(cx).detached_windows().is_empty()));
+}
+
+/// GF38: Escape in one window leaves the other's menu open.
+#[test]
+fn escape_closes_a_menu_of_its_own_window() {
+    let server = Gated::new();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    let (_, mut own) = pop_out(&shell, cx, B);
+    let status = cx.read(|cx| shell.read(cx).status_view()).unwrap();
+    status.update(cx, |v, cx| v.toggle(Popup::Model, cx));
+    settle(cx);
+    own.simulate_keystrokes("escape");
+    settle(&mut own);
+    assert_eq!(cx.read(|cx| status.read(cx).open()), Some(Popup::Model));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(cx.read(|cx| status.read(cx).open()), None);
 }
 
 /// The cost cap: 0.5 for every project, overrides kept.
@@ -442,6 +508,58 @@ fn a_restored_split_pane_claims_nothing() {
     assert_eq!(claims(&server, B), 0);
 }
 
+/// GF41: "Move to main window" takes the claim along.
+#[test]
+fn a_docked_session_is_claimed() {
+    let server = Gated::new();
+    held_by_another(&server, B);
+    lists_a(&server);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    wake(&shell, cx, PaneId::Main, A);
+    let (_, mut own) = pop_out(&shell, cx, B);
+    wait(&mut own, "the window's claim", |_| claims(&server, B) == 1);
+    let view = cx.read(|cx| shell.read(cx).detached_window(B).unwrap().view.clone());
+    view.update_in(&mut own, |v, window, cx| v.dock_back(window, cx));
+    wait(cx, "the main pane's", |_| claims(&server, B) == 2);
+}
+
+/// GF41: too late, or another process's: only the button.
+#[test]
+fn no_late_claim_and_none_from_another_process() {
+    let server = Gated::new();
+    held_by_another(&server, B);
+    let gate = server.hold(|r| r.url.contains(&format!("{B}/stream")));
+    let mut first = app();
+    let (shell, cx) = open(&mut first, Data::new(&server));
+    shell.update(cx, |s, cx| s.open_in_split(B, cx));
+    settle(cx);
+    cx.executor().advance_clock(Duration::from_secs(11));
+    gate.open();
+    wait(cx, "the banner", |cx| {
+        cx.debug_bounds("tab-claim-banner").is_some()
+    });
+    a_moment(cx);
+    assert_eq!(claims(&server, B), 0);
+
+    let server = Gated::new();
+    server.answer(|r| {
+        let wake = r.url == "/api/sessions" && r.body["resume"] == B;
+        let owner = json!({"pid": 7, "host": "elsewhere", "takenAt": 1});
+        wake.then(|| (409, json!({"error": "owned", "owner": owner})))
+    });
+    let mut second = app();
+    let (shell, cx) = open(&mut second, Data::new(&server));
+    shell.update(cx, |s, cx| s.open_in_split(B, cx));
+    wait(cx, "the owner", |cx| {
+        cx.debug_bounds("tab-claim-banner").is_some()
+    });
+    a_moment(cx);
+    let starts = server.seen("POST", "/api/sessions");
+    assert!(starts.iter().all(|r| r.body["takeover"] != true));
+    assert_eq!(claims(&server, B), 0);
+}
+
 /// GF105.
 #[test]
 fn the_caret_and_the_active_pane_agree() {
@@ -534,6 +652,25 @@ fn draft_put(id: &'static str) -> impl Fn(&Seen) -> bool + Send + Sync + 'static
     move |r| r.method == "PUT" && r.url.ends_with(&format!("{id}/prompt-draft"))
 }
 
+/// Types in `at`'s box, a picture too: the text it then holds.
+fn write_with_image(shell: &Entity<Shell>, cx: &mut VisualTestContext, at: PaneId) -> String {
+    write(shell, cx, at, "every word ");
+    composer(shell, cx, at).update_in(cx, |c, window, cx| {
+        let image = Incoming::Image {
+            path: None,
+            name: "a.png".into(),
+            media_type: "image/png".into(),
+            size: 3,
+            data: Some("AAAA".into()),
+        };
+        c.ingest(vec![image], window, cx);
+    });
+    settle(cx);
+    let text = text(shell, cx, at);
+    assert!(text.starts_with("every word"), "{text}");
+    text
+}
+
 /// GF520: `to` shows `id` with all that was typed, the draft's save held
 /// back while it moved.
 fn arrives(
@@ -542,6 +679,7 @@ fn arrives(
     to: PaneId,
     id: &str,
     gate: resting_shell::gate::Gate,
+    whole: &str,
 ) {
     wait(cx, "the box on the session", |cx| {
         let c = composer(shell, cx, to);
@@ -549,7 +687,13 @@ fn arrives(
     });
     a_moment(cx);
     gate.open();
-    wait(cx, "the text", |cx| text(shell, cx, to) == "every word");
+    wait(cx, "the text and the picture", |cx| {
+        let c = composer(shell, cx, to);
+        cx.read(|cx| {
+            let m = c.read(cx).model();
+            m.value() == whole && m.images().len() == 1
+        })
+    });
 }
 
 /// GF520.
@@ -559,9 +703,9 @@ fn text_moves_with_its_chat_to_a_pop_out_and_back() {
     let mut app = app();
     let (shell, cx) = open(&mut app, Data::new(&server));
     let gate = server.hold(draft_put(A));
-    write(&shell, cx, PaneId::Main, "every word");
+    let whole = write_with_image(&shell, cx, PaneId::Main);
     let (at, mut own) = pop_out(&shell, cx, A);
-    arrives(&shell, &mut own, at, A, gate);
+    arrives(&shell, &mut own, at, A, gate, &whole);
 
     let c = composer(&shell, &mut own, at);
     c.update_in(&mut own, |c, window, cx| c.append(" more", window, cx));
@@ -571,11 +715,7 @@ fn text_moves_with_its_chat_to_a_pop_out_and_back() {
     let view = cx.read(|cx| shell.read(cx).detached_window(A).unwrap().view.clone());
     view.update_in(&mut own, |v, window, cx| v.dock_back(window, cx));
     settle(cx);
-    a_moment(cx);
-    gate.open();
-    wait(cx, "the text docked", |cx| {
-        text(&shell, cx, PaneId::Main) == whole
-    });
+    arrives(&shell, cx, PaneId::Main, A, gate, &whole);
 }
 
 /// GF520.
@@ -586,20 +726,20 @@ fn text_moves_with_its_chat_between_the_panes() {
     let mut first = app();
     let (_data, shell, cx) = split(&mut first, &server);
     let gate = server.hold(draft_put(B));
-    write(&shell, cx, PaneId::Split, "every word");
+    let whole = write_with_image(&shell, cx, PaneId::Split);
     shell.update(cx, |s, cx| s.close_tab_routed(A, cx));
     settle(cx);
-    arrives(&shell, cx, PaneId::Main, B, gate);
+    arrives(&shell, cx, PaneId::Main, B, gate, &whole);
 
     // Swapped: the main pane's session opened in the split one.
     let server = Gated::new();
     let mut second = app();
     let (_data, shell, cx) = split(&mut second, &server);
     let gate = server.hold(draft_put(A));
-    write(&shell, cx, PaneId::Main, "every word");
+    let whole = write_with_image(&shell, cx, PaneId::Main);
     shell.update(cx, |s, cx| s.open_in_split(A, cx));
     settle(cx);
-    arrives(&shell, cx, PaneId::Split, A, gate);
+    arrives(&shell, cx, PaneId::Split, A, gate, &whole);
 }
 
 /// GF46: a card that opens on its "No" field leaves the focus in a pop-out's
@@ -613,7 +753,7 @@ fn a_card_leaves_the_focus_in_a_pop_outs_box() {
     wake(&shell, &mut own, at, B);
     write(&shell, &mut own, at, "half a thought");
     let chat = own.read(|cx| shell.read(cx).pane(at, cx).unwrap().chat.unwrap());
-    let mut request = claudius_prompts::target::samples::permission_bash("p1");
+    let mut request = samples::permission_bash("p1");
     request["defaultToNo"] = json!(true);
     chat.observe(move |s, env| s.apply(ServerEvent::from_value(request), env));
     wait(&mut own, "the card", |cx| {

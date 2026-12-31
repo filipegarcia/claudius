@@ -113,12 +113,8 @@ impl TranscriptView {
         self.text_a11y(key, &text, TextShape::Text, el)
     }
 
-    pub(super) fn pill_act(
-        &mut self,
-        action: PillAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Runs (and records) a pill's action, as its click does.
+    pub fn pill_act(&mut self, action: PillAction, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(f) = &self.on_pill_action {
             f(&action, window, cx);
         }
