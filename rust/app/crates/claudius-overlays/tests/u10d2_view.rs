@@ -110,8 +110,8 @@ fn full_facts() -> CostFacts {
             }),
             extra_usage: Some(ExtraUsage {
                 is_enabled: true,
-                monthly_limit: Some(50.0),
-                used_credits: Some(12.25),
+                monthly_limit: Some(5000.0),
+                used_credits: Some(1225.0),
                 utilization: Some(24.5),
                 currency: Some("USD".into()),
             }),

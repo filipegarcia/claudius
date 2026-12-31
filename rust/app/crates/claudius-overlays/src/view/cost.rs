@@ -27,13 +27,13 @@ use gpui_kit::{
 use super::frame::{Overlay, caps};
 use super::style::{Colors, a, h, step, tagged, tooltip};
 use crate::cost::{
-    BEHAVIORS_EMPTY, BEHAVIORS_HEADING, BEHAVIORS_SUBTITLE, CostFacts, EXTRA_USAGE_CAPTION,
-    FOOTER_NOTE, GATEWAY_SPEND_LIMIT_CAPTION, NONE, PlanRateLimits, RATE_LIMITS_UNAVAILABLE,
-    STALE_TOOLTIP, SUBTITLE, StatCell, TITLE, USAGE_FLAG_THRESHOLD_PCT, UsageBehaviors,
-    UsagePeriod, VIEW_ALL_COST_HREF, VIEW_ALL_COST_LABEL, WIDTH, bar_fraction, bar_tone,
-    capitalize_first, compute_prompt_cache_stats, filter_usage_flags, fmt_as_of, fmt_cache_ratio,
-    fmt_resets_at, fmt_spend_pair, format_plan_utilization, parse_usage_behaviors_response,
-    stat_grid, usage_flag_copy, window_label,
+    BEHAVIORS_EMPTY, BEHAVIORS_HEADING, BEHAVIORS_SUBTITLE, CostFacts, FOOTER_NOTE,
+    GATEWAY_SPEND_LIMIT_CAPTION, NONE, PlanRateLimits, RATE_LIMITS_UNAVAILABLE, STALE_TOOLTIP,
+    SUBTITLE, StatCell, TITLE, USAGE_FLAG_THRESHOLD_PCT, UsageBehaviors, UsagePeriod,
+    VIEW_ALL_COST_HREF, VIEW_ALL_COST_LABEL, WIDTH, bar_fraction, bar_tone, capitalize_first,
+    compute_prompt_cache_stats, filter_usage_flags, fmt_as_of, fmt_cache_ratio, fmt_resets_at,
+    fmt_spend_pair, format_plan_utilization, parse_usage_behaviors_response, stat_grid,
+    usage_flag_copy, window_label,
 };
 use crate::data::OverlayData;
 use crate::frame::FrameProps;
@@ -487,46 +487,41 @@ impl CostOverlayView {
                 .into_any_element()
         });
 
-        let extra_block = plan
-            .extra_usage
-            .as_ref()
-            .filter(|e| e.is_enabled)
-            .map(|eu| {
-                let pair =
-                    fmt_spend_pair(eu.used_credits, eu.monthly_limit, eu.currency.as_deref());
-                tagged("extra-usage-bar")
-                    .mt(px(12.))
-                    .border_t_1()
-                    .border_color(a(c.border, 0.5))
-                    .pt(px(12.))
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .justify_between()
-                            .text_size(px(11.))
-                            .line_height(px(16.))
-                            .child(div().text_color(h(c.muted)).child("Usage credits"))
-                            .child(
-                                div()
-                                    .font_family(fonts::MONO)
-                                    .text_color(h(c.foreground))
-                                    .child(SharedString::from(pair)),
-                            ),
-                    )
-                    .child(self.usage_bar(Some(eu.utilization.unwrap_or(0.0))))
-                    .child(
-                        div()
-                            .mt(px(4.))
-                            .text_size(px(10.))
-                            .line_height(px(14.))
-                            .text_color(h(c.muted))
-                            .child(EXTRA_USAGE_CAPTION),
-                    )
-                    .into_any_element()
-            });
+        let extra_block = plan.extra_usage.as_ref().filter(|e| e.shown()).map(|eu| {
+            let pair = eu.spend_pair();
+            tagged("extra-usage-bar")
+                .mt(px(12.))
+                .border_t_1()
+                .border_color(a(c.border, 0.5))
+                .pt(px(12.))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .justify_between()
+                        .text_size(px(11.))
+                        .line_height(px(16.))
+                        .child(div().text_color(h(c.muted)).child("Usage credits"))
+                        .child(
+                            div()
+                                .font_family(fonts::MONO)
+                                .text_color(h(c.foreground))
+                                .child(SharedString::from(pair)),
+                        ),
+                )
+                .child(self.usage_bar(Some(eu.utilization.unwrap_or(0.0))))
+                .child(
+                    div()
+                        .mt(px(4.))
+                        .text_size(px(10.))
+                        .line_height(px(14.))
+                        .text_color(h(c.muted))
+                        .child(eu.caption()),
+                )
+                .into_any_element()
+        });
 
         tagged("plan-usage-section")
             .flex()

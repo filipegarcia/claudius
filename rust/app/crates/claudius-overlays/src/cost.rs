@@ -35,6 +35,9 @@ pub const STALE_TOOLTIP: &str =
     "The usage endpoint didn't respond on the last attempt — showing the last known values.";
 pub const RATE_LIMITS_UNAVAILABLE: &str = "Plan rate limits not available for this session type.";
 pub const GATEWAY_SPEND_LIMIT_CAPTION: &str = "Enforced by your organization's Claude apps gateway — separate from Anthropic's own rate-limit windows above and from Claudius's client-side caps under the Cost page's Limits tab.";
+/// The caption under the credits row once the monthly limit is used up.
+pub const EXTRA_USAGE_AT_LIMIT_CAPTION: &str = "Monthly limit reached.";
+
 pub const EXTRA_USAGE_CAPTION: &str =
     "Extra-usage credits spent this month beyond your plan's included limits.";
 pub const BEHAVIORS_HEADING: &str = "What's contributing to your limits usage?";
@@ -110,6 +113,54 @@ pub struct ExtraUsage {
     pub used_credits: Option<f64>,
     pub utilization: Option<f64>,
     pub currency: Option<String>,
+}
+
+impl ExtraUsage {
+    /// `extraUsageAtMonthlyLimit` (`plan-usage.ts`, CC 2.1.329): the server
+    /// also turns credits off once the monthly limit is used up.
+    pub fn at_monthly_limit(&self) -> bool {
+        !self.is_enabled
+            && self
+                .used_credits
+                .zip(self.monthly_limit)
+                .is_some_and(|(used, limit)| used >= limit)
+    }
+
+    /// Whether `/cost` shows the row.
+    pub fn shown(&self) -> bool {
+        self.is_enabled || self.at_monthly_limit()
+    }
+
+    /// The row's `$used / $limit[ CURRENCY]`.
+    pub fn spend_pair(&self) -> String {
+        let currency = self.currency.as_deref();
+        fmt_spend_pair(
+            Some(credits_to_major_units(
+                self.used_credits.unwrap_or(0.0),
+                currency,
+            )),
+            self.monthly_limit
+                .map(|l| credits_to_major_units(l, currency)),
+            currency,
+        )
+    }
+
+    pub fn caption(&self) -> &'static str {
+        if self.at_monthly_limit() {
+            EXTRA_USAGE_AT_LIMIT_CAPTION
+        } else {
+            EXTRA_USAGE_CAPTION
+        }
+    }
+}
+
+/// `creditsToMajorUnits` (`plan-usage.ts`): credits are minor units (cents),
+/// of a currency that has any.
+pub fn credits_to_major_units(amount: f64, currency: Option<&str>) -> f64 {
+    match currency.unwrap_or("USD").to_uppercase().as_str() {
+        "JPY" | "KRW" | "VND" => amount,
+        _ => amount / 100.0,
+    }
 }
 
 /// `PlanRateLimits` (`lib/client/types.ts:783-835`).
@@ -977,6 +1028,31 @@ mod tests {
                 value: "800".into()
             }
         );
+    }
+
+    #[test]
+    fn credits_are_minor_units_and_a_used_up_limit_keeps_the_row() {
+        let credits = |enabled, used, limit, currency: &str| ExtraUsage {
+            is_enabled: enabled,
+            monthly_limit: Some(limit),
+            used_credits: Some(used),
+            utilization: None,
+            currency: Some(currency.into()),
+        };
+        let usd = credits(true, 2500.0, 5000.0, "USD");
+        assert_eq!(usd.spend_pair(), "$25.000 / $50.000");
+        assert_eq!((usd.shown(), usd.caption()), (true, EXTRA_USAGE_CAPTION));
+        for zero_decimal in ["JPY", "krw", "VND"] {
+            let c = credits(true, 2500.0, 5000.0, zero_decimal);
+            assert_eq!(
+                c.spend_pair(),
+                format!("$2500.000 / $5000.000 {zero_decimal}")
+            );
+        }
+        let reached = credits(false, 5000.0, 5000.0, "USD");
+        assert!(reached.shown());
+        assert_eq!(reached.caption(), "Monthly limit reached.");
+        assert!(!credits(false, 4999.0, 5000.0, "USD").shown());
     }
 
     #[test]
