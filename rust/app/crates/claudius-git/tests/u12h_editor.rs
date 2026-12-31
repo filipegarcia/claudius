@@ -233,7 +233,7 @@ mod view_tests {
             .read(|cx| screen.read(cx).editor_gutter_tooltips().cloned())
             .unwrap();
         assert_eq!(
-            tip.get(&2).map(String::as_str),
+            tip.get(&2).map(|s| s.as_ref()),
             Some("Was here before:\nold one\nold two")
         );
 

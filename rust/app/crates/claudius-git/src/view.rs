@@ -62,7 +62,8 @@ use gpui_kit::component::input::{
     Editor, EditorState, GutterDecoration, GutterDecorationCollection, IndentInline, Input,
     InputEvent, InputState, OutdentInline, OverviewRulerDecoration,
     OverviewRulerDecorationCollection, OverviewRulerLane, RangeDecoration,
-    RangeDecorationCollection, RangeDecorationStyle, TabSize, Textarea, TextareaState,
+    RangeDecorationCollection, RangeDecorationStyle, RopeExt as _, TabSize, Textarea,
+    TextareaState,
 };
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Size};
@@ -85,7 +86,7 @@ use crate::changes::{self, DiffMode, DiffSelection, DirNode, GROUPS};
 use crate::commit_box::CommitBox;
 use crate::console::{self as git_console, ConsoleStatus};
 use crate::data::GitData;
-use crate::diff::{DiffView, Line, diff_view, page_diff_rows};
+use crate::diff::{DiffView, Line, ParsedDiff, diff_rows_view, page_diff_rows, parse_unified_diff};
 use crate::editor::{self as file_editor, shows_split};
 use crate::menu::{self as change_menu, MenuItem};
 use crate::motion;
@@ -575,27 +576,46 @@ struct Mounted {
 /// A code editor the file view shows, and the decorations it carries.
 struct CodeView {
     path: String,
-    /// The model's revision (or the old text) the editor's text is from.
+    /// The model's revision the editable side's text is from.
     shown: u64,
+    /// The old side's text.
     text_for: String,
     state: Entity<EditorState>,
     stripes: RangeDecorationCollection,
     ruler: OverviewRulerDecorationCollection,
     gutter: GutterDecorationCollection,
     /// The diff (and dirtiness) the decorations were computed for.
-    marks_for: Option<(String, bool)>,
+    marks_for: Option<Marks>,
     /// 1-based line numbers shown on the minimap (added on the editable side,
     /// removed on the old side).
     markers: Vec<usize>,
     /// 1-based line number -> "Was here before:\n..." tooltip (editable side
     /// only, cleared while dirty).
-    gutter_tooltips: HashMap<usize, String>,
+    gutter_tooltips: HashMap<usize, SharedString>,
     /// Split's scroll sync: the scroll top last seen, and the passes left
     /// to absorb the echo of a scroll we set (the TS's `ignoreNextEvents`).
     seen_top: f32,
     echo: u8,
     _sub: Option<Subscription>,
     _obs: Subscription,
+}
+
+/// What a side's decorations were made from: the diff, by identity (the page
+/// keeps one [`ParsedDiff`] per text), and whether the draft was dirty.
+struct Marks {
+    diff: Option<Arc<ParsedDiff>>,
+    dirty: bool,
+}
+
+impl Marks {
+    fn is(&self, diff: Option<&Arc<ParsedDiff>>, dirty: bool) -> bool {
+        self.dirty == dirty
+            && match (&self.diff, diff) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+    }
 }
 
 /// The change rows as the last frame painted them: each one's top and
@@ -3768,8 +3788,9 @@ impl GitScreen {
                 .into_any_element();
         }
         let d = &p.diff;
-        let payload = d.payload.clone().unwrap_or_default();
-        let body = match diff_view(&payload.diff, payload.binary, d.loading, d.error.as_deref()) {
+        let binary = d.payload.as_ref().is_some_and(|p| p.binary);
+        let lines = d.parsed.as_ref().map_or(&[][..], |p| &p.lines);
+        let body = match diff_rows_view(lines, binary, d.loading, d.error.as_deref()) {
             DiffView::Loading => centered("diff-loading", "Loading diff…", c),
             DiffView::Binary => centered("diff-binary", "Binary file — diff not shown.", c),
             DiffView::Empty => centered("diff-empty", "No textual changes.", c),
@@ -3784,10 +3805,10 @@ impl GitScreen {
                 .py(px(8.))
                 .map(text_px(12., 16.))
                 .text_color(h(step("red-300")))
-                .child(e)
+                .child(e.to_owned())
                 .into_any_element(),
             DiffView::Rows(lines) => {
-                let page = page_diff_rows(&lines, d.row_limit);
+                let page = page_diff_rows(lines, d.row_limit);
                 let table = diff_rows(page.shown, c);
                 if page.hidden == 0 {
                     table
@@ -3945,9 +3966,14 @@ fn centered(id: &'static str, text: &'static str, c: &Colors) -> AnyElement {
 /// changes.", or the table.
 pub fn diff_viewer(diff: &str, binary: bool, theme: ThemeName) -> AnyElement {
     let c = Colors::of(theme);
-    match diff_view(diff, binary, false, None) {
+    let lines = if binary {
+        Vec::new()
+    } else {
+        parse_unified_diff(diff)
+    };
+    match diff_rows_view(&lines, binary, false, None) {
         DiffView::Binary => centered("diff-binary", "Binary file — diff not shown.", &c),
-        DiffView::Rows(lines) => diff_rows(&lines, &c),
+        DiffView::Rows(lines) => diff_rows(lines, &c),
         _ => centered("diff-empty", "No textual changes.", &c),
     }
 }
@@ -4345,6 +4371,9 @@ fn line_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
 
 /// The ranges of the 1-based `lines` that exist in `text`.
 fn ranges_of(text: &str, lines: &[f64]) -> Vec<std::ops::Range<usize>> {
+    if lines.is_empty() {
+        return Vec::new();
+    }
     let all = line_ranges(text);
     lines
         .iter()
@@ -4576,11 +4605,11 @@ impl GitScreen {
         if line_h <= 0. {
             return;
         }
-        let diff = m.page.diff.payload.as_ref().map_or("", |d| d.diff.as_str());
-        let map = file_editor::LineMap::new(
-            diff,
+        let parsed = m.page.diff.parsed.as_ref();
+        let map = file_editor::LineMap::of(
+            parsed.map_or(&[], |d| &d.lines),
             file_editor::count_lines(&left.text_for),
-            file_editor::count_lines(&right.state.read(cx).value()),
+            right.state.read(cx).text().lines_len() as f64,
         );
         // `top / LINE_HEIGHT_PX + 1`, mapped, back to a top. The left side
         // leads when both moved (its handler runs first in the TS too).
@@ -4625,12 +4654,7 @@ impl GitScreen {
             return;
         };
         let p = &m.page;
-        let diff = p
-            .diff
-            .payload
-            .as_ref()
-            .map(|d| d.diff.clone())
-            .unwrap_or_default();
+        let diff = p.diff.parsed.as_ref();
         let Some(e) = p
             .editor
             .as_ref()
@@ -4640,100 +4664,95 @@ impl GitScreen {
             self.old_view = None;
             return;
         };
-        let (path, rev, draft, dirty) = (e.path.clone(), e.revision, e.draft.clone(), e.dirty());
+        let (path, rev, dirty) = (e.path.as_str(), e.revision, e.dirty());
         let mode = p.selected.as_ref().map_or(DiffMode::Worktree, |s| s.mode);
         let split = shows_split(p.split_mode, mode);
-        let old = e.old_content.clone();
         // ── the editable side
         let remake = self.editor_view.as_ref().is_none_or(|v| v.path != path);
         if remake {
-            self.editor_view = Some(Self::code_view(&path, rev, &draft, window, cx, true));
+            self.editor_view = Some(Self::code_view(path, rev, &e.draft, window, cx, true));
         } else if let Some(v) = self.editor_view.as_mut()
             && v.shown != rev
         {
             v.shown = rev;
-            v.text_for = draft.clone();
             v.marks_for = None;
             v.state
-                .update(cx, |s, cx| s.set_value(draft.clone(), window, cx));
+                .update(cx, |s, cx| s.set_value(e.draft.clone(), window, cx));
         }
-        if let Some(v) = self.editor_view.as_mut() {
-            let key = (diff.clone(), dirty);
-            if v.marks_for.as_ref() != Some(&key) {
-                let text = v.state.read(cx).value().to_string();
-                let added = file_editor::added_line_numbers(&diff);
-                let fill = a(step("emerald-500"), 15.);
-                let mark = a(step("emerald-500"), 70.);
-                let ranges = ranges_of(&text, &added);
-                v.stripes.set(
-                    ranges
-                        .iter()
-                        .map(|r| {
-                            RangeDecoration::new(r.clone())
-                                .with_style(RangeDecorationStyle::Fill)
-                                .with_color(fill)
-                        })
-                        .collect(),
-                    cx,
-                );
-                v.ruler.set(
-                    ranges
-                        .iter()
-                        .map(|r| {
-                            OverviewRulerDecoration::new(r.clone())
-                                .with_lane(OverviewRulerLane::Full)
-                                .with_color(mark)
-                        })
-                        .collect(),
-                    cx,
-                );
-                // The "was here before" lines (only while the draft is the
-                // file: the TS drops the tooltips once it's dirty).
-                v.markers = added
+        if let Some(v) = self.editor_view.as_mut()
+            && !v.marks_for.as_ref().is_some_and(|m| m.is(diff, dirty))
+        {
+            let text = v.state.read(cx).value();
+            let added = diff.map_or(&[][..], |d| &d.added);
+            let fill = a(step("emerald-500"), 15.);
+            let mark = a(step("emerald-500"), 70.);
+            let ranges = ranges_of(&text, added);
+            v.stripes.set(
+                ranges
                     .iter()
-                    .filter_map(|&n| (n >= 1.).then_some(n as usize))
-                    .collect();
-                v.gutter_tooltips.clear();
-                let mut tips: Vec<f64> = Vec::new();
-                if !dirty {
-                    for (n, removed) in file_editor::removed_by_new_line(&diff) {
-                        if n >= 1.
-                            && let Some(tip) = file_editor::stripe_tooltip(&removed)
-                        {
-                            tips.push(n);
-                            v.gutter_tooltips.insert(n as usize, tip);
-                        }
-                    }
+                    .map(|r| {
+                        RangeDecoration::new(r.clone())
+                            .with_style(RangeDecorationStyle::Fill)
+                            .with_color(fill)
+                    })
+                    .collect(),
+                cx,
+            );
+            v.ruler.set(
+                ranges
+                    .iter()
+                    .map(|r| {
+                        OverviewRulerDecoration::new(r.clone())
+                            .with_lane(OverviewRulerLane::Full)
+                            .with_color(mark)
+                    })
+                    .collect(),
+                cx,
+            );
+            // The "was here before" lines (only while the draft is the
+            // file: the TS drops the tooltips once it's dirty).
+            v.markers = added
+                .iter()
+                .filter_map(|&n| (n >= 1.).then_some(n as usize))
+                .collect();
+            v.gutter_tooltips.clear();
+            let mut tips: Vec<f64> = Vec::new();
+            if let Some(diff) = diff.filter(|_| !dirty) {
+                for (n, tip) in diff.tooltips().iter().filter(|(n, _)| *n >= 1.) {
+                    tips.push(*n);
+                    v.gutter_tooltips.insert(*n as usize, tip.clone().into());
                 }
-                let amber = a(step("amber-400"), 80.);
-                v.gutter.set(
-                    ranges_of(&text, &tips)
-                        .into_iter()
-                        .map(|r| GutterDecoration::new(r).with_color(amber))
-                        .collect(),
-                    cx,
-                );
-                v.marks_for = Some(key);
             }
+            let amber = a(step("amber-400"), 80.);
+            v.gutter.set(
+                ranges_of(&text, &tips)
+                    .into_iter()
+                    .map(|r| GutterDecoration::new(r).with_color(amber))
+                    .collect(),
+                cx,
+            );
+            v.marks_for = Some(Marks {
+                diff: diff.cloned(),
+                dirty,
+            });
         }
         // ── the old side (Split)
-        match (split, old) {
+        match (split, e.old_content.as_deref()) {
             (true, Some(old)) => {
                 let fresh = self
                     .old_view
                     .as_ref()
                     .is_none_or(|v| v.path != path || v.text_for != old);
                 if fresh {
-                    self.old_view = Some(Self::code_view(&path, 0, &old, window, cx, false));
+                    self.old_view = Some(Self::code_view(path, 0, old, window, cx, false));
                 }
                 // The marks follow the diff, which can answer after the old
                 // side did.
-                let key = (diff.clone(), false);
                 if let Some(v) = self.old_view.as_mut()
-                    && v.marks_for.as_ref() != Some(&key)
+                    && !v.marks_for.as_ref().is_some_and(|m| m.is(diff, false))
                 {
-                    let removed = file_editor::removed_line_numbers(&diff);
-                    let ranges = ranges_of(&old, &removed);
+                    let removed = diff.map_or(&[][..], |d| &d.removed);
+                    let ranges = ranges_of(old, removed);
                     let (fill, mark) = (a(step("red-500"), 15.), a(step("red-500"), 70.));
                     v.stripes.set(
                         ranges
@@ -4762,7 +4781,10 @@ impl GitScreen {
                         .filter_map(|&n| (n >= 1.).then_some(n as usize))
                         .collect();
                     v.gutter_tooltips.clear();
-                    v.marks_for = Some(key);
+                    v.marks_for = Some(Marks {
+                        diff: diff.cloned(),
+                        dirty: false,
+                    });
                 }
             }
             _ => self.old_view = None,
@@ -4815,7 +4837,7 @@ impl GitScreen {
         CodeView {
             path: path.into(),
             shown,
-            text_for: text.into(),
+            text_for: if editable { String::new() } else { text.into() },
             state,
             stripes,
             ruler,
@@ -4877,7 +4899,7 @@ impl GitScreen {
 
     /// The editable side's "Was here before" gutter tooltips, keyed by 1-based
     /// line number (tests).
-    pub fn editor_gutter_tooltips(&self) -> Option<&HashMap<usize, String>> {
+    pub fn editor_gutter_tooltips(&self) -> Option<&HashMap<usize, SharedString>> {
         self.editor_view.as_ref().map(|v| &v.gutter_tooltips)
     }
 
@@ -4915,7 +4937,7 @@ impl GitScreen {
             return;
         };
         let state = v.state.read(cx);
-        let line_count = file_editor::count_lines(&state.value()) as usize;
+        let line_count = state.text().lines_len();
         let line_h = state.line_height().map(f32::from).unwrap_or(18.);
         let bounds = state.input_bounds();
         let input_py = f32::from(Size::Medium.input_py());
@@ -5010,14 +5032,9 @@ impl GitScreen {
         let panel_2 = h(c.panel_2);
         let mode = p.selected.as_ref().map_or(DiffMode::Worktree, |s| s.mode);
         let split = shows_split(p.split_mode, mode);
-        let diff = p
-            .diff
-            .payload
-            .as_ref()
-            .map(|d| d.diff.as_str())
-            .unwrap_or("");
-        let added = file_editor::added_line_numbers(diff).len();
-        let removed = file_editor::removed_line_numbers(diff).len();
+        let diff = p.diff.parsed.as_ref();
+        let added = diff.map_or(0, |d| d.added.len());
+        let removed = diff.map_or(0, |d| d.removed.len());
         let dirty = e.dirty();
         let pill = |id: &'static str, bg: Hsla, color: Hsla, text: String| {
             div()
@@ -5387,7 +5404,7 @@ impl GitScreen {
         };
 
         let state = v.state.read(cx);
-        let line_count = file_editor::count_lines(&state.value()) as usize;
+        let line_count = state.text().lines_len();
         let scroll_top = (-f32::from(state.scroll_offset().y)).max(0.);
         let line_h = state.line_height().map(f32::from).unwrap_or(18.);
         let client_h = f32::from(state.input_bounds().size.height);
@@ -5427,7 +5444,7 @@ impl GitScreen {
                     .pr(px(8.))
                     .text_size(px(11.))
                     .text_color(amber)
-                    .tooltip(tooltip(tip.clone()))
+                    .tooltip(tooltip(tip.to_string()))
                     .child(file_editor::gutter_label(line, true))
                     .into_any_element()
             } else {
