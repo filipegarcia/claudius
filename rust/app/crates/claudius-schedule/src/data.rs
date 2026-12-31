@@ -203,12 +203,21 @@ fn cannot_read(v: Option<&Value>, key: &str) -> String {
     format!("Cannot read properties of {what} (reading '{key}')")
 }
 
-/// The jobs fetch's read (page.tsx:111-120): `HTTP <status>` when not
-/// ok, else `data.jobs`. A body without a `jobs` array throws reading
+/// A refused request's `e.error ?? "HTTP <status>"`.
+fn refusal(res: &Response) -> String {
+    let error = res_json(res).ok().and_then(|v| match v.get("error") {
+        None | Some(Value::Null) => None,
+        e => Some(js::to_string(e)),
+    });
+    error.unwrap_or_else(|| format!("HTTP {}", res.status))
+}
+
+/// The jobs fetch's read (page.tsx:111-120): the reason ([`refusal`]) when
+/// not ok, else `data.jobs`. A body without a `jobs` array throws reading
 /// `data.jobs[0]` (`setJobs` takes it first), which the `.catch` shows.
 pub fn read_jobs(res: &Response) -> Result<Vec<Job>, String> {
     if !res.ok() {
-        return Err(format!("HTTP {}", res.status));
+        return Err(refusal(res));
     }
     let v = res_json(res)?;
     if v.is_null() {
@@ -253,11 +262,7 @@ pub fn read_loops(res: &Response) -> Result<Vec<LoopItem>, String> {
 /// `onCreate`'s read (page.tsx:255-260).
 pub fn read_created(res: &Response) -> Created {
     if !res.ok() {
-        let error = res_json(res).ok().and_then(|v| match v.get("error") {
-            None | Some(Value::Null) => None,
-            e => Some(js::to_string(e)),
-        });
-        return Created::Failed(error.unwrap_or_else(|| format!("HTTP {}", res.status)));
+        return Created::Failed(refusal(res));
     }
     match res_json(res) {
         Ok(v) => Created::Ok(Box::new(Job::from_json(&v))),

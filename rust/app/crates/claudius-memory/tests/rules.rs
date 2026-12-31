@@ -1412,21 +1412,23 @@ fn delete_asks_first_and_closes_the_file() {
     assert!(e.deleting && !e.can_delete() && !e.can_save(Section::Auto));
     p.ask_delete(Section::Auto);
     assert!(p.confirm.is_none(), "already deleting");
-    // Refused: nothing shown, the file stays.
+    // Refused: the form says why, the file stays (GF101).
     assert!(
         p.delete_settled(
             section,
             mount,
             form,
             Reply::Failed {
-                status: 404,
-                error: "not found".into()
+                status: 409,
+                error: "MEMORY.md isn't UTF-8".into()
             }
         )
         .is_empty()
     );
     let e = p.auto.edit.clone().unwrap();
-    assert!(!e.deleting && e.error.is_none());
+    assert!(!e.deleting);
+    assert_eq!(e.error.as_deref(), Some("409: MEMORY.md isn't UTF-8"));
+    assert_eq!(p.auto.active.as_deref(), Some("user_role.md"));
     p.ask_delete(Section::Auto);
     let Out::Delete { form, .. } = p.answer_delete(true)[0].clone() else {
         panic!()
@@ -1443,6 +1445,29 @@ fn delete_asks_first_and_closes_the_file() {
             ..
         }]
     ));
+}
+
+/// A rule's refused delete stays silent, as in the TS.
+#[test]
+fn a_refused_rule_delete_shows_nothing() {
+    let mut p = loaded();
+    let outs = p.select_file(Section::Rules, "style.md");
+    answer_read(&mut p, outs, Some("x"));
+    p.ask_delete(Section::Rules);
+    let Out::Delete { mount, form, .. } = p.answer_delete(true)[0].clone() else {
+        panic!()
+    };
+    let refused = Reply::Failed {
+        status: 409,
+        error: "no".into(),
+    };
+    assert!(
+        p.delete_settled(Section::Rules, mount, form, refused)
+            .is_empty()
+    );
+    let e = p.rules.edit.clone().unwrap();
+    assert!(!e.deleting && e.error.is_none());
+    assert_eq!(p.rules.active.as_deref(), Some("style.md"));
 }
 
 #[test]

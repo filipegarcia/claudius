@@ -1025,6 +1025,9 @@ fn a_read_only_answer_turns_the_changes_off() {
 #[test]
 fn the_jobs_answer() {
     assert_eq!(data::read_jobs(&res(500, "")), Err("HTTP 500".into()));
+    let why = "/h/.claude/claudius/jobs.json: unexpected end of input";
+    let body = serde_json::json!({ "error": why }).to_string();
+    assert_eq!(data::read_jobs(&res(500, &body)), Err(why.into()));
     let ok = data::read_jobs(&res(200, r#"{"jobs":[{"id":"a","name":"A","enabled":1}]}"#)).unwrap();
     assert_eq!(ok[0].id, "a");
     assert!(ok[0].enabled);

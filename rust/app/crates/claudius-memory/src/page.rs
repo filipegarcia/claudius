@@ -22,8 +22,9 @@
 //!   from that read; Save re-reads it and the list; Delete asks `confirm()`;
 //!   the create form toggles from the header's `+` (auto-memory's is
 //!   disabled while its list loads), ok closes it and opens the new file;
-//!   a refused create or save shows `<status>: <error>` in its form; a
-//!   refused delete shows nothing (page.tsx:387);
+//!   a refused create or save, and an auto memory's refused delete, shows
+//!   `<status>: <error>` in its form; a rule's refused delete shows
+//!   nothing;
 //! - a new root under the page (the workspace's `rootPath` moved,
 //!   U21p6i4) keeps every section's state (the scope toggle, the search,
 //!   the CLAUDE.md tab and draft, the open files and their forms, the
@@ -1312,8 +1313,9 @@ impl MemoryPage {
         self.answer_confirm(ok)
     }
 
-    /// The delete answered (page.tsx:387-391): ok closes the file (the
-    /// hook re-reads the list); a refusal shows nothing.
+    /// The delete answered: ok closes the file (the hook re-reads the
+    /// list); a refusal keeps it open, and an auto memory's form shows it
+    /// (page.tsx:871, a rule's doesn't).
     pub fn delete_settled(
         &mut self,
         section: Section,
@@ -1335,6 +1337,17 @@ impl MemoryPage {
                 f.modified_ms = None;
                 f.edit = None;
                 self.refresh_list(section)
+            }
+            Reply::Stale(_) | Reply::Failed { .. } if section == Section::Auto => {
+                let error = match reply {
+                    Reply::Failed { status, error } => format!("{status}: {error}"),
+                    Reply::Stale(error) => format!("409: {error}"),
+                    _ => return Vec::new(),
+                };
+                if let Some(e) = f.edit.as_mut().filter(|e| e.id == form) {
+                    e.error = Some(error);
+                }
+                Vec::new()
             }
             Reply::Stale(_) | Reply::Failed { .. } | Reply::Rejected(_) => Vec::new(),
         }

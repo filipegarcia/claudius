@@ -1227,7 +1227,7 @@ fn non_editable_servers_show_management_hints_and_navigate_links() {
     assert_eq!(
         *ui.events.lock().unwrap(),
         [
-            McpEvent::Navigate("https://claude.ai/customize/connectors".into()),
+            McpEvent::External("https://claude.ai/customize/connectors".into()),
             McpEvent::Navigate("/plugins".into()),
         ]
     );

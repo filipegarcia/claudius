@@ -32,6 +32,9 @@ impl Shell {
         let screen = cx.new(|cx| McpScreen::new(data, cx));
         let sub = cx.subscribe(&screen, |this: &mut Shell, _, ev: &McpEvent, cx| match ev {
             McpEvent::Navigate(url) => this.open_url(url, cx),
+            McpEvent::External(url) => {
+                crate::link_target::open(url, cx);
+            }
         });
         self.mcp = McpSlot {
             screen: Some((screen, sub)),

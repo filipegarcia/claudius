@@ -20,6 +20,7 @@ use gpui::{
     WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
+use serde_json::json;
 
 struct Ui {
     shell: Entity<Shell>,
@@ -146,6 +147,29 @@ fn the_mcp_tile_opens_the_page_over_the_workspace_root() {
     ));
     assert_eq!(ui.mounted_cwd(), None);
     assert!(!ui.drawn("mcp-screen"));
+}
+
+/// GF70: a connector's "Remove on claude.ai" opens outside, `/plugins` in
+/// the app.
+#[test]
+fn a_connector_s_link_opens_outside_the_app() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.set_status(vec![
+        json!({"name": "claude.ai Linear", "status": "connected", "scope": "claudeai"}),
+        json!({"name": "plugin:demo:srv", "status": "connected", "scope": "user"}),
+    ]);
+    let mut ui = open(&mut app, Some(data));
+    ui.click("nav-nav.mcp");
+    let route = ui.route();
+    ui.click("mcp-remove-hint-claude.ai Linear");
+    assert_eq!(
+        ui.cx.opened_url().as_deref(),
+        Some("https://claude.ai/customize/connectors")
+    );
+    assert_eq!(ui.route(), route);
+    ui.click("mcp-remove-hint-plugin:demo:srv");
+    assert_eq!(ui.route(), Route::Plugins);
 }
 
 #[test]

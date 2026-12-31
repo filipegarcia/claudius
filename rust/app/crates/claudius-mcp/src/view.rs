@@ -48,6 +48,9 @@ use crate::types::{self, Row, Scope, Tone};
 pub enum McpEvent {
     /// `<Link href>` (the header's "Chat").
     Navigate(String),
+    /// `<a href target="_blank">` (a claude.ai connector's "Remove on
+    /// claude.ai").
+    External(String),
 }
 
 /// The form's `<select>`s (page.tsx:460, :471).
@@ -405,6 +408,9 @@ impl McpScreen {
                             .ok();
                     })
                     .detach();
+                }
+                Out::Navigate(url) if url.starts_with("https://") => {
+                    cx.emit(McpEvent::External(url))
                 }
                 Out::Navigate(url) => cx.emit(McpEvent::Navigate(url)),
             }
