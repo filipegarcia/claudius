@@ -518,7 +518,7 @@ fn a_commit_finishes() {
         rig.port,
         "POST",
         &format!("/api/workspaces/{ws}/git/commit"),
-        &json!({"message": "m", "stagePaths": ["slow.txt"]}),
+        &json!({"message": "m", "stagePaths": ["slow.txt", "f.txt"]}),
     );
     wait_until("the filter", LONG, || project.join("started").exists());
     leave(s);
