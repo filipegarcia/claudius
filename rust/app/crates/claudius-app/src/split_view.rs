@@ -615,7 +615,7 @@ impl Shell {
             return;
         };
         if self.window_hidden {
-            chat.observe(|s, env| s.visibility_changed(true, env));
+            chat.set_hidden(true);
         }
         let mut changes = chat.changes();
         let workspace = ws.to_owned();

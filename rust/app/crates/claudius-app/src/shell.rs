@@ -1672,13 +1672,15 @@ impl Shell {
     fn load_sessions(&mut self, workspace: String, cx: &mut Context<Self>) {
         // The mounted chat's workspace reads the chat's merged list, as
         // `ChatSurface` reads `session.sessions` (U04e); the others ask the
-        // data source. A resting chat is unmounted and has no list of its own.
-        if let Some(slot) = self
+        // data source. A resting chat has none until it polled.
+        let list = self
             .chat
             .as_ref()
-            .filter(|c| c.workspace == workspace && !c.chat.is_resting())
-        {
-            let rows = crate::chat::session_rows(&slot.chat.state().sessions);
+            .filter(|c| c.workspace == workspace)
+            .map(|c| c.chat.snapshot())
+            .filter(|s| s.resting.is_none() || !s.state.sessions.is_empty());
+        if let Some(snap) = list {
+            let rows = crate::chat::session_rows(&snap.state.sessions);
             self.state.sessions_loaded(&workspace, rows);
             cx.notify();
             return;
@@ -2391,7 +2393,7 @@ impl Shell {
             return;
         };
         if self.window_hidden {
-            chat.observe(|s, env| s.visibility_changed(true, env));
+            chat.set_hidden(true);
         }
         self.away_recap.mount(self.window_hidden);
         let mut changes = chat.changes();
@@ -2505,12 +2507,10 @@ impl Shell {
         }
         self.window_hidden = hidden;
         if let Some(slot) = &self.chat {
-            slot.chat
-                .observe(move |s, env| s.visibility_changed(hidden, env));
+            slot.chat.set_hidden(hidden);
         }
         if let Some(slot) = &self.split.chat {
-            slot.chat
-                .observe(move |s, env| s.visibility_changed(hidden, env));
+            slot.chat.set_hidden(hidden);
         }
         self.away_recap_visibility(hidden, cx);
         crate::notifications::sync(self, cx);
