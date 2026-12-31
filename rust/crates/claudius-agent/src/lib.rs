@@ -27,6 +27,9 @@
 //! # Ok(()) }
 //! ```
 
+// A print panics once its output is gone; log instead (`lines`).
+#![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
+
 /// The `@anthropic-ai/claude-agent-sdk` version whose behaviour this crate
 /// mirrors. `rust/scripts/sdk-diff.sh` fails when the installed SDK, the
 /// version baked into its bundle, or `rust/scripts/sdk-snapshot.json`
@@ -38,6 +41,7 @@ pub mod error;
 pub mod folder;
 pub mod hooks;
 pub mod js;
+pub mod lines;
 pub mod mcp;
 pub mod node_path;
 pub mod options;

@@ -37,6 +37,9 @@
 //! Neither the cwd nor a session's folder is ever searched
 //! (`claudius_agent::binary`).
 
+// A print panics once its output is gone; log instead (`claudius_agent::lines`).
+#![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
+
 use std::ffi::OsString;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -125,9 +128,12 @@ fn parse_args() -> anyhow::Result<Args> {
             "--no-ui" => a.no_ui = true,
             "--exit-on-stdin-eof" => a.exit_on_stdin_eof = true,
             "-h" | "--help" => {
-                println!(
-                    "claudius [--host 127.0.0.1] [--port 3100] [--token TOKEN] [--next http://127.0.0.1:3000 | --no-next] [--ui-dir OUT | --no-ui] [--claude-bin PATH] [--sdk-dir DIR] [--no-scheduler] [--boot-tasks] [--exit-on-stdin-eof]"
-                );
+                #[allow(clippy::print_stdout)] // asked for, and nothing runs yet
+                {
+                    println!(
+                        "claudius [--host 127.0.0.1] [--port 3100] [--token TOKEN] [--next http://127.0.0.1:3000 | --no-next] [--ui-dir OUT | --no-ui] [--claude-bin PATH] [--sdk-dir DIR] [--no-scheduler] [--boot-tasks] [--exit-on-stdin-eof]"
+                    );
+                }
                 std::process::exit(0);
             }
             other => anyhow::bail!("unknown argument: {other}"),
@@ -190,6 +196,7 @@ fn main() -> anyhow::Result<()> {
         .build()?;
     let res = rt.block_on(run());
     rt.shutdown_timeout(LEFT_THREADS);
+    claudius_server::logging::flush();
     res
 }
 
@@ -211,6 +218,7 @@ fn drive_exit() {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         tracing::warn!("still shutting down after {EXIT_LIMIT:?}; exiting anyway");
+        claudius_server::logging::flush();
         std::process::exit(0);
     };
     let started = std::thread::Builder::new().name("exit".into()).spawn(drive);

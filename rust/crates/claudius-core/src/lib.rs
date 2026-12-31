@@ -2,6 +2,9 @@
 //! the TS app). No HTTP here: the server crate and, later, the native UI
 //! both link this directly.
 
+// A print panics once its output is gone; log instead (`claudius_agent::lines`).
+#![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
+
 pub mod account_drift;
 pub mod account_oauth;
 pub mod account_pinning;

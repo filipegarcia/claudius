@@ -1,5 +1,8 @@
 //! Claudius HTTP front door (library half, so tests can mount the router).
 
+// A print panics once its output is gone; log instead (`claudius_agent::lines`).
+#![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
+
 pub mod accounts;
 pub mod accounts_oauth;
 pub mod agents;

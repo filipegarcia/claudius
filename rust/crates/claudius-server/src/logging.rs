@@ -8,9 +8,19 @@
 //!   `sessLoadDebug()`) adds `claudius::sess_load=debug`, which turns on the
 //!   `[sess-load]` diagnostics without touching anything else.
 //!
+//! Lines go through [`claudius_agent::lines`]: a stdout that is closed, full
+//! or not read neither fails nor blocks whoever logs. Hence no `println!` or
+//! `eprintln!` in the server.
+//!
 //! Recipes are in PORT_PLAN.md (*Logging*).
 
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use claudius_agent::lines::{LineWriter, Lines};
 use claudius_core::log;
+
+static OUT: OnceLock<Arc<Lines>> = OnceLock::new();
 
 /// What the server logs with no `RUST_LOG`: info and above from every
 /// Claudius crate and target.
@@ -35,18 +45,35 @@ pub fn init() {
     use std::io::IsTerminal;
     let rust_log = std::env::var("RUST_LOG").ok();
     let debug = std::env::var("CLAUDIUS_DEBUG_SESSIONS").ok();
+    let mut invalid = None;
     let filter = tracing_subscriber::EnvFilter::try_new(filter_directives(
         rust_log.as_deref(),
         debug.as_deref(),
     ))
     .unwrap_or_else(|e| {
-        eprintln!("claudius: ignoring invalid RUST_LOG ({e})");
+        invalid = Some(e);
         tracing_subscriber::EnvFilter::new(filter_directives(None, debug.as_deref()))
     });
+    let out = OUT
+        .get_or_init(|| Lines::start("log", std::io::stdout()))
+        .clone();
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_ansi(std::io::stdout().is_terminal())
+        // It would report a failed write with `eprintln!`.
+        .log_internal_errors(false)
+        .with_writer(move || LineWriter(out.clone()))
         .init();
+    if let Some(e) = invalid {
+        tracing::warn!("ignoring invalid RUST_LOG ({e})");
+    }
+}
+
+/// Write what was logged so far, before the process ends.
+pub fn flush() {
+    if let Some(out) = OUT.get() {
+        out.flush(Duration::from_millis(300));
+    }
 }
 
 #[cfg(test)]
