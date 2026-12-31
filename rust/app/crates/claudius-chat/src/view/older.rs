@@ -179,8 +179,9 @@ impl TranscriptView {
         head
     }
 
-    /// Before the list is spliced from `old` to the new rows: when messages
-    /// landed above the first one, notes the row being read. A list that
+    /// Before the list is spliced from `old` to the new rows: notes the row
+    /// being read. The splice replaces one range of rows, and a top row in
+    /// it would leave the list at the range's start (GF621). A list that
     /// follows its tail stays there (`isNearBottomRef`).
     pub(super) fn hold_reading_place(&mut self, old: &[Row]) {
         if self.older.place.is_some()
@@ -193,16 +194,32 @@ impl TranscriptView {
         let Some(first) = old.iter().position(is_message) else {
             return;
         };
-        match new.iter().find(|r| is_message(r)) {
-            Some(r) if r.key() != old[first].key() => {}
-            _ => return,
-        }
         let top = self.list.logical_scroll_top();
+        let landed_above = new
+            .iter()
+            .find(|r| is_message(r))
+            .is_some_and(|r| r.key() != old[first].key());
+        if !landed_above && top.item_ix == 0 && top.offset_in_item <= px(0.) {
+            // At the very top, as `scrollTop` 0 is.
+            return;
+        }
         let found = (top.item_ix.max(first)..old.len()).find_map(|ix| {
             let key = old[ix].key();
             find_row(new, &key, ix + new.len().saturating_sub(old.len())).map(|_| (ix, key))
         });
-        let Some((ix, key)) = found else { return };
+        let Some((ix, key)) = found else {
+            // Nothing below survives: the nearest row above does.
+            let above = old[..top.item_ix.min(old.len())]
+                .iter()
+                .rev()
+                .map(Row::key)
+                .find(|key| find_row(new, key, 0).is_some());
+            self.older.place = above.map(|key| Place {
+                key,
+                at: At::Into(px(0.)),
+            });
+            return;
+        };
         let at = if ix == top.item_ix {
             At::Into(top.offset_in_item)
         } else {

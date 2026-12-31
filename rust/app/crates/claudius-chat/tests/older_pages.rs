@@ -620,3 +620,48 @@ fn a_reply_at_the_end_does_not_move_the_reader_when_a_page_lands() {
     same_place(cx, "m:live-0", was, "with a reply at the end");
     assert_eq!(pages.urls(), [before("live-0")]);
 }
+
+/// GF621: rows built anew keep the row being read where it is: at the 21st
+/// message, which brings "Beginning of conversation", and when the level or
+/// focus mode changes.
+#[test]
+fn rows_built_anew_keep_the_reader_in_place() {
+    let mut app = app();
+    let pages = Pages::new(20, 3);
+    let (view, cx) = open(&mut app, &pages);
+    // Nothing older is left.
+    scroll_to_above(&view, cx, 150.);
+    pages.serve(Vec::new(), false);
+    settle(cx);
+    let asked = pages.urls().len();
+    scroll_to_above(&view, cx, 700.);
+    settle(cx);
+    let top = read(&view, cx, |v| v.list_state().logical_scroll_top());
+    assert!(top.item_ix > 2, "{top:?}");
+    let key = read(&view, cx, |v| v.transcript().rows[top.item_ix + 1].key());
+    let was = painted(cx, &key).expect("the row being read");
+
+    pages.event(json!({ "type": "sdk", "message": {
+        "type": "assistant",
+        "uuid": "reply",
+        "message": { "id": "msg", "role": "assistant", "content": [{ "type": "text", "text": "Done." }] },
+    }}));
+    settle(cx);
+    assert!(matches!(first_row(&view, cx), Row::Beginning));
+    same_place(cx, &key, was, "after the reply");
+
+    for level in [Verbose::Compact, Verbose::Normal] {
+        view.update(cx, |v, cx| v.set_verbose(level, cx));
+        settle(cx);
+        same_place(cx, &key, was, &format!("{level:?}"));
+    }
+    assert_eq!(pages.urls().len(), asked);
+
+    // A reader at the bottom stays there.
+    let jump = cx.debug_bounds("jump-to-latest").expect("the jump button");
+    cx.simulate_click(jump.center(), Modifiers::none());
+    settle(cx);
+    view.update(cx, |v, cx| v.set_verbose(Verbose::Compact, cx));
+    settle(cx);
+    assert!(read(&view, cx, |v| v.following()));
+}
