@@ -1,14 +1,16 @@
 /**
  * Embedded-server + HTTP/2-proxy smoke test.
  *
- * Boots `startEmbeddedNextServer` exactly as Electron does, puts the
- * `startHttp2Proxy` (electron/proxy.ts) in front of it — the same topology the
- * packaged app runs — and asserts, over a real Node http2 client:
+ * Runs the app's own start sequence (electron/start-sequence.ts): the embedded
+ * backend with the HTTP/2 proxy in front of it, as the packaged app does. Then
+ * asserts, over a real Node http2 client on the address the window would load:
  *   1. ALPN negotiated `h2` (the whole point: multiplexing, no 6-conn limit),
  *   2. `/api/heartbeat` returns 200 `{status:"ok"}` through the proxy,
  *   3. an SSE endpoint streams its first event through the proxy WITHOUT
  *      buffering (proves the pipe path that real-time session/notification
- *      streams depend on).
+ *      streams depend on),
+ *   4. the backend that answers is the chosen one (`/api/rust/health`),
+ *   5. one embedded server was started, and stopping leaves no process.
  *
  * Runs in Node, no display server — CI can call it to catch the class of
  * runtime bugs `tsc --noEmit` misses (wrong appDir, missing standalone
@@ -24,19 +26,21 @@
  * With `CLAUDIUS_BACKEND=rust` (N08) it boots the backend the way the app does
  * with that opt-in (electron/rust-server.ts: the `claudius` binary in front of
  * the standalone Next, from `CLAUDIUS_RS_BIN` or rust/target/release/claudius),
- * fails if that fell back to the TS server, and also checks that
- * `/api/rust/health` answers through the proxy.
+ * and fails if that fell back to the TS server.
  */
 import fs from "node:fs";
 import http2 from "node:http2";
 import path from "node:path";
 
-import { startHttp2Proxy, type EmbeddedProxy } from "./proxy";
-import { backendChoice, startEmbeddedBackend } from "./rust-server";
-import { defaultAppDir, startEmbeddedNextServer, type EmbeddedNextServer } from "./server";
+import { descendantsOf, describeProcs, listProcesses } from "./process-tree";
+import { backendChoice, consoleLog } from "./rust-server";
+import { defaultAppDir } from "./server";
+import { createStartSequence, LISTENING_LINE, startEffects } from "./start-sequence";
 
 const TIMEOUT_MS = 30_000;
 const SSE_FIRST_EVENT_TIMEOUT_MS = 10_000;
+/** How long processes get to go once the sequence says it stopped. */
+const LEFTOVER_GRACE_MS = 5_000;
 
 /** One-shot HTTP/2 GET over the proxy. Resolves status + body + negotiated ALPN. */
 function h2Get(
@@ -103,41 +107,42 @@ async function main(): Promise<void> {
     throw new Error(`.next not found at ${nextDir} — standalone tree is incomplete`);
   }
 
-  // Load the build-time cert (dev/smoke: <project>/build/cert; this file
-  // compiles to dist-electron/smoke.js, so build/ is one level up).
-  const certDir = path.resolve(__dirname, "..", "build", "cert");
-  const key = fs.readFileSync(path.join(certDir, "key.pem"));
-  const cert = fs.readFileSync(path.join(certDir, "cert.pem"));
+  const repoRoot = path.resolve(__dirname, "..");
+  const { kind: chosen } = backendChoice(process.env, process.argv);
+  let serversStarted = 0;
+  const sequence = createStartSequence(
+    { backend: chosen },
+    startEffects({
+      backend: { env: process.env, packaged: false, appDir, repoRoot },
+      // The build-time cert, where main.ts looks for it in dev.
+      certDir: path.join(repoRoot, "build", "cert"),
+      portFile: null,
+      log: {
+        ...consoleLog,
+        info: (line) => {
+          if (line.startsWith(LISTENING_LINE)) serversStarted++;
+          consoleLog.info(line);
+        },
+      },
+    }),
+  );
 
   const startedAt = Date.now();
-  let server: EmbeddedNextServer | null = null;
-  let proxy: EmbeddedProxy | null = null;
   let client: http2.ClientHttp2Session | null = null;
 
   try {
-    if (backendChoice(process.env, process.argv).kind === "rust") {
-      const backend = await startEmbeddedBackend({
-        env: process.env,
-        packaged: false,
-        appDir,
-        repoRoot: path.resolve(__dirname, ".."),
-      });
-      server = backend;
-      if (backend.kind !== "rust") {
-        throw new Error("CLAUDIUS_BACKEND=rust fell back to the TS server (see the log above)");
-      }
-      console.log(`[smoke] backend up: ${backend.describe} (${Date.now() - startedAt}ms)`);
-    } else {
-      server = await startEmbeddedNextServer(appDir);
-      console.log(`[smoke] internal Next up at ${server.url} (${Date.now() - startedAt}ms)`);
+    const app = await sequence.start();
+    console.log(`[smoke] ${app.kind} backend up at ${app.url} (${Date.now() - startedAt}ms)`);
+    if (app.kind !== chosen) {
+      throw new Error(`chose the ${chosen} backend, but ${app.kind} runs (see the log above)`);
     }
-
-    proxy = await startHttp2Proxy({ internalOrigin: server.url, key, cert });
-    console.log(`[smoke] h2 proxy up at ${proxy.url}`);
+    if (app.fingerprint == null) {
+      throw new Error("the h2 proxy didn't start (see the log above; is build/cert there?)");
+    }
 
     // rejectUnauthorized:false — smoke trusts the self-signed cert by config;
     // Electron's real cert-trust path is validated by the packaged e2e suite.
-    client = http2.connect(proxy.url, { rejectUnauthorized: false });
+    client = http2.connect(app.url, { rejectUnauthorized: false });
     const connectDeadline = setTimeout(() => client?.destroy(new Error("h2 connect timeout")), TIMEOUT_MS);
     await new Promise<void>((resolve, reject) => {
       client!.once("connect", () => resolve());
@@ -156,13 +161,13 @@ async function main(): Promise<void> {
     if (body.status !== "ok") throw new Error(`heartbeat body unexpected: ${hb.body}`);
     console.log("[smoke] heartbeat 200 {status:ok} over h2");
 
-    if (backendChoice(process.env, process.argv).kind === "rust") {
-      const rs = await h2Get(client, "/api/rust/health");
-      const health = JSON.parse(rs.body) as { ok?: boolean; backend?: string };
-      if (rs.status !== 200 || health.ok !== true || health.backend !== "rust") {
-        throw new Error(`/api/rust/health through the proxy: ${rs.status} ${rs.body}`);
-      }
-      console.log(`[smoke] rust front door answers through the proxy: ${rs.body}`);
+    const rs = await h2Get(client, "/api/rust/health");
+    const answeredBy = rustAnswered(rs) ? "rust" : "ts";
+    if (answeredBy !== chosen) {
+      throw new Error(`${chosen} was chosen, but /api/rust/health says ${answeredBy}: ${rs.status} ${rs.body.slice(0, 200)}`);
+    }
+    console.log(`[smoke] the ${chosen} backend answers through the proxy`);
+    if (chosen === "rust") {
       const page = await h2Get(client, "/");
       if (page.status >= 500) throw new Error(`GET / through the front door returned ${page.status}`);
       console.log(`[smoke] GET / through the front door: ${page.status}`);
@@ -175,24 +180,52 @@ async function main(): Promise<void> {
     }
     console.log("[smoke] SSE first event streamed through proxy (not buffered)");
 
-    console.log(`[smoke] OK — h2 proxy verified in ${Date.now() - startedAt}ms total`);
+    if (serversStarted !== 1) {
+      throw new Error(`expected one "embedded server listening" line, got ${serversStarted}`);
+    }
   } finally {
     try {
       client?.close();
     } catch {
       // ignore
     }
-    try {
-      if (proxy) await proxy.close();
-    } catch (err) {
-      console.error("[smoke] failed to close proxy:", err);
+    // Before the stop: an orphan is no longer our descendant after it.
+    const before = descendantsOf(listProcesses(), process.pid);
+    await sequence.stop();
+    await assertGone(before.map((p) => p.pid));
+    console.log("[smoke] servers closed, no process left");
+  }
+  console.log(`[smoke] OK — h2 proxy verified in ${Date.now() - startedAt}ms total`);
+}
+
+function rustAnswered(res: { status: number; body: string }): boolean {
+  try {
+    const health = JSON.parse(res.body) as { ok?: boolean; backend?: string } | null;
+    return res.status === 200 && health?.ok === true && health.backend === "rust";
+  } catch {
+    return false;
+  }
+}
+
+/** Fail unless `pids` and every child of this process are gone. */
+async function assertGone(pids: number[]): Promise<void> {
+  const deadline = Date.now() + LEFTOVER_GRACE_MS;
+  for (;;) {
+    const now = listProcesses();
+    const children = descendantsOf(now, process.pid);
+    const left = now.filter((p) => pids.includes(p.pid) || children.includes(p));
+    if (left.length === 0) return;
+    if (Date.now() > deadline) {
+      for (const p of left) {
+        try {
+          process.kill(p.pid, "SIGKILL");
+        } catch {
+          // Gone by now.
+        }
+      }
+      throw new Error(`processes left after stopping:\n${describeProcs(left)}`);
     }
-    try {
-      if (server) await server.close();
-      console.log("[smoke] servers closed");
-    } catch (err) {
-      console.error("[smoke] failed to close server:", err);
-    }
+    await new Promise((r) => setTimeout(r, 200));
   }
 }
 

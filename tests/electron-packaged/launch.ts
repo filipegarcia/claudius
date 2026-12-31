@@ -16,14 +16,18 @@
  * `playwright test` with no artifact is a no-op, not a failure.
  */
 import type { ChildProcess } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   _electron as electron,
   type ElectronApplication,
   type Page,
 } from "@playwright/test";
+
+import { descendantsOf, describeProcs, listProcesses, type Proc } from "../../electron/process-tree";
+import { backendChoice, shippedBackend, type BackendKind, type Env } from "../../electron/rust-server";
+import { LISTENING_LINE } from "../../electron/start-sequence";
 
 /**
  * Time-budget multiplier for the packaged smokes: 2 when the x64 app runs on
@@ -54,12 +58,8 @@ export type LaunchedPackaged = {
    * fatal markers appear (uncaught exceptions, native-module load
    * failures, the SDK's "exists but failed to launch" pattern, etc.).
    *
-   * Empty string when the test runner couldn't attach to the child
-   * stdio — Playwright's `_electron.launch` doesn't expose its child's
-   * stdio handles directly, so we hold a reference and re-read it on
-   * demand. Reading the field is preferred over a snapshot callback so
-   * the test can decide WHEN to check (after both assertions land, after
-   * a known navigation, etc.).
+   * stdout is complete from the first line (see `stdoutToFile`); stderr
+   * starts when `electron.launch` returns. Read it when the test needs it.
    */
   readLogs: () => string;
   /**
@@ -70,6 +70,23 @@ export type LaunchedPackaged = {
    */
   processClosed: Promise<void>;
 };
+
+/**
+ * An sh script that runs `binary` with its stdout going to `log`, and its path.
+ *
+ * The packaged app doesn't wait for Playwright while it starts, and Playwright
+ * reads and drops its stdout until `electron.launch` returns. What the app
+ * prints before that, such as the line per embedded server, would be lost.
+ * `exec` keeps the pid, the process group and the other pipes; Playwright only
+ * needs stderr.
+ */
+export function stdoutToFile(binary: string, log: string, dir: string): string {
+  const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  const script = join(dir, "launch.sh");
+  writeFileSync(script, `#!/bin/sh\nexec ${quote(binary)} "$@" >>${quote(log)}\n`, { mode: 0o755 });
+  writeFileSync(log, "");
+  return script;
+}
 
 /**
  * Launch the packaged binary with an isolated HOME + userData so the smoke
@@ -86,8 +103,11 @@ export async function launchPackaged(
   const home = mkdtempSync(join(tmpdir(), "claudius-pkg-home-"));
   const userData = mkdtempSync(join(tmpdir(), "claudius-pkg-userdata-"));
 
+  const scratch = mkdtempSync(join(tmpdir(), "claudius-pkg-launch-"));
+  const stdoutLog = join(scratch, "stdout.log");
+
   const app = await electron.launch({
-    executablePath,
+    executablePath: stdoutToFile(executablePath, stdoutLog, scratch),
     // `--user-data-dir` is honored by electron/main.ts (it skips its own
     // setPath override when the switch is present), giving this run a
     // throwaway profile.
@@ -112,7 +132,7 @@ export async function launchPackaged(
     },
   });
 
-  // Capture main-process stdout/stderr into a growing buffer.
+  // Capture main-process stderr into a growing buffer (stdout has its file).
   //
   // Why this is needed: the existing UI assertions (titlebar visible,
   // /api/heartbeat OK) cover the "process didn't crash" dimension well, but
@@ -123,18 +143,20 @@ export async function launchPackaged(
   // when a session is created. We capture stdio here so the spec can scan
   // for those markers as a separate assertion after the boot path lands.
   //
-  // `app.process()` returns the real ChildProcess Playwright spawned. Its
-  // stdout/stderr streams are inherited so they're readable here. We never
-  // re-emit — the buffer is text-only, the test reads it on demand.
+  // `app.process()` returns the real ChildProcess Playwright spawned. We never
+  // re-emit: the buffer is text-only, the test reads it on demand.
   const buf: string[] = [];
   const child = app.process();
-  child.stdout?.on("data", (d: Buffer | string) => buf.push(d.toString()));
   child.stderr?.on("data", (d: Buffer | string) => buf.push(d.toString()));
   const processClosed = new Promise<void>((resolve) =>
     child.once("close", () => resolve()),
   );
 
-  return { app, readLogs: () => buf.join(""), processClosed };
+  return {
+    app,
+    readLogs: () => readFileSync(stdoutLog, "utf8") + buf.join(""),
+    processClosed,
+  };
 }
 
 /**
@@ -177,7 +199,7 @@ export async function waitForMainWindow(
 }
 
 /**
- * Fetch `/api/heartbeat` from the main window, the way the renderer reaches
+ * Fetch `path` from the main window, the way the renderer reaches
  * the embedded server (through the https/h2 loopback proxy, whose self-signed
  * certificate only the app trusts, so the test process can't call it itself).
  *
@@ -191,18 +213,19 @@ export async function waitForMainWindow(
  * down still fails, with that error, at the deadline. Other errors (crash,
  * closed window) fail straight away, and a non-OK answer is returned as is.
  */
-export async function fetchHeartbeat(
+export async function fetchInWindow(
   page: Page,
+  path: string,
   timeoutMs = 30_000,
-): Promise<{ ok: boolean; status: number }> {
+): Promise<{ ok: boolean; status: number; body: string }> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
       await page.waitForLoadState("domcontentloaded");
-      return await page.evaluate(async () => {
-        const res = await fetch("/api/heartbeat");
-        return { ok: res.ok, status: res.status };
-      });
+      return await page.evaluate(async (p) => {
+        const res = await fetch(p);
+        return { ok: res.ok, status: res.status, body: await res.text() };
+      }, path);
     } catch (err) {
       const navigated = /Execution context was destroyed|Cannot find context with specified id|Failed to fetch/.test(
         String(err),
@@ -213,13 +236,59 @@ export async function fetchHeartbeat(
   }
 }
 
+/** Where the app under test keeps its resources, from its executable. */
+function resourcesDir(binary: string): string {
+  return process.platform === "darwin"
+    ? join(dirname(dirname(binary)), "Resources")
+    : join(dirname(binary), "resources");
+}
+
+/** The backend this build must run, by the app's own rule (electron/main.ts). */
+export function expectedBackend(binary: string, env: Env = process.env): BackendKind {
+  return backendChoice(env, [], shippedBackend(true, resourcesDir(binary))).kind;
+}
+
+/**
+ * Why an answer to `/api/rust/health` isn't the `expected` backend's (`null`:
+ * it is). Only the Rust binary answers it; Next has no such route. So this
+ * also fails when Rust was chosen and the app fell back to the TS server.
+ */
+export function backendProblem(
+  expected: BackendKind,
+  res: { status: number; body: string },
+): string | null {
+  let rust = false;
+  try {
+    const health = JSON.parse(res.body) as { ok?: unknown; backend?: unknown } | null;
+    rust = res.status === 200 && health?.ok === true && health.backend === "rust";
+  } catch {
+    // Next's 404 page.
+  }
+  if (rust === (expected === "rust")) return null;
+  return `the window should talk to the ${expected} backend, but /api/rust/health answered ${res.status} ${res.body.slice(0, 200)}`;
+}
+
+/** Why a launch's logs don't show exactly one embedded server (`null`: they do). */
+export function embeddedServerProblem(logs: string): string | null {
+  // Anywhere in a line: another process's partial line can come before it.
+  const count = logs.split(LISTENING_LINE).length - 1;
+  if (count === 1) return null;
+  return `expected one "embedded server listening" line for the launch, got ${count}`;
+}
+
 /**
  * How long `app.close()` gets before the packaged process is SIGKILLed. An
  * unbounded `close()` once hung until the 150 s test timeout fired inside
  * `afterEach`. The test had already passed its assertions, but Playwright
  * counted it flaky and failed the Linux AppImage smoke job (v0.3.324.2).
  */
-const CLOSE_TIMEOUT_MS = 20_000;
+const CLOSE_TIMEOUT_MS = 20_000 * PACKAGED_SLOWDOWN;
+
+/**
+ * How long the app's other processes get to go once it has quit. The TS server
+ * isn't waited for on quit; it closes on SIGTERM, a moment after the app.
+ */
+const LEFTOVER_GRACE_MS = 10_000 * PACKAGED_SLOWDOWN;
 
 /** How long a killed app gets to release its stdio before we cut it loose. */
 const REAP_TIMEOUT_MS = 10_000;
@@ -301,10 +370,21 @@ async function reap(
   );
 }
 
+/**
+ * Quit the app and fail if it, or any process it started, is still there
+ * afterwards. Whatever is left is killed first, so the next test starts clean.
+ */
 export async function teardownPackaged(
   launched: LaunchedPackaged,
+  list: () => Proc[] = listProcesses,
 ): Promise<void> {
   const proc = launched.app.process();
+  // Before the quit: an orphan is no longer the app's descendant after it.
+  // The process group also covers what starts later (see `killProcessGroup`).
+  const before = proc.pid ? descendantsOf(list(), proc.pid).map((p) => p.pid) : [];
+  const left = () =>
+    list().filter((p) => p.pid === proc.pid || p.pgid === proc.pid || before.includes(p.pid));
+
   // Wait for `close` itself, not for close() to settle. close() can return
   // while the pipes are still held: Playwright's client turns a dropped
   // connection ("Target closed") into a normal return. And the exit code
@@ -313,20 +393,39 @@ export async function teardownPackaged(
   launched.app.close().catch(() => {
     // Throws if the process already exited; `processClosed` covers that.
   });
-  if (await resolvesWithin(launched.processClosed, CLOSE_TIMEOUT_MS)) return;
+  const closed = await resolvesWithin(launched.processClosed, CLOSE_TIMEOUT_MS);
+  let leftovers = left();
+  if (closed) {
+    // `close` doesn't prove it: on macOS an orphan doesn't hold the pipes.
+    const deadline = Date.now() + LEFTOVER_GRACE_MS;
+    while (leftovers.length > 0 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 250));
+      leftovers = left();
+    }
+    if (leftovers.length === 0) return;
+  }
 
-  // Loud on purpose: a packaged app that won't quit is worth knowing about,
-  // but it isn't what these launch smokes assert, so it mustn't fail them.
-  // The log tail is there to show what the app was doing when it wouldn't
-  // quit.
   const exited = proc.exitCode !== null || proc.signalCode !== null;
-  const state = exited
-    ? `pid ${proc.pid} exited (${proc.signalCode ?? `code ${proc.exitCode}`}) but its stdio is still open, most likely held by an orphaned child,`
-    : `pid ${proc.pid} still running`;
-  console.warn(
-    `[electron-packaged] ${state} ${CLOSE_TIMEOUT_MS}ms after app.close() — SIGKILLing process group ${proc.pid}\n` +
-      `--- captured stdio (last 2048 chars) ---\n${launched.readLogs().slice(-2048)}`,
-  );
+  const state = closed
+    ? `pid ${proc.pid} has quit, but processes it started are still running`
+    : exited
+      ? `pid ${proc.pid} exited (${proc.signalCode ?? `code ${proc.exitCode}`}) but its stdio is still open, most likely held by an orphaned child, ${CLOSE_TIMEOUT_MS}ms after app.close()`
+      : `pid ${proc.pid} still running ${CLOSE_TIMEOUT_MS}ms after app.close()`;
+  // The log tail shows what the app was doing when it wouldn't quit.
+  const problem =
+    `[electron-packaged] ${state} — SIGKILLing process group ${proc.pid}\n` +
+    `--- processes left ---\n${describeProcs(leftovers)}\n` +
+    `--- captured stdio (last 2048 chars) ---\n${launched.readLogs().slice(-2048)}`;
   killProcessGroup(proc);
-  await reap(launched, proc);
+  // Any that left the app's group.
+  for (const p of leftovers) {
+    if (p.pgid === proc.pid || p.pid === proc.pid) continue;
+    try {
+      process.kill(p.pid, "SIGKILL");
+    } catch {
+      // Gone by now.
+    }
+  }
+  if (!closed) await reap(launched, proc);
+  throw new Error(problem);
 }

@@ -14,8 +14,6 @@
  */
 import { app, BrowserWindow, ipcMain, shell, type BrowserWindowConstructorOptions } from "electron";
 import { spawn } from "node:child_process";
-import { createHash, X509Certificate } from "node:crypto";
-import { promises as fs } from "node:fs";
 import path from "node:path";
 
 import { registerBadgeHandlers } from "./ipc/badge";
@@ -40,19 +38,10 @@ import { registerPermissionPrimingHandlers } from "./ipc/permission-priming";
 import { registerUpdaterHandlers } from "./ipc/updater";
 import { registerWindowHandlers } from "./ipc/window";
 import { installAppMenu, type MenuAccelerators } from "./menu";
-import { startHttp2Proxy, type EmbeddedProxy } from "./proxy";
-import {
-  backendChoice,
-  shippedBackend,
-  startEmbeddedBackend,
-  type BackendOptions,
-} from "./rust-server";
-import {
-  defaultAppDir,
-  startEmbeddedNextServer,
-  type EmbeddedNextServer,
-} from "./server";
+import { backendChoice, shippedBackend, type BackendOptions } from "./rust-server";
+import { defaultAppDir } from "./server";
 import { createSplashWindow, destroySplashWindow } from "./splash";
+import { createStartSequence, startEffects, type StartSequence } from "./start-sequence";
 
 const DEV_START_URL = process.env.ELECTRON_START_URL;
 const IS_PACKAGED = app.isPackaged || process.env.CLAUDIUS_PACKAGED === "1";
@@ -183,15 +172,12 @@ if (BACKEND.warning) console.warn(`[electron/main] ${BACKEND.warning}`);
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
 // The embedded backend: the Next standalone server, or with the Rust backend
-// the `claudius` binary (and the Next behind it) — the same `{url, port,
-// close}` either way.
-let nextServer: EmbeddedNextServer | null = null;
+// the `claudius` binary (and the Next behind it), and the HTTP/2 TLS proxy in
+// front of either (electron/start-sequence.ts). Null with a remote backend, or
+// a `next dev` loaded directly.
+let embedded: StartSequence | null = null;
 // Quit with the Rust backend waits for it to stop (see `before-quit`).
 let backendStop: "running" | "stopping" | "stopped" = "running";
-// The HTTP/2 TLS proxy that fronts the standalone Next server in packaged
-// builds (electron/proxy.ts). Null in dev / remote-backend / proxy-fallback
-// modes, where the renderer talks to an http origin directly.
-let proxy: EmbeddedProxy | null = null;
 // The origin the renderer is loaded from — `https://127.0.0.1:<proxyPort>` when
 // the proxy is up, else the plain-http Next/dev/remote origin. Module-level so
 // the `certificate-error` handler and the outbound-link carve-out both read the
@@ -201,6 +187,9 @@ let appOrigin = "http://invalid.invalid";
 // The `certificate-error` handler trusts ONLY this cert on ONLY `appOrigin`.
 // Null when the proxy isn't in use.
 let expectedFingerprint: string | null = null;
+// The embedded backend behind the proxy, for `prewarmRootRoute`. Null in the
+// modes without one.
+let prewarmUrl: string | null = null;
 
 // Last accelerator map the renderer pushed — kept so we can rebuild the menu
 // (e.g. to toggle recording mode) without waiting for another sync.
@@ -278,69 +267,15 @@ function portFilePath(): string {
 }
 
 /**
- * Read the embedded-server port persisted by the previous launch. Returns
- * undefined for any reason — file missing, malformed contents, out of
- * range. The caller falls back to a kernel-chosen random port and writes
- * the new one back.
+ * Where the self-signed loopback cert is (electron/proxy.ts,
+ * scripts/electron-gen-cert.mjs). Packaged: shipped to `<Resources>/cert/` via
+ * electron-builder.yml. Dev/smoke: `<project>/build/cert/` (this file compiles
+ * to `dist-electron/main.js`, so `build/` is one level up).
  */
-async function readPersistedPort(): Promise<number | undefined> {
-  try {
-    const raw = await fs.readFile(portFilePath(), "utf8");
-    const n = parseInt(raw.trim(), 10);
-    // Ephemeral / privileged ports are unsafe to reuse — clamp to the
-    // user range (1024–65535). Anything outside means the file is stale
-    // or corrupt; fall back to random.
-    if (Number.isFinite(n) && n >= 1024 && n <= 65535) return n;
-    return undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Persist the resolved port so the next launch reads it back. Best-effort. */
-async function writePersistedPort(port: number): Promise<void> {
-  try {
-    await fs.writeFile(portFilePath(), String(port), "utf8");
-  } catch (err) {
-    console.warn("[electron/main] could not persist embedded port:", err);
-  }
-}
-
-/**
- * Load the self-signed loopback cert that fronts the packaged app over HTTP/2
- * (see electron/proxy.ts + scripts/electron-gen-cert.mjs). Packaged: shipped to
- * `<Resources>/cert/` via electron-builder.yml. Dev/smoke: `<project>/build/cert/`
- * (this file compiles to `dist-electron/main.js`, so `build/` is one level up).
- *
- * Returns null when the cert is missing — the caller then degrades to serving
- * plain http (the pre-proxy behavior), so a missing/broken cert can't brick the
- * app. The fingerprint is computed here in Electron's own format
- * (`sha256/<base64-of-DER>`) so the `certificate-error` handler matches exactly.
- */
-async function loadProxyCert(): Promise<{
-  key: Buffer;
-  cert: Buffer;
-  fingerprint: string;
-} | null> {
-  const dir =
-    process.env.CLAUDIUS_PACKAGED === "1"
-      ? path.join(process.resourcesPath, "cert")
-      : path.resolve(__dirname, "..", "build", "cert");
-  try {
-    const [key, cert] = await Promise.all([
-      fs.readFile(path.join(dir, "key.pem")),
-      fs.readFile(path.join(dir, "cert.pem")),
-    ]);
-    const der = new X509Certificate(cert).raw;
-    const fingerprint = "sha256/" + createHash("sha256").update(der).digest("base64");
-    return { key, cert, fingerprint };
-  } catch (err) {
-    console.warn(
-      "[electron/main] proxy cert unavailable, falling back to http:",
-      err instanceof Error ? err.message : err,
-    );
-    return null;
-  }
+function certDir(): string {
+  return process.env.CLAUDIUS_PACKAGED === "1"
+    ? path.join(process.resourcesPath, "cert")
+    : path.resolve(__dirname, "..", "build", "cert");
 }
 
 /**
@@ -390,98 +325,27 @@ async function resolveStartUrl(): Promise<string> {
 
   // Dev: a `next dev` is already running on :3000. The concurrently
   // pipeline in `bun run electron:dev` set ELECTRON_START_URL before
-  // launching us.
-  if (DEV_START_URL && !IS_PACKAGED) {
-    if (BACKEND.kind !== "rust") return DEV_START_URL;
-    // N08: the Rust front door in front of that `next dev` (plain http, as
-    // dev is; it falls back to DEV_START_URL itself when it can't start).
-    const backend = await startEmbeddedBackend(backendOptions(DEV_START_URL));
-    console.log(`[electron/main] backend (dev): ${backend.describe}`);
-    nextServer = backend;
-    appOrigin = new URL(backend.url).origin;
-    return backend.url;
-  }
+  // launching us. With the Rust backend, its front door goes in front of that
+  // `next dev` (plain http, as dev is; it falls back to DEV_START_URL itself
+  // when it can't start).
+  const devStartUrl = IS_PACKAGED ? undefined : DEV_START_URL;
+  if (devStartUrl && BACKEND.kind !== "rust") return devStartUrl;
 
-  // Packaged: standalone Next on an EPHEMERAL internal loopback port (the
-  // browser never sees it), fronted by an HTTP/2 TLS proxy on a STABLE public
-  // port. HTTP/2 multiplexes every request + SSE stream over one connection,
-  // eliminating Chromium's 6-connections-per-origin limit that stalled
-  // navigations for 10-17s once the pool saturated. See electron/proxy.ts.
-  if (BACKEND.kind === "rust") {
-    // N08: the `claudius` binary, with the standalone Next behind it, on the
-    // internal port the proxy below fronts (it falls back to the Next
-    // standalone server alone when the binary is missing or unhealthy).
-    const backend = await startEmbeddedBackend(backendOptions());
-    console.log(`[electron/main] backend: ${backend.describe}`);
-    nextServer = backend;
-  } else {
-    nextServer = await startEmbeddedNextServer(defaultAppDir());
-  }
-  console.log(`[electron/main] embedded server listening at ${nextServer.url} (internal)`);
-
-  // Why the PUBLIC port must be stable: Chromium keys localStorage /
-  // IndexedDB by origin (scheme + host + port). A random port every launch =
-  // a brand-new storage bucket every launch, resetting every localStorage
-  // preference (theme, shortcuts, dismissed banners, tab placement). Persist
-  // + reuse it. Load the cert first: whether the proxy can run decides which
-  // server owns that port.
-  const preferredPublicPort = await readPersistedPort();
-  const certBundle = await loadProxyCert();
-
-  if (!certBundle) {
-    // No cert, so no proxy: the renderer talks to Next directly, so Next
-    // takes the stable port. (Release builds shipped without a cert for
-    // months, and Next sat on a random port, resetting every preference on
-    // each restart.)
-    nextServer = await startEmbeddedNextServer(defaultAppDir(), preferredPublicPort);
-    if (nextServer.port !== preferredPublicPort) {
-      await writePersistedPort(nextServer.port);
-    }
-    appOrigin = new URL(nextServer.url).origin;
-    expectedFingerprint = null;
-    console.log(`[electron/main] no proxy cert, serving http directly at ${nextServer.url}`);
-    return nextServer.url;
-  }
-
-  nextServer = await startEmbeddedNextServer(defaultAppDir());
-  console.log(`[electron/main] embedded server listening at ${nextServer.url} (internal)`);
-
-  try {
-    proxy = await startHttp2Proxy({
-      internalOrigin: nextServer.url,
-      publicPort: preferredPublicPort,
-      key: certBundle.key,
-      cert: certBundle.cert,
-    });
-    appOrigin = new URL(proxy.url).origin;
-    expectedFingerprint = certBundle.fingerprint;
-    if (proxy.port !== preferredPublicPort) {
-      await writePersistedPort(proxy.port);
-    }
-    console.log(`[electron/main] h2 proxy listening at ${proxy.url} (public)`);
-    return proxy.url;
-  } catch (err) {
-    // Proxy init failed (port unbindable, TLS error). Degrade to plain http
-    // rather than brick the app — the 6-connection limit returns, but the
-    // app works. Tear down any half-started proxy first.
-    console.error("[electron/main] h2 proxy failed to start, using http fallback:", err);
-    if (proxy) {
-      try {
-        await proxy.close();
-      } catch {
-        // ignore
-      }
-      proxy = null;
-    }
-  }
-
-  // The proxy failed to start: serve the internal http URL directly. Next is
-  // already on an ephemeral port by now, so this launch gets a fresh origin
-  // (and empty localStorage), but the app still works.
-  appOrigin = new URL(nextServer.url).origin;
-  expectedFingerprint = null;
-  console.log(`[electron/main] serving http directly at ${nextServer.url} (proxy disabled)`);
-  return nextServer.url;
+  // Every embedded server starts here, once: a later call (a dock click with
+  // no window) gets the one that runs.
+  embedded ??= createStartSequence(
+    { backend: BACKEND.kind, dev: Boolean(devStartUrl) },
+    startEffects({
+      backend: backendOptions(devStartUrl),
+      certDir: certDir(),
+      portFile: portFilePath(),
+    }),
+  );
+  const started = await embedded.start();
+  appOrigin = started.origin;
+  expectedFingerprint = started.fingerprint;
+  prewarmUrl = started.internalUrl;
+  return started.url;
 }
 
 /**
@@ -826,11 +690,11 @@ app.whenReady().then(async () => {
     // wait time — it just shifts the work earlier on the wall clock so
     // the splash → main-window swap is one clean transition rather than
     // "blank main window paints, sits for a beat, then content fills in".
-    // No-op for the remote-backend mode (nextServer is null). Warm the INTERNAL
-    // Next origin directly — no reason to route a synthetic GET through the TLS
+    // No-op for the remote-backend mode (prewarmUrl is null). Warm the INTERNAL
+    // origin directly — no reason to route a synthetic GET through the TLS
     // proxy, and it works identically whether or not the proxy came up.
-    if (nextServer != null) {
-      await prewarmRootRoute(nextServer.url);
+    if (prewarmUrl != null) {
+      await prewarmRootRoute(prewarmUrl);
     }
 
     mainWindow = createWindow(startUrl);
@@ -869,9 +733,13 @@ app.whenReady().then(async () => {
       // would start a second backend on the way out.
       if (backendStop !== "running") return;
       if (BrowserWindow.getAllWindows().length === 0 && mainWindow === null) {
-        void resolveStartUrl().then((url) => {
-          mainWindow = createWindow(url);
-        });
+        // Rejects once a quit has begun: no window then.
+        resolveStartUrl().then(
+          (url) => {
+            mainWindow = createWindow(url);
+          },
+          (err) => console.warn("[electron/main] not reopening a window:", err),
+        );
       }
     });
   } catch (err) {
@@ -914,40 +782,20 @@ app.on("before-quit", (event) => {
   // pass finds nothing left to close. Electron doesn't await an async
   // handler, so without this the app could exit before the children were
   // signalled. (A crash still can't run this: the binary's stdin lifeline
-  // stops it then.) The TS server keeps the old fire-and-forget teardown.
-  if (BACKEND.kind === "rust" && backendStop !== "stopped" && (proxy || nextServer)) {
+  // stops it then.) The TS server isn't waited for: a held quit would
+  // delay the relaunch after an update. It is told to stop before this returns.
+  if (BACKEND.kind === "rust" && backendStop !== "stopped" && embedded?.running()) {
     event.preventDefault();
     if (backendStop === "running") {
       backendStop = "stopping";
       for (const w of BrowserWindow.getAllWindows()) w.hide();
       const deadline = new Promise<void>((r) => setTimeout(r, BACKEND_QUIT_DEADLINE_MS));
-      void Promise.race([closeEmbeddedServers(), deadline]).finally(() => {
+      void Promise.race([embedded.stop(), deadline]).finally(() => {
         backendStop = "stopped";
         app.quit();
       });
     }
     return;
   }
-  void closeEmbeddedServers();
+  void embedded?.stop();
 });
-
-async function closeEmbeddedServers(): Promise<void> {
-  // Tear down the proxy BEFORE the Next server: the proxy holds upstream
-  // sockets to it, and closing the proxy destroys live SSE sessions.
-  if (proxy) {
-    try {
-      await proxy.close();
-    } catch {
-      // Ignore — we're tearing down anyway.
-    }
-    proxy = null;
-  }
-  if (nextServer) {
-    try {
-      await nextServer.close();
-    } catch {
-      // Ignore — we're tearing down anyway.
-    }
-    nextServer = null;
-  }
-}

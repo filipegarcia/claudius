@@ -44,69 +44,7 @@ import {
   type EmbeddedBackend,
   type Env,
 } from "@/electron/rust-server";
-
-// ── fakes ─────────────────────────────────────────────────────────────────
-
-const FAKE_RS = String.raw`
-const http = require("http");
-const fs = require("fs");
-const args = process.argv.slice(2);
-const report = process.env.FAKE_RS_REPORT;
-const mode = process.env.FAKE_RS_MODE || "ok";
-const arg = (n) => { const i = args.indexOf(n); return i === -1 ? undefined : args[i + 1]; };
-const events = [];
-let stdinIsPipe = false;
-// Node's "pipe" is a socketpair; "ignore" is /dev/null.
-try { const st = fs.fstatSync(0); stdinIsPipe = st.isFIFO() || st.isSocket(); } catch {}
-const write = () => fs.writeFileSync(report, JSON.stringify({
-  pid: process.pid, args, cwd: process.cwd(), env: process.env, stdinIsPipe, events,
-}));
-const event = (e) => { events.push({ e, t: Date.now() }); write(); };
-event("start");
-process.on("exit", () => event("exit"));
-if (mode === "exit-early") { process.stderr.write("fake: bind failed\n"); process.exit(3); }
-process.stdout.write("fake line one\nfake line ");
-process.stdout.write("two\nfake partial");
-const server = http.createServer((req, res) => {
-  if (req.url === "/api/rust/health") {
-    if (mode === "unhealthy") { res.writeHead(503); res.end("starting"); return; }
-    const pid = mode === "wrong-pid" ? process.pid + 100000 : process.pid;
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: true, backend: "rust", version: "0.0.0-fake", pid }));
-    return;
-  }
-  res.writeHead(200);
-  res.end("fake page " + req.url);
-});
-server.listen(Number(arg("--port")), arg("--host") || "127.0.0.1");
-const stop = (why) => {
-  event(why);
-  if (mode === "hang") return;
-  server.close();
-  setTimeout(() => process.exit(0), 10);
-};
-process.on("SIGTERM", () => stop("SIGTERM"));
-process.on("SIGINT", () => stop("SIGINT"));
-if (args.includes("--exit-on-stdin-eof")) {
-  process.stdin.on("end", () => stop("stdin-eof"));
-  process.stdin.resume();
-}
-`;
-
-const FAKE_NEXT = String.raw`
-const http = require("http");
-const fs = require("fs");
-const report = process.env.FAKE_NEXT_REPORT;
-const prev = fs.existsSync(report) ? JSON.parse(fs.readFileSync(report, "utf8")) : [];
-const me = { pid: process.pid, rustScheduler: process.env.CLAUDIUS_RUST_SCHEDULER ?? null, events: [] };
-prev.push(me);
-const write = () => fs.writeFileSync(report, JSON.stringify(prev));
-const event = (e) => { me.events.push({ e, t: Date.now() }); write(); };
-event("start");
-const server = http.createServer((req, res) => { res.writeHead(200); res.end("next " + req.url); });
-server.listen(Number(process.env.PORT), process.env.HOSTNAME);
-process.on("SIGTERM", () => { event("SIGTERM"); server.close(); setTimeout(() => process.exit(0), 10); });
-`;
+import { writeFakeBackends } from "./helpers/electron-fakes";
 
 let root: string;
 let fakeBin: string;
@@ -123,14 +61,7 @@ const prevPackaged = process.env.CLAUDIUS_PACKAGED;
 
 beforeAll(() => {
   root = realpathSync(mkdtempSync(path.join(tmpdir(), "claudius-rs-backend-")));
-  const js = path.join(root, "fake-claudius.js");
-  writeFileSync(js, FAKE_RS);
-  fakeBin = path.join(root, "claudius");
-  writeFileSync(fakeBin, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(js)} "$@"\n`);
-  chmodSync(fakeBin, 0o755);
-  appDir = path.join(root, "standalone");
-  mkdirSync(appDir);
-  writeFileSync(path.join(appDir, "server.js"), FAKE_NEXT);
+  ({ fakeBin, appDir } = writeFakeBackends(root));
   repoRoot = path.join(root, "repo");
   mkdirSync(repoRoot);
 });
@@ -704,6 +635,49 @@ describe("startEmbeddedBackend (standalone)", () => {
     await backend.close();
     await backend.close();
     expect(alive(readNext()[0].pid)).toBe(false);
+  });
+});
+
+describe("startEmbeddedBackend (preferredPort)", () => {
+  async function freePort(): Promise<number> {
+    const { port, server } = await listen();
+    await new Promise<void>((r) => server.close(() => r()));
+    return port;
+  }
+
+  test("goes to the binary, never to the Next behind it", T, async () => {
+    const preferredPort = await freePort();
+    const { backend } = await boot({ env: withBin(), preferredPort });
+    expect(backend).toMatchObject({ kind: "rust", port: preferredPort });
+    const { args } = readRs();
+    expect(args[args.indexOf("--next") + 1]).not.toBe(backend.url);
+  });
+
+  test("goes to the binary serving an export alone", T, async () => {
+    const preferredPort = await freePort();
+    const { backend } = await boot({ env: withBin({ CLAUDIUS_UI_DIR: root }), preferredPort });
+    expect(backend).toMatchObject({ kind: "rust", port: preferredPort });
+  });
+
+  test.each([
+    ["the binary is missing", { CLAUDIUS_RS_BIN: "/no/such/claudius" }],
+    ["the binary exits early", { FAKE_RS_MODE: "exit-early" }],
+    ["the binary alone exits early", { FAKE_RS_MODE: "exit-early", CLAUDIUS_UI_DIR: "/tmp" }],
+  ])("goes to the TS server when %s", T, async (_why, env) => {
+    const preferredPort = await freePort();
+    const { backend } = await boot({ env: withBin(env), preferredPort });
+    expect(backend).toMatchObject({ kind: "ts", port: preferredPort });
+  });
+
+  test("busy: another port", T, async () => {
+    const busy = await listen();
+    try {
+      const { backend } = await boot({ env: withBin(), preferredPort: busy.port });
+      expect(backend.kind).toBe("rust");
+      expect(backend.port).not.toBe(busy.port);
+    } finally {
+      busy.server.close();
+    }
   });
 });
 

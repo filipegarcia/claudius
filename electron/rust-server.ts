@@ -277,6 +277,13 @@ export type BackendOptions = {
   resourcesPath?: string;
   /** The checkout (dev, smoke). */
   repoRoot: string;
+  /**
+   * The port for whatever answers at the returned `url`: the binary, or the TS
+   * server on a fallback. Set when the window loads that url with no proxy in
+   * front (electron/start-sequence.ts). Taken if free. A Next behind the binary
+   * never gets it, and dev uses `CLAUDIUS_RS_PORT`.
+   */
+  preferredPort?: number;
   platform?: NodeJS.Platform;
   healthTimeoutMs?: number;
   shutdownGraceMs?: number;
@@ -294,7 +301,7 @@ export type BackendLog = {
   err: (line: string) => void;
 };
 
-const consoleLog: BackendLog = {
+export const consoleLog: BackendLog = {
   info: (m) => console.log(m),
   warn: (m) => console.warn(m),
   error: (m) => console.error(m),
@@ -613,7 +620,7 @@ export async function startEmbeddedBackend(o: BackendOptions): Promise<EmbeddedB
         describe: `next dev at ${plan.nextUrl}`,
       };
     }
-    const next = await startEmbeddedNextServer(plan.appDir);
+    const next = await startEmbeddedNextServer(plan.appDir, o.preferredPort);
     return { ...next, kind: "ts", describe: `next (standalone) at ${next.url}` };
   };
 
@@ -675,7 +682,7 @@ export async function startEmbeddedBackend(o: BackendOptions): Promise<EmbeddedB
   }
 
   if (plan.mode === "ui") {
-    const port = await freePort(undefined, log);
+    const port = await freePort(o.preferredPort, log);
     let rs: EmbeddedRustServer;
     try {
       rs = await start(rustArgs(plan, port), port);
@@ -705,14 +712,14 @@ export async function startEmbeddedBackend(o: BackendOptions): Promise<EmbeddedB
   });
   let rs: EmbeddedRustServer;
   try {
-    const port = await freePort(undefined, log);
+    const port = await freePort(o.preferredPort, log);
     rs = await start(rustArgs(plan, port, next.url), port);
   } catch (e) {
     // The Next running now was started for the binary (its scheduler may be
     // off): restart it as the TS path starts it.
     await next.close();
     log.error(`[electron/rust] ${(e as Error).message}; falling back to the TS server`);
-    next = await startEmbeddedNextServer(plan.appDir);
+    next = await startEmbeddedNextServer(plan.appDir, o.preferredPort);
     return { ...next, kind: "ts", describe: `next (standalone) at ${next.url}` };
   }
   let stopping = false;

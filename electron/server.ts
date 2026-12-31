@@ -190,7 +190,7 @@ function resolveSpawnExecutable(): string {
  * to start accepting connections. Returns once the port is bound.
  *
  * Port resolution: try `preferredPort` first (so localStorage stays
- * stable across launches — see `electron/main.ts:resolveStartUrl`), but
+ * stable across launches — see `electron/start-sequence.ts`), but
  * if something is already bound there, fall back to a kernel-chosen
  * ephemeral port. The caller is responsible for persisting whatever
  * port we resolve so the next launch can request the SAME port.
@@ -198,12 +198,12 @@ function resolveSpawnExecutable(): string {
  * `opts.env` overrides the child's environment (`undefined` removes a
  * variable). Only the Rust front door uses it (electron/rust-server.ts:
  * `CLAUDIUS_RUST_SCHEDULER` for the Next behind it); without it the child
- * gets exactly the environment below.
+ * gets exactly the environment below. `opts.readyTimeoutMs` is for tests.
  */
 export async function startEmbeddedNextServer(
   appDir: string,
   preferredPort?: number,
-  opts?: { env?: Record<string, string | undefined> },
+  opts?: { env?: Record<string, string | undefined>; readyTimeoutMs?: number },
 ): Promise<EmbeddedNextServer> {
   const serverPath = path.join(appDir, "server.js");
   await ensureServerJsExists(serverPath);
@@ -279,10 +279,40 @@ export async function startEmbeddedNextServer(
     for (const w of exitWaiters.splice(0)) w();
   });
 
+  // The child catches SIGTERM and closes the HTTP listener gracefully. If it
+  // ignores us (corrupt state, hung handle), we SIGKILL after
+  // SHUTDOWN_GRACE_MS so app quit doesn't hang.
+  const stop = (): Promise<void> =>
+    new Promise<void>((resolve) => {
+      if (exited || child.pid == null) {
+        resolve();
+        return;
+      }
+      const grace = setTimeout(() => {
+        if (!exited) {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // Race with natural exit — ignore.
+          }
+        }
+      }, SHUTDOWN_GRACE_MS);
+      grace.unref();
+      child.once("exit", () => {
+        clearTimeout(grace);
+        resolve();
+      });
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // Process is already gone — exit handler fires immediately.
+      }
+    });
+
   // Wait for either a successful TCP probe OR the child to exit early.
   // Whichever happens first wins.
   try {
-    const readyPromise = waitUntilListening(port, READY_PROBE_TIMEOUT_MS);
+    const readyPromise = waitUntilListening(port, opts?.readyTimeoutMs ?? READY_PROBE_TIMEOUT_MS);
     const earlyExitPromise = new Promise<never>((_, reject) => {
       exitWaiters.push(() =>
         reject(
@@ -294,51 +324,13 @@ export async function startEmbeddedNextServer(
     });
     await Promise.race([readyPromise, earlyExitPromise]);
   } catch (err) {
-    // If the child is still up but never bound, kill it before
-    // re-throwing so the caller doesn't leak a zombie process.
-    if (!exited && child.pid != null) {
-      try {
-        child.kill("SIGTERM");
-      } catch {
-        // Already dead — fine.
-      }
-    }
+    // If the child is still up but never bound, make sure it's gone before
+    // re-throwing: the caller quits the app, and nothing else would stop it.
+    await stop();
     throw err;
   }
 
-  return {
-    url: `http://127.0.0.1:${port}`,
-    port,
-    close: () =>
-      new Promise<void>((resolve) => {
-        if (exited || child.pid == null) {
-          resolve();
-          return;
-        }
-        // The child catches SIGTERM and closes the HTTP listener
-        // gracefully. If it ignores us (corrupt state, hung handle), we
-        // SIGKILL after SHUTDOWN_GRACE_MS so app quit doesn't hang.
-        const grace = setTimeout(() => {
-          if (!exited) {
-            try {
-              child.kill("SIGKILL");
-            } catch {
-              // Race with natural exit — ignore.
-            }
-          }
-        }, SHUTDOWN_GRACE_MS);
-        grace.unref();
-        child.once("exit", () => {
-          clearTimeout(grace);
-          resolve();
-        });
-        try {
-          child.kill("SIGTERM");
-        } catch {
-          // Process is already gone — exit handler fires immediately.
-        }
-      }),
-  };
+  return { url: `http://127.0.0.1:${port}`, port, close: stop };
 }
 
 /**

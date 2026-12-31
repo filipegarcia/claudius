@@ -21,7 +21,10 @@ import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
 import {
-  fetchHeartbeat,
+  backendProblem,
+  embeddedServerProblem,
+  expectedBackend,
+  fetchInWindow,
   launchPackaged,
   teardownPackaged,
   waitForMainWindow,
@@ -49,7 +52,7 @@ test.skip(
 // One window cold-start per test is expensive; give the file room.
 test.describe.configure({ timeout: 150_000 });
 
-let launched: LaunchedPackaged;
+let launched: LaunchedPackaged | null = null;
 
 test.beforeEach(async () => {
   expect(
@@ -60,11 +63,16 @@ test.beforeEach(async () => {
 });
 
 test.afterEach(async () => {
-  if (launched) await teardownPackaged(launched);
+  if (!launched) return;
+  const { readLogs } = launched;
+  const quitting = teardownPackaged(launched);
+  launched = null;
+  await quitting;
+  expect(embeddedServerProblem(readLogs())).toBeNull();
 });
 
 test("packaged Linux app launches and renders the chat shell", async () => {
-  const page = await waitForMainWindow(launched.app);
+  const page = await waitForMainWindow(launched!.app);
   await page.waitForLoadState("domcontentloaded");
   // <TitleBar /> only mounts in the Electron build, and only after the
   // embedded server SSR'd `/`. Its presence proves: process launched (no
@@ -76,11 +84,14 @@ test("packaged Linux app launches and renders the chat shell", async () => {
 });
 
 test("embedded server answers /api/heartbeat", async () => {
-  const page = await waitForMainWindow(launched.app);
+  const page = await waitForMainWindow(launched!.app);
   // Retries if the window's first-boot routing reloads the page mid-call:
-  // see fetchHeartbeat.
-  const result = await fetchHeartbeat(page);
+  // see fetchInWindow.
+  const result = await fetchInWindow(page, "/api/heartbeat");
   expect(result.ok, `heartbeat returned ${result.status}`).toBe(true);
+  // And it is the backend this build chose, not another one beside it.
+  const health = await fetchInWindow(page, "/api/rust/health");
+  expect(backendProblem(expectedBackend(BINARY as string), health)).toBeNull();
 });
 
 test("main process emits no fatal markers to stdout/stderr", async () => {
@@ -89,14 +100,14 @@ test("main process emits no fatal markers to stdout/stderr", async () => {
   // are platform-agnostic regression classes. The release job's shell
   // greps cover the Linux-specific ones (libfuse2, sandbox abort); this
   // covers the embedded-server / SDK / native-module class.
-  const page = await waitForMainWindow(launched.app);
+  const page = await waitForMainWindow(launched!.app);
   await page.waitForLoadState("domcontentloaded");
   await expect(page.locator('[data-testid="titlebar"]')).toBeVisible({
     timeout: 60_000,
   });
   await page.waitForTimeout(2000);
 
-  const logs = launched.readLogs();
+  const logs = launched!.readLogs();
   const fatals = [
     { name: "SDK spawn failure", pattern: /exists but failed to launch/i },
     { name: "Missing module", pattern: /Cannot find module/i },
@@ -119,7 +130,7 @@ test("renderer console emits no error-level messages during boot", async () => {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
 
-  launched.app.on("window", (w) => {
+  launched!.app.on("window", (w) => {
     w.on("console", (msg) => {
       if (msg.type() === "error") consoleErrors.push(msg.text());
     });
@@ -128,7 +139,7 @@ test("renderer console emits no error-level messages during boot", async () => {
     });
   });
 
-  const page = await waitForMainWindow(launched.app);
+  const page = await waitForMainWindow(launched!.app);
   await page.waitForLoadState("domcontentloaded");
   await expect(page.locator('[data-testid="titlebar"]')).toBeVisible({
     timeout: 60_000,

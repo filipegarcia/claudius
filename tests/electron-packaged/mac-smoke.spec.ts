@@ -17,11 +17,13 @@
  * runs as x64. That's a partial-fidelity check (Rosetta ≠ native Intel) but
  * still catches gross packaging regressions.
  *
- * Three assertions, in order of severity:
+ * After each launch, exactly one embedded server must have started, and no
+ * process may be left once the app has quit. The assertions, by severity:
  *  1. Main window renders the chat shell (titlebar visible)
  *     → embedded Next booted, native modules loaded, renderer hydrated.
  *  2. `/api/heartbeat` answers
- *     → the API surface works end-to-end.
+ *     → the API surface works end-to-end, on the backend this build chose
+ *       (`/api/rust/health` through the window).
  *  3. Bundled `claude` SDK binary is present, executable, and the right arch
  *     → the standalone tree's per-platform SDK package was staged correctly
  *       and matches the Electron container's arch (this is THE check that
@@ -33,7 +35,10 @@ import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 import {
-  fetchHeartbeat,
+  backendProblem,
+  embeddedServerProblem,
+  expectedBackend,
+  fetchInWindow,
   launchPackaged,
   PACKAGED_SLOWDOWN,
   teardownPackaged,
@@ -67,22 +72,31 @@ test.skip(
 // Doubled for the x64 app under Rosetta: see PACKAGED_SLOWDOWN.
 test.describe.configure({ timeout: 150_000 * PACKAGED_SLOWDOWN });
 
-let launched: LaunchedPackaged;
+let launched: LaunchedPackaged | null = null;
 
-test.beforeEach(async () => {
+// For a test that only looks at the files in the bundle: no launch.
+const NO_LAUNCH = "@no-launch";
+
+test.beforeEach(async ({}, testInfo) => {
   expect(
     existsSync(BINARY as string),
     `packaged binary not found at ${BINARY}`,
   ).toBe(true);
+  if (testInfo.tags.includes(NO_LAUNCH)) return;
   launched = await launchPackaged(BINARY as string);
 });
 
 test.afterEach(async () => {
-  if (launched) await teardownPackaged(launched);
+  if (!launched) return;
+  const { readLogs } = launched;
+  const quitting = teardownPackaged(launched);
+  launched = null;
+  await quitting;
+  expect(embeddedServerProblem(readLogs())).toBeNull();
 });
 
 test("packaged macOS app launches and renders the chat shell", async () => {
-  const page = await waitForMainWindow(launched.app);
+  const page = await waitForMainWindow(launched!.app);
   await page.waitForLoadState("domcontentloaded");
   // <TitleBar /> only mounts in the Electron build, and only after the
   // embedded server SSR'd `/`. Its presence proves: process launched (no
@@ -95,11 +109,14 @@ test("packaged macOS app launches and renders the chat shell", async () => {
 });
 
 test("embedded server answers /api/heartbeat", async () => {
-  const page = await waitForMainWindow(launched.app);
+  const page = await waitForMainWindow(launched!.app);
   // Retries if the window's first-boot routing reloads the page mid-call:
-  // see fetchHeartbeat.
-  const result = await fetchHeartbeat(page);
+  // see fetchInWindow.
+  const result = await fetchInWindow(page, "/api/heartbeat");
   expect(result.ok, `heartbeat returned ${result.status}`).toBe(true);
+  // And it is the backend this build chose, not another one beside it.
+  const health = await fetchInWindow(page, "/api/rust/health");
+  expect(backendProblem(expectedBackend(BINARY as string), health)).toBeNull();
 });
 
 test("main process emits no fatal markers to stdout/stderr", async () => {
@@ -107,7 +124,7 @@ test("main process emits no fatal markers to stdout/stderr", async () => {
   // errors have had a chance to flush to stdio (the embedded server prints
   // a lot during the first SSR; we want that window to settle before
   // scanning).
-  const page = await waitForMainWindow(launched.app);
+  const page = await waitForMainWindow(launched!.app);
   await page.waitForLoadState("domcontentloaded");
   await expect(page.locator('[data-testid="titlebar"]')).toBeVisible({
     timeout: 60_000 * PACKAGED_SLOWDOWN,
@@ -117,7 +134,7 @@ test("main process emits no fatal markers to stdout/stderr", async () => {
   // DOM by hundreds of ms. 2s is plenty without dragging out the suite.
   await page.waitForTimeout(2000);
 
-  const logs = launched.readLogs();
+  const logs = launched!.readLogs();
 
   // The patterns below are FATAL-class — none of them appear in a healthy
   // boot, and each one corresponds to a regression class the existing UI
@@ -167,7 +184,7 @@ test("renderer console emits no error-level messages during boot", async () => {
 
   // Attach BEFORE waitForMainWindow so we don't miss an early console
   // error that lands as the renderer hydrates.
-  launched.app.on("window", (w) => {
+  launched!.app.on("window", (w) => {
     w.on("console", (msg) => {
       if (msg.type() === "error") consoleErrors.push(msg.text());
     });
@@ -176,7 +193,7 @@ test("renderer console emits no error-level messages during boot", async () => {
     });
   });
 
-  const page = await waitForMainWindow(launched.app);
+  const page = await waitForMainWindow(launched!.app);
   await page.waitForLoadState("domcontentloaded");
   await expect(page.locator('[data-testid="titlebar"]')).toBeVisible({
     timeout: 60_000 * PACKAGED_SLOWDOWN,
@@ -207,7 +224,7 @@ test("renderer console emits no error-level messages during boot", async () => {
   ).toEqual([]);
 });
 
-test("bundled Claude SDK binary is the expected arch and executable", () => {
+test("bundled Claude SDK binary is the expected arch and executable", { tag: NO_LAUNCH }, () => {
   test.skip(
     !EXPECTED_ARCH,
     "CLAUDIUS_PACKAGED_ARCH not set — skipping SDK binary arch assertion",
