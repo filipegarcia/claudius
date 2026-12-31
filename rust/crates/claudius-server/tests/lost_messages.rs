@@ -100,8 +100,9 @@ async fn a_message_the_cli_died_of_isnt_sent_again_by_itself() {
     c.open().await;
     let (_, body) = c.send("other").await;
     assert_eq!(body["queued"], false);
-    c.until("its turn", |c| c.read().len() == 2).await;
-    assert_eq!(c.read(), ["exit:3", "other"]);
+    // Its success may have sent the held one by now.
+    c.until("its turn", |c| c.read().len() >= 2).await;
+    assert_eq!(c.read()[..2], ["exit:3", "other"]);
 }
 
 /// The CLI had written the message to the transcript before it died.

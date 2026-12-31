@@ -45,13 +45,13 @@ impl BashOutput {
     }
 
     pub fn event(&self, session_id: &str) -> Value {
-        json!({"type": "sdk", "at": self.at, "message": {
+        json!({"type": "sdk", "message": {
             "type": "user",
             "message": {"role": "user", "content": self.block},
             "parent_tool_use_id": null,
             "session_id": session_id,
             "uuid": self.uuid,
-        }})
+        }, "at": self.at})
     }
 }
 

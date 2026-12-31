@@ -308,7 +308,37 @@ fn store_files(home: &Path, cwd: &str) -> Value {
 
 /// Differences filed for later: (scenario, step, keys, why). Every listed
 /// key must differ (else the entry is stale) and nothing else may.
-const KNOWN: &[(&str, usize, &[&str], &str)] = &[];
+const KNOWN: &[(&str, usize, &[&str], &str)] = &[
+    (
+        "plain sends, provenance and validation",
+        14,
+        &["events"],
+        OWN_TURN,
+    ),
+    (
+        "plain sends, provenance and validation",
+        15,
+        &["sub"],
+        OWN_TURN,
+    ),
+    ("images", 14, &["events"], OWN_TURN),
+    ("slash commands", 8, &["events"], OWN_TURN),
+    ("slash commands", 9, &["sub"], OWN_TURN),
+    (
+        "a send while running, in wait mode",
+        12,
+        &["events"],
+        OWN_TURN,
+    ),
+    (
+        "a send while running, in asap mode",
+        4,
+        &["events"],
+        OWN_TURN,
+    ),
+];
+const OWN_TURN: &str =
+    "GF676: the turn of a message that waited in the CLI shows as running, and its end as idle";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn session_input_matches_ts() {
