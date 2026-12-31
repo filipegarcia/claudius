@@ -28,7 +28,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use claudius_agent::js;
 use serde_json::Value;
 
-use crate::transcript_index::{self, Plan, decode};
+use crate::transcript_index::{self, Facts, Plan, decode};
 
 /// The cache's memory bound: the plans' heap bytes, all files together.
 pub const BUDGET: usize = 32 << 20;
@@ -86,6 +86,8 @@ impl FileKey {
 struct Planned {
     key: FileKey,
     plan: Plan,
+    /// Collected by the first load that wants them.
+    facts: Option<Arc<Facts>>,
     /// The items left without system messages, made on first use.
     no_system: OnceLock<Vec<u32>>,
 }
@@ -106,7 +108,10 @@ impl Planned {
         }
     }
     fn heap_bytes(&self) -> usize {
+        // A copied line's two ids and its own, with their map entry.
+        let forked = self.facts.as_ref().map_or(0, |f| f.forked.len() * 200);
         self.plan.heap_bytes()
+            + forked
             + self
                 .no_system
                 .get()
@@ -220,6 +225,10 @@ impl Live<'_> {
     /// `Date.parse` of the message's `timestamp`.
     pub fn at(&self, i: usize) -> Option<i64> {
         self.0.planned.plan.items[i].at
+    }
+    /// The file's facts, when [`live`] was asked for them.
+    pub fn facts(&self) -> Option<Arc<Facts>> {
+        self.0.planned.facts.clone()
     }
     /// The messages at `picked`, in that order.
     pub fn build(&self, picked: &[usize]) -> Result<Vec<Value>, Stale> {
@@ -362,7 +371,7 @@ fn read_at(f: &File, buf: &mut [u8], at: u64) -> io::Result<()> {
 
 /// Read and plan `file` (opened at `path`), caching the plan when the file
 /// held still while it was read.
-fn plan_cold(path: &Path, mut file: File) -> io::Result<Snapshot> {
+fn plan_cold(path: &Path, mut file: File, want_facts: bool) -> io::Result<Snapshot> {
     #[cfg(test)]
     tests::count_cold(path);
     let before = file.metadata()?;
@@ -374,7 +383,14 @@ fn plan_cold(path: &Path, mut file: File) -> io::Result<Snapshot> {
     crate::read_meter::whole(path, buf.len());
     #[cfg(test)]
     tests::after_read(path);
-    let plan = transcript_index::plan(&buf);
+    let (plan, facts) = if want_facts {
+        // `<session id>.jsonl`
+        let id = path.file_stem().unwrap_or_default().to_string_lossy();
+        let (plan, facts) = transcript_index::plan_and_facts(&buf, &id);
+        (plan, Some(Arc::new(facts)))
+    } else {
+        (transcript_index::plan(&buf), None)
+    };
     let key = FileKey::of(&before);
     let planned = Arc::new(Planned {
         key: key.unwrap_or(FileKey {
@@ -385,6 +401,7 @@ fn plan_cold(path: &Path, mut file: File) -> io::Result<Snapshot> {
             ctime: (0, 0),
         }),
         plan,
+        facts,
         no_system: OnceLock::new(),
     });
     let after = file.metadata().ok();
@@ -402,16 +419,17 @@ fn plan_cold(path: &Path, mut file: File) -> io::Result<Snapshot> {
 }
 
 /// The snapshot of `path` to answer from: the cached plan when the file is
-/// unchanged, else a cold load. `fresh` skips the cache.
-fn snapshot(path: &Path, fresh: bool) -> io::Result<Snapshot> {
+/// unchanged (and has the facts, if wanted), else a cold load. `fresh` skips
+/// the cache.
+fn snapshot(path: &Path, fresh: bool, want_facts: bool) -> io::Result<Snapshot> {
     let file = File::open(path)?;
     let key = FileKey::of(&file.metadata()?);
     let Some(key) = key else {
-        return plan_cold(path, file);
+        return plan_cold(path, file, want_facts);
     };
     let cached = |file: File| -> Result<Snapshot, File> {
         match cache().get(path, key) {
-            Some(planned) if !fresh => Ok(Snapshot {
+            Some(planned) if !fresh && (!want_facts || planned.facts.is_some()) => Ok(Snapshot {
                 planned,
                 lines: Lines::File(file),
                 path: path.to_owned(),
@@ -428,7 +446,7 @@ fn snapshot(path: &Path, fresh: bool) -> io::Result<Snapshot> {
     let building = lock.lock().unwrap_or_else(|e| e.into_inner());
     let out = match cached(file) {
         Ok(s) => Ok(s),
-        Err(file) => plan_cold(path, file),
+        Err(file) => plan_cold(path, file, want_facts),
     };
     drop(building);
     // Clones are only made and dropped under the cache's lock, so the last
@@ -448,15 +466,23 @@ fn snapshot(path: &Path, fresh: bool) -> io::Result<Snapshot> {
 /// plan turns out stale.
 fn with_snapshot<T>(
     path: &Path,
+    want_facts: bool,
     mut f: impl FnMut(&Snapshot) -> Result<T, Stale>,
 ) -> io::Result<T> {
-    let snap = snapshot(path, false)?;
+    let snap = snapshot(path, false, want_facts)?;
     if let Ok(v) = f(&snap) {
         return Ok(v);
     }
     cache().remove(&snap.path);
-    let snap = snapshot(path, true)?;
+    let snap = snapshot(path, true, want_facts)?;
     f(&snap).map_err(|_| io::Error::other("transcript changed while read"))
+}
+
+/// What a chat's start asks of its transcript besides the messages, or `None`
+/// when it can't be read. One pass answers for all of them, and for the
+/// replay, as long as the file stays as it is.
+pub(crate) fn facts(path: &Path) -> Option<Arc<Facts>> {
+    snapshot(path, false, true).ok()?.planned.facts.clone()
 }
 
 /// `f` over the messages of `path`, from the cached plan when the file is
@@ -464,22 +490,23 @@ fn with_snapshot<T>(
 /// collects; what it returns is acted on afterwards.
 pub(crate) fn live<T>(
     path: &Path,
+    want_facts: bool,
     mut f: impl FnMut(&Live<'_>) -> Result<T, Stale>,
 ) -> io::Result<T> {
-    with_snapshot(path, |s| f(&Live(s)))
+    with_snapshot(path, want_facts, |s| f(&Live(s)))
 }
 
 /// `getSessionMessages` over `path`: the messages, or `Err` where the SDK's
 /// read fails (callers answer `[]`).
 pub fn values(path: &Path, include_system: bool) -> io::Result<Vec<Value>> {
-    with_snapshot(path, |s| s.values(include_system))
+    with_snapshot(path, false, |s| s.values(include_system))
 }
 
 /// [`values`] as `JSON.stringify` writes the array's items (`,`-joined,
 /// without the brackets), appended to `out`.
 pub fn write_all(path: &Path, include_system: bool, out: &mut String) -> io::Result<()> {
     let at = out.len();
-    with_snapshot(path, |s| {
+    with_snapshot(path, false, |s| {
         out.truncate(at);
         let len = s.planned.view(include_system).len();
         s.write(include_system, 0..len, out)
@@ -512,7 +539,7 @@ pub fn page(
     before: Option<&str>,
     limit: f64,
 ) -> io::Result<Page> {
-    with_snapshot(path, |s| {
+    with_snapshot(path, false, |s| {
         let view = s.planned.view(include_system);
         let end = match before {
             Some(b) => match view.position(b) {
@@ -753,6 +780,7 @@ mod tests {
             Arc::new(Planned {
                 key,
                 plan: wrong,
+                facts: None,
                 no_system: OnceLock::new(),
             }),
         );
@@ -769,7 +797,7 @@ mod tests {
         let path = tmp.path().join("t.jsonl");
         std::fs::write(&path, chain('c', 4)).unwrap();
         full(&path);
-        let snap = snapshot(&path, false).unwrap();
+        let snap = snapshot(&path, false, false).unwrap();
         assert!(matches!(snap.lines, Lines::File(_)), "cached");
         let mut out = String::new();
         assert!(snap.write(true, 0..4, &mut out).is_ok());
@@ -796,11 +824,11 @@ mod tests {
         std::fs::write(&path, chain('d', 3)).unwrap();
         full(&path);
         assert!(matches!(
-            snapshot(&path, false).unwrap().lines,
+            snapshot(&path, false, false).unwrap().lines,
             Lines::File(_)
         ));
         assert!(matches!(
-            snapshot(&path, true).unwrap().lines,
+            snapshot(&path, true, false).unwrap().lines,
             Lines::Buffer(_)
         ));
     }
@@ -816,6 +844,7 @@ mod tests {
                 ctime: (0, 0),
             },
             plan: transcript_index::plan(text.as_bytes()),
+            facts: None,
             no_system: OnceLock::new(),
         })
     }
@@ -828,6 +857,7 @@ mod tests {
         Arc::new(Planned {
             key: planned(1).key,
             plan,
+            facts: None,
             no_system: OnceLock::new(),
         })
     }
@@ -898,6 +928,7 @@ mod tests {
             Arc::new(Planned {
                 key: planned(1).key,
                 plan: huge,
+                facts: None,
                 no_system: OnceLock::new(),
             }),
         );

@@ -228,3 +228,45 @@ async fn a_start_ended_while_it_reads_launches_nothing() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
+
+/// The permission mode, the history, its gap, the fork lineage and the cost
+/// checkpoint come from one pass, which also serves the first connection.
+#[tokio::test]
+async fn waking_a_chat_reads_its_transcript_once() {
+    let c = Chat::new("wake", b"");
+    let id = &c.id;
+    let from = json!({"sessionId": "src", "messageUuid": "m"});
+    let rows = [
+        json!({"type": "user", "uuid": "old", "parentUuid": null, "permissionMode": "default",
+            "message": {"role": "user", "content": "lost"}}),
+        json!({"type": "user", "uuid": "top", "parentUuid": "gone", "forkedFrom": from,
+            "timestamp": "2026-01-01T00:00:01.000Z", "message": {"role": "user", "content": "kept"}}),
+        json!({"type": "assistant", "uuid": "a", "parentUuid": "top", "requestId": "r",
+            "message": {"role": "assistant", "id": "msg", "model": "m", "content": [], "usage": {"input_tokens": 1}}}),
+        json!({"type": "cost-state", "sessionId": id, "totalCostUSD": 2, "totalAPIDuration": 1, "modelUsage": {}}),
+        json!({"type": "permission-mode", "permissionMode": "plan", "sessionId": id}),
+    ];
+    c.append(rows.map(|r| format!("{r}\n")).concat().as_bytes());
+    let mgr = Arc::new(SessionManager::default());
+    mgr.runtime.lock().unwrap().claude_bin = Some("/usr/bin/true".into());
+    // The usage estimate, made once per chat, reads by itself.
+    assert!(claudius_core::usage_seed::seed_usage_totals(&c.cwd, id, Some(id)).is_some());
+
+    read_meter::take(&c.file);
+    let mode = mgr.resume_permission_mode(id, &c.cwd, None);
+    assert_eq!(mode.as_deref(), Some("plan"));
+    let mut opts = c.options();
+    opts.resume = opts.id.take();
+    let s = mgr.create(opts).await.unwrap();
+    let sent = s.buffer_snapshot();
+    assert_eq!(
+        sent[0]["message"]["uuid"],
+        json!(format!("resume-gap-{id}"))
+    );
+    let top = sent.iter().find(|e| e["message"]["uuid"] == "top").unwrap();
+    assert_eq!(top["message"]["forkedFrom"], from);
+    assert_eq!(s.resync_from_disk(), 0);
+    let reads = read_meter::take(&c.file);
+    assert_eq!((reads.whole, reads.built), (1, 2), "{reads:?}");
+    mgr.close_all().await;
+}

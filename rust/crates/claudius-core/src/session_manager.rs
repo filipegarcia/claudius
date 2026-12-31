@@ -1411,39 +1411,48 @@ pub fn last_recorded_permission_mode_at(id: &str, cwd: &str) -> Option<Transcrip
     }
     let dir = paths::project_root(cwd);
     let file = paths::within(&dir, &format!("{id}.jsonl"))?;
-    let f = crate::read_meter::open(&file).ok()?;
+    crate::transcript_cache::facts(&file)?.mode.clone()
+}
+
+/// `lastRecordedPermissionModeAt`'s pass over `file`, line by line: what the
+/// facts kept beside a transcript's plan are tested against.
+#[cfg(test)]
+pub(crate) fn mode_in(file: &std::path::Path) -> Option<TranscriptMode> {
+    let f = std::fs::File::open(file).ok()?;
     let mut last = None;
     // `jsonlLines(createReadStream(file, "utf8"))`: lossy UTF-8, `\n` only;
     // `JSON.parse` takes a lone surrogate escape.
     for line in crate::jsonl_lines::JsonlLines::new(f) {
         let Ok(line) = line else { return None };
-        if !line.contains("\"permissionMode\"") {
-            continue;
-        }
-        let Some(entry) = crate::transcript::read_line(&line) else {
-            continue;
-        };
-        if entry.get("isSidechain") == Some(&Value::Bool(true)) {
-            continue;
-        }
-        let t = entry.get("type").and_then(Value::as_str);
-        if t != Some("user") && t != Some("permission-mode") {
-            continue;
-        }
-        if let Some(pm) = entry.get("permissionMode").and_then(Value::as_str) {
-            // `typeof entry.timestamp === "string" ? Date.parse(…) : NaN`.
-            let at = entry
-                .get("timestamp")
-                .and_then(Value::as_str)
-                .and_then(crate::js_date::date_parse)
-                .map(|ms| ms as f64);
-            last = Some(TranscriptMode {
-                mode: pm.to_owned(),
-                at,
-            });
-        }
+        last = mode_of_line(&line).or(last);
     }
     last
+}
+
+/// The mode one transcript line records.
+pub(crate) fn mode_of_line(line: &str) -> Option<TranscriptMode> {
+    if !line.contains("\"permissionMode\"") {
+        return None;
+    }
+    let entry = crate::transcript::read_line(line)?;
+    if entry.get("isSidechain") == Some(&Value::Bool(true)) {
+        return None;
+    }
+    let t = entry.get("type").and_then(Value::as_str);
+    if t != Some("user") && t != Some("permission-mode") {
+        return None;
+    }
+    let mode = entry.get("permissionMode").and_then(Value::as_str)?;
+    // `typeof entry.timestamp === "string" ? Date.parse(…) : NaN`.
+    let at = entry
+        .get("timestamp")
+        .and_then(Value::as_str)
+        .and_then(crate::js_date::date_parse)
+        .map(|ms| ms as f64);
+    Some(TranscriptMode {
+        mode: mode.to_owned(),
+        at,
+    })
 }
 
 /// `permissionModeStateCwd(id)`: the cwd `POST /api/sessions` resumes a
@@ -1579,12 +1588,13 @@ pub fn is_engine_resume_gap_notice(msg: &Value) -> bool {
 }
 
 #[derive(Clone, Debug)]
-struct LinkRow {
-    parent: Option<String>,
-    row_type: String,
-    sidechain: bool,
-    compact_summary: bool,
-    pos: usize,
+pub(crate) struct LinkRow {
+    pub parent: Option<String>,
+    pub row_type: String,
+    pub sidechain: bool,
+    pub compact_summary: bool,
+    /// Its place in the file: any measure that grows with it.
+    pub pos: usize,
 }
 
 /// Parent links of every uuid-bearing row in a session's JSONL, plus the file
@@ -1614,7 +1624,7 @@ pub fn read_transcript_links(
         .unwrap_or_else(crate::resumed_transcript::default_projects_base);
     let target = paths::within(&base, file)?;
     let f = crate::read_meter::open(&target).ok()?;
-    let mut rows: HashMap<String, LinkRow> = HashMap::new();
+    let mut rows: Vec<(String, LinkRow)> = Vec::new();
     let mut pos: usize = 0;
     for line in crate::jsonl_lines::JsonlLines::new(f) {
         let Ok(line) = line else { return None };
@@ -1644,28 +1654,38 @@ pub fn read_transcript_links(
             .to_owned();
         let sidechain = entry.get("isSidechain") == Some(&Value::Bool(true));
         let compact_summary = entry.get("isCompactSummary") == Some(&Value::Bool(true));
-        let first_pos = rows.get(uuid).map_or(pos, |r| r.pos);
-        rows.insert(
-            uuid.to_owned(),
-            LinkRow {
-                parent,
-                row_type,
-                sidechain,
-                compact_summary,
-                pos: first_pos,
-            },
-        );
+        let row = LinkRow {
+            parent,
+            row_type,
+            sidechain,
+            compact_summary,
+            pos,
+        };
+        rows.push((uuid.to_owned(), row));
     }
-    let first_turn_pos = rows
-        .values()
-        .filter(|r| !r.sidechain && (r.row_type == "user" || r.row_type == "assistant"))
-        .map(|r| r.pos)
-        .min()
-        .unwrap_or(usize::MAX);
-    Some(TranscriptLinks {
-        rows,
-        first_turn_pos,
-    })
+    Some(TranscriptLinks::of(rows))
+}
+
+impl TranscriptLinks {
+    /// The links of rows in file order: a uuid's last row, at the place of
+    /// its first.
+    pub(crate) fn of(all: Vec<(String, LinkRow)>) -> TranscriptLinks {
+        let mut rows: HashMap<String, LinkRow> = HashMap::with_capacity(all.len());
+        for (uuid, mut row) in all {
+            row.pos = rows.get(&uuid).map_or(row.pos, |r| r.pos);
+            rows.insert(uuid, row);
+        }
+        let first_turn_pos = rows
+            .values()
+            .filter(|r| !r.sidechain && (r.row_type == "user" || r.row_type == "assistant"))
+            .map(|r| r.pos)
+            .min()
+            .unwrap_or(usize::MAX);
+        TranscriptLinks {
+            rows,
+            first_turn_pos,
+        }
+    }
 }
 
 /// `hasMissingParentAbove(links, firstLoadedUuid)` (CC 2.1.327).

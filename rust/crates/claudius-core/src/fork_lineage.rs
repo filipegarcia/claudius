@@ -58,37 +58,27 @@ pub fn read_forked_from_by_uuid(file: &Path, projects_base: &Path) -> HashMap<St
         let Ok(line) = line else {
             return HashMap::new();
         };
-        if !line.contains("\"forkedFrom\"") {
-            continue;
-        }
-        let Some(entry) = crate::transcript::read_line(&line) else {
-            continue; // torn line
-        };
-        let Some(uuid) = entry.get("uuid").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(ff) = entry.get("forkedFrom").and_then(Value::as_object) else {
-            continue;
-        };
-        let session_id = ff
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let message_uuid = ff
-            .get("messageUuid")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        out.insert(
-            uuid.to_owned(),
-            ForkedFrom {
-                session_id,
-                message_uuid,
-            },
-        );
+        out.extend(forked_of_line(&line));
     }
     out
+}
+
+/// A copied line's own `uuid` and its `forkedFrom`.
+pub(crate) fn forked_of_line(line: &str) -> Option<(String, ForkedFrom)> {
+    if !line.contains("\"forkedFrom\"") {
+        return None;
+    }
+    let entry = crate::transcript::read_line(line)?; // `None`: a torn line
+    let uuid = entry.get("uuid").and_then(Value::as_str)?;
+    let from = entry.get("forkedFrom").and_then(Value::as_object)?;
+    let text = |k: &str| from.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
+    Some((
+        uuid.to_owned(),
+        ForkedFrom {
+            session_id: text("sessionId"),
+            message_uuid: text("messageUuid"),
+        },
+    ))
 }
 
 /// [`read_forked_from_by_uuid`] against the default Claude projects root

@@ -12,7 +12,6 @@
 use claudius_agent::js;
 use serde_json::{Map, Value};
 
-use crate::jsonl_lines::JsonlLines;
 use crate::paths;
 use crate::sessions_db::SdkCumulative;
 
@@ -70,42 +69,45 @@ pub fn last_recorded_cost_state(id: &str, cwd: &str) -> Option<SdkCumulative> {
     }
     let dir = paths::project_root(cwd);
     let file = paths::within(&dir, &format!("{id}.jsonl"))?;
-    let f = crate::read_meter::open(&file).ok()?;
-    last_in(JsonlLines::new(f), id)
+    crate::transcript_cache::facts(&file)?.cost.clone()
 }
 
 /// The loop over `jsonlLines(createReadStream(file, "utf8"))` (see
 /// [`crate::jsonl_lines`]). It sits in one `try`, so a read that fails
 /// part-way (a directory's `EISDIR`, V8's string limit on one line) is
 /// `null`, even after a valid checkpoint.
-fn last_in(
+#[cfg(test)]
+pub(crate) fn last_in(
     lines: impl Iterator<Item = std::io::Result<String>>,
     id: &str,
 ) -> Option<SdkCumulative> {
     let mut last = None;
     for line in lines {
-        let line = line.ok()?;
-        if !line.contains("\"cost-state\"") {
-            continue;
-        }
-        let Some(Value::Object(entry)) = crate::transcript::read_line(&line) else {
-            continue; // torn trailing line mid-write, or not a record
-        };
-        if entry.get("type").and_then(Value::as_str) != Some("cost-state")
-            || entry.get("sessionId").and_then(Value::as_str) != Some(id)
-        {
-            continue;
-        }
-        if let Some(parsed) = parse_cost_state(&entry) {
-            last = Some(parsed);
-        }
+        last = cost_of_line(&line.ok()?, id).or(last);
     }
     last
+}
+
+/// The checkpoint of `id` one transcript line records.
+pub(crate) fn cost_of_line(line: &str, id: &str) -> Option<SdkCumulative> {
+    if !line.contains("\"cost-state\"") {
+        return None;
+    }
+    let Some(Value::Object(entry)) = crate::transcript::read_line(line) else {
+        return None; // torn trailing line mid-write, or not a record
+    };
+    if entry.get("type").and_then(Value::as_str) != Some("cost-state")
+        || entry.get("sessionId").and_then(Value::as_str) != Some(id)
+    {
+        return None;
+    }
+    parse_cost_state(&entry)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::jsonl_lines::JsonlLines;
 
     fn checkpoint(id: &str, cost: u32) -> String {
         format!(

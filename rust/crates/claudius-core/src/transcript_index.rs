@@ -26,6 +26,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::sync::Arc;
 
 use claudius_agent::js;
 use serde::de::{
@@ -35,6 +36,12 @@ use serde::de::{
 use serde_json::Value;
 
 use crate::chain_rules::{self, Turn};
+use crate::fork_lineage::{ForkedFrom, forked_of_line};
+use crate::js_string;
+use crate::permission_mode_record::TranscriptMode;
+use crate::sdk_cost_state::cost_of_line;
+use crate::session_manager::{LinkRow, TranscriptLinks, has_missing_parent_above, mode_of_line};
+use crate::sessions_db::SdkCumulative;
 use crate::transcript::{self as tr, Obj};
 
 // ───────────────────────────── light parse ─────────────────────────────
@@ -493,6 +500,11 @@ struct LineInfo {
     team_name: bool,
     is_meta: bool,
     is_compact_summary: bool,
+    /// `isCompactSummary === true`.
+    compact_summary_true: bool,
+    /// It has a `permissionMode`, a `forkedFrom`: for [`Facts`].
+    mode: bool,
+    forked: bool,
     compact_boundary: bool,
     /// [`chain_rules::TAGGING_SUBTYPES`].
     tagging_subtype: bool,
@@ -545,6 +557,8 @@ impl<'de> Visitor<'de> for LineV {
             RowSource,
             MadeBy,
             WakeupText,
+            PermissionMode,
+            ForkedFrom,
             Other,
         }
         let mut l = LineInfo::default();
@@ -569,6 +583,8 @@ impl<'de> Visitor<'de> for LineV {
             "rowSource" => K::RowSource,
             "madeBy" => K::MadeBy,
             "wakeupText" => K::WakeupText,
+            "permissionMode" => K::PermissionMode,
+            "forkedFrom" => K::ForkedFrom,
             _ => K::Other,
         }))? {
             match k {
@@ -579,7 +595,19 @@ impl<'de> Visitor<'de> for LineV {
                 K::AgentId => l.agent_id = Some(a.next_value()?),
                 K::TeamName => l.team_name = a.next_value::<Truthy>()?.0,
                 K::IsMeta => l.is_meta = a.next_value::<Truthy>()?.0,
-                K::IsCompactSummary => l.is_compact_summary = a.next_value::<Truthy>()?.0,
+                K::IsCompactSummary => {
+                    let v: Value = a.next_value()?;
+                    l.is_compact_summary = js::truthy(&v);
+                    l.compact_summary_true = v == Value::Bool(true);
+                }
+                K::PermissionMode => {
+                    a.next_value::<Skip>()?;
+                    l.mode = true;
+                }
+                K::ForkedFrom => {
+                    a.next_value::<Skip>()?;
+                    l.forked = true;
+                }
                 K::Subtype => {
                     let subtype = a.next_value::<Str>()?.0;
                     l.compact_boundary = subtype.as_deref() == Some("compact_boundary");
@@ -825,15 +853,126 @@ enum Event {
     Observe(Obj),
 }
 
-/// The lines of `src[from..to]` (whole lines) as [`Event`]s, in order.
-fn parse_lines(src: &[u8], from: usize, to: usize) -> Vec<Event> {
+/// What the start of a chat reads of a transcript besides its messages, each
+/// as its own pass over the lines would answer it.
+#[derive(Default)]
+pub(crate) struct Facts {
+    /// `lastRecordedPermissionModeAt`.
+    pub mode: Option<TranscriptMode>,
+    /// `lastRecordedCostState`.
+    pub cost: Option<SdkCumulative>,
+    /// `readForkedFromByUuid`.
+    pub forked: Arc<HashMap<String, ForkedFrom>>,
+    /// `transcriptHasMissingParent` for the first message.
+    pub cut_above: bool,
+}
+
+/// How to collect [`Facts`].
+#[derive(Clone, Copy)]
+struct Want<'a> {
+    /// The session whose cost checkpoint counts.
+    id: &'a str,
+    /// The longest line V8 can hold, in UTF-16 units. Those passes throw on
+    /// a longer one, and then answer nothing.
+    max_units: usize,
+}
+
+/// The facts of some lines, in file order.
+#[derive(Default)]
+struct LineFacts {
+    mode: Option<TranscriptMode>,
+    cost: Option<SdkCumulative>,
+    forked: Vec<(String, ForkedFrom)>,
+    links: Vec<(String, LinkRow)>,
+    too_long: bool,
+}
+
+impl LineFacts {
+    /// The line at `src[start..end]`, read as `l`. Those passes look for a
+    /// key's plain text before they parse, and don't trim as `xve` does: a
+    /// line that starts with another control character isn't JSON to them.
+    fn note(&mut self, src: &[u8], start: usize, text: &str, l: &LineInfo, id: &str) {
+        let before = src[..start].iter().rev().take_while(|&&b| b != b'\n');
+        if before
+            .into_iter()
+            .any(|b| !matches!(b, b' ' | b'\t' | b'\r'))
+        {
+            return;
+        }
+        if l.mode {
+            self.mode = mode_of_line(text).or(self.mode.take());
+        }
+        if l.ty.as_deref() == Some("cost-state") {
+            self.cost = cost_of_line(text, id).or(self.cost.take());
+        }
+        if l.forked {
+            self.forked.extend(forked_of_line(text));
+        }
+        if let Some(uuid) = l.uuid.as_deref().filter(|u| !u.is_empty())
+            && text.contains("\"uuid\"")
+        {
+            let row = LinkRow {
+                parent: match &l.parent {
+                    Some(Value::String(p)) if !p.is_empty() => Some(p.clone()),
+                    _ => None,
+                },
+                row_type: l.ty.as_deref().unwrap_or("").to_owned(),
+                sidechain: l.is_sidechain == Some(Value::Bool(true)),
+                compact_summary: l.compact_summary_true,
+                pos: start,
+            };
+            self.links.push((uuid.to_owned(), row));
+        }
+    }
+
+    /// `next` is of the lines after these.
+    fn then(&mut self, next: LineFacts) {
+        self.mode = next.mode.or(self.mode.take());
+        self.cost = next.cost.or(self.cost.take());
+        self.forked.extend(next.forked);
+        self.links.extend(next.links);
+        self.too_long |= next.too_long;
+    }
+
+    /// The facts of a whole file whose first message is `first`.
+    fn finish(self, first: Option<&str>) -> Facts {
+        if self.too_long {
+            return Facts::default();
+        }
+        Facts {
+            mode: self.mode,
+            cost: self.cost,
+            forked: Arc::new(self.forked.into_iter().collect()),
+            cut_above: first.is_some_and(|first| {
+                has_missing_parent_above(&TranscriptLinks::of(self.links), first)
+            }),
+        }
+    }
+}
+
+/// The lines of `src[from..to]` (whole lines) as [`Event`]s, in order, and
+/// their facts when wanted.
+fn parse_lines(
+    src: &[u8],
+    from: usize,
+    to: usize,
+    want: Option<Want<'_>>,
+) -> (Vec<Event>, LineFacts) {
     let mut out = Vec::new();
+    let mut facts = LineFacts::default();
     for (start, end) in lines(&src[from..to]) {
         let (start, end) = (from + start, from + end);
         let text = decode(&src[start..end]);
+        if let Some(want) = want {
+            facts.too_long |=
+                end - start > want.max_units && js_string::len16(&text) > want.max_units;
+        }
         let Some(Line(Some(mut l))) = read_light::<Line>(&text) else {
             continue;
         };
+        if let Some(want) = want {
+            facts.note(src, start, &text, &l, want.id);
+        }
         // `ep`: a voice-call talk line is read whole and rewritten, and its
         // fields are those of the entry it stands for.
         let mut whole = None;
@@ -910,7 +1049,7 @@ fn parse_lines(src: &[u8], from: usize, to: usize) -> Vec<Event> {
             full,
         }));
     }
-    out
+    (out, facts)
 }
 
 /// Below this many bytes a transcript is read on one thread.
@@ -940,19 +1079,19 @@ fn chunks(src: &[u8], n: usize) -> Vec<(usize, usize)> {
 /// `xve`: the entries and the queued-command delivery map. A big
 /// transcript's lines are read on several threads; `aU` then sees the
 /// objects it reads in file order.
-fn parse(src: &[u8]) -> (Vec<Rec>, HashMap<String, i64>) {
+fn parse(src: &[u8], want: Option<Want<'_>>) -> (Vec<Rec>, HashMap<String, i64>, LineFacts) {
     let n = if src.len() >= PARALLEL_BYTES {
         workers()
     } else {
         1
     };
-    let parts: Vec<Vec<Event>> = if n <= 1 {
-        vec![parse_lines(src, 0, src.len())]
+    let parts: Vec<(Vec<Event>, LineFacts)> = if n <= 1 {
+        vec![parse_lines(src, 0, src.len(), want)]
     } else {
         std::thread::scope(|s| {
             let handles: Vec<_> = chunks(src, n)
                 .into_iter()
-                .map(|(from, to)| s.spawn(move || parse_lines(src, from, to)))
+                .map(|(from, to)| s.spawn(move || parse_lines(src, from, to, want)))
                 .collect();
             handles
                 .into_iter()
@@ -960,20 +1099,24 @@ fn parse(src: &[u8]) -> (Vec<Rec>, HashMap<String, i64>) {
                 .collect()
         })
     };
-    let mut recs = Vec::with_capacity(parts.iter().map(Vec::len).sum());
+    let mut recs = Vec::with_capacity(parts.iter().map(|(events, _)| events.len()).sum());
     let mut delivery = tr::Delivery::default();
-    for event in parts.into_iter().flatten() {
-        match event {
-            Event::Entry(r) => {
-                if let Some(o) = r.full.as_deref() {
-                    delivery.observe(o);
+    let mut facts = LineFacts::default();
+    for (events, more) in parts {
+        facts.then(more);
+        for event in events {
+            match event {
+                Event::Entry(r) => {
+                    if let Some(o) = r.full.as_deref() {
+                        delivery.observe(o);
+                    }
+                    recs.push(r);
                 }
-                recs.push(r);
+                Event::Observe(o) => delivery.observe(&o),
             }
-            Event::Observe(o) => delivery.observe(&o),
         }
     }
-    (recs, delivery.finish())
+    (recs, delivery.finish(), facts)
 }
 
 // ───────────────────────────── chain ─────────────────────────────
@@ -1525,10 +1668,28 @@ impl Plan {
 
 /// `getSessionMessages`' plan for the JSONL in `src` (as raw bytes).
 pub(crate) fn plan(src: &[u8]) -> Plan {
-    let (recs, delivered) = parse(src);
-    let (n, chain, leaf) = resolve_chain(&recs);
+    let (recs, delivered, _) = parse(src, None);
+    resolve(&recs, &delivered)
+}
+
+/// [`plan`], and the [`Facts`] of session `id`'s transcript.
+pub(crate) fn plan_and_facts(src: &[u8], id: &str) -> (Plan, Facts) {
+    let max_units = js_string::MAX_STRING_LENGTH;
+    facts_within(src, Want { id, max_units })
+}
+
+fn facts_within(src: &[u8], want: Want<'_>) -> (Plan, Facts) {
+    let (recs, delivered, facts) = parse(src, Some(want));
+    let plan = resolve(&recs, &delivered);
+    let facts = facts.finish((!plan.items.is_empty()).then(|| plan.uuid(0)));
+    (plan, facts)
+}
+
+/// The plan of a transcript's entries and deliveries.
+fn resolve(recs: &[Rec], delivered: &HashMap<String, i64>) -> Plan {
+    let (n, chain, leaf) = resolve_chain(recs);
     let chain_ids: Vec<&str> = chain.iter().map(|&s| n.slots[s].uuid).collect();
-    let trailing = trailing_queued(&recs, &n, &chain_ids, leaf.map(|l| n.slots[l].uuid));
+    let trailing = trailing_queued(recs, &n, &chain_ids, leaf.map(|l| n.slots[l].uuid));
     let trailing_ids: HashSet<&str> = trailing.iter().map(|&r| &*recs[r].uuid).collect();
     // `all`: (record, its parent as the step left it).
     let all: Vec<(usize, Option<&Small>)> = chain

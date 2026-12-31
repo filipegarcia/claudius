@@ -2013,7 +2013,8 @@ impl Session {
         if let Some(cached) = self.with(|st| st.fork_lineage.get(id).cloned()) {
             return cached;
         }
-        let map = Arc::new(crate::fork_lineage::read_forked_from_by_uuid_default(file));
+        let map =
+            crate::transcript_cache::facts(file).map_or_else(Arc::default, |f| f.forked.clone());
         self.with(|st| {
             st.fork_lineage.insert(id.to_owned(), map.clone());
         });
@@ -2733,13 +2734,14 @@ impl Session {
         // `if (this.resumeAt)`: the SDK has no by-uuid cutoff, so slice the
         // replay to what the model sees; an unknown uuid keeps it whole.
         let resume_at = self.resume_at();
-        let read = crate::transcript_cache::live(&file, |all| {
+        let read = crate::transcript_cache::live(&file, true, |all| {
             let cut = resume_at.and_then(|at| (0..all.len()).find(|&i| all.uuid(i) == at));
             let until = cut.map_or(all.len(), |i| i + 1);
-            all.build(&(0..until).collect::<Vec<_>>())
+            let messages = all.build(&(0..until).collect::<Vec<_>>())?;
+            Ok((messages, all.facts().unwrap_or_default()))
         });
-        let historical = match read {
-            Ok(messages) => messages,
+        let (historical, facts) = match read {
+            Ok(read) => read,
             Err(e) => {
                 tracing::debug!(target: log::SESSION, "[session] {}: transcript unreadable — {e}", self.id);
                 return;
@@ -2757,15 +2759,7 @@ impl Session {
         // CC 2.1.327 — check whether the first loaded message's chain root
         // names a parent missing from the JSONL.
         let mut gap: Option<(ResumeGap, Option<i64>)> = None;
-        if let Some(first_uuid) = historical
-            .iter()
-            .find_map(|m| m.get("uuid").and_then(Value::as_str))
-            && let Some(links) = crate::session_manager::read_transcript_links(
-                &file.to_string_lossy(),
-                Some(&paths::sdk_projects_dir()),
-            )
-            && crate::session_manager::has_missing_parent_above(&links, first_uuid)
-        {
+        if facts.cut_above {
             let mut earliest: Option<i64> = None;
             let mut leading_undated: i64 = 0;
             for m in &historical {
@@ -2796,7 +2790,11 @@ impl Session {
         // CC 2.1.330 — read fork lineage once before the loop so copied
         // messages carry `forkedFrom` and their `/loop` calls are marked
         // inherited without yielding mid-replay.
-        let forked = self.read_fork_lineage(resume, &file);
+        let forked = facts.forked.clone();
+        self.with(|st| {
+            let kept = st.fork_lineage.entry(resume.to_owned());
+            kept.or_insert_with(|| forked.clone());
+        });
         self.with(|st| {
             let has_gap = gap.is_some();
             if let Some((rg, earliest)) = gap {
@@ -6046,7 +6044,7 @@ impl Session {
         };
         // What the buffer lacks, each with the time it is sent under: its own,
         // else 1 ms after the message before it.
-        let read = crate::transcript_cache::live(&file, |disk| {
+        let read = crate::transcript_cache::live(&file, false, |disk| {
             let seen = self.with(|st| st.buffered_uuids());
             let (mut picked, mut times) = (Vec::new(), Vec::new());
             let mut carried: Option<i64> = None;

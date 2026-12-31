@@ -188,6 +188,7 @@ fn estimate_in(main: &str, files: &[String], limits: Limits) -> Option<UsageTota
         let Ok(text) = limits.read_utf8(file) else {
             continue;
         };
+        crate::read_meter::whole(std::path::Path::new(path), text.len());
         for line in text.split('\n') {
             let Some(call) = transcript_api_call(line) else {
                 continue;

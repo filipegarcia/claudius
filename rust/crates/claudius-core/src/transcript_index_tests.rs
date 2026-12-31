@@ -99,7 +99,7 @@ fn random_chain_ends_agree() {
         });
         nonempty += usize::from(!plan(&bytes).items.is_empty());
         // The chain doesn't end at the last main-chain end of the file.
-        let (recs, _) = parse(&bytes);
+        let (recs, ..) = parse(&bytes, None);
         let last = recs.iter().rposition(|r| r.is_main() && r.is_turn());
         let (n, _, leaf) = resolve_chain(&recs);
         late += usize::from(leaf.map(|l| n.slots[l].rec) != last);
@@ -641,4 +641,149 @@ fn odd_rows_read_like_plain_ones() {
     }
     assert!(nonempty > 1500, "{nonempty}");
     assert!(fields.iter().all(|n| *n > 20), "{fields:?}");
+}
+
+/// Lines that say something to a chat's start, or nearly do, for a session
+/// `s-1` whose rows are `u0`, `u1` and so on.
+fn telling_lines(rng: &mut synth::Rng) -> Vec<Vec<u8>> {
+    let u = format!("u{}", rng.below(12));
+    let p = format!("u{}", rng.below(14));
+    let n = rng.below(100);
+    let from = format!(r#""forkedFrom":{{"sessionId":"src","messageUuid":"m{n}"}}"#);
+    let cost = |id: &str| {
+        format!(
+            r#"{{"type":"cost-state","sessionId":"{id}","totalCostUSD":{n},"totalAPIDuration":1,"modelUsage":{{}}}}"#
+        )
+    };
+    let lines = [
+        format!(r#"{{"type":"permission-mode","permissionMode":"plan{n}","sessionId":"s-1"}}"#),
+        format!(
+            r#"{{"type":"user","uuid":"{u}","parentUuid":"{p}","permissionMode":"m{n}","timestamp":"2026-01-01T00:00:{:02}Z","message":{{"content":"hi"}}}}"#,
+            n % 60
+        ),
+        format!(r#"{{"type":"user","uuid":"{u}","permission\u004dode":"escaped"}}"#),
+        format!(r#"{{"type":"user","permissionMode":"first","permissionMode":"last{n}"}}"#),
+        r#"{"type":"user","isSidechain":true,"permissionMode":"side"}"#.into(),
+        format!(r#"{{"type":"user","isSidechain":1,"permissionMode":"one{n}"}}"#),
+        r#"{"type":"assistant","permissionMode":"assistant"}"#.into(),
+        r#"{"type":"user","permissionMode":5}"#.into(),
+        r#"{"type":"user","message":{"permissionMode":"inner"}}"#.into(),
+        "\u{1}{\"type\":\"permission-mode\",\"permissionMode\":\"control\"}".into(),
+        "\u{feff}{\"type\":\"permission-mode\",\"permissionMode\":\"marked\"}".into(),
+        format!(" \t{{\"type\":\"permission-mode\",\"permissionMode\":\"indented{n}\"}}\r"),
+        cost("s-1"),
+        cost("other"),
+        cost("s-1").replace("\"totalAPIDuration\":1,", ""),
+        cost("s-1").replace("cost-state", "cost\\u002dstate"),
+        format!(
+            r#"{{"type":"assistant","uuid":"{u}","parentUuid":"{p}",{from},"message":{{"content":[]}}}}"#
+        ),
+        format!(r#"{{"type":"title",{from}}}"#),
+        format!(r#"{{"type":"x","uuid":"{u}","forkedFrom":null}}"#),
+        format!(r#"{{"type":"x","uuid":"{u}","forkedFrom":{{"sessionId":5}}}}"#),
+        format!(r#"{{"type":"file","uuid":"{u}","parentUuid":"{p}"}}"#),
+        format!(r#"{{"type":"user","uu\u0069d":"{u}","parentUuid":null}}"#),
+        format!(r#"{{"type":"user","uuid":"{u}","parentUuid":"{p}","isSidechain":true}}"#),
+        format!(r#"{{"type":"user","uuid":"{u}","parentUuid":"gone","isCompactSummary":true}}"#),
+        format!(r#"{{"type":"user","uuid":"{u}","parentUuid":"gone","isCompactSummary":1}}"#),
+        format!(
+            r#"{{"type":"user","uuid":"{u}","parentUuid":"gone","message":{{"content":"x"}}}}"#
+        ),
+        format!("\u{2}{{\"type\":\"user\",\"uuid\":\"{u}\",\"parentUuid\":\"gone\"}}"),
+        r#"{"type":"user","permissionMode":"torn"#.into(),
+        "[1]".into(),
+        String::new(),
+    ];
+    lines.into_iter().map(String::into_bytes).collect()
+}
+
+/// The facts of `bytes` as the readers the TS has for each answer them.
+fn facts_agree(dir: &std::path::Path, bytes: &[u8]) -> (Facts, usize) {
+    let file = dir.join("s-1.jsonl");
+    std::fs::write(&file, bytes).unwrap();
+    let (planned, facts) = plan_and_facts(bytes, "s-1");
+    let text = String::from_utf8_lossy(bytes);
+    assert_eq!(facts.mode, crate::session_manager::mode_in(&file), "{text}");
+    let lines = crate::jsonl_lines::JsonlLines::new(bytes);
+    assert_eq!(
+        facts.cost,
+        crate::sdk_cost_state::last_in(lines, "s-1"),
+        "{text}"
+    );
+    let forked = crate::fork_lineage::read_forked_from_by_uuid(&file, dir);
+    assert_eq!(*facts.forked, forked, "{text}");
+    let cut = !planned.items.is_empty()
+        && crate::session_manager::transcript_has_missing_parent(
+            file.to_str().unwrap(),
+            planned.uuid(0),
+            Some(dir),
+        );
+    assert_eq!(facts.cut_above, cut, "{text}");
+    (facts, planned.items.len())
+}
+
+#[test]
+fn one_pass_answers_like_each_reader_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut rng = synth::Rng::new(9);
+    let mut seen = [0; 4];
+    for seed in 0..1500u64 {
+        let mut lines: Vec<Vec<u8>> = match seed % 3 {
+            0 => synth::chaos(seed),
+            1 => synth::chain_ends(seed),
+            _ => chaos_327(seed),
+        }
+        .split(|&b| b == b'\n')
+        .map(<[u8]>::to_vec)
+        .collect();
+        for _ in 0..rng.below(8) {
+            let more = telling_lines(&mut rng);
+            let at = rng.below(lines.len() + 1);
+            lines.insert(at, rng.pick(&more).clone());
+        }
+        let (facts, _) = facts_agree(tmp.path(), &lines.join(&b'\n'));
+        seen[0] += usize::from(facts.mode.is_some());
+        seen[1] += usize::from(facts.cost.is_some());
+        seen[2] += usize::from(!facts.forked.is_empty());
+        seen[3] += usize::from(facts.cut_above);
+    }
+    assert!(seen.iter().all(|&n| n > 40), "{seen:?}");
+    // Read on several threads.
+    let mut shape = synth::Shape::new(4, PARALLEL_BYTES + 500_000, 3);
+    shape.result_bytes = 400;
+    let mut bytes = Vec::new();
+    synth::realistic(&shape, &mut bytes).unwrap();
+    for _ in 0..40 {
+        for line in telling_lines(&mut rng) {
+            let from = rng.below(bytes.len() - 10_000);
+            let at = from + newline(&bytes[from..]).unwrap();
+            let line = [b"\n", &line[..]].concat();
+            bytes.splice(at..at, line);
+        }
+    }
+    let (facts, items) = facts_agree(tmp.path(), &bytes);
+    assert!(facts.mode.is_some(), "mode");
+    assert!(facts.cost.is_some(), "cost");
+    assert!(items > 0, "{items}");
+}
+
+/// `JsonlLines` fails on a line V8 can't hold, and with it each reader.
+#[test]
+fn a_line_past_the_string_limit_leaves_no_facts() {
+    let mode = r#"{"type":"permission-mode","permissionMode":"plan"}"#;
+    let long = format!(r#"{{"type":"title","text":"{}"}}"#, "\u{20ac}".repeat(100));
+    let units = js_string::len16(&long);
+    let text = format!("{mode}\n{long}\n");
+    let facts = |max_units| {
+        facts_within(
+            text.as_bytes(),
+            Want {
+                id: "s-1",
+                max_units,
+            },
+        )
+        .1
+    };
+    assert!(facts(units).mode.is_some());
+    assert!(facts(units - 1).mode.is_none());
 }
