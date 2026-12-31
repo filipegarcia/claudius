@@ -15,6 +15,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use claudius_chat::fixture::FixtureTranscripts;
 use claudius_composer::fixture::FixtureComposer;
@@ -38,6 +39,9 @@ struct Link {
     streams: Mutex<Vec<Stream>>,
     /// What a chunk POST answers (`None`: 200).
     chunk_status: Mutex<Option<u16>>,
+    /// Set: chunk POSTs wait here to be answered.
+    hold_chunks: AtomicBool,
+    held: Mutex<Vec<oneshot::Sender<Option<u16>>>>,
 }
 
 struct Stream {
@@ -64,8 +68,13 @@ impl VoiceLink for Link {
             Some(s) if body.is_some() => s,
             _ => 200,
         };
+        let hold = body.is_some() && self.hold_chunks.load(Ordering::SeqCst);
         self.posts.lock().unwrap().push((url.into(), body));
         let (tx, rx) = oneshot::channel();
+        if hold {
+            self.held.lock().unwrap().push(tx);
+            return rx;
+        }
         let _ = tx.send(Some(status));
         rx
     }
@@ -658,4 +667,51 @@ fn the_mic_and_the_self_stop_notice_are_named_for_a_screen_reader() {
     assert!(drawn(cx, "composer-send-failed-notice"));
     assert!(!drawn(cx, "composer-voice-stop-notice"));
     assert_eq!(node(cx, "composer-mic").description(), None);
+}
+
+#[test]
+fn the_close_waits_for_the_audio_still_uploading() {
+    // `createUploadTracker` (CC 2.1.335), from the mic button and from Send;
+    // the pieces go up one by one, in the order they were captured.
+    for send in [false, true] {
+        for answered in [true, false] {
+            let mut app = app();
+            let (_view, cx, rig) = open(&mut app, FakeAudio::new(), true);
+            dictating(cx, &rig);
+            emit(cx, &rig, said("TranscriptText", "ship it"));
+            rig.link.hold_chunks.store(true, Ordering::SeqCst);
+            assert!(rig.audio.speak(&[7; 6400]));
+            assert!(rig.audio.speak(&[8; 1600]));
+            settle(cx);
+            if send {
+                cx.simulate_keystrokes("enter");
+                settle(cx);
+            } else {
+                click(cx, "composer-mic");
+            }
+            let sizes = |rig: &Rig| -> Vec<Option<usize>> {
+                (rig.link.posts().iter())
+                    .map(|(_, b)| b.as_ref().map(Vec::len))
+                    .collect()
+            };
+            let what = format!("send {send}, answered {answered}");
+            assert_eq!(sizes(&rig), [Some(6400)], "{what}");
+            if answered {
+                for left in [2, 3] {
+                    let tx = rig.link.held.lock().unwrap().remove(0);
+                    tx.send(Some(200)).unwrap();
+                    settle(cx);
+                    assert_eq!(rig.link.posts().len(), left, "{what}");
+                }
+                assert_eq!(sizes(&rig), [Some(6400), Some(1600), None], "{what}");
+            } else {
+                cx.executor().advance_clock(Duration::from_millis(1499));
+                settle(cx);
+                assert_eq!(sizes(&rig), [Some(6400)], "{what}");
+                cx.executor().advance_clock(Duration::from_millis(1));
+                settle(cx);
+                assert_eq!(sizes(&rig), [Some(6400), None], "{what}");
+            }
+        }
+    }
 }

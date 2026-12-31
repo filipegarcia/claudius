@@ -441,15 +441,7 @@ pub fn outgoing_prompt_text(text: &str) -> String {
 // ------------------------------------------------------------------------
 // sendBash.ts
 
-/// `commandNeedsSudo` (sendBash.ts:37): the trimmed command matches
-/// `/^sudo\b/`.
-pub fn command_needs_sudo(command: &str) -> bool {
-    let trimmed = trim(command);
-    match trimmed.strip_prefix("sudo") {
-        Some(rest) => !rest.chars().next().is_some_and(is_word),
-        None => false,
-    }
-}
+pub use claudius_chat::bang::command_needs_sudo;
 
 // ------------------------------------------------------------------------
 // cleared-draft.ts

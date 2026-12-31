@@ -584,3 +584,36 @@ fn a_slash_command_restored_after_a_failed_send_opens_no_menu_and_enter_resends_
     assert_eq!(*target.sent.lock().unwrap(), ["/compact", "/compact"]);
     assert_eq!(sends(&fx), ["/compact"]);
 }
+
+/// The auto-repeat of a key still down.
+fn hold(cx: &mut VisualTestContext, key: &'static str) {
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse(key).unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    settle(cx);
+}
+
+#[test]
+fn enter_kept_down_after_a_pick_sends_nothing() {
+    // CC 2.1.330: the key that picked repeats while it is down.
+    let mut app = app();
+    let fx = fixture();
+    let (view, cx) = open(&mut app, &fx);
+    typed(cx, "see :smile");
+    keys(cx, "enter");
+    let picked = editor_text(&view, cx);
+    assert!(!picked.contains(":smile"), "{picked}");
+    for _ in 0..3 {
+        hold(cx, "enter");
+    }
+    assert_eq!((sent(&fx), editor_text(&view, cx)), (0, picked.clone()));
+    // Shift+Enter's repeats still break lines.
+    hold(cx, "shift-enter");
+    hold(cx, "shift-enter");
+    assert_eq!(editor_text(&view, cx), format!("{picked}\n\n"));
+    // A press of its own sends.
+    keys(cx, "enter");
+    assert_eq!(sent(&fx), 1);
+}

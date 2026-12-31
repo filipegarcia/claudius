@@ -486,6 +486,7 @@ fn a_denied_microphone_sets_the_error_releases_the_upstream_and_tears_down() {
             VoiceOut::PostClose {
                 session_id: SID.into(),
                 url: format!("/api/voice/close?id={SID}"),
+                drain: false,
             },
             VoiceOut::ReleaseCapture,
             VoiceOut::CloseStream,
@@ -537,6 +538,7 @@ fn stop_flushes_the_tail_stops_the_mic_and_asks_the_upstream_to_finalize() {
             VoiceOut::PostClose {
                 session_id: SID.into(),
                 url: format!("/api/voice/close?id={SID}"),
+                drain: true,
             },
         ]
     );
@@ -562,6 +564,7 @@ fn stop_flushes_the_tail_stops_the_mic_and_asks_the_upstream_to_finalize() {
             VoiceOut::PostClose {
                 session_id: SID.into(),
                 url: format!("/api/voice/close?id={SID}"),
+                drain: true,
             },
         ]
     );
@@ -584,6 +587,7 @@ fn stop_for_send_releases_now_and_drops_what_still_arrives() {
             VoiceOut::PostClose {
                 session_id: SID.into(),
                 url: format!("/api/voice/close?id={SID}"),
+                drain: false,
             },
             VoiceOut::ReleaseCapture,
             VoiceOut::CloseStream,

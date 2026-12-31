@@ -3072,6 +3072,7 @@ impl Window {
                 &KeystrokeEvent {
                     keystroke: keystroke.clone(),
                     input_preference,
+                    is_held: false,
                     action: action.map(|action| action.boxed_clone()),
                     context_stack: context_stack.clone(),
                 },
@@ -3084,6 +3085,7 @@ impl Window {
     pub(crate) fn dispatch_keystroke_interceptors(
         &mut self,
         keystroke: &Keystroke,
+        is_held: bool,
         input_preference: InputPreference,
         context_stack: Vec<KeyContext>,
         cx: &mut App,
@@ -3093,6 +3095,7 @@ impl Window {
                 &KeystrokeEvent {
                     keystroke: keystroke.clone(),
                     input_preference,
+                    is_held,
                     action: None,
                     context_stack: context_stack.clone(),
                 },
@@ -6770,8 +6773,12 @@ impl Window {
         let input_preference = self.input_preference(event, cx);
 
         cx.propagate_event = true;
+        let is_held = event
+            .downcast_ref::<KeyDownEvent>()
+            .is_some_and(|event| event.is_held);
         self.dispatch_keystroke_interceptors(
             &keystroke,
+            is_held,
             input_preference,
             self.context_stack(),
             cx,

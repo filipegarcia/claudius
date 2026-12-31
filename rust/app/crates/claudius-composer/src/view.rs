@@ -496,6 +496,8 @@ pub struct ComposerView {
     /// The live microphone, and the task waiting for it then reading it.
     capture: Option<Box<dyn Capture>>,
     capture_task: Option<Task<()>>,
+    /// The dictation's chunks going up, until its close takes them.
+    uploads: Option<voice::Uploads>,
     _subs: Vec<Subscription>,
     _listen: Task<()>,
 }
@@ -554,11 +556,11 @@ impl ComposerView {
             }
             let mounted = view.read(cx).mounted_in(window, cx);
             let handled = match crate::focus::key_path(focus.is_focused(window), mounted) {
-                KeyPath::Box => {
-                    view.update(cx, |v, cx| v.on_keystroke(&ev.keystroke, false, window, cx))
-                }
+                KeyPath::Box => view.update(cx, |v, cx| {
+                    v.on_keystroke(&ev.keystroke, ev.is_held, window, cx)
+                }),
                 KeyPath::Picker => view.update(cx, |v, cx| {
-                    v.on_picker_keystroke(&ev.keystroke, false, window, cx)
+                    v.on_picker_keystroke(&ev.keystroke, ev.is_held, window, cx)
                 }),
                 KeyPath::None => false,
             };
@@ -643,6 +645,7 @@ impl ComposerView {
             voice_stream: None,
             capture: None,
             capture_task: None,
+            uploads: None,
             _subs: vec![
                 on_edit,
                 on_sudo,
@@ -3147,6 +3150,11 @@ impl ComposerView {
             )
             .when_some(opt.description.clone(), |d, desc| d.aria_description(desc))
             .debug_selector(move || format!("composer-slash-arg-row-{i}"))
+            // The hover is only a tint here: it doesn't move the highlight.
+            .when(!selected, |d| {
+                let tint = a(c.panel_2, 60.);
+                d.hover(move |s| s.bg(tint))
+            })
             .items_center()
             .py(px(4.))
             .text_size(px(12.))

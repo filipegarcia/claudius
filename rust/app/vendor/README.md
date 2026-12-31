@@ -171,6 +171,10 @@ browser's line box, and what `math_golden.rs` checks.
 
 ## `gpui-pre-0.3.12/`
 
+GF81 adds `is_held` to `KeystrokeEvent`, filled for keystroke interceptors
+from the `KeyDownEvent`: the composer's interceptor runs before any key-down
+listener and could not tell a held Enter's repeats from a press.
+
 U05v keeps weak references to shaped lines that outlive the two frame
 caches. A retained Markdown layout can skip measurement for several frames
 and reuse those glyphs when the width changes. Wraps are computed afresh.

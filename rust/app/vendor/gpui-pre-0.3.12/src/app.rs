@@ -3596,6 +3596,11 @@ pub struct KeystrokeEvent {
     /// even when this is [`InputPreference::CharacterInput`].
     pub input_preference: InputPreference,
 
+    /// Whether the key is an auto-repeat of one still down
+    /// ([`KeyDownEvent::is_held`](crate::KeyDownEvent::is_held)). Set for
+    /// interceptors; always `false` for observers.
+    pub is_held: bool,
+
     /// The action that was resolved for the keystroke, if any
     pub action: Option<Box<dyn Action>>,
 

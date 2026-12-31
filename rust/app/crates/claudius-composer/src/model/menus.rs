@@ -46,6 +46,8 @@ pub(super) struct AtMenu {
     last_filter: String,
     /// CC 2.1.331: plain Enter held while the search for this token ran.
     held_enter_for: Option<String>,
+    /// Where the caret was then: the token's end or inside it.
+    held_enter_caret: usize,
     /// `agentState`: the session the list was fetched for, and the list.
     agents_for: Option<String>,
     agents: Option<Vec<Agent>>,
@@ -580,6 +582,7 @@ impl Composer {
         let Some(held_for) = m.held_enter_for.clone() else {
             return;
         };
+        let caret = m.held_enter_caret;
         let query = self.picker.at_query.clone().unwrap_or_default();
         let loading = self.at_loading(m);
         let rows = self.at_visible(m).len();
@@ -595,8 +598,7 @@ impl Composer {
                     m.held_enter_for = None;
                 }
                 let view = self.last_view.clone().unwrap_or_default();
-                let mut sent = self.submit(&view);
-                out.append(&mut sent);
+                self.apply_enter(caret, false, false, &view, out);
             }
         }
     }
@@ -773,6 +775,7 @@ impl Composer {
                             let q = self.picker.at_query.clone();
                             if let Some(m) = self.at_menu.as_mut() {
                                 m.held_enter_for = q;
+                                m.held_enter_caret = sel.start;
                             }
                         }
                     }
@@ -815,9 +818,9 @@ impl Composer {
             if rows.is_empty() {
                 return None;
             }
-            if is_held_repeat(k.repeat, &k.key) {
-                return Some(o);
-            }
+            // Shift+Tab, Shift+Enter and the chords are the composer's.
+            let plain = !k.shift && !k.ctrl && !k.meta && !k.alt;
+            let held = is_held_repeat(k.repeat, &k.key);
             let hi = m.hi.map(|h| h.min(rows.len() - 1));
             match k.key.as_str() {
                 "ArrowUp" | "ArrowDown" => {
@@ -834,14 +837,18 @@ impl Composer {
                         });
                     }
                 }
-                "Tab" => {
+                "Tab" if plain && held => {}
+                "Tab" if plain => {
                     let pick = hi.unwrap_or(0);
                     let val = rows[pick].value.clone();
                     self.pick_slash_arg(&val);
                 }
                 // CC 2.1.335: Enter runs what you typed unless you arrowed to a row.
-                "Enter" => {
+                "Enter" if plain => {
                     let pick = hi?;
+                    if held {
+                        return Some(o);
+                    }
                     let val = rows[pick].value.clone();
                     self.pick_slash_arg(&val);
                 }
@@ -856,11 +863,12 @@ impl Composer {
             if rows.is_empty() {
                 return None;
             }
-            if is_held_repeat(k.repeat, &k.key) {
+            let capture = self.picker.slash_at_start;
+            // A mid-prompt Enter is the composer's, which ignores repeats too.
+            if is_held_repeat(k.repeat, &k.key) && (k.key == "Tab" || capture) {
                 return Some(o);
             }
             let hi = m.hi.min(rows.len() - 1);
-            let capture = self.picker.slash_at_start;
             match k.key.as_str() {
                 "ArrowUp" | "ArrowDown" => {
                     if let Some(m) = self.slash_menu.as_mut() {
@@ -874,6 +882,9 @@ impl Composer {
                     let c = &rows[hi];
                     if slash::is_confident_slash_match(&c.name, &c.aliases, &filter) {
                         self.pick_slash(&c.name.clone(), sel.start);
+                    } else if crate::dispatch::helpers::is_mcp_prompt_head(&filter) {
+                        // CC 2.1.336: the server knows its prompts.
+                        return None;
                     }
                 }
                 "Escape" => {
@@ -927,6 +938,10 @@ impl Composer {
         if let Some(tok) = self.picker.arg_token.take() {
             let next = slash_args::apply_slash_arg(&self.value, &tok, value);
             let at = next.len();
+            // A dictation goes on after the picked text, not over it.
+            if self.voice.listening() {
+                self.dictation.seed(&next);
+            }
             self.set_value(next, at);
         }
         self.sync_menus();
@@ -964,14 +979,15 @@ impl Composer {
         self.focus_request = true;
     }
 
-    /// A row's `onMouseEnter`: it becomes the highlight.
+    /// A row's `onMouseEnter`: it becomes the highlight. Not in the
+    /// argument menu, where Enter runs an arrowed row: a pointer resting
+    /// there must not choose one.
     pub fn menu_hover(&mut self, index: usize) {
         if let Some(m) = self.at_menu.as_mut() {
             m.hi = index;
         } else if let Some(m) = self.emoji_menu.as_mut() {
             m.hi = index;
-        } else if let Some(m) = self.slash_arg_menu.as_mut() {
-            m.hi = Some(index);
+        } else if self.slash_arg_menu.is_some() {
         } else if let Some(m) = self.slash_menu.as_mut() {
             m.hi = index;
         }

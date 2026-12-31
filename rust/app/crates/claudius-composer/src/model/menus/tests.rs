@@ -635,3 +635,117 @@ fn the_sessions_user_command_shadows_a_builtin_dialog() {
     let outs = c.submit(&session());
     assert!(sends(&outs).is_empty());
 }
+
+// ------------------------------------------------------- Enter past a menu
+
+fn held(c: &mut Composer, key: &str) -> KeyOutcome {
+    let n = c.value().len();
+    let k = Key {
+        repeat: true,
+        ..Key::named(key)
+    };
+    c.key(
+        &k,
+        Selection { start: n, end: n },
+        &session(),
+        10_000.0,
+        false,
+    )
+}
+
+#[test]
+fn enter_sends_past_an_emoji_token_that_matches_nothing() {
+    // CC 2.1.331: `:zzz` draws no menu, so it doesn't keep Enter.
+    let mut c = ready();
+    typed(&mut c, "see :zzz");
+    assert_eq!(c.picker().emoji_query.as_deref(), Some("zzz"));
+    assert_eq!(sends(&press(&mut c, "Enter").out), ["see :zzz"]);
+    // One that matches still picks.
+    typed(&mut c, "see :smi");
+    let o = press(&mut c, "Enter");
+    assert!(o.handled && sends(&o.out).is_empty());
+    assert!(!c.value().contains(":smi"), "{}", c.value());
+}
+
+#[test]
+fn enter_sends_a_typed_mcp_prompt_the_menu_does_not_know() {
+    // CC 2.1.336: the server knows its prompts; with no row...
+    let mut c = ready();
+    typed(&mut c, "/mcp__srv__prompt");
+    assert_eq!(sends(&press(&mut c, "Enter").out), ["/mcp__srv__prompt"]);
+    // ...or only a loose match.
+    let mut c = ready();
+    let mut v = session();
+    v.slash_commands.push("mcp__srv__prompt_long".into());
+    v.slash_commands.push("mcp__srv__xpxrxoxmxpxt".into());
+    c.observe(&v);
+    typed(&mut c, "/mcp__srv__pmt");
+    assert!(!slash(&c).rows.is_empty(), "a loose match shows");
+    assert_eq!(sends(&press(&mut c, "Enter").out), ["/mcp__srv__pmt"]);
+    // A confident one is still picked, and a typo still sends nothing.
+    typed(&mut c, "/mcp__srv__prompt_l");
+    assert!(sends(&press(&mut c, "Enter").out).is_empty());
+    assert_eq!(c.value(), "/mcp__srv__prompt_long ");
+    typed(&mut c, "/lkjasdf");
+    assert!(sends(&press(&mut c, "Enter").out).is_empty());
+}
+
+/// Enter pressed while the `@` search for `text`'s token runs, then the
+/// search finds nothing: what is sent.
+fn enter_beat_the_search(c: &mut Composer, text: &str) -> Vec<String> {
+    let outs = typed(c, text);
+    let o = press(c, "Enter");
+    assert!(o.handled && sends(&o.out).is_empty(), "held for the search");
+    let mut out = Vec::new();
+    for prefix in ["/api/fs/list", "/api/sessions/s1/agents"] {
+        if let Some(id) = get(&outs, prefix) {
+            out.extend(c.fetch_settled(id, &ok(json!({"entries": [], "agents": []}))));
+        }
+    }
+    sends(&out)
+}
+
+#[test]
+fn an_enter_that_beat_the_at_search_does_what_enter_does() {
+    let mut c = ready();
+    let sent = enter_beat_the_search(&mut c, "- foo @nomatch");
+    assert!(sent.is_empty(), "a list goes on: {sent:?}");
+    assert_eq!(c.value(), "- foo @nomatch\n- ");
+    let mut c = ready();
+    let sent = enter_beat_the_search(&mut c, "foo @nomatch");
+    assert_eq!(sent, ["foo @nomatch"]);
+}
+
+#[test]
+fn a_held_enter_or_tab_never_picks_in_a_menu() {
+    for text in ["/comp", ":smi", "/effort "] {
+        let mut c = ready();
+        typed(&mut c, text);
+        assert!(c.menu().is_some(), "{text}");
+        if text == "/effort " {
+            press(&mut c, "ArrowDown");
+        }
+        for key in ["Enter", "Tab"] {
+            let o = held(&mut c, key);
+            assert!(o.handled && sends(&o.out).is_empty(), "{text} {key}");
+            assert_eq!(c.value(), text, "{key}");
+        }
+    }
+}
+
+#[test]
+fn a_pointer_over_the_argument_menu_does_not_choose_for_enter() {
+    let mut c = ready();
+    typed(&mut c, "/effort h");
+    let Some(Menu::SlashArg(m)) = c.menu() else {
+        panic!("the argument menu shows");
+    };
+    assert!(!m.rows.is_empty());
+    c.menu_hover(0);
+    let Some(Menu::SlashArg(m)) = c.menu() else {
+        panic!("the argument menu shows");
+    };
+    assert_eq!(m.hi, None);
+    press(&mut c, "Enter");
+    assert_eq!(c.value(), "", "what was typed ran");
+}

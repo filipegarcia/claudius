@@ -120,6 +120,16 @@ impl Composer {
         out
     }
 
+    /// `clearInput`'s first lines (PromptInput.tsx:1258): the held Send and
+    /// the dictation go, and what still arrives is dropped.
+    pub(super) fn drop_dictation(&mut self, out: &mut Vec<Out>) {
+        self.pending_voice_send = None;
+        self.held_voice_view = None;
+        let old = self.voice_send_timer.take();
+        self.clear_timer(out, old);
+        self.stop_dictation_for_send(out);
+    }
+
     /// The footer notice's "· dismiss" (`voice.dismissNotice`).
     pub fn dismiss_voice_notice(&mut self) {
         self.voice.dismiss_notice();

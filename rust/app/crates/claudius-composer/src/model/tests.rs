@@ -1478,6 +1478,7 @@ fn the_mic_opens_the_stream_then_asks_for_the_microphone() {
             &voice::VoiceOut::PostClose {
                 session_id: "v1".into(),
                 url: "/api/voice/close?id=v1".into(),
+                drain: true,
             },
         ]
     );
@@ -1553,6 +1554,7 @@ fn a_send_stops_dictation_and_keeps_trailing_words() {
             &voice::VoiceOut::PostClose {
                 session_id: "v1".into(),
                 url: "/api/voice/close?id=v1".into(),
+                drain: true,
             },
         ]
     );
@@ -2001,4 +2003,68 @@ fn half_an_emoji_in_a_reply_is_read() {
     assert_eq!(v["commands"][0]["description"], "go \u{fffd}");
     assert_eq!(menus::json_or_empty(body), v);
     assert_eq!(menus::json_or_empty("{"), serde_json::json!({}));
+}
+
+#[test]
+fn a_held_enter_repeats_line_breaks_and_lists_but_never_sends() {
+    // CC 2.1.330; `applyEnter`'s order.
+    let held = |shift| {
+        with("Enter", |k| {
+            k.repeat = true;
+            k.shift = shift;
+        })
+    };
+    let mut c = seeded_to("s1", "ship it");
+    let o = press(&mut c, held(false), &view(false));
+    assert!(o.handled && o.out.is_empty());
+    assert_eq!(c.value(), "ship it");
+    // Shift+Enter's repeat is the editor's.
+    assert!(!press(&mut c, held(true), &view(false)).handled);
+    typed(&mut c, "- one");
+    for _ in 0..2 {
+        assert!(press(&mut c, held(false), &view(false)).handled);
+    }
+    assert_eq!(c.value(), "- one\n", "a bullet, then the empty one ends it");
+}
+
+#[test]
+fn clearing_the_box_ends_dictation_and_its_held_send() {
+    // `clearInput` (PromptInput.tsx:1258, CC 2.1.335).
+    let ctrl_c = || {
+        with("c", |k| {
+            k.code = "KeyC".into();
+            k.ctrl = true;
+        })
+    };
+    for (held, escape) in [(true, false), (false, false), (true, true), (false, true)] {
+        let mut c = seeded();
+        dictating(&mut c);
+        c.voice_capture_started("v1");
+        c.voice_stream("v1", said("TranscriptText", "hello"));
+        if held {
+            c.submit(&view(false));
+            assert!(c.voice_send_held());
+        }
+        let mut outs = Vec::new();
+        for _ in 0..(if escape { 2 } else { 1 }) {
+            let key = if escape {
+                Key::named("Escape")
+            } else {
+                ctrl_c()
+            };
+            outs.extend(press(&mut c, key, &view(false)).out);
+        }
+        assert_eq!(c.value(), "", "held {held}, escape {escape}");
+        assert!(!c.voice_send_held());
+        outs.extend(c.voice_stream("v1", said("TranscriptText", "world")));
+        outs.extend(c.voice_stream(
+            "v1",
+            voice::StreamEvent::Message {
+                event_type: "close".into(),
+                data: r#"{"code":1000}"#.into(),
+            },
+        ));
+        assert_eq!(sent_text(&outs), None, "held {held}, escape {escape}");
+        assert_eq!(c.value(), "", "held {held}, escape {escape}");
+    }
 }

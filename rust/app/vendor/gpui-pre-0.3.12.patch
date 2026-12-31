@@ -1142,8 +1142,8 @@
 +    } else {
 +        Pixels(value.0 / zoom)
 +    }
-+}
-+
+ }
+ 
 +/// A length from the window's zoomed logical pixels to the platform's window
 +/// points.
 +pub(crate) fn zoomed(value: Pixels, zoom: f32) -> Pixels {
@@ -1152,8 +1152,8 @@
 +    } else {
 +        Pixels(value.0 * zoom)
 +    }
- }
- 
++}
++
 +/// A rectangle from the window's zoomed logical pixels to the platform's
 +/// window points.
 +pub(crate) fn zoomed_bounds(bounds: Bounds<Pixels>, zoom: f32) -> Bounds<Pixels> {
@@ -1369,9 +1369,9 @@
 +        if let Some(handle) = prev {
 +            self.focus(&handle, cx);
 +            self.pending_tab_focus = true;
-         }
-     }
- 
++        }
++    }
++
 +    /// Claudius U22k2d1m11: makes the place just after `after`'s node in the
 +    /// rendered frame's Tab order the start of the next traversal, as
 +    /// Chromium's sequential focus navigation starting point after a click
@@ -1410,9 +1410,9 @@
 +    pub fn record_laid_out_text(&mut self, text: &SharedString) {
 +        if let Some(sink) = self.text_sinks.last_mut() {
 +            sink.push(text.clone());
-+        }
-+    }
-+
+         }
+     }
+ 
 +    /// Claudius T07b2d6b: the place the focus holds in the rendered frame's
 +    /// order, if its element went ([`FocusPlace`]), given up for a
 +    /// traversal: `Some(after)` for the place just after `after`'s node, or
@@ -1484,7 +1484,31 @@
      }
  
      /// Return the `WindowBounds` to indicate that how a window should be opened
-@@ -3001,9 +3287,18 @@
+@@ -2786,6 +3072,7 @@
+                 &KeystrokeEvent {
+                     keystroke: keystroke.clone(),
+                     input_preference,
++                    is_held: false,
+                     action: action.map(|action| action.boxed_clone()),
+                     context_stack: context_stack.clone(),
+                 },
+@@ -2798,6 +3085,7 @@
+     pub(crate) fn dispatch_keystroke_interceptors(
+         &mut self,
+         keystroke: &Keystroke,
++        is_held: bool,
+         input_preference: InputPreference,
+         context_stack: Vec<KeyContext>,
+         cx: &mut App,
+@@ -2807,6 +3095,7 @@
+                 &KeystrokeEvent {
+                     keystroke: keystroke.clone(),
+                     input_preference,
++                    is_held,
+                     action: None,
+                     context_stack: context_stack.clone(),
+                 },
+@@ -3001,9 +3290,18 @@
      /// the platform window, then notifies observers. Normally called automatically
      /// by the platform's resize callback, but exposed publicly for test infrastructure.
      pub fn bounds_changed(&mut self, cx: &mut App) {
@@ -1506,7 +1530,7 @@
  
          self.refresh();
  
-@@ -3085,7 +3380,14 @@
+@@ -3085,7 +3383,14 @@
  
      /// Returns the regions of this window obscured by system UI and the keyboard.
      pub fn insets(&self) -> WindowInsets {
@@ -1522,7 +1546,7 @@
      }
  
      /// Renders the current frame's scene to a texture and returns the pixel data as an RGBA image.
-@@ -3166,7 +3468,11 @@
+@@ -3166,7 +3471,11 @@
      /// During drawing this is a consistent frame snapshot. Outside drawing it
      /// reflects the latest platform sample, not a synchronous geometry query.
      pub fn visual_viewport_bounds(&self) -> Bounds<Pixels> {
@@ -1535,7 +1559,7 @@
      }
  
      /// Returns a conservative rectangle avoiding platform-known obscured content.
-@@ -3174,7 +3480,7 @@
+@@ -3174,7 +3483,7 @@
      /// Intersects the visual viewport with the full layout area inset by system
      /// safe areas and keyboard occlusion. Unknown overlays cannot be excluded.
      pub fn fully_visible_bounds(&self) -> Bounds<Pixels> {
@@ -1544,7 +1568,7 @@
          let viewport = self.viewport_size();
          let left = insets.left.max(Pixels::ZERO).min(viewport.width);
          let top = insets.top.max(Pixels::ZERO).min(viewport.height);
-@@ -3227,7 +3533,10 @@
+@@ -3227,7 +3536,10 @@
  
      /// Opens the native title bar context menu, useful when implementing client side decorations (Wayland and X11)
      pub fn show_window_menu(&self, position: Point<Pixels>) {
@@ -1556,7 +1580,7 @@
      }
  
      /// Handle window movement for Linux and macOS.
-@@ -3241,12 +3550,17 @@
+@@ -3241,12 +3553,17 @@
      /// When using client side decorations, set this to the width of the invisible decorations (Wayland and X11)
      pub fn set_client_inset(&mut self, inset: Pixels) {
          self.client_inset = Some(inset);
@@ -1576,7 +1600,7 @@
      }
  
      /// Returns the client_inset value by [`Self::set_client_inset`].
-@@ -3331,8 +3645,49 @@
+@@ -3331,10 +3648,51 @@
      /// Overrides the display scale factor for tests.
      #[cfg(any(test, feature = "test-support"))]
      pub fn set_scale_factor(&mut self, scale_factor: f32) {
@@ -1584,8 +1608,8 @@
 +        // Claudius U18a1: the display's, under the window's zoom.
 +        self.scale_factor = scale_factor * self.zoom_factor;
          self.refresh();
-+    }
-+
+     }
+ 
 +    /// Claudius U18a1: the window's zoom (Chromium's page zoom, Electron's
 +    /// `webContents.zoomFactor`); 1.0 unless [`Self::set_zoom_factor`]
 +    /// changed it.
@@ -1624,10 +1648,12 @@
 +        }
 +        self.bounds_changed(cx);
 +        self.invalidate_character_coordinates();
-     }
- 
++    }
++
      /// The size of an em for the base font of the application. Adjusting this value allows the
-@@ -3748,10 +4103,18 @@
+     /// UI to scale, just like zooming a web page.
+     pub fn rem_size(&self) -> Pixels {
+@@ -3748,10 +4106,18 @@
          let previous_focus_path = self.rendered_frame.focus_path();
          let previous_window_active = self.rendered_frame.window_active;
          mem::swap(&mut self.rendered_frame, &mut self.next_frame);
@@ -1646,19 +1672,19 @@
  
          if previous_focus_path != current_focus_path
              || previous_window_active != current_window_active
-@@ -3784,6 +4147,11 @@
-             self.focus_listeners
-                 .clone()
+@@ -3786,6 +4152,11 @@
                  .retain(|listener| listener(&event, self, cx));
-+        }
-+
+         }
+ 
 +        // A listener can start another traversal for the next frame.
 +        if self.focus_generation == generation_before_listeners {
 +            self.pending_tab_focus = false;
-         }
- 
++        }
++
          debug_assert!(self.rendered_entity_stack.is_empty());
-@@ -4343,6 +4711,7 @@
+         self.record_entities_accessed(cx);
+         self.reset_cursor_style(cx);
+@@ -4343,6 +4714,7 @@
          self.next_frame.tab_stops.replay(
              &self.rendered_frame.tab_stops.insertion_history
                  [range.start.tab_handle_index..range.end.tab_handle_index],
@@ -1666,7 +1692,7 @@
          );
  
          self.text_system
-@@ -4727,8 +5096,39 @@
+@@ -4727,6 +5099,37 @@
              );
              result
          }
@@ -1679,8 +1705,8 @@
 +    /// document's order. Valid for the frame it was taken in.
 +    pub fn tab_stop_anchor(&self) -> TabStopAnchor {
 +        TabStopAnchor(self.next_frame.tab_stops.anchor())
-     }
- 
++    }
++
 +    /// Whether a Tab stop other than `except` was painted since this frame's
 +    /// anchor. Includes reused paint and uses paint order even for anchored stops.
 +    pub fn has_tab_stop_since(&self, anchor: TabStopAnchor, except: Option<&FocusHandle>) -> bool {
@@ -1701,15 +1727,15 @@
 +        let result = f(self);
 +        self.next_frame.tab_stops.set_anchor(outer);
 +        result
-+    }
-+
-     /// Executes the given closure within the context of a tab group.
-     #[inline]
-     pub fn with_tab_group<R>(&mut self, index: Option<isize>, f: impl FnOnce(&mut Self) -> R) -> R {
-@@ -5566,6 +5966,18 @@
-         self.next_frame.window_control_hitboxes.push((area, hitbox));
      }
  
+     /// Executes the given closure within the context of a tab group.
+@@ -5564,6 +5967,18 @@
+     pub fn insert_window_control_hitbox(&mut self, area: WindowControlArea, hitbox: Hitbox) {
+         self.invalidator.debug_assert_paint();
+         self.next_frame.window_control_hitboxes.push((area, hitbox));
++    }
++
 +    /// The control area under the mouse in the rendered frame, what the
 +    /// platform's hit test answers (Windows' `WM_NCHITTEST`): the first
 +    /// control hitbox inserted that the mouse hits.
@@ -1720,12 +1746,23 @@
 +            .iter()
 +            .find(|(_, hitbox)| self.mouse_hit_test.ids.contains(&hitbox.id))
 +            .map(|(area, _)| *area)
-+    }
-+
+     }
+ 
      /// Sets the key context for the current element. This context will be used to translate
-     /// keybindings into actions.
-     ///
-@@ -6759,9 +7171,30 @@
+@@ -6358,8 +6773,12 @@
+         let input_preference = self.input_preference(event, cx);
+ 
+         cx.propagate_event = true;
++        let is_held = event
++            .downcast_ref::<KeyDownEvent>()
++            .is_some_and(|event| event.is_held);
+         self.dispatch_keystroke_interceptors(
+             &keystroke,
++            is_held,
+             input_preference,
+             self.context_stack(),
+             cx,
+@@ -6759,9 +7178,30 @@
                      .dispatch_tree
                      .focusable_node_id(focus_id)
              })
@@ -2743,3 +2780,17 @@
  fn load_bundled_fonts(asset_source: &dyn AssetSource, db: &mut usvg::fontdb::Database) {
      let font_paths = [
          "fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf",
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -3596,6 +3596,11 @@
+     /// even when this is [`InputPreference::CharacterInput`].
+     pub input_preference: InputPreference,
+ 
++    /// Whether the key is an auto-repeat of one still down
++    /// ([`KeyDownEvent::is_held`](crate::KeyDownEvent::is_held)). Set for
++    /// interceptors; always `false` for observers.
++    pub is_held: bool,
++
+     /// The action that was resolved for the keystroke, if any
+     pub action: Option<Box<dyn Action>>,
+ 

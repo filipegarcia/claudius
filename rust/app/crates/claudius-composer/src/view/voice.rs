@@ -14,6 +14,7 @@
 //! [`Capture`] is `cleanup()`'s release.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
 use claudius_client::env::{ClientEnv as _, SystemEnv};
@@ -23,7 +24,7 @@ use futures::channel::{mpsc, oneshot};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
 };
 
 use super::live::KeepsFocus as _;
@@ -88,6 +89,43 @@ pub trait AudioSource: Send + Sync + 'static {
 pub trait Capture: Send {
     /// `track.stop()`: no more chunks are captured.
     fn stop(&mut self);
+}
+
+/// A dictation's chunks on their way up, one at a time: the service hears
+/// them in the order they were captured.
+pub(super) struct Uploads {
+    session_id: String,
+    queue: mpsc::UnboundedSender<(String, Vec<u8>)>,
+    worker: Task<()>,
+}
+
+impl Uploads {
+    fn start(
+        link: Arc<dyn VoiceLink>,
+        session_id: String,
+        window: &mut Window,
+        cx: &mut Context<ComposerView>,
+    ) -> Uploads {
+        let (queue, mut chunks) = mpsc::unbounded::<(String, Vec<u8>)>();
+        let sid = session_id.clone();
+        let worker = cx.spawn_in(window, async move |this, cx| {
+            while let Some((url, bytes)) = chunks.next().await {
+                let status = link.post(&url, Some(bytes)).await.ok().flatten();
+                let ok = this.update_in(cx, |this, window, cx| {
+                    let outs = this.model.voice_chunk_settled(&sid, status);
+                    this.run(outs, window, cx);
+                });
+                if ok.is_err() {
+                    break;
+                }
+            }
+        });
+        Uploads {
+            session_id,
+            queue,
+            worker,
+        }
+    }
 }
 
 /// `navigator.language` where the host doesn't say (the port's locale is
@@ -284,18 +322,41 @@ impl ComposerView {
                 url,
                 bytes,
             } => {
-                let rx = link.post(&url, Some(bytes));
-                cx.spawn_in(window, async move |this, cx| {
-                    let status = rx.await.ok().flatten();
-                    this.update_in(cx, |this, window, cx| {
-                        let outs = this.model.voice_chunk_settled(&session_id, status);
-                        this.run(outs, window, cx);
-                    })
-                    .ok();
-                })
-                .detach();
+                if self
+                    .uploads
+                    .as_ref()
+                    .is_none_or(|u| u.session_id != session_id)
+                {
+                    self.uploads = Some(Uploads::start(link, session_id, window, cx));
+                }
+                if let Some(u) = &self.uploads {
+                    let _ = u.queue.unbounded_send((url, bytes));
+                }
             }
-            VoiceOut::PostClose { url, .. } => drop(link.post(&url, None)),
+            VoiceOut::PostClose {
+                session_id,
+                url,
+                drain,
+            } => {
+                let uploads = self.uploads.take_if(|u| u.session_id == session_id);
+                match uploads {
+                    Some(uploads) if drain => {
+                        let Uploads { queue, worker, .. } = uploads;
+                        // No more chunks: the worker ends with the last one.
+                        drop(queue);
+                        let limit = cx.background_executor().timer(Duration::from_millis(
+                            voice::VOICE_CLOSE_DRAIN_TIMEOUT_MS as u64,
+                        ));
+                        cx.spawn(async move |_, _| {
+                            // Past the limit the chunks not sent yet go too.
+                            futures::future::select(worker, limit).await;
+                            drop(link.post(&url, None));
+                        })
+                        .detach();
+                    }
+                    _ => drop(link.post(&url, None)),
+                }
+            }
             // The model applies transcripts itself.
             VoiceOut::Transcript { .. } => {}
         }

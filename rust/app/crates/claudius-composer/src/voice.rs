@@ -453,8 +453,15 @@ pub enum VoiceOut {
         url: String,
         bytes: Vec<u8>,
     },
-    /// `POST /api/voice/close?id=…`, fire and forget.
-    PostClose { session_id: String, url: String },
+    /// `POST /api/voice/close?id=…`, fire and forget. With `drain`, only
+    /// once this session's chunks have settled, or after
+    /// [`VOICE_CLOSE_DRAIN_TIMEOUT_MS`]: a close that overtakes the last one
+    /// finalizes without its words.
+    PostClose {
+        session_id: String,
+        url: String,
+        drain: bool,
+    },
     /// `onTranscript(text, isFinal)`.
     Transcript { text: String, is_final: bool },
 }
@@ -609,6 +616,7 @@ impl Voice {
         let mut out = vec![VoiceOut::PostClose {
             url: close_url(&sid),
             session_id: sid,
+            drain: false,
         }];
         self.cleanup(&mut out);
         out
@@ -629,6 +637,7 @@ impl Voice {
             out.push(VoiceOut::PostClose {
                 url: close_url(&sid),
                 session_id: sid,
+                drain: false,
             });
             self.cleanup(&mut out);
             return out;
@@ -644,6 +653,7 @@ impl Voice {
         out.push(VoiceOut::PostClose {
             url: close_url(&sid),
             session_id: sid,
+            drain: true,
         });
         out
     }
@@ -831,6 +841,7 @@ impl Voice {
         let mut out = vec![VoiceOut::PostClose {
             session_id: session_id.to_owned(),
             url: close_url(session_id),
+            drain: false,
         }];
         self.cleanup(&mut out);
         out

@@ -1311,6 +1311,8 @@ impl Composer {
 
     /// `clearInput` (PromptInput.tsx:991): Ctrl+C when idle, double Esc.
     fn clear_input(&mut self, out: &mut Vec<Out>) {
+        // CC 2.1.335: no held Send and no late transcript refills the box.
+        self.drop_dictation(out);
         self.sync_paste_ranges();
         if rules::should_stash_cleared_draft(&self.value, self.images.len()) {
             self.cleared_draft = Some(Stash {
@@ -1441,11 +1443,6 @@ impl Composer {
         if composing {
             return o;
         }
-        // CC 2.1.330: held auto-repeat of Enter or Tab never picks, sends, or runs.
-        if rules::is_held_repeat(k.repeat, &k.key) {
-            o.handled = true;
-            return o;
-        }
         // An open picker's listener runs first (window, capture phase).
         if let Some(taken) = self.menu_key(k, sel) {
             return taken;
@@ -1467,16 +1464,19 @@ impl Composer {
         // Ctrl+Enter (:1436): every queued message, now.
         if k.ctrl && k.key == "Enter" {
             o.handled = true;
-            o.out.push(Out::Call {
-                token: None,
-                call: SessionCall::SendAllQueuedNow,
-            });
+            if !k.repeat {
+                o.out.push(Out::Call {
+                    token: None,
+                    call: SessionCall::SendAllQueuedNow,
+                });
+            }
             return o;
         }
         // Escape: cancel a held voice Send first (CC 2.1.335), else double Escape (:1446).
         if k.key == "Escape" {
             if self.pending_voice_send.is_some() {
                 o.handled = true;
+                self.last_escape = now_ms;
                 o.out = self.cancel_held_voice_send();
                 self.commit_into(&mut o.out);
                 return o;
@@ -1543,45 +1543,21 @@ impl Composer {
             self.picker.at_query.as_deref(),
             self.at_no_rows_for.as_deref(),
         );
-        let pickers_quiet = !at_blocks && self.picker.emoji_query.is_none();
+        // An emoji token no emoji matches (`see :zzz`) draws no menu, so it
+        // doesn't keep Enter; Tab still steps aside for it.
+        let emoji_blocks = (self.picker.emoji_query.as_deref())
+            .is_some_and(|q| !emoji::filter_emoji_shortcodes(q).is_empty());
+        // CC 2.1.336: a typed `/mcp__server__prompt` goes to the server, in
+        // its menu or not.
+        let slash_blocks = self.picker.open
+            && self.picker.slash_at_start
+            && !crate::dispatch::helpers::is_mcp_prompt_head(
+                self.picker.slash_query.as_deref().unwrap_or_default(),
+            );
         // Enter (:1529): list continuation, else send (or the first queued
         // message, on an empty box).
-        if k.key == "Enter" && (!self.picker.open || !self.picker.slash_at_start) && pickers_quiet {
-            let caret = sel.start.min(self.value.len());
-            let ls = line_start(&self.value, caret);
-            let le = line_end(&self.value, caret);
-            let line = self.value.get(ls..le.max(ls)).unwrap_or("").to_owned();
-            if let Some(cont) = rules::compute_list_continuation(&line) {
-                o.handled = true;
-                match cont {
-                    rules::ListContinuation::Empty => self.apply_edit(ls, le, "", 0),
-                    rules::ListContinuation::Next(next) => {
-                        let insert = format!("\n{next}");
-                        let n = insert.len();
-                        self.apply_edit(caret, caret, &insert, n);
-                    }
-                }
-                self.commit_into(&mut o.out);
-                return o;
-            }
-            if k.shift {
-                return o;
-            }
-            o.handled = true;
-            if claudius_agent::js::trim(&self.value).is_empty()
-                && self.images.is_empty()
-                && let Some(first) = view.queue.first()
-            {
-                o.out.push(Out::Call {
-                    token: None,
-                    call: SessionCall::SendQueuedNow {
-                        qid: first.id.clone(),
-                    },
-                });
-                return o;
-            }
-            let mut sent = self.submit(view);
-            o.out.append(&mut sent);
+        if k.key == "Enter" && !slash_blocks && !at_blocks && !emoji_blocks {
+            o.handled = self.apply_enter(sel.start, k.shift, k.repeat, view, &mut o.out);
             return o;
         }
         // Shift+Tab on an empty box is the page's: ChatSurface's window
@@ -1593,7 +1569,7 @@ impl Composer {
             return o;
         }
         // Tab (:1567): indent / outdent a list item.
-        if k.key == "Tab" && !self.picker.open && pickers_quiet {
+        if k.key == "Tab" && !self.picker.open && !at_blocks && self.picker.emoji_query.is_none() {
             let caret = sel.start.min(self.value.len());
             let ls = line_start(&self.value, caret);
             let le = line_end(&self.value, caret);
@@ -1628,6 +1604,58 @@ impl Composer {
             o.move_focus = Some(!k.shift);
         }
         o
+    }
+
+    /// `applyEnter(caret, key)` (PromptInput.tsx:1311): Enter past every
+    /// menu, or the one held for the `@` search. Continues a list (Shift
+    /// and a held key too); else a held Enter does nothing (CC 2.1.330), an
+    /// empty box sends the first queued message and any other its text.
+    /// Whether it took the key.
+    pub(super) fn apply_enter(
+        &mut self,
+        caret: usize,
+        shift: bool,
+        repeat: bool,
+        view: &SessionView,
+        out: &mut Vec<Out>,
+    ) -> bool {
+        let caret = slash::floor_boundary(&self.value, caret);
+        let ls = line_start(&self.value, caret);
+        let le = line_end(&self.value, caret);
+        let line = self.value.get(ls..le.max(ls)).unwrap_or("").to_owned();
+        if let Some(cont) = rules::compute_list_continuation(&line) {
+            match cont {
+                rules::ListContinuation::Empty => self.apply_edit(ls, le, "", 0),
+                rules::ListContinuation::Next(next) => {
+                    let insert = format!("\n{next}");
+                    let n = insert.len();
+                    self.apply_edit(caret, caret, &insert, n);
+                }
+            }
+            self.commit_into(out);
+            return true;
+        }
+        if shift {
+            return false;
+        }
+        if repeat {
+            return true;
+        }
+        if claudius_agent::js::trim(&self.value).is_empty()
+            && self.images.is_empty()
+            && let Some(first) = view.queue.first()
+        {
+            out.push(Out::Call {
+                token: None,
+                call: SessionCall::SendQueuedNow {
+                    qid: first.id.clone(),
+                },
+            });
+            return true;
+        }
+        let mut sent = self.submit(view);
+        out.append(&mut sent);
+        true
     }
 
     /// The textarea's own newline: the selection becomes `\n` and the edit
