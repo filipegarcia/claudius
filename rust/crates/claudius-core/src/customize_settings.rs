@@ -118,16 +118,17 @@ pub fn set_settings(patch: &Map<String, Value>) -> anyhow::Result<Map<String, Va
 }
 
 /// The write half of `setSettings`: `fs.mkdir(dirname(SETTINGS_PATH),
-/// {recursive: true})`, then `fs.writeFile(SETTINGS_PATH,
-/// JSON.stringify(next, null, 2), "utf8")`.
+/// {recursive: true})`, then `JSON.stringify(next, null, 2)`. The TS writes
+/// over the file; here a write that fails or is cut off leaves the old one
+/// ([`crate::write_file_replacing`], GF1056).
 pub fn write_settings(next: &Map<String, Value>) -> anyhow::Result<()> {
     let path = settings_path();
     let dir = node_path::dirname(&path);
     node_fs::sys::mkdir_recursive(Path::new(js_string::lossy(&dir).as_ref()))
         .map_err(|e| anyhow!(e.message))?;
     let text = js_string::stringify_pretty(&Value::Object(next.clone()));
-    node_fs::sys::write_file(Path::new(js_string::lossy(&path).as_ref()), text.as_bytes())
-        .map_err(|e| anyhow!(e.message))
+    crate::write_file_replacing::write(&path, text.as_bytes(), &dir)
+        .map_err(|e| anyhow!(e.message().to_owned()))
 }
 
 #[cfg(test)]

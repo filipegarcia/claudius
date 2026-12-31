@@ -2207,6 +2207,7 @@ impl Session {
             .tool_budget_limits
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = read_tool_budget_limits(&self.cwd);
+        self.warn_if_limits_unreadable();
         // CC 2.1.331 — hide the permission card's "Always" buttons when managed
         // settings enforce `allowManagedPermissionRulesOnly`.
         let managed_rules_only =
@@ -2589,6 +2590,25 @@ impl Session {
             }
             Err(_) => check(),
         }
+    }
+
+    /// The TS says nothing, and spending goes on past the caps (GF1056).
+    fn warn_if_limits_unreadable(&self) {
+        let home = paths::home_dir().to_string_lossy().into_owned();
+        let Some(problem) = crate::limits_store::problem(&home, &self.cwd) else {
+            return;
+        };
+        self.broadcast(json!({
+            "type": "sdk",
+            "message": {
+                "type": "system",
+                "subtype": "informational",
+                "level": "warning",
+                "content": problem,
+                "uuid": format!("limits-unreadable-{}", self.id),
+                "session_id": self.id,
+            },
+        }));
     }
 
     fn start_jsonl_watcher(&self) {
