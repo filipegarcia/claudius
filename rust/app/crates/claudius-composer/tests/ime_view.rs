@@ -426,14 +426,16 @@ fn the_pickers_read_the_input_methods_caret() {
     assert_eq!(m.filter, "");
     assert!(!m.rows.is_empty());
     // Committed as it stands: the value is the one React last saw, so no
-    // `onChange` runs and the picker keeps that filter.
+    // `onChange` runs, but the caret moves to the end with the composition
+    // over, and `onSelect` has the filter follow it (CC 2.1.347). No
+    // command matches it, so no row shows.
     commit(&view, cx, preedit);
     assert_eq!(marked(&view, cx), None);
     assert_eq!(draft(&view, cx), preedit);
-    let Some(Menu::Slash(m)) = menu(&view, cx) else {
-        panic!("the commands are still open");
-    };
-    assert_eq!(m.filter, "");
+    let picker = cx.update(|_, cx| view.read(cx).model().picker().clone());
+    assert!(picker.open);
+    assert_eq!(picker.slash_query.as_deref(), Some("\u{306b}\u{307b}"));
+    assert!(menu(&view, cx).is_none());
 }
 
 #[test]
