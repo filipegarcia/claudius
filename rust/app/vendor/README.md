@@ -440,6 +440,11 @@ GPUI Kit's `gpui-base` 0.10.0 from crates.io (upstream
 `[patch.crates-io]` entry in `rust/app/Cargo.toml`; `cargo tree` shows the
 one copy.
 
+GF914 lets a spell check answer later (`input/base/spelling.rs`):
+`SpellChecker::check` returns a receiver, one check is out at a time, the marks
+follow the edits meanwhile, and an answer for a text that has changed since is
+dropped. `crates/claudius-context-menu/tests/field_menu.rs` checks it.
+
 ### Why
 
 U36c2y1: in the Git console's output (GitConsole.tsx:378, `whitespace-pre-wrap

@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
+use futures::channel::oneshot;
 use gpui_kit::App;
 pub use gpui_kit::base::input::SpellChecker;
 
@@ -45,26 +46,57 @@ pub struct System;
 
 #[cfg(target_os = "macos")]
 impl SpellChecker for System {
-    fn misspelled(&self, text: &str) -> Vec<Range<usize>> {
-        use objc2_app_kit::NSSpellChecker;
-        use objc2_foundation::NSString;
+    /// The call Chromium makes (`spellcheck_platform_mac.mm`), so its marks:
+    /// AppKit checks in the background and answers on a thread of its own.
+    fn check(&self, text: String) -> oneshot::Receiver<Vec<Range<usize>>> {
+        use std::ptr::NonNull;
+        use std::sync::Mutex;
 
-        let units = text.encode_utf16().count();
-        let checker = NSSpellChecker::sharedSpellChecker();
-        let string = NSString::from_str(text);
-        let mut flagged = Vec::new();
-        let mut from = 0;
-        while from < units {
-            let range = checker.checkSpellingOfString_startingAt(&string, from as isize);
-            // `{NSNotFound, 0}` when nothing more is misspelt; a wrapped
-            // search comes back before where it started.
-            if range.length == 0 || range.location < from || range.location >= units {
-                break;
-            }
-            flagged.push(range.location..range.location + range.length);
-            from = range.location + range.length;
+        use objc2_app_kit::NSSpellChecker;
+        use objc2_foundation::{
+            NSArray, NSInteger, NSOrthography, NSRange, NSString, NSTextCheckingResult,
+            NSTextCheckingType,
+        };
+
+        let (tx, rx) = oneshot::channel();
+        if text.is_empty() {
+            let _ = tx.send(Vec::new());
+            return rx;
         }
-        utf16_to_utf8(text, flagged)
+        let string = NSString::from_str(&text);
+        let whole = NSRange::new(0, string.length());
+        let asked = Mutex::new(Some((tx, text)));
+        let answer = block2::RcBlock::new(
+            move |_: NSInteger,
+                  results: NonNull<NSArray<NSTextCheckingResult>>,
+                  _: NonNull<NSOrthography>,
+                  _: NSInteger| {
+                let Some((tx, text)) = asked.lock().ok().and_then(|mut asked| asked.take()) else {
+                    return;
+                };
+                // SAFETY: AppKit passes an array that lives for the call.
+                let results = unsafe { results.as_ref() };
+                let flagged = (0..results.count())
+                    .map(|i| results.objectAtIndex(i).range())
+                    .map(|r| r.location..r.location + r.length)
+                    .collect();
+                let _ = tx.send(utf16_to_utf8(&text, flagged));
+            },
+        );
+        // SAFETY: no options, so none of a wrong type; the block may run on
+        // any thread, and what it holds is `Send`.
+        unsafe {
+            NSSpellChecker::sharedSpellChecker()
+                .requestCheckingOfString_range_types_options_inSpellDocumentWithTag_completionHandler(
+                    &string,
+                    whole,
+                    NSTextCheckingType::Spelling.0,
+                    None,
+                    0,
+                    Some(&answer),
+                );
+        }
+        rx
     }
 
     fn suggestions(&self, word: &str) -> Vec<String> {
@@ -150,6 +182,15 @@ impl WordList {
         self.learnt.borrow().clone()
     }
 
+    /// The words of `text` the list lacks.
+    pub fn misspelled(&self, text: &str) -> Vec<Range<usize>> {
+        let words = self.words.borrow();
+        Self::words(text)
+            .into_iter()
+            .filter(|r| !words.contains(&text[r.clone()].to_lowercase()))
+            .collect()
+    }
+
     fn words(text: &str) -> Vec<Range<usize>> {
         let mut words = Vec::new();
         let mut start = None;
@@ -172,12 +213,10 @@ impl WordList {
 }
 
 impl SpellChecker for WordList {
-    fn misspelled(&self, text: &str) -> Vec<Range<usize>> {
-        let words = self.words.borrow();
-        Self::words(text)
-            .into_iter()
-            .filter(|r| !words.contains(&text[r.clone()].to_lowercase()))
-            .collect()
+    fn check(&self, text: String) -> oneshot::Receiver<Vec<Range<usize>>> {
+        let (tx, rx) = oneshot::channel();
+        let _ = tx.send(self.misspelled(&text));
+        rx
     }
 
     fn suggestions(&self, word: &str) -> Vec<String> {
@@ -229,11 +268,21 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn the_system_checker_flags_a_jumbled_word() {
-        let text = "hello qzxvbq world";
-        let flagged = System.misspelled(text);
-        assert_eq!(flagged.len(), 1, "{flagged:?}");
-        assert_eq!(flagged[0], 6..12);
-        assert!(System.misspelled("").is_empty());
+        // The answer comes on another thread; a test has no run loop to wait in.
+        let check = |text: &str| {
+            let mut answer = System.check(text.to_owned());
+            for _ in 0..3000 {
+                match answer.try_recv() {
+                    Ok(Some(flagged)) => return flagged,
+                    Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)),
+                    Err(_) => panic!("no answer for {text:?}"),
+                }
+            }
+            panic!("the answer for {text:?} took over 30 s");
+        };
+        assert_eq!(check("hello qzxvbq world"), vec![6..12]);
+        assert_eq!(check("é qzxvbq"), vec![3..9]);
+        assert!(check("").is_empty());
         assert!(System.suggestions("").is_empty());
         assert!(System.suggestions("helo").len() <= MAX_SUGGESTIONS);
     }

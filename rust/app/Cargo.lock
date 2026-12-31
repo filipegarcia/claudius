@@ -1403,8 +1403,10 @@ dependencies = [
 name = "claudius-context-menu"
 version = "0.1.0"
 dependencies = [
+ "block2 0.6.2",
  "claudius-a11y",
  "claudius-core",
+ "futures",
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-apple",

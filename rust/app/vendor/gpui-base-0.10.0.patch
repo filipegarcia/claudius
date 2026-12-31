@@ -1804,7 +1804,7 @@
              Content::Text(line) => line.x_for_index(ix),
 --- a/src/input/base/spelling.rs
 +++ b/src/input/base/spelling.rs
-@@ -0,0 +1,613 @@
+@@ -0,0 +1,680 @@
 +//! Claudius U18c1b: spelling in the inputs, as Chromium's spell checker in a
 +//! `<textarea>` or `<input>` under Electron.
 +//!
@@ -1833,6 +1833,7 @@
 +
 +use std::{ops::Range, rc::Rc, time::Duration};
 +
++use futures::channel::oneshot;
 +use gpui::{
 +    Action, App, Bounds, Context, Global, Hsla, PaintQuad, Pixels, Point, Rgba, Task, Window, fill,
 +    point, px, size,
@@ -1853,8 +1854,9 @@
 +/// The spelling service an input checks its words with.
 +pub trait SpellChecker: 'static {
 +    /// The misspelt words of `text`, as UTF-8 byte ranges, in order and
-+    /// apart.
-+    fn misspelled(&self, text: &str) -> Vec<Range<usize>>;
++    /// apart. Called on the main thread, outside a draw; the answer may
++    /// come later and from any thread (Claudius GF914).
++    fn check(&self, text: String) -> oneshot::Receiver<Vec<Range<usize>>>;
 +    /// Corrections for the misspelt `word`, best first.
 +    fn suggestions(&self, word: &str) -> Vec<String>;
 +    /// Stops flagging `word` ("Add to Dictionary").
@@ -1921,7 +1923,8 @@
 +    /// The `spellcheck` attribute: on unless the input turns it off.
 +    enabled: bool,
 +    /// What [`Self::misspelled`] holds: the text's revision it fits and
-+    /// the checker's generation it was checked at.
++    /// the checker's generation. Set when the check for them is asked for;
++    /// the marks before it stay until its answer.
 +    checked: Option<(u64, u64)>,
 +    misspelled: Vec<Range<usize>>,
 +    /// The text [`Self::misspelled`] fits.
@@ -1929,6 +1932,9 @@
 +    /// Whether the marks were moved by an edit and the idle check is due.
 +    due: bool,
 +    _idle_check: Option<Task<()>>,
++    /// Whether a check is out: the next one waits for its answer.
++    asking: bool,
++    _answer: Option<Task<()>>,
 +    /// The text's revision the last refresh saw.
 +    seen: Option<u64>,
 +    /// Whether the last edit was a keystroke (typing or deleting), set as
@@ -1952,6 +1958,8 @@
 +            text: Rope::new(),
 +            due: false,
 +            _idle_check: None,
++            asking: false,
++            _answer: None,
 +            seen: None,
 +            typed: false,
 +            typing: None,
@@ -1969,16 +1977,10 @@
 +        self.text = Rope::new();
 +        self.due = false;
 +        self._idle_check = None;
++        self.asking = false;
++        self._answer = None;
 +        self.typing = None;
 +        self._typing_idle = None;
-+    }
-+
-+    fn check(&mut self, checker: &dyn SpellChecker, text: &Rope, key: (u64, u64)) {
-+        self.misspelled = checker.misspelled(&text.to_string());
-+        self.text = text.clone();
-+        self.checked = Some(key);
-+        self.due = false;
-+        self._idle_check = None;
 +    }
 +
 +    /// Moves the marks from [`Self::text`] to `text`, as Blink's document
@@ -2064,9 +2066,7 @@
 +                self.spelling.clear();
 +            } else if self.spelling.checked != Some(key) {
 +                // A word learnt meanwhile loses its mark; nothing gains one.
-+                let now = checker.misspelled(&self.text.to_string());
-+                self.spelling.misspelled.retain(|range| now.contains(range));
-+                self.spelling.checked = Some(key);
++                self.ask_spelling(checker, key, true, cx);
 +            }
 +            return;
 +        }
@@ -2097,24 +2097,79 @@
 +            self.spelling._typing_idle = None;
 +        }
 +
-+        match self.spelling.checked {
-+            Some(checked) if checked == key && !self.spelling.due => {}
-+            Some((old, generation)) if old != revision && generation == key.1 => {
-+                // An edit: the marks follow it, and the words are checked
-+                // again once the edits pause.
-+                self.spelling.follow_edit(&self.text);
-+                self.spelling.checked = Some(key);
-+                let timer = cx.background_executor().timer(CHECK_IDLE);
-+                self.spelling._idle_check = Some(cx.spawn(async move |this, cx| {
-+                    timer.await;
-+                    _ = this.update(cx, |this, cx| {
-+                        this.spelling.due = true;
-+                        cx.notify();
-+                    });
-+                }));
-+            }
-+            _ => self.spelling.check(checker.as_ref(), &self.text, key),
++        if let Some((old, generation)) = self.spelling.checked
++            && old != revision
++        {
++            // An edit: the marks follow it, and the words are checked
++            // again once the edits pause.
++            self.spelling.follow_edit(&self.text);
++            self.spelling.checked = Some((revision, generation));
++            self.spelling.due = false;
++            let timer = cx.background_executor().timer(CHECK_IDLE);
++            self.spelling._idle_check = Some(cx.spawn(async move |this, cx| {
++                timer.await;
++                _ = this.update(cx, |this, cx| {
++                    this.spelling.due = true;
++                    cx.notify();
++                });
++            }));
 +        }
++        let waiting = self.spelling._idle_check.is_some() && !self.spelling.due;
++        // A changed dictionary doesn't wait for the pause.
++        let learnt = self
++            .spelling
++            .checked
++            .is_some_and(|(_, generation)| generation != key.1);
++        if learnt || (!waiting && (self.spelling.checked != Some(key) || self.spelling.due)) {
++            self.ask_spelling(checker, key, false, cx);
++        }
++    }
++
++    /// Asks for the words of the text as it is now (Claudius GF914). The
++    /// answer is applied if the text is still that one, and dropped if not;
++    /// `only_drop`: it can take marks away, not add any. One check is out at
++    /// a time: while one is, nothing is asked, and its answer redraws, which
++    /// asks again.
++    fn ask_spelling(
++        &mut self,
++        checker: Rc<dyn SpellChecker>,
++        key: (u64, u64),
++        only_drop: bool,
++        cx: &mut Context<Self>,
++    ) {
++        if self.spelling.asking {
++            return;
++        }
++        if self.spelling.checked.is_none() {
++            self.spelling.text = self.text.clone();
++        }
++        self.spelling.checked = Some(key);
++        self.spelling.due = false;
++        self.spelling._idle_check = None;
++        self.spelling.asking = true;
++        let text = self.text.clone();
++        self.spelling._answer = Some(cx.spawn(async move |this, cx| {
++            let answer = checker.check(text.to_string()).await;
++            _ = this.update(cx, |this, cx| {
++                let spelling = &mut this.spelling;
++                spelling.asking = false;
++                if let Ok(found) = answer
++                    && spelling.checked == Some(key)
++                    && !spelling.due
++                {
++                    if only_drop {
++                        spelling.misspelled.retain(|range| {
++                            found
++                                .binary_search_by_key(&range.start, |r| r.start)
++                                .is_ok_and(|i| found[i] == *range)
++                        });
++                    } else {
++                        spelling.misspelled = found;
++                    }
++                }
++                cx.notify();
++            });
++        }));
 +    }
 +
 +    /// The misspelt words this input marks, as UTF-8 byte ranges: none
@@ -2243,6 +2298,11 @@
 +    ) {
 +        if let Some(checker) = spell_checker(cx) {
 +            checker.learn(&action.word);
++            // Its marks go now, not with the next check's answer.
++            let text = &self.spelling.text;
++            self.spelling
++                .misspelled
++                .retain(|range| text.slice(range.clone()) != action.word.as_str());
 +            spelling_changed(cx);
 +        }
 +    }
@@ -2372,6 +2432,10 @@
 +    if ranges.is_empty() {
 +        return marks;
 +    }
++    // The marks before the first row drawn aren't looked at again for each row.
++    let first = last_layout.visible_line_byte_offsets.first();
++    let above = ranges.partition_point(|range| first.is_some_and(|first| range.end <= *first));
++    let ranges = &ranges[above..];
 +    let mut y = last_layout.visible_top;
 +    for (&line_offset, line) in last_layout
 +        .visible_line_byte_offsets
@@ -2389,6 +2453,9 @@
 +                origin.y + y + (last_layout.line_height + ascent.round() - descent.round()) / 2.;
 +            let left = origin.x + alignment + indent;
 +            for range in ranges {
++                if range.start >= end {
++                    break;
++                }
 +                let (from, to) = (range.start.max(offset), range.end.min(end));
 +                if from >= to {
 +                    continue;

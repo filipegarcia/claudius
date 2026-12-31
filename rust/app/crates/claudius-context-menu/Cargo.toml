@@ -10,6 +10,8 @@ publish = false
 [dependencies]
 # `encodeURIComponent` and the UTF-16 string helpers the TS's lengths count in.
 claudius-core.workspace = true
+# The channel a spelling check answers on (GF914).
+futures = "0.3"
 gpui-kit.workspace = true
 # WHATWG parsing for the link opener's scheme allowlist (`links`, U18c4).
 url = "2"
@@ -25,5 +27,7 @@ gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] 
 gpui_apple = { package = "gpui-pre-apple", version = "=0.3.12", features = ["font-kit", "test-support"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSSpellChecker"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSRange", "NSString"] }
+# The completion block of `NSSpellChecker`'s request (GF914).
+block2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSSpellChecker"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSOrthography", "NSRange", "NSString", "NSTextCheckingResult"] }

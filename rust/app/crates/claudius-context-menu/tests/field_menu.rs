@@ -15,12 +15,13 @@
 
 #![cfg(target_os = "macos")]
 
-use std::{ops::Range, rc::Rc, sync::Arc, time::Duration};
+use std::{cell::RefCell, ops::Range, rc::Rc, sync::Arc, time::Duration};
 
 use claudius_context_menu::native::{self, Shown, last_shown};
 use claudius_context_menu::rules::{Command, Entry, Host as MenuHost};
-use claudius_context_menu::spelling::{self, WordList};
+use claudius_context_menu::spelling::{self, SpellChecker, WordList};
 use claudius_context_menu::{MenuKeys as _, show_input_menu};
+use futures::channel::oneshot;
 use gpui::{
     AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     Modifiers, MouseButton, ParentElement as _, Pixels, Point, Render, Styled as _, TestAppContext,
@@ -79,6 +80,10 @@ struct Ui {
 
 /// The window, with `words` as the spelling service (none without).
 fn open(words: Option<Rc<WordList>>) -> Ui {
+    open_with(words.map(|words| words as Rc<dyn SpellChecker>))
+}
+
+fn open_with(words: Option<Rc<dyn SpellChecker>>) -> Ui {
     let mut app = TestAppContext::build_with_text_system(
         TestDispatcher::new(0),
         None,
@@ -681,4 +686,89 @@ fn fields_that_do_not_spellcheck_mark_nothing() {
     ui.settle();
     assert_eq!(ui.marked(&field), Vec::<String>::new());
     assert!(ui.painted(&field).is_empty());
+}
+
+type Answer = oneshot::Sender<Vec<Range<usize>>>;
+
+/// A checker whose answers the test gives, when it wants.
+#[derive(Default)]
+struct Held(RefCell<Vec<(String, Answer)>>);
+
+impl Held {
+    /// The oldest check that waits.
+    fn take(&self) -> (String, Answer) {
+        self.0.borrow_mut().remove(0)
+    }
+
+    fn waiting(&self) -> usize {
+        self.0.borrow().len()
+    }
+}
+
+impl SpellChecker for Held {
+    fn check(&self, text: String) -> oneshot::Receiver<Vec<Range<usize>>> {
+        let (tx, rx) = oneshot::channel();
+        self.0.borrow_mut().push((text, tx));
+        rx
+    }
+
+    fn suggestions(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn learn(&self, _: &str) {}
+}
+
+impl Ui {
+    /// Lets `duration` pass, with no draw but those the app asks for.
+    fn pass(&mut self, duration: Duration) {
+        self.cx.executor().advance_clock(duration);
+        self.cx.run_until_parked();
+    }
+}
+
+#[test]
+fn typing_goes_on_while_the_words_are_checked_and_a_late_answer_is_dropped() {
+    let held = Rc::new(Held::default());
+    let mut ui = open_with(Some(held.clone()));
+    let area = ui.area();
+    ui.focus(&area);
+    let _ = held.take().1.send(Vec::new());
+    ui.cx.simulate_input("helo ");
+    ui.pass(CHECK_IDLE);
+    let (text, answer) = held.take();
+    assert_eq!(text, "helo ");
+
+    // The check is out: the letters arrive, and nothing else is asked.
+    ui.cx.simulate_input("wrld ");
+    ui.pass(CHECK_IDLE);
+    assert_eq!(ui.value(&area), "helo wrld ");
+    assert_eq!(held.waiting(), 0);
+
+    // Its answer is for the older text; the text as it is now is asked for.
+    let _ = answer.send(std::iter::once(0..4).collect());
+    ui.pass(Duration::ZERO);
+    assert_eq!(ui.marked(&area), Vec::<String>::new());
+    let (text, answer) = held.take();
+    assert_eq!(text, "helo wrld ");
+    // That answer shows without another event.
+    let _ = answer.send(vec![0..4, 5..9]);
+    ui.pass(Duration::ZERO);
+    assert_eq!(ui.marked(&area), ["helo", "wrld"]);
+    assert!(!ui.painted(&area).is_empty());
+    assert_eq!(held.waiting(), 0);
+}
+
+#[test]
+fn a_check_without_an_answer_doesn_t_hold_up_the_next() {
+    let held = Rc::new(Held::default());
+    let mut ui = open_with(Some(held.clone()));
+    let area = ui.area();
+    ui.focus(&area);
+    drop(held.take());
+    ui.cx.simulate_input("helo ");
+    ui.pass(CHECK_IDLE);
+    let _ = held.take().1.send(std::iter::once(0..4).collect());
+    ui.pass(Duration::ZERO);
+    assert_eq!(ui.marked(&area), ["helo"]);
 }
