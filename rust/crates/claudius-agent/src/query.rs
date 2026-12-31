@@ -1389,6 +1389,11 @@ impl QueryHandle {
         }
     }
 
+    /// Whether the CLI has answered `initialize`, so it did start.
+    pub fn initialized(&self) -> bool {
+        matches!(*self.shared.init.borrow(), Some(Ok(_)))
+    }
+
     /// The `initialize` response (`commands`, `models`, `agents`, `account`, ...).
     pub async fn initialization_result(&self) -> Result<Value, AgentError> {
         // No race with `closed` here: once the query is closed or its

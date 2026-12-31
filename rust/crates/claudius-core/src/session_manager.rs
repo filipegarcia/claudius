@@ -1138,6 +1138,9 @@ impl SessionManager {
                 };
                 if passive && (attempts > 0 || !existing.came_up_live()) {
                     refused = Some(DeadReason::Skipped);
+                } else if existing.folder_failed() {
+                    // No CLI ran, so none keeps exiting: once the folder is
+                    // back, the next message must get through (GF894).
                 } else if attempts >= MAX_DEAD_RESTARTS {
                     refused = Some(DeadReason::MaxAttempts);
                 } else {

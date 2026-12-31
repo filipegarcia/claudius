@@ -294,6 +294,43 @@ pub fn put_back(cwd: &str, row: &QueuedRow) -> anyhow::Result<()> {
     })?)
 }
 
+/// Put `rows` before the queue's first, in their order. One that is queued
+/// already stays where it is. Rust only (GF673).
+pub fn put_first(cwd: &str, rows: &[QueuedRow]) -> anyhow::Result<()> {
+    let Some(first) = rows.first() else {
+        return Ok(());
+    };
+    let db = open_db(cwd, Mode::ReadWrite)?;
+    Ok(db.with_mut(|c| {
+        let tx = c.transaction()?;
+        let min: i64 = tx.query_row(
+            "SELECT COALESCE(MIN(position), 0) FROM queued_messages WHERE session_id = ?",
+            js_params![first.session_id],
+            |r| r.get(0),
+        )?;
+        for (row, position) in rows.iter().zip(min - rows.len() as i64..) {
+            let images = row.images.clone().map(Value::Array);
+            let args = [
+                row.uuid.clone(),
+                json!(row.session_id),
+                json!(position),
+                row.text.clone(),
+                raw_images_json(images.as_ref()).map_or(Value::Null, Value::String),
+                json!(row.slash as i64),
+                json!(row.from_suggestion as i64),
+                json!(row.from_goal as i64),
+                json!(row.created_at_ms),
+                json!(row.held_by_stop as i64),
+            ];
+            let mut st = tx.prepare(&format!(
+                "INSERT OR IGNORE INTO queued_messages ({COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            ))?;
+            st.execute(js_args(&st, &args)?)?;
+        }
+        tx.commit()
+    })?)
+}
+
 /// `popByUuid`: `uuid` is the JS value (a queue snapshot's, as the sender
 /// posted it), bound as better-sqlite3 binds it.
 pub fn pop_by_uuid(cwd: &str, session_id: &str, uuid: &Value) -> anyhow::Result<Option<QueuedRow>> {

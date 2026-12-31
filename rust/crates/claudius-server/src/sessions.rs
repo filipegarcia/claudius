@@ -413,6 +413,14 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
                 &claudius_core::peer_source::default_roots(),
             )
         });
+    // "Ephemeral sessions" is for new chats: one with a transcript goes on
+    // being saved (GF674).
+    if opts.persist_session == Some(false)
+        && let Some(r) = &resume
+        && sessions_store::find_file(r, None).is_some()
+    {
+        opts.persist_session = None;
+    }
     opts.cwd = cwd;
     opts.resume = resume;
     let effective_mode = opts.permission_mode.clone();
@@ -727,6 +735,11 @@ async fn input_once(
         inline_pastes,
     });
     let queued = match submitted {
+        // Its queue is in the folder that isn't there.
+        Err(_) if !came_up && s.is_dead() => {
+            let why = claudius_core::session_manager::DeadReason::Failed(s.no_query_error());
+            return Some(dead_session(&why));
+        }
         Err(e) => {
             tracing::error!(target: log::API, "[input] {e}");
             return Some(crate::body::thrown());
@@ -735,6 +748,12 @@ async fn input_once(
         // Its CLI died since the lookup above, which no TS request can see:
         // go through the restart, as a message sent a moment later does.
         Ok(Submitted::NotTaken) if came_up && s.is_dead() => return None,
+        // The CLI couldn't be started, or the folder isn't there. The TS
+        // answers ok and the message is gone (GF673, GF894).
+        Ok(Submitted::NotTaken) => {
+            let why = claudius_core::session_manager::DeadReason::Failed(s.no_query_error());
+            return Some(dead_session(&why));
+        }
         Ok(done) => done == Submitted::Queued,
     };
     Some(js_ok(&json!({"ok": true, "queued": queued, "uuid": uuid})))

@@ -65,6 +65,8 @@ mod replay_buffer;
 /// The transcript-folder check at session start (CC 2.1.354).
 pub mod transcript_dir;
 
+mod untaken;
+
 pub use replay_buffer::BUFFER_CAP;
 use replay_buffer::{ReplayBuffer, Sent};
 /// `recentDenials` keeps the last 20 permission denials (`/permissions` → Recent Denials).
@@ -280,6 +282,8 @@ struct State {
     has_query: bool,
     /// Why the CLI couldn't be launched ([`Session::spawn_failed`]).
     launch_error: Option<String>,
+    /// The start ended before any CLI, on a folder that is gone or silent.
+    folder_failed: bool,
     done: bool,
     is_replaying: bool,
     /// CC 2.1.301 — the resumed transcript's JSONL, as found on disk by
@@ -411,6 +415,8 @@ struct State {
     state_key: Option<(String, String)>,
     /// `taskMetaById`: subagent / background tasks by SDK task id.
     task_meta: IndexMap<String, TaskEntry>,
+    /// The newest `run_id` seen of each task; a later run's sorts higher.
+    task_runs: HashMap<String, String>,
     /// `lastTaskEventAt`: the last task event or subagent message (ms, see
     /// [`Session::has_live_background_agents`]).
     last_task_event_at: i64,
@@ -442,7 +448,11 @@ struct State {
 
     reminders: crate::reminders::ReminderQueue,
     /// `pending-bash-output`: `!` results the next prompt carries.
-    bash_blocks: Vec<String>,
+    bash_output: Vec<untaken::BashOutput>,
+    /// Handed to the CLI, which hasn't started on them yet ([`untaken`]).
+    untaken: Vec<untaken::Untaken>,
+    /// Created with `persistSession: false`.
+    ephemeral: bool,
     /// `scheduledLoops` and its pending maps (`trackScheduledLoops`).
     loops: crate::session_loops::LoopTracker,
     /// `recentReadPaths`: every file the model has Read this session, in
@@ -1121,6 +1131,14 @@ impl State {
         else {
             return;
         };
+        // An event of an earlier run of a task that has started again must
+        // not end the new one (GF706).
+        if let Some(run) = m.get("run_id").and_then(Value::as_str) {
+            match self.task_runs.get(task_id) {
+                Some(newest) if run < newest.as_str() => return,
+                _ => drop(self.task_runs.insert(task_id.to_owned(), run.to_owned())),
+            }
+        }
         self.last_task_event_at = self.task_now();
         // TS assigns these raw; only the SDK's own types are kept here.
         let text = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_owned);
@@ -1144,6 +1162,7 @@ impl State {
         };
         match m.get("subtype").and_then(Value::as_str) {
             Some("task_started") => {
+                let before = self.known_task(task_id);
                 // Seeded from the start-of-life fields: a task backgrounded
                 // from birth never gets a `task_updated` saying so.
                 let meta = TaskEntry {
@@ -1157,6 +1176,10 @@ impl State {
                     spawn_depth: m.get("spawn_depth").and_then(Value::as_f64),
                     ambient: flag(m.get("ambient")),
                     ..Default::default()
+                };
+                let meta = match before {
+                    Some(before) => self.task_again(before, meta),
+                    None => meta,
                 };
                 self.task_meta.insert(task_id.to_owned(), meta);
                 self.persist_task(task_id, false);
@@ -1197,6 +1220,7 @@ impl State {
                 self.broadcast_turn_status_if_changed();
             }
             Some("task_notification") => {
+                self.known_task(task_id);
                 let meta = self
                     .task_meta
                     .entry(task_id.to_owned())
@@ -1235,6 +1259,51 @@ impl State {
             }
             _ => {}
         }
+    }
+
+    /// The task under `task_id`, from this process or as an earlier one saved
+    /// it. A saved one is taken over with its conversation, so that a lone
+    /// closing notice changes only what it says (GF706).
+    fn known_task(&mut self, task_id: &str) -> Option<TaskEntry> {
+        if let Some(meta) = self.task_meta.get(task_id) {
+            return Some(meta.clone());
+        }
+        let (cwd, id) = self.state_key.as_ref()?;
+        let mut saved = session_tasks_db::session_task(cwd, id, task_id)?;
+        let earlier = std::mem::take(&mut saved.inner_messages);
+        if let Some(tool) = &saved.tool_use_id {
+            self.prepend_subagent_msgs(tool.clone(), earlier);
+        }
+        self.task_meta.insert(task_id.to_owned(), saved.clone());
+        Some(saved)
+    }
+
+    /// A task that starts again under its old id: `now`, with what only the
+    /// earlier run told, and with its conversation in front.
+    fn task_again(&mut self, before: TaskEntry, now: TaskEntry) -> TaskEntry {
+        if before.tool_use_id == now.tool_use_id {
+            return now;
+        }
+        if let (Some(old), Some(new)) = (&before.tool_use_id, &now.tool_use_id) {
+            let earlier = self.subagent_msgs.get(old).cloned().unwrap_or_default();
+            self.prepend_subagent_msgs(new.clone(), earlier);
+        }
+        TaskEntry {
+            tool_use_id: now.tool_use_id.or(before.tool_use_id),
+            subagent_type: now.subagent_type.or(before.subagent_type),
+            description: now.description.or(before.description),
+            task_type: now.task_type.or(before.task_type),
+            workflow_name: now.workflow_name.or(before.workflow_name),
+            ..now
+        }
+    }
+
+    fn prepend_subagent_msgs(&mut self, tool_use_id: String, mut earlier: Vec<Value>) {
+        let list = self.subagent_msgs.entry(tool_use_id).or_default();
+        earlier.append(list);
+        let over = earlier.len().saturating_sub(MAX_INNER_MESSAGES);
+        earlier.drain(..over);
+        *list = earlier;
     }
 
     fn task_now(&self) -> i64 {
@@ -1336,17 +1405,6 @@ impl State {
 
     fn take_reminders(&mut self) -> String {
         self.reminders.take().unwrap_or_default()
-    }
-
-    /// `takePendingBashBlocks`: the queued `<bash-*>` blocks joined with
-    /// newlines, plus one before the user's text; nothing when none queued.
-    fn take_bash_blocks(&mut self) -> String {
-        let blocks = std::mem::take(&mut self.bash_blocks);
-        if blocks.is_empty() {
-            String::new()
-        } else {
-            blocks.join("\n") + "\n"
-        }
     }
 
     fn take_goal_reminder(&mut self) -> String {
@@ -1852,6 +1910,7 @@ impl Session {
             latest_user_prompt_at: f64::NEG_INFINITY,
             latest_todos_at: f64::NEG_INFINITY,
             state_key: Some((cwd.clone(), id.clone())),
+            ephemeral: opts.persist_session == Some(false),
             bus: crate::session_notify::BusFeed::new(&cwd, &id),
             ..Default::default()
         };
@@ -2199,7 +2258,15 @@ impl Session {
         let config_root = match ready {
             Ok(root) => root,
             Err(msg) => {
-                self.broadcast(json!({"type": "error", "message": msg}));
+                // Ended, as after a failed launch: a message sent to it is
+                // refused, not swallowed, and the next one looks again
+                // (GF894).
+                self.with(|st| {
+                    st.launch_error = Some(msg.clone());
+                    st.folder_failed = true;
+                    st.done = true;
+                    st.broadcast(json!({"type": "error", "message": msg}));
+                });
                 return;
             }
         };
@@ -2242,6 +2309,10 @@ impl Session {
         // Off the async workers: a long chat takes a while to read.
         let me = self.arc();
         crate::off_workers(move || me.load_history()).await;
+        // Not for a chat that was deleted or moved meanwhile.
+        if !cancel.is_cancelled() && !self.abort.is_cancelled() {
+            self.restore_bash_output(&persisted);
+        }
         self.with(|st| st.is_replaying = false);
         // Deleted, moved or ended meanwhile: nothing may be started or saved.
         if cancel.is_cancelled() || self.abort.is_cancelled() {
@@ -2459,12 +2530,10 @@ impl Session {
             Ok(parts) => parts,
             Err(message) => {
                 // TS runs start()'s tail before the stream's error lands
-                // (S27a): the watcher, then a flush that pops the queue's
-                // head into a CLI that never reads it. (The auto-mode
-                // `supportedModels` check rejects there: nothing to run.)
+                // (S27a). Its drain is left out: it pops the queue's head
+                // into a CLI that never reads it (GF673).
                 self.start_jsonl_watcher();
                 self.warn_if_transcript_dir_broken();
-                self.flush_queue_if_idle(true);
                 self.spawn_failed(message);
                 return;
             }
@@ -3550,6 +3619,7 @@ impl Session {
         if read.catch_unwind().await.is_err() {
             tracing::error!(target: log::SESSION, "[session] {} ended: its reader panicked", self.id);
             self.with(State::crash);
+            self.keep_untaken_now();
             self.close_cli_soon();
         }
     }
@@ -3588,6 +3658,10 @@ impl Session {
                 }
             }
         }
+        // In one step with `done`: whoever finds the chat ended, a restart
+        // first of all, finds the queue complete.
+        let order = self.ordered();
+        let kept = self.keep_untaken(&order);
         self.with(|st| {
             st.done = true;
             st.drain_pending_decisions("Aborted");
@@ -3598,6 +3672,9 @@ impl Session {
                 st.bus.synthetic_idle(st.subs.len(), st.title.as_deref());
             }
         });
+        if kept {
+            self.queue_changed();
+        }
     }
 
     /// `{"type": "claudius_test_panic", "where": "lock" | "reader"}` from the
@@ -3659,6 +3736,7 @@ impl Session {
         let nudge_signals = crate::detectors::Observed::of(&msg);
         let rate_limit_hit = crate::account_pinning::is_rate_limit_hit_sdk_message(&msg);
         self.with(|st| {
+            st.note_taken(&msg);
             st.track_scheduled_loops(&msg, None);
             st.recent_read_paths.extend(read_paths);
         });
@@ -4129,6 +4207,18 @@ impl Session {
             if st.done {
                 return Ok(false);
             }
+            let row = queue_db::QueuedRow {
+                uuid: uuid.clone(),
+                session_id: self.id.clone(),
+                position: 0,
+                text: text.clone(),
+                images: images.and_then(Value::as_array).cloned(),
+                slash: opts.slash,
+                from_suggestion: false,
+                from_goal: false,
+                created_at_ms: now_ms(),
+                held_by_stop: false,
+            };
             let was_mid_turn = st.turn_in_flight;
             st.bus.mark_user_input();
             st.saw_user_input = true;
@@ -4160,6 +4250,11 @@ impl Session {
                     "session_id": self.id,
                     "uuid": uuid,
                 }));
+                st.untaken.push(untaken::Untaken {
+                    row,
+                    bash: vec![],
+                    refused: false,
+                });
                 return Ok(true);
             }
             let today = local_date_key();
@@ -4215,12 +4310,8 @@ impl Session {
             }}));
             // `!` output first (past turns the user already saw), then the
             // goal and the reminders, closest to "now".
-            let prefix = format!(
-                "{}{}{}",
-                st.take_bash_blocks(),
-                st.take_goal_reminder(),
-                st.take_reminders()
-            );
+            let (bash, output) = st.take_bash_output();
+            let prefix = format!("{output}{}{}", st.take_goal_reminder(), st.take_reminders());
             let content = match (model_content, prefix.is_empty()) {
                 (None, true) => json!(text),
                 (None, false) => json!(format!("{prefix}{text}")),
@@ -4246,6 +4337,11 @@ impl Session {
                 msg["inline_pastes"] = json!(opts.inline_pastes);
             }
             let _ = self.input_tx.send(msg);
+            st.untaken.push(untaken::Untaken {
+                row,
+                bash,
+                refused: false,
+            });
             Ok(true)
         })
     }
@@ -4466,6 +4562,9 @@ impl Session {
         )?;
         if !sent {
             self.put_back_queued(row);
+        } else if let Some(u) = self.state().untaken.last_mut() {
+            // Taken back, it's the row it was.
+            u.row.clone_from(row);
         }
         Ok(sent)
     }
@@ -5072,6 +5171,9 @@ impl Session {
             let _order = self.ordered();
             if queue_db::hold_all(&self.cwd, &self.id).is_ok() {
                 let non_empty = self.with(|st| {
+                    st.untaken
+                        .iter_mut()
+                        .for_each(|u| u.row.held_by_stop = true);
                     st.queue.iter_mut().for_each(|r| r.held_by_stop = true);
                     !st.queue.is_empty()
                 });
@@ -6182,6 +6284,11 @@ impl Session {
         self.with(|st| st.done && (st.died_on_its_own || !self.abort.is_cancelled()))
     }
 
+    /// The last start found no folder to run in, so no CLI was tried.
+    pub(crate) fn folder_failed(&self) -> bool {
+        self.with(|st| st.folder_failed)
+    }
+
     /// `cameUpLive()`: this instance's CLI sent a live `system/init`, so it
     /// did come up. Passive callers of `restart_if_dead` (a stream connect, a
     /// poller) only restart such a session — the "crashed between turns"
@@ -6315,15 +6422,15 @@ impl Session {
             }
         };
         let block = crate::bash_mode::format_bash_io_block(command, &result.stdout, &result.stderr);
+        let output = untaken::BashOutput {
+            uuid: uuid.clone(),
+            block,
+            at: now_ms(),
+        };
         self.with(|st| {
-            st.bash_blocks.push(block.clone());
-            st.broadcast(json!({"type": "sdk", "message": {
-                "type": "user",
-                "message": {"role": "user", "content": block},
-                "parent_tool_use_id": null,
-                "session_id": self.id,
-                "uuid": uuid,
-            }}));
+            st.broadcast(output.event(&self.id));
+            st.bash_output.push(output);
+            st.save_bash_output();
         });
         // CC 2.1.337 / 2.1.354 — the returned stdout/stderr are the chat
         // echo's and the model's text (ANSI stripped, NULs as newlines), so
@@ -6391,6 +6498,8 @@ impl Session {
             // 2 s and SIGKILL 5 s later, or in a shutdown (`begin_exit`)
             // SIGTERM at once and SIGKILL 2 s later.
             h.wait_exit().await;
+            // Before the chat's next process starts and reads the queue.
+            self.keep_untaken_now();
         }
     }
 }
@@ -7706,6 +7815,73 @@ pub(crate) mod tests {
                 );
             }
         }
+    }
+
+    /// GF706: the chat's next process knows a task only from its closing
+    /// notice, or starts it again under the same id.
+    #[test]
+    fn a_new_process_keeps_a_saved_task() {
+        let cwd = test_home().join("tasks-again").display().to_string();
+        let state = || State {
+            state_key: Some((cwd.clone(), "tasks-again".into())),
+            task_clock: Some(pinned_task_clock),
+            ..todo_state()
+        };
+        let sys = |v: Value| {
+            let mut m = v;
+            m["type"] = json!("system");
+            json!({"type": "sdk", "message": m})
+        };
+        let said = |parent: &str, n: usize| {
+            json!({"type": "sdk", "at": n, "message":
+                {"type": "assistant", "parent_tool_use_id": parent, "n": n}})
+        };
+        let saved = || session_tasks_db::session_task(&cwd, "tasks-again", "t1").unwrap();
+        TASK_CLOCK.with(|c| c.set(1_000_000));
+        let mut first = state();
+        first.capture_task_state(&sys(json!({"subtype": "task_started", "task_id": "t1",
+            "tool_use_id": "toolu_1", "description": "Look", "task_type": "local_agent"})));
+        for n in 0..3 {
+            TASK_CLOCK.with(|c| c.set(1_000_000 + 5_000 * (n as i64 + 1)));
+            first.capture_task_state(&said("toolu_1", n));
+        }
+        let before = saved();
+        assert_eq!(before.inner_messages.len(), 3);
+
+        let mut second = state();
+        second.capture_task_state(&sys(
+            json!({"subtype": "task_notification", "task_id": "t1",
+            "status": "stopped", "reason": "unfinished_at_resume"}),
+        ));
+        let after = saved();
+        let want = TaskEntry {
+            status: "stopped".into(),
+            reason: Some("unfinished_at_resume".into()),
+            ..before
+        };
+        assert_eq!(after, want);
+
+        let mut third = state();
+        let started = json!({"subtype": "task_started", "task_id": "t1",
+            "tool_use_id": "toolu_2", "run_id": "r2"});
+        third.capture_task_state(&sys(started));
+        TASK_CLOCK.with(|c| c.set(2_000_000));
+        third.capture_task_state(&said("toolu_2", 3));
+        // The end of the run before it, late.
+        third.capture_task_state(&sys(
+            json!({"subtype": "task_notification", "task_id": "t1",
+            "status": "stopped", "run_id": "r1"}),
+        ));
+        let again = saved();
+        assert_eq!(again.status, "running");
+        assert_eq!(again.tool_use_id.as_deref(), Some("toolu_2"));
+        assert_eq!(again.description.as_deref(), Some("Look"));
+        let said: Vec<_> = again
+            .inner_messages
+            .iter()
+            .map(|m| m["at"].clone())
+            .collect();
+        assert_eq!(said, [0, 1, 2, 3]);
     }
 
     /// CC 2.1.348 — a `send_fresh_title` lookup that started before a `rename`
