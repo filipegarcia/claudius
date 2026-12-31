@@ -229,6 +229,10 @@ async fn remove(
     }
     // A chat that's mid-turn or waiting on a prompt isn't killed by a delete
     // (same rule as moving a workspace's sessions).
+    // An agent in the background counts, which the TS's doesn't (GF423).
+    if app.mgr.get(&id).is_some_and(|s| in_use::is_working(&s)) {
+        return json_text(StatusCode::CONFLICT, &json!({ "error": STILL_WORKING }));
+    }
     // CC 2.1.314: end an idle live copy first, so its CLI can't write the
     // transcript again after the unlink. Held until then, so a tab that
     // reconnects meanwhile can't resume the chat.

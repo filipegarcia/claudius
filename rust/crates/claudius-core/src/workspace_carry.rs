@@ -10,6 +10,7 @@
 use serde_json::{Value, json};
 
 use crate::same_folder::same_folder;
+use crate::scheduler_lock::LockState;
 use crate::workspace_relocate::RelocateResult;
 use crate::{fork_worktrees, limits_store, paths, scheduler, workspaces};
 
@@ -52,7 +53,10 @@ fn move_jobs(
         let id = job.get("id").cloned();
         let patch = vec![("cwd".to_owned(), Some(json!(to_root)))];
         store.patch_job(&id, &patch).map_err(|e| e.message())?;
-        scheduler.sync_timer(&id).map_err(|e| e.message())?;
+        // The process that runs the jobs reads each one again as it is due.
+        if scheduler::enabled() && scheduler.lock().state() == LockState::Held {
+            scheduler.sync_timer(&id).map_err(|e| e.message())?;
+        }
     }
     Ok(())
 }

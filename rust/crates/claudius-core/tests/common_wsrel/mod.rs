@@ -87,17 +87,13 @@ impl World {
         all.filter(|p| p.join("memory").is_dir()).collect()
     }
 
-    /// A known difference: a move takes the memory along (GF500), which the
-    /// TS leaves behind. Checks that it moved, and puts it back where the
-    /// recording has it.
+    /// A known difference: a move copies the memory along (GF500), which the
+    /// TS doesn't. Checks that the old one stays, and takes the copy away.
     pub fn memory_as_recorded(&self, before: &[PathBuf]) {
         let now = self.memories();
-        let new = now.iter().find(|p| !before.contains(p));
-        let old = before.iter().find(|p| !now.contains(p));
-        assert_eq!(new.is_some(), old.is_some());
-        if let (Some(new), Some(old)) = (new, old) {
-            std::fs::create_dir_all(old).unwrap();
-            std::fs::rename(new.join("memory"), old.join("memory")).unwrap();
+        assert!(before.iter().all(|p| now.contains(p)), "{before:?} {now:?}");
+        for new in now.iter().filter(|p| !before.contains(p)) {
+            std::fs::remove_dir_all(new.join("memory")).unwrap();
         }
     }
 

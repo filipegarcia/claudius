@@ -811,11 +811,8 @@ pub fn relocate_workspace_sessions(
         }
         let src = node_path::resolve(&[&route.folder.dir, MEMORY]);
         let dst = node_path::resolve(&[&route.to, MEMORY]);
-        let moved = match path_exists(&dst) {
-            Ok(false) if !shared => move_dir_merging(&route.folder.base, &src, &dst),
-            _ => copy_dir_merging(&route.folder.base, &src, &dst),
-        };
-        if let Err(e) = moved {
+        // A copy: another workspace can be open on the old folder.
+        if let Err(e) = copy_dir_merging(&route.folder.base, &src, &dst) {
             result.note(format!("memory: {}", e.message()));
         }
     }

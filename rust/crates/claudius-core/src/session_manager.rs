@@ -687,6 +687,13 @@ impl SessionManager {
         cwd.into_iter().chain(same.map(|(name, _)| name)).collect()
     }
 
+    /// Every chat, those still starting too.
+    pub fn list_with_starting(&self) -> Vec<Arc<Session>> {
+        let inner = self.inner_unpoisoned();
+        let starting = inner.starting.values().map(|s| &s.session);
+        inner.sessions.values().chain(starting).cloned().collect()
+    }
+
     /// Whether `session` is the one bound to its id. A caller that got it
     /// from [`Self::get`] a moment ago checks this after acting on it: false
     /// means it was closed or replaced meanwhile.

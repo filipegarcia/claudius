@@ -2622,7 +2622,7 @@ impl Session {
             }
             *slot = WatchSlot::Starting;
         }
-        let dir = paths::sdk_projects_dir().join(paths::sdk_project_dir_name(&self.cwd));
+        let cwd = self.cwd.clone();
         let file_name = format!("{}.jsonl", self.id);
         let weak = self.weak.clone();
         let (fire_ref, error_ref) = (self.weak.clone(), self.weak.clone());
@@ -2644,6 +2644,9 @@ impl Session {
             .name("jsonl-watch-start".into())
             .spawn(move || {
                 let _rt = runtime.enter();
+                // By the real path, as the CLI names it (GF803).
+                let real = crate::sessions_list::resolved(&cwd);
+                let dir = paths::sdk_projects_dir().join(paths::sdk_project_dir_name(&real));
                 let watch = jsonl_watch::watch(&dir, &file_name, fire, on_error);
                 let Some(s) = weak.upgrade() else { return };
                 {

@@ -140,10 +140,10 @@ fn transcripts_move_between_the_folders_the_sdk_uses() {
     assert_ne!(to_dir, own_dir(&long));
     assert!(stamped(&to_dir, &long));
     assert!(to_dir.join(ID).join("subagents/agent-a.jsonl").exists());
-    assert_eq!(
-        fs::read_to_string(to_dir.join("memory/MEMORY.md")).unwrap(),
-        "kept"
-    );
+    for dir in [&from_dir, &to_dir] {
+        let memory = fs::read_to_string(dir.join("memory/MEMORY.md"));
+        assert_eq!(memory.unwrap(), "kept");
+    }
     assert_eq!(draft(&long).as_deref(), Some("draft"));
 
     // As an older version left it.
