@@ -1275,7 +1275,13 @@ impl Scheduler {
                 None => break Ok(()),
                 Some(Err(e)) => break Err(e),
                 Some(Ok(msg)) => {
+                    let had_result = out.saw_result;
                     out.count(&msg);
+                    // A failure first reported once we stopped the CLI is the
+                    // stop's doing, not the run's own result.
+                    if !had_result && out.status == "error" && self.state().stopped {
+                        out.saw_result = false;
+                    }
                     let ev = json!({"type": "sdk", "message": msg});
                     out.transcript.push(ev.clone());
                     self.broadcast_run(run_id, ev);

@@ -1077,19 +1077,25 @@ async fn shutdown_ends_the_runs_in_flight_and_stops_the_timers() {
 }
 
 /// GF170: a stop records a run it cut off as interrupted and announces
-/// nothing; one that had reported its error keeps the reason.
+/// nothing, also when the CLI reports the cut as an error; a run that had
+/// reported its own error keeps the reason.
 #[tokio::test]
 async fn a_stop_announces_only_a_run_that_had_its_result() {
-    for (has_result, note) in [(false, "interrupted"), (true, "error_max_turns")] {
+    let cases = [
+        (None, "interrupted"),
+        (Some("after"), "interrupted"),
+        (Some("before"), "error_max_turns"),
+    ];
+    for (reported, note) in cases {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         let sched_root = seed_jobs(&root, &root, &[("g", "hold")]);
         let mut steps = vec![json!({"$mark": "gate"}), json!({"$wait_file": "release"})];
-        if has_result {
+        if let Some(when) = reported {
             let result = json!({"type": "result", "subtype": "error_max_turns", "is_error": true,
                 "duration_ms": 1, "duration_api_ms": 1, "num_turns": 1, "total_cost_usd": 0,
                 "usage": {"input_tokens": 0, "output_tokens": 0}});
-            steps.insert(0, result);
+            steps.insert(if when == "before" { 0 } else { steps.len() }, result);
         }
         let script = json!({"turns": [{"match": "hold", "steps": steps}]});
         let env = HashMap::from([
@@ -1118,16 +1124,32 @@ async fn a_stop_announces_only_a_run_that_had_its_result() {
             assert!(start.elapsed() < Duration::from_secs(20), "no run");
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-        sched.shutdown().await;
+        // The result written before the mark has to be read, too.
+        let read = Arc::new(std::sync::Mutex::new(String::new()));
+        let run_id = sched.debug_state().live[0].run_id.clone();
+        let into = read.clone();
+        let _watch = sched.subscribe_run(
+            &run_id,
+            Arc::new(move |ev| into.lock().unwrap().push_str(&ev.to_string())),
+        );
+        while reported == Some("before") && !read.lock().unwrap().contains("error_max_turns") {
+            assert!(start.elapsed() < Duration::from_secs(20), "no result");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // The stop comes first: `join!` polls in order.
+        tokio::join!(sched.shutdown(), async {
+            if reported == Some("after") {
+                std::fs::write(root.join("release"), "").unwrap();
+            }
+        });
         run.await.unwrap().unwrap();
         let runs = std::fs::read_to_string(sched_root.join("jobs/g/runs.jsonl")).unwrap();
         let rec: Value = serde_json::from_str(runs.trim()).unwrap();
         assert_eq!(rec["status"], "error", "{rec}");
         assert_eq!(rec["note"], note, "{rec}");
-        assert_eq!(
-            told.lock().unwrap().len(),
-            usize::from(has_result),
-            "{note}"
-        );
+        let results = js::stringify(&rec["transcript"]).contains("error_max_turns");
+        assert_eq!(results, reported.is_some(), "{rec}");
+        let announced = usize::from(reported == Some("before"));
+        assert_eq!(told.lock().unwrap().len(), announced, "{reported:?}");
     }
 }
