@@ -178,6 +178,23 @@ pub fn button(
         .pressable_or_disabled(disabled, Role::Button, label, c.accent)
 }
 
+/// A small [`button`] whose label wraps inside its row, for one that quotes
+/// a rule of any length.
+pub fn wrapping_button(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    look: Look,
+    c: &Colors,
+) -> A11yExtra<Stateful<Div>> {
+    let label: SharedString = label.into();
+    button_base(id, look, true, false, c)
+        .flex_initial()
+        .min_w_0()
+        .max_w_full()
+        .child(div().min_w_0().whitespace_normal().child(label.clone()))
+        .pressable_or_disabled(false, Role::Button, label, c.accent)
+}
+
 /// A disabled button keeps its look under the pointer
 /// (`disabled:opacity-40` comes after `hover:`).
 fn button_base(

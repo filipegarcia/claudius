@@ -717,6 +717,7 @@ impl Render for DetachedChatWindow {
                         .children(self.transcript.clone()),
                 )
                 .children(tab_claim_banner)
+                .children(prompts.map(|p| p.docked_permission.clone()))
                 .children(composer)
                 .children(prompts.map(|p| p.ask_overlay.clone()))
                 .children(prompts.map(|p| p.overlays.clone()))

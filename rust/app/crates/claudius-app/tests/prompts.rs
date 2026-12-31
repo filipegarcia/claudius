@@ -149,3 +149,134 @@ fn another_tab_has_no_cards() {
     settle(cx);
     assert!(drawn(cx, "permission-modal"));
 }
+
+/// What auto mode blocked (CC 2.1.347), docked over the composer, in the
+/// main pane, the split and a pop-out.
+#[test]
+fn an_action_auto_mode_blocked_is_docked_over_the_composer_in_every_pane() {
+    let mut app = app();
+    app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+    let src = FixtureTranscripts::builtin();
+    let target = claudius_composer::fixture::FixtureComposer::builtin(src.clone(), None);
+    let transcripts: Arc<dyn TranscriptSource> = src;
+    let source = FixturePromptSource::new();
+    let prompts: Arc<dyn PromptSource> = source.clone();
+    // A window of its own handle: a pop-out leaves the shell's window.
+    let (handle, shell) = app
+        .update(|cx| {
+            gpui_kit::open_window(gpui::WindowOptions::default(), cx, |window, cx| {
+                gpui::AppContext::new(cx, |cx| {
+                    let mut shell = Shell::with_transcripts(
+                        data,
+                        transcripts,
+                        Appearance::Fixed(ThemeName::Dark),
+                        window,
+                        cx,
+                    );
+                    shell.set_prompt_source(prompts, cx);
+                    shell.set_composer_target(target, cx);
+                    shell
+                })
+            })
+        })
+        .expect("the main window");
+    let mut main = VisualTestContext::from_window(handle, &app);
+    main.simulate_resize(size(px(1440.), px(900.)));
+    settle(&mut main);
+    let ids = main.read(|cx| {
+        let s = shell.read(cx).state();
+        let ws = s.active_workspace().unwrap().id.clone();
+        s.strip(&ws).unwrap().tabs().to_vec()
+    });
+    for id in &ids {
+        source.session(id);
+    }
+    settle(&mut main);
+
+    let ask = |id: &str, rule: &str| {
+        let mut ask = samples::permission_bash(id);
+        ask["nonBlocking"] = serde_json::json!(true);
+        ask["suggestedRules"] = serde_json::json!([{"toolName": "Bash", "ruleContent": rule}]);
+        ask
+    };
+    // Shows the card of `session` in `cx`'s window, over `composer`, and
+    // allows it.
+    let check =
+        |cx: &mut VisualTestContext, session: &str, composer: &'static str, pane: &'static str| {
+            let prompts = source.session(session);
+            assert!(!drawn(cx, "permission-nonblocking-dock"), "{composer}");
+            prompts.event(ask("nb1", &"x".repeat(200)));
+            // No forced draw: the card asks for its own.
+            cx.run_until_parked();
+            let bounds = |cx: &mut VisualTestContext, s: &'static str| {
+                cx.debug_bounds(s)
+                    .unwrap_or_else(|| panic!("{s} is drawn ({composer})"))
+            };
+            let dock = bounds(cx, "permission-nonblocking-dock");
+            let card = bounds(cx, "permission-nonblocking");
+            let always = bounds(cx, "permission-nonblocking-always");
+            let below = bounds(cx, composer);
+            let pane = bounds(cx, pane);
+            assert!(dock.bottom() <= below.top(), "{dock:?} over {below:?}");
+            assert!(card.right() <= pane.right() && card.left() >= pane.left());
+            assert!(always.right() <= card.right(), "{always:?} in {card:?}");
+            assert!(always.bottom() <= card.bottom(), "{always:?} in {card:?}");
+            let allow = bounds(cx, "permission-nonblocking-allow-once");
+            cx.simulate_click(allow.center(), gpui::Modifiers::default());
+            cx.run_until_parked();
+            let posts = prompts.posts();
+            assert_eq!(posts.len(), 1, "{composer}: {posts:?}");
+            assert!(posts[0].0.ends_with("/permission"), "{posts:?}");
+            assert!(posts[0].1.contains(r#""kind":"allow_once""#), "{posts:?}");
+            assert!(!drawn(cx, "permission-nonblocking-dock"), "{composer}");
+        };
+
+    let bound = main.read(|cx| shell.read(cx).chat_tab()).unwrap();
+    check(&mut main, &bound, "composer", "chat-session");
+    // The card doesn't take the composer's keys.
+    source.session(&bound).event(ask("nb2", "ls:*"));
+    settle(&mut main);
+    assert!(drawn(&mut main, "permission-nonblocking-dock"));
+    let composer = main.read(|cx| shell.read(cx).composer()).unwrap();
+    main.update(|window, cx| {
+        composer.update(cx, |c, cx| c.append("still ", window, cx));
+        let focus = gpui::Focusable::focus_handle(composer.read(cx), cx);
+        window.focus(&focus, cx);
+    });
+    settle(&mut main);
+    main.simulate_input("types");
+    settle(&mut main);
+    let text = main.read(|cx| composer.read(cx).model().value().to_owned());
+    assert_eq!(text, "still types");
+
+    let others: Vec<String> = ids.into_iter().filter(|id| *id != bound).collect();
+    main.update(|window, cx| {
+        shell.update(cx, |s, cx| {
+            assert!(s.pop_out_session(&others[0], window, cx));
+        })
+    });
+    settle(&mut main);
+    let entry = main
+        .read(|cx| shell.read(cx).detached_window(&others[0]).cloned())
+        .unwrap();
+    let mut child = VisualTestContext::from_window(entry.window, &app);
+    child.simulate_resize(size(px(820.), px(900.)));
+    settle(&mut child);
+    check(
+        &mut child,
+        &others[0],
+        "chat-window-composer",
+        "chat-window-body",
+    );
+
+    // The main pane's own card is up, so the split is checked once it's gone.
+    let allow = main
+        .debug_bounds("permission-nonblocking-allow-once")
+        .unwrap();
+    main.simulate_click(allow.center(), gpui::Modifiers::default());
+    settle(&mut main);
+    main.update(|_, cx| shell.update(cx, |s, cx| s.open_in_split(&others[1], cx)));
+    settle(&mut main);
+    check(&mut main, &others[1], "split-composer-host", "split-pane");
+}

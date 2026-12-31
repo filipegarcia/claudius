@@ -18,7 +18,7 @@ use gpui_kit::{
 use super::feedback;
 use super::style::{
     Colors, Look, PAGE_LEADING, PANEL_RADIUS, TEXT_SM_LINE, a, backdrop, button, caps, clickable,
-    h, icon, inner_radius, panel, pill, plain_icon, step, tint,
+    h, icon, inner_radius, panel, pill, plain_icon, step, tint, wrapping_button,
 };
 use crate::permission::{
     AUTO_MODE_UNCHECKED_TEXT, AlwaysRule, CLAUDE_LEAD, Decision, PermissionAction, PermissionCard,
@@ -451,12 +451,10 @@ impl PermissionView {
                 always_label.push_str(&card.always_rule_labels.join(", "));
             }
             actions = actions.child(
-                button(
+                wrapping_button(
                     "permission-nonblocking-always",
                     always_label,
                     Look::Secondary,
-                    true,
-                    false,
                     &c,
                 )
                 .on_click(

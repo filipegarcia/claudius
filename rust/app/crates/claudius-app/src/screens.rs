@@ -548,6 +548,11 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
                 crate::chat_surface_banners::session_recap_el(this, &tab.id, cx)
                     .map(|e| e.pane("session-recap")),
             )
+            // ChatSurface.tsx:3872: what auto mode blocked, over the composer.
+            .children(
+                this.chat_prompts(&tab.id)
+                    .map(|p| p.docked_permission.clone()),
+            )
             .children(this.composer().map(|c| c.pane("composer")))
             .pane("message-list");
         return chat
@@ -900,6 +905,7 @@ fn split_chat(
                     ))
                     .children(transcript),
             )
+            .children(prompts.as_ref().map(|p| p.docked_permission.clone()))
             .children(composer)
             .into_any_element();
     }
