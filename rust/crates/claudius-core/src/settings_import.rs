@@ -278,6 +278,126 @@ pub fn merge_deep(target: Option<&Value>, source: Option<&Value>) -> Option<Valu
     }
 }
 
+/// A settings file merged with the backup's: [`merge_deep`], but
+///
+/// * each `mcpServers.<name>` is the backup's as a whole. The TS joins the two
+///   lists of arguments and drops repeated ones, which leaves a server that
+///   doesn't start (GF1028);
+/// * a hook with a local one's matcher and command replaces it, where the TS
+///   keeps both;
+/// * a list keeps its own repeated items, so that restoring a backup on the
+///   same machine changes nothing.
+fn merge_settings(target: &Value, source: &Value) -> Value {
+    let (Value::Object(t), Value::Object(s)) = (target, source) else {
+        return merge_deep(Some(target), Some(source)).unwrap_or(Value::Null);
+    };
+    let mut rest = s.clone();
+    let mut out = t.clone();
+    if let (Some(Value::Object(mine)), Some(Value::Object(theirs))) =
+        (out.get_mut("mcpServers"), s.get("mcpServers"))
+    {
+        for (name, server) in theirs.iter().filter(|(_, v)| !v.is_null()) {
+            mine.insert(name.clone(), server.clone());
+        }
+        rest.shift_remove("mcpServers");
+    }
+    if let (Some(Value::Object(mine)), Some(Value::Object(theirs))) =
+        (out.get_mut("hooks"), s.get("hooks"))
+    {
+        let mut other = theirs.clone();
+        for (event, groups) in theirs {
+            if let (Some(Value::Array(mine)), Value::Array(groups)) = (mine.get_mut(event), groups)
+            {
+                groups.iter().for_each(|g| merge_hook_group(mine, g));
+                other.shift_remove(event);
+            }
+        }
+        if other.is_empty() {
+            rest.shift_remove("hooks");
+        } else {
+            rest.insert("hooks".into(), Value::Object(other));
+        }
+    }
+    merge_lists(&Value::Object(out), &Value::Object(rest))
+}
+
+/// [`merge_deep`] with the target's lists kept as they are and only what they
+/// lack added.
+fn merge_lists(target: &Value, source: &Value) -> Value {
+    match (target, source) {
+        (Value::Array(t), Value::Array(s)) => {
+            let mut seen: Vec<String> = t.iter().map(|v| stable_key(Some(v))).collect();
+            let mut out = t.clone();
+            for item in s {
+                let k = stable_key(Some(item));
+                if !seen.contains(&k) {
+                    seen.push(k);
+                    out.push(item.clone());
+                }
+            }
+            Value::Array(out)
+        }
+        (Value::Object(t), Value::Object(s)) => {
+            // What only the backup has goes through the TS's rules.
+            let new: Map<String, Value> = s
+                .iter()
+                .filter(|(k, _)| !t.contains_key(*k))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            let mut out = t.clone();
+            for (k, v) in out.iter_mut() {
+                if let Some(theirs) = s.get(k) {
+                    *v = merge_lists(v, theirs);
+                }
+            }
+            merge_deep(Some(&Value::Object(out)), Some(&Value::Object(new))).unwrap_or(Value::Null)
+        }
+        _ => merge_deep(Some(target), Some(source)).unwrap_or(Value::Null),
+    }
+}
+
+/// One of the backup's hook groups into the file's groups of that event.
+fn merge_hook_group(groups: &mut Vec<Value>, group: &Value) {
+    let matcher = |g: &Value| match g.get("matcher") {
+        None | Some(Value::Null) => String::new(),
+        m => text(m),
+    };
+    let known: Vec<String> = groups.iter().map(|g| stable_key(Some(g))).collect();
+    if known.contains(&stable_key(Some(group))) {
+        return;
+    }
+    let Some(Value::Array(hooks)) = group.get("hooks") else {
+        groups.push(group.clone());
+        return;
+    };
+    let command = |h: &Value| {
+        let c = h.get("command").and_then(Value::as_str)?;
+        Some((text(h.get("type")), c.to_owned()))
+    };
+    let mut missing = Vec::new();
+    for hook in hooks {
+        let mut there = groups
+            .iter_mut()
+            .filter(|g| matcher(g) == matcher(group))
+            .filter_map(|g| g.get_mut("hooks").and_then(Value::as_array_mut))
+            .flatten()
+            .filter(|h| match command(hook) {
+                Some(c) => command(h) == Some(c),
+                None => stable_key(Some(h)) == stable_key(Some(hook)),
+            })
+            .peekable();
+        if there.peek().is_none() {
+            missing.push(hook.clone());
+        }
+        there.for_each(|h| *h = hook.clone());
+    }
+    if !missing.is_empty() || hooks.is_empty() {
+        let mut group = group.clone();
+        group["hooks"] = Value::Array(missing);
+        groups.push(group);
+    }
+}
+
 /// The methods every plain object inherits from `Object.prototype`, which
 /// `k in out` finds without an own key.
 const OBJECT_PROTOTYPE_METHODS: [&str; 11] = [
@@ -333,7 +453,7 @@ fn merge_system(bundle: Option<&Value>) -> Result<(), Thrown> {
     if let Some(user) = member(sys, "userSettings")?.filter(|v| js::truthy(v)) {
         settings::with_settings_lock(Scope::User, "", || -> Result<(), Thrown> {
             let (current, _) = settings::read_for_save(Scope::User, "").map_err(thrown)?;
-            let next = merge_deep(Some(&current), Some(user)).unwrap_or(Value::Null);
+            let next = merge_settings(&current, user);
             settings::write_settings_value(Scope::User, "", &next).map_err(thrown)?;
             Ok(())
         })?;
@@ -602,6 +722,58 @@ enum Hazard {
     NotADirectory(String),
     IdCollision(Value),
     PathCollision(Value),
+    /// The folder can't be used here, or can't be asked; why (GF1040).
+    BadRoot(String),
+    /// One of its settings files can't be read or written; which, and why.
+    BadSettings(String),
+}
+
+/// Why the backup's settings for `scope` couldn't be merged into `root`.
+fn settings_problem(scope: Scope, root: &str) -> Option<String> {
+    let file = settings::path_for(scope, root).display().to_string();
+    if let Err(e) = settings::read_for_save(scope, root) {
+        return Some(match e {
+            settings::SettingsError::Parse { .. } => e.to_string(),
+            e => format!("{file} can't be read: {e}"),
+        });
+    }
+    // The save makes a temporary file next to it, or first the folder.
+    let base = node_path::resolve(&[root]);
+    let dir = node_path::dirname(&file);
+    let dir = if dir.starts_with(&format!("{base}/")) && std::fs::metadata(&dir).is_ok() {
+        dir
+    } else {
+        base
+    };
+    let e = node_fs::access(&dir, node_fs::W_OK).err()?;
+    Some(format!("{file} can't be written: {}", e.message))
+}
+
+/// The first of the workspace's settings files that couldn't take the
+/// backup's. A folder that isn't there has none.
+fn bad_settings(ws: Option<&Value>, root: &str) -> Result<Option<Hazard>, Thrown> {
+    if !std::fs::metadata(root).is_ok_and(|m| m.is_dir()) {
+        return Ok(None);
+    }
+    Ok(bundled_settings(ws)?
+        .iter()
+        .find_map(|(scope, _)| settings_problem(*scope, root))
+        .map(Hazard::BadSettings))
+}
+
+/// A workspace's settings in the backup, of the scopes that have any.
+fn bundled_settings(ws: Option<&Value>) -> Result<Vec<(Scope, Value)>, Thrown> {
+    let mut out = Vec::new();
+    for (key, scope) in [
+        ("projectSettings", Scope::Project),
+        ("localSettings", Scope::Local),
+    ] {
+        let incoming = member(ws, key)?.cloned();
+        if let Some(v) = incoming.filter(|v| js::truthy(v) && own_keys_len(Some(v)) > 0) {
+            out.push((scope, v));
+        }
+    }
+    Ok(out)
 }
 
 /// `detectHazard(incoming, resolvedRootPath, existing)`: collisions first
@@ -629,15 +801,27 @@ fn detect_hazard(
         Ok(_) => Ok(None),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Some(Hazard::MissingRoot)),
         Err(e) => {
-            Err(node_fs::uv_exception(&e, "stat", Some(Path::new(resolved_root_path)), None).into())
+            let e = node_fs::uv_exception(&e, "stat", Some(Path::new(resolved_root_path)), None);
+            Ok(Some(Hazard::BadRoot(e.message)))
         }
     }
 }
 
-/// `shapePause(hazard, wsIndex, workspace)`.
+/// `shapePause(hazard, wsIndex, workspace)`. The two that end the TS's import
+/// (GF1040) are asked as the questions both dialogs know, with "Pick new
+/// folder" and "Skip". Neither dialog has a place for the reason, so it goes
+/// with the name.
 fn shape_pause(hazard: &Hazard, ws_index: f64, workspace: &Value) -> Value {
     let i = crate::js_num(ws_index);
+    let named = |why: &str| {
+        let mut ws = workspace.clone();
+        ws["name"] = json!(format!("{} ({why})", text(ws.get("name"))));
+        ws
+    };
     match hazard {
+        Hazard::BadRoot(why) | Hazard::BadSettings(why) => {
+            json!({ "kind": "missing_root", "wsIndex": i, "workspace": named(why) })
+        }
         Hazard::MissingRoot => {
             json!({ "kind": "missing_root", "wsIndex": i, "workspace": workspace })
         }
@@ -750,17 +934,10 @@ fn commit_workspace(
         }
     }
 
-    for (key, scope) in [
-        ("projectSettings", Scope::Project),
-        ("localSettings", Scope::Local),
-    ] {
-        let incoming = member(ws, key)?.cloned();
-        if !incoming.as_ref().is_some_and(js::truthy) || own_keys_len(incoming.as_ref()) == 0 {
-            continue;
-        }
+    for (scope, incoming) in bundled_settings(ws)? {
         settings::with_settings_lock(scope, root_path, || -> Result<(), Thrown> {
             let (current, _) = settings::read_for_save(scope, root_path).map_err(thrown)?;
-            let next = merge_deep(Some(&current), incoming.as_ref()).unwrap_or(Value::Null);
+            let next = merge_settings(&current, &incoming);
             settings::write_settings_value(scope, root_path, &next).map_err(thrown)?;
             Ok(())
         })?;
@@ -896,7 +1073,19 @@ pub fn resolve(import_id: &str, ws_index: f64, decision: &Value) -> Result<Value
         // decision is never stored. Mirrored.
         .filter(|_| id != "__proto__")
     {
-        decisions.insert(id, decision.clone());
+        let mut decision = decision.clone();
+        // "Overwrite" or "Rename" after "Pick new folder" is about that
+        // folder; the TS goes back to the backup's.
+        if let Some(picked) = decisions.get(&id).and_then(|d| d.get("newRootPath"))
+            && let Value::Object(m) = &mut decision
+            && matches!(
+                m.get("kind").and_then(Value::as_str),
+                Some("overwrite" | "rename")
+            )
+        {
+            m.insert("newRootPath".into(), picked.clone());
+        }
+        decisions.insert(id, decision);
     }
     write_session(&session)?;
     advance(import_id)
@@ -1009,37 +1198,44 @@ fn run(session: &mut Value, import_id: &str) -> Result<Value, Thrown> {
             continue;
         }
 
-        let requested = if kind_is(decision, "heal") {
-            opt(decision, "newRootPath").cloned()
-        } else {
-            member(member(ws.as_ref(), "meta")?, "rootPath")?.cloned()
+        // The folder picked before a question about the same id still counts.
+        let requested = match opt(decision, "newRootPath") {
+            Some(p) => Some(p.clone()),
+            None => member(member(ws.as_ref(), "meta")?, "rootPath")?.cloned(),
         };
-        let root_path = match assert_absolute_user_path(requested.as_ref()) {
-            Ok(p) => p,
-            Err(message) => {
-                let name = text(member(member(ws.as_ref(), "meta")?, "name")?);
-                return Ok(error_progress(
-                    import_id,
-                    &format!("{message} (workspace {name})"),
-                    opt(Some(session), "log").cloned(),
-                ));
-            }
-        };
-
         let existing = workspaces::list_raw().map_err(|e| Thrown::error(e.to_string()))?;
         let meta = member(ws.as_ref(), "meta")?.cloned();
-        let hazard = detect_hazard(meta.as_ref(), &root_path, &existing)?;
+        let (root_path, hazard) = match assert_absolute_user_path(requested.as_ref()) {
+            Ok(p) => {
+                let hazard = detect_hazard(meta.as_ref(), &p, &existing)?;
+                (p, hazard)
+            }
+            Err(why) => (String::new(), Some(Hazard::BadRoot(why.to_owned()))),
+        };
+        let answered = kind_is(decision, "overwrite") || kind_is(decision, "rename");
+        let collides = matches!(
+            hazard,
+            Some(Hazard::IdCollision(_) | Hazard::PathCollision(_))
+        );
+        // Before anything of this workspace is written (GF1040).
+        let hazard = match hazard {
+            None => bad_settings(ws.as_ref(), &root_path)?,
+            Some(_) if collides && answered => bad_settings(ws.as_ref(), &root_path)?.or(hazard),
+            hazard => hazard,
+        };
+        let blocked = matches!(hazard, Some(Hazard::BadRoot(_) | Hazard::BadSettings(_)));
 
         if let Some(hazard) = hazard {
-            if kind_is(decision, "overwrite") {
+            if blocked {
+                // Its earlier answer doesn't fit this question: ask.
+            } else if kind_is(decision, "overwrite") {
                 let mut entry = commit_workspace(ws.as_ref(), &root_path, Collision::Update, None)?;
                 entry.insert("wsIndex".into(), crate::js_num(ws_index));
                 push_log(session, Value::Object(entry))?;
                 bump(session, cursor);
                 write_session(session)?;
                 continue;
-            }
-            if kind_is(decision, "rename") {
+            } else if kind_is(decision, "rename") {
                 let new_name = opt(decision, "newName").cloned();
                 let mut entry = commit_workspace(
                     ws.as_ref(),
@@ -1111,5 +1307,53 @@ fn push_log(session: &mut Value, entry: Value) -> Result<(), Thrown> {
             "Cannot read properties of undefined (reading 'push')",
         )),
         Some(_) => Err(Thrown::type_error("session.log.push is not a function")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GF1028.
+    #[test]
+    fn settings_merge_without_breaking_servers_or_hooks() {
+        let hook = |c: &str, t: i64| json!({ "type": "command", "command": c, "timeout": t });
+        let here = json!({
+            "mcpServers": {
+                "s": { "command": "npx", "args": ["--allow", "/a", "--allow", "/b"] },
+                "local": { "command": "l" },
+            },
+            "hooks": { "Stop": [{ "matcher": "", "hooks": [hook("a", 1), hook("mine", 1)] }] },
+            "permissions": { "allow": ["x", "x"] },
+        });
+        assert_eq!(merge_settings(&here, &here), here);
+
+        let backup = json!({
+            "mcpServers": {
+                "s": { "command": "npx", "args": ["srv@2", "--allow", "/c"] },
+                "new": { "command": "n" },
+            },
+            "hooks": {
+                "Stop": [{ "hooks": [hook("a", 5), hook("b", 1)] }],
+                "Start": [{ "hooks": [hook("c", 1)] }],
+            },
+            "permissions": { "allow": ["x", "y"] },
+        });
+        let want = json!({
+            "mcpServers": {
+                "s": { "command": "npx", "args": ["srv@2", "--allow", "/c"] },
+                "local": { "command": "l" },
+                "new": { "command": "n" },
+            },
+            "hooks": {
+                "Stop": [
+                    { "matcher": "", "hooks": [hook("a", 5), hook("mine", 1)] },
+                    { "hooks": [hook("b", 1)] },
+                ],
+                "Start": [{ "hooks": [hook("c", 1)] }],
+            },
+            "permissions": { "allow": ["x", "x", "y"] },
+        });
+        assert_eq!(merge_settings(&here, &backup), want);
     }
 }
